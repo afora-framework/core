@@ -286,6 +286,9 @@ function uniqueKeysOf(input: MigrationInput): UniqueKeys {
  *
  * A table created in this run (`fresh`) has the shape the plan leads to, but
  * for the unique keys of the entity its Drizzle table does not declare.
+ *
+ * A column the table lacks that no change adds is refused, not guessed: there
+ * is no lock, or it is not that of the shape the table has.
  */
 function migrationOf(input: MigrationInput): Migration {
 	const { columns, dialect, plan, postgres, scope } = input;
@@ -484,6 +487,14 @@ function migrationOf(input: MigrationInput): Migration {
 		}
 		add(version.column);
 	}
+	const has = new Set([...existing].map((name) => foldOf(name, postgres)));
+	const lacking = [...names.values()].filter(
+		(name) => !has.has(foldOf(name, postgres)),
+	);
+	if (lacking.length > 0)
+		invalid(
+			`The table "${input.table}" of ${plan.entity} has no column ${lacking.map((name) => `"${name}"`).join(", ")}, and no change of the plan adds ${lacking.length === 1 ? "it" : "them"}: give app.migrate({ lock }) the lock of the shape the table has, which "afora schema lock" writes before the entity changes, or add ${lacking.length === 1 ? "it" : "them"} with a migration of your own.`,
+		);
 	return { statements, notes, undone, created: uniques.created };
 }
 

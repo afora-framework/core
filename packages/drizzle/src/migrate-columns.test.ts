@@ -542,6 +542,80 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 		});
 	});
 
+	describe(`a column the table lacks, on ${dialect}`, () => {
+		const V1 = entity("Note", ["body"]);
+		const Note = entity("Note", ["body", "mood"], [], ["mood"]);
+		const stored = async () => {
+			const store = await open[dialect]();
+			await migrate(store, { Note: V1 });
+			await insert(store, "note", { id: "1", body: "hi", createdAt: "x" });
+			return store;
+		};
+
+		it("is refused when the plan does not add it, naming the lock", async () => {
+			const folder = await mkdtemp(join(tmpdir(), "afora-columns-"));
+			const file = join(folder, "0001.sql");
+			try {
+				// No lock, and one written after the change: neither has the change.
+				for (const options of [
+					{},
+					{ createTables: undefined },
+					{ migrations: { file } },
+				])
+					for (const from of [undefined, { Note }]) {
+						const store = await stored();
+						const before = await store.columns("note");
+						const error = await migrate(
+							store,
+							{ Note },
+							{ options, ...(from === undefined ? {} : { from }) },
+						).catch((thrown: Error) => thrown);
+						expect(error.name).toBe("InvalidRepositoryDeclaration");
+						expect(error.message).toContain('has no column "mood"');
+						expect(error.message).toContain("afora schema lock");
+						expect(await store.columns("note")).toEqual(before);
+					}
+				expect(await Bun.file(file).exists()).toBe(false);
+			} finally {
+				await rm(folder, { recursive: true });
+			}
+		});
+
+		it("is added with the lock of the shape the table has", async () => {
+			const store = await stored();
+			await migrate(store, { Note }, { from: { Note: V1 } });
+			expect(await store.columns("note")).toContain("mood");
+		});
+
+		it("is an error in a read, also with no migrate, and never a value", async () => {
+			const store = await stored();
+			const app = appOf(
+				store,
+				{ Note },
+				{ options: { migrations: undefined, createTables: undefined } },
+			);
+			await expect(app.repositories.Notes.findMany({})).rejects.toThrow("mood");
+			const provider = drizzleProvider({
+				db: store.db,
+				tables: {
+					Note: make("note", {
+						...identity(),
+						rank:
+							dialect === "sqlite" ? lite.integer("body") : pg.integer("body"),
+						mood: (text as Any)("mood"),
+					}),
+				},
+			} as DrizzleProviderOptions);
+			await expect(
+				provider.increment?.(
+					{ entity: Note, name: "Notes", unique: ["id"], env: {} } as Any,
+					"1",
+					{ rank: 1 },
+				) as Promise<unknown>,
+			).rejects.toThrow("mood");
+		});
+	});
+
 	describe(`the default of an added column, on ${dialect}`, () => {
 		it("fills the rows with an SQL default, and with a value as the column stores it", async () => {
 			const store = await open[dialect]();

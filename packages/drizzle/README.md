@@ -322,7 +322,13 @@ export async function openApp(path: string) {
 }
 ```
 
-It needs no `afora.lock.json`: call it before `app.start()`, or as a step of the deploy, and once the project has a lock, give it as `lock` too, so that later changes of the entities are applied. A test opens a database of its own in the same way:
+The first run needs no `afora.lock.json`: call it before `app.start()`, or as a step of the deploy. **From the first change of an entity on, it needs the lock** of the shape the tables have, which says what changed. Write it while the entities still have that shape, and give it to `app.migrate`:
+
+```sh
+bunx afora schema lock src/app.ts#App   # writes afora.lock.json, before the entities change
+```
+
+`app.migrate({ mode: "apply", lock })` then adds the new column. Without the lock, or with one written after the change, the plan does not have it: `migrate` throws `InvalidRepositoryDeclaration` with the columns the table lacks, and changes nothing. See [From commit to production](../../docs/schema-evolution.md#from-commit-to-production). A test opens a database of its own in the same way:
 
 ```ts
 import { expect, test } from "bun:test";
@@ -383,7 +389,9 @@ The DDL comes from the Drizzle table, which already holds the new shape (update 
 
 **Names.** A column that declares no name of its own (`t.text()`) has the one the `casing` of the database gives it, here as in every query. An index is told by its table and its columns, not by its name alone: when another one has the name (`user` with `account_email` and `user_account` with `email` give the same, and Postgres keeps only the first 63 bytes), the new index is `<table>_<column>_<digest>_unique`, and the index of another table is never dropped. When that name is taken too, `migrate` throws `InvalidRepositoryDeclaration`.
 
-What the table has already is skipped, so `migrate` can run again. Nested keys (`a.b`) live in JSON columns, and type changes, tightened constraints and entity renames are about the data: the upgrade on read and the backfill handle them, and a file lists them as comments. A missing table (without [`createTables`](#the-first-run-of-a-project)), or an added key without a Drizzle column, throws `InvalidRepositoryDeclaration`.
+What the table has already is skipped, so `migrate` can run again. Nested keys (`a.b`) live in JSON columns, and type changes, tightened constraints and entity renames are about the data: the upgrade on read and the backfill handle them, and a file lists them as comments. A missing table (without [`createTables`](#the-first-run-of-a-project)), a column of the Drizzle table that the table lacks and no change of the plan adds, or an added key without a Drizzle column, throws `InvalidRepositoryDeclaration`.
+
+An application that starts without `migrate`, or a provider without `migrations`, compares nothing: a read or a write of a table that lacks a column fails with the [error of the driver](#driver-errors), on SQLite as on Postgres.
 
 **The schema version.** An entity declared with `schemaVersion` stores its version under `$v` (`context.schema.key`). The provider maps that key to a column named `schema_version` (by SQL name or table key; another one with `schemaVersionColumn`), so rows round-trip it: declare `schemaVersion: integer("schema_version")` in the table. Writing `$v` to a table without it throws `InvalidRepositoryDeclaration`, and a row with `NULL` is read without `$v` (version 1 for the core).
 

@@ -12,6 +12,8 @@
 - A unique index is told by its table and columns: one of the same name, on another table or after the 63 bytes Postgres keeps, no longer hides it, and is never dropped in its place. Names already in a database are kept.
 - An added column with an `sql` default, or a value its column stores in another form, gets the same default as in a new table.
 - A destructive removal finds a column named in snake_case or by the `casing`, keeps one that another key uses, and says in the `notes` of the report what it left.
+- `migrate` refuses a table that lacks a column its plan does not add, as with no `lock` after an entity changed, and names the columns and the command that writes the lock. It reported success before, and changed nothing.
+- On SQLite, a read over a table that lacks a column is an error, as on Postgres. SQLite gave the name of the column as its value.
 - On Postgres, the journal is that of the current schema, also when a provider moves to another `search_path`.
 - A table whose name is longer than the 63 bytes Postgres keeps is found again.
 
