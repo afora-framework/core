@@ -4,6 +4,7 @@ import type {
 	AnyRecordClass,
 } from "../../../blueprint/types/blueprint.interface";
 import type { AnyRepository } from "../../../repository/types/repository.interface";
+import type { AnyView } from "../../../view/types/view.interface";
 import type {
 	AnyExceptionClass,
 	AnyUseCaseClass,
@@ -28,6 +29,17 @@ export type StepValue =
 	| readonly StepValue[]
 	| { readonly expr: StepExpression }
 	| { readonly [key: string]: StepValue };
+
+/**
+ * The value of a `return`: a value, or, in its place or in one of its fields,
+ * a view of the value `of` references, or of each item of a list
+ * (`{ view: PostView, of: "$post" }`, experimental).
+ */
+export type StepReturnValue =
+	| StepValue
+	| { readonly view: AnyView; readonly of: StepReference }
+	| readonly StepReturnValue[]
+	| { readonly [key: string]: StepReturnValue };
 
 /**
  * The arguments of a `find`, `invoke` or `run`: a list of values, or one
@@ -342,7 +354,7 @@ export type UseCaseStep<
 			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
-	| { readonly return: StepValue; readonly when?: StepExpression }
+	| { readonly return: StepReturnValue; readonly when?: StepExpression }
 	| {
 			/** A reference to the list whose items `steps` run for, in order, one at a time. Experimental. */
 			readonly each: StepReference;

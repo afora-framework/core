@@ -26,6 +26,7 @@ import {
 } from "./spec/types";
 import { canonicalSubscriptions } from "./subscriptions";
 import { errorNameOf } from "./use-case";
+import { canonicalView } from "./views";
 
 type Json = Record<string, unknown>;
 
@@ -676,6 +677,8 @@ export function normalizeComplete(
 							name,
 							canonicalRecord(name, value, collection === "entities", scope),
 						];
+					case "views":
+						return [name, canonicalView(value)];
 					case "exceptions":
 						return [name, canonicalException(name, value)];
 					case "useCases":
@@ -799,6 +802,16 @@ export function compactSpec(normalized: Spec): Spec {
 		if (!isObject(declared)) continue;
 		for (const value of Object.values(declared)) {
 			if (isObject(value)) value.fields = compactFields(value.fields);
+		}
+	}
+	for (const view of Object.values(isObject(spec.views) ? spec.views : {})) {
+		if (!isObject(view) || !isObject(view.fields)) continue;
+		for (const given of Object.values(view.fields)) {
+			if (!isObject(given)) continue;
+			if (isObject(given.params)) {
+				given.params.fields = compactFields(given.params.fields);
+			}
+			if (isObject(given.returns)) given.returns = compactField(given.returns);
 		}
 	}
 	if (isObject(spec.commands)) {

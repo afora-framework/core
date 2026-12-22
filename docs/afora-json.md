@@ -807,6 +807,37 @@ A `find` step takes `include`, experimental: the children to load with each enti
 
 `as` is then `{ entity, languages, versions }`, and a list of those for a read that gives a list. An include takes `where`, `orderBy`, `limit` (per entity), `count` and `by`, the key of the children that holds the parent when more than one does ([Include](repositories.md#include)). It is one query for each include, whatever the number of entities. `check` reports a dependency that is not a repository (`unknown_dependency`), a relation that no `parents` declares or an option that is wrong (`invalid_include`) and a key the children lack (`unknown_key`), each at its place. A spec does not say what a provider can do, so one that cannot read the children in one query, such as `dynamodb`, is refused when the application is declared or starts.
 
+## Views
+
+`views`, experimental, says what responses show of an entity, a record or a blueprint, by name. A view is a blueprint wherever one is named: the `response` of a use case, or the type of a field (`"PostView[]"`). Its fields and their types come from the source, so no blueprint repeats them.
+
+```json afora:partial
+{
+	"views": {
+		"AuthorView": { "of": "Author", "fields": { "id": "$.id", "name": "$.name" } },
+		"PostView": {
+			"of": "Post",
+			"fields": {
+				"id": "$.id",
+				"title": "$.title",
+				"author": { "view": "AuthorView", "of": "$.author" },
+				"summary": {
+					"run": "summary",
+					"fn": { "import": "../posts.ts#summary" },
+					"args": ["$.title", "$.author.name"],
+					"params": { "fields": { "title": "string", "name": "string" } },
+					"returns": "string"
+				}
+			}
+		}
+	}
+}
+```
+
+A `return` makes the view of a value, or of each item of a list, as its whole value or in one of its fields: `{ "return": { "view": "PostView", "of": "$post" } }`. For what a `find` with [`include`](#children-with-a-find) gives, name the children, `"include": { "languages": "Language", "versions": { "count": true } }`, and start the paths at `$.entity` and at each include.
+
+The fields are generated as `viewOf` in `views.ts` (or in `entities.ts`, when a blueprint holds a view), and the client has the view as the type of the response. `check` reports a path the source lacks (`unknown_path`), a name that is not a view (`unknown_view`) and anything else that is wrong (`invalid_view`) with its place in the view, such as `views.PostView.fields.title`. A sensitive key stays masked, and no function is given one. The rules are in [A view as the response](use-cases.md#a-view-as-the-response). The view hosts of [`@afora/mvc`](views.md) are screens, another thing.
+
 ## A count against a limit
 
 An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>). A guard on capacity counts with a `find` of `count` and compares the count with the limit:

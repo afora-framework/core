@@ -1026,6 +1026,30 @@ export interface ProviderReference {
 	readonly key: string;
 }
 
+/** What a view of `viewOf` was declared with. */
+export interface ViewDescription {
+	/** The registered record, entity or blueprint it is of. */
+	readonly of: string;
+	/** The children of its source, for a view of what a read with `include` gives. */
+	readonly include?: Readonly<
+		Record<string, string | { readonly count: true }>
+	>;
+	/** Each field: a path of the source, a registered view of a value there, or a function. */
+	readonly fields: Readonly<
+		Record<
+			string,
+			| string
+			| { readonly view: string; readonly of: string }
+			| {
+					readonly run: string;
+					readonly args?: readonly unknown[];
+					readonly params?: FieldsDescription;
+					readonly returns: FieldDescription;
+			  }
+		>
+	>;
+}
+
 /** The graph `describe` gives: every declaration by name, with its origin in `from`. */
 export interface ApplicationDescription {
 	readonly name: string;
@@ -1087,7 +1111,12 @@ export interface ApplicationDescription {
 	readonly blueprints: Readonly<
 		Record<
 			string,
-			{ readonly from: string; readonly fields: FieldsDescription }
+			{
+				readonly from: string;
+				readonly fields: FieldsDescription;
+				/** What it was declared with, for a view made by `viewOf`. */
+				readonly view?: ViewDescription;
+			}
 		>
 	>;
 	readonly records: Readonly<Record<string, RecordDescription>>;

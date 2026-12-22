@@ -61,6 +61,7 @@ import {
 	useCaseFiles,
 } from "../use-case-files";
 import { issuesOfComplete } from "../validate";
+import { isViewValue, viewsInReturn } from "../views";
 import {
 	choice,
 	type Doc,
@@ -1012,6 +1013,79 @@ function responseDoc(ref: unknown, e: Emitter): Doc {
 		: call(e.use("listOf"), [item]);
 }
 
+/** A view: `viewOf` of its source, its nested views and functions by name. */
+function viewDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
+	const { of, include, fields } = decl.view as {
+		of: string;
+		include?: Record<string, unknown>;
+		fields: Record<string, string | Record<string, unknown>>;
+	};
+	const partDoc = ([key, value]: [string, unknown]): [string, Doc] => {
+		if (key === "fn") {
+			const { module, name } = parseImportRef(
+				(value as { import: string }).import,
+			) as { module: string; name: string };
+			return [key, e.bind(module, name, providers.taken)];
+		}
+		if (key === "view") return [key, e.ref(value as string)];
+		if (key === "params") return [key, blueprintRefDoc(value, e)];
+		if (key === "returns") {
+			// A field on its own, as `ctx` gives it.
+			const returned = blueprintRefDoc({ fields: { value } }, e);
+			return [key, [returned, ".properties.value"]];
+		}
+		return [key, literal(value)];
+	};
+	const args: Doc[] = [
+		e.ref(of),
+		objectDoc(
+			Object.entries(fields).map(([key, given]) => [
+				key,
+				typeof given === "string"
+					? literal(given)
+					: objectDoc(Object.entries(given).map(partDoc)),
+			]),
+			true,
+		),
+	];
+	if (include !== undefined) {
+		args.push(
+			objectDoc([
+				[
+					"include",
+					objectDoc(
+						Object.entries(include).map(([name, child]) => [
+							name,
+							typeof child === "string" ? e.ref(child) : literal(child),
+						]),
+					),
+				],
+			]),
+		);
+	}
+	return ["export const ", decl.name, " = ", call(e.use("viewOf"), args), ";"];
+}
+
+/** The value of a `return`: each view it applies is the class of it. */
+function returnDoc(value: unknown, e: Emitter, scope: Scope): Doc {
+	if (viewsInReturn(value, scope).length === 0) return literal(value);
+	if (isViewValue(value, scope)) {
+		return objectDoc([
+			["view", e.ref(value.view)],
+			["of", literal(value.of)],
+		]);
+	}
+	if (Array.isArray(value)) {
+		return listDoc(value.map((item) => returnDoc(item, e, scope)));
+	}
+	return objectDoc(
+		Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+			key,
+			returnDoc(item, e, scope),
+		]),
+	);
+}
+
 /** A step as the class expression the TypeScript form takes: classes and functions in place of names. */
 function stepDoc(
 	step: Record<string, unknown>,
@@ -1042,6 +1116,7 @@ function stepDoc(
 			];
 		}
 		if (key === "build") return [key, e.ref(value as string)];
+		if (key === "return") return [key, returnDoc(value, e, scope)];
 		if (key === "error" && Object.hasOwn(step, "ensure")) {
 			return [key, exceptionDoc(value)];
 		}
@@ -1866,6 +1941,10 @@ export function generate(
 				body.push(propertyDoc(decl, e));
 				break;
 			case "blueprint": {
+				if (decl.view !== undefined) {
+					body.push(viewDoc(decl, e, providers));
+					break;
+				}
 				const fields = fieldsOfDecl(decl) as Record<string, Field>;
 				body.push([
 					"export const ",

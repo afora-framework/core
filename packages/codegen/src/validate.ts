@@ -76,7 +76,6 @@ import {
 	type CodegenOptions,
 	DEFAULT_OUTPUT_DIR,
 	type EventPolicyCatalogEntry,
-	KIND_OF,
 	type ProviderCatalogEntry,
 	type ResolvedSpec,
 	type ServiceCatalogEntry,
@@ -94,6 +93,7 @@ import {
 	useCaseFileIssues,
 	useCaseFiles,
 } from "./use-case-files";
+import { checkView, collectionOfDecl } from "./views";
 
 const TOP_LEVEL_KEYS = [
 	"$schema",
@@ -1802,6 +1802,15 @@ function check(
 				checkProperty(decl, scope, issues);
 				break;
 			case "blueprint":
+				if (decl.view !== undefined) {
+					checkView(decl, {
+						scope,
+						issues,
+						inline: checkInline,
+						importOf: (value, path) => checkImport(value, path, issues),
+					});
+					break;
+				}
 				checkFieldsOf(decl, "blueprints", "blueprint", scope, issues);
 				break;
 			case "record":
@@ -1832,9 +1841,7 @@ function check(
 	}
 	for (const cycle of orderOf(own, scope).cycles) {
 		const first = scope.decls.get(cycle[0] as string);
-		const collection = COLLECTIONS.find(
-			(key) => first && KIND_OF[key] === first.kind,
-		);
+		const collection = first && collectionOfDecl(first);
 		issues.push(
 			issue(
 				collection ? [collection, cycle[0] as string] : [],

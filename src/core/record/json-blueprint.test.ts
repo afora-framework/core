@@ -114,6 +114,33 @@ describe("recordJsonOf", () => {
 		expectTypeOf<UserJson["tags"][number]["label"]>().toEqualTypeOf<string>();
 	});
 
+	test("a masked key that may hold an object is any value, of the shape of its mask (#354)", () => {
+		class Client extends entityOf(
+			blueprintOf((ctx) => ({
+				meta: ctx.json,
+				note: ctx.optional.json,
+				pin: ctx.number,
+				role: ctx.enumOf(["a", "b"]),
+			})),
+			{ sensitive: ["meta", "note", "pin", "role"] },
+		) {}
+		const ClientJson = recordJsonOf(Client);
+		for (const meta of [{ a: { b: "s3cret" } }, ["s3cret"], "s3cret", 1]) {
+			const sent = JSON.parse(
+				JSON.stringify(new Client({ meta, pin: 1, role: "a" }).toJSON()),
+			);
+			expect(JSON.stringify(sent)).not.toContain("s3cret");
+			expect(parsedValue(ClientJson.safeParse(sent))).toEqual(sent);
+		}
+		// One scalar is still text.
+		const wrong = { ...new Client({ meta: 1, pin: 1, role: "a" }).toJSON() };
+		expect(
+			ClientJson.safeParse({ ...wrong, pin: 1, role: 2 }).issues?.map(
+				({ path }) => path[0],
+			),
+		).toEqual(["pin", "role"]);
+	});
+
 	test("refuses what is not a record class", () => {
 		expect(() => recordJsonOf({} as never)).toThrow(InvalidRecordJson);
 	});

@@ -1787,6 +1787,137 @@
 			"additionalProperties": false,
 			"description": "Entities (a record plus id, createdAt, updatedAt, deletedAt), by name."
 		},
+		"views": {
+			"type": "object",
+			"patternProperties": {
+				"^[A-Z][A-Za-z0-9]*$": {
+					"type": "object",
+					"required": ["of", "fields"],
+					"properties": {
+						"of": {
+							"type": "string",
+							"pattern": "^[A-Z][A-Za-z0-9]*$",
+							"description": "The entity, record or blueprint it is of."
+						},
+						"include": {
+							"type": "object",
+							"patternProperties": {
+								"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^[A-Z][A-Za-z0-9]*$"
+										},
+										{
+											"type": "object",
+											"required": ["count"],
+											"properties": {
+												"count": {
+													"type": "boolean",
+													"const": true
+												}
+											},
+											"additionalProperties": false
+										}
+									]
+								}
+							},
+							"minProperties": 1,
+							"description": "For the result of a find with include: the entity of the children, or { \"count\": true }. Paths start at $.entity and $.<include>."
+						},
+						"fields": {
+							"type": "object",
+							"patternProperties": {
+								"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^\\$(\\.[A-Za-z0-9_]+)*$"
+										},
+										{
+											"type": "object",
+											"required": ["view", "of"],
+											"properties": {
+												"view": {
+													"type": "string",
+													"pattern": "^[A-Z][A-Za-z0-9]*$"
+												},
+												"of": {
+													"type": "string",
+													"pattern": "^\\$(\\.[A-Za-z0-9_]+)*$"
+												}
+											},
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"required": ["run", "fn", "returns"],
+											"properties": {
+												"run": {
+													"type": "string"
+												},
+												"fn": {
+													"type": "object",
+													"required": ["import"],
+													"properties": {
+														"import": {
+															"type": "string",
+															"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+															"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
+														}
+													},
+													"additionalProperties": false
+												},
+												"args": {
+													"type": "array",
+													"items": {}
+												},
+												"params": {
+													"anyOf": [
+														{
+															"type": "string",
+															"pattern": "^[A-Z][A-Za-z0-9]*$",
+															"description": "The name of a declared blueprint."
+														},
+														{
+															"type": "object",
+															"required": ["fields"],
+															"properties": {
+																"fields": {
+																	"type": "object",
+																	"patternProperties": {
+																		"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+																			"$ref": "#/$defs/Field"
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Fields by key."
+																}
+															},
+															"additionalProperties": false
+														}
+													],
+													"description": "A blueprint by name (\"RegisterInput\") or declared in place ({ \"fields\": {...} })."
+												},
+												"returns": {
+													"$ref": "#/$defs/Field"
+												}
+											},
+											"additionalProperties": false
+										}
+									]
+								}
+							},
+							"minProperties": 1,
+							"description": "Each a path (\"$.author.name\"), { \"view\", \"of\" } for a view of a value or of each item of a list, or { \"run\", \"fn\", \"returns\" }, a function given paths."
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"additionalProperties": false,
+			"description": "What a response shows of an entity, a record or a blueprint, by name. A view is a blueprint too: name it as a response or a field, and make it with { \"return\": { \"view\": \"PostView\", \"of\": \"$posts\" } }."
+		},
 		"environments": {
 			"type": "object",
 			"patternProperties": {

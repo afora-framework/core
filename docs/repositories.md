@@ -644,6 +644,7 @@ The result is `{ entity, <include>: ... }` in place of the entity: a list of tho
 - With [`lock: true`](#lock-a-row) beside `include`, `findBy<Key>` holds the row of the parent, not those of its children.
 - What is not possible throws `InvalidRepositoryQuery` before anything is read: a repository whose `parents` do not name the one read, an unknown key or option.
 - The provider reads the children of many parents in one query, `capabilities.groups` (`inMemoryProvider` and `@afora/drizzle` do; `@afora/dynamodb` does not). Over one that does not, an include throws `InvalidRepositoryDeclaration`, never a query per parent. For the `include` of a [step](use-cases.md#children-with-a-find) this is checked when the application is declared, or on `app.start()` for a provider made then.
+- To answer with some keys of the entity and of its children, declare a [view](use-cases.md#a-view-as-the-response) of the result.
 - A class that replaces a read hands on the options too, `super.findById(id, options)` and not `super.findById(id)`. One that drops them drops the `include` too, and the caller gets the entity alone.
 - A test that replaces the read of the parent gives the whole answer, `{ entity, languages: [] }`.
 
