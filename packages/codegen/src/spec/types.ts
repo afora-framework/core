@@ -70,6 +70,24 @@ export interface MoneyField extends FieldModifiers {
 	readonly money: MoneyOptionsSpec;
 }
 
+/** What a sequence is counted by (`sequenceOf`): a key of the entity, or nothing. */
+export interface SequenceOptionsSpec {
+	/**
+	 * The key whose values each have their own numbers, as `projectId`.
+	 * Without it, the whole repository counts, or each tenant of one with a
+	 * `scope`.
+	 */
+	readonly per?: string;
+}
+
+/**
+ * A key of an entity holding a number `create` assigns, counted from 1
+ * (`ctx.sequence`): no input takes it, and it never changes.
+ */
+export interface SequenceField {
+	readonly sequence: SequenceOptionsSpec;
+}
+
 /** A nested object, declared in place. */
 export interface InlineField extends FieldModifiers {
 	readonly fields: Readonly<Record<string, FieldSpec>>;
@@ -100,6 +118,7 @@ export type FieldSpec =
 	| EnumField
 	| FileField
 	| MoneyField
+	| SequenceField
 	| InlineField
 	| VariantField;
 
@@ -296,6 +315,13 @@ export interface ProviderTablesEntry {
 	readonly module?: string;
 	/** The SQL dialect of the tables, or several (`["sqlite", "postgres"]`). */
 	readonly dialect: string | readonly string[];
+	/**
+	 * The factory of the table that counts the sequences,
+	 * `<sequences>("sqlite")`, which the provider takes among its tables as
+	 * `afora_sequences`: generated when an entity stored through the provider
+	 * has a `sequence`.
+	 */
+	readonly sequences?: string;
 }
 
 /** A stage factory of the catalog supplied to codegen: where it comes from. */

@@ -81,7 +81,11 @@ import { declaredRecordNameOf, recordNameOf } from "../record/name";
 import { pluginsOf } from "../record/plugin";
 import { RepositoryDeleteRestricted } from "../repository/exceptions";
 import { providerDescriptionOf } from "../repository/provider";
-import { assertGeneratedIds, isRepository } from "../repository/repository";
+import {
+	assertGeneratedIds,
+	assertSequences,
+	isRepository,
+} from "../repository/repository";
 import {
 	assertScopes,
 	bindRepository,
@@ -2275,6 +2279,11 @@ export function applicationOf<
 				(inspectRepository(repository) as RepositoryInspection).entity,
 				through,
 			);
+			assertSequences(
+				name,
+				(inspectRepository(repository) as RepositoryInspection).entity,
+				through,
+			);
 		}
 	}
 
@@ -2631,6 +2640,7 @@ export function applicationOf<
 				) as RepositoryInspection;
 				if (inspection.actions.includes("create")) {
 					assertGeneratedIds(name, inspection.entity, made);
+					assertSequences(name, inspection.entity, made);
 				}
 				if (inspection.scope !== undefined) assertScopes(key, made);
 			}

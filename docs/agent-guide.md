@@ -48,6 +48,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
 - One of several objects (variantOf): `{ "variant": { "key": "type", "of": { "click": "Click", "visit": { "fields": { "path": "string" } } } } }`.
   Each value of `of` is a declared blueprint, record or entity, or fields in place; none declares `key`, which the field
   adds with the name of the variant (`{ "type": "click", ... }`). `optional` and `list` apply; an entity among them needs a relation.
+- A number `create` assigns, 1, 2, 3 in each shop, only in an entity: `{ "sequence": { "per": "shopId" } }`.
 - A property of your own: `{ "base": "integer", "with": {...} }`, `{ "enum": [...] }`, `{ "file": {...} }`, `{ "money": {...} }`, or
   `{ "opaque": true, "import": "./my-property" }` for a hand-written one (imported as it is).
 
