@@ -1,8 +1,9 @@
 # Changelog
 
-## 27.1.0-rc.2 — 2026-12-19
+## 27.1.0-rc.2 — 2026-12-22
 
 - `validateSpec` refuses `find` step query arguments that are not valid query options (with `suggestion: "where"` when the key names a field of the entity), unknown `where` keys, and invalid `limit`, `offset`, `withDeleted`, `withExpired` or `orderBy` values (#459). See the [root CHANGELOG](../../CHANGELOG.md).
+- `multipleOf` in the validators that `afora-codegen validators` writes follows TypeBox 1.4.9: the remainder of a decimal is compared by the size of the value, no longer by a fixed tolerance. Generate them again to take it.
 
 ## 27.1.0-rc.1 — 2026-12-15
 

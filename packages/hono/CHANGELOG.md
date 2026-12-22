@@ -1,8 +1,8 @@
 # Changelog
 
-## 27.1.0-rc.2 — 2026-12-19
+## 27.1.0-rc.2 — 2026-12-22
 
-A candidate of 27.1.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).
+- The peer range takes hono 5 beside hono 4.13.14 or later. The tests of the sink pass on both.
 
 ## 27.1.0-rc.1 — 2026-12-15
 

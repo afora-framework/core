@@ -1,6 +1,6 @@
 # Changelog
 
-## 27.1.0-rc.2 — 2026-12-19
+## 27.1.0-rc.2 — 2026-12-22
 
 The second release candidate of 27.1. It fixes the two bugs found in the agent-built evaluation of 27.1.0-rc.1 (#458).
 
@@ -14,6 +14,8 @@ The second release candidate of 27.1. It fixes the two bugs found in the agent-b
 ### The agent-built evaluation
 
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
+- `@afora/hono` takes hono 5 beside hono 4.13.14 or later. The Bun and Workers adapters of hono 5 are packages of their own, `@hono/bun` and `@hono/cloudflare-workers`, and the README of `@afora/ws` imports them from there.
+- The validators of `afora-codegen validators` check `multipleOf` as TypeBox 1.4.9 does.
 
 ## 27.1.0-rc.1 — 2026-12-15
 

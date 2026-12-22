@@ -44,7 +44,8 @@
 		},
 		"packages/ws": {
 			"entry": ["src/index.ts", "tests/**/*.test.ts"],
-			"project": ["src/**/*.ts", "tests/**/*.ts"]
+			"project": ["src/**/*.ts", "tests/**/*.ts"],
+			"ignoreDependencies": ["@hono/bun", "hono"]
 		},
 		"packages/drizzle": {
 			"entry": ["src/index.ts", "src/**/*.test.ts"],
