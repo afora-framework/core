@@ -361,8 +361,9 @@ function guardOf(useCase: Json, repository: string, entity: unknown): Guard {
 			? step.build === entity
 			: isHere(step.find ?? step.create ?? step.update ?? step.delete);
 		if (isText(step.as)) bound.set(step.as, here);
-		// What it answers is not a check.
-		if (step.return !== undefined || !textsIn(step).some(ofCaller)) continue;
+		// What it answers is not a check; the `when` it answers under may be one.
+		const { return: _answer, ...checked } = step;
+		if (!textsIn(checked).some(ofCaller)) continue;
 		if (step.ensure === "equals") {
 			const other = ofCaller(step.other) ? step.value : step.other;
 			const [, root = "", key = ""] =
