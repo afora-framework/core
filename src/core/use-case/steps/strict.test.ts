@@ -263,6 +263,35 @@ describe("strictSteps", () => {
 					{ return: {} },
 				],
 			}),
+			useCaseOf({
+				name: "QueryOptions",
+				blueprint: SignUp,
+				response: Empty,
+				dependencies: { users: Users },
+				strictSteps: true,
+				steps: [
+					// @ts-expect-error: email is a field, not a query option
+					{ find: "users.count", args: [{ email: "$input.email" }], as: "c1" },
+					{
+						find: "users.findMany",
+						// @ts-expect-error: email is a field, not a query option
+						args: [{ email: "$input.email" }],
+						as: "m1",
+					},
+					{
+						find: "users.exists",
+						// @ts-expect-error: email is a field, not a query option
+						args: [{ email: "$input.email" }],
+						as: "e1",
+					},
+					{
+						find: "users.count",
+						args: [{ where: { email: "$input.email" } }],
+						as: "c2",
+					},
+					{ return: {} },
+				],
+			}),
 		];
 		expect(typeof declare).toBe("function");
 	});
