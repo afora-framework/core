@@ -30,7 +30,7 @@ import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
 import { isEntity } from "../entity/entity";
 import { type EntityEvent, eventMark, returnEvents } from "../entity/event";
 import { keepEventStates } from "../entity/event-state";
-import { recordsSnapshot } from "../entity/snapshot";
+import { attemptRecords, type RecordsAttempt } from "../entity/snapshot";
 import {
 	type AnyEnvironment,
 	type EnvironmentValue,
@@ -659,7 +659,8 @@ function retryRefusalOf(state: ExecutionState): string | undefined {
  * one of its own, a savepoint in SQL: a statement that fails on Postgres
  * aborts the transaction it is in, and the next attempt would fail with it.
  * The events queued before the attempt go back to their entities, and in a
- * transaction what is reached from `held` is as it was, as its rows are.
+ * transaction the entities it changed are as they were, as their rows are
+ * (without `AsyncLocalStorage`, those reached from `held`).
  */
 async function attemptIn<Result>(
 	state: ExecutionState,
@@ -670,7 +671,7 @@ async function attemptIn<Result>(
 	const collected = state.events.length;
 	const mark = eventMark();
 	const [only] = scope?.providers ?? [];
-	let putBack: (() => void) | undefined;
+	let records: RecordsAttempt | undefined;
 	try {
 		const [declared, provider] = only ?? [];
 		if (
@@ -680,7 +681,8 @@ async function attemptIn<Result>(
 		) {
 			return await run();
 		}
-		putBack = recordsSnapshot(held());
+		const attempted = attemptRecords(held);
+		records = attempted;
 		const providers = new Map(scope.providers);
 		// A `try` may come after a write, which the steps in it come after too.
 		if (written.has(scope.providers)) written.add(providers);
@@ -689,7 +691,8 @@ async function attemptIn<Result>(
 			state.scope = { ...scope, providers };
 			if (childScope) state.childScope = { ...childScope, providers };
 			try {
-				return await run();
+				// In here, as a driver may call this from a context of its own.
+				return await attempted.run(run);
 			} finally {
 				state.scope = scope;
 				state.childScope = childScope;
@@ -699,8 +702,10 @@ async function attemptIn<Result>(
 		return result;
 	} catch (error) {
 		returnEvents(state.events.splice(collected), mark);
-		putBack?.();
+		records?.undo();
 		throw error;
+	} finally {
+		records?.end();
 	}
 }
 

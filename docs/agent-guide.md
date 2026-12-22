@@ -161,7 +161,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
 - Experimental: `{ "try": [steps], "catch": [{ "on": ["<exception name>"], "when": {...}, "as": "error", "steps": [steps] }] }` goes on after an error: the first entry
   whose `on` and `when` match runs (one with neither is for every error, last), `$error.name` is all it gets, and an error no entry is for passes through.
   Prefer `on`: an entry with neither also handles a refusal of access or of the tenant.
-  With `"transaction": true` what the `try` wrote is undone first, and the entities in scope are as before it; without it, both stay.
+  With `"transaction": true` what the `try` wrote is undone first, and the entities it changed are as before it; without it, both stay.
 - Values: `"$input.key"`, `"$context.key"`, `"$env.<dependency>.VAR"`, `"$name.path.0"` (a bound result); `"$now"` (the time of the call, ISO in UTC); a literal;
   `{ "literal": "$5" }` for a string that starts with $; an object/array of values; or, experimental, `{ "expr": <condition as above> }`:
   a default `{ "expr": { "coalesce": ["$input.status", "open"] } }`, an id `{ "expr": { "concat": ["$a.id", ":", "$b.id"] } }`
