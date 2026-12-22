@@ -24,9 +24,9 @@ export interface StepHost {
 	/**
 	 * Runs `run`, one attempt of a step: in a transaction of its own inside the
 	 * one of the call, when it has one, and when it fails, without the events
-	 * it collected. The entities reached from what `held` gives are then as they
-	 * were before it, as their rows are; without a transaction they stay as the
-	 * attempt left them.
+	 * it collected. The entities it changed are then as they were before it, as
+	 * their rows are (without `AsyncLocalStorage`, those reached from what `held`
+	 * gives); without a transaction they stay as the attempt left them.
 	 */
 	readonly attempt: <Result>(
 		run: () => Promise<Result>,

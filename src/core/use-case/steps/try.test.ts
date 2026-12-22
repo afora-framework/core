@@ -17,6 +17,7 @@ import {
 	resetApplication,
 } from "../../../index";
 import { memoryPublisher } from "../../../testing";
+import { resetChanges } from "../../record/changes";
 import {
 	Empty,
 	invalidStep,
@@ -714,6 +715,265 @@ describe.each(RUNNERS)("try, on %s", (_, runner) => {
 				false,
 			);
 			expect(result).toEqual({ title: "tried", version: v(3), events: 1 });
+		});
+	});
+
+	describe("the entities a list changed, wherever they are held", () => {
+		class Doc extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{
+				versioned: true,
+				change: ["title"],
+				onCreate: () => DocCreated,
+				onUpdate: () => DocUpdated,
+			},
+		) {}
+		const DocCreated: EventDefinition = eventOf("doc.created", Doc);
+		const DocUpdated: EventDefinition = eventOf("doc.updated", Doc);
+		/** Keeps an entity where nothing that walks plain values finds it. */
+		class Holder {
+			constructor(readonly doc: Doc) {}
+		}
+		const docsRepository = () =>
+			repositoryOf({
+				entity: Doc,
+				provider: inMemoryProvider(),
+				actions: ["create", "findById", "findMany", "update"],
+			});
+		type Docs = ReturnType<typeof docsRepository>;
+		type Reach = { readonly dependencies: { readonly docs: Docs } };
+		const fail = { run: "fail", fn: refuse };
+
+		/** Runs `steps` in a transaction; `docs` is its repository. */
+		const running = (docs: Docs, steps: readonly unknown[]) => {
+			const Edit = stepsCase({
+				blueprint: blueprintOf((ctx) => ({ id: ctx.optional.string })),
+				response: Text,
+				dependencies: { docs },
+				steps: [...steps, answer("done")],
+			});
+			const Editing = commandOf({
+				name: "Editing",
+				transaction: true,
+				useCases: { run: Edit as never },
+			});
+			const run = Editing.run as (
+				op: string,
+				input: object,
+			) => Promise<unknown>;
+			return (id?: string) => run("run", id === undefined ? {} : { id });
+		};
+		const hold = {
+			run: "hold",
+			fn: async (id: string, { dependencies }: Reach) =>
+				new Holder((await dependencies.docs.findById(id)) as Doc),
+			args: ["$input.id"],
+			as: "held",
+		};
+		const edit = (name: string, title: string, saved = true) => ({
+			run: name,
+			fn: async ({ doc }: Holder, { dependencies }: Reach) => {
+				doc.change.title(title);
+				if (saved) await dependencies.docs.update(doc);
+			},
+			args: ["$held"],
+		});
+
+		test("one held by an instance of a class is put back (#607)", async () => {
+			const docs = docsRepository();
+			const { id } = await docs.create(new Doc({ title: "stored" }));
+			let title: string | undefined;
+			await running(docs, [
+				hold,
+				{
+					try: [edit("edit", "tried"), fail],
+					catch: [
+						{
+							steps: [
+								{
+									run: "read",
+									fn: ({ doc }: Holder) => {
+										title = doc.title;
+									},
+									args: ["$held"],
+								},
+								edit("again", "caught"),
+							],
+						},
+					],
+				},
+			])(id);
+			expect(title).toBe("stored");
+			expect(await docs.findById(id)).toMatchObject({
+				title: "caught",
+				version: 2,
+			});
+		});
+
+		test("one a list inside changed without failing is put back by the list around it (#607)", async () => {
+			const docs = docsRepository();
+			const { id } = await docs.create(new Doc({ title: "stored" }));
+			await running(docs, [
+				hold,
+				{
+					try: [
+						{ try: [edit("inner", "inner")], catch: [{ steps: [] }] },
+						edit("outer", "outer", false),
+						fail,
+					],
+					catch: [{ steps: [edit("again", "caught")] }],
+				},
+			])(id);
+			expect(await docs.findById(id)).toMatchObject({
+				title: "caught",
+				version: 2,
+			});
+		});
+
+		test("one built or read in the list is as it was then, with its events (#607)", async () => {
+			const docs = docsRepository();
+			const { id } = await docs.create(new Doc({ title: "stored" }));
+			const kept: Doc[] = [];
+			await running(docs, [
+				{
+					try: [
+						{
+							run: "make",
+							fn: async (key: string, { dependencies }: Reach) => {
+								const made = new Doc({ title: "made" });
+								const read = (await dependencies.docs.findById(key)) as Doc;
+								kept.push(made, read);
+								await dependencies.docs.create(made);
+								read.change.title("tried");
+								await dependencies.docs.update(read);
+							},
+							args: ["$input.id"],
+						},
+						fail,
+					],
+					catch: [{ steps: [] }],
+				},
+			])(id);
+			const [made, read] = kept as [Doc, Doc];
+			expect(await docs.findMany()).toHaveLength(1);
+			expect(made.pullEvents().map(({ name }) => name)).toEqual([
+				"doc.created",
+			]);
+			expect(read).toMatchObject({ title: "stored", version: 1 });
+			expect(read.pullEvents()).toEqual([]);
+		});
+
+		test("what another call changes meanwhile stays (#607)", async () => {
+			const docs = docsRepository();
+			const others = docsRepository();
+			const { id } = await docs.create(new Doc({ title: "stored" }));
+			const other = await others.create(new Doc({ title: "other" }));
+			let title: string | undefined;
+			const started = Promise.withResolvers<void>();
+			const changed = Promise.withResolvers<void>();
+			const failing = running(docs, [
+				hold,
+				{
+					try: [
+						edit("edit", "tried"),
+						{
+							run: "wait",
+							fn: async () => {
+								started.resolve();
+								await changed.promise;
+							},
+						},
+						fail,
+					],
+					catch: [{ steps: [edit("again", "caught")] }],
+				},
+			])(id);
+			await started.promise;
+			await running(others, [
+				hold,
+				{
+					try: [
+						edit("edit", "changed"),
+						{
+							run: "wait",
+							fn: async ({ doc }: Holder) => {
+								changed.resolve();
+								await failing;
+								title = doc.title;
+							},
+							args: ["$held"],
+						},
+					],
+					catch: [{ steps: [] }],
+				},
+			])(other.id);
+			expect(title).toBe("changed");
+			expect(await docs.findById(id)).toMatchObject({ title: "caught" });
+			expect(await others.findById(other.id)).toMatchObject({
+				title: "changed",
+			});
+		});
+
+		test("a list in an each does not read again what is in scope (#607)", async () => {
+			/** How many items of a list of `size` in scope a `try` per item reads. */
+			const reads = async (size: number): Promise<number> => {
+				let count = 0;
+				const items = Array.from(
+					{ length: size },
+					(_, index) => new Doc({ title: `${index}` }),
+				);
+				const counted = new Proxy(items, {
+					get(target, key, receiver) {
+						if (typeof key === "string" && /^\d+$/.test(key)) count++;
+						return Reflect.get(target, key, receiver);
+					},
+				});
+				await running(docsRepository(), [
+					{ run: "all", fn: () => counted, as: "all" },
+					{
+						each: "$all",
+						item: "one",
+						steps: [
+							{
+								try: [{ change: "$one", key: "title", value: "tried" }, fail],
+								catch: [{ steps: [] }],
+							},
+						],
+					},
+				])();
+				expect(items.map(({ title }) => title)).toEqual(
+					items.map((_, index) => `${index}`),
+				);
+				return count;
+			};
+			const some = await reads(20);
+			expect(some).toBeGreaterThan(0);
+			expect(await reads(200)).toBe(some * 10);
+		});
+
+		test("without AsyncLocalStorage, those in scope are put back (#607)", async () => {
+			resetChanges({ asyncContext: false });
+			try {
+				const docs = docsRepository();
+				const { id } = await docs.create(new Doc({ title: "stored" }));
+				await running(docs, [
+					{ find: "docs.findById", args: ["$input.id"], as: "doc" },
+					{
+						try: [
+							{ change: "$doc", key: "title", value: "tried" },
+							{ update: "docs", value: "$doc" },
+							fail,
+						],
+						catch: [{ steps: [{ update: "docs", value: "$doc" }] }],
+					},
+				])(id);
+				expect(await docs.findById(id)).toMatchObject({
+					title: "stored",
+					version: 2,
+				});
+			} finally {
+				resetChanges();
+			}
 		});
 	});
 

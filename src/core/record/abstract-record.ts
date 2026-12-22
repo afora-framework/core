@@ -24,6 +24,7 @@ import type { Issue, ParseResult } from "../parse/types/parse.interface";
 import { standardOfClass } from "../standard/standard";
 import type { StandardSchemaV1 } from "../standard/standard-schema";
 import { Meta } from "../symbols/meta";
+import { noteChange } from "./changes";
 import { derivedKeysOf, isReadingStored } from "./derived-keys";
 import {
 	InvalidRecordValue,
@@ -521,6 +522,7 @@ export function storeRecordValue(
 	if (result.issues) throw exceptionOfIssues(result.issues, source);
 	const next = result.value;
 
+	noteChange(record);
 	const { [key]: _, ...rest } = current;
 	values.set(
 		record,

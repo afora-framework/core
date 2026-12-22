@@ -22,7 +22,7 @@
 - A value of a step takes an expression inside `expr`: `{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } }`. `strictSteps` types what it gives. Experimental (#609).
 - The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).
 - The step `increment` adds to number keys of a stored entity in one atomic write: `{ increment: "counters", id: "$counterId", by: { used: 1 }, create: { metric: "$input.metric" }, as: "counter" }`. Concurrent calls lose nothing, `create` makes the entity when the id holds none, and `as` binds it as stored. Experimental. See [Counters](docs/use-cases.md#counters) (#605).
-- `try` holds a list of steps, and its `catch` the steps that follow an error: `{ try: [...], catch: [{ on: ["AddressRefused"], when, as: "error", steps: [...] }] }`. The first entry that is for the error runs, by its name, by a condition or by both, and any other error passes through. In a transaction, what the failed list wrote is undone with its events and its jobs before the `catch` runs, also after an earlier write, and the entities in scope are put back as they were, `version` and deletion included; without one, it all stays. The attempts of a `retry` in a transaction put the entities back too. `as` gives the name of the error and not its message. Its span has the name in `afora.step.handled`. Experimental. See [Steps after an error](docs/use-cases.md#steps-after-an-error) (#607).
+- `try` holds a list of steps, and its `catch` the steps that follow an error: `{ try: [...], catch: [{ on: ["AddressRefused"], when, as: "error", steps: [...] }] }`. The first entry that is for the error runs, by its name, by a condition or by both, and any other error passes through. In a transaction, what the failed list wrote is undone with its events and its jobs before the `catch` runs, also after an earlier write, and the entities it changed are put back as they were, `version` and deletion included; without one, it all stays. The attempts of a `retry` in a transaction put the entities back too. `as` gives the name of the error and not its message. Its span has the name in `afora.step.handled`. Experimental. See [Steps after an error](docs/use-cases.md#steps-after-an-error) (#607).
 - `service` calls a method of a service from the steps: `{ service: "search.index", args: ["$saved"], as: "indexed" }`. It is the call of a hand-written `execute`: the same scope, overrides and span, and `catch` and `retry` apply. `strictSteps` types the method, its `args` and its result. In an `afora.json` the dependency on the service is derived, and `check` reports an unknown method and a wrong number of `args` for a service whose catalog entry states its `methods`, as those of `@afora/mail`, `@afora/storage` and `@afora/payments` do. A transaction does not cover the call. Experimental. See [A call to a service](docs/use-cases.md#a-call-to-a-service) (#356).
 
 ### Repositories
@@ -30,11 +30,6 @@
 - A read takes `include`, which loads with each entity the children of a repository whose `parents` name the one read, or their number: `Projects.findById(id, { include: { languages: { repository: Languages, limit: 20 }, versions: { repository: Versions, count: true } } })` gives `{ entity, languages, versions }`. Each include is one query, whatever the number of parents, and `limit` is per parent. Experimental. See [Include](docs/repositories.md#include) (#355).
 - `ProviderQuery` has `group`, and `ProviderCapabilities` has `groups`: a provider that sets it reads the children of many parents in one query. The in-memory provider and `@afora/drizzle` do. `providerContract` has the cases (#355).
 - `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of its `multipleOf`. It was stored, and the row could no longer be read. The error is `InvalidRepositoryIncrement`, answered with 400 (#605).
-
-### Records and entities
-
-- **`derive`, an option of `recordOf` and `entityOf`, fills a key when a new value leaves it out.** `{ derive: { slug: "title" } }` copies another key, or a path inside an object, and the copy goes through its own field. A function of the other keys works too, in TypeScript. The key becomes optional in the types of the input, in the standard `create` and `register`, in OpenAPI and in the generated client. What a repository reads is never derived. The copies are part of `afora.json` and of `describe()`. See [Derived keys](docs/records.md#derived-keys) (#416).
-- `toOpenAPI(field, { input: true })` gives the schema of what is given: a derived key is not `required` (#416).
 
 ### Views
 
@@ -55,6 +50,11 @@
 - `afora.json` takes `"lock": true` on a `find` step. The new issues are `invalid_lock` and `lock_without_transaction`, a derived command that holds a lock gets `"transaction": true`, and `read_then_write_without_transaction` names the lock (#606).
 - An override of `findBy<Key>` that leaves the options out no longer goes unnoticed: a lock it dropped throws `InvalidRepositoryQuery`. The example of an override in the documentation reads through `this`, which has the transaction of the call (#606).
 - `providerContract` checks, over a provider with `capabilities.locks`, that concurrent transactions which lock one row keep a limit (#606).
+
+### Records and entities
+
+- **`derive`, an option of `recordOf` and `entityOf`, fills a key when a new value leaves it out.** `{ derive: { slug: "title" } }` copies another key, or a path inside an object, and the copy goes through its own field. A function of the other keys works too, in TypeScript. The key becomes optional in the types of the input, in the standard `create` and `register`, in OpenAPI and in the generated client. What a repository reads is never derived. The copies are part of `afora.json` and of `describe()`. See [Derived keys](docs/records.md#derived-keys) (#416).
+- `toOpenAPI(field, { input: true })` gives the schema of what is given: a derived key is not `required` (#416).
 
 ### Limits
 
