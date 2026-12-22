@@ -277,6 +277,7 @@ export { toOpenAPI } from "./core/openapi/openapi";
 export type { JSONSchema } from "./core/openapi/types/json-schema.interface";
 export type {
 	OpenAPIComponents,
+	OpenAPIFieldOptions,
 	OpenAPIOptions,
 	OpenAPISchema,
 } from "./core/openapi/types/openapi.interface";
@@ -389,12 +390,15 @@ export type {
 } from "./core/record/types/plugin.interface";
 export type {
 	DeclaredRecordInstance,
+	DerivedInput,
 	IRecord,
 	MarkedUniqueKey,
 	Masked,
 	RecordChange,
 	RecordChanges,
 	RecordConstructor,
+	RecordDeriveOption,
+	RecordDeriveSource,
 	RecordEffect,
 	RecordEffects,
 	RecordJson,

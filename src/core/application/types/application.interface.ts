@@ -804,6 +804,14 @@ export interface RecordDescription {
 	};
 	readonly plugins: readonly RecordPluginDescriptor[];
 	/**
+	 * What fills each key of the `derive` option when a new record is given
+	 * none: the key or the path it is copied from, or `{ kind: "opaque" }` for
+	 * a function, which a spec cannot hold. Present only when it has some.
+	 */
+	readonly derive?: Readonly<
+		Record<string, string | { readonly kind: "opaque" }>
+	>;
+	/**
 	 * The events of an entity: those of each lifecycle cycle and those its
 	 * methods declare with `emits`, each with its name and whether `eventOf`
 	 * was given a handler. Present only when it has some.

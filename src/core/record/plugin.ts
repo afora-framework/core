@@ -6,6 +6,7 @@ import type {
 } from "../blueprint/types/blueprint.interface";
 import { Kind } from "../symbols/kind";
 import { RESERVED_RECORD_KEYS } from "./abstract-record";
+import { type DerivedSource, derivedSourcesOf } from "./derived-keys";
 import { InvalidRecordPlugin, RecordPluginConflict } from "./exceptions";
 import type {
 	AnyRecordPlugin,
@@ -276,6 +277,7 @@ export interface AppliedPlugins {
 	readonly sensitive: readonly string[];
 	readonly unique: readonly string[];
 	readonly change: readonly string[];
+	readonly derive: ReadonlyMap<string, DerivedSource>;
 	readonly descriptors: Readonly<Record<string, PropertyDescriptor>>;
 	readonly hooks: readonly RecordPluginHook[];
 }
@@ -375,6 +377,9 @@ export function applyPlugins(
 		sensitive: flat.flatMap((plugin) => plugin.options.sensitive),
 		unique: flat.flatMap((plugin) => plugin.options.unique),
 		change: flat.flatMap((plugin) => plugin.options.change),
+		derive: new Map(
+			flat.flatMap((plugin) => [...derivedSourcesOf(plugin.record)]),
+		),
 		descriptors,
 		hooks: Object.freeze(hooks),
 	};

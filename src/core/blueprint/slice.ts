@@ -1,4 +1,5 @@
 import { AbstractRecord } from "../record/abstract-record";
+import { derivedSourcesOf } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
 import { declareRecord } from "../record/record";
 import { blueprintFromProperties } from "./blueprint";
@@ -130,6 +131,7 @@ function slicedRecordOf(
 			sensitive: kept(sensitive),
 			unique: kept(unique),
 			change: kept(change),
+			derive: keptDerive(Original, blueprint.properties),
 		},
 		recordNameOf(Original),
 	);
@@ -142,6 +144,34 @@ function slicedRecordOf(
 		},
 	});
 	return Sliced as unknown as AnyRecordClass;
+}
+
+/**
+ * What a slice of `Original` still derives: the keys copied from a path the
+ * slice has too. A function reads the whole value, which a slice is not.
+ */
+function keptDerive(
+	Original: AnyRecordClass,
+	properties: IBlueprintCollection,
+): Record<string, string> | undefined {
+	const kept = [...derivedSourcesOf(Original)].filter(
+		(entry): entry is [string, string] =>
+			Object.hasOwn(properties, entry[0]) &&
+			typeof entry[1] === "string" &&
+			hasPath(properties, entry[1]),
+	);
+	return kept.length === 0 ? undefined : Object.fromEntries(kept);
+}
+
+/** Whether `path` names a key of `properties`, through nested objects. */
+function hasPath(properties: IBlueprintCollection, path: string): boolean {
+	if (Object.hasOwn(properties, path)) return true;
+	let fields: IBlueprintCollection | undefined = properties;
+	for (const segment of path.split(".")) {
+		if (fields === undefined || !Object.hasOwn(fields, segment)) return false;
+		fields = propertiesOfField(fields[segment]);
+	}
+	return true;
 }
 
 function sliceField(

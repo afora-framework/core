@@ -21,6 +21,7 @@ import { isExportedException } from "../exception/exported";
 import type { JsonValue } from "../json";
 import { isProperty } from "../property/is-property";
 import { propertyLineageOf } from "../property/lineage";
+import { derivedSourcesOf } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
 import { rawTypeOf } from "../schema/schema";
 import type { ISchema } from "../schema/types/schema.interface";
@@ -325,9 +326,19 @@ class ContractsWriter {
 				? this.masked(field)
 				: this.field(field);
 		}
+		// A function cannot be written, nor a path through a key described masked.
+		const derive = [...derivedSourcesOf(Record)].filter(
+			([, source]) =>
+				typeof source === "string" &&
+				(Object.hasOwn(properties, source) ||
+					!sensitive.includes(source.split(".")[0] as string)),
+		);
 		const description: Json = {
 			fields,
 			...(sensitive.length > 0 ? { sensitive: [...sensitive] } : {}),
+			...(derive.length > 0
+				? { derive: Object.fromEntries(derive) as Json }
+				: {}),
 		};
 		if (entity) {
 			const id = this.id(Record, name);

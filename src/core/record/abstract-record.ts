@@ -14,11 +14,17 @@ import {
 } from "../blueprint/variant";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
-import { type Complete, collectionParserOf, parseField } from "../parse/parse";
+import {
+	type Complete,
+	collectionParserOf,
+	derivingParserOf,
+	parseField,
+} from "../parse/parse";
 import type { Issue, ParseResult } from "../parse/types/parse.interface";
 import { standardOfClass } from "../standard/standard";
 import type { StandardSchemaV1 } from "../standard/standard-schema";
 import { Meta } from "../symbols/meta";
+import { derivedKeysOf, isReadingStored } from "./derived-keys";
 import {
 	InvalidRecordValue,
 	ReservedRecordKey,
@@ -179,10 +185,18 @@ function constructionOf(record: {
 		const { properties } = record[Meta].blueprint;
 		checkMembers(record, properties);
 		const source = recordNameOf(Class);
-		construction = {
-			source,
-			parse: collectionParserOf(properties, source, true),
-		};
+		const parse = collectionParserOf(properties, source, true);
+		const derived = derivedKeysOf(Class);
+		construction = { source, parse };
+		if (derived !== undefined) {
+			const deriving = derivingParserOf(properties, source, derived, true);
+			construction = {
+				source,
+				// What a store holds is read as it is: only input is derived.
+				parse: (value, made, complete) =>
+					(isReadingStored() ? parse : deriving)(value, made, complete),
+			};
+		}
 		constructions.set(Class, construction);
 	}
 	return construction;

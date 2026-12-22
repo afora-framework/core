@@ -19,7 +19,10 @@ import type { EntityVersion } from "../../core/entity/version";
 import type { OptionalProperty } from "../../core/property/types/optional-property.type";
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
 import type { SequenceMark } from "../../core/property/types/property-type.interface";
-import type { RecordSensitiveKeys } from "../../core/record/types/plugin.interface";
+import type {
+	RecordDerivedKeys,
+	RecordSensitiveKeys,
+} from "../../core/record/types/plugin.interface";
 import type {
 	AnyRepository,
 	AnyRepositoryEntity,
@@ -526,7 +529,15 @@ type Defaulted = {
 	readonly type: { readonly inputDefault: string | number };
 };
 
-/** The input of `create`: the keys of the entity, an entity it holds by `<key>Id`, an enum with a default optional. The hooks see it filled, with `Filled` as `never`. */
+/** The keys the entity derives (`options.derive`), optional in the input of `create`. */
+type DerivedKey<Repository> =
+	EntityOf<Repository> extends {
+		readonly [RecordDerivedKeys]?: infer Key;
+	}
+		? Extract<Key, string>
+		: never;
+
+/** The input of `create`: the keys of the entity, an entity it holds by `<key>Id`, an enum with a default or a derived key optional. The hooks see it filled, with `Filled` as `never`. */
 type CreateInput<Repository, Options, Filled = Defaulted> = {
 	readonly [Key in KeyOf<Repository> as Key extends "id"
 		? NaturalIdKey<Repository>
@@ -549,7 +560,15 @@ type CreateInput<Repository, Options, Filled = Defaulted> = {
 				}
 				? Props<Repository>[Key]
 				: Optional<Props<Repository>[Key]>
-			: Props<Repository>[Key];
+			: Key extends DerivedKey<Repository>
+				? Options extends {
+						readonly route: {
+							readonly path: `${string}{${Key}}${string}`;
+						};
+					}
+					? Props<Repository>[Key]
+					: Optional<Props<Repository>[Key]>
+				: Props<Repository>[Key];
 };
 
 type ChangeKey<Repository> =
