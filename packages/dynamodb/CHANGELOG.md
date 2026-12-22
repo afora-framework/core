@@ -14,6 +14,10 @@
 - A page of `findMany` or `findCursor` whose filter few rows match asks for more items in each request, up to 1,000, instead of a few at a time: 10 requests instead of 250 for one row in 5,000.
 - A write accepts the marker of a unique value the row itself already holds.
 
+## 27.1.0-rc.2 — 2026-12-22
+
+A candidate of 27.1.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 A candidate of 27.1.0, with no changes since 27.1.0-beta.6. See the [root CHANGELOG](../../CHANGELOG.md).

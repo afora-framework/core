@@ -10,6 +10,10 @@
 
 - On Postgres, the index that `drizzleTableOf` declares for an `indexes` entry with `orderBy` matches the order the provider asks for: `COLLATE "C"` on text columns, `ASC NULLS FIRST`, then `id`. A `findMany` it serves sorts only the rows tied on the key when descending, and nothing when ascending. SQLite is unchanged. An existing database keeps its index until you recreate it: see [An index with an `orderBy` on Postgres](README.md#an-index-with-an-orderby-on-postgres).
 
+## 27.1.0-rc.2 — 2026-12-22
+
+A candidate of 27.1.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 A candidate of 27.1.0, with no changes since 27.1.0-beta.6. See the [root CHANGELOG](../../CHANGELOG.md).

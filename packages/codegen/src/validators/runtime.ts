@@ -510,11 +510,12 @@ function isMultipleOf(dividend: number | bigint, divisor: number): boolean {
 	if (typeof dividend === "bigint" || typeof divisor === "bigint") {
 		return BigInt(dividend) % BigInt(divisor) === 0n;
 	}
-	if (Number.isInteger(dividend) && (1 / divisor) % 1 === 0) return true;
 	const mod = dividend % divisor;
+	if (Number.isInteger(dividend)) return mod === 0 || (1 / divisor) % 1 === 0;
+	const rest = Math.abs(mod);
 	return (
-		Math.min(Math.abs(mod), Math.abs(mod - divisor), Math.abs(mod + divisor)) <
-		1e-10
+		Math.min(rest, Math.abs(divisor) - rest) <=
+		Number.EPSILON * Math.abs(dividend)
 	);
 }
 
