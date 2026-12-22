@@ -4,10 +4,12 @@
 
 ### What behaves differently from beta 2
 
-- **`@afora/payments`: a `switch` over the events or the status of a subscription has more cases.** `PaymentEvent` gains `subscription.started`, `subscription.updated` and `subscription.payment_failed`, `Subscription["status"]` gains `"past_due"`, and `PaymentCapability` gains `"findSubscription"`. A `switch` that is exhaustive today stops type checking until it handles them. The Stripe adapter gives `past_due` where it gave `incomplete` for a subscription that is `past_due` or `unpaid` at Stripe, and gives events for webhooks it answered with none (#559).
+- **`@afora/payments`: a `switch` over the events or the status of a subscription has more cases.** `PaymentEvent` gains `subscription.started`, `subscription.updated` and `subscription.payment_failed`, `Subscription["status"]` gains `"past_due"`, and `PaymentCapability` gains `"findSubscription"` and `"subscriptionCheckout"`. A `switch` that is exhaustive today stops type checking until it handles them. The Stripe adapter gives `past_due` where it gave `incomplete` for a subscription that is `past_due` or `unpaid` at Stripe, and gives events for webhooks it answered with none (#557, #559).
 
 ### Payments
 
+- The optional capability `subscriptionCheckout({ plan, customer?, reference, returnUrl, cancelUrl?, quantity? })` opens a page of the gateway where someone subscribes for the first time, and the `reference` comes back in every event that carries the subscription (#557). In the Stripe adapter it is a Checkout Session. `subscribe` does not change. A customer the gateway does not know is the new `PaymentCustomerNotFound`. See [Starting a subscription](docs/payments.md#starting-a-subscription).
+- `memoryGateway().completeCheckout(id)` subscribes as the payer would, and `paymentGatewayContract` covers the capability, with `completeCheckout` in its settings to check the plan and the reference (#557).
 - Subscription changes are events of `@afora/payments` (#559): `subscription.started`, `subscription.updated` and `subscription.payment_failed`, each with the normalized `subscription`. `subscription.cancelled` does not change.
 - `Subscription` has `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference`, all optional (#559).
 - The optional capability `findSubscription(id)` reads a subscription as the gateway holds it now, so that a copy is right even when events arrive twice or out of order (#559). See [Keeping a copy of a subscription](docs/payments.md#keeping-a-copy-of-a-subscription).

@@ -80,6 +80,7 @@ describe("paymentRouterOf", () => {
 			"subscribe",
 			"cancel",
 			"findSubscription",
+			"subscriptionCheckout",
 			"verifyWebhook",
 		]);
 	});

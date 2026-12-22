@@ -8,6 +8,7 @@
 
 ### Added
 
+- The optional capability `subscriptionCheckout`, a page of the gateway where someone subscribes for the first time, the exception `PaymentCustomerNotFound`, and `completeCheckout` of `memoryGateway()` and of the settings of the kit (#557). See [Starting a subscription](../../docs/payments.md#starting-a-subscription).
 - The events `subscription.started`, `subscription.updated` and `subscription.payment_failed`; `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference` of a `Subscription`; the optional capability `findSubscription`; and `raise` of `memoryGateway()` (#559). See [Keeping a copy of a subscription](../../docs/payments.md#keeping-a-copy-of-a-subscription).
 
 ## 27.2.0-beta.2 — 2026-12-21

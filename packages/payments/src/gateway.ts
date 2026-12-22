@@ -6,6 +6,7 @@ import {
 	PaymentCapabilityMissing,
 	PaymentMethodNotSupported,
 } from "./exceptions";
+import { card } from "./methods";
 import { randomAlphanumeric } from "./pix";
 import type {
 	AnyPaymentMethod,
@@ -19,6 +20,8 @@ import type {
 	PaymentIntent,
 	RefundRequest,
 	Subscription,
+	SubscriptionCheckout,
+	SubscriptionCheckoutRequest,
 } from "./types";
 
 /** The capabilities in the order a gateway lists them. */
@@ -29,6 +32,7 @@ export const PAYMENT_CAPABILITIES: readonly PaymentCapability[] = Object.freeze(
 		"subscribe",
 		"cancel",
 		"findSubscription",
+		"subscriptionCheckout",
 		"verifyWebhook",
 	],
 );
@@ -93,8 +97,8 @@ function checkedAmount(
 /**
  * Makes a payment gateway from what it implements: a `name`, the `methods`
  * it takes, `charge` and `find`, and the `capabilities` it has (`capture`,
- * `refund`, `subscribe` with `cancel`, `findSubscription`, `verifyWebhook`).
- * What every gateway must refuse is refused here, before the gateway's own code runs: an amount
+ * `refund`, `subscribe` with `cancel`, `findSubscription`,
+ * `subscriptionCheckout`, `verifyWebhook`). What every gateway must refuse is refused here, before the gateway's own code runs: an amount
  * that is not a positive integer, a method it does not take, a currency the
  * method does not take, an input its blueprint rejects, a capture or refund
  * above what is left or in another currency. The instructions the gateway
@@ -246,6 +250,56 @@ export function paymentGatewayOf<
 			});
 		}
 		return found;
+	};
+	/** A request of `subscriptionCheckout`, checked; its URLs by the rules of the input of `card`. */
+	const checkoutOf = (
+		request: SubscriptionCheckoutRequest,
+	): SubscriptionCheckoutRequest => {
+		if (typeof request !== "object" || request === null) {
+			refuse(name, "subscriptionCheckout takes a request object.");
+		}
+		const { plan, customer, reference, returnUrl, cancelUrl, quantity } =
+			request;
+		for (const [key, value] of Object.entries({ plan, reference })) {
+			if (typeof value !== "string" || !value) {
+				refuse(name, `subscriptionCheckout needs a ${key}.`);
+			}
+		}
+		if (customer !== undefined && (typeof customer !== "string" || !customer)) {
+			refuse(
+				name,
+				"The customer of subscriptionCheckout is the id of one at the gateway; leave it out for a new one.",
+			);
+		}
+		if (
+			quantity !== undefined &&
+			(!Number.isSafeInteger(quantity) || quantity <= 0)
+		) {
+			refuse(
+				name,
+				"The quantity of subscriptionCheckout is a positive integer.",
+			);
+		}
+		const urls = card.input.safeParse(
+			cancelUrl === undefined ? { returnUrl } : { returnUrl, cancelUrl },
+		);
+		if (urls.issues) {
+			return refuse(
+				name,
+				"The URLs of subscriptionCheckout are not valid.",
+				urls.issues,
+			);
+		}
+		return {
+			plan,
+			reference,
+			returnUrl: urls.value.returnUrl,
+			...(urls.value.cancelUrl === undefined
+				? {}
+				: { cancelUrl: urls.value.cancelUrl }),
+			...(customer === undefined ? {} : { customer }),
+			...(quantity === undefined ? {} : { quantity }),
+		};
 	};
 	/**
 	 * Capture and refund of one payment run one after the other in this
@@ -484,6 +538,32 @@ export function paymentGatewayOf<
 				>
 			)(subscriptionId);
 			return subscriptionFoundOf(found, subscriptionId);
+		},
+
+		async subscriptionCheckout(request) {
+			if (implemented.subscriptionCheckout === undefined) {
+				missing("subscriptionCheckout");
+			}
+			const checkout = await (
+				implemented.subscriptionCheckout as NonNullable<
+					PaymentCapabilities["subscriptionCheckout"]
+				>
+			)(checkoutOf(request));
+			const { id, redirectUrl } = (checkout ?? {}) as SubscriptionCheckout;
+			if (
+				typeof id !== "string" ||
+				!id ||
+				card.instructions.safeParse({ redirectUrl }).issues
+			) {
+				throw new InvalidPaymentResponse({
+					source: name,
+					details: {
+						gateway: name,
+						reason: `The gateway "${name}" gave a subscription checkout without an id or a valid redirectUrl.`,
+					},
+				});
+			}
+			return { id, redirectUrl };
 		},
 
 		async verifyWebhook(request) {

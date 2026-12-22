@@ -26,8 +26,8 @@ type RoutedMethod<Routes> = {
  * go to the gateway of the payment's method; a method with no route throws
  * `PaymentMethodNotSupported`. `find` asks each gateway in order until one
  * has the payment, and `findSubscription` each that declares it until one
- * has the subscription. `subscribe` and `cancel` go to the first gateway that
- * declares them. A webhook goes to the gateway of its `route` (a method or
+ * has the subscription. `subscribe`, `cancel` and `subscriptionCheckout` go
+ * to the first gateway that declares them. A webhook goes to the gateway of its `route` (a method or
  * a gateway name); without one, to each gateway that verifies webhooks,
  * until one trusts it.
  *
@@ -125,6 +125,8 @@ export function paymentRouterOf<
 			declaring("subscribe").subscribe(plan, customer),
 		cancel: async (subscriptionId) =>
 			declaring("cancel").cancel(subscriptionId),
+		subscriptionCheckout: async (request) =>
+			declaring("subscriptionCheckout").subscriptionCheckout(request),
 		async findSubscription(subscriptionId) {
 			declaring("findSubscription");
 			for (const gateway of gateways) {

@@ -30,6 +30,8 @@ export interface StripeServer {
 	/** The payer completes the session: paid, or authorized under manual capture. */
 	settle(sessionId: string): void;
 	holds(sessionId: string): boolean;
+	/** Someone subscribes on the page of a session of mode "subscription"; gives the id of the subscription. */
+	subscribeAt(sessionId: string): string;
 	/** Holds `subscription`, a body as Stripe gives it, to be read by its id. */
 	keepSubscription(subscription: Json): void;
 }
@@ -47,6 +49,13 @@ export function settleStripe(sessionId: string): void {
 	server.settle(sessionId);
 }
 
+/** Completes the subscription session `sessionId` on the server that holds it. */
+export function subscribeStripe(sessionId: string): string {
+	const server = stripeServers.find((each) => each.holds(sessionId));
+	if (!server) throw new Error(`no server holds ${sessionId}`);
+	return server.subscribeAt(sessionId);
+}
+
 export function stripeServer(): StripeServer {
 	const sessions = new Map<string, Json>();
 	const intents = new Map<string, Json>();
@@ -59,10 +68,14 @@ export function stripeServer(): StripeServer {
 			status,
 			headers: { "content-type": "application/json" },
 		});
-	const missing = (id: string) => {
+	const missing = (id: string, param?: string) => {
 		const body = clone(errorMissing) as Json;
-		(body.error as Json).message = `No such object: '${id}'`;
-		return json(404, body);
+		Object.assign(body.error as Json, {
+			message: `No such object: '${id}'`,
+			...(param === undefined ? {} : { param }),
+		});
+		// Stripe answers 404 for the object of the path, 400 for one of a parameter.
+		return json(param === undefined ? 404 : 400, body);
 	};
 	const expanded = (session: Json): Json => {
 		const intent =
@@ -89,6 +102,35 @@ export function stripeServer(): StripeServer {
 		const form = new URLSearchParams(body);
 		const parts = url.pathname.split("/").filter(Boolean);
 
+		if (
+			method === "POST" &&
+			url.pathname === "/v1/checkout/sessions" &&
+			form.get("mode") === "subscription"
+		) {
+			const customer = form.get("customer");
+			const price = form.get("line_items[0][price]") ?? "";
+			if (customer?.endsWith("missing")) return missing(customer, "customer");
+			if (price.endsWith("missing")) {
+				return missing(price, "line_items[0][price]");
+			}
+			const id = next("cs_test");
+			const session = Object.assign(clone(checkoutSession) as Json, {
+				id,
+				url: `https://checkout.stripe.com/c/pay/${id}`,
+				mode: "subscription",
+				client_reference_id: form.get("client_reference_id"),
+				customer,
+				success_url: form.get("success_url"),
+				cancel_url: form.get("cancel_url"),
+				subscription: null,
+			});
+			sessions.set(id, {
+				...session,
+				price,
+				reference: form.get("subscription_data[metadata][reference]"),
+			});
+			return json(200, session);
+		}
 		if (method === "POST" && url.pathname === "/v1/checkout/sessions") {
 			const id = next("cs_test");
 			const session = clone(checkoutSession) as Json;
@@ -194,6 +236,29 @@ export function stripeServer(): StripeServer {
 		fetch: handle,
 		requests,
 		holds: (sessionId) => sessions.has(sessionId),
+		subscribeAt(sessionId) {
+			const session = sessions.get(sessionId);
+			if (!session) throw new Error(`no session ${sessionId}`);
+			const id = next("sub");
+			const subscription = clone(subscriptionTemplate) as Json;
+			const item = ((subscription.items as Json).data as Json[])[0] as Json;
+			(item.price as Json).id = session.price;
+			subscriptions.set(
+				id,
+				Object.assign(subscription, {
+					id,
+					customer: session.customer ?? next("cus"),
+					metadata:
+						session.reference === null ? {} : { reference: session.reference },
+				}),
+			);
+			Object.assign(session, {
+				subscription: id,
+				status: "complete",
+				payment_status: "paid",
+			});
+			return id;
+		},
 		keepSubscription(subscription) {
 			subscriptions.set(String(subscription.id), clone(subscription));
 		},

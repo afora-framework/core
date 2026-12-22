@@ -3,6 +3,7 @@ import {
 	InvalidPaymentDeclaration,
 	InvalidPaymentRequest,
 	InvalidPaymentResponse,
+	PaymentCustomerNotFound,
 	PaymentDeclined,
 	PaymentNotFound,
 } from "../exceptions";
@@ -143,6 +144,15 @@ const moneyOf = (amount: unknown, currency: unknown): MoneyValue => {
 	};
 };
 
+/** The longest `client_reference_id` Stripe takes. */
+const MAX_REFERENCE = 200;
+
+const customerNotFound = (customer: string | undefined) =>
+	new PaymentCustomerNotFound({
+		source: NAME,
+		details: { gateway: NAME, customer: customer ?? "" },
+	});
+
 /** The id of a field Stripe gives as an id, or as the object when it is expanded. */
 const idOf = (value: unknown): string | undefined => {
 	const id = typeof value === "string" ? value : objectOf(value).id;
@@ -199,8 +209,8 @@ function subscriptionOf(json: Json): Subscription {
  * `fetch` (so it loads on Bun, Node, browsers and Workers). A charge is a
  * Checkout Session, whose `url` is the redirect; its id is the payment id.
  * `capture`, `refund` (through the session's PaymentIntent),
- * `subscribe`/`cancel` (a price and a customer), `findSubscription` and
- * `verifyWebhook` (the
+ * `subscribe`/`cancel` (a price and a customer), `findSubscription`,
+ * `subscriptionCheckout` (a Checkout Session of a price) and `verifyWebhook` (the
  * `"stripe"` scheme of `@afora/core/adapters`, given `webhookSecrets`).
  *
  * Experimental: see the promotion condition in `docs/payments.md`.
@@ -237,6 +247,7 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 		path: string,
 		fields?: Readonly<Record<string, string | number | undefined>>,
 		idempotencyKey?: string,
+		missing?: (param: unknown) => Error | undefined,
 	): Promise<Json> {
 		const headers: Record<string, string> = {
 			authorization: `Bearer ${options.secretKey}`,
@@ -255,6 +266,8 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 		if (status >= 200 && status < 300) return json;
 		const error = objectOf(json.error);
 		if (status === 404 || error.code === "resource_missing") {
+			const named = missing?.(error.param);
+			if (named !== undefined) throw named;
 			throw new PaymentNotFound({
 				source: NAME,
 				details: {
@@ -457,6 +470,46 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 				);
 			},
 			findSubscription,
+			async subscriptionCheckout(checkout) {
+				const { plan, customer, reference } = checkout;
+				if (reference.length > MAX_REFERENCE) {
+					throw new InvalidPaymentRequest({
+						source: NAME,
+						details: {
+							reason: `Stripe takes a reference of up to ${MAX_REFERENCE} characters.`,
+						},
+					});
+				}
+				// No idempotency key: an account may subscribe again with the same reference.
+				const session = await request(
+					"POST",
+					"/v1/checkout/sessions",
+					{
+						mode: "subscription",
+						success_url: checkout.returnUrl,
+						cancel_url: checkout.cancelUrl,
+						client_reference_id: reference,
+						customer,
+						"line_items[0][price]": plan,
+						"line_items[0][quantity]": checkout.quantity ?? 1,
+						"subscription_data[metadata][reference]": reference,
+					},
+					undefined,
+					(param) =>
+						param === "customer"
+							? customerNotFound(customer)
+							: String(param).startsWith("line_items")
+								? new PaymentNotFound({
+										source: NAME,
+										details: { gateway: NAME, id: plan },
+									})
+								: undefined,
+				);
+				return {
+					id: session.id as string,
+					redirectUrl: session.url as string,
+				};
+			},
 			...(secrets.length === 0
 				? {}
 				: {
