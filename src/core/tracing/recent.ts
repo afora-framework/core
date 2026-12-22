@@ -209,7 +209,8 @@ let development: { readonly tracer: ITracer | undefined } | undefined;
 /**
  * The tracer of an application without a `trace` that `afora dev --trace`
  * started, which prints each request to standard error; `undefined` for any
- * other. The variable is read once.
+ * other, and with `NODE_ENV=production` whatever the variable says. Both are
+ * read once.
  */
 export function developmentTracer(): ITracer | undefined {
 	if (development === undefined) {
@@ -218,7 +219,8 @@ export function developmentTracer(): ITracer | undefined {
 		};
 		development = {
 			tracer:
-				process?.env?.AFORA_DEV_TRACE === "1"
+				process?.env?.AFORA_DEV_TRACE === "1" &&
+				process.env.NODE_ENV !== "production"
 					? recentTracer({
 							limit: 1,
 							onRequest: (request) => console.error(`${request}\n`),

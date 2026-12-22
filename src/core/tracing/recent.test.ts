@@ -129,4 +129,29 @@ describe("recentTracer", () => {
 			expect(() => recentTracer(options)).toThrow(InvalidTraceDeclaration);
 		}
 	});
+
+	test("afora dev --trace prints each request, and nothing in production (#490)", async () => {
+		const script = `
+			import { blueprintOf, useCaseOf } from "./src/index.ts";
+			const Empty = blueprintOf(() => ({}));
+			class Ping extends useCaseOf({ name: "Ping", blueprint: Empty, response: Empty }) {
+				async execute() { return {}; }
+			}
+			await new Ping({}).execute();
+		`;
+		const printed = async (env: Readonly<Record<string, string>>) => {
+			const { AFORA_DEV_TRACE: _, NODE_ENV: __, ...rest } = process.env;
+			const child = Bun.spawn([process.execPath, "-e", script], {
+				cwd: new URL("../../..", import.meta.url).pathname,
+				env: { ...rest, ...env },
+				stdout: "ignore",
+				stderr: "pipe",
+			});
+			return (await new Response(child.stderr).text()).trim();
+		};
+		const dev = { AFORA_DEV_TRACE: "1" };
+		expect(await printed(dev)).toMatch(/^use-case Ping {2}ok +\d+ms$/);
+		expect(await printed({ ...dev, NODE_ENV: "production" })).toBe("");
+		expect(await printed({})).toBe("");
+	}, 30_000);
 });

@@ -109,7 +109,7 @@ output Api POST /posts                error    18ms  PostRefused (use-case)
 
 `limit` is how many requests it keeps (50 by default, 1,000 at most) and `maxSpans` how many spans of each (500, and 10,000); the text says how many were left out. `onRequest` is called with each request when it ends. A request is also a tree to read: `name`, `attributes`, `status`, `ms` and `children`.
 
-[`afora dev --run "<command>" --trace`](cli.md#afora-dev) prints each request of an application that declares no `trace`.
+[`afora dev --run "<command>" --trace`](cli.md#afora-dev) prints each request of an application that declares no `trace`, and never with `NODE_ENV=production`.
 
 ## A tracer of your own
 
