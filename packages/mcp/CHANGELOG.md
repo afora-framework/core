@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_catalog` takes `about`: one entry of the catalog with the cards that use it, in place of a section (#475).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
