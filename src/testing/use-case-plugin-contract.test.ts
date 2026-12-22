@@ -94,6 +94,16 @@ const Links = repositoryOf({
 	actions: ["findByEmail", "findByDigest", "create", "update"],
 	provider: inMemoryProvider(),
 });
+class Key extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.string })),
+	{ versioned: true, plugins: (ctx) => [ctx.apiKey] },
+) {}
+const keys = () =>
+	repositoryOf({
+		entity: Key,
+		actions: ["create", "findById", "update"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
 const Mail = serviceOf<{ send(message: object): Promise<unknown> }>("mail");
 /** A repository of an entity without the record plugins the lifecycle plugins need. */
 class Plain extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
@@ -179,6 +189,12 @@ const settings: Record<
 		options: [{ links: Links, mail: Mail, url: "https://app.example/enter" }],
 	},
 	emailLinkFinish: { target: readers, options: [{ links: Links, token }] },
+	apiKeyCreate: {
+		target: keys,
+		options: [{ access: { scopes: ["admin"] }, scopes: ["posts:read"] }],
+		missing: plains,
+	},
+	apiKeyRevoke: { target: keys, missing: plains },
 	teamCreate: { target: spaces, options: [inTeam] },
 	teamRole: { target: spaces, options: [inTeam] },
 	teamRemove: { target: spaces, options: [inTeam] },

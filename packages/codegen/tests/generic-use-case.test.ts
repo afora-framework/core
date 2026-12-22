@@ -168,13 +168,21 @@ describe("catalog", () => {
 				"restore",
 			],
 		});
+		class Key extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{ versioned: true, plugins: (ctx) => [ctx.apiKey] },
+		) {}
+		const keys = repositoryOf({
+			entity: Key,
+			actions: ["findById", "create", "update"],
+		});
 		for (const info of catalog().useCases) {
 			const make = StdUseCases.plugins[
 				info.name as keyof typeof StdUseCases.plugins
 			].make as unknown as (repository: unknown, options: unknown) => unknown;
 			let message = "";
 			try {
-				make(repository, { nope: 1 });
+				make(info.name.startsWith("apiKey") ? keys : repository, { nope: 1 });
 			} catch (error) {
 				message = (error as Error).message;
 			}
@@ -229,6 +237,9 @@ describe("validation", () => {
 		const scope = { scope: { key: "teamId", context: "workspaceId" } };
 		for (const generic of ["create", "delete"])
 			expect([generic, over(generic, scope)]).toEqual([generic, refused]);
+		expect(over("apiKeyCreate", scope)).toEqual(
+			expect.arrayContaining(refused),
+		);
 		expect(over("list", {})).toEqual(refused);
 		expect(over("list", scope)).toEqual([]);
 		expect(

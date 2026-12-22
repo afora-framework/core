@@ -209,6 +209,9 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `EntityProperties`                 | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `EntityStorageOptions`             | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `EmailLinkMailer` | type | What `emailLinkSend` sends with: any service with this `send`, as that of `@afora/mail`. | The use cases of the email link are promoted, once an application has run on them with limits on attempts (#272, #276). |
+| `apiKeysOf` | value | Reads the keys of `apiKeyCreate` in a sink with no `auth.apiKey`. | With `apiKeyCreate`, once an application has run on them for one minor release without a change. |
+| `ApiKeys`, `ApiKeysOptions` | type | What `apiKeysOf` gives and takes. | With `apiKeysOf`. |
+| `StdApiKeyOptions` | type | The options of `apiKeyCreate`. | With `apiKeysOf`. |
 | `EmailLinkNotSent` | value | What the job of `emailLinkSend` fails with. | With `EmailLinkMailer`. |
 | `teamOf` | value | Declares a team for `teamCreate`, `teamRole` and `teamRemove` ([Teams](teams.md)). | The use cases of a team are promoted, once a second application has run on them (#643). |
 | `Team`, `TeamRoles`, `TeamSettings` | type | What `teamOf` takes and gives. | With `teamOf`. |

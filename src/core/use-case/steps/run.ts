@@ -1,5 +1,5 @@
 import { currentTime } from "../../clock";
-import { callerHolds } from "../caller";
+import { callerHolds, callerOf } from "../caller";
 import type { Step, StepFrame } from "./actions";
 import { type CompiledSteps, StepsEngineKey } from "./engine";
 import { evaluateExpression } from "./expression";
@@ -72,6 +72,7 @@ export async function executeSteps(
 			tryRefusal: host?.tryRefusal,
 			trace: host?.trace,
 			holds: (scope) => callerHolds(this, scope),
+			caller: () => callerOf(this),
 		};
 	};
 	const call = stepsCallOf(frameOf);

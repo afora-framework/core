@@ -323,6 +323,7 @@ Every method that changes a key goes through the record's `set`, so on an entity
 | `Ownable`         | `ctx.ownable`         | `ownerId` (an `OwnerId`)                 | `isOwnedBy(id)`, `transferTo(id)`                | the `owner` option of any of them |
 | `Authenticatable` | `ctx.authenticatable` | `email` (unique), `password` (sensitive) | `change.password(hash)`, `verifyPassword(plain)` | `register`, `login`               |
 | `TeamMember`      | `ctx.teamMember`      | `teamId`, `memberId`, `role`, `membership` (unique, derived) | `assignRole(role)`; experimental, see [Teams](teams.md) | `teamCreate`, `teamRole`, `teamRemove` |
+| `ApiKey` (experimental) | `ctx.apiKey`    | `digest` (sensitive), `prefix`, `scopes`, `createdBy`, `expiresAt?`, `revokedAt?` | `revoke(at?)`, `isRevoked` | [`apiKeyCreate`, `apiKeyRevoke`](auth.md#api-keys) |
 
 - **`Publishable`.** `publishedAt` is absent while the record is a draft. `publish(at?)` sets it, to now when `at` is not given, `unpublish()` clears it, and `isPublished` tells which.
 - **`Archivable`.** `archivedAt` is absent while the record is active; `archive(at?)` sets it, `restore()` clears it, `isArchived` tells. It is not soft deletion: an archived entity is still found by every query, and an entity's own `deletedAt` is what `delete` sets on a soft-deleting repository.

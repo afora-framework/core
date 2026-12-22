@@ -44,6 +44,21 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) Anything": [
     "type Anything = PropertyClass<TOptional<TUnknown>, unknown>;",
   ],
+  "(internal) ApiKeyCreateMaker": [
+    "export type ApiKeyCreateMaker = <Repository extends AnyRepository, const Options extends Omit<StdCreateOptions<Repository>, "access" | "idempotent"> & StdApiKeyOptions & StdNoHookOptions>(repository: Repository & UseCaseTarget<Repository, "create">, options: Options) => StepsUseCaseConstructor<Omit<CreateInput<Repository, Options>, ApiKeyKey> & { readonly scopes: IBlueprintList<typeof StringProperty>; readonly expiresAt: OptionalProperty<typeof DateTime>; }, EntityResponse<Repository, Options> & { readonly key: typeof StringProperty; }, { readonly repository: Repository; }, OwnerContext<Repository, Options>>;",
+  ],
+  "(internal) ApiKeyKey": [
+    "type ApiKeyKey = "digest" | "prefix" | "scopes" | "createdBy" | "expiresAt" | "revokedAt";",
+  ],
+  "(internal) ApiKeyRecord": [
+    "export declare class ApiKeyRecord extends ApiKeyRecord_base { get isRevoked(): boolean; revoke(at?: string): this; }",
+  ],
+  "(internal) ApiKeyRecord_base": [
+    "ApiKeyRecord_base: import("../index.js").RecordConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ digest: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; prefix: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; scopes: import("../index.js").IBlueprintList<import("../index.js").PropertyClass<import("typebox").TString, string>, false>; createdBy: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; expiresAt: import("../index.js").CallableProperty<Omit<typeof import("../index.js").DateTime, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DateTime, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }>; revokedAt: import("../index.js").CallableProperty<Omit<typeof import("../index.js").DateTime, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DateTime, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }>; }>, [ ], never, unknown, never, "digest", never>",
+  ],
+  "(internal) ApiKeyRevokeMaker": [
+    "export type ApiKeyRevokeMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update">, options?: Options) => EntityUseCase<Repository, Options, ById<Repository>>;",
+  ],
   "(internal) ApplicationCollectionKey": [
     "export type ApplicationCollectionKey = keyof ApplicationCollections;",
   ],
@@ -1156,6 +1171,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) StageDescription": [
     "export type StageDescription = { readonly kind: "transform" | "sink"; readonly name: string; readonly options: StageOptions; readonly hooks?: true; } | { readonly kind: "opaque"; };",
   ],
+  "(internal) StdApiKeyOptions": [
+    "export interface StdApiKeyOptions { readonly access: Exclude<AccessDeclaration, { readonly public: true; }>; readonly scopes: readonly string[]; readonly prefix?: string; readonly maxLife?: EntityDuration; readonly idempotent?: false; }",
+  ],
   "(internal) StdAttemptOptions": [
     "export interface StdAttemptOptions { readonly max: number; readonly window: EntityDuration; readonly by: "email" | \`context.\${string}\` | readonly ("email" | \`context.\${string}\`)[]; }",
   ],
@@ -1881,7 +1899,7 @@ exports[`exports of the package and their declarations 1`] = `
     "FileProperty: PropertyClass<TUnsafe<File>, File>",
   ],
   "Forbidden": [
-    "Forbidden: import("../../index.js").DeclaredExceptionClass<{ readonly reason: "scope" | "owner" | "tenant" | "limit"; readonly scopes?: readonly string[]; }>",
+    "Forbidden: import("../../index.js").DeclaredExceptionClass<{ readonly reason: "scope" | "owner" | "tenant" | "limit" | "apiKey"; readonly scopes?: readonly string[]; }>",
   ],
   "GetMaker": [
     "export type GetMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findById">, options?: Options) => EntityUseCase<Repository, Options, ById<Repository>>;",
@@ -2784,13 +2802,13 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface StdOwnerOption<Repository> { readonly owner?: { readonly key?: KeyOf<Repository>; readonly context: string; }; }",
   ],
   "StdRecordPlugins": [
-    "StdRecordPlugins: import("../index.js").IRecordPluginCatalog<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof TeamMemberRecord, "teamMember"> ]>>",
+    "StdRecordPlugins: import("../index.js").IRecordPluginCatalog<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof ApiKeyRecord, "apiKey"> ]>>",
   ],
   "StdStages": [
     "StdStages: import("../index.js").IStageCatalog<Readonly<Record<string, import("../index.js").StageFactory>>>",
   ],
   "StdUseCaseContext": [
-    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly teamCreate: TeamCreateMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; }",
+    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly apiKeyCreate: ApiKeyCreateMaker; readonly apiKeyRevoke: ApiKeyRevokeMaker; readonly teamCreate: TeamCreateMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; }",
   ],
   "StdUseCaseErrors": [
     "export interface StdUseCaseErrors { readonly notFound?: AnyExceptionClass; readonly conflict?: AnyExceptionClass; readonly invalid?: AnyExceptionClass; readonly owner?: AnyExceptionClass; }",
@@ -3143,7 +3161,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function entityBuilderOf<Identity extends IEntityIdentity, const Catalogs extends readonly IRecordPluginCatalog[] = [ ]>(settings: EntityBuilderSettings<Identity, Catalogs>): EntityBuilder<Identity, RecordPluginContext<Catalogs>>;",
   ],
   "entityOf": [
-    "entityOf: import("../index.js").EntityBuilder<import("../core/property/types/property-options.interface.js").StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>, Omit<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamMemberRecord, "teamMember"> ]>, never> & Record<never, never>>",
+    "entityOf: import("../index.js").EntityBuilder<import("../core/property/types/property-options.interface.js").StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>, Omit<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ApiKeyRecord, "apiKey"> ]>, never> & Record<never, never>>",
   ],
   "enumOf": [
     "export declare function enumOf<const Values extends TEnumValue[], Optional extends boolean = false, const Default extends Values[number] | undefined = Values[number] | undefined>(values: readonly [ ...Values ], { name, optional, default: given, }?: { name?: string; optional?: Optional; default?: Default; }): EnumClass<Values, Optional> & InputDefaultMark<Default>;",
@@ -3311,7 +3329,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function recordNameOf(Class: object): string;",
   ],
   "recordOf": [
-    "recordOf: import("../index.js").RecordBuilder<Omit<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamMemberRecord, "teamMember"> ]>, never> & Record<never, never>>",
+    "recordOf: import("../index.js").RecordBuilder<Omit<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ApiKeyRecord, "apiKey"> ]>, never> & Record<never, never>>",
   ],
   "recordPluginCatalogOf": [
     "export declare function recordPluginCatalogOf<const Plugins extends readonly AnyRecordPlugin[]>(...plugins: Plugins): IRecordPluginCatalog<RecordPluginsByName<Plugins>>;",
@@ -4927,7 +4945,7 @@ exports[`adapters entry (contract) 1`] = `
     "HTTP_OPTION_KEYS: readonly [ "basePath", "route", "responses", "requestId", "security", "docs", "contracts", "debug", "maxParts", "context", "auth", "webhooks" ]",
   ],
   "HttpOptions": [
-    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
+    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "HttpRequest": [
     "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly native?: unknown; }",
@@ -5314,6 +5332,12 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) AsBlueprint": [
     "type AsBlueprint<Properties, Optional extends boolean> = IBlueprint<Extract<Properties, IBlueprintCollection>, Optional>;",
+  ],
+  "(internal) AuthRequest": [
+    "export interface AuthRequest { header(name: string): string | undefined; cookie(name: string): string | undefined; readonly operation: OperationDescriptor; readonly native?: unknown; }",
+  ],
+  "(internal) Authenticator": [
+    "export type Authenticator = (request: AuthRequest) => Principal | null | Promise<Principal | null>;",
   ],
   "(internal) BlueprintData": [
     "export type BlueprintData<Properties extends IBlueprintCollection> = CollectionValue<Properties, "data">;",
@@ -5782,6 +5806,12 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) Operands": [
     "type Operands = readonly [ StepOperand, ...StepOperand[] ];",
   ],
+  "(internal) OperationCallOptions": [
+    "export interface OperationCallOptions { readonly context?: unknown; readonly principal?: Principal | null; readonly native?: unknown; readonly idempotencyKey?: string; }",
+  ],
+  "(internal) OperationDescriptor": [
+    "export interface OperationDescriptor { readonly kind: "operation"; readonly version: 1; readonly id: string; readonly command: string; readonly name: string; readonly useCase: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly input: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly context?: AnyBlueprint; readonly errors: readonly AnyExceptionClass[]; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly limits?: readonly UseCaseLimit[]; readonly idempotent?: true; readonly versioned?: true; readonly postOnly?: true; readonly meta: Readonly<Record<string, unknown>>; invoke(input: unknown, options?: OperationCallOptions): Promise<unknown>; }",
+  ],
   "(internal) OptionalKeys": [
     "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
   ],
@@ -5811,6 +5841,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) PathSegment": [
     "interface PathSegment { readonly key: PropertyKey; }",
+  ],
+  "(internal) Principal": [
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "(internal) PrincipalValue": [
     "type PrincipalValue = "subject" | "scopes" | \`claims.\${string}\`;",
@@ -6235,6 +6268,12 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) WithIncludes": [
     "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
   ],
+  "ApiKeys": [
+    "export interface ApiKeys { verify(key: string): Promise<Principal>; authenticator(options?: { readonly header?: string; readonly otherwise?: Authenticator; }): Authenticator; }",
+  ],
+  "ApiKeysOptions": [
+    "export interface ApiKeysOptions { readonly repository: object; readonly tenant?: string; }",
+  ],
   "CommandTransactionInfo": [
     "export interface CommandTransactionInfo extends CommandEventInfo { readonly deliveries: DeliveryWriter; }",
   ],
@@ -6451,6 +6490,9 @@ exports[`experimental entry (not contract) 1`] = `
   "SlicedValue": [
     "export type SlicedValue<Value, Mask> = Value extends readonly (infer Item)[] ? SlicedValue<Item, Mask>[] : Value extends { readonly [Meta]: { readonly blueprint: IBlueprint<infer Properties, boolean>; }; toJSON(): unknown; } ? SlicedValue<BlueprintData<Properties>, Mask> : Value extends { toJSON(): infer Json; } ? SlicedValue<Json, Mask> : Value extends object ? { [Key in keyof Value as Key extends keyof Mask ? Key : never]: Key extends keyof Mask ? Mask[Key] extends true ? Value[Key] : SlicedValue<Value[Key], Mask[Key]> : never; } : Value;",
   ],
+  "StdApiKeyOptions": [
+    "export interface StdApiKeyOptions { readonly access: Exclude<AccessDeclaration, { readonly public: true; }>; readonly scopes: readonly string[]; readonly prefix?: string; readonly maxLife?: EntityDuration; readonly idempotent?: false; }",
+  ],
   "StdAttemptOptions": [
     "export interface StdAttemptOptions { readonly max: number; readonly window: EntityDuration; readonly by: "email" | \`context.\${string}\` | readonly ("email" | \`context.\${string}\`)[]; }",
   ],
@@ -6513,6 +6555,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "ValueMask": [
     "export interface ValueMask { readonly [key: string]: true | ValueMask | undefined; }",
+  ],
+  "apiKeysOf": [
+    "export declare function apiKeysOf(options: ApiKeysOptions): ApiKeys;",
   ],
   "checkedUseCase": [
     "export declare function checkedUseCase<UseCase extends Declared>(UseCase: UseCase, declaration: Declared): UseCase;",
@@ -7582,7 +7627,7 @@ exports[`testing entry (contract) 1`] = `
     "export type FieldsDescription = Readonly<Record<string, FieldDescription>>;",
   ],
   "(internal) HttpOptions": [
-    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
+    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "(internal) IApplication": [
     "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories, Jobs = unknown, Schedules = unknown> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>, Jobs & InheritedJobs<Others>, Schedules & InheritedSchedules<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services, Jobs, Schedules>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services, Jobs, Schedules>>; readonly deliveries: DeliveryEngine; readonly jobs: Jobs; readonly schedules: Schedules; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",

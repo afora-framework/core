@@ -240,6 +240,43 @@ const TeamMember = recordPluginOf("teamMember", TeamMemberRecord, {
 });
 
 /**
+ * An API key: the `digest` of its secret, never the key itself; `prefix`,
+ * the start of the key, which tells it from another; its `scopes`; the
+ * subject of who made it (`createdBy`); and when it expires and was revoked.
+ * `apiKeyCreate` makes one, and no input changes these keys. The entity of
+ * the repository of `auth.apiKey` has it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class ApiKeyRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		digest: ctx.string,
+		prefix: ctx.string,
+		scopes: ctx.list.string,
+		createdBy: ctx.string,
+		expiresAt: ctx.optional.dateTime,
+		revokedAt: ctx.optional.dateTime,
+	})),
+	{ sensitive: ["digest"] },
+) {
+	/** Whether `revoke` was called. */
+	get isRevoked(): boolean {
+		return this.revokedAt !== undefined;
+	}
+
+	/** Sets `revokedAt` to `at`, now by default; the first date stays. */
+	revoke(at: string = now()): this {
+		return this.isRevoked ? this : this.set("revokedAt", at);
+	}
+}
+
+/** An API key, stored as a digest, with `revoke` and `isRevoked`. */
+const ApiKey = recordPluginOf("apiKey", ApiKeyRecord, {
+	description:
+		"An API key, stored as a digest: its visible prefix, scopes, who made it, and when it expires or was revoked, with revoke and isRevoked.",
+});
+
+/**
  * The standard plugins, by name, for `options.plugins` to pick from, as
  * `(ctx) => [ctx.publishable, ctx.taggable]`, and to resolve their
  * descriptors.
@@ -253,4 +290,5 @@ export const StdRecordPlugins = recordPluginCatalogOf(
 	Session,
 	EmailLink,
 	TeamMember,
+	ApiKey,
 );
