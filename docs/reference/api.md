@@ -3211,7 +3211,7 @@ The actions of a repository that only read.
 
 *type* · tier: stable · `import type { StepReference } from "@afora/core"`
 
-A reference to a value: `$input.email`, `$context.userId`, `$env.mail`, `$saved.tags.0`.
+A reference to a value: `$input.email`, `$context.userId`, `$env.mail`, `$now`, `$saved.tags.0`.
 
 ### StepReferenceType
 
@@ -3236,7 +3236,8 @@ The repository dependencies that have the action `Action`.
 *type* · tier: stable · `import type { StepValue } from "@afora/core"`
 
 A value of a step: a reference, a JSON literal (`{ literal: x }` for a
-string that starts with `$`) or a mapping of values. Checked at execution.
+string that starts with `$`), a mapping of values, or one computed from
+others (`{ expr: <expression> }`, experimental). Checked at execution.
 
 ### StepValueCheck
 
@@ -3244,7 +3245,8 @@ string that starts with `$`) or a mapping of values. Checked at execution.
 
 What the step value `Value` must be where `Expected` is taken: itself when
 it fits; else, for a reference, the references that would fit, and for a
-literal, `Expected`. A mapping is checked key by key, a list item by item.
+literal, `Expected`. A mapping is checked key by key, a list item by item,
+and `{ expr }` by its operands and by what it gives.
 
 ### StepsInitialScope
 
@@ -6763,7 +6765,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 91 exports.
+Tier: experimental (may change in any release). 92 exports.
 
 ### CommandTransactionInfo
 
@@ -7275,6 +7277,26 @@ Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives i
 *interface* · tier: experimental · `import type { ValueMask } from "@afora/core/experimental"`
 
 A mask for values, which have no blueprint to check its keys against.
+
+### checkedUseCase
+
+*function* · tier: experimental · `import { checkedUseCase } from "@afora/core/experimental"`
+
+`UseCase`, a class written by hand, once it is known to declare what
+`declaration` does: the same `route`, `access`, `input`, `response`,
+`context` and `errors`. The application `@afora/codegen` generates calls it
+for each use case whose `implementation` is an `import`, with the
+`<Name>Base` of the spec.
+
+A class that extends the base and overrides none of them passes with no
+work. Any other is compared by what it means, not by reference, so a class
+made by a plugin of a package passes when it matches: documentation, the
+names of properties, the order of keys, scopes and errors, and a default
+that is written out make no difference. A record or an entity must be the
+same class.
+
+Throws {@link InvalidApplicationDeclaration }, naming the use case and the
+keys that differ.
 
 ### deliveriesOf
 

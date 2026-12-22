@@ -788,6 +788,17 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 
 The operators and what they give are in [Expressions](use-cases.md#expressions). `check` reports a wrong operator (`invalid_expression`) and a reference to what is not there at their place in the tree (`useCases.Edit.implementation.steps.2.ensure.or.0.eq.1`).
 
+A value takes an expression inside `expr`, and `$now` is the time of the call (experimental), so a default, an id made of others or a date needs no `run` ([Computed values](use-cases.md#computed-values)):
+
+```json
+[
+	{ "change": "$key", "key": "revokedAt", "value": "$now", "as": "revoked" },
+	{ "find": "members.findById", "args": [{ "expr": { "concat": ["$context.workspaceId", ":", "$context.userId"] } }], "as": "member" }
+]
+```
+
+`now` is a reserved name: a step that binds it, with `as` or as the `item` of an `each`, is an `invalid_step_name`.
+
 A step can also have a condition, and a list can be chosen by a value (experimental): `when` skips the step unless its expression is `true`, a `return` with `when` ends the use case early, and `cases` runs one of its lists:
 
 ```json
@@ -1015,6 +1026,15 @@ export class Reserve extends ReserveBase {
 ```
 
 The generated `use-cases.ts` imports `Reserve` from `../handlers/reserve` for it. So that this has no import cycle, every use case a hand-written class needs has a file of its own, `<kebab-name>.use-case.ts`: the base of each `import` use case, and each steps use case that such a class depends on, directly or through other steps use cases. None of these files imports `use-cases.ts`, which re-exports them all. Extraction needs `useCases.Reserve` in `imports`, and gives the same spec back.
+
+### A class is checked against its spec
+
+A class usually extends the generated `<Name>Base`, and then it declares what the spec does. A class that does not, such as one a plugin of a package makes (`plugin.make(...)`), repeats the declaration by hand. The generated `application.ts` compares the two as it loads, before `applicationOf`, so an application whose code serves another thing than its spec says does not start:
+
+- **What is compared:** `route`, `access`, `input`, `response`, `context` and `errors`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
+- **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
+- **Any other class is compared by what it means.** The order of keys, scopes and errors, a default that is written out, the name of a property and its documentation make no difference. The constraints of a property do, and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
+- **What is not compared:** the `description`, the `tags`, `deprecated`, `idempotent` and the dependencies of the class.
 
 ## Entities with methods
 
@@ -1357,7 +1377,7 @@ What the spec and the round trip do not cover. Each is reported by an issue or a
 - **Standard use cases come from `@afora/core`.** `generic` names a use case of `StdUseCases`; a use case plugin of another catalog cannot be named in a spec yet. A use case made by one in hand-written code is extracted as its steps.
 - **Names are shared.** Every kind of declaration shares one namespace, so a command cannot be called `Users` while a repository already is.
 - **Imported use cases and dependencies.** Any use case can list an imported one (a hand-written class, `{ "import": ... }`) as a dependency (see [When steps are not enough](#when-steps-are-not-enough)). What the generator cannot order is a hand-written module that holds several classes or functions which need each other through the generated files, such as two imported use cases in `../handlers/all.ts` where one depends on the other: the validator reports `import_cycle`, and the fix is a module per class. Two use cases whose files would have the same name (`GetURL` and `GetUrl` are both `get-url.use-case.ts`) are `file_collision`.
-- **Hand-written use cases.** With `{ "import": "../handlers/register#Register" }`, the generated `register.use-case.ts` has `export abstract class RegisterBase extends useCaseOf({...}) {}`, also re-exported by `use-cases.ts`; your class extends it and implements `execute`, and `application.ts` registers your class. Import the base from `register.use-case.ts`: a handler that imports it from `use-cases.ts` works only as long as no other use case depends on that handler, since `use-cases.ts` then imports the handler. Extraction needs the `useCases.<Name>` mapping.
+- **Hand-written use cases.** With `{ "import": "../handlers/register#Register" }`, the generated `register.use-case.ts` has `export abstract class RegisterBase extends useCaseOf({...}) {}`, also re-exported by `use-cases.ts`; your class extends it and implements `execute`, and `application.ts` registers your class, once it is [known to declare what the spec does](#a-class-is-checked-against-its-spec). Import the base from `register.use-case.ts`: a handler that imports it from `use-cases.ts` works only as long as no other use case depends on that handler, since `use-cases.ts` then imports the handler. Extraction needs the `useCases.<Name>` mapping.
 - **`Register` is written by hand.** The generated `application.ts` does not augment `Register` (two generated applications in one project would conflict), so `useApplication()` is `AnyApplication` until a file of yours declares it (see [Applications](applications.md#the-started-application)). A `provider` made with `providerFrom` is code, so it is an `{ "import": ... }`; `examples/blog` declares it as `"providers": { "database": { "import": "../provider.ts#database" } }` with `"provider": "database"` (`examples/blog/src/provider.ts`).
 - **Named providers come from this spec or one it extends directly.** `"provider": "<key>"` names a key of the top-level `providers` of the spec or of a spec it `extends` directly (imported as `Providers` from its output). A key of a spec further up is reported as `unknown_provider`. A provider written as `"inMemory"` or `{ "use" }` is made when the module loads, so it is shared by every application that registers it; for one instance per application, import a `providerFrom` (`{ "import": "./audit.ts#audit" }`).
 - **Step types are checked by TypeScript.** `check` follows the paths of `$input` and `$context` at any depth (`unknown_key` for `$input.address.zipp`), but knows nothing of the types of the results of steps or of the `run` functions. The generated steps use cases declare [`strictSteps: true`](use-cases.md#strict-steps), so type-checking the generated code reports a wrong path of a step result, an arg that does not fit the repository method, record method or `run` function, a `build` value the record does not take and a `return` the response does not take.
