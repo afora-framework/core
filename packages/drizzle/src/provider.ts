@@ -39,6 +39,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { driverFailure, shielded } from "./driver-error";
 import { evolutionOf, snakeCaseOf } from "./migrate";
+import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import { scopeOfTable } from "./scope-registry";
 import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
 
@@ -169,7 +170,28 @@ interface Mapping {
 	/** The data key of the schema version, mapped to its column when the table has one. */
 	readonly schemaKey: string;
 	readonly postgres: boolean;
+	/** What a read selects, by data key. */
+	readonly selection: Readonly<Record<string, Column | SQL>>;
 }
+
+/**
+ * The columns a read of one table selects. Drizzle names them without their
+ * table, and SQLite reads a quoted name no column has as a text: `"mood"`
+ * would give the value "mood" in every row. Within another expression they
+ * keep the table, and a column that is missing is an error, as on Postgres.
+ */
+const selectionOf = (
+	columns: Readonly<Record<string, Column>>,
+	postgres: boolean,
+): Record<string, Column | SQL> =>
+	postgres
+		? { ...columns }
+		: Object.fromEntries(
+				Object.entries(columns).map(([key, column]) => [
+					key,
+					sql`${sql`${column}`}`.mapWith(column),
+				]),
+			);
 
 /**
  * The declared name of an entity (`recordName`, from the `name` option of
@@ -307,14 +329,16 @@ function mappingOfTable(
 		columns[dataKey] = column;
 		property[dataKey] = key;
 	}
+	const postgres = Object.values(declared).some((column) =>
+		column.columnType.startsWith("Pg"),
+	);
 	const mapping: Mapping = {
 		table,
 		columns,
 		property,
 		schemaKey,
-		postgres: Object.values(declared).some((column) =>
-			column.columnType.startsWith("Pg"),
-		),
+		postgres,
+		selection: selectionOf(columns, postgres),
 	};
 	settings.mappings.set(table, mapping);
 	return mapping;
@@ -640,14 +664,18 @@ export function violatedKey(
 			if (named !== undefined) {
 				for (const [key, column] of Object.entries(mapping.columns)) {
 					if (key === scope) continue;
-					const names = [`${table}_${column.name}_unique`];
-					if (scope !== undefined && mapping.columns[scope])
-						names.push(
-							`${table}_${mapping.columns[scope].name}_${column.name}_unique`,
-						);
+					const tenant = scope && mapping.columns[scope]?.name;
+					const within = tenant ? [[tenant, column.name]] : [];
+					const names = [[column.name], ...within].flatMap((columns) =>
+						[columns, columns.map(snakeCaseOf)].flatMap((each) => [
+							uniqueNameOf(table, each),
+							distinctUniqueNameOf(table, each),
+						]),
+					);
 					for (const name of [...names])
 						names.push(name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`));
-					if (names.includes(named)) return key;
+					if (names.some((name) => storedNameOf(name, true) === named))
+						return key;
 				}
 			}
 			return "id";
@@ -712,7 +740,7 @@ function providerOver(
 		const limit = one ? Math.min(query.limit ?? 1, 1) : query.limit;
 		if (limit === 0) return [];
 		let builder = exec
-			.select(mapping.columns)
+			.select(mapping.selection)
 			.from(mapping.table)
 			.where(and(whereOf(mapping, context, query), keysetOf(mapping, query)))
 			.orderBy(...orderOf(mapping, query));
@@ -1161,7 +1189,7 @@ function providerOver(
 							.update(mapping.table)
 							.set(changes)
 							.where(and(eq(idColumn, id), alive, fresh, tenant?.guard))
-							.returning(mapping.columns),
+							.returning(mapping.selection),
 					)) as Record<string, unknown>[];
 					if (!updated) {
 						await refusedRow();
@@ -1185,7 +1213,7 @@ function providerOver(
 								? { setWhere: and(alive, tenant?.guard) as SQL }
 								: {}),
 						})
-						.returning(mapping.columns),
+						.returning(mapping.selection),
 				)) as Record<string, unknown>[];
 				// A soft-deleted row keeps its id, as an insert finds.
 				if (!stored) {

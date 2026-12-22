@@ -737,8 +737,9 @@ describe("migrate", () => {
 			await mkdtemp(join(tmpdir(), "afora-drizzle-")),
 			"0001_afora.sql",
 		);
+		const sqlite = notesDatabase();
 		const written = drizzleProvider({
-			db: drizzle(notesDatabase()),
+			db: drizzle(sqlite),
 			tables: { Note: notes },
 			migrations: { file },
 		});
@@ -746,12 +747,11 @@ describe("migrate", () => {
 			deferred: true,
 		});
 		// Nothing to write (the file was applied): the backfill can run.
-		expect(
-			await written.migrate?.(
-				{ ...context, schema: undefined } as RepositoryContext,
-				{ entity: "Other", destructive: false, changes: [] },
-			),
-		).toBeUndefined();
+		for (const statement of (await readFile(file, "utf8")).split(
+			"--> statement-breakpoint",
+		))
+			sqlite.run(statement);
+		expect(await written.migrate?.(context, plan())).toBeUndefined();
 	});
 
 	describe("a renamed key whose column has another SQL name", () => {

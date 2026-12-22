@@ -484,11 +484,25 @@ export interface RepositoryContext<Environment = unknown> {
 }
 
 /**
- * What `IRepositoryProvider.migrate` gives when it did not apply the plan to
- * the store (it wrote it to a file to be run later): `app.migrate` skips the
- * backfill of the entity and reports it `deferred`.
+ * What `IRepositoryProvider.migrate` may give. With `deferred` it did not
+ * apply the plan to the store (it wrote it to a file to be run later):
+ * `app.migrate` skips the backfill of the entity and reports it `deferred`.
+ * `notes` says what of the plan it left undone, for the report.
  */
-export type ProviderMigrationResult = { readonly deferred: true };
+export type ProviderMigrationResult = {
+	readonly deferred?: true;
+	readonly notes?: readonly string[];
+};
+
+/**
+ * A repository of the application, as `IRepositoryProvider.migrate` is given
+ * them beside the one it migrates: the table of one entity may need that of
+ * another, for a foreign key.
+ */
+export type RelatedRepository = Pick<
+	RepositoryContext,
+	"entity" | "name" | "unique" | "scope"
+>;
 
 /**
  * How a repository reads and writes: plain values of its entity, by its
@@ -588,11 +602,13 @@ export interface IRepositoryProvider<Environment = unknown> {
 	 * `plan.destructive`. Gives `{ deferred: true }` when it did not apply
 	 * the plan to the store (it wrote it to a file to be run later): the
 	 * backfill of the entity is then skipped, as its rows cannot be written
-	 * in the new shape yet.
+	 * in the new shape yet. `{ notes }` says what of the plan it left undone.
+	 * `related` has the repositories of the application, one for each entity.
 	 */
 	migrate?(
 		context: RepositoryContext<Environment>,
 		plan: SchemaPlan,
+		related?: readonly RelatedRepository[],
 		// biome-ignore lint/suspicious/noConfusingVoidType: an `async migrate() {}` gives Promise<void>
 	): Promise<void | ProviderMigrationResult>;
 	/**

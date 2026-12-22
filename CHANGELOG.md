@@ -89,6 +89,17 @@ All of it is experimental.
 ### Tables of a new database
 
 - `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). The `applied` of a `MigrationJournal` is also given the `context` of the repository; one that takes two arguments works as before. See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).
+- `@afora/drizzle`: `migrate` follows the `casing` of the database, gives every unique key its index, tells indexes of the same name apart by their table and columns, fills an added column with its `sql` default, never drops a column another key uses, and keeps one journal per Postgres schema. From the first change of an entity on, `app.migrate` needs the `lock` of the shape the tables have: without it, a table that lacks a column is refused, where it was reported as up to date, and on SQLite a read of such a table is an error. See its [CHANGELOG](packages/drizzle/CHANGELOG.md).
+- **To repair:** a database whose Drizzle instance has a `casing`, and that `app.migrate` changed with `@afora/drizzle` 27.1.0-rc.1 or earlier, or 27.2.0-beta.1 or beta.2, may have a column or a unique index under the name of the key instead of that of the column. On SQLite such an index lets the table take one row only. The journal has the plan as applied, so `app.migrate` does not make the change again. For a key `taxId` of `user` that became unique, and a key `nickName` that was added, with `snake_case`:
+
+  ```sql
+  DROP INDEX IF EXISTS "user_taxId_unique";
+  CREATE UNIQUE INDEX IF NOT EXISTS "user_tax_id_unique" ON "user" ("tax_id");
+  ALTER TABLE "user" RENAME COLUMN "nickName" TO "nick_name";
+  ```
+
+  Without the wrong column or index (`PRAGMA table_info("user")` and `PRAGMA index_list("user")` list them), there is nothing to repair.
+- The report of `app.migrate` has `notes` for an entity when the provider left something of the plan undone, such as a removed key whose column it did not find. A provider gives them from `migrate`, as `{ notes }`; one that returns nothing, or `{ deferred: true }`, works as before.
 
 ### Types
 

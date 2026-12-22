@@ -1,19 +1,34 @@
 import { EntitySettings, InvalidRepositoryDeclaration } from "@afora/core";
-import type { RepositoryContext } from "@afora/core/adapters";
-import { type Column, getTableColumns, getTableName, sql } from "drizzle-orm";
 import {
+	ENTITY_IDENTITY_KEYS,
+	type RepositoryContext,
+} from "@afora/core/adapters";
+import {
+	type Column,
+	getTableColumns,
+	getTableName,
+	type SQL,
+	sql,
+} from "drizzle-orm";
+import {
+	columnNameOf,
 	createStatementsOf,
 	type DdlDialect,
+	declaredIndexesOf,
+	defaultOf,
 	isPostgresTable,
 	labelOf,
 	quote,
 	referencedTablesOf,
 	schemaOf,
+	type TableIndex,
 } from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
+import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import {
 	type DrizzleProviderOptions,
 	type DrizzleTable,
+	entityNameOf,
 	mappingOf,
 	type Settings,
 	tableOf,
@@ -41,10 +56,13 @@ interface MigrationPlan {
 
 /**
  * What `migrate` gives `app.migrate`: `{ deferred: true }` when the DDL was
- * not run on the database (written to a file), so the backfill waits for it.
+ * not run on the database (written to a file), so the backfill waits for it,
+ * and the `notes` on what a plan asked for and was not done.
  * Written out like `MigrationPlan`, for versions of the core without it.
  */
-type MigrationResult = undefined | { readonly deferred: true };
+type MigrationResult =
+	| undefined
+	| { readonly deferred?: true; readonly notes?: readonly string[] };
 
 /**
  * A plan `app.migrate` applied, as the journal keeps it: the
@@ -71,14 +89,27 @@ export interface MigrationJournal {
 interface Migration {
 	readonly statements: readonly string[];
 	readonly notes: readonly string[];
+	/** What the plan asked for and was not done, for the report of `app.migrate`. */
+	readonly undone: readonly string[];
+	/** The names of the indexes created. */
+	readonly created: readonly string[];
 }
 
 /** The input of `migrationOf`: one table as declared and as the database has it. */
 interface MigrationInput {
 	readonly table: string;
 	readonly postgres: boolean;
+	readonly dialect: DdlDialect;
 	/** The columns of the Drizzle table, by key. */
 	readonly columns: Readonly<Record<string, Column>>;
+	/** The indexes the table has. */
+	readonly indexes: readonly TableIndex[];
+	/** The names in use in the database and in the file, of any table. */
+	readonly taken: ReadonlySet<string>;
+	/** The unique keys of the entity. */
+	readonly unique: readonly string[];
+	/** The keys of its blueprint, those the lock records. */
+	readonly fields?: ReadonlySet<string>;
 	/** The SQL names of the columns the table has in the database. */
 	readonly existing: readonly string[];
 	readonly plan: MigrationPlan;
@@ -132,39 +163,144 @@ export function snakeCaseOf(key: string): string {
 	return words.join("_");
 }
 
-/** The name of the unique index of a key within a scope: (scope column, column). */
-export const scopedUniqueNameOf = (
-	table: string,
-	scope: string,
-	column: string,
-): string => `${table}_${scope}_${column}_unique`;
-
-/** A default of a Drizzle column as an SQL literal, when it is a plain value. */
-function literalOf(value: unknown, postgres: boolean): string | undefined {
-	if (typeof value === "number" || typeof value === "bigint")
-		return String(value);
-	if (typeof value === "boolean")
-		return postgres ? String(value) : value ? "1" : "0";
-	if (value instanceof Date) return `'${value.toISOString()}'`;
-	if (typeof value === "string") return `'${value.replaceAll("'", "''")}'`;
-	if (Array.isArray(value) || (typeof value === "object" && value !== null))
-		return `'${JSON.stringify(value).replaceAll("'", "''")}'`;
-	return undefined;
-}
-
 /**
  * The definition of an added column: its SQL type, nullable unless it is
- * `notNull` with a plain `default` that fills the rows already stored.
+ * `notNull` with a `default` that fills the rows already stored.
  */
-function definitionOf(column: Column, postgres: boolean): string {
+function definitionOf(input: MigrationInput, column: Column): string {
 	const type = column.getSQLType();
-	const fill = column.hasDefault
-		? literalOf(column.default, postgres)
-		: undefined;
-	if (fill === undefined) return type;
+	if (!isFilled(column)) return type;
+	const fill = defaultOf(input.table, column, input.dialect, input.postgres);
 	return column.notNull
 		? `${type} NOT NULL DEFAULT ${fill}`
 		: `${type} DEFAULT ${fill}`;
+}
+
+/** Whether the database fills an added column in the rows already stored. */
+const isFilled = (column: Column): boolean =>
+	column.default !== undefined && column.default !== null;
+
+/** A repository of the application, by what its table needs of it. */
+type Related = Pick<RepositoryContext, "entity" | "name" | "unique" | "scope">;
+
+/** The SQL name of each column of a Drizzle table, by key. */
+const columnNamesOf = (
+	columns: Readonly<Record<string, Column>>,
+	dialect: DdlDialect,
+	postgres: boolean,
+): Map<string, string> =>
+	new Map(
+		Object.entries(columns).map(([key, column]) => [
+			key,
+			storedNameOf(columnNameOf(column, dialect), postgres),
+		]),
+	);
+
+/** The columns that make `key` unique: within the tenant, but for the id. */
+function uniqueColumnsOf(
+	key: string,
+	scope: string | undefined,
+	names: ReadonlyMap<string, string>,
+): string[] {
+	const name = names.get(key) ?? key;
+	return scope === undefined || key === scope || key === "id"
+		? [name]
+		: [names.get(scope) ?? scope, name];
+}
+
+/** A name as the database compares it: SQLite regardless of the case. */
+const foldOf = (name: string, postgres: boolean): string =>
+	postgres ? storedNameOf(name, postgres) : name.toLowerCase();
+
+/** The unique indexes of a table while a plan changes it. */
+interface UniqueKeys {
+	/** The statement for a unique index on `columns`, unless there is one. */
+	add(columns: readonly string[]): string[];
+	/** The statements that drop those on `columns`, by the names given here. */
+	drop(columns: readonly string[]): string[];
+	rename(from: string, to: string): void;
+	readonly created: readonly string[];
+	/** Those on the columns dropped that are not of the key. */
+	readonly kept: readonly string[];
+}
+
+/**
+ * The unique indexes of the table of `input`, told apart by the columns they
+ * are on. The name alone does not: two tables may give the same one
+ * (`user` + `account_email`, `user_account` + `email`), and Postgres keeps its
+ * first 63 bytes only. One that is partial or on an expression makes no key
+ * unique: it is of the developer, never counted and never dropped.
+ */
+function uniqueKeysOf(
+	input: Pick<MigrationInput, "table" | "postgres" | "indexes" | "taken">,
+): UniqueKeys {
+	const { postgres } = input;
+	const table = quote(input.table);
+	const fold = (name: string) => foldOf(name, postgres);
+	const taken = new Set([...input.taken].map(fold));
+	let indexes = input.indexes.filter((index) => index.unique);
+	const created: string[] = [];
+	const kept: string[] = [];
+	const isOn = (index: TableIndex, columns: readonly string[]) =>
+		index.columns.length === columns.length &&
+		columns.every((column) => index.columns.includes(column));
+	return {
+		created,
+		kept,
+		add(columns) {
+			const usual = uniqueNameOf(input.table, columns);
+			if (indexes.some((index) => !index.partial && isOn(index, columns)))
+				return [];
+			const name = [usual, distinctUniqueNameOf(input.table, columns)].find(
+				(each) => !taken.has(fold(each)),
+			);
+			if (name === undefined)
+				return invalid(
+					`The unique index of "${columns.join('", "')}" of the table "${input.table}" needs a name, and another one has "${usual}": create it with a migration of your own.`,
+				);
+			taken.add(fold(name));
+			created.push(name);
+			indexes.push({
+				name,
+				unique: true,
+				partial: false,
+				columns,
+				kind: "index",
+			});
+			return [
+				`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(name)} ON ${table} (${columns.map(quote).join(", ")});`,
+			];
+		},
+		drop(columns) {
+			const usual = fold(uniqueNameOf(input.table, columns));
+			const statements: string[] = [];
+			indexes = indexes.filter((index) => {
+				const named = fold(index.name) === usual;
+				if (!isOn(index, columns) || index.kind === "primary") return true;
+				if (
+					index.partial ||
+					index.kind === "inline" ||
+					(!named && !index.name.endsWith("_unique"))
+				) {
+					kept.push(index.name);
+					return true;
+				}
+				statements.push(
+					index.kind === "constraint"
+						? `ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${quote(index.name)};`
+						: `DROP INDEX IF EXISTS ${quote(index.name)};`,
+				);
+				return false;
+			});
+			return statements;
+		},
+		rename(from, to) {
+			indexes = indexes.map((index) => ({
+				...index,
+				columns: index.columns.map((column) => (column === from ? to : column)),
+			}));
+		},
+	};
 }
 
 /**
@@ -173,39 +309,75 @@ function definitionOf(column: Column, postgres: boolean): string {
  * renamed one a `RENAME COLUMN` from its previous key, a removed one a
  * `DROP COLUMN` only when `plan.destructive`, a new unique key a unique index
  * (and a removed one drops it, as an index or, on Postgres, a constraint),
- * and the schema version gets its column. The column of a renamed key is
- * found by the previous key as it is or in snake_case; when the table has
- * neither, the new column is added empty with a note in a file, and the
- * migration is refused when applied, since the values would be lost. What is applied already is
+ * and the schema version gets its column. A column has the name the database
+ * gives it (`casing`); that of a key the Drizzle table no longer has is found
+ * by the key as it is, with the casing or in snake_case, and never is one
+ * another key uses; a column is dropped only when it is named as the key, since
+ * any other may be something else. When the table has none of a renamed key, the
+ * new column is added empty with a note in a file, and the migration is refused when
+ * applied, since the values would be lost. What is applied already is
  * skipped, so it can run again. Nested keys live in JSON columns and other
  * changes (types, constraints) in the data: the upgrade on read and the
  * backfill handle them.
+ *
+ * A column the table lacks that no change adds is refused, not guessed: there
+ * is no lock, or it is not that of the shape the table has.
  */
 function migrationOf(input: MigrationInput): Migration {
-	const { columns, plan, postgres } = input;
+	const { columns, dialect, plan, postgres, scope } = input;
 	const table = quote(input.table);
 	const existing = new Set(input.existing);
 	const statements: string[] = [];
-	/** Statements that need the columns the other changes add. */
-	const afterwards: (() => string)[] = [];
 	const notes: string[] = [];
+	const undone: string[] = [];
+	const uniques = uniqueKeysOf(input);
 	const skip = (change: string) =>
 		notes.push(
 			`${change} is left to the upgrade on read and the backfill, or a migration of your own.`,
 		);
-	const nameOf = (key: string) => columns[key]?.name ?? key;
+	const leave = (note: string) => {
+		notes.push(note);
+		undone.push(note);
+	};
+	const names = columnNamesOf(columns, dialect, postgres);
+	const inUse = new Set([...names.values()].map((n) => foldOf(n, postgres)));
+	/** The names the column of a key no longer in the Drizzle table may have. */
+	const formerNamesOf = (key: string): string[] => {
+		const cased = dialect.casing?.convert?.(key) ?? key;
+		return [
+			...new Set(
+				[cased, key, snakeCaseOf(key)].map((name) =>
+					storedNameOf(name, postgres),
+				),
+			),
+		];
+	};
+	/** The column such a key left in the table, unless another key uses it. */
+	const formerOf = (key: string): string | undefined =>
+		formerNamesOf(key).find(
+			(name) => existing.has(name) && !inUse.has(foldOf(name, postgres)),
+		);
+	/** Drops its unique index alone and, in a scoped repository, within the tenant. */
+	const dropUnique = (key: string, name: string) => {
+		statements.push(...uniques.drop([name]));
+		const within = uniqueColumnsOf(key, scope, names);
+		if (within.length > 1) statements.push(...uniques.drop(within));
+	};
+	/** The unique keys to add, after the changes that may add their columns. */
+	const added = new Set<string>();
 	const add = (key: string) => {
 		const column = columns[key];
-		if (!column) {
+		const name = names.get(key);
+		if (column === undefined || name === undefined) {
 			return invalid(
 				`"${key}" was added to ${plan.entity}, but its Drizzle table has no column for it: declare the column first.`,
 			);
 		}
-		if (existing.has(column.name)) return;
+		if (existing.has(name)) return;
 		statements.push(
-			`ALTER TABLE ${table} ADD COLUMN ${quote(column.name)} ${definitionOf(column, postgres)};`,
+			`ALTER TABLE ${table} ADD COLUMN ${quote(name)} ${definitionOf(input, column)};`,
 		);
-		existing.add(column.name);
+		existing.add(name);
 	};
 	for (const change of plan.changes) {
 		const { key } = change;
@@ -218,26 +390,34 @@ function migrationOf(input: MigrationInput): Migration {
 			case "added-required":
 			case "added-optional":
 				add(key);
+				if (!input.unique.includes(key)) break;
+				if (isFilled(columns[key] as Column))
+					leave(
+						`"${key}" is a new unique key whose column has a default, the same for every row stored: give the rows values of their own and add its unique index with a migration of your own.`,
+					);
+				else added.add(key);
 				break;
 			case "renamed": {
 				const from = change.from;
-				const to = nameOf(key);
+				const to = names.get(key) ?? key;
 				if (from === undefined) {
 					skip(`renamed "${key}"`);
 					break;
 				}
 				if (existing.has(to)) break;
-				const candidates = [...new Set([from, snakeCaseOf(from)])];
-				const source = candidates.find((name) => existing.has(name));
+				const source = formerOf(from);
 				if (source !== undefined) {
 					statements.push(
 						`ALTER TABLE ${table} RENAME COLUMN ${quote(source)} TO ${quote(to)};`,
 					);
 					existing.delete(source);
 					existing.add(to);
+					uniques.rename(source, to);
 					break;
 				}
-				const missing = candidates.map((name) => `"${name}"`).join(" or ");
+				const missing = formerNamesOf(from)
+					.map((name) => `"${name}"`)
+					.join(" or ");
 				if (!input.file) {
 					invalid(
 						`"${key}" of ${plan.entity} was renamed from "${from}", but the table "${input.table}" has no column ${missing} to rename: rename it with a migration of your own, or use migrations: { file } to add "${to}" empty.`,
@@ -250,51 +430,38 @@ function migrationOf(input: MigrationInput): Migration {
 				break;
 			}
 			case "removed": {
-				const name = nameOf(key);
-				if (!plan.destructive) skip(`removed "${key}" (destructive)`);
-				else if (existing.has(name)) {
-					statements.push(`ALTER TABLE ${table} DROP COLUMN ${quote(name)};`);
-					existing.delete(name);
-				}
-				break;
-			}
-			case "unique-added": {
-				const name = nameOf(key);
-				const scope = input.scope;
-				if (scope !== undefined && key !== scope && key !== "id") {
-					// Unique within the tenant: (scope, key), the id staying global.
-					// After the other changes, which may add the column of the scope.
-					const tenant = nameOf(scope);
-					afterwards.push(() => {
-						if (!columns[scope] || !existing.has(tenant)) {
-							invalid(
-								`${plan.entity} is scoped by "${scope}", but its table has no column "${tenant}": add it (and fill it) before the unique index of "${key}", see the README.`,
-							);
-						}
-						return `CREATE UNIQUE INDEX IF NOT EXISTS ${quote(scopedUniqueNameOf(input.table, tenant, name))} ON ${table} (${quote(tenant)}, ${quote(name)});`;
-					});
+				if (!plan.destructive) {
+					skip(`removed "${key}" (destructive)`);
 					break;
 				}
-				statements.push(
-					`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(`${input.table}_${name}_unique`)} ON ${table} (${quote(name)});`,
+				const name = storedNameOf(key, postgres);
+				if (inUse.has(foldOf(name, postgres))) {
+					leave(
+						`removed "${key}": the column "${name}" of the table "${input.table}" is kept, since another key uses it.`,
+					);
+					break;
+				}
+				if (existing.has(name)) {
+					// SQLite drops no column an index is on; Postgres drops both.
+					if (!postgres) dropUnique(key, name);
+					statements.push(`ALTER TABLE ${table} DROP COLUMN ${quote(name)};`);
+					existing.delete(name);
+					break;
+				}
+				// A guess could drop the values of another column.
+				const near = formerOf(key);
+				leave(
+					`removed "${key}": the table "${input.table}" has no column "${name}", so none is dropped${near === undefined ? "" : ` ("${near}" may be its column)`}. If its column has another SQL name, drop it with a migration of your own.`,
 				);
 				break;
 			}
+			case "unique-added":
+				added.add(key);
+				break;
 			case "unique-removed": {
-				// drizzle-kit declares `.unique()` as a constraint on Postgres.
-				const dropped = [`${input.table}_${nameOf(key)}_unique`];
-				if (input.scope !== undefined)
-					dropped.push(
-						scopedUniqueNameOf(input.table, nameOf(input.scope), nameOf(key)),
-					);
-				for (const each of dropped) {
-					const name = quote(each);
-					if (postgres)
-						statements.push(
-							`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${name};`,
-						);
-					statements.push(`DROP INDEX IF EXISTS ${name};`);
-				}
+				const name = names.get(key) ?? key;
+				const still = input.unique.map((each) => names.get(each));
+				if (!still.includes(name)) dropUnique(key, name);
 				break;
 			}
 			case "metadata":
@@ -305,7 +472,24 @@ function migrationOf(input: MigrationInput): Migration {
 				skip(`${change.change} of "${key}"`);
 		}
 	}
-	for (const later of afterwards) statements.push(later());
+	for (const key of added) {
+		const on = uniqueColumnsOf(key, scope, names);
+		if (on.length > 1 && !existing.has(on[0] as string)) {
+			invalid(
+				`${plan.entity} is scoped by "${scope}", but its table has no column "${on[0]}": add it (and fill it) before the unique index of "${key}", see the README.`,
+			);
+		}
+		// SQLite reads an unknown column as a text: one row would fill the index.
+		if (!existing.has(on.at(-1) as string))
+			invalid(
+				`"${key}" is a unique key of ${plan.entity}, but the table "${input.table}" has no column "${on.at(-1)}": add it before its unique index.`,
+			);
+		statements.push(...uniques.add(on));
+	}
+	for (const name of uniques.kept)
+		leave(
+			`the unique index "${name}" of the table "${input.table}" is kept, as it is partial, has a name of your own or was made by SQLite with the table: drop it with a migration of your own.`,
+		);
 	const version = input.schemaVersion;
 	if (version !== undefined) {
 		if (version.column === undefined) {
@@ -315,7 +499,32 @@ function migrationOf(input: MigrationInput): Migration {
 		}
 		add(version.column);
 	}
-	return { statements, notes };
+	const has = new Set([...existing].map((name) => foldOf(name, postgres)));
+	const lacking = [...names].filter(
+		([, name]) => !has.has(foldOf(name, postgres)),
+	);
+	const named = (missing: typeof lacking) =>
+		missing.map(([, name]) => `"${name}"`).join(", ");
+	// The lock has the keys of the blueprint alone, so no plan adds the others.
+	const locked = lacking.filter(([key]) => input.fields?.has(key) ?? true);
+	const unlocked = lacking.filter((each) => !locked.includes(each));
+	if (lacking.length > 0)
+		invalid(
+			[
+				`The table "${input.table}" of ${plan.entity} has no column ${named(lacking)}, and no change of the plan adds ${lacking.length === 1 ? "it" : "them"}.`,
+				...(locked.length === 0
+					? []
+					: [
+							`For ${named(locked)}, give app.migrate({ lock }) the lock of the shape the table has, which "afora schema lock" writes before the entity changes, or use a migration of your own.`,
+						]),
+				...(unlocked.length === 0
+					? []
+					: [
+							`For ${named(unlocked)}, use a migration of your own: the lock does not record ${unlocked.length === 1 ? "it" : "them"}, as ${unlocked.length === 1 ? "it is no key" : "they are no keys"} of the blueprint (the version or the expiry of the entity, for instance).`,
+						]),
+			].join(" "),
+		);
+	return { statements, notes, undone, created: uniques.created };
 }
 
 /** The rows of a query, whatever the driver gives. */
@@ -338,12 +547,89 @@ async function existingColumns(
 ): Promise<string[]> {
 	if (postgres) {
 		const result = await db.execute(
-			sql`SELECT column_name FROM information_schema.columns WHERE table_schema = ${schema ?? sql`current_schema()`} AND table_name = ${table}`,
+			sql`SELECT column_name FROM information_schema.columns WHERE table_schema = ${schema ?? sql`current_schema()`} AND table_name = ${storedNameOf(table, postgres)}`,
 		);
 		return rowsOf(result).map((row) => String(row.column_name));
 	}
-	const result = await db.all(sql.raw(`PRAGMA table_info(${quote(table)})`));
-	return rowsOf(result).map((row) => String(row.name));
+	// `table_info` leaves out the generated columns, which `hidden` has as 2 and
+	// 3; 1 is a hidden column of a virtual table.
+	const result = await db.all(sql.raw(`PRAGMA table_xinfo(${quote(table)})`));
+	return rowsOf(result)
+		.filter((row) => Number(row.hidden) !== 1)
+		.map((row) => String(row.name));
+}
+
+/** The names the tables and the indexes of the current schema have. */
+async function namesTaken(
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	postgres: boolean,
+): Promise<string[]> {
+	const found = postgres
+		? await db.execute(
+				sql`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema()`,
+			)
+		: await db.all(sql`SELECT name FROM sqlite_master`);
+	return rowsOf(found).map((row) => String(row.name));
+}
+
+/** The indexes of `table` in the database, on Postgres in the current schema. */
+async function existingIndexes(
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	table: string,
+	postgres: boolean,
+): Promise<TableIndex[]> {
+	const rows = async (query: SQL) =>
+		rowsOf(postgres ? await db.execute(query) : await db.all(query));
+	if (postgres) {
+		// One row per column: the drivers agree on text, and not on arrays.
+		const found = await rows(
+			sql`SELECT i.relname AS name, x.indisunique AND x.indisvalid AS "isUnique", x.indpred IS NOT NULL AS "isPartial", COALESCE(o.contype::text, '') AS type, a.attname AS "column" FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace LEFT JOIN pg_constraint o ON o.conindid = x.indexrelid AND o.contype IN ('p', 'u') CROSS JOIN LATERAL unnest(x.indkey::int2[]) WITH ORDINALITY AS k(number, position) LEFT JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = k.number AND k.number > 0 WHERE n.nspname = current_schema() AND t.relname = ${storedNameOf(table, postgres)} AND k.position <= x.indnkeyatts ORDER BY i.relname, k.position`,
+		);
+		const indexes = new Map<
+			string,
+			TableIndex & { readonly columns: (string | null)[] }
+		>();
+		for (const row of found) {
+			const name = String(row.name);
+			const index = indexes.get(name) ?? {
+				name,
+				unique: row.isUnique === true,
+				partial: row.isPartial === true,
+				columns: [],
+				kind:
+					row.type === "p"
+						? "primary"
+						: row.type === "u"
+							? "constraint"
+							: "index",
+			};
+			index.columns.push(row.column == null ? null : String(row.column));
+			indexes.set(name, index);
+		}
+		return [...indexes.values()];
+	}
+	const indexes: TableIndex[] = [];
+	for (const row of await rows(sql.raw(`PRAGMA index_list(${quote(table)})`))) {
+		const name = String(row.name);
+		const columns = await rows(sql.raw(`PRAGMA index_info(${quote(name)})`));
+		indexes.push({
+			name,
+			unique: Number(row.unique) === 1,
+			partial: Number(row.partial) === 1,
+			columns: columns.map((each) =>
+				each.name == null ? null : String(each.name),
+			),
+			kind:
+				row.origin === "pk"
+					? "primary"
+					: row.origin === "u"
+						? "inline"
+						: "index",
+		});
+	}
+	return indexes;
 }
 
 /** The columns of a Drizzle table, by key. */
@@ -530,7 +816,6 @@ function journalOf(
 	lacks?: (entity: string, context: RepositoryContext) => Promise<boolean>,
 ): MigrationJournal {
 	const postgres = typeof db.all !== "function";
-	const table = quote(JOURNAL_TABLE);
 	const column = (key: keyof typeof JOURNAL_COLUMNS) =>
 		sql.raw(quote(JOURNAL_COLUMNS[key]));
 	const run = (query: ReturnType<typeof sql>) =>
@@ -543,9 +828,27 @@ function journalOf(
 				postgres ? db.execute(query) : db.all(query),
 			),
 		);
-	let ready: Promise<unknown> | undefined;
-	const ensure = () => {
-		if (ready !== undefined) return ready;
+	/** The journals there are by now, by their qualified name. */
+	const ready = new Map<string, Promise<unknown>>();
+	/**
+	 * The journal of the current schema, created when it has none. A name alone
+	 * would find that of another schema of the `search_path`, which a provider
+	 * may change between two runs (one schema per tenant).
+	 */
+	const journal = async (): Promise<string> => {
+		const [current] = postgres
+			? await rows(sql`SELECT current_schema() AS name`)
+			: [];
+		const table =
+			current?.name == null
+				? quote(JOURNAL_TABLE)
+				: `${quote(String(current.name))}.${quote(JOURNAL_TABLE)}`;
+		await ensure(table);
+		return table;
+	};
+	const ensure = (table: string): Promise<unknown> => {
+		const there = ready.get(table);
+		if (there !== undefined) return there;
 		const create = () =>
 			run(
 				sql.raw(
@@ -561,21 +864,22 @@ function journalOf(
 						)}, PRIMARY KEY (${quote(JOURNAL_COLUMNS.entity)}, ${quote(JOURNAL_COLUMNS.checksum)}))`,
 				),
 			);
-		const created = create().catch((error: unknown) => {
-			// Two processes on a new Postgres database: IF NOT EXISTS does not
-			// keep the second from failing, and the table is there by now.
-			if (codeOf(error) !== "23505") throw error;
-			return create();
-		});
-		ready = created.catch((error: unknown) => {
-			ready = undefined;
-			throw error;
-		});
-		return ready;
+		const created = create()
+			.catch((error: unknown) => {
+				// Two processes on a new Postgres database: IF NOT EXISTS does not
+				// keep the second from failing, and the table is there by now.
+				if (codeOf(error) !== "23505") throw error;
+				return create();
+			})
+			.catch((error: unknown) => {
+				ready.delete(table);
+				throw error;
+			});
+		ready.set(table, created);
+		return created;
 	};
 	/** The checksum of the last plan recorded for `entity`. */
-	const latestOf = async (entity: string): Promise<unknown> => {
-		await ensure();
+	const latestOf = async (table: string, entity: string): Promise<unknown> => {
 		const found = await rows(
 			sql`SELECT ${column("checksum")} AS checksum FROM ${sql.raw(table)} WHERE ${column("entity")} = ${entity} ORDER BY ${column("position")} DESC LIMIT 1`,
 		);
@@ -587,17 +891,39 @@ function journalOf(
 			checksum: string,
 			context?: RepositoryContext,
 		) {
-			if ((await latestOf(entity)) !== checksum) return false;
+			if ((await latestOf(await journal(), entity)) !== checksum) return false;
 			return context === undefined || !(await lacks?.(entity, context));
 		},
 		async record(entry: MigrationJournalEntry) {
-			if ((await latestOf(entry.entity)) === entry.checksum) return;
+			const table = await journal();
+			if ((await latestOf(table, entry.entity)) === entry.checksum) return;
 			// The last of its entity, also when it was recorded before another.
 			await run(
 				sql`INSERT INTO ${sql.raw(table)} (${column("entity")}, ${column("checksum")}, ${column("plan")}, ${column("appliedAt")}, ${column("position")}) VALUES (${entry.entity}, ${entry.checksum}, ${JSON.stringify(entry.plan)}, ${entry.appliedAt}, (SELECT COALESCE(MAX(${column("position")}), 0) + 1 FROM ${sql.raw(table)} WHERE ${column("entity")} = ${entry.entity})) ON CONFLICT (${column("entity")}, ${column("checksum")}) DO UPDATE SET ${column("plan")} = excluded.${column("plan")}, ${column("appliedAt")} = excluded.${column("appliedAt")}, ${column("position")} = excluded.${column("position")}`,
 			);
 		},
 	});
+}
+
+/**
+ * The keys of `entity` the lock records: those of its blueprint, without the
+ * ones `entityOf` adds (its identity, `versioned`, `expires: { after }`).
+ */
+function lockedKeysOf(entity: object): ReadonlySet<string> | undefined {
+	const { blueprint, [EntitySettings]: settings } = entity as {
+		readonly blueprint?: { readonly properties?: object };
+		readonly [EntitySettings]?: {
+			readonly versioned?: boolean;
+			readonly expires?: object;
+		};
+	};
+	if (blueprint?.properties === undefined) return undefined;
+	const keys = new Set(Object.keys(blueprint.properties));
+	for (const key of ENTITY_IDENTITY_KEYS) keys.delete(key);
+	if (settings?.versioned === true) keys.delete("version");
+	if (settings?.expires !== undefined && "after" in settings.expires)
+		keys.delete("expiresAt");
+	return keys;
 }
 
 /** drizzle-kit splits the statements of a migration file at this text. */
@@ -676,8 +1002,10 @@ export function evolutionOf(
  * already is the next run: it starts the file over instead of adding to it.
  *
  * With `createTables`, the tables `context` reads that the database lacks are
- * created first, with those their foreign keys point to. A table created has
- * the shape the plan leads to, so nothing of the plan is left to do on it.
+ * created first, with those their foreign keys point to, and with the unique
+ * keys of their entities (`related`, for those of the others) that their Drizzle
+ * tables do not declare. A table created has the shape the plan leads to, so
+ * nothing of the plan is left to do on it.
  * Nothing of it is done either on the table of an entity in `recorded`, whose
  * plan the journal has: it is there for the tables that are missing.
  */
@@ -691,14 +1019,60 @@ function migrateOf(
 ): (
 	context: RepositoryContext,
 	plan: MigrationPlan,
+	related?: readonly Related[],
 ) => Promise<MigrationResult> {
 	let run = new Set<string>();
 	/** The tables created in this run, on the database or in the file. */
 	let fresh = new Set<string>();
+	/** The names of the indexes written to the file in this run. */
+	let indexed = new Set<string>();
 	let written = false;
 
+	/** The DDL that creates `tables`, and the names of their indexes. */
+	const creating = async (
+		tables: readonly DrizzleTable[],
+		repositories: readonly Related[],
+		postgres: boolean,
+	): Promise<{ statements: string[]; names: string[] }> => {
+		const dialect = db.dialect as DdlDialect;
+		const statements = createStatementsOf(tables, dialect, postgres);
+		const declared = tables.map((table) =>
+			declaredIndexesOf(table, dialect, postgres),
+		);
+		const names = declared.flat().map((index) => index.name);
+		if (tables.length === 0) return { statements, names };
+		const taken = await namesTaken(db, postgres);
+		for (const [position, table] of tables.entries()) {
+			const uniques = uniqueKeysOf({
+				table: getTableName(table),
+				postgres,
+				indexes: declared[position] ?? [],
+				taken: new Set([...taken, ...indexed, ...names]),
+			});
+			const columns = columnNamesOf(columnsOf(table), dialect, postgres);
+			for (const { entity, name, unique, scope } of repositories) {
+				const own =
+					settings.tables[name] ?? settings.tables[entityNameOf(entity)];
+				if (own !== table) continue;
+				// Its own migrate refuses a table with no column for the scope.
+				if (scope !== undefined && !columns.has(scope.key)) continue;
+				for (const key of unique)
+					if (key !== "id" && columns.has(key))
+						statements.push(
+							...uniques.add(uniqueColumnsOf(key, scope?.key, columns)),
+						);
+			}
+			names.push(...uniques.created);
+		}
+		return { statements, names };
+	};
+
 	/** Runs the DDL of the tables missing among `roots` on `db`. */
-	const create = async (source: string, roots: readonly DrizzleTable[]) => {
+	const create = async (
+		source: string,
+		roots: readonly DrizzleTable[],
+		repositories: readonly Related[],
+	) => {
 		const lacking = () =>
 			shielded(source, "migrate", () =>
 				lackingOf(settings, db, roots, new Set()),
@@ -707,13 +1081,11 @@ function migrateOf(
 		while (tables.length > 0) {
 			if (outside[0] !== undefined) invalid(outside[0]);
 			const postgres = isPostgres(tables[0]);
+			const { statements } = await shielded(source, "migrate", () =>
+				creating(tables, repositories, postgres),
+			);
 			try {
-				await apply(
-					source,
-					db,
-					createStatementsOf(tables, db.dialect as DdlDialect, postgres),
-					postgres,
-				);
+				await apply(source, db, statements, postgres);
 				for (const table of tables) fresh.add(labelOf(table, postgres));
 				return;
 			} catch (error) {
@@ -726,10 +1098,11 @@ function migrateOf(
 		}
 	};
 
-	return async (context, plan) => {
+	return async (context, plan, related = []) => {
 		if (run.has(plan.entity)) {
 			run = new Set();
 			fresh = new Set();
+			indexed = new Set();
 			written = false;
 		}
 		run.add(plan.entity);
@@ -745,10 +1118,21 @@ function migrateOf(
 			);
 		let existing = await read();
 		const schema = (context as { readonly schema?: unknown }).schema;
-		const against = (has: readonly string[]) =>
+		const dialect = db.dialect as DdlDialect;
+		const fields = lockedKeysOf(context.entity);
+		const against = (
+			has: readonly string[],
+			indexes: readonly TableIndex[],
+			taken: readonly string[],
+		) =>
 			migrationOf({
 				table: name,
 				postgres,
+				dialect,
+				indexes,
+				taken: new Set([...taken, ...indexed]),
+				unique: context.unique,
+				...(fields === undefined ? {} : { fields }),
 				file: migrations !== "apply",
 				columns,
 				existing: has,
@@ -768,16 +1152,22 @@ function migrateOf(
 			});
 		const statements: string[] = [];
 		const notes: string[] = [];
+		const undone: string[] = [];
 		if (createTables) {
 			if (existing.length === 0) {
 				// What the repository would refuse later is refused before the
 				// table is created: its scope, and a column the entity needs.
 				mappingOf(settings, context);
-				against(Object.values(columns).map((column) => column.name));
+				against(
+					[...columnNamesOf(columns, dialect, postgres).values()],
+					[],
+					[],
+				);
 			}
 			const roots = tablesRead(settings, context);
+			const repositories = [context, ...related];
 			if (migrations === "apply") {
-				await create(context.name, roots);
+				await create(context.name, roots, repositories);
 				if (existing.length === 0) existing = await read();
 			} else {
 				const { tables, outside } = await shielded(
@@ -786,17 +1176,19 @@ function migrateOf(
 					() => lackingOf(settings, db, roots, fresh),
 				);
 				notes.push(...outside);
-				statements.push(
-					...createStatementsOf(tables, db.dialect as DdlDialect, postgres),
+				const made = await shielded(context.name, "migrate", () =>
+					creating(tables, repositories, postgres),
 				);
+				statements.push(...made.statements);
+				for (const each of made.names) indexed.add(each);
 				for (const each of tables) fresh.add(labelOf(each, postgres));
 			}
 		}
 		if (existing.length === 0 && !fresh.has(label)) {
-			const declared = schemaOf(table, postgres);
-			if (declared !== undefined)
+			const own = schemaOf(table, postgres);
+			if (own !== undefined)
 				invalid(
-					`The table "${name}" of ${plan.entity} is declared in the schema "${declared}", and migrate works on the current schema only: migrate it with drizzle-kit, or a migration of your own.`,
+					`The table "${name}" of ${plan.entity} is declared in the schema "${own}", and migrate works on the current schema only: migrate it with drizzle-kit, or a migration of your own.`,
 				);
 			invalid(
 				`The table "${name}" of ${plan.entity} does not exist: create it first (drizzle-kit, or a migration of your own), or give the provider createTables: true.`,
@@ -815,20 +1207,35 @@ function migrateOf(
 		)
 			statements.push(sequencesDdlOf(postgres));
 		if (!applied && !fresh.has(label)) {
-			const changes = against(existing);
+			const changes = await shielded(context.name, "migrate", async () =>
+				against(
+					existing,
+					await existingIndexes(db, name, postgres),
+					await namesTaken(db, postgres),
+				),
+			);
 			statements.push(...changes.statements);
 			notes.push(...changes.notes);
+			undone.push(...changes.undone);
+			for (const each of changes.created) indexed.add(each);
 		}
+		const result = (deferred: boolean): MigrationResult =>
+			deferred || undone.length > 0
+				? {
+						...(deferred ? { deferred: true } : {}),
+						...(undone.length > 0 ? { notes: undone } : {}),
+					}
+				: undefined;
 		if (migrations === "apply") {
 			if (statements.length > 0)
 				await apply(context.name, db, statements, postgres);
-			return;
+			return result(false);
 		}
 		if (statements.length === 0) {
 			// Its table is in the file already, for the foreign key of another.
-			if (existing.length === 0) return { deferred: true };
+			if (existing.length === 0) return result(true);
 			// Nothing to write: the table is up to date, the backfill can run.
-			return;
+			return result(false);
 		}
 		if (statements.some((statement) => statement.includes(SEPARATOR)))
 			invalid(
@@ -845,6 +1252,6 @@ function migrateOf(
 			await appendFile(migrations.file, `${BREAKPOINT.trimStart()}${text}\n`);
 		else await writeFile(migrations.file, `${text}\n`);
 		written = true;
-		return { deferred: true };
+		return result(true);
 	};
 }

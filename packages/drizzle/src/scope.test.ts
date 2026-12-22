@@ -349,7 +349,7 @@ describe("the unique index of a scoped table (#352)", () => {
 	it("is what migrate adds for a new unique key, and the plain one is not", async () => {
 		const sqlite = new Database(":memory:");
 		sqlite.run(
-			"CREATE TABLE notes (id TEXT PRIMARY KEY, tenantId TEXT, email TEXT, name TEXT)",
+			"CREATE TABLE notes (id TEXT PRIMARY KEY, createdAt TEXT, updatedAt TEXT, deletedAt TEXT, version INTEGER, tenantId TEXT, email TEXT, name TEXT, visits TEXT)",
 		);
 		const table = drizzleTableOf(Note, {
 			dialect: "sqlite",
