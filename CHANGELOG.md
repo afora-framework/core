@@ -34,6 +34,7 @@ All of it is experimental.
 
 - A standard `refresh` whose `token` has no `refresh` is refused when the spec is validated, with `invalid_generic_option` at `useCases.<Name>.options.token`. Before, only the type check of the generated code told it. A `login` whose `token` has no `refresh`, beside a `refresh` of the same entity, gets the new warning `login_without_refresh_token` (#553).
 - An `auth.check` whose repository lists its `actions` without `findById`, or that the spec does not declare, gets the new warning `auth_check_without_find_by_id`. Before, only the build of the output told it (#526).
+- `useCaseIdsOf` of `@afora/codegen`, and the `ids` of `afora_project`, have bounds: 1,000 paths and 20,000 fields and variants read per side, and 64 types one inside another. An answer that reached one has `truncated: true`; before, blueprints that named each other many times could keep the process busy for a long time (#525).
 
 ### Sequences
 
