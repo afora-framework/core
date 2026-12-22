@@ -3,10 +3,11 @@
  * and the context key that gives it. Not the scope of `./scope`, which holds
  * the names of the declarations.
  */
-import { everyStepOf } from "./nested-steps";
+
 import { identityKeysOf, recordPlugin, scalarPluginKeys } from "./catalog";
 import { fieldsOfDecl, rootOf } from "./graph";
 import type { Field } from "./model";
+import { everyStepOf } from "./nested-steps";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { RepositoryScopeSpec, SpecIssue } from "./spec/types";

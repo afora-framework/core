@@ -23,20 +23,38 @@ export type StepPosition = readonly [number, ...(string | number)[]];
 export interface StepsCall {
 	/** What a step reads: the entry of the use case and the names bound so far. */
 	readonly frame: StepFrame;
-	/** The names bound so far, with what each step gave. */
+	/** The names bound so far by the steps of this call, without those of the call it is a child of. */
 	readonly names: Map<string, StepOutput>;
-	/** What the `return` that ended the use case gave; `undefined` while it goes on. */
+	/** What the `return` that ended the use case gave; `undefined` while it goes on. One for a call and its children. */
 	returned: StepOutput | undefined;
+	/**
+	 * A call for steps that run in a scope of their own: they read the names of
+	 * this one, and what they bind is not seen in it. One per item of an
+	 * `each`; one per attempt of a step that is run again, whose names are
+	 * copied here only when it succeeds.
+	 */
+	child(): StepsCall;
 }
 
 /** A new call; `frameOf` makes what a step reads, from what gives the value bound to a name. */
 export function stepsCallOf(frameOf: (bound: Bound) => StepFrame): StepsCall {
-	const names = new Map<string, StepOutput>();
-	return {
-		frame: frameOf((name) => names.get(name)),
-		names,
-		returned: undefined,
+	let returned: StepOutput | undefined;
+	const callIn = (around: Bound): StepsCall => {
+		const names = new Map<string, StepOutput>();
+		const bound: Bound = (name) => names.get(name) ?? around(name);
+		return {
+			frame: frameOf(bound),
+			names,
+			get returned() {
+				return returned;
+			},
+			set returned(output) {
+				returned = output;
+			},
+			child: () => callIn(bound),
+		};
 	};
+	return callIn(() => undefined);
 }
 
 const NOTHING: StepOutput = Object.freeze({ result: undefined });
@@ -81,7 +99,9 @@ function caseOf(
  * What belongs to a step as a whole goes here, around `runStep`, and not in
  * what walks the list: a span per step (outermost, so that it sees a step
  * that was skipped), then what an error of the step becomes and running it
- * again. What a kind of step does goes in `runStep`.
+ * again. What a kind of step does goes in `runStep`. The check of
+ * `call.returned` stays ahead of all of it: the engine still visits the steps
+ * after a `return`, and nothing may be recorded for a step that never ran.
  */
 export async function enterStep(
 	step: Step,
@@ -140,18 +160,24 @@ async function runEach(
 	}
 	const collected: unknown[] = [];
 	for (const [index, item] of items.entries()) {
-		// An iteration binds every name it reads before reading it, so none is left from the one before.
-		call.names.set(step.item as string, { result: item });
+		const iteration = call.child();
+		iteration.names.set(step.item as string, { result: item });
 		await guard(
 			{
 				layer: ExceptionLayers.UseCase,
 				source: `${useCaseName} (step ${position.join("/")}, item ${index})`,
 			},
 			() =>
-				runSteps(step.steps as readonly Step[], call, [...position, "steps"]),
+				runSteps(step.steps as readonly Step[], iteration, [
+					...position,
+					"steps",
+				]),
 		);
 		if (call.returned) return NOTHING;
-		const found = step.collect === undefined ? undefined : value(step.collect);
+		const found =
+			step.collect === undefined
+				? undefined
+				: iteration.frame.value(step.collect);
 		if (found !== undefined) collected.push(found);
 	}
 	return { result: collected };

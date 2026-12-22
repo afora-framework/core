@@ -97,6 +97,13 @@ export {
 // promote when: a package (codegen, mcp) reads the origin of a use case class
 // instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";
+// promote when: with the forms of steps that take an expression (`ensure`, `when`),
+// once its operators have not changed for one minor release.
+export type {
+	StepExpression,
+	StepExpressionOperator,
+	StepOperand,
+} from "./core/use-case/steps/types/expression.interface";
 // promote when: a use case plugin outside the core needs the target outside
 // `compile`, and its second parameter (`source`, a name for the error) has
 // been reviewed.

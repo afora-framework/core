@@ -158,6 +158,12 @@ describe("expressions in afora.json", () => {
 		expect(over({ not: { eq: ["$entry.status", "published"] } })).toEqual([
 			"read_then_write_without_transaction",
 		]);
+		expect(over({ in: [["$entry.status"], [[["draft"]]]] })).toEqual([
+			"read_then_write_without_transaction",
+		]);
+		expect(over({ in: ["draft", [["x", ["$entry.status"]]]] })).toEqual([
+			"read_then_write_without_transaction",
+		]);
 		// Who calls is not a value a concurrent call changes, nor is existing.
 		expect(over({ eq: ["$entry.ownerId", "$context.userId"] })).toEqual([]);
 		expect(over({ exists: "$entry" })).toEqual([]);
