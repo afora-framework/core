@@ -165,8 +165,9 @@ describe("afora_schema answers an outline (#466)", () => {
 		expect(await tokensOf("afora_schema", { kind: "useCase" })).toBeLessThan(
 			2_060,
 		);
+		// Raised from 825 with `clearable` (#418), which every field holds.
 		expect(await tokensOf("afora_schema", { kind: "entity" })).toBeLessThan(
-			825,
+			840,
 		);
 	});
 
