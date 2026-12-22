@@ -40,6 +40,20 @@ Every property first checks the type of the value (a string where a string is ex
 
 `Url` accepts a URL of any protocol (`https:`, `postgres:`, `redis:`, `mailto:`...) but `javascript:`, `data:`, `vbscript:` and `file:`, which run script or read local files in a link. They are rejected however they are written, as the URL parser reads the protocol: in any case (`JaVaScRiPt:`), after leading spaces and control characters, and with tabs or newlines inside (`java\tscript:`). `Url.with({ protocols })` accepts only the protocols it lists instead, each with its colon, and keeps the other options of `with`: `Url.with({ protocols: ["https:"] })` for a link that must be a web page, `Url.with({ protocols: ["https:", "mailto:"] })`, or `Url.with({ protocols: ["data:"] })` to accept `data:` URLs. A protocol that is not a scheme (`"https"`, without its colon) throws `InvalidUrlOptions` when the class is declared. The protocols are checked by a `pattern` in the schema, so OpenAPI documents them.
 
+`Url.with({ hosts: "public" })` is for a URL the server will fetch, such as the target of a webhook or an image to import. It rejects, with the issue code `private_host`:
+
+- a name with no dot, once its trailing dots are gone (`localhost`, `intranet`, `metadata`);
+- a name under `.localhost`, `.local`, `.internal`, `.home.arpa` or `.service.arpa`, which are reserved for private or local use (`home.arpa` and `service.arpa` themselves too);
+- IPv4 addresses that are loopback (`127.0.0.0/8`), private (`10/8`, `172.16/12`, `192.168/16`), link-local (`169.254/16`, where clouds serve instance metadata), shared (`100.64/10`), "this network" (`0.0.0.0/8`), multicast, reserved, benchmarking or documentation;
+- IPv6 addresses outside global unicast (loopback, link-local, unique-local and multicast among them), protocol assignments such as Teredo and documentation ranges;
+- an IPv6 address that carries one of those IPv4 addresses (mapped, translated, NAT64, 6to4, ISATAP);
+- a URL without a host (`mailto:`, `urn:`), since there is none to tell.
+- a backslash before the query or the fragment, and a list of hosts separated by commas, which other clients read differently from the URL parser.
+
+The host is read as the URL parser reads it, so an address is the same however it is written: decimal, hex, octal or short IPv4, a trailing dot, uppercase, percent-encoding or credentials before the host. It combines with `protocols` (`Url.with({ protocols: ["https:"], hosts: "public" })`) and is kept by a later `.with`. In a blueprint, write `ctx.url.with({ hosts: "public" })`: `ctx.url(options)` goes through the same `with`, but its type does not list the options of `Url`. The check runs in the property, so OpenAPI and the JSON Schema do not describe it.
+
+**It reads the text only.** Other names that a company's DNS keeps private (`db.corp.example.com`) are not known to it. A public name that resolves to a private address (DNS rebinding) is not caught, and neither is a redirect to one. The code that fetches still has to check the address it connects to, after resolving the name and again on every redirect, or send its requests through a proxy that does.
+
 `Id.generate()` makes a new id with the configured generator: a UUID v7 by default, time-ordered, so ids sort by creation on any runtime. An entity gets its `id` this way; [Runtime](runtime.md) explains how to replace the generator. `Slug` is `unique`, so a record lists every `Slug` key in `options.unique` and a repository gets `findBy<Key>` for it. `Slug` writes letters and symbols of other scripts in ASCII as slugify's strict mode does (`"Straße"` is `"strasse"`, `"10€ & more"` is `"10euro-and-more"`, `"Москва"` is `"moskva"`) and drops what has no ASCII form, such as CJK characters and emoji; it has no dependency.
 
 ### Text, numbers and booleans

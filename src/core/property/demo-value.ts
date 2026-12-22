@@ -50,19 +50,28 @@ function numbersNear(schema: Bounds, from: number): number[] {
 		.sort((a, b) => Math.abs(a - from) - Math.abs(b - from));
 }
 
-/** `text` padded or cut to the length `schema` asks for. */
+/**
+ * `text` padded or cut to the length `schema` asks for, counted and cut by
+ * character, never inside a surrogate pair.
+ */
 function textsNear(schema: Bounds, text: string): string[] {
 	const min = schema.minLength ?? 0;
 	const max = schema.maxLength ?? Number.POSITIVE_INFINITY;
-	if (text.length > max) {
-		return [text.slice(0, max), text.replace(/\s/g, "").slice(0, max)];
+	const characters = [...text];
+	if (characters.length > max) {
+		return [characters, [...text.replace(/\s/g, "")]].map((all) =>
+			all.slice(0, max).join(""),
+		);
 	}
-	if (text.length >= min || min > LONGEST_TEXT) return [];
-	return [
-		text.padEnd(min, text || "a"),
-		text.padStart(min, "a"),
-		text.padEnd(min, "a"),
-	];
+	const missing = min - characters.length;
+	if (missing <= 0 || min > LONGEST_TEXT) return [];
+	const own = characters.length === 0 ? ["a"] : characters;
+	const repeated = Array.from(
+		{ length: missing },
+		(_, at) => own[at % own.length],
+	).join("");
+	const filler = "a".repeat(missing);
+	return [text + repeated, filler + text, text + filler];
 }
 
 /**

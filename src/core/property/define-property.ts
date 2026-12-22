@@ -29,6 +29,28 @@ const MISMATCH = Symbol("mismatch");
  */
 const STEP_MESSAGES = new WeakMap<Exception, string>();
 
+/** The code of the issue of the exceptions `rejectionOf` made. */
+const ISSUE_CODES = new WeakMap<Exception, IssueCode>();
+
+/**
+ * What a step of the property `source` throws to reject a value with an issue
+ * `code` and `message` of its own.
+ * @internal
+ */
+export function rejectionOf(
+	source: string,
+	code: IssueCode,
+	message: string,
+): Exception {
+	const exception = new InvalidPropertyValue({
+		source,
+		details: { errors: [message] },
+	});
+	STEP_MESSAGES.set(exception, message);
+	ISSUE_CODES.set(exception, code);
+	return exception;
+}
+
 /**
  * Why a value stopped the pipeline: the exception `make` throws, built the
  * first time it is asked for and kept, and what the issues `parse` returns
@@ -113,7 +135,7 @@ export function takeRejectionIssues(
 		issues.push({
 			message: STEP_MESSAGES.get(raised) ?? raised.message,
 			path,
-			code: "invalid_value",
+			code: ISSUE_CODES.get(raised) ?? "invalid_value",
 			source,
 			cause: raised,
 		});
