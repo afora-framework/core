@@ -5127,6 +5127,12 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) ISchemaType": [
     "export type ISchemaType<SchemaType extends TSchema, Value = Static<SchemaType>> = Validator<Record<string, TSchema>, SchemaType, Value, Value>;",
   ],
+  "(internal) ITraceSpan": [
+    "export interface ITraceSpan { end(status: TraceStatus, attributes: TraceAttributes): void; }",
+  ],
+  "(internal) ITracer": [
+    "export interface ITracer { startSpan(name: string, attributes: TraceAttributes, parent: ITraceSpan | undefined): ITraceSpan; withSpan?<Result>(span: ITraceSpan, run: () => Result): Result; }",
+  ],
   "(internal) IUseCasePlugin": [
     "export interface IUseCasePlugin<Name extends string = string, Make extends UseCaseMaker = UseCaseMaker> { readonly [Kind]: "use-case-plugin"; readonly name: Name; readonly version: string; readonly description?: string; readonly requires: Required<UseCasePluginRequirements>; readonly make: Make; toJSON(): UseCasePluginDescriptor; }",
   ],
@@ -5552,6 +5558,12 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) TextKey_base": [
     "TextKey_base: import("../../index.js").PropertyClass<Type.TString, string>",
   ],
+  "(internal) TraceAttributes": [
+    "export type TraceAttributes = Readonly<Record<string, string | number | boolean>>;",
+  ],
+  "(internal) TraceStatus": [
+    "export type TraceStatus = "ok" | "error";",
+  ],
   "(internal) Types": [
     "interface Types<Input = unknown, Output = Input> { readonly input: Input; readonly output: Output; }",
   ],
@@ -5729,6 +5741,18 @@ exports[`experimental entry (not contract) 1`] = `
   "QueueSettings": [
     "export interface QueueSettings { readonly concurrency?: number; }",
   ],
+  "RecentRequest": [
+    "export interface RecentRequest extends RecentSpan { readonly dropped: number; toString(): string; }",
+  ],
+  "RecentSpan": [
+    "export interface RecentSpan { readonly name: string; readonly attributes: TraceAttributes; readonly status: TraceStatus | undefined; readonly ms: number | undefined; readonly children: readonly RecentSpan[]; }",
+  ],
+  "RecentTracer": [
+    "export interface RecentTracer extends ITracer { readonly requests: readonly RecentRequest[]; clear(): void; }",
+  ],
+  "RecentTracerOptions": [
+    "export interface RecentTracerOptions { readonly limit?: number; readonly maxSpans?: number; readonly onRequest?: (request: RecentRequest) => void; }",
+  ],
   "RepositoryCount": [
     "export interface RepositoryCount<Entity = unknown> { count(query?: RepositoryQuery<Entity>): Promise<number>; }",
   ],
@@ -5839,6 +5863,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "outboxEvents": [
     "outboxEvents: import("./types/event-policy.interface.js").EventPolicyFactory<OutboxEventsOptions>",
+  ],
+  "recentTracer": [
+    "export declare function recentTracer(options?: RecentTracerOptions): RecentTracer;",
   ],
   "scheduleProblemOf": [
     "export declare function scheduleProblemOf(timing: { readonly every?: unknown; readonly cron?: unknown; }): string | undefined;",
