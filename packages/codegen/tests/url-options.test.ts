@@ -88,6 +88,9 @@ describe("url options in afora.json", () => {
 			"http://[2606:4700:4700::1111]",
 			"http://[2002:a00:1::]",
 			"http://LOCALHOST./",
+			"http://example.com\\@127.0.0.1/",
+			"mongodb://db.example.com,127.0.0.1/app",
+			"http://0x7f000001..",
 			"mailto:a@example.com",
 			"not a url",
 		]) {

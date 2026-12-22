@@ -37,9 +37,37 @@ describe('Url.with({ hosts: "public" })', () => {
 			"http://[2002:808:808::1]",
 			"postgres://db.example.com/app",
 			"http://127.0.0.1@example.com/",
-			// A backslash ends the host of a web address: this one is example.com.
-			"http://example.com\\@127.0.0.1/",
 		);
+	});
+
+	test("rejects a backslash before the query, which clients read differently (#275)", () => {
+		rejects(
+			"http://example.com\\@127.0.0.1/",
+			"http://127.0.0.1\\@example.com/",
+			"http://example.com/a\\b",
+			"postgres://example.com\\@127.0.0.1/db",
+		);
+		accepts("https://example.com/?q=a\\b", "https://example.com/#a\\b");
+	});
+
+	test("rejects a list of hosts separated by commas (#275)", () => {
+		rejects(
+			"mongodb://db.example.com,127.0.0.1/app",
+			"mongodb://user:pass@db.example.com,localhost/app",
+			"postgres://db.example.com%2C10.0.0.1/app",
+		);
+		accepts("https://example.com/a,b?c=1,2", "https://a,b@example.com/");
+	});
+
+	test("reads again an address written before two dots (#275)", () => {
+		rejects(
+			"http://0x7f000001..",
+			"http://2130706433..",
+			"http://127.1..",
+			"http://0177.0.0.1...",
+			"postgres://0x7f000001../db",
+		);
+		accepts("http://example.com..");
 	});
 
 	test("rejects localhost in any way of writing it (#275)", () => {

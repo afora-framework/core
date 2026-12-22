@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A transaction takes its connection at its first query on asynchronous drivers, and one without a query sends no `BEGIN`. A nested one makes its savepoint at its own first query. `transactions: "eager"` begins before anything runs, as before. Synchronous SQLite does not change (#604).
+- An operation that the work of a transaction started and did not wait for now ends before the commit or the rollback. Once the connection of a transaction is lost, its next operations fail with the same error and send nothing (#604).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 - Sequences (#353): `capabilities.sequences` is `true`, with consecutive numbers across connections, also when a transaction rolls back. The counters are in the table `afora_sequences`, which `drizzleSequencesTable(dialect)` gives and a database whose entities have a sequence needs; `migrations` creates it, and `drizzleCatalogOf` has codegen write it. See [Sequences](README.md#sequences).

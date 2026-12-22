@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
 - The `with` of `url` takes `hosts: "public"` and `protocols`, which `validateSpec` refused. The generated code, `extractSpec` and the validators carry them; the validators report a host that is not public with `private_host` (#275).
 
 ## 27.2.0-beta.3 — 2026-12-22

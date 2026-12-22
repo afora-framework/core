@@ -297,6 +297,9 @@ const hostOf = (url: string): string =>
  * (`mailto:`, `urn:`) is not: there is none to tell.
  */
 export function isPublicHost(url: string): boolean {
+	// The URL parser reads a backslash there as the start of the path; other
+	// clients read it as part of the host.
+	if (/^[^?#]*\\/.test(url)) return false;
 	let host: string;
 	try {
 		host = hostOf(url);
@@ -308,7 +311,19 @@ export function isPublicHost(url: string): boolean {
 		return false;
 	}
 	if (host.startsWith("[")) return isPublicIpv6(groupsOf(host.slice(1, -1)));
-	host = host.replace(/\.+$/, "");
+	const bare = host.replace(/\.+$/, "");
+	// The parser does not read an address before two dots as one: read again
+	// without them.
+	if (bare !== host) {
+		if (bare === "") return false;
+		try {
+			host = hostOf(`http://${bare}`);
+		} catch {
+			return false;
+		}
+	}
+	// Connection strings list several hosts with commas, any of them private.
+	if (host.includes(",")) return false;
 	if (/^[\d.]+$/.test(host)) return !PRIVATE_IPV4.test(host);
 	return host !== "" && host !== "localhost" && !host.endsWith(".localhost");
 }

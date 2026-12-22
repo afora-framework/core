@@ -47,8 +47,9 @@ Every property first checks the type of the value (a string where a string is ex
 - IPv6 addresses outside global unicast (loopback, link-local, unique-local and multicast among them), protocol assignments such as Teredo and documentation ranges;
 - an IPv6 address that carries one of those IPv4 addresses (mapped, translated, NAT64, 6to4, ISATAP);
 - a URL without a host (`mailto:`, `urn:`), since there is none to tell.
+- a backslash before the query or the fragment, and a list of hosts separated by commas, which other clients read differently from the URL parser.
 
-The host is read as the URL parser reads it, so an address is the same however it is written: decimal, hex, octal or short IPv4, a trailing dot, uppercase, percent-encoding or credentials before the host. It combines with `protocols` (`Url.with({ protocols: ["https:"], hosts: "public" })`) and is kept by a later `.with`. The check runs in the property, so OpenAPI and the JSON Schema do not describe it.
+The host is read as the URL parser reads it, so an address is the same however it is written: decimal, hex, octal or short IPv4, a trailing dot, uppercase, percent-encoding or credentials before the host. It combines with `protocols` (`Url.with({ protocols: ["https:"], hosts: "public" })`) and is kept by a later `.with`. In a blueprint, write `ctx.url.with({ hosts: "public" })`: `ctx.url(options)` goes through the same `with`, but its type does not list the options of `Url`. The check runs in the property, so OpenAPI and the JSON Schema do not describe it.
 
 **It reads the text only.** A public name that resolves to a private address (DNS rebinding) is not caught, and neither is a redirect to one. The code that fetches still has to check the address it connects to, after resolving the name and again on every redirect, or send its requests through a proxy that does.
 
