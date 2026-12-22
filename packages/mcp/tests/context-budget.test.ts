@@ -84,7 +84,8 @@ const BUDGET = {
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
 		// Raised from 6_640 with the action `patch` (#608).
-		"afora://catalog": 6_660,
+		// Raised with the two exceptions of a view (#354).
+		"afora://catalog": 6_690,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
