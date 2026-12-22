@@ -1,3 +1,4 @@
+import { currentTime } from "../core/clock";
 import type { LimitCounter } from "../core/limits/types/counter.interface";
 import type { ContractRunner } from "./provider-contract";
 
@@ -70,7 +71,7 @@ export function limitCounterContract(
 		it("takes one back with undo, never below 0", async () => {
 			const counter = await makeCounter();
 			const key = keyOf("undo");
-			await counter.undo(key, Date.now() + LONG);
+			await counter.undo(key, currentTime() + LONG);
 			const { count, resetsAt } = await counter.add(key, LONG);
 			expect(count).toBe(1);
 			await counter.add(key, LONG);
