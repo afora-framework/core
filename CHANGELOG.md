@@ -12,6 +12,15 @@
 - **`verifyWebhook` of the Stripe adapter makes a call for a failed invoice of a subscription.** It reads the subscription from Stripe, for 10 seconds at most, and throws `PaymentGatewayFailed` when it cannot, so that Stripe sends the webhook again. Every other event is still read with no call (#559).
 - **The standard `list` refuses a `limit` under 1 and an `offset` under 0 as invalid input.** The answer is a 400, where it was a 500, and OpenAPI gives the `minimum` of both.
 
+### Sign in with a link sent by email
+
+- **`emailLinkStart`, `emailLinkSend` and `emailLinkFinish`** are standard use cases, experimental, that sign a person in with a link sent to their email and give the tokens and sessions of `login`. The link works once, for 15 minutes by default, and only in the browser that asked for it: asking on a computer and opening it on a phone does not work. The answer of `emailLinkStart` is the same for any email, since a [job](docs/jobs.md) looks for the account and sends the link, so an application needs `delivery` and a mail service. Only digests are stored. See [A link sent by email](docs/auth.md#a-link-sent-by-email) (#560).
+- The record plugin `emailLink` gives an entity the keys of the last link of an email, for the option `links`. That entity is `versioned: true` and requires no other key, so that each link is used once and an older one never replaces a newer one (#560).
+- An entity that keeps a password, or whose email may change, needs the option `verified`: a link opens an account only when its email was proven. A `create` or a `register` that takes that key from its input is refused at declaration (#560).
+- The routes of the email link are a `post` with the input in the body, and the `route` option of an output cannot change that (#560).
+- Attempts are not limited yet: the page shows how an application limits them by email and by address until #272 and #276 (#560).
+- `afora.json` declares the three, with `links`, `mail` and `job` by name, and `extractSpec` gives them back (#560).
+
 ### Code mode
 
 - **Code mode takes the authoring server's tools** (experimental). `codeModeTool` of `@afora/mcp/experimental` takes any `{ tools, call }`, and `authoringTools(options)` gives the tools of `createServer` in that shape. In the code, a failure of a tool that the agent can act on is a `ToolError` of status 400 with its text, up to 4,000 characters; any other failure stays a 500 with no detail. Without `allowAnonymous`, a source runs code only for a call with `extra.principal`. The MCP server answers a client as before (#450, #451).

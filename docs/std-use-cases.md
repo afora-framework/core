@@ -147,6 +147,11 @@ useCases: (ctx) => ({
 | `changePassword`       | `findById`, `update`; `increment` too with `token.versionFrom` | `authenticatable` | `{ id, currentPassword, password }`                          | `{ <as>: entity }`                |
 | `refresh`              | `findById`; `increment` too with `token.rotate`                |                   | `{ refreshToken }`                                           | `{ token, refreshToken }`         |
 | `logout`               | `increment` with `token.versionFrom`                           |                   | `{}`                                                         | `{ token, refreshToken }`, empty  |
+| `emailLinkStart`       | `findByEmail`                                                  |                   | `{ email }`                                                  | `{ browser }`, sent as a cookie   |
+| `emailLinkSend`        | `findByEmail`; `links` too                                     |                   | the input of its job                                         | `{ done }`                        |
+| `emailLinkFinish`      | `findByEmail`; `create` too with `create`; `links` too         |                   | `{ token }`, and the cookie                                  | `{ <as>: entity }` and its tokens |
+
+The three of the link sent by email are experimental, and have options of their own: `job`, `links`, `mail`, `url`, `verified` and others, in [A link sent by email](auth.md#a-link-sent-by-email). `emailLinkStart` takes `before`, `dependencies` and `throws`, and neither of the other two takes hooks. A `create` or a `register` of the same entity cannot take the key of `verified` from its input.
 
 A use case whose repository lacks an action, or whose entity lacks a record plugin, is a type error at the call (`MissingRepositoryAction<"update">`, `MissingRecordPlugin<"publishable">`) and throws `UseCaseUnavailable` when the command is declared, with `details.missing`. So does an option the entity cannot satisfy: an unknown key or option, a required key in `omit`, a `set` on a key that is not a change key.
 

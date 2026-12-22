@@ -55,6 +55,7 @@ import type {
 	RestoreMaker,
 	UpdateMaker,
 } from "./types";
+import { noVerifiedInInput } from "./verified";
 
 /**
  * The declaration of `create` and of `register`, which adds `checks` and
@@ -269,10 +270,12 @@ export function createCompilation(
 			values[key] = given;
 		}
 	}
+	const meta = metaOf(target, options, verb);
+	noVerifiedInInput(target, "input", inputKeys, meta.name);
 	taken?.(inputKeys);
 
 	return {
-		...metaOf(target, options, verb),
+		...meta,
 		blueprint: fields(() => input),
 		response: fields(() => ({ [asOf(target, options)]: target.entity })),
 		...contextOf(owner),

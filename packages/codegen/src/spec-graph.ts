@@ -7,6 +7,7 @@
 
 import { catalog } from "./catalog";
 import { completeSpec } from "./complete";
+import { isEmailLink } from "./email-link";
 import {
 	fieldsOfDecl,
 	parentRepositoriesOf,
@@ -303,6 +304,12 @@ function referencesOf(decl: Decl): string[] {
 					`services.${name}`,
 					`remotes.${name}`,
 				]),
+				...(isObject(own.options) && isEmailLink(own.generic)
+					? [
+							...strings(own.options.job).map(jobDependencyOf),
+							...strings(own.options.mail).map((name) => `services.${name}`),
+						]
+					: []),
 				...stepsOf(own).flatMap((step) => [
 					...strings(step.enqueue).map(jobDependencyOf),
 					...typesOf(step.params),
