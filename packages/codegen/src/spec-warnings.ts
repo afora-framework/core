@@ -5,6 +5,8 @@
  */
 import { genericUseCase } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
+import { loginsWithoutRefresh } from "./generic-token";
+import { unreadableTokenChecks } from "./output";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
 import type { ResolvedSpec, SpecIssue } from "./spec/types";
@@ -312,6 +314,17 @@ export function warningsOf(
 			warnings.push(
 				...tenantsFromHeaders(input, extended),
 				...holdsWithoutCaller(input, extended),
+			);
+		}
+	} catch {
+		// As below.
+	}
+	try {
+		if (isObject(input)) {
+			const scope = scopeOf(input, extended, []);
+			warnings.push(
+				...loginsWithoutRefresh(scope),
+				...unreadableTokenChecks(scope),
 			);
 		}
 	} catch {

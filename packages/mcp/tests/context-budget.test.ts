@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { sliceOf, specGraphOf, specOfNodes } from "@afora/codegen";
 import {
 	type ContextItem,
 	type ContextMeasure,
@@ -331,6 +332,20 @@ describe("the context the server costs an agent on a project that is not empty",
 		).toBe(
 			`lean call with the catalog: ${Math.min(tokens, SAMPLE_BUDGET.leanCallWithCatalog)} tokens, budget ${SAMPLE_BUDGET.leanCallWithCatalog}`,
 		);
+	});
+});
+
+describe("a slice of the spec", () => {
+	test("BuyTicket of examples/agent-built, is under 400 tokens (#475)", async () => {
+		const path = "../../../examples/agent-built/afora.json";
+		const spec = JSON.parse(
+			await readFile(resolve(import.meta.dir, path), "utf8"),
+		);
+		const { nodes, names } = sliceOf(specGraphOf(spec), "BuyTicket");
+		const tokens = Math.ceil(
+			JSON.stringify({ ...specOfNodes(nodes), names }).length / 4,
+		);
+		expect(tokens).toBeLessThan(400);
 	});
 });
 

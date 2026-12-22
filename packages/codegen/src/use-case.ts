@@ -6,6 +6,7 @@ import {
 	stdProperty,
 } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
+import { checkRefreshToken } from "./generic-token";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
@@ -559,6 +560,7 @@ function checkGenericUseCase(
 		invalid(undefined, '"options" must be an object.');
 		return;
 	}
+	if (info?.name === "refresh") checkRefreshToken(options, invalid);
 	if (info?.name === "update" && entity?.kind === "entity") {
 		const owner = options?.owner;
 		const ownerKey = isObject(owner)
