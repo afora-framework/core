@@ -13,7 +13,7 @@ import { Kind } from "../symbols/kind";
 import { isPlain } from "../use-case/steps/references";
 import { useCaseTargetOf } from "../use-case/target";
 import { InvalidTeamDeclaration } from "./exceptions";
-import { registerTeam } from "./registry";
+import { freeKeyMakerOf, registerKeysOfTeam, registerTeam } from "./registry";
 import type { Team, TeamRoles, TeamSettings } from "./types/team.interface";
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -26,6 +26,7 @@ const SETTINGS = [
 	"roles",
 	"owner",
 	"manage",
+	"keys",
 ];
 /** The keys the use cases give a member; the entity cannot require another. */
 const MEMBER_KEYS = ["teamId", "memberId", "role", "membership"];
@@ -75,6 +76,7 @@ export function teamOf<
 	checkRepository("teams", given.teams, ["findById"], invalid);
 	checkRepository("accounts", given.accounts, ["findById"], invalid);
 	checkMembers(given.members, invalid);
+	const keys = keysOf(given, invalid);
 	const roles = rolesOf(given, invalid);
 	const team = Object.freeze(
 		Object.assign(Object.create(TeamPrototype), given, { roles }),
@@ -87,6 +89,7 @@ export function teamOf<
 			"the entity of its members already has a team, and a role would then hold two lists of scopes",
 		);
 	}
+	if (keys !== undefined) registerKeysOfTeam(keys, team as never);
 	return team;
 }
 
@@ -167,6 +170,45 @@ function checkMembers(repository: unknown, invalid: Refuse): void {
 			`the entity of members requires ${extra.map((plan) => `"${plan.key}"`).join(", ")}, which nothing gives a new member: make it optional`,
 		);
 	}
+}
+
+/** The entity of the API keys that end with who made them, checked. */
+function keysOf(
+	{ keys, context }: Partial<TeamSettings>,
+	invalid: Refuse,
+): object | undefined {
+	if (keys === undefined) return undefined;
+	const info = isRepository(keys) ? inspectRepository(keys) : undefined;
+	if (info === undefined || !hasPlugin(info.entity, "apiKey")) {
+		return invalid(
+			"keys must be a repository of an entity with the apiKey plugin (plugins: (ctx) => [ctx.apiKey])",
+		);
+	}
+	if (info.scope?.context !== context) {
+		invalid(
+			`the repository of keys must have a scope with the context "${context}", which says the team of a key`,
+		);
+	}
+	const missing = ["findMany", "update"].filter(
+		(action) => !(info.actions as readonly string[]).includes(action),
+	);
+	if (missing.length > 0) {
+		invalid(
+			`the repository of keys lacks the action ${missing.map((action) => `"${action}"`).join(", ")}`,
+		);
+	}
+	if (!isVersionedEntityClass(info.entity)) {
+		invalid(
+			"the entity of keys must be versioned (versioned: true), so that no other write undoes a revocation",
+		);
+	}
+	const maker = freeKeyMakerOf(info.entity);
+	if (maker !== undefined) {
+		invalid(
+			`"${maker}" makes keys of the same entity and names no team, so one made during a removal would stay: declare the team first, and give it as the option team of apiKeyCreate`,
+		);
+	}
+	return info.entity;
 }
 
 /** The roles, copied and frozen, once they agree with `owner` and `manage`. */

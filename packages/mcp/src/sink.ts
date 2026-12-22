@@ -210,6 +210,9 @@ function validate(options: McpToolsOptions): string | undefined {
 		if (isObject(given.auth) && given.auth.check !== undefined) {
 			return "mcpTools has no option auth.check: check the token in an authenticator given in the hooks.";
 		}
+		if (isObject(given.auth) && given.auth.team !== undefined) {
+			return "mcpTools has no option auth.team: give tenants to the caller in an authenticator given in the hooks.";
+		}
 		if (isObject(given.auth) && given.auth.apiKey !== undefined) {
 			return "mcpTools has no option auth.apiKey: give the authenticator of apiKeysOf({ repository }) in the hooks.";
 		}

@@ -51,6 +51,7 @@ export function teamsDescriptionOf(
 					roles: team.roles,
 					owner: team.owner,
 					manage: team.manage,
+					...(team.keys === undefined ? {} : { keys: nameOf(team.keys) }),
 				},
 			]),
 		),
