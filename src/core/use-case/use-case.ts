@@ -671,7 +671,9 @@ async function enqueueJob(
 	options: JobEnqueueOptions | undefined,
 ): Promise<DeliveryReceipt> {
 	markWritten(state);
-	return jobEnqueuerOf(state.owner, source)(job, input, options, state.scope);
+	// With a trace, the scope of its children says which span stores it.
+	const scope = state.childScope ?? state.scope;
+	return jobEnqueuerOf(state.owner, source)(job, input, options, scope);
 }
 
 /**

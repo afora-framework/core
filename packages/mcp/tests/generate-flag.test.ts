@@ -89,6 +89,7 @@ describe("generate: true on the tools that write a spec", () => {
 			valid: true,
 			issues: [],
 			warnings: [],
+			guarantees: { lost: [], added: ["409: User.email is unique"] },
 			action: "replaced",
 		});
 		expect(existsSync(join(dir, "src/domain"))).toBe(false);

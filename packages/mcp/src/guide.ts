@@ -8,12 +8,12 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
 
 ## Workflow
 
-1. \`afora_spec_read\`: the current spec.
+1. \`afora_spec_read\`: the current spec; with \`about\`, one part.
 2. \`afora_catalog\`: the names you can use, by section; with \`about\`, what one is. Do not guess names.
 3. A new application: \`afora_spec_write\` with the whole spec, once. It also sets top-level keys (\`provider\`,
    \`providers\`, \`services\`, \`log\`, \`publishers\`, \`delivery\`, \`idempotency\`, \`queues\`, \`jobs\`, \`schedules\`).
-   A change: \`afora_spec_upsert\`, **one declaration at a time**, each after what it references (a blueprint before the
-   entity that uses it, the entity before its repository, both before the use cases, then the output).
+   A change: \`afora_spec_upsert\` with \`ops\`, all in one call, or **one declaration at a time**, each after what it references.
+   Restore what \`guarantees.lost\` lists, unless meant.
    Each write validates the whole spec, and an invalid one is not written: fix what \`issues\` says and retry.
    \`afora_schema\` with \`kind\`: the shape of one, a line per key.
 4. \`generate: true\` on the last write generates too: fix the spec until the TypeScript diagnostics are
