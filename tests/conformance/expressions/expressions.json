@@ -2006,6 +2006,618 @@
 			}
 		},
 		{
+			"id": "eq/64-levels",
+			"description": "The most levels that are compared.",
+			"expression": {
+				"eq": ["$a", "$b"]
+			},
+			"names": {
+				"a": [
+					[
+						[
+							[
+								[
+									[
+										[
+											[
+												[
+													[
+														[
+															[
+																[
+																	[
+																		[
+																			[
+																				[
+																					[
+																						[
+																							[
+																								[
+																									[
+																										[
+																											[
+																												[
+																													[
+																														[
+																															[
+																																[
+																																	[
+																																		[
+																																			[
+																																				[
+																																					[
+																																						[
+																																							[
+																																								[
+																																									[
+																																										[
+																																											[
+																																												[
+																																													[
+																																														[
+																																															[
+																																																[
+																																																	[
+																																																		[
+																																																			[
+																																																				[
+																																																					[
+																																																						[
+																																																							[
+																																																								[
+																																																									[
+																																																										[
+																																																											[
+																																																												[
+																																																													[
+																																																														[
+																																																															[
+																																																																[
+																																																																	[
+																																																																		[
+																																																																			[
+																																																																				1
+																																																																			]
+																																																																		]
+																																																																	]
+																																																																]
+																																																															]
+																																																														]
+																																																													]
+																																																												]
+																																																											]
+																																																										]
+																																																									]
+																																																								]
+																																																							]
+																																																						]
+																																																					]
+																																																				]
+																																																			]
+																																																		]
+																																																	]
+																																																]
+																																															]
+																																														]
+																																													]
+																																												]
+																																											]
+																																										]
+																																									]
+																																								]
+																																							]
+																																						]
+																																					]
+																																				]
+																																			]
+																																		]
+																																	]
+																																]
+																															]
+																														]
+																													]
+																												]
+																											]
+																										]
+																									]
+																								]
+																							]
+																						]
+																					]
+																				]
+																			]
+																		]
+																	]
+																]
+															]
+														]
+													]
+												]
+											]
+										]
+									]
+								]
+							]
+						]
+					]
+				],
+				"b": [
+					[
+						[
+							[
+								[
+									[
+										[
+											[
+												[
+													[
+														[
+															[
+																[
+																	[
+																		[
+																			[
+																				[
+																					[
+																						[
+																							[
+																								[
+																									[
+																										[
+																											[
+																												[
+																													[
+																														[
+																															[
+																																[
+																																	[
+																																		[
+																																			[
+																																				[
+																																					[
+																																						[
+																																							[
+																																								[
+																																									[
+																																										[
+																																											[
+																																												[
+																																													[
+																																														[
+																																															[
+																																																[
+																																																	[
+																																																		[
+																																																			[
+																																																				[
+																																																					[
+																																																						[
+																																																							[
+																																																								[
+																																																									[
+																																																										[
+																																																											[
+																																																												[
+																																																													[
+																																																														[
+																																																															[
+																																																																[
+																																																																	[
+																																																																		[
+																																																																			[
+																																																																				1
+																																																																			]
+																																																																		]
+																																																																	]
+																																																																]
+																																																															]
+																																																														]
+																																																													]
+																																																												]
+																																																											]
+																																																										]
+																																																									]
+																																																								]
+																																																							]
+																																																						]
+																																																					]
+																																																				]
+																																																			]
+																																																		]
+																																																	]
+																																																]
+																																															]
+																																														]
+																																													]
+																																												]
+																																											]
+																																										]
+																																									]
+																																								]
+																																							]
+																																						]
+																																					]
+																																				]
+																																			]
+																																		]
+																																	]
+																																]
+																															]
+																														]
+																													]
+																												]
+																											]
+																										]
+																									]
+																								]
+																							]
+																						]
+																					]
+																				]
+																			]
+																		]
+																	]
+																]
+															]
+														]
+													]
+												]
+											]
+										]
+									]
+								]
+							]
+						]
+					]
+				]
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "eq/65-levels",
+			"description": "Equal only below the levels that are compared, so not equal.",
+			"expression": {
+				"eq": ["$a", "$b"]
+			},
+			"names": {
+				"a": [
+					[
+						[
+							[
+								[
+									[
+										[
+											[
+												[
+													[
+														[
+															[
+																[
+																	[
+																		[
+																			[
+																				[
+																					[
+																						[
+																							[
+																								[
+																									[
+																										[
+																											[
+																												[
+																													[
+																														[
+																															[
+																																[
+																																	[
+																																		[
+																																			[
+																																				[
+																																					[
+																																						[
+																																							[
+																																								[
+																																									[
+																																										[
+																																											[
+																																												[
+																																													[
+																																														[
+																																															[
+																																																[
+																																																	[
+																																																		[
+																																																			[
+																																																				[
+																																																					[
+																																																						[
+																																																							[
+																																																								[
+																																																									[
+																																																										[
+																																																											[
+																																																												[
+																																																													[
+																																																														[
+																																																															[
+																																																																[
+																																																																	[
+																																																																		[
+																																																																			[
+																																																																				[
+																																																																					1
+																																																																				]
+																																																																			]
+																																																																		]
+																																																																	]
+																																																																]
+																																																															]
+																																																														]
+																																																													]
+																																																												]
+																																																											]
+																																																										]
+																																																									]
+																																																								]
+																																																							]
+																																																						]
+																																																					]
+																																																				]
+																																																			]
+																																																		]
+																																																	]
+																																																]
+																																															]
+																																														]
+																																													]
+																																												]
+																																											]
+																																										]
+																																									]
+																																								]
+																																							]
+																																						]
+																																					]
+																																				]
+																																			]
+																																		]
+																																	]
+																																]
+																															]
+																														]
+																													]
+																												]
+																											]
+																										]
+																									]
+																								]
+																							]
+																						]
+																					]
+																				]
+																			]
+																		]
+																	]
+																]
+															]
+														]
+													]
+												]
+											]
+										]
+									]
+								]
+							]
+						]
+					]
+				],
+				"b": [
+					[
+						[
+							[
+								[
+									[
+										[
+											[
+												[
+													[
+														[
+															[
+																[
+																	[
+																		[
+																			[
+																				[
+																					[
+																						[
+																							[
+																								[
+																									[
+																										[
+																											[
+																												[
+																													[
+																														[
+																															[
+																																[
+																																	[
+																																		[
+																																			[
+																																				[
+																																					[
+																																						[
+																																							[
+																																								[
+																																									[
+																																										[
+																																											[
+																																												[
+																																													[
+																																														[
+																																															[
+																																																[
+																																																	[
+																																																		[
+																																																			[
+																																																				[
+																																																					[
+																																																						[
+																																																							[
+																																																								[
+																																																									[
+																																																										[
+																																																											[
+																																																												[
+																																																													[
+																																																														[
+																																																															[
+																																																																[
+																																																																	[
+																																																																		[
+																																																																			[
+																																																																				[
+																																																																					1
+																																																																				]
+																																																																			]
+																																																																		]
+																																																																	]
+																																																																]
+																																																															]
+																																																														]
+																																																													]
+																																																												]
+																																																											]
+																																																										]
+																																																									]
+																																																								]
+																																																							]
+																																																						]
+																																																					]
+																																																				]
+																																																			]
+																																																		]
+																																																	]
+																																																]
+																																															]
+																																														]
+																																													]
+																																												]
+																																											]
+																																										]
+																																									]
+																																								]
+																																							]
+																																						]
+																																					]
+																																				]
+																																			]
+																																		]
+																																	]
+																																]
+																															]
+																														]
+																													]
+																												]
+																											]
+																										]
+																									]
+																								]
+																							]
+																						]
+																					]
+																				]
+																			]
+																		]
+																	]
+																]
+															]
+														]
+													]
+												]
+											]
+										]
+									]
+								]
+							]
+						]
+					]
+				]
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "reference/proto",
+			"expression": {
+				"coalesce": ["$a.__proto__.x"]
+			},
+			"names": {
+				"a": {
+					"x": 1
+				}
+			},
+			"expect": {
+				"absent": true
+			}
+		},
+		{
+			"id": "reference/constructor",
+			"description": "Never read, even when the data has the key. The same for prototype and __proto__.",
+			"expression": {
+				"coalesce": ["$a.constructor"]
+			},
+			"names": {
+				"a": {
+					"constructor": "x"
+				}
+			},
+			"expect": {
+				"absent": true
+			}
+		},
+		{
+			"id": "reference/inherited-member",
+			"description": "An expression reads data: what a language gives every object is not there.",
+			"expression": {
+				"exists": "$a.toString"
+			},
+			"names": {
+				"a": {}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "reference/below-an-inherited-member",
+			"expression": {
+				"exists": "$a.toString.name"
+			},
+			"names": {
+				"a": {}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "reference/own-key-of-that-name",
+			"expression": {
+				"coalesce": ["$a.toString"]
+			},
+			"names": {
+				"a": {
+					"toString": "x"
+				}
+			},
+			"expect": {
+				"value": "x"
+			}
+		},
+		{
 			"id": "limits/depth-16",
 			"description": "Sixteen operators, one in another: the most.",
 			"expression": {

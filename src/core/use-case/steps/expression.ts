@@ -1,4 +1,9 @@
-import { isLiteralEscape, isPlain, parseReference } from "./references";
+import {
+	followPath,
+	isLiteralEscape,
+	isPlain,
+	parseReference,
+} from "./references";
 import type {
 	StepExpression,
 	StepExpressionOperator,
@@ -171,29 +176,58 @@ export function checkExpression(
 	tree(expression, [], 1);
 }
 
-/** Strict deep equality of data: no value equals one of another type, and a `Date` equals one of the same time. */
-function equal(left: unknown, right: unknown, depth = 0): boolean {
-	if (left === right) return true;
-	if (depth >= COMPARED_DEPTH) return false;
+/** The pairs found equal so far, each with the levels it took. */
+type EqualPairs = Map<object, Map<object, number>>;
+
+/**
+ * How many levels were compared to find `left` and `right` equal, 0 for the
+ * same value; `undefined` when they are not equal, or not within
+ * `COMPARED_DEPTH` levels. A pair is compared once however many paths reach
+ * it, so data that shares its parts costs what it holds, not its paths. A
+ * pair that is not equal ends the whole comparison, so only equal ones are
+ * remembered.
+ */
+function levelsOf(
+	left: unknown,
+	right: unknown,
+	depth: number,
+	pairs: EqualPairs,
+): number | undefined {
+	if (left === right) return 0;
+	if (depth >= COMPARED_DEPTH) return undefined;
 	if (left instanceof Date && right instanceof Date) {
-		return left.getTime() === right.getTime();
+		return left.getTime() === right.getTime() ? 1 : undefined;
 	}
-	if (Array.isArray(left) && Array.isArray(right)) {
-		return (
-			left.length === right.length &&
-			left.every((item, index) => equal(item, right[index], depth + 1))
-		);
+	const lists = Array.isArray(left) && Array.isArray(right);
+	if (!lists && !(isPlain(left) && isPlain(right))) return undefined;
+	const one = left as Record<string, unknown>;
+	const other = right as Record<string, unknown>;
+	const known = pairs.get(one)?.get(other);
+	if (known !== undefined) {
+		return depth + known > COMPARED_DEPTH ? undefined : known;
 	}
-	if (!isPlain(left) || !isPlain(right)) return false;
-	const keys = Object.keys(left);
-	return (
-		keys.length === Object.keys(right).length &&
-		keys.every(
-			(key) =>
-				Object.hasOwn(right, key) && equal(left[key], right[key], depth + 1),
-		)
-	);
+	const keys = Object.keys(one);
+	if (
+		keys.length !== Object.keys(other).length ||
+		(lists && left.length !== right.length)
+	) {
+		return undefined;
+	}
+	let below = 0;
+	for (const key of keys) {
+		if (!Object.hasOwn(other, key)) return undefined;
+		const levels = levelsOf(one[key], other[key], depth + 1, pairs);
+		if (levels === undefined) return undefined;
+		below = Math.max(below, levels);
+	}
+	const found = pairs.get(one) ?? new Map<object, number>();
+	pairs.set(one, found.set(other, below + 1));
+	return below + 1;
 }
+
+/** Strict deep equality of data: no value equals one of another type, and a `Date` equals one of the same time. */
+const equal = (left: unknown, right: unknown): boolean =>
+	levelsOf(left, right, 0, new Map()) !== undefined;
 
 /** A UTF-16 unit moved so that units sort as the code points they are part of. */
 const ranked = (unit: number): number =>
@@ -223,9 +257,27 @@ const isThere = (value: unknown): boolean =>
 	value !== undefined && value !== null;
 
 /**
+ * What the reference `text` gives an expression, which reads data only: a
+ * function, and what is below one, is `undefined`. Without it, the members
+ * every object inherits (`$post.toString`) would exist in any value.
+ */
+function dataAt(text: string, value: (raw: unknown) => unknown): unknown {
+	const { root = "", path = [] } = parseReference(text) ?? {};
+	// An environment is read by the name of its dependency.
+	const start = root === "env" ? 1 : 0;
+	let current = value(`$${[root, ...path.slice(0, start)].join(".")}`);
+	for (const segment of path.slice(start)) {
+		if (typeof current === "function") return undefined;
+		current = followPath(current, [segment]);
+	}
+	return typeof current === "function" ? undefined : current;
+}
+
+/**
  * The value of an expression `checkExpression` accepted; `value` gives that
- * of a reference or of a `literal`. It never throws: a missing path is
- * `undefined`, and operands an operator does not compare give `false`. Every
+ * of a reference or of a `literal`. Over data it never throws: a missing path
+ * is `undefined`, and operands an operator does not compare give `false`. An
+ * error of a getter of a record is of the domain, and is let through. Every
  * operator but `coalesce` gives a boolean, and a condition holds only when
  * it is exactly `true`.
  *
@@ -237,7 +289,10 @@ export function evaluateExpression(
 	value: (raw: unknown) => unknown,
 ): unknown {
 	const of = (raw: unknown): unknown => {
-		if (typeof raw === "string" || isLiteralEscape(raw)) return value(raw);
+		if (typeof raw === "string") {
+			return raw.startsWith("$") ? dataAt(raw, value) : raw;
+		}
+		if (isLiteralEscape(raw)) return value(raw);
 		if (Array.isArray(raw)) return raw.map(of);
 		return isPlain(raw)
 			? evaluateExpression(raw as unknown as StepExpression, value)

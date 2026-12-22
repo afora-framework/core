@@ -936,8 +936,14 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) StdTokenOptions": [
     "export interface StdTokenOptions extends DescribedJwtOptions { readonly refresh?: { readonly expiresIn: number; }; readonly scopes?: readonly string[]; readonly scopesFrom?: string; readonly claims?: { readonly [claim: string]: string; }; readonly versionFrom?: string; readonly rotate?: boolean; }",
   ],
+  "(internal) StepExpression": [
+    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; };",
+  ],
   "(internal) StepInvokeMethod": [
     "type StepInvokeMethod<Record> = Record extends unknown ? { [Key in keyof Record & string]-?: Record[Key] extends Fn ? Key : never; }[Exclude<keyof Record & string, ForbiddenMethod>] : never;",
+  ],
+  "(internal) StepOperand": [
+    "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
   ],
   "(internal) StoredField": [
     "export type StoredField<Field> = Field extends { readonly [Callable]: infer Property; } ? Property : Field;",
@@ -2424,17 +2430,8 @@ exports[`exports of the package and their declarations 1`] = `
   "StepErrorDescription": [
     "export type StepErrorDescription = string | { readonly core: string; };",
   ],
-  "StepExpression": [
-    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; };",
-  ],
-  "StepExpressionOperator": [
-    "export type StepExpressionOperator = "eq" | "ne" | "lt" | "lte" | "gt" | "gte" | "in" | "and" | "or" | "not" | "exists" | "coalesce";",
-  ],
   "StepFindTarget": [
     "export type StepFindTarget<Dependencies> = { [Key in RepositoryKeys<Dependencies>]: \`\${Key}.\${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}\`; }[RepositoryKeys<Dependencies>];",
-  ],
-  "StepOperand": [
-    "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
   ],
   "StepReadAction": [
     "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count";",
@@ -5141,6 +5138,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) NumberConstraints": [
     "export interface NumberConstraints { readonly min?: number; readonly max?: number; readonly exclusiveMin?: number; readonly exclusiveMax?: number; readonly multipleOf?: number; }",
   ],
+  "(internal) Operands": [
+    "type Operands = readonly [ StepOperand, ...StepOperand[] ];",
+  ],
   "(internal) OptionalKeys": [
     "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TOptional<TSchema> ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
   ],
@@ -5155,6 +5155,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) Override": [
     "type Override<Base, Overrides> = { [Key in keyof Base | keyof Overrides]: Key extends keyof Overrides ? Overrides[Key] : Key extends keyof Base ? Base[Key] : never; };",
+  ],
+  "(internal) Pair": [
+    "type Pair = readonly [ StepOperand, StepOperand ];",
   ],
   "(internal) ParseResult": [
     "export type ParseResult<Output> = { readonly value: Output; readonly issues?: undefined; } | { readonly issues: readonly Issue[]; };",
@@ -5417,6 +5420,12 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) State": [
     "State: unique symbol",
   ],
+  "(internal) StepReference": [
+    "export type StepReference = \`$\${string}\`;",
+  ],
+  "(internal) StepValue": [
+    "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly [key: string]: StepValue; };",
+  ],
   "(internal) StoredField": [
     "export type StoredField<Field> = Field extends { readonly [Callable]: infer Property; } ? Property : Field;",
   ],
@@ -5674,6 +5683,15 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "StdTokenOptions": [
     "export interface StdTokenOptions extends DescribedJwtOptions { readonly refresh?: { readonly expiresIn: number; }; readonly scopes?: readonly string[]; readonly scopesFrom?: string; readonly claims?: { readonly [claim: string]: string; }; readonly versionFrom?: string; readonly rotate?: boolean; }",
+  ],
+  "StepExpression": [
+    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; };",
+  ],
+  "StepExpressionOperator": [
+    "export type StepExpressionOperator = "eq" | "ne" | "lt" | "lte" | "gt" | "gte" | "in" | "and" | "or" | "not" | "exists" | "coalesce";",
+  ],
+  "StepOperand": [
+    "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
   ],
   "SubscriptionDescription": [
     "export interface SubscriptionDescription extends SubscriptionSettings { readonly from: string; }",

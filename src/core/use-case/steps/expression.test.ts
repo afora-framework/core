@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-	applicationOf,
-	blueprintOf,
-	type StepExpression,
-	useCaseOf,
-} from "../../../index";
+import { applicationOf, blueprintOf, useCaseOf } from "../../../index";
+import { evaluateExpression } from "./expression";
+import { followPath, resolveValue } from "./references";
 import {
 	Empty,
 	InvalidCredentials,
@@ -15,6 +12,7 @@ import {
 	UserAlreadyExists,
 	usersRepository,
 } from "./steps.fixtures";
+import type { StepExpression } from "./types/expression.interface";
 
 const published = { eq: ["$entry.status", "published"] } as const;
 
@@ -207,4 +205,44 @@ test("strictSteps types the operands (#358)", async () => {
 		}),
 	];
 	expect(typeof wrong).toBe("function");
+});
+
+describe("the value of an expression", () => {
+	const over = (names: Record<string, unknown>, expression: StepExpression) =>
+		evaluateExpression(expression, (raw) =>
+			resolveValue(raw, ({ root, path }) => followPath(names[root], path)),
+		);
+
+	test("eq compares a pair that is shared once (#358)", () => {
+		const shared = (leaf: unknown) => {
+			let value: unknown = [leaf];
+			for (let level = 0; level < 60; level++) value = { a: value, b: value };
+			return value;
+		};
+		const names = { a: shared(1), b: shared(1), c: shared(2) };
+		// Without it, 2 to the 60th comparisons.
+		expect(over(names, { eq: ["$a", "$b"] })).toBe(true);
+		expect(over(names, { eq: ["$a", "$c"] })).toBe(false);
+	});
+
+	test("eq of data that holds itself ends (#358)", () => {
+		const loop = () => {
+			const value: Record<string, unknown> = {};
+			value.self = value;
+			value.again = value;
+			return value;
+		};
+		const names = { a: loop(), b: loop() };
+		expect(over(names, { eq: ["$a", "$a"] })).toBe(true);
+		expect(over(names, { eq: ["$a", "$b"] })).toBe(false);
+	});
+
+	test("the error of a getter is not hidden (#358)", () => {
+		const a = {
+			get total() {
+				throw new RangeError("No total.");
+			},
+		};
+		expect(() => over({ a }, { exists: "$a.total" })).toThrow(RangeError);
+	});
 });

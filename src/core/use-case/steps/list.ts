@@ -78,7 +78,9 @@ function caseOf(
  * What belongs to a step as a whole goes here, around `runStep`, and not in
  * what walks the list: a span per step (outermost, so that it sees a step
  * that was skipped), then what an error of the step becomes and running it
- * again. What a kind of step does goes in `runStep`.
+ * again. What a kind of step does goes in `runStep`. The check of
+ * `call.returned` stays ahead of all of it: the engine still visits the steps
+ * after a `return`, and nothing may be recorded for a step that never ran.
  */
 export async function enterStep(
 	step: Step,

@@ -6,10 +6,14 @@
 
 All of it is experimental.
 
-- `ensure` takes an expression in place of a kind: `{ ensure: { and: [{ eq: ["$entry.status", "published"] }, { not: "$canPublish" }] }, error }` (#358). An expression is a JSON tree with the operators `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `and`, `or`, `not`, `exists` and `coalesce`. It never throws, a missing path is `undefined`, and its depth and size are bounded. An invalid one, or a reference to what is not in scope, is refused at declaration with a JSON Pointer in `details.pointer`. `strictSteps` types the operands. In `afora.json` it is validated, generated and extracted back, with the new issue code `invalid_expression`. The types are `StepExpression`, `StepExpressionOperator` and `StepOperand`. The values of the other steps take no expression. See [Expressions](docs/use-cases.md#expressions).
+- `ensure` takes an expression in place of a kind: `{ ensure: { and: [{ eq: ["$entry.status", "published"] }, { not: "$canPublish" }] }, error }` (#358). An expression is a JSON tree with the operators `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `and`, `or`, `not`, `exists` and `coalesce`. It never throws over data, a missing path is `undefined`, and its depth and size are bounded. An invalid one, or a reference to what is not in scope, is refused at declaration with a JSON Pointer in `details.pointer`. `strictSteps` types the operands. In `afora.json` it is validated, generated and extracted back, with the new issue code `invalid_expression`. The types are `StepExpression`, `StepExpressionOperator` and `StepOperand`, in `@afora/core/experimental`. The values of the other steps take no expression. See [Expressions](docs/use-cases.md#expressions).
 - Any step takes `when`, an expression: the step runs only if it is `true`, and a skipped one binds its `as` to `undefined` (#359). `{ when, return }` ends the use case early: the response is validated and the transaction is committed.
 - `cases` runs one of its lists of steps, chosen by a value: `{ cases: "$existing", present: [...], absent: [...] }` or `{ cases: "$order.status", of: { paid: [...] }, default: [...] }` (#359). A name bound in a list is in scope after it only when every list that does not return binds it. Both forms run on the interpreter and on the step engine, are checked by `strictSteps` and listed by `describe()`, and are validated, generated and extracted back in `afora.json`. An `InvalidUseCaseStep` inside a list has the `index` of the outer step and where it is in `details.pointer`. See [Conditions and cases](docs/use-cases.md#conditions-and-cases).
 - The meaning of each operator is written as test vectors in JSON, in `tests/conformance/expressions/` (#358). See [Conformance](docs/conformance.md#expressions-of-steps).
+
+### Specs
+
+- A standard `refresh` whose `token` has no `refresh` is refused when the spec is validated, with `invalid_generic_option` at `useCases.<Name>.options.token`. Before, only the type check of the generated code told it. A `login` whose `token` has no `refresh`, beside a `refresh` of the same entity, gets the new warning `login_without_refresh_token` (#553).
 
 ## 27.2.0-beta.2 — 2026-12-21
 
