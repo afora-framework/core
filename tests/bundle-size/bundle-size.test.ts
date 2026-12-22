@@ -14,8 +14,8 @@
  * metafile, so the tests read the bytes each module puts in the output
  * (`bytesInOutput`), not whether the metafile lists it.
  *
- * Reads `dist/`: run it with `bun run build && bun test ./tests/bundle-size`
- * (the root of `bun test` is `src`, so the path is given).
+ * Reads `dist/`: run it with `bun run test:bundle`, which builds first. In CI
+ * it runs after `test:api`, over the same build.
  */
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -48,9 +48,10 @@ const FORMATS_LIMIT = 10_146;
  * Gzipped bytes `@afora/core/steps` may weigh by itself: the step engine
  * (`@esteira/core`) and what a step runs on. It measured 28.3 kB in beta 2 and
  * 30.6 kB in beta 3, with expressions, `when`, `cases`, `each`, `catch` and
- * `retry` (December 2026).
+ * `retry` (December 2026). In beta 4, with `increment`, `patch`, `include`,
+ * views, `try` and `service`, it measures 32.8 kB.
  */
-const STEPS_LIMIT = 31_500;
+const STEPS_LIMIT = 33_500;
 
 /** The smallest application with a command and no steps. */
 const APPLICATION = `import { applicationOf, blueprintOf, commandOf, useCaseOf } from ${JSON.stringify(dist)};
@@ -147,4 +148,22 @@ test("@afora/core/steps by itself stays under its limit (#362)", () => {
 	);
 	expect(steps.bytesOf(/@esteira/)).toBeGreaterThan(0);
 	expect(steps.gzip).toBeLessThan(STEPS_LIMIT);
+});
+
+test("@afora/core/steps has no byte of TypeBox, of the parser or of the records (#362)", () => {
+	// One import of a module that declares a property or a record is enough to
+	// bring them all: what a step asks of an entity or a view is in a module
+	// of its own (`entity/is-entity`, `view/definition`).
+	expect(
+		steps.bytesOf(
+			/node_modules[\\/]typebox[\\/]|dist[\\/]core[\\/](parse|schema|property[\\/]property|record[\\/]abstract-record)/,
+		),
+	).toBe(0);
+	// The same pattern finds them where they are.
+	expect(built.bytesOf(/node_modules[\\/]typebox[\\/]/)).toBeGreaterThan(0);
+	expect(
+		built.bytesOf(
+			/dist[\\/]core[\\/](parse|schema|property[\\/]property|record[\\/]abstract-record)/,
+		),
+	).toBeGreaterThan(0);
 });

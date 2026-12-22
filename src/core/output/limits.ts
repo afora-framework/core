@@ -129,7 +129,8 @@ export function limitGuardOf(
 				principal?.claims && Object.hasOwn(principal.claims, name)
 					? principal.claims[name]
 					: undefined;
-		// Two issuers may name two people the same.
+		// Two issuers may name two people the same. `iss` is there only when the
+		// authenticator gives it: `jwtOf` keeps it out of the claims.
 		return path === "subject"
 			? [
 					({ principal }) => principal?.subject,

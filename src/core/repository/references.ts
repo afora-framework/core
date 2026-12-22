@@ -11,8 +11,9 @@ import {
 	isBlueprintVariant,
 	namedVariantOf,
 } from "../blueprint/variant";
-import { isEntity, isEntityClass } from "../entity/entity";
+import { isEntityClass } from "../entity/entity";
 import { isIdValue } from "../entity/id";
+import { isEntity } from "../entity/is-entity";
 import type { IdValue } from "../entity/types/id.interface";
 import type { RecordDataOptions } from "../record/abstract-record";
 import { withoutDeriving } from "../record/derived-keys";
