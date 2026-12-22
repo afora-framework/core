@@ -35,7 +35,8 @@ export const PaymentCustomerNotFound = exceptionOf({
 /**
  * A call to a capability the gateway does not declare (`capture`, `refund`,
  * `subscribe`, `cancel`, `findSubscription`, `subscriptionCheckout`,
- * `verifyWebhook`), or that the method of the payment does not have (a Pix payment has no capture).
+ * `customerPortal`, `verifyWebhook`), or that the method of the payment does
+ * not have (a Pix payment has no capture).
  */
 export const PaymentCapabilityMissing = exceptionOf({
 	layer: ExceptionLayers.Service,

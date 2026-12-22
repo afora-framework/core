@@ -2,6 +2,7 @@ import { InvalidWebhookSignature } from "@afora/core";
 import {
 	InvalidPaymentDeclaration,
 	PaymentCapabilityMissing,
+	PaymentCustomerNotFound,
 	PaymentMethodNotSupported,
 	PaymentNotFound,
 } from "./exceptions";
@@ -27,7 +28,8 @@ type RoutedMethod<Routes> = {
  * `PaymentMethodNotSupported`. `find` asks each gateway in order until one
  * has the payment, and `findSubscription` each that declares it until one
  * has the subscription. `subscribe`, `cancel` and `subscriptionCheckout` go
- * to the first gateway that declares them. A webhook goes to the gateway of its `route` (a method or
+ * to the first gateway that declares them, and `customerPortal` to each that
+ * declares it until one knows the customer. A webhook goes to the gateway of its `route` (a method or
  * a gateway name); without one, to each gateway that verifies webhooks,
  * until one trusts it.
  *
@@ -140,6 +142,21 @@ export function paymentRouterOf<
 			throw new PaymentNotFound({
 				source: name,
 				details: { gateway: name, id: subscriptionId },
+			});
+		},
+		async customerPortal(request) {
+			declaring("customerPortal");
+			for (const gateway of gateways) {
+				if (!gateway.has("customerPortal")) continue;
+				try {
+					return await gateway.customerPortal(request);
+				} catch (error) {
+					if (!(error instanceof PaymentCustomerNotFound)) throw error;
+				}
+			}
+			throw new PaymentCustomerNotFound({
+				source: name,
+				details: { gateway: name, customer: request.customer },
 			});
 		},
 		async verifyWebhook(request) {

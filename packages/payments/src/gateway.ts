@@ -12,6 +12,7 @@ import type {
 	AnyPaymentMethod,
 	CaptureRequest,
 	Charge,
+	CustomerPortal,
 	Payment,
 	PaymentCapabilities,
 	PaymentCapability,
@@ -33,6 +34,7 @@ export const PAYMENT_CAPABILITIES: readonly PaymentCapability[] = Object.freeze(
 		"cancel",
 		"findSubscription",
 		"subscriptionCheckout",
+		"customerPortal",
 		"verifyWebhook",
 	],
 );
@@ -45,6 +47,21 @@ const SUBSCRIPTION_STATUSES: readonly Subscription["status"][] = [
 ];
 
 const GATEWAY_NAME = /^[a-zA-Z][a-zA-Z0-9-]*$/;
+
+/** Whether `value` is an absolute `https:` URL, or an `http:` one of `localhost`, with no username or password. */
+function isReturnUrl(value: unknown): value is string {
+	// The parser forgives spaces and missing slashes: what is given must have none of it.
+	if (typeof value !== "string" || !/^https?:\/\/[^\s\\]+$/i.test(value)) {
+		return false;
+	}
+	try {
+		const url = new URL(value);
+		if (url.username !== "" || url.password !== "") return false;
+		return url.protocol === "https:" || url.hostname === "localhost";
+	} catch {
+		return false;
+	}
+}
 
 /** Whether `value` is an amount of money as `moneyOf` holds it. */
 function isMoney(value: unknown): value is MoneyValue {
@@ -98,7 +115,7 @@ function checkedAmount(
  * Makes a payment gateway from what it implements: a `name`, the `methods`
  * it takes, `charge` and `find`, and the `capabilities` it has (`capture`,
  * `refund`, `subscribe` with `cancel`, `findSubscription`,
- * `subscriptionCheckout`, `verifyWebhook`). What every gateway must refuse is refused here, before the gateway's own code runs: an amount
+ * `subscriptionCheckout`, `customerPortal`, `verifyWebhook`). What every gateway must refuse is refused here, before the gateway's own code runs: an amount
  * that is not a positive integer, a method it does not take, a currency the
  * method does not take, an input its blueprint rejects, a capture or refund
  * above what is left or in another currency. The instructions the gateway
@@ -564,6 +581,41 @@ export function paymentGatewayOf<
 				});
 			}
 			return { id, redirectUrl };
+		},
+
+		async customerPortal(request) {
+			if (implemented.customerPortal === undefined) missing("customerPortal");
+			const { customer, returnUrl } = request ?? {};
+			if (typeof customer !== "string" || !customer) {
+				refuse(name, "customerPortal takes the id of a customer.");
+			}
+			if (!isReturnUrl(returnUrl)) {
+				refuse(
+					name,
+					"The returnUrl of customerPortal is an absolute https: URL (http://localhost is allowed) with no username or password.",
+				);
+			}
+			const portal = await (
+				implemented.customerPortal as NonNullable<
+					PaymentCapabilities["customerPortal"]
+				>
+			)({ customer, returnUrl });
+			const { redirectUrl, expiresAt } = (portal ?? {}) as CustomerPortal;
+			if (
+				card.instructions.safeParse({ redirectUrl }).issues ||
+				(expiresAt !== undefined &&
+					!(expiresAt instanceof Date && Number.isFinite(expiresAt.getTime())))
+			) {
+				// The reason says nothing of what was given: it may hold the link.
+				throw new InvalidPaymentResponse({
+					source: name,
+					details: {
+						gateway: name,
+						reason: `The gateway "${name}" gave a customer portal without a valid redirectUrl or expiresAt.`,
+					},
+				});
+			}
+			return { redirectUrl, ...(expiresAt === undefined ? {} : { expiresAt }) };
 		},
 
 		async verifyWebhook(request) {

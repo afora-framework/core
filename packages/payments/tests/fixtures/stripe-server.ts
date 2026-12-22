@@ -10,6 +10,7 @@ import type {
 	PaymentWebhookRequest,
 	Subscription,
 } from "@afora/payments";
+import portalSession from "./stripe/billing-portal-session.json";
 import checkoutSession from "./stripe/checkout-session.json";
 import errorMissing from "./stripe/error-resource-missing.json";
 import invoicePaymentFailed from "./stripe/event-invoice-payment-failed.json";
@@ -102,6 +103,19 @@ export function stripeServer(): StripeServer {
 		const form = new URLSearchParams(body);
 		const parts = url.pathname.split("/").filter(Boolean);
 
+		if (method === "POST" && url.pathname === "/v1/billing_portal/sessions") {
+			const customer = form.get("customer") ?? "";
+			if (customer !== portalSession.customer) {
+				return missing(customer, "customer");
+			}
+			const id = next("bps");
+			return json(200, {
+				...portalSession,
+				id,
+				return_url: form.get("return_url"),
+				url: `https://billing.stripe.com/p/session/test_${id}`,
+			});
+		}
 		if (
 			method === "POST" &&
 			url.pathname === "/v1/checkout/sessions" &&

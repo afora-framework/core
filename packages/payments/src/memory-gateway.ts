@@ -1,6 +1,7 @@
 import type { MoneyValue } from "@afora/core";
 import {
 	InvalidPaymentRequest,
+	PaymentCustomerNotFound,
 	PaymentDeclined,
 	PaymentNotFound,
 } from "./exceptions";
@@ -34,6 +35,8 @@ export interface MemoryGatewayOptions {
 	readonly methods?: readonly ("card" | "pix")[];
 	/** The capabilities it declares; all by default. */
 	readonly capabilities?: readonly PaymentCapability[];
+	/** The customers `customerPortal` knows, besides those with a subscription here. */
+	readonly customers?: readonly string[];
 	/** The secret of its webhooks (`whsec_` and base64), signed as Standard Webhooks. */
 	readonly webhookSecret?: string;
 	/** Whether a charge is declined; none is by default. */
@@ -138,6 +141,7 @@ export function memoryGateway(
 		string,
 		{ readonly request: SubscriptionCheckoutRequest; subscription?: string }
 	>();
+	const customers = new Set(options.customers);
 	const calls: string[] = [];
 	const secret = options.webhookSecret ?? DEFAULT_SECRET;
 	const declared = new Set(
@@ -148,6 +152,7 @@ export function memoryGateway(
 			"cancel",
 			"findSubscription",
 			"subscriptionCheckout",
+			"customerPortal",
 			"verifyWebhook",
 		],
 	);
@@ -196,6 +201,7 @@ export function memoryGateway(
 			...(reference === undefined ? {} : { reference }),
 		};
 		subscriptions.set(subscription.id, subscription);
+		customers.add(customer);
 		return subscription;
 	};
 	const update = (id: string, change: Partial<Payment>): Payment => {
@@ -276,6 +282,19 @@ export function memoryGateway(
 			return {
 				id,
 				redirectUrl: `https://pay.memory.example/subscribe/${id}`,
+			};
+		},
+		async customerPortal({ customer }) {
+			calls.push("customerPortal");
+			if (!customers.has(customer)) {
+				throw new PaymentCustomerNotFound({
+					source: "memory",
+					details: { gateway: "memory", customer },
+				});
+			}
+			return {
+				redirectUrl: `https://pay.memory.example/portal/${randomAlphanumeric(32)}`,
+				expiresAt: new Date(Date.now() + 5 * 60 * 1000),
 			};
 		},
 		async verifyWebhook(request) {

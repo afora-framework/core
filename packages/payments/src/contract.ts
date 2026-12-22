@@ -8,6 +8,7 @@ import { type ContractRunner, serviceContract } from "@afora/core/testing";
 import {
 	InvalidPaymentRequest,
 	PaymentCapabilityMissing,
+	PaymentCustomerNotFound,
 	PaymentMethodNotSupported,
 	PaymentNotFound,
 } from "./exceptions";
@@ -35,6 +36,7 @@ export interface PaymentWebhookInput {
 const ISSUES: Readonly<Partial<Record<PaymentCapability, number>>> = {
 	findSubscription: 559,
 	subscriptionCheckout: 557,
+	customerPortal: 558,
 };
 
 /** What {@link paymentGatewayContract} takes besides the runner. */
@@ -88,7 +90,8 @@ export interface PaymentGatewayContractSettings<
 	 * Declared capabilities the kit does not exercise, for a test account
 	 * where no payer settles a payment (a live sandbox). Without this, a
 	 * gateway that declares `capture` or `refund` needs `settle`, and one
-	 * that declares `subscribe` or `subscriptionCheckout` needs `subscription`.
+	 * that declares `subscribe`, `subscriptionCheckout` or `customerPortal`
+	 * needs `subscription`.
 	 */
 	readonly unexercised?: readonly PaymentCapability[];
 	/** An id the gateway has no payment for; 30 letters and digits by default. */
@@ -551,6 +554,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			"cancel",
 			"findSubscription",
 			"subscriptionCheckout",
+			"customerPortal",
 			"verifyWebhook",
 		] as const) {
 			if (gateway.has(capability)) continue;
@@ -569,6 +573,11 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 									plan: "plan",
 									reference: "account",
 									returnUrl: "https://shop.example/return",
+								}),
+							customerPortal: () =>
+								service.customerPortal({
+									customer: "customer",
+									returnUrl: "https://shop.example/account",
 								}),
 							verifyWebhook: () =>
 								service.verifyWebhook({
@@ -681,6 +690,63 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 					},
 				});
 			}
+		}
+		if (gateway.has("customerPortal") && !skipped.has("customerPortal")) {
+			if (plan === undefined) {
+				fail(
+					"customerPortal",
+					"the gateway declares customerPortal: give settings.subscription, or name customerPortal in settings.unexercised.",
+				);
+			}
+			const { plan: planId, customer } = plan as NonNullable<typeof plan>;
+			const returnUrl = "https://shop.example/account";
+			cases.push({
+				name: "customerPortal gives a link for a customer the gateway knows (#558)",
+				async run(service) {
+					const where = "customerPortal";
+					// A customer with a subscription is one the gateway knows.
+					if (service.has("subscribe") && !skipped.has("subscribe")) {
+						await service.subscribe(planId, customer);
+					}
+					const portal = await service.customerPortal({ customer, returnUrl });
+					if (!/^https?:/.test(portal.redirectUrl)) {
+						fail(where, "the redirectUrl is not a page.");
+					}
+					if (
+						portal.expiresAt !== undefined &&
+						portal.expiresAt.getTime() <= Date.now()
+					) {
+						fail(where, "the link has already expired.");
+					}
+				},
+			});
+			cases.push({
+				name: "customerPortal of an unknown customer throws PaymentCustomerNotFound (#558)",
+				run: (service) =>
+					throwsOf(
+						"customerPortal of an unknown customer",
+						PaymentCustomerNotFound,
+						() => service.customerPortal({ customer: unknownId, returnUrl }),
+					),
+			});
+			cases.push({
+				name: "a customerPortal whose returnUrl is not an absolute https: URL is refused (#558)",
+				async run(service) {
+					for (const wrong of [
+						"",
+						"/account",
+						"//shop.example/account",
+						"http://shop.example/account",
+						"javascript:void(0)",
+					]) {
+						await throwsOf(
+							`customerPortal with the returnUrl "${wrong}"`,
+							InvalidPaymentRequest,
+							() => service.customerPortal({ customer, returnUrl: wrong }),
+						);
+					}
+				},
+			});
 		}
 		if (gateway.has("findSubscription") && !skipped.has("findSubscription")) {
 			cases.push({
