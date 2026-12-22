@@ -30,6 +30,7 @@ import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
 import { isEntity } from "../entity/entity";
 import { type EntityEvent, eventMark, returnEvents } from "../entity/event";
 import { keepEventStates } from "../entity/event-state";
+import { recordsSnapshot } from "../entity/snapshot";
 import {
 	type AnyEnvironment,
 	type EnvironmentValue,
@@ -648,18 +649,21 @@ function retryRefusalOf(state: ExecutionState): string | undefined {
  * Runs one attempt of a step (see `StepHost.attempt`). In a transaction it has
  * one of its own, a savepoint in SQL: a statement that fails on Postgres
  * aborts the transaction it is in, and the next attempt would fail with it.
- * The events queued before the attempt go back to their entities.
+ * The events queued before the attempt go back to their entities, and in a
+ * transaction what is reached from `held` is as it was, as its rows are.
  */
 async function attemptIn<Result>(
 	state: ExecutionState,
 	run: () => Promise<Result>,
+	held: () => readonly unknown[],
 ): Promise<Result> {
 	const { scope, childScope } = state;
 	const collected = state.events.length;
 	const mark = eventMark();
-	const [held] = scope?.providers ?? [];
+	const [only] = scope?.providers ?? [];
+	let putBack: (() => void) | undefined;
 	try {
-		const [declared, provider] = held ?? [];
+		const [declared, provider] = only ?? [];
 		if (
 			scope === undefined ||
 			declared === undefined ||
@@ -667,6 +671,7 @@ async function attemptIn<Result>(
 		) {
 			return await run();
 		}
+		putBack = recordsSnapshot(held());
 		const providers = new Map(scope.providers);
 		// A `try` may come after a write, which the steps in it come after too.
 		if (written.has(scope.providers)) written.add(providers);
@@ -685,6 +690,7 @@ async function attemptIn<Result>(
 		return result;
 	} catch (error) {
 		returnEvents(state.events.splice(collected), mark);
+		putBack?.();
 		throw error;
 	}
 }
@@ -1720,10 +1726,10 @@ export abstract class AbstractUseCase<
 						delivery: state.scope?.delivery,
 						enqueue: (name, value, options) =>
 							enqueueJob(state, source, name, value, options),
-						attempt: (run) => attemptIn(state, run),
+						attempt: (run, held) => attemptIn(state, run, held),
 						retryRefusal: () => retryRefusalOf(state),
-						guarded: (run) =>
-							state.scope?.providers.size ? attemptIn(state, run) : run(),
+						guarded: (run, held) =>
+							state.scope?.providers.size ? attemptIn(state, run, held) : run(),
 						tryRefusal: () => nestingRefusalOf(state, "try"),
 						trace:
 							span === undefined

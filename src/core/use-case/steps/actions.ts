@@ -102,6 +102,9 @@ function parsedArgs(
 	return keys.map((key) => value[key]);
 }
 
+/** Runs `run` so that what it did can be undone, with the names in scope as they were. */
+type StepRunner = <Result>(run: () => Promise<Result>) => Promise<Result>;
+
 /** What a step reads while it runs: the same for whatever runs the list. */
 export interface StepFrame {
 	readonly useCaseName: string;
@@ -113,11 +116,11 @@ export interface StepFrame {
 	/** What an `enqueue` step stores a job with (see `stepHostOf`). */
 	readonly enqueue: StepHost["enqueue"] | undefined;
 	/** Runs a step that may run again (see `stepHostOf`). */
-	readonly attempt?: StepHost["attempt"] | undefined;
+	readonly attempt?: StepRunner | undefined;
 	/** Why no step may run again now, if so (see `stepHostOf`). */
 	readonly retryRefusal?: StepHost["retryRefusal"] | undefined;
 	/** Runs the list of a `try` (see `stepHostOf`). */
-	readonly guarded?: StepHost["guarded"] | undefined;
+	readonly guarded?: StepRunner | undefined;
 	/** Why no list of a `try` can be undone now, if so (see `stepHostOf`). */
 	readonly tryRefusal?: StepHost["tryRefusal"] | undefined;
 	/** Runs a step in a span, when the call is traced (see `stepHostOf`). */

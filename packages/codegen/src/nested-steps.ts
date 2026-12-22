@@ -95,3 +95,59 @@ export function everyStepOf(
 		? visit(implementation.steps, ["steps"], 0)
 		: [];
 }
+
+/** Whether a list of steps ends the use case whatever happens, when none of them fails. */
+function alwaysReturns(steps: unknown): boolean {
+	return (
+		Array.isArray(steps) &&
+		steps.some((step) => {
+			if (!isObject(step) || step.when !== undefined) return false;
+			if (Object.hasOwn(step, "return")) return true;
+			// The items of an `each` may be none, and a value may have no case.
+			const whole =
+				Object.hasOwn(step, "try") ||
+				(Object.hasOwn(step, "cases") &&
+					(step.of === undefined
+						? step.present !== undefined && step.absent !== undefined
+						: step.default !== undefined));
+			const lists = listsOf(step);
+			return (
+				whole &&
+				lists.length > 0 &&
+				lists.every(([, list]) => alwaysReturns(list))
+			);
+		})
+	);
+}
+
+/**
+ * What the `catch` of a `try` step does with an error of its list: `"goes on"`
+ * when the steps after the `try` may run, so that a check in the list does not
+ * guard them; `"returns"` when an entry always ends the use case; `"passes"`
+ * when none is for it. `error` is the name of the error, and without it, any.
+ */
+export function outcomeOfTry(
+	step: Json,
+	error: string | undefined,
+): "goes on" | "returns" | "passes" {
+	let returns = false;
+	for (const handler of Array.isArray(step.catch) ? step.catch : []) {
+		if (!isObject(handler)) continue;
+		const { on, when, steps } = handler;
+		if (error !== undefined && Array.isArray(on) && !on.includes(error)) {
+			continue;
+		}
+		if (!alwaysReturns(steps)) return "goes on";
+		returns = when === undefined && (error !== undefined || on === undefined);
+		// The first entry for an error is the only one.
+		if (returns) break;
+	}
+	return returns ? "returns" : "passes";
+}
+
+/** The name of the exception an `ensure` throws; `undefined` for another step. */
+export function ensuredErrorOf(step: Json): string | undefined {
+	if (step.ensure === undefined) return undefined;
+	const error = isObject(step.error) ? step.error.core : step.error;
+	return typeof error === "string" ? error : undefined;
+}

@@ -537,6 +537,182 @@ describe.each(RUNNERS)("try, on %s", (_, runner) => {
 		});
 	});
 
+	describe.each([
+		["versioned", true],
+		["unversioned", false],
+	])("an entity from before the list, %s", (_, versioned) => {
+		class Doc extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{ versioned, change: ["title"], onUpdate: () => DocUpdated },
+		) {}
+		const DocUpdated: EventDefinition = eventOf("doc.updated", Doc);
+
+		/** Runs `steps` over a stored doc, bound to `doc` and in the list `all`. */
+		async function editing(steps: readonly unknown[], transaction = true) {
+			const Docs = repositoryOf({
+				entity: Doc,
+				provider: inMemoryProvider(),
+				actions: ["create", "findById", "findMany", "update", "delete"],
+			});
+			const Edit = stepsCase({
+				blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+				response: Text,
+				dependencies: { docs: Docs },
+				steps: [
+					{ find: "docs.findMany", as: "all" },
+					{
+						run: "first",
+						fn: ([doc]: Doc[]) => doc,
+						args: ["$all"],
+						as: "doc",
+					},
+					...steps,
+					answer("done"),
+				],
+			});
+			const bus = memoryPublisher();
+			const app = applicationOf({
+				name: "docs",
+				entities: { Doc },
+				repositories: { Docs },
+				useCases: { Case: Edit as never },
+				commands: {
+					Editing: commandOf({
+						name: "Editing",
+						transaction,
+						events: publishEvents({ publisher: "bus", topic: "docs" }),
+						useCases: { run: Edit as never },
+					}),
+				},
+				publishers: { bus },
+			});
+			const { id } = await Docs.create(new Doc({ title: "stored" }));
+			const run = app.commands.Editing.run as (
+				op: string,
+				input: object,
+			) => Promise<unknown>;
+			await run("run", { id });
+			const [doc] = await Docs.findMany();
+			return {
+				title: doc?.title,
+				version: (doc as { version?: number } | undefined)?.version,
+				events: bus.published.length,
+			};
+		}
+		const title = (value: string) => ({ change: "$doc", key: "title", value });
+		const update = { update: "docs", value: "$doc" };
+		const fail = { run: "fail", fn: refuse };
+		const v = (version: number) => (versioned ? version : undefined);
+
+		test("is as its row once the list is undone: values, version and events (#607)", async () => {
+			const result = await editing([
+				title("before"),
+				{
+					try: [title("tried"), update, title("again"), fail],
+					catch: [{ steps: [update] }],
+				},
+			]);
+			expect(result).toEqual({ title: "before", version: v(2), events: 1 });
+		});
+
+		test("is not deleted once the list is undone (#607)", async () => {
+			const result = await editing([
+				{
+					try: [{ delete: "docs", value: "$doc" }, fail],
+					catch: [{ steps: [title("alive"), update] }],
+				},
+			]);
+			expect(result).toEqual({ title: "alive", version: v(2), events: 1 });
+		});
+
+		test("is put back by each list that is undone, to what it was at its start (#607)", async () => {
+			const result = await editing([
+				{
+					try: [
+						title("outer"),
+						update,
+						{
+							try: [title("inner"), update, fail],
+							catch: [{ steps: [update] }],
+						},
+						{ ...fail, run: "failAgain" },
+					],
+					catch: [{ steps: [title("caught"), update] }],
+				},
+			]);
+			expect(result).toEqual({ title: "caught", version: v(2), events: 1 });
+		});
+
+		test("is put back in each item of an each, and in a list that holds it (#607)", async () => {
+			const result = await editing([
+				{
+					each: "$all",
+					item: "one",
+					steps: [
+						{
+							try: [
+								{ change: "$one", key: "title", value: "tried" },
+								{ update: "docs", value: "$one" },
+								fail,
+							],
+							catch: [{ steps: [] }],
+						},
+					],
+				},
+				update,
+			]);
+			expect(result).toEqual({ title: "stored", version: v(2), events: 0 });
+		});
+
+		test("is put back between the attempts of a retry (#607)", async () => {
+			let attempts = 0;
+			const result = await editing([
+				{
+					run: "edit",
+					fn: (doc: Doc) => {
+						doc.change.title(`${doc.title}+`);
+						if (++attempts < 3) refuse();
+					},
+					args: ["$doc"],
+					retry: { times: 2, when: ["Refused"] },
+				},
+				update,
+			]);
+			expect(result).toEqual({ title: "stored+", version: v(2), events: 1 });
+		});
+
+		test("stays as the list left it without a transaction, as its row does (#607)", async () => {
+			const result = await editing(
+				[
+					{
+						try: [title("tried"), update, fail],
+						catch: [{ steps: [update] }],
+					},
+				],
+				false,
+			);
+			expect(result).toEqual({ title: "tried", version: v(3), events: 1 });
+		});
+	});
+
+	test("an error whose name is not a text is an UnexpectedError (#607)", async () => {
+		const odd = Object.assign(new Error("x"), { name: 7 });
+		const result = await run([
+			{
+				try: [{ run: "ask", fn: boom(odd) }],
+				catch: [
+					{
+						on: ["UnexpectedError"],
+						as: "error",
+						steps: [answer("$error.name")],
+					},
+				],
+			},
+			answer("not reached"),
+		]);
+		expect(result).toEqual({ text: "UnexpectedError" });
+	});
+
 	test("the trace shows the error that was handled (#607)", async () => {
 		const tracer = memoryTracer();
 		const Case = class extends useCaseOf({

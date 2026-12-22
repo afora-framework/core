@@ -60,6 +60,7 @@ export {
 	resolveExtended,
 	SpecLoadError,
 } from "./load";
+export { ensuredErrorOf, outcomeOfTry } from "./nested-steps";
 export { compactSpec, normalizeSpec } from "./normalize";
 export {
 	documentHash,

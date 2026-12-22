@@ -556,7 +556,9 @@ describe("guarantees", () => {
 			});
 		const none = attempt([], []);
 		expect(lost(attempt([OWNED], []), none)).toEqual([
-			expect.stringMatching(/^owner: Edit ensures .*\(in a try\)$/),
+			expect.stringMatching(
+				/^owner: Edit ensures .*\(in a try that goes on without it\)$/,
+			),
 		]);
 		expect(lost(attempt([], [OWNED]), none)).toEqual([
 			expect.stringMatching(
@@ -564,6 +566,52 @@ describe("guarantees", () => {
 			),
 		]);
 		expect(lost(attempt([], [away]), attempt([], [away]))).toEqual([]);
+	});
+
+	test("a check whose error a catch goes on after no longer guards what follows (#607)", () => {
+		const holds = { ensure: "holds", value: "admin", error: "NotFound" };
+		const conflict = {
+			ensure: "exists",
+			value: "$input.id",
+			error: { core: "UseCaseEntityConflict" },
+		};
+		const call = { find: "posts.count", args: ["$context.userId"] };
+		const attempt = (...handlers: object[]) =>
+			steps(POST, {
+				try: [OWNED, holds, conflict, call],
+				catch: handlers,
+			});
+		const ending = { steps: [{ return: { post: "$input" } }] };
+		const other = { on: ["TypeError"], ...ending };
+		const guarded = attempt(other, ending);
+		const all = [
+			/^owner: Edit ensures /,
+			/^access: Edit ensures holds /,
+			/^409: Edit ensures exists /,
+			/^owner: Edit finds /,
+		].map((line) => expect.stringMatching(line));
+		// The entry for every error becomes one that goes on.
+		expect(lost(guarded, attempt(other, { steps: [] }))).toEqual(all);
+		expect(
+			lost(
+				guarded,
+				attempt(other, { steps: [{ when: "$input.x", ...ending.steps[0] }] }),
+			),
+		).toEqual(all);
+		// One is added for an error of a check: of the others, only what may throw anything.
+		expect(
+			lost(
+				guarded,
+				attempt({ on: ["UseCaseEntityConflict"], steps: [] }, ending),
+			),
+		).toEqual([all[2], all[3]]);
+		// One that always ends the use case, in every way through it, takes nothing.
+		const either = {
+			steps: [
+				{ cases: "$input.id", present: ending.steps, absent: ending.steps },
+			],
+		};
+		expect(lost(guarded, attempt(other, either))).toEqual([]);
 	});
 
 	const CREATE = { create: "posts", value: "$input", as: "post" };

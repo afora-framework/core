@@ -193,7 +193,7 @@ function reachedBySteps(
 			? callerInputs.has(key)
 			: name === "$context" && callerKey(key);
 	};
-	for (const { step } of everyStepOf(spec.implementation)) {
+	for (const { step, path: at } of everyStepOf(spec.implementation)) {
 		const reached = byIdOf(step);
 		if (reached === undefined) continue;
 		const ids = referencesOf(reached.id);
@@ -211,7 +211,9 @@ function reachedBySteps(
 		// The rows of a scoped repository are those of the tenant of the call.
 		const held = declOf(scope, repository, "repository")?.spec.scope;
 		if (isObject(held)) row.add(`$context.${String(held.context)}`);
-		if (comparesCaller(useCase, scope, { row, key, callerKey, callerInputs })) {
+		if (
+			comparesCaller(useCase, scope, { row, key, at, callerKey, callerInputs })
+		) {
 			continue;
 		}
 		const caller =

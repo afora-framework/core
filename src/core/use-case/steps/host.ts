@@ -24,9 +24,14 @@ export interface StepHost {
 	/**
 	 * Runs `run`, one attempt of a step: in a transaction of its own inside the
 	 * one of the call, when it has one, and when it fails, without the events
-	 * it collected.
+	 * it collected. The entities reached from what `held` gives are then as they
+	 * were before it, as their rows are; without a transaction they stay as the
+	 * attempt left them.
 	 */
-	readonly attempt: <Result>(run: () => Promise<Result>) => Promise<Result>;
+	readonly attempt: <Result>(
+		run: () => Promise<Result>,
+		held: () => readonly unknown[],
+	) => Promise<Result>;
 	/**
 	 * Why a step cannot run again in the transaction of the call: a write came
 	 * before, or its provider has no transaction inside another. `undefined`
@@ -38,7 +43,10 @@ export interface StepHost {
 	 * it did is undone when it fails. Without one what it wrote stays, and the
 	 * events of what it wrote with it.
 	 */
-	readonly guarded: <Result>(run: () => Promise<Result>) => Promise<Result>;
+	readonly guarded: <Result>(
+		run: () => Promise<Result>,
+		held: () => readonly unknown[],
+	) => Promise<Result>;
 	/** Why no list can be undone in the transaction of the call: its provider has none inside another. */
 	readonly tryRefusal: () => string | undefined;
 	/** Runs a step in a span; `undefined` when the use case has none. */
