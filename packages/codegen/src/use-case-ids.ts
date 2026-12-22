@@ -35,7 +35,7 @@ const MAX_VISITS = 20_000;
 const MAX_DEPTH = 64;
 
 /** The use cases whose input takes the keys of the entity (an entity by `<key>Id`). */
-const CREATING = new Set(["create", "register"]);
+const CREATING = new Set(["create", "register", "apiKeyCreate"]);
 
 const join = (prefix: string, key: string): string =>
 	prefix === "" ? key : `${prefix}.${key}`;

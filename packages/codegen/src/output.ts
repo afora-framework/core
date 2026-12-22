@@ -1,3 +1,4 @@
+import { checkApiKeyAuth, repositoriesOfAuth } from "./api-key";
 import { catalog } from "./catalog";
 import { isDerivedCommand, pipeIsCode, selectedBy } from "./derive";
 import { checkImport, isImportObject } from "./provider";
@@ -361,8 +362,11 @@ export function checkOutput(
 						'"options" must be a JSON object (no functions or imports).',
 					),
 				);
-			} else
-				checkTokenCheck(entry.options, [...here, "options"], scope, issues);
+			} else {
+				const at = [...here, "options"];
+				checkTokenCheck(entry.options, at, scope, issues);
+				checkApiKeyAuth(entry.options, at, scope, issues);
+			}
 		}
 	}
 }
@@ -392,7 +396,7 @@ function checkTokenCheck(
 }
 
 /**
- * `auth_check_without_find_by_id`: an `auth.check` that names a repository
+ * `auth_check_without_find_by_id`: an `auth.check` or an `auth.apiKey` that names a repository
  * whose `actions` lack `findById`, or one the spec does not declare. The
  * output then fails when it is built. It is a warning, since the hooks of
  * the sink may give the repository.
@@ -405,36 +409,35 @@ export function unreadableTokenChecks(scope: Scope): SpecIssue[] {
 		for (const [index, stage] of (Array.isArray(pipe) ? pipe : []).entries()) {
 			const options = isObject(stage) ? stage.options : undefined;
 			const auth = isObject(options) ? options.auth : undefined;
-			const check = isObject(auth) ? auth.check : undefined;
-			if (!isObject(check) || typeof check.repository !== "string") continue;
-			const name = check.repository;
-			const found = scope.decls.get(name);
-			const declared = found?.kind === "repository";
-			const actions = declared ? found.spec.actions : [];
-			// "actions" left out here are derived with `findById` for this check.
-			// Those of an extended spec are derived from what that spec uses,
-			// which does not see this check: they may lack it.
-			if (!Array.isArray(actions) || actions.includes("findById")) continue;
-			warnings.push({
-				path: [
-					"outputs",
-					output.name,
-					"pipe",
-					index,
-					"options",
-					"auth",
-					"check",
-					"repository",
-				],
-				code: "auth_check_without_find_by_id",
-				message: `"auth.check" reads the entity of each token with "findById" of "${name}", ${
-					declared
-						? found.via === undefined
-							? `whose "actions" (repositories.${name}.actions) do not list it: add "findById" there`
-							: `a repository of the extended spec "${found.origin}" (${found.via}), whose "actions", written or derived from what that spec uses, lack it: write repositories.${name}.actions there, with "findById"`
-						: `which is not a repository of this spec: name a declared one that has the action "findById"`
-				}, or the output fails when it is built, unless the hooks of the sink give the repository.`,
-			});
+			for (const { option, repository: name } of repositoriesOfAuth(auth)) {
+				const found = scope.decls.get(name);
+				const declared = found?.kind === "repository";
+				const actions = declared ? found.spec.actions : [];
+				// "actions" left out here are derived with `findById` for this check.
+				// Those of an extended spec are derived from what that spec uses,
+				// which does not see this check: they may lack it.
+				if (!Array.isArray(actions) || actions.includes("findById")) continue;
+				warnings.push({
+					path: [
+						"outputs",
+						output.name,
+						"pipe",
+						index,
+						"options",
+						"auth",
+						option,
+						"repository",
+					],
+					code: "auth_check_without_find_by_id",
+					message: `"auth.${option}" reads ${option === "check" ? "the entity of each token" : "each key"} with "findById" of "${name}", ${
+						declared
+							? found.via === undefined
+								? `whose "actions" (repositories.${name}.actions) do not list it: add "findById" there`
+								: `a repository of the extended spec "${found.origin}" (${found.via}), whose "actions", written or derived from what that spec uses, lack it: write repositories.${name}.actions there, with "findById"`
+							: `which is not a repository of this spec: name a declared one that has the action "findById"`
+					}, or the output fails when it is built, unless the hooks of the sink give the repository.`,
+				});
+			}
 		}
 	}
 	return warnings;

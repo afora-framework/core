@@ -1,3 +1,4 @@
+import { checkApiKey } from "./api-key";
 import { attemptsProblem } from "./attempts";
 import {
 	catalog,
@@ -15,7 +16,7 @@ import { fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
 import { checkInclude } from "./include";
 import { checkIncrement } from "./increment";
-import { checkDerivedTokenKeys } from "./input-keys";
+import { checkDerivedTokenKeys, makesEntity } from "./input-keys";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
@@ -661,6 +662,7 @@ function checkGenericUseCase(
 	}
 	if (info?.name === "refresh") checkRefreshToken(options, invalid);
 	checkEmailLink(spec, entity, repository, scope, invalid);
+	checkApiKey(spec, entity, repository, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkDerivedTokenKeys(decl, entity, scope, invalid);
 	if (info?.name === "update" && entity?.kind === "entity") {
@@ -781,7 +783,8 @@ function checkGenericUseCase(
 				);
 			} else if (
 				value.key === "id" &&
-				(info?.name === "create" || info?.name === "register")
+				info !== undefined &&
+				makesEntity(spec)
 			) {
 				invalid(
 					key,
