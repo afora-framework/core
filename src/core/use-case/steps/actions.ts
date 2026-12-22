@@ -4,7 +4,9 @@ import type { JobEnqueueOptions } from "../../delivery/job";
 import type { Issue } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
+import { evaluateExpression } from "./expression";
 import type { StepHost } from "./host";
+import type { StepExpression } from "./types/expression.interface";
 
 /** A step as `useCaseOf` checked it. */
 export type Step = Readonly<Record<string, unknown>>;
@@ -163,45 +165,50 @@ export async function runStep(
 	if (Object.hasOwn(step, "ensure")) {
 		const subject = value(step.value);
 		let passed: boolean;
-		switch (step.ensure) {
-			case "exists":
-				passed = subject !== undefined && subject !== null;
-				break;
-			case "absent":
-				passed = subject === undefined || subject === null;
-				break;
-			case "true":
-				passed = subject === true;
-				break;
-			case "false":
-				passed = subject === false;
-				break;
-			case "holds":
-				passed = holds(subject);
-				break;
-			case "equals":
-				passed = sameValue(subject, value(step.other));
-				break;
-			case "notEquals":
-				passed = !sameValue(subject, value(step.other));
-				break;
-			case "lessThan":
-			case "atMost":
-			case "atLeast":
-			case "greaterThan": {
-				const order = compared(subject, value(step.other));
-				if (order === undefined) {
-					invalid(
-						`ensure "${String(step.ensure)}" compares two finite numbers or two Dates.`,
-						"invalid_comparison",
-					);
+		// Not a kind but an expression: it holds when it is exactly `true`.
+		if (typeof step.ensure === "object")
+			passed =
+				evaluateExpression(step.ensure as StepExpression, value) === true;
+		else
+			switch (step.ensure) {
+				case "exists":
+					passed = subject !== undefined && subject !== null;
+					break;
+				case "absent":
+					passed = subject === undefined || subject === null;
+					break;
+				case "true":
+					passed = subject === true;
+					break;
+				case "false":
+					passed = subject === false;
+					break;
+				case "holds":
+					passed = holds(subject);
+					break;
+				case "equals":
+					passed = sameValue(subject, value(step.other));
+					break;
+				case "notEquals":
+					passed = !sameValue(subject, value(step.other));
+					break;
+				case "lessThan":
+				case "atMost":
+				case "atLeast":
+				case "greaterThan": {
+					const order = compared(subject, value(step.other));
+					if (order === undefined) {
+						invalid(
+							`ensure "${String(step.ensure)}" compares two finite numbers or two Dates.`,
+							"invalid_comparison",
+						);
+					}
+					passed = ORDERINGS[step.ensure as Ordering](order as number);
+					break;
 				}
-				passed = ORDERINGS[step.ensure as Ordering](order as number);
-				break;
+				default:
+					passed = false;
 			}
-			default:
-				passed = false;
-		}
 		if (!passed) {
 			const Thrown = step.error as new (init: {
 				source: string;

@@ -9,6 +9,7 @@ import type {
 	AnyUseCaseClass,
 	UseCaseCollection,
 } from "../../use-case";
+import type { StepExpression } from "./expression.interface";
 
 /** A reference to a value: `$input.email`, `$context.userId`, `$env.mail`, `$saved.tags.0`. */
 export type StepReference = `$${string}`;
@@ -129,6 +130,14 @@ export type UseCaseStep<
 			readonly details?: StepValue;
 	  }
 	| {
+			/** Passes when the expression is `true`. Experimental. */
+			readonly ensure: StepExpression;
+			readonly value?: undefined;
+			readonly other?: undefined;
+			readonly error: AnyExceptionClass;
+			readonly details?: StepValue;
+	  }
+	| {
 			/** A record or entity class. */
 			readonly build: AnyRecordClass;
 			readonly values: StepValue;
@@ -217,6 +226,13 @@ export type UseCaseStepDescription =
 			readonly ensure: StepEnsureKind;
 			readonly value: StepValue;
 			readonly other?: StepValue;
+			readonly error: StepErrorDescription;
+			readonly details?: StepValue;
+	  }
+	| {
+			readonly ensure: StepExpression;
+			readonly value?: undefined;
+			readonly other?: undefined;
 			readonly error: StepErrorDescription;
 			readonly details?: StepValue;
 	  }
