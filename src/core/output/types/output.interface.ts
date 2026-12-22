@@ -299,6 +299,10 @@ export interface Problem {
 	 * another `version` than the one the call expects.
 	 */
 	readonly current?: unknown;
+	/** Only for a limit that was reached: which one, as `"too_many_attempts"`. */
+	readonly code?: string;
+	/** Only for a limit that was reached: the seconds to wait, as the header `Retry-After`. */
+	readonly retryAfter?: number;
 	/** Only with `debug`. */
 	readonly trace?: string;
 }

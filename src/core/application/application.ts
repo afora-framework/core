@@ -57,6 +57,7 @@ import {
 	isDeclaredException,
 } from "../exception/exception";
 import { isExportedException } from "../exception/exported";
+import { memoryCounter } from "../limits/counter";
 import {
 	ApplicationLoggerKey,
 	applicationLogger,
@@ -108,6 +109,7 @@ import type { SchemaMigrationOptions } from "../repository/types/schema.interfac
 import {
 	ApplicationRuntimeKey,
 	applicationRuntimeOf,
+	DefaultCounterKey,
 	type RuntimeServices,
 	runtimeServicesProblem,
 } from "../runtime-scope";
@@ -970,6 +972,17 @@ function validateOutputs(source: string, registry: Registry): void {
 		}
 	}
 }
+
+/** Whether `UseCase` counts its calls: a standard one with `attempts`. */
+const countsCalls = (UseCase: AnyUseCaseClass): boolean =>
+	useCaseOriginOf(UseCase)?.options.attempts !== undefined;
+
+/** Whether `UseCase`, or one it depends on, counts its calls. */
+const reachesCounted = (UseCase: AnyUseCaseClass): boolean =>
+	countsCalls(UseCase) ||
+	Object.values(UseCase.dependencies).some(
+		(dependency) => isUseCaseClass(dependency) && reachesCounted(dependency),
+	);
 
 /** Checks the use cases of the resolved set: dependencies, records and errors. */
 function validateUseCases(
@@ -2194,12 +2207,23 @@ export function applicationOf<
 				(inspectRepository(entry.value) as RepositoryInspection).parents,
 			).length > 0,
 	);
+	// The use cases that count run with a counter of this application, unless
+	// something gives one: two applications of a process never share a count.
+	const countingRuntime = [
+		...[...registry.useCases.values()].map(({ value }) => value),
+		...[...registry.commands.values()].flatMap(({ value }) =>
+			Object.values((value as AnyCommand).useCases),
+		),
+	].some((UseCase) => reachesCounted(UseCase as AnyUseCaseClass))
+		? Object.freeze({ ...runtime, [DefaultCounterKey]: memoryCounter() })
+		: undefined;
 	const rebinds =
 		bindsProviders ||
 		hasParents ||
 		logger !== undefined ||
 		tracer !== undefined ||
 		runtime !== undefined ||
+		countingRuntime !== undefined ||
 		hasPublishers ||
 		delivery !== undefined ||
 		idempotency !== undefined ||
@@ -2414,8 +2438,14 @@ export function applicationOf<
 			Object.defineProperty(Bound, ApplicationLoggerKey, { value: logger });
 		if (tracer)
 			Object.defineProperty(Bound, ApplicationTracerKey, { value: tracer });
-		if (runtime)
-			Object.defineProperty(Bound, ApplicationRuntimeKey, { value: runtime });
+		const boundRuntime =
+			countingRuntime !== undefined && countsCalls(UseCase)
+				? countingRuntime
+				: runtime;
+		if (boundRuntime)
+			Object.defineProperty(Bound, ApplicationRuntimeKey, {
+				value: boundRuntime,
+			});
 		if (test?.strict)
 			Object.defineProperty(Bound, StrictWritesKey, {
 				value: () => runningStrictWrites,

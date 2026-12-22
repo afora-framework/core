@@ -39,7 +39,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ApplicationCollectionKey = keyof ApplicationCollections;",
   ],
   "(internal) ApplicationDescription": [
-    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly queues?: Readonly<Record<string, QueueDescription>>; readonly jobs?: Readonly<Record<string, JobDescription>>; readonly schedules?: Readonly<Record<string, ScheduleDescription>>; readonly delivery?: DeliveryDescription; readonly subscriptions?: Readonly<Record<string, SubscriptionDescription>>; readonly idempotency?: IdempotencyDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
+    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; readonly counter?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly queues?: Readonly<Record<string, QueueDescription>>; readonly jobs?: Readonly<Record<string, JobDescription>>; readonly schedules?: Readonly<Record<string, ScheduleDescription>>; readonly delivery?: DeliveryDescription; readonly subscriptions?: Readonly<Record<string, SubscriptionDescription>>; readonly idempotency?: IdempotencyDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
   ],
   "(internal) ApplicationServiceTypes": [
     "ApplicationServiceTypes: unique symbol",
@@ -58,6 +58,12 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) AtPath": [
     "type AtPath<Path extends string, Scope> = Path extends \`delivery.\${string}\` ? "delivery" extends keyof Scope ? unknown : { readonly delivery: CurrentDeliveryInfo; } : Path extends \`\${infer Head}.\${infer Tail}\` ? { readonly [Key in Head]: AtPath<Tail, never>; } : { readonly [Key in Path]: {}; };",
+  ],
+  "(internal) AttemptContext": [
+    "type AttemptContext<Repository, Key extends string> = [ Key ] extends [ never ] ? OwnerContext<Repository, None> : { readonly [Name in Key | ScopeNameOf<Repository>]: Name extends Key ? typeof Text : FieldAt<Props<Repository>, ScopeKeyOf<Repository>>; };",
+  ],
+  "(internal) AttemptKey": [
+    "type AttemptKey<By> = By extends \`context.\${infer Key}\` ? Key : never;",
   ],
   "(internal) Authenticatable": [
     "type Authenticatable = { verifyPassword(plain: string): Promise<boolean>; };",
@@ -277,7 +283,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type EmailLinkSendMaker = <Repository extends AnyRepository>(repository: Repository & UseCaseTarget<Repository, "findByEmail">, options: Omit<StdUseCaseOptions, "route"> & EmailLinkVerified<Repository> & { readonly links: AnyRepository; readonly mail: ServiceDeclaration<EmailLinkMailer>; readonly url: string | { readonly env: string; }; readonly from?: string; readonly subject?: string; readonly text?: string; readonly signUp?: boolean; readonly route?: never; } & StdNoHookOptions) => StepsUseCaseConstructor<{ readonly email: typeof Email; readonly browser: typeof StringProperty; readonly requestedAt: typeof DateTime; readonly expiresAt: typeof DateTime; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }>;",
   ],
   "(internal) EmailLinkStartMaker": [
-    "export type EmailLinkStartMaker = <Repository extends AnyRepository, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findByEmail">, options: StdUseCaseOptions & { readonly job: string; readonly expiresIn?: number; readonly dependencies?: Dependencies; readonly before?: (args: StdHookArgs<{ readonly email: string; }, DependencyFunctions<Dependencies>, unknown>) => HookResult<{ readonly email: string; }, never>; readonly throws?: readonly AnyExceptionClass[]; readonly after?: never; }) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; }, { readonly browser: typeof StringProperty; }, Dependencies>;",
+    "export type EmailLinkStartMaker = <Repository extends AnyRepository, const Dependencies extends UseCaseCollection = None, const By extends StdAttemptOptions["by"] = never>(repository: Repository & UseCaseTarget<Repository, "findByEmail">, options: StdUseCaseOptions & { readonly job: string; readonly expiresIn?: number; readonly attempts?: StdAttemptOptions & { readonly by: By; }; readonly dependencies?: Dependencies; readonly before?: (args: StdHookArgs<{ readonly email: string; }, DependencyFunctions<Dependencies>, unknown>) => HookResult<{ readonly email: string; }, never>; readonly throws?: readonly AnyExceptionClass[]; readonly after?: never; }) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; }, { readonly browser: typeof StringProperty; }, Dependencies, AttemptContext<Repository, AttemptKey<By extends readonly unknown[] ? By[number] : By>>>;",
   ],
   "(internal) EmailLinkVerified": [
     "interface EmailLinkVerified<Repository> { readonly verified?: KeyOf<Repository>; }",
@@ -511,6 +517,12 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) LeftOut": [
     "type LeftOut<Options> = EntityIdentityKey | OwnerKey<Options> | (Options extends { readonly omit: readonly (infer Key)[]; } ? Key : never) | (Options extends { readonly computed: readonly (infer Key)[]; } ? Key : never) | (Options extends { readonly values: infer Values; } ? keyof Values : never);",
   ],
+  "(internal) LimitCount": [
+    "export interface LimitCount { readonly count: number; readonly resetsAt: number; }",
+  ],
+  "(internal) LimitCounter": [
+    "export interface LimitCounter { add(key: string, windowMs: number): LimitCount | Promise<LimitCount>; undo(key: string, resetsAt: number): unknown; reset(key: string): unknown; }",
+  ],
   "(internal) ListInput": [
     "type ListInput<Repository, Options> = [ WhereKeys<Options> ] extends [ never ] ? { readonly limit: OptionalProperty<typeof Integer>; readonly offset: OptionalProperty<typeof Integer>; } : { readonly [Key in WhereKeys<Options> & KeyOf<Repository>]: FieldAt<Props<Repository>, Key>; } & { readonly limit: OptionalProperty<typeof Integer>; readonly offset: OptionalProperty<typeof Integer>; };",
   ],
@@ -522,6 +534,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) LogDescription": [
     "export interface LogDescription { readonly level: LogLevel; readonly providers: readonly ({ readonly kind: "log-provider"; readonly name: string; } | { readonly kind: "opaque"; })[]; }",
+  ],
+  "(internal) LoginContext": [
+    "type LoginContext<Repository, Options> = Options extends { readonly attempts: { readonly by: infer By; }; } ? AttemptContext<Repository, AttemptKey<By extends readonly unknown[] ? By[number] : By>> : OwnerContext<Repository, None>;",
   ],
   "(internal) LogoutMaker": [
     "export type LogoutMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & StdOwnerOption<Repository> & { readonly token?: TokenVersionOption; readonly sessions?: AnyRepository; } & StdNoHookOptions = None>(repository: Repository, options?: Options) => StepsUseCaseConstructor<Options extends { readonly sessions: object; } ? { readonly refreshToken: typeof StringProperty; } : Record<never, never>, { readonly token: typeof StringProperty; readonly refreshToken: typeof StringProperty; }, Options extends { readonly token: object; } ? { readonly repository: Repository; } : Record<never, never>, OwnerContext<Repository, Options>>;",
@@ -978,6 +993,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) StageDescription": [
     "export type StageDescription = { readonly kind: "transform" | "sink"; readonly name: string; readonly options: StageOptions; readonly hooks?: true; } | { readonly kind: "opaque"; };",
   ],
+  "(internal) StdAttemptOptions": [
+    "export interface StdAttemptOptions { readonly max: number; readonly window: EntityDuration; readonly by: "email" | \`context.\${string}\` | readonly ("email" | \`context.\${string}\`)[]; }",
+  ],
   "(internal) StdComputedOption": [
     "interface StdComputedOption<Repository> { readonly computed?: readonly KeyOf<Repository>[]; }",
   ],
@@ -1369,7 +1387,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ContractPath<Contract extends AnyContract> = Contract["route"] extends { readonly path: infer Path extends string; } ? Path : undefined;",
   ],
   "ContractProblem": [
-    "export interface ContractProblem { readonly type: string; readonly title: string; readonly status?: number; readonly detail?: string; readonly layer?: string; readonly issues?: readonly unknown[]; readonly current?: unknown; readonly trace?: string; }",
+    "export interface ContractProblem { readonly type: string; readonly title: string; readonly status?: number; readonly detail?: string; readonly layer?: string; readonly issues?: readonly unknown[]; readonly current?: unknown; readonly code?: string; readonly retryAfter?: number; readonly trace?: string; }",
   ],
   "ContractResponse": [
     "export type ContractResponse<Contract extends AnyContract> = Contract extends UseCaseContract<IBlueprintCollection, infer Output, infer _Route> ? ResponseValue<Output> : never;",
@@ -1927,7 +1945,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface LoggerDeclaration { readonly [Kind]: "logger"; }",
   ],
   "LoginMaker": [
-    "export type LoginMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly as?: string; readonly token?: StdTokenOptions; readonly sessions?: AnyRepository; } & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options?: Options) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; readonly password: typeof StringProperty; }, EntityResponse<Repository, Options> & TokenResponse<Options>, { readonly repository: Repository; }, OwnerContext<Repository, None>>;",
+    "export type LoginMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly as?: string; readonly token?: StdTokenOptions; readonly sessions?: AnyRepository; readonly attempts?: StdAttemptOptions; } & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options?: Options) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; readonly password: typeof StringProperty; }, EntityResponse<Repository, Options> & TokenResponse<Options>, { readonly repository: Repository; }, LoginContext<Repository, Options>>;",
   ],
   "MASK": [
     "MASK = "********"",
@@ -2358,7 +2376,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type RouteStatus = 200 | 201 | 202 | 204;",
   ],
   "RuntimeServices": [
-    "export interface RuntimeServices { hasher?: PasswordHasher; idGenerator?: IdGenerator; random?: RandomSource; clock?: Clock; }",
+    "export interface RuntimeServices { hasher?: PasswordHasher; idGenerator?: IdGenerator; random?: RandomSource; clock?: Clock; counter?: LimitCounter; }",
   ],
   "SchemaLockMismatch": [
     "SchemaLockMismatch: import("../../index.js").DeclaredExceptionClass<{ readonly problems: readonly string[]; }>",
@@ -2693,6 +2711,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "UseCaseInvalidCredentials": [
     "UseCaseInvalidCredentials: import("../../index.js").DeclaredExceptionClass<undefined>",
+  ],
+  "UseCaseLimitReached": [
+    "UseCaseLimitReached: import("../../index.js").DeclaredExceptionClass<{ readonly code: "too_many_attempts" | "limit_reached"; readonly retryAfter: number; }>",
   ],
   "UseCaseMaker": [
     "export type UseCaseMaker = (repository: any, options?: any) => AnyUseCaseClass;",
@@ -3568,7 +3589,7 @@ exports[`client entry (contract) 1`] = `
     "export type ContractPath<Contract extends AnyContract> = Contract["route"] extends { readonly path: infer Path extends string; } ? Path : undefined;",
   ],
   "ContractProblem": [
-    "export interface ContractProblem { readonly type: string; readonly title: string; readonly status?: number; readonly detail?: string; readonly layer?: string; readonly issues?: readonly unknown[]; readonly current?: unknown; readonly trace?: string; }",
+    "export interface ContractProblem { readonly type: string; readonly title: string; readonly status?: number; readonly detail?: string; readonly layer?: string; readonly issues?: readonly unknown[]; readonly current?: unknown; readonly code?: string; readonly retryAfter?: number; readonly trace?: string; }",
   ],
   "ContractResponse": [
     "export type ContractResponse<Contract extends AnyContract> = Contract extends UseCaseContract<IBlueprintCollection, infer Output, infer _Route> ? ResponseValue<Output> : never;",
@@ -4421,7 +4442,7 @@ exports[`adapters entry (contract) 1`] = `
     "type VariantValue<Key extends string, Variants, Mode extends FieldMode> = 0 extends 1 & Variants ? any : { [Tag in keyof Variants & string]: VariantMember<Key, Tag, Variants[Tag], Mode>; }[keyof Variants & string];",
   ],
   "ApplicationDescription": [
-    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly queues?: Readonly<Record<string, QueueDescription>>; readonly jobs?: Readonly<Record<string, JobDescription>>; readonly schedules?: Readonly<Record<string, ScheduleDescription>>; readonly delivery?: DeliveryDescription; readonly subscriptions?: Readonly<Record<string, SubscriptionDescription>>; readonly idempotency?: IdempotencyDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
+    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; readonly counter?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly queues?: Readonly<Record<string, QueueDescription>>; readonly jobs?: Readonly<Record<string, JobDescription>>; readonly schedules?: Readonly<Record<string, ScheduleDescription>>; readonly delivery?: DeliveryDescription; readonly subscriptions?: Readonly<Record<string, SubscriptionDescription>>; readonly idempotency?: IdempotencyDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
   ],
   "AuthRequest": [
     "export interface AuthRequest { header(name: string): string | undefined; cookie(name: string): string | undefined; readonly operation: OperationDescriptor; readonly native?: unknown; }",
@@ -4520,7 +4541,7 @@ exports[`adapters entry (contract) 1`] = `
     "PROBLEM_MEDIA_TYPE = "application/problem+json"",
   ],
   "Problem": [
-    "export interface Problem { readonly type: string; readonly title: string; readonly status: number; readonly detail: string; readonly layer?: string; readonly issues?: readonly { readonly path: readonly (string | number)[]; readonly code: string; readonly message: string; }[]; readonly current?: unknown; readonly trace?: string; }",
+    "export interface Problem { readonly type: string; readonly title: string; readonly status: number; readonly detail: string; readonly layer?: string; readonly issues?: readonly { readonly path: readonly (string | number)[]; readonly code: string; readonly message: string; }[]; readonly current?: unknown; readonly code?: string; readonly retryAfter?: number; readonly trace?: string; }",
   ],
   "ProblemOptions": [
     "export interface ProblemOptions { readonly status: number; readonly debug?: boolean; readonly statuses?: OutputStatuses; readonly operation?: Pick<OperationDescriptor, "errors">; readonly current?: boolean; }",
@@ -5783,6 +5804,18 @@ exports[`experimental entry (not contract) 1`] = `
   "JobSettings": [
     "export interface JobSettings { readonly run: AnyUseCaseClass | \`\${string}.\${string}\`; readonly queue?: string; readonly maxAttempts?: number; readonly lease?: EntityDuration; readonly backoff?: { readonly first?: EntityDuration; readonly factor?: number; readonly max?: EntityDuration; }; readonly context?: Readonly<Record<string, unknown>>; }",
   ],
+  "LimitCount": [
+    "export interface LimitCount { readonly count: number; readonly resetsAt: number; }",
+  ],
+  "LimitCounter": [
+    "export interface LimitCounter { add(key: string, windowMs: number): LimitCount | Promise<LimitCount>; undo(key: string, resetsAt: number): unknown; reset(key: string): unknown; }",
+  ],
+  "LimitCounterContractOptions": [
+    "export interface LimitCounterContractOptions { readonly wait?: (ms: number) => Promise<void> | void; }",
+  ],
+  "MemoryCounterOptions": [
+    "export interface MemoryCounterOptions { readonly maxKeys?: number; }",
+  ],
   "OutboxEventsOptions": [
     "export interface OutboxEventsOptions { readonly publisher: string; readonly topic: string; readonly events?: readonly string[]; readonly handle?: boolean; readonly queue?: string; }",
   ],
@@ -5867,6 +5900,9 @@ exports[`experimental entry (not contract) 1`] = `
   "SlicedValue": [
     "export type SlicedValue<Value, Mask> = Value extends readonly (infer Item)[] ? SlicedValue<Item, Mask>[] : Value extends { readonly [Meta]: { readonly blueprint: IBlueprint<infer Properties, boolean>; }; toJSON(): unknown; } ? SlicedValue<BlueprintData<Properties>, Mask> : Value extends { toJSON(): infer Json; } ? SlicedValue<Json, Mask> : Value extends object ? { [Key in keyof Value as Key extends keyof Mask ? Key : never]: Key extends keyof Mask ? Mask[Key] extends true ? Value[Key] : SlicedValue<Value[Key], Mask[Key]> : never; } : Value;",
   ],
+  "StdAttemptOptions": [
+    "export interface StdAttemptOptions { readonly max: number; readonly window: EntityDuration; readonly by: "email" | \`context.\${string}\` | readonly ("email" | \`context.\${string}\`)[]; }",
+  ],
   "StdTokenOptions": [
     "export interface StdTokenOptions extends DescribedJwtOptions { readonly refresh?: { readonly expiresIn: number; }; readonly scopes?: readonly string[]; readonly scopesFrom?: string; readonly claims?: { readonly [claim: string]: string; }; readonly versionFrom?: string; readonly rotate?: boolean; }",
   ],
@@ -5920,6 +5956,12 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "jobOf": [
     "export declare function jobOf<const UseCase extends AnyUseCaseClass>(name: string, useCase: UseCase): JobReference<UseCase>;",
+  ],
+  "limitCounterContract": [
+    "export declare function limitCounterContract(runner: ContractRunner, makeCounter: () => LimitCounter | Promise<LimitCounter>, options?: LimitCounterContractOptions): void;",
+  ],
+  "memoryCounter": [
+    "export declare function memoryCounter(options?: MemoryCounterOptions): LimitCounter;",
   ],
   "outboxEvents": [
     "outboxEvents: import("./types/event-policy.interface.js").EventPolicyFactory<OutboxEventsOptions>",
@@ -6623,7 +6665,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ApplicationContext { readonly name: string; env<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; readonly logger: ILogger; }",
   ],
   "(internal) ApplicationDescription": [
-    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly queues?: Readonly<Record<string, QueueDescription>>; readonly jobs?: Readonly<Record<string, JobDescription>>; readonly schedules?: Readonly<Record<string, ScheduleDescription>>; readonly delivery?: DeliveryDescription; readonly subscriptions?: Readonly<Record<string, SubscriptionDescription>>; readonly idempotency?: IdempotencyDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
+    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; readonly counter?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly queues?: Readonly<Record<string, QueueDescription>>; readonly jobs?: Readonly<Record<string, JobDescription>>; readonly schedules?: Readonly<Record<string, ScheduleDescription>>; readonly delivery?: DeliveryDescription; readonly subscriptions?: Readonly<Record<string, SubscriptionDescription>>; readonly idempotency?: IdempotencyDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
   ],
   "(internal) ApplicationReplacementOptions": [
     "export interface ApplicationReplacementOptions<Collections extends ApplicationCollections> { readonly complete?: boolean | readonly (keyof Collections["repositories"] & string)[]; }",
@@ -7011,6 +7053,12 @@ exports[`testing entry (contract) 1`] = `
   "(internal) Kind": [
     "Kind: unique symbol",
   ],
+  "(internal) LimitCount": [
+    "export interface LimitCount { readonly count: number; readonly resetsAt: number; }",
+  ],
+  "(internal) LimitCounter": [
+    "export interface LimitCounter { add(key: string, windowMs: number): LimitCount | Promise<LimitCount>; undo(key: string, resetsAt: number): unknown; reset(key: string): unknown; }",
+  ],
   "(internal) ListShape": [
     "type ListShape<Item, Mode extends FieldMode, Optional extends boolean> = Optional extends true ? FieldValue<Item, Mode>[] | undefined : FieldValue<Item, Mode>[];",
   ],
@@ -7327,7 +7375,7 @@ exports[`testing entry (contract) 1`] = `
     "export type RouteSuccessStatus = 200 | 201 | 202 | 204;",
   ],
   "(internal) RuntimeServices": [
-    "export interface RuntimeServices { hasher?: PasswordHasher; idGenerator?: IdGenerator; random?: RandomSource; clock?: Clock; }",
+    "export interface RuntimeServices { hasher?: PasswordHasher; idGenerator?: IdGenerator; random?: RandomSource; clock?: Clock; counter?: LimitCounter; }",
   ],
   "(internal) ScheduleDescription": [
     "export type ScheduleDescription = ScheduleSettings & { readonly from: string; };",
@@ -11877,7 +11925,7 @@ exports[`afora.json schema 1`] = `
                   "type": "boolean",
                 },
                 "options": {
-                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); those of emailLink* are in docs/auth.md; those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
+                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); "attempts" for login and emailLinkStart ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); those of emailLink* are in docs/auth.md; those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
                   "patternProperties": {
                     "^[A-Za-z_$][A-Za-z0-9_$]*$": {},
                   },

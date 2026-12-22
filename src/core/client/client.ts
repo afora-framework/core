@@ -348,8 +348,18 @@ async function problemOf(
 		return undefined;
 	}
 	if (typeof body !== "object" || body === null) return undefined;
-	const { type, title, status, detail, layer, issues, current, trace } =
-		body as Record<string, unknown>;
+	const {
+		type,
+		title,
+		status,
+		detail,
+		layer,
+		issues,
+		current,
+		code,
+		retryAfter,
+		trace,
+	} = body as Record<string, unknown>;
 	if (typeof type !== "string" || typeof title !== "string") return undefined;
 	return {
 		type,
@@ -359,6 +369,8 @@ async function problemOf(
 		...(typeof layer === "string" ? { layer } : {}),
 		...(Array.isArray(issues) ? { issues } : {}),
 		...(current === undefined ? {} : { current }),
+		...(typeof code === "string" ? { code } : {}),
+		...(typeof retryAfter === "number" ? { retryAfter } : {}),
 		...(typeof trace === "string" ? { trace } : {}),
 	};
 }
@@ -378,7 +390,8 @@ function declaredErrorOf(
 /**
  * An instance of `Declared` for `problem`: its message is the `detail` the
  * server sent and its `details` are always an object, which holds the
- * `issues` of the problem when they are a list; nothing else is sent.
+ * `issues` of the problem when they are a list, and the `code` and
+ * `retryAfter` of a limit that was reached; nothing else is sent.
  * Only the constructor of `Exception` runs, as `propagate` does, since the
  * details the message of the class reads are not sent.
  */
@@ -396,9 +409,13 @@ function raisedOf(
 				source,
 				message:
 					typeof problem.detail === "string" ? problem.detail : problem.title,
-				details: Array.isArray(problem.issues)
-					? { issues: problem.issues }
-					: {},
+				details: {
+					...(Array.isArray(problem.issues) ? { issues: problem.issues } : {}),
+					...(problem.code === undefined ? {} : { code: problem.code }),
+					...(problem.retryAfter === undefined
+						? {}
+						: { retryAfter: problem.retryAfter }),
+				},
 			},
 		],
 		Declared,

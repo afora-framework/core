@@ -389,6 +389,36 @@ function livesOf(name: string, { generic, options }: Json): [string, number][] {
 	];
 }
 
+/** How many calls a window of `seconds` takes. */
+interface Limit {
+	readonly max: number;
+	readonly seconds: number;
+}
+
+const SECONDS: Readonly<Record<string, number>> = {
+	days: 86_400,
+	hours: 3_600,
+	minutes: 60,
+	seconds: 1,
+};
+
+const secondsOf = (window: unknown): number =>
+	Object.entries(isObject(window) ? window : {}).reduce(
+		(sum, [unit, amount]) => sum + Number(amount) * (SECONDS[unit] ?? 0),
+		0,
+	);
+
+/** What the option `attempts` of a standard use case limits, by what it counts. */
+function limitsOf(name: string, { generic, options }: Json): [string, Limit][] {
+	const attempts = isObject(options) ? options.attempts : undefined;
+	if (typeof generic !== "string" || !isObject(attempts)) return [];
+	const { max, window, by } = attempts;
+	return (Array.isArray(by) ? by : [by]).map((path) => [
+		`limit: ${name} by ${path}`,
+		{ max: Number(max), seconds: secondsOf(window) },
+	]);
+}
+
 /** The kinds of step that take a `catch`. */
 const CATCHING = [
 	"find",
@@ -533,6 +563,8 @@ interface Held {
 	readonly lines: readonly string[];
 	/** What is a guarantee as long as it does not grow. */
 	readonly lives: ReadonlyMap<string, number>;
+	/** What is a guarantee as long as it does not get looser. */
+	readonly limits: ReadonlyMap<string, Limit>;
 	readonly caught: ReadonlyMap<string, Caught>;
 	/** The exceptions that answer a 409. */
 	readonly conflicts: ReadonlySet<string>;
@@ -541,6 +573,7 @@ interface Held {
 const NOTHING: Held = {
 	lines: [],
 	lives: new Map(),
+	limits: new Map(),
 	caught: new Map(),
 	conflicts: new Set(),
 };
@@ -596,6 +629,9 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 		lives: new Map(
 			useCases.flatMap(([name, useCase]) => livesOf(name, useCase)),
 		),
+		limits: new Map(
+			useCases.flatMap(([name, useCase]) => limitsOf(name, useCase)),
+		),
 		caught: new Map(
 			useCases.flatMap(([name, useCase]) => caughtIn(name, useCase)),
 		),
@@ -633,6 +669,18 @@ const livesBeyond = (held: Held, other: Held, any: boolean): string[] =>
 			: [];
 	});
 
+/** The limits of `held` that `other` does not have, or has looser; with `any`, or other than these. */
+const limitsBeyond = (held: Held, other: Held, any: boolean): string[] =>
+	[...held.limits].flatMap(([what, { max, seconds }]) => {
+		const theirs = other.limits.get(what);
+		const differs =
+			theirs === undefined ||
+			(any
+				? theirs.max !== max || theirs.seconds !== seconds
+				: theirs.max > max || theirs.seconds < seconds);
+		return differs ? [`${what}, ${max} in ${seconds} s`] : [];
+	});
+
 /** The 409s that `after` catches as an exception that is not one, in a step that answered them in `before`. */
 const caughtAway = (before: Held, after: Held): string[] =>
 	[...before.conflicts].flatMap((conflict) =>
@@ -662,11 +710,13 @@ export function guaranteesOf(
 		lost: [
 			...beyond(old.lines, now.lines),
 			...livesBeyond(old, now, false),
+			...limitsBeyond(old, now, false),
 			...caughtAway(old, now),
 		],
 		added: [
 			...beyond(now.lines, old.lines),
 			...livesBeyond(now, old, true),
+			...limitsBeyond(now, old, true),
 			...caughtAway(now, old),
 		],
 	};

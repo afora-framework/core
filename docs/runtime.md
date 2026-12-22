@@ -1,6 +1,6 @@
 # Runtime
 
-afora runs on Bun (1.4.4 or later) and Node.js (22 or later), and loads in browsers and in Workers. The code you write is the same everywhere: what changes from one runtime to another is two services, password hashing and id generation, which `configure` replaces (with the clock, a third service), and the server that feeds requests to an output.
+afora runs on Bun (1.4.4 or later) and Node.js (22 or later), and loads in browsers and in Workers. The code you write is the same everywhere: what changes from one runtime to another is two services, password hashing and id generation, which `configure` replaces (with the clock and the counter of limits), and the server that feeds requests to an output.
 
 ## What runs where
 
@@ -90,7 +90,7 @@ configure({ random: (bytes) => bytes.set(nativeRandomBytes(bytes.length)) });
 
 ## Time
 
-Every read of the current time goes through one clock: the `createdAt`, `updatedAt` and `deletedAt` stamps, the time properties (`DateTime.now()`), `publish()` and `archive()`, the millisecond of a default UUID v7, the `iat`, `exp` and `nbf` of a JWT and their checks, the expiry of a query (unless `query.now` is given) and the `until` deadline of a walk. By default it is the platform's `Date.now()`. `configure({ clock })` takes a `Clock`, a function that returns epoch milliseconds; `manualClock()` of `@afora/core/testing` gives a `ManualClock`, one that moves only when told, by milliseconds or by a `ClockSpan` (`{ minutes: 16 }`):
+Every read of the current time goes through one clock: the `createdAt`, `updatedAt` and `deletedAt` stamps, the time properties (`DateTime.now()`), `publish()` and `archive()`, the millisecond of a default UUID v7, the `iat`, `exp` and `nbf` of a JWT and their checks, the windows of `attempts`, the expiry of a query (unless `query.now` is given) and the `until` deadline of a walk. By default it is the platform's `Date.now()`. `configure({ clock })` takes a `Clock`, a function that returns epoch milliseconds; `manualClock()` of `@afora/core/testing` gives a `ManualClock`, one that moves only when told, by milliseconds or by a `ClockSpan` (`{ minutes: 16 }`):
 
 ```ts
 import { configure, resetRuntime } from "@afora/core";
@@ -106,15 +106,19 @@ resetRuntime(); // the platform clock again
 
 The logger's `at` keeps the real time: logs are about when things happened. The ids made with the default generator stay in order for the process even if the clock goes back: an id never takes a millisecond earlier than the last one, so moving the clock back does not reorder them.
 
+## The counter of limits
+
+**Experimental.** The option [`attempts`](auth.md#limiting-attempts) counts in a `LimitCounter`: an object with `add(key, windowMs)`, `undo(key, resetsAt)` and `reset(key)`. By default each application has one in memory, `memoryCounter()`, and a use case that runs in no application uses one of the process. Several instances need one that they share: `configure({ counter })`. [Limiting attempts](auth.md#limiting-attempts) has an example over Redis, and what happens when the store fails.
+
 ## `configure` and `resetRuntime`
 
-`configure({ hasher, idGenerator, random, clock })` replaces any of the services; a service it is not given stays as it is. The services are global to the process (or the isolate), so call `configure` once, at start, before the first password or id is made, and not per request.
+`configure({ hasher, idGenerator, random, clock, counter })` replaces any of the services; a service it is not given stays as it is. The services are global to the process (or the isolate), so call `configure` once, at start, before the first password or id is made, and not per request.
 
-`resetRuntime()` puts the services back to their defaults (the clock and the random source included), chooses the hasher again on its next use, discards the random bytes read ahead, and restarts the clock of the id generator. A test that needs its own services is better served by the `runtime` of its application or by `withRuntime` (below), which leave nothing to reset; `resetRuntime` is for a test that called `configure`, so that one test's hasher does not leak into the next.
+`resetRuntime()` puts the services back to their defaults (the clock and the random source included, and the counter, which starts empty), chooses the hasher again on its next use, discards the random bytes read ahead, and restarts the clock of the id generator. A test that needs its own services is better served by the `runtime` of its application or by `withRuntime` (below), which leave nothing to reset; `resetRuntime` is for a test that called `configure`, so that one test's hasher does not leak into the next.
 
 ## Per application and per call
 
-`configure` is one set of services for the process. Two narrower places take the same services, `{ hasher, idGenerator, random, clock }`, and come before it, a service they do not give falling back to the next:
+`configure` is one set of services for the process. Two narrower places take the same services, `{ hasher, idGenerator, random, clock, counter }`, and come before it, a service they do not give falling back to the next:
 
 1. `withRuntime(services, fn)`, for the code `fn` runs;
 2. the `runtime` of an application, for what the application runs: its use cases, commands, outputs and repositories, and the entities and passwords made in them (see [Applications](applications.md#runtime-services));

@@ -1,3 +1,4 @@
+import { attemptsProblem } from "./attempts";
 import {
 	catalog,
 	genericUseCase,
@@ -680,6 +681,13 @@ function checkGenericUseCase(
 		}
 		if (key === "as" && !(typeof value === "string" && isIdentifier(value))) {
 			invalid(key, '"as" must be an identifier: the key of the response.');
+		}
+		if (key === "attempts") {
+			const problem = attemptsProblem(
+				value,
+				scopeOfRepository(repository)?.context,
+			);
+			if (problem !== undefined) invalid(key, problem);
 		}
 		if (key === "sessions") {
 			const named =

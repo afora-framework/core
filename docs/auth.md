@@ -714,7 +714,8 @@ await fetch("/auth/enter", {
 | ------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `job`                     | start           | the job of the application that runs `emailLinkSend`                                                                                        |
 | `expiresIn`               | start           | the life of the link and of the cookie, in seconds: 900 by default, 3600 at most                                                            |
-| `before`                  | start           | runs first, with its `dependencies` and `throws`, as to limit attempts                                                                      |
+| `attempts`                | start           | how many requests are answered in a window of time, see [Limiting attempts](#limiting-attempts)                                              |
+| `before`                  | start           | runs first (after `attempts`), with its `dependencies` and `throws`                                                                         |
 | `links`                   | send and finish | a repository of an entity with the plugin `emailLink`, `versioned: true` and no other required key                                                                                       |
 | `verified`                | send and finish | the key that holds the proven email, see below                                                                                              |
 | `mail`, `url`             | send            | the mail service (any service with the `send` of `@afora/mail`) and the page                                                                 |
@@ -760,39 +761,146 @@ export const Doors = commandOf({
 
 It holds the email and not a yes or no, so an account that changes its email is no longer proven. A `register` or a `create` of the entity that takes that key from its input is refused at declaration, whichever is declared first: leave it out with `omit`, or give it in `values` or `computed`. `update` never takes it, since it is sensitive. The check sees the use cases declared in one process, over the same entity class. It does not see a public `create` deployed apart from the link use cases over the same database, nor one of another class stored in the same table: leave the key out of those yourself. A use case you write yourself is yours to check too. The option `create` of `emailLinkFinish` fills the key, and is refused for an entity that keeps a password, which nobody would have chosen: sign up with `register`.
 
-**Limit the attempts yourself, for now.** Nothing here limits how many links are asked for, so without a limit anyone can fill the mailbox of another person and your database with jobs. Until afora has limits of its own (#272, #276), count by email in `before`, which runs the same for any email, and by address where the address is known: a middleware of your server or the proxy before it.
+**Limit the requests.** Without a limit, anyone can fill the mailbox of another person and your database with jobs. Give `emailLinkStart` the option [`attempts`](#limiting-attempts), by email and by address: every request counts, for any email, and the one past the limit is a 429 that stores no job. Asking for a link in the name of an email also replaces the one its owner just asked for: they ask again. The token itself needs no limit: it is too long to guess.
 
-<!-- docs:code continue -->
+**What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration, for the accounts and for the links. The entity of `links` cannot declare `expires`, because its row is used again by the next link of the email: remove old rows yourself, by `expiresAt`. A row has the email of whoever asked, when an email was sent. There is no HTML body and no code to type in place of the link.
+
+### Limiting attempts
+
+**Experimental.** `login` and `emailLinkStart` take `attempts`: how many a caller may make in a window of time. Past it the answer is a 429, `UseCaseLimitReached`, until the window ends.
+
 ```ts
-import { ExceptionLayers, exceptionOf, serviceOf } from "@afora/core";
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	repositoryOf,
+} from "@afora/core";
+import { hono } from "@afora/hono";
 
-const TooManyLinks = exceptionOf({
-	layer: ExceptionLayers.UseCase,
-	name: "TooManyLinks",
-	message: "Too many links were asked for. Try again later.",
+class Customer extends entityOf(blueprintOf(() => ({})), {
+	name: "Customer",
+	plugins: (ctx) => [ctx.authenticatable],
+}) {}
+const Customers = repositoryOf({
+	entity: Customer,
+	actions: ["findByEmail", "create"],
+	provider: inMemoryProvider(),
 });
-// Yours, over a store that counts atomically, such as Redis.
-const Limiter = serviceOf<{
-	allows(key: string, limit: { max: number; seconds: number }): Promise<boolean>;
-}>("limiter");
 
-export const Limited = StdUseCases.context.emailLinkStart(Readers, {
-	name: "LimitedStart",
-	job: "sendLink",
-	dependencies: { limiter: Limiter },
-	throws: [TooManyLinks],
-	before: async ({ input, dependencies }) => {
-		const limit = { max: 5, seconds: 3600 };
-		if (!(await dependencies.limiter.allows(input.email, limit))) {
-			throw new TooManyLinks({ source: "LimitedStart" });
-		}
+const SignIn = commandOf({
+	name: "SignIn",
+	useCases: (ctx) => ({
+		login: ctx.login(Customers, {
+			attempts: {
+				max: 5,
+				window: { minutes: 15 },
+				by: ["email", "context.address"],
+			},
+			route: { method: "post", path: "/login" },
+			access: { public: true },
+		}),
+	}),
+});
+
+export const Store = applicationOf({
+	name: "store",
+	entities: { Customer },
+	repositories: { Customers },
+	commands: { SignIn },
+	outputs: {
+		Http: outputOf({
+			name: "Http",
+			commands: [SignIn],
+			// The header your proxy writes, replacing what the caller sent.
+			pipe: [hono({ context: { headers: { address: "x-real-ip" } } })],
+		}),
 	},
 });
 ```
 
-A limit by email alone lets someone use up the attempts of another person, so keep both. Asking for a link in the name of an email also replaces the one its owner just asked for: they ask again. The token itself needs no limit: it is too long to guess.
+| Key      | Is                                                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `max`    | how many are answered in a window, for each thing in `by`                                                                            |
+| `window` | how long the window lasts, from its first attempt: `{ days, hours, minutes, seconds }`, 1 second to 366 days                          |
+| `by`     | what is counted: `"email"`, `"context.<key>"`, or a list. There is no default, because each choice has a cost (below)                 |
 
-**What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration, for the accounts and for the links. The entity of `links` cannot declare `expires`, because its row is used again by the next link of the email: remove old rows yourself, by `expiresAt`. A row has the email of whoever asked, when an email was sent. There is no HTML body and no code to type in place of the link.
+- **A limit by email alone lets someone lock out another person.** Whoever knows an email can use up its attempts, and its owner gets the 429 too, even with the right password. A limit by address alone does not stop guesses at one account from many addresses. Use both, and leave another way in, such as a link by email.
+- **The address comes from a context key you name.** afora does not guess it from a header, because a caller can send any header. The use case declares the key as a required `text`, and the output fills it: `context: { headers: { address: "x-real-ip" } }` for a header that your proxy always writes, or `variables` for a value that a middleware set. Do not name a header that reaches your server as the caller sent it, `X-Forwarded-For` included: each request would bring a new address. A call without the key, or with a blank one, is a 400, and is never counted with others. One person may hold many IPv6 addresses: give the /64 prefix instead.
+- **The answer does not say who has an account.** An attempt is counted before the account is read. A blocked email gets the same 429 with or without an account, and no password is checked. The email is counted trimmed and in lower case, and per tenant when the repository has a [`scope`](repositories.md#tenants).
+- **A sign-in that succeeds forgives.** The count of its email starts again, and the attempt is taken back from the count of the address. The address does not start again: whoever has an account would sign in to it between two guesses. In `emailLinkStart` every request counts.
+- **Attempts at the same time cannot pass `max`.** Each is counted before its password is checked. So with `max: 5`, five that are still being checked refuse a sixth, even a right one.
+- **The window is fixed.** It starts at the first attempt, and refused ones do not extend it. Around the end of a window, up to twice `max` can pass in a short time.
+- **Each use case counts on its own.** `changePassword`, which checks a password too, has no `attempts`: it is for a caller who signed in.
+
+The answer has the header `Retry-After`, and the body the same number, for the callers that have no headers (MCP tools and WebSocket). A client made by `clientOf` throws `UseCaseLimitReached`, with `code` and `retryAfter` in its `details`:
+
+```json
+{
+	"type": "urn:afora:exception:UseCaseLimitReached",
+	"title": "UseCaseLimitReached",
+	"status": 429,
+	"detail": "Too many calls: try again later.",
+	"layer": "use-case",
+	"code": "too_many_attempts",
+	"retryAfter": 540
+}
+```
+
+**Where the counts live.** By default, in the memory of the process: each application has its own counter, of 50,000 keys at most (`memoryCounter({ maxKeys })`), that forgets the windows that ended. When it is full it forgets the lowest counts first, so under a flood of new keys a small `max` can be lost: its counts never grow above the others. A store with room for every key does not have this. A restart starts the counts again, and with several instances, or on a platform that starts many, each counts on its own, so the limit is that many times looser. Give those one counter they share, with `configure({ counter })`, the `runtime` of the application or `withRuntime` ([Runtime](runtime.md#the-counter-of-limits)). It is code, and not in `afora.json`, as the hasher is. Over Redis, with any client that runs a script:
+
+<!-- docs:code continue -->
+```ts
+import { configure } from "@afora/core";
+import type { LimitCounter } from "@afora/core/experimental";
+
+// Your client, e.g. (script, key, args) => redis.eval(script, 1, key, ...args).
+declare function run(
+	script: string,
+	key: string,
+	args: readonly number[],
+): Promise<unknown>;
+
+const ADD = `
+	local count = redis.call("INCR", KEYS[1])
+	if redis.call("PTTL", KEYS[1]) < 0 then
+		redis.call("PEXPIRE", KEYS[1], ARGV[1])
+	end
+	return { count, redis.call("PTTL", KEYS[1]) }`;
+// Not in a window that ends later: another one, which did not count it.
+const UNDO = `
+	if tonumber(redis.call("GET", KEYS[1]) or "0") > 0
+		and redis.call("PTTL", KEYS[1]) <= tonumber(ARGV[1]) + 500 then
+		redis.call("DECR", KEYS[1])
+	end`;
+
+// A prefix per application: two that share a store must not share a count.
+const keyOf = (key: string) => `store:${key}`;
+
+const counter: LimitCounter = {
+	add: async (key, windowMs) => {
+		const [count, left] = (await run(ADD, keyOf(key), [
+			Math.ceil(windowMs),
+		])) as [number, number];
+		return { count, resetsAt: Date.now() + left };
+	},
+	undo: (key, resetsAt) => run(UNDO, keyOf(key), [resetsAt - Date.now()]),
+	reset: (key) => run(`redis.call("DEL", KEYS[1])`, keyOf(key), []),
+};
+
+configure({ counter });
+```
+
+- **`add` is one atomic operation.** Reading a count and writing it back lets attempts made at the same time pass. `limitCounterContract` of `@afora/core/experimental` checks a counter in your test runner: `limitCounterContract({ describe, it, expect }, () => counter)`.
+- **It does not write in the transaction of the command.** A refused attempt rolls that back, and its count has to stay. A counter over your database uses a connection of its own.
+- **A key holds no email and no address,** only a SHA-256 of them. That keeps them out of the store and its logs, but it is not a secret: whoever reads the store can check whether an email they already have is there.
+
+**When the counter fails, the attempt is refused.** The answer is a 500 that does not say why, and no password is checked: otherwise whoever can overload the store could turn the limit off. While the store is down nobody signs in. To choose the opposite, catch the error in your own `add` and answer `{ count: 0, resetsAt: Date.now() }`. After a right password the sign-in goes on: when the count cannot be forgiven, the warning `attempts-not-settled` is logged and the count stays until its window ends.
+
+In `afora.json`, `attempts` is written the same in `options`: `"attempts": { "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }`.
 
 ### Checking the token on each request
 

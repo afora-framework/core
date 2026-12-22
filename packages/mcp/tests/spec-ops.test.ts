@@ -619,6 +619,22 @@ describe("guarantees", () => {
 		expect(lost(link({}), link({ expiresIn: 900 }))).toEqual([]);
 	});
 
+	for (const generic of ["login", "emailLinkStart"]) {
+		test(`the attempts of ${generic} are a guarantee, and looser ones a loss (#272)`, () => {
+			const limited = (max: number, minutes: number, by: unknown = "email") =>
+				standard(generic, { attempts: { max, window: { minutes }, by } });
+			const both = ["email", "context.address"];
+			const line = ["limit: Edit by email, 5 in 900 s"];
+			expect(lost(limited(5, 15), standard(generic, {}))).toEqual(line);
+			expect(lost(limited(5, 15), limited(6, 15))).toEqual(line);
+			expect(lost(limited(5, 15), limited(5, 14))).toEqual(line);
+			expect(lost(limited(5, 15), limited(4, 20, both))).toEqual([]);
+			expect(lost(limited(5, 15, both), limited(5, 15))).toEqual([
+				"limit: Edit by context.address, 5 in 900 s",
+			]);
+		});
+	}
+
 	for (const generic of ["login", "refresh", "emailLinkFinish"]) {
 		test(`a token of ${generic} that lives longer is a loss (#468)`, () => {
 			const token = (expiresIn: number, refresh?: number) =>
