@@ -5,6 +5,17 @@
 ### Fixed
 
 - A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).
+### What behaves differently from beta 3
+
+- **A transaction of `@afora/drizzle` takes its connection at its first query,** no longer before the use case runs, on every asynchronous driver. A command with `transaction: true` that validates or calls a service first holds no connection meanwhile, and one that runs no query sends no `BEGIN`. The connection is still held from the first query to the end. A database that cannot be reached is now an error at the first query, and none for a call without one. `drizzleProvider({ transactions: "eager" })` keeps the behavior of before (#604).
+- **`now` is a reserved name in steps.** A step that binds it, with `as: "now"` or `item: "now"`, is refused when the use case is declared and by `validateSpec`, with `invalid_step_name`: `$now` is the time of the call. Bind another name (#609).
+- **`{ expr: { ... } }` is a computed value in steps.** An object whose only key is `expr`, and which holds an object there, was a mapping. Data of that shape goes in `{ literal: ... }`. With other keys, or when `expr` holds a reference, a list or a `literal`, it is still a mapping (#609).
+
+### Steps
+
+- `$now` is the time of the call: one ISO text in UTC for all its steps, those of an `each` included, from the clock of the application or of `withRuntime`. Experimental. See [Computed values](docs/use-cases.md#computed-values) (#609).
+- A value of a step takes an expression inside `expr`: `{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } }`. `strictSteps` types what it gives. Experimental (#609).
+- The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).
 
 ## 27.2.0-beta.3 — 2026-12-22
 
@@ -291,6 +302,11 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5), with version 2 of the checks. On brief 2 it held every invariant in 15 of 15 runs, where afora did in 14 of 15; on brief 3 in 0 of 15, where afora did in 14 of 15, with undeclared keys its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
 - `--context cold` measures [a cold start](examples/agent-built/README.md#a-cold-start), with only the instructions of the MCP server (#462). Its target is not measured yet. Each run records its commit and whether the server repairs specs.
 - A tool input that does not parse, or does not match the schema of its tool, is answered with an error and the run goes on; before, one that did not parse ended the run (#441). Each run records the version of its harness, and no published run was scored again.
+## Unreleased
+
+### Fixed
+
+- `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
 
 ## 27.1.0-rc.2 — 2026-12-22
 
