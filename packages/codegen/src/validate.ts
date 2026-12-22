@@ -61,6 +61,11 @@ import {
 	scopeOf,
 	usableProviderKeys,
 } from "./scope";
+import {
+	checkEntitySequences,
+	checkRepositorySequences,
+	misplacedSequence,
+} from "./sequence";
 import { isIdentifier, isObject } from "./spec/field";
 import {
 	COLLECTIONS,
@@ -255,6 +260,11 @@ function checkField(
 		);
 	}
 	if (field.kind === "enum") return;
+	if (field.kind === "sequence") {
+		// Of an entity, checked with the rest of it.
+		if (owner !== "entity") issues.push(misplacedSequence(path));
+		return;
+	}
 	if (field.kind === "file") {
 		if (owner === "environment") {
 			issues.push(
@@ -913,6 +923,7 @@ function checkRecord(
 
 	if (owner === "entity") {
 		checkEntitySchema(decl.name, decl.spec, path, issues);
+		if (fields) checkEntitySequences(decl, fields, path, scope, issues);
 	}
 
 	if (
@@ -1468,6 +1479,11 @@ function checkRepository(
 		decl,
 		target?.kind === "entity" ? target : undefined,
 		scope,
+		issues,
+	);
+	checkRepositorySequences(
+		decl,
+		target?.kind === "entity" ? target : undefined,
 		issues,
 	);
 	checkRepositoryScope(

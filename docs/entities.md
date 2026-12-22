@@ -297,6 +297,8 @@ stored.id; // 1, set by create
 - **Providers.** Only a provider with `capabilities.generatedIds` assigns ids: the in-memory provider (one counter per entity that, as a database sequence, never gives an id twice) and the Drizzle provider (SQLite and Postgres). A repository with `create` over another provider, such as DynamoDB's, throws `UnsupportedIdentity` when it is declared, when an application binds it to its provider, or on `app.start()` for a provider made on start. A repository that only reads is accepted.
 - **Use cases.** The standard `create` use case and the `POST` of `resourceOf` do not take the id; the `{id}` of the other routes is read from the path as a number.
 
+A number counted from 1 inside a parent or a tenant, such as the deploys of a project, is not an id but a [sequence](repositories.md#sequences).
+
 ## Records that expire
 
 `expires` declares when the records of an entity expire. [Repositories](repositories.md#records-that-expire) then leave them out of every read, whatever the provider, so an audit log, a daily salt or a rate-limit window needs no hand-written `ttl` and no filter of its own.
