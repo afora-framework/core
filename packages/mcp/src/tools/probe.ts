@@ -14,7 +14,10 @@ export const aforaProbeTool: ToolDefinition = {
 	handle: async (_, project) => {
 		const { failed, ran, skipped } = await probeProject(project);
 		return {
-			ok: failed.length === 0,
+			// What was not checked is not said to hold.
+			...(failed.length === 0 && skipped.length > 0
+				? { partial: true }
+				: { ok: failed.length === 0 }),
 			checks: Object.values(ran).reduce((sum, count) => sum + count, 0),
 			...(failed.length > 0 ? { failed: failed.slice(0, TOLD) } : {}),
 			...(failed.length > TOLD ? { more: failed.length - TOLD } : {}),

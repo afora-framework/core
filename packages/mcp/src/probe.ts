@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { generate, InvalidSpecError, type Spec } from "@afora/codegen";
-import { bunCommand, childPath, ToolError } from "./extract";
+import { bunCommand, childPath, NO_INSTALL, ToolError } from "./extract";
 import type { ProbeReport } from "./probe-checks";
 import { run } from "./process";
 import { isObject } from "./receipt";
@@ -132,11 +132,15 @@ export async function probeProject(project: Project): Promise<ProbeReport> {
 			entry,
 			`export { App } from "./${DIR}/index";\nexport { testApplicationOf } from "@afora/core/testing";\n`,
 		);
-		const child = await run(bunCommand(), [childPath("probe-child"), entry], {
-			cwd: dir,
-			timeoutMs: TIMEOUT_MS,
-			env,
-		});
+		const child = await run(
+			bunCommand(),
+			[NO_INSTALL, childPath("probe-child"), entry],
+			{
+				cwd: dir,
+				timeoutMs: TIMEOUT_MS,
+				env,
+			},
+		);
 		return reportOf(child);
 	} finally {
 		await rm(dir, { recursive: true, force: true });

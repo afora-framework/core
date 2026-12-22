@@ -93,6 +93,7 @@ const INHERITED = [
 	"repositories",
 	"useCases",
 	"commands",
+	"exceptions",
 ] as const;
 
 /** `spec` with the declarations it inherits beside its own, its own first. */

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Connected, connect, makeProject, removeProject } from "./project";
 
@@ -64,6 +65,48 @@ describe("afora_probe (#468)", () => {
 		await asked.close();
 		await removeProject(dir);
 	});
+
+	test("what was not checked is not said to hold (#468)", async () => {
+		const spec = example();
+		// No value is known for this pattern, so no organizer is made.
+		spec.properties.Code = {
+			base: "string",
+			with: { pattern: "^(?=.*Q)[A-Z]{7}-(?:\\d{3})+$" },
+		};
+		spec.entities.Organizer.fields.code = "Code";
+		const { data } = await probed(spec);
+		expect(data.skipped.length).toBeGreaterThan(0);
+		expect(data.failed).toBeUndefined();
+		expect(data).not.toHaveProperty("ok");
+		expect(data.partial).toBe(true);
+	}, 60_000);
+
+	test("no subprocess installs a package that is missing (#468)", async () => {
+		// Outside any node_modules, where Bun would download what is imported.
+		const dir = await mkdtemp(join(tmpdir(), "afora-no-install-"));
+		await writeFile(join(dir, "afora.json"), JSON.stringify(example()));
+		await writeFile(
+			join(dir, "app.ts"),
+			'import isNumber from "is-number";\nexport const App = isNumber(1);\n',
+		);
+		const client = await connect({ project: dir, probe: true, ...HONO });
+		try {
+			const probe = await client.call("afora_probe");
+			expect(probe.isError).toBe(true);
+			expect(probe.data).toContain("could not be probed");
+			expect(probe.data).toMatch(/cannot find (?:package|module)/i);
+			const extracted = await client.call("afora_extract", {
+				app: "app.ts#App",
+			});
+			expect(extracted.isError).toBe(true);
+			// Installed, the module would load, and be no application.
+			expect(extracted.data).toMatch(/import/i);
+			expect(extracted.data).not.toMatch(/not an application/i);
+		} finally {
+			await client.close();
+			await removeProject(dir);
+		}
+	}, 60_000);
 
 	test("an application that holds gives no finding, and leaves nothing behind (#468)", async () => {
 		const { data, left } = await probed(example());

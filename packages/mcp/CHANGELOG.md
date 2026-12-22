@@ -9,6 +9,7 @@
 - Every write of a spec answers `guarantees: { lost, added }`; a write with `ops` that loses one is refused unless `accept` lists it (#468).
 - The instructions and the guide point at `about` and `ops` for a change (#468).
 - `--probe` (`createServer({ probe: true })`) adds `afora_probe`: it runs the application of `afora.json` in memory and returns what does not hold (#468).
+- The subprocesses of `afora_extract`, `afora_project` and `afora_generate` no longer let Bun install a package that is missing (#468).
 
 ## 27.2.0-beta.2 — 2026-12-21
 

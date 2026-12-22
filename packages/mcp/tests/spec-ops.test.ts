@@ -126,7 +126,10 @@ describe("guarantees", () => {
 		[
 			"a 409",
 			[{ op: "remove", path: "/outputs/Api/statuses/EmailTaken" }],
-			["409: EmailTaken in Api"],
+			[
+				"409: EmailTaken in Api",
+				'409: RegisterOrganizer answers one for "conflict"',
+			],
 		],
 		[
 			"a unique key",
@@ -145,6 +148,7 @@ describe("guarantees", () => {
 			],
 			[
 				"access: GetEvent needs a caller",
+				"access: GetEvent takes organizerId from subject",
 				"owner: GetEvent by organizer = organizerId",
 			],
 		],
@@ -269,13 +273,13 @@ describe("guarantees", () => {
 		};
 		const guard = { ensure: "lessThan", value: 1, other: 2, error: "Full" };
 		expect(lines([owned, guard])).toEqual([
-			"owner: Buy ensures equals by $context.userId",
 			"409: Full",
-			"409: Buy ensures lessThan, Full",
+			"owner: Buy ensures equals $event.organizerId, $context.userId",
+			"409: Buy ensures lessThan 1, 2, Full",
 		]);
 		// A step inside another, whatever holds it.
 		expect(lines([{ when: true, steps: [guard] }])).toContain(
-			"409: Buy ensures lessThan, Full",
+			"409: Buy ensures lessThan 1, 2, Full (when true; inside a step)",
 		);
 		expect(
 			lines([
@@ -286,10 +290,232 @@ describe("guarantees", () => {
 				{ ensure: "holds", value: "admin", error: "Forbidden" },
 			]),
 		).toEqual([
-			"owner: Buy finds events.findPage by $context.userId",
-			'access: Buy ensures holds "admin"',
 			"409: Full",
+			"owner: Buy finds events.findPage with 0.where.by = $context.userId",
+			'access: Buy ensures holds "admin"',
 		]);
+	});
+
+	/** What a spec of one use case loses when `before` becomes `after`. */
+	const lost = (before: object, after: object, more: object = {}) => {
+		const of = (useCase: object) => ({
+			spec: {
+				version: 1,
+				useCases: { Edit: useCase },
+				...more,
+			} as unknown as Spec,
+			extended: {},
+		});
+		return guaranteesOf(of(before), of(after)).lost;
+	};
+	const steps = (...list: unknown[]) => ({ implementation: { steps: list } });
+	const ME = {
+		find: "users.findById",
+		args: ["$context.userId"],
+		as: "me",
+	};
+	const POST = {
+		find: "posts.findById",
+		args: ["$input.postId"],
+		as: "post",
+	};
+	const OWNED = {
+		ensure: "equals",
+		value: "$post.ownerId",
+		other: "$context.userId",
+		error: "NotFound",
+	};
+	const WEAKER: [what: string, before: unknown[], after: unknown[]][] = [
+		[
+			"compares the caller with itself",
+			[POST, OWNED],
+			[POST, { ...OWNED, value: "$context.userId" }],
+		],
+		[
+			"compares the caller with the input",
+			[POST, OWNED],
+			[POST, { ...OWNED, value: "$input.postId" }],
+		],
+		[
+			"compares what another row holds",
+			[POST, OWNED],
+			[{ ...POST, args: ["$input.otherId"] }, OWNED],
+		],
+		["is one of two equal ones", [POST, OWNED, OWNED], [POST, OWNED]],
+		[
+			"filters by another key",
+			[
+				{
+					find: "posts.findPage",
+					args: [{ where: { ownerId: "$context.userId" } }],
+				},
+			],
+			[
+				{
+					find: "posts.findPage",
+					args: [{ where: { title: "$context.userId" } }],
+				},
+			],
+		],
+		[
+			"compares a name the caller was loaded in",
+			[ME, POST, { ...OWNED, other: "$me.id" }],
+			[ME, POST],
+		],
+		[
+			"compares a name that is no longer the caller",
+			[ME, POST, { ...OWNED, other: "$me.id" }],
+			[{ ...ME, args: ["$input.userId"] }, POST, { ...OWNED, other: "$me.id" }],
+		],
+		[
+			"is an expression that gains an alternative",
+			[
+				POST,
+				{ ensure: { eq: ["$post.ownerId", "$context.userId"] }, error: "No" },
+			],
+			[
+				POST,
+				{
+					ensure: {
+						or: [{ eq: ["$post.ownerId", "$context.userId"] }, "$input.force"],
+					},
+					error: "No",
+				},
+			],
+		],
+		[
+			"runs only when a condition holds",
+			[POST, OWNED],
+			[POST, { ...OWNED, when: { exists: "$input.strict" } }],
+		],
+		[
+			"runs in one of the cases",
+			[POST, OWNED],
+			[POST, { cases: "$input.kind", of: { draft: [OWNED] }, default: [] }],
+		],
+		[
+			"runs once per item",
+			[POST, OWNED],
+			[POST, { each: "$input.ids", item: "id", steps: [OWNED] }],
+		],
+		[
+			"comes after an early return",
+			[POST, OWNED],
+			[POST, { when: "$input.quick", return: { post: "$post" } }, OWNED],
+		],
+		[
+			"is dropped inside a list of a list",
+			[
+				{
+					each: "$input.ids",
+					steps: [{ cases: "$input.kind", present: [POST, OWNED] }],
+				},
+			],
+			[
+				{
+					each: "$input.ids",
+					steps: [{ cases: "$input.kind", present: [POST] }],
+				},
+			],
+		],
+		[
+			"no longer sets the owner",
+			[{ build: "Post", values: { ownerId: "$context.userId" }, as: "made" }],
+			[{ build: "Post", values: { ownerId: "$input.userId" }, as: "made" }],
+		],
+	];
+	for (const [what, before, after] of WEAKER) {
+		test(`a check of the caller that ${what} is lost (#468)`, () => {
+			const lines = lost(steps(...before), steps(...after));
+			expect(lines.length).toBeGreaterThan(0);
+			expect(lines.every((line) => line.startsWith("owner: Edit"))).toBe(true);
+			expect(lost(steps(...before), steps(...before))).toEqual([]);
+		});
+	}
+
+	test("where the caller comes from, and idempotent, are guarantees (#468)", () => {
+		const access = (from: string) => ({
+			access: { context: { userId: from } },
+		});
+		expect(lost(access("subject"), access("claims.x"))).toEqual([
+			"access: Edit takes userId from subject",
+		]);
+		expect(lost({ idempotent: true }, {})).toEqual(["idempotent: Edit"]);
+	});
+
+	test("a 409 of the core, or of an exception that is inherited, is a guarantee (#468)", () => {
+		const guard = (error: unknown) =>
+			steps({ ensure: "false", value: "$taken", error });
+		for (const error of [
+			{ core: "UseCaseEntityConflict" },
+			"UseCaseEntityConflict",
+		]) {
+			expect(lost(guard(error), steps())).toEqual([
+				"409: Edit ensures false $taken, UseCaseEntityConflict",
+			]);
+		}
+		// An output that gives it another status: it was no 409.
+		expect(
+			lost(guard("UseCaseEntityConflict"), steps(), {
+				outputs: {
+					Api: { statuses: { UseCaseEntityConflict: 422 }, pipe: [] },
+				},
+			}),
+		).toEqual([]);
+		const of = (useCase: object) => ({
+			spec: { version: 1, useCases: { Edit: useCase } } as unknown as Spec,
+			extended: {
+				base: {
+					spec: {
+						version: 1,
+						exceptions: { Taken: { layer: "use-case", status: 409 } },
+					} as unknown as Spec,
+				} as never,
+			},
+		});
+		expect(guaranteesOf(of(guard("Taken")), of(steps())).lost).toEqual([
+			"409: Edit ensures false $taken, Taken",
+		]);
+	});
+
+	test("the issuer and the auth of an output are guarantees (#468)", async () => {
+		const { client } = await project();
+		const auth = "/outputs/Api/pipe/0/options/auth";
+		const lostBy = async (path: string) =>
+			(
+				await client.call("afora_spec_upsert", {
+					ops: [{ op: "remove", path }],
+				})
+			).data;
+		expect(await lostBy(`${auth}/jwt/issuer`)).toMatchObject({
+			written: false,
+			guarantees: {
+				lost: ['access: Api reads callers with jwt.issuer = "ticketing"'],
+			},
+		});
+		const { lost: all } = guaranteesOf(
+			{
+				spec: {
+					version: 1,
+					outputs: {
+						Api: {
+							pipe: [
+								{ sink: "hono", options: { auth: { jwt: { issuer: "a" } } } },
+							],
+						},
+					},
+				} as unknown as Spec,
+				extended: {},
+			},
+			{
+				spec: {
+					version: 1,
+					outputs: { Api: { pipe: [{ sink: "hono" }] } },
+				} as unknown as Spec,
+				extended: {},
+			},
+		);
+		expect(all).toEqual(['access: Api reads callers with jwt.issuer = "a"']);
 	});
 
 	test("the tenant, the versions and the parents a repository keeps are guarantees (#468)", () => {

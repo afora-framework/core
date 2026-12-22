@@ -43,6 +43,12 @@ export function childPath(name: string): string {
 export const bunCommand = (): string =>
 	process.versions.bun ? process.execPath : "bun";
 
+/**
+ * What Bun is started with: without it, Bun downloads and runs a package
+ * that is not installed when the project has no node_modules.
+ */
+export const NO_INSTALL = "--no-install";
+
 /** `src/app.ts#App` taken apart. */
 function parseAppReference(reference: string): {
 	file: string;
@@ -129,6 +135,7 @@ async function importApp(
 	const result = await run(
 		bunCommand(),
 		[
+			NO_INSTALL,
 			childPath("extract-child"),
 			real,
 			name,
