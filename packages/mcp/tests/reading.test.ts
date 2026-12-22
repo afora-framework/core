@@ -161,9 +161,9 @@ describe("afora_schema answers an outline (#466)", () => {
 				]).toEqual([kind, key, true]);
 			}
 		}
-		// Raised from 1_500: `access.tenant` (#363), `idempotent` and `versioned` (#371) and enqueue (#486).
+		// Raised from 1_500: `access.tenant` (#363), `idempotent` and `versioned` (#371) and enqueue (#486), then for expressions (#358).
 		expect(await tokensOf("afora_schema", { kind: "useCase" })).toBeLessThan(
-			1_580,
+			1_690,
 		);
 		expect(await tokensOf("afora_schema", { kind: "entity" })).toBeLessThan(
 			825,

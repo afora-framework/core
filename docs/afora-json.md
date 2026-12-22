@@ -780,7 +780,15 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 
 `lessThan` keeps refusing once the count has passed the limit (5 sold of 3), where `notEquals` would let the sale through. Both sides must be finite numbers or both `Date`s (compared by time); anything else throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. The guard reads and then writes, so two concurrent calls can both read 2 of 3: the command that holds it sets `transaction: true`, and on Postgres, MySQL or libsql a unique key or code holds the limit (see [Commands](commands.md)).
 
-`check`, `generate` and the MCP tools warn when it is not so: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. A `call` is followed into a use case of steps or a standard one; code and a `run` function are not read. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
+`ensure` also takes an expression (experimental), for a condition made of several, a list or a default:
+
+```json
+{ "ensure": { "or": [{ "eq": ["$post.ownerId", "$context.userId"] }, { "in": ["$context.role", ["admin", "editor"]] }] }, "error": "NotAllowed" }
+```
+
+The operators and what they give are in [Expressions](use-cases.md#expressions). `check` reports a wrong operator (`invalid_expression`) and a reference to what is not there at their place in the tree (`useCases.Edit.implementation.steps.2.ensure.or.0.eq.1`).
+
+`check`, `generate` and the MCP tools warn when a guard has no transaction: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`, expressions included) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. A `call` is followed into a use case of steps or a standard one; code and a `run` function are not read. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
 
 <!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum, oversell, transaction | names: Events=repository, Ticket=entity, Tickets=repository, BuyTicket=useCase, EventNotFound=exception, EventSoldOut=exception -->
 A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transaction: a derived command gets it where the provider isolates, and one you write sets `transaction: true`. Give both errors a `status`, or they are 422.
@@ -867,7 +875,7 @@ A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transact
 
 ## When steps are not enough
 
-Steps are a sequence with no branching, no loops and no expressions (see [what steps have, and when to write code](use-cases.md#what-steps-have-and-when-to-write-code)). When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change. Ordering checks are not expressions: `ensure` compares two values.
+Steps are a sequence with no branching and no loops (see [what steps have, and when to write code](use-cases.md#what-steps-have-and-when-to-write-code)). When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change.
 
 `Reserve` takes stock away from an item, and fits in steps:
 

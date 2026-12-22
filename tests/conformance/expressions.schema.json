@@ -1,0 +1,83 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://afora.dev/schemas/conformance-expressions.schema.json",
+	"title": "afora conformance: expressions of steps",
+	"description": "Test vectors of the expressions of steps: each says what an expression gives over some names, or what is wrong with it. See docs/conformance.md.",
+	"type": "object",
+	"required": ["format", "cases"],
+	"additionalProperties": false,
+	"properties": {
+		"$schema": { "type": "string" },
+		"format": { "description": "The version of this format.", "const": 1 },
+		"cases": {
+			"type": "array",
+			"minItems": 1,
+			"items": { "$ref": "#/$defs/case" }
+		}
+	},
+	"$defs": {
+		"case": {
+			"type": "object",
+			"required": ["id", "expression", "expect"],
+			"additionalProperties": false,
+			"properties": {
+				"id": {
+					"description": "Unique in the file: names the case in a report.",
+					"type": "string",
+					"pattern": "^[A-Za-z0-9][A-Za-z0-9./-]*$"
+				},
+				"description": { "type": "string" },
+				"expression": { "description": "The expression, valid or not." },
+				"names": {
+					"description": "What each name holds: `$entry.status` is the key `status` of `entry`. A name that is not here is undefined.",
+					"type": "object"
+				},
+				"expect": {
+					"oneOf": [
+						{
+							"type": "object",
+							"required": ["value"],
+							"additionalProperties": false,
+							"properties": {
+								"value": { "description": "The JSON value it gives." }
+							}
+						},
+						{
+							"description": "It gives undefined, which JSON cannot write.",
+							"type": "object",
+							"required": ["absent"],
+							"additionalProperties": false,
+							"properties": { "absent": { "const": true } }
+						},
+						{
+							"description": "It is refused before it runs.",
+							"type": "object",
+							"required": ["issues"],
+							"additionalProperties": false,
+							"properties": {
+								"issues": {
+									"type": "array",
+									"minItems": 1,
+									"items": {
+										"type": "object",
+										"required": ["code", "pointer"],
+										"additionalProperties": false,
+										"properties": {
+											"code": {
+												"enum": ["invalid_expression", "invalid_reference"]
+											},
+											"pointer": {
+												"description": "Where, as a JSON Pointer from the root of the expression.",
+												"type": "string"
+											}
+										}
+									}
+								}
+							}
+						}
+					]
+				}
+			}
+		}
+	}
+}

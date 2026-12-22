@@ -20,6 +20,8 @@ export const InvalidUseCaseStep = exceptionOf({
 		readonly code?: string;
 		/** The issues of the `args` a `run` gave its `params` (`code: "invalid_args"`). */
 		readonly issues?: readonly Issue[];
+		/** What is wrong inside an expression of the step, as a JSON Pointer from the step: `/ensure/and/0/eq/1`. */
+		readonly pointer?: string;
 	}) => `Invalid step ${index}: ${reason}`,
 });
 

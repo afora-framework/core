@@ -142,12 +142,13 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   lessThan (<), atMost (<=), atLeast (>=) and greaterThan (>) take two finite numbers or two Dates, else InvalidUseCaseStep `invalid_comparison`;
   a count guard is `find <repo>.count` + `ensure lessThan` the capacity, which keeps refusing past it where notEquals would not;
   `holds` passes when the caller has the scope `value`, in the tenant of `access.tenant` or everywhere, and needs a non-public `access` (`{}` is enough);
-  `error` a declared exception name or a core one, listed in `errors`; optional `details`), `build` (a record or
+  `error` a declared exception name or a core one, listed in `errors`; optional `details`; experimental: in place of a kind, a condition
+  `{ "and": [{ "eq": ["$a.status", "x"] }, { "not": "$b" }] }` with eq ne lt lte gt gte in and or not exists coalesce, and no `value`), `build` (a record or
   entity name, `values`, `as`), `change` ($ref, `key` in the class's change keys, `value`), `invoke` ($ref, `method`, `args`),
   `create` / `update` / `delete` / `restore` (repository key, `value`), `call` (use case key, `input`) and `run` (a unique name, `fn` is
   `{ "import": "../x.ts#fn" }`, `args`; the function gets (...args, { context })). `as` binds the result.
 - Values: `"$input.key"`, `"$context.key"`, `"$env.<dependency>.VAR"`, `"$name.path.0"` (a bound result); a literal; `{ "literal": "$5" }` for a string that
-  starts with $; or an object/array of values. No expressions: compute with `run`.
+  starts with $; or an object/array of values. No expressions in a value: compute with `run`.
 - A standard use case needs none of that: `{ "generic": "create", "repository": "Posts", "options": {...} }` is a use case made for a
   declared repository, its input, response and steps following the entity. Prefer it for create, get, list, update, delete, restore
   (soft deletion), publish/unpublish, archive/unarchive, tag/untag (entities with those plugins), register, login and changePassword
@@ -296,7 +297,7 @@ A use case is implemented by `steps` or by code, and both keep the same declared
 `invoke`, `create`, `update`, `delete`, `restore`, `call`, `run`, `return`. The spec then governs the whole rule: the validator checks every
 reference, and the rule round-trips as data. Use steps when the rule reads as "find this, make sure of that, write, return".
 
-**Steps have no branching, no loops and no expressions, and never will**: a rule that is data must stay readable as a list. So:
+**Steps have no branching and no loops**, and expressions only as the condition of an `ensure`: a rule that is data must stay readable as a list. So:
 
 - One value computed from others (a hash, a total, a slug): keep the steps and add a `run` step with an imported function,
   `{ "run": "total", "fn": { "import": "./pricing.ts#total" }, "args": ["$input.price", "$input.quantity"], "params": { "fields": { "price": "integer", "quantity": "integer" } }, "as": "total" }`.

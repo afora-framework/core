@@ -137,6 +137,8 @@ export type {
 	SpecIssue,
 	SpecPatchOperation,
 	StageCatalogEntry,
+	StepExpressionSpec,
+	StepOperandSpec,
 	StepSpec,
 	StepValueSpec,
 	SubscriptionSpec,

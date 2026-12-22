@@ -6757,7 +6757,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 77 exports.
+Tier: experimental (may change in any release). 80 exports.
 
 ### CommandTransactionInfo
 
@@ -7156,6 +7156,28 @@ The tokens `login` and `refresh` issue: the options of `jwtOf`, plus what
 a token says of the entity. JSON, so it lives in an `afora.json`: the
 secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
 Experimental: it may change in any release.
+
+### StepExpression
+
+*type* · tier: experimental · `import type { StepExpression } from "@afora/core/experimental"`
+
+A condition or a value computed from others, as a JSON tree with one
+operator per object: `{ and: [{ eq: ["$entry.status", "published"] }, { not:
+"$canPublish" }] }`. It never throws, and a missing path is `undefined`.
+
+### StepExpressionOperator
+
+*type* · tier: experimental · `import type { StepExpressionOperator } from "@afora/core/experimental"`
+
+The operators of a {@link StepExpression}.
+
+### StepOperand
+
+*type* · tier: experimental · `import type { StepOperand } from "@afora/core/experimental"`
+
+What an operator takes: a reference, a JSON literal, a list of operands or
+another expression. An object that is data goes in `{ literal: ... }`, as
+does a string that starts with `$`.
 
 ### SubscriptionDescription
 

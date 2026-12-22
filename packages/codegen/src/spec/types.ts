@@ -456,6 +456,32 @@ export interface CoreExceptionRef {
 	readonly core: string;
 }
 
+/**
+ * What an operator of an expression takes: a `$reference`, a JSON literal
+ * (`{ "literal": x }` for an object), a list of operands or an expression.
+ */
+export type StepOperandSpec = unknown;
+
+/**
+ * A condition or a value computed from others, one operator per object:
+ * `{ "and": [{ "eq": ["$entry.status", "published"] }, { "not": "$canPublish" }] }`.
+ *
+ * @experimental
+ */
+export type StepExpressionSpec =
+	| { readonly eq: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly ne: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly lt: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly lte: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly gt: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly gte: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly in: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly and: readonly StepOperandSpec[] }
+	| { readonly or: readonly StepOperandSpec[] }
+	| { readonly not: StepOperandSpec }
+	| { readonly exists: StepOperandSpec }
+	| { readonly coalesce: readonly StepOperandSpec[] };
+
 /** One step of the DSL, as JSON: see `docs/plans/T15-design.md`. */
 export type StepSpec =
 	| {
@@ -467,6 +493,12 @@ export type StepSpec =
 			readonly ensure: string;
 			readonly value: StepValueSpec;
 			readonly other?: StepValueSpec;
+			readonly error: string | CoreExceptionRef;
+			readonly details?: StepValueSpec;
+	  }
+	| {
+			/** Passes when the expression is `true`. */
+			readonly ensure: StepExpressionSpec;
 			readonly error: string | CoreExceptionRef;
 			readonly details?: StepValueSpec;
 	  }

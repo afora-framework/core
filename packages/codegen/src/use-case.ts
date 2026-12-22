@@ -6,6 +6,7 @@ import {
 	stdProperty,
 } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
+import { checkExpression } from "./expression";
 import { checkRefreshToken } from "./generic-token";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
@@ -51,6 +52,12 @@ const STEP_SHAPES = {
 	},
 	run: { required: ["run", "fn"], optional: ["args", "params", "as"] },
 	return: { required: ["return"], optional: [] },
+} as const;
+
+/** The fields of an `ensure` whose condition is an expression. */
+const ENSURE_EXPRESSION = {
+	required: ["ensure", "error"],
+	optional: ["details"],
 } as const;
 
 type StepKind = keyof typeof STEP_SHAPES;
@@ -1435,13 +1442,20 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 		const fail = (
 			code: string,
 			message: string,
-			key?: string,
+			/** The field of the step, or the path in it. */
+			key?: string | Path,
 			meant?: Parameters<typeof issue>[3],
 		): void => {
-			issues.push(issue(key ? [...here, key] : here, code, message, meant));
+			issues.push(issue(key ? here.concat(key) : here, code, message, meant));
 		};
+		/** Checks an expression at `field` of the step, each issue where it is in the tree. */
+		const checkCondition = (expression: unknown, field: string): void =>
+			checkExpression(expression, {
+				reference: (text, path) => checkReference(text, [field, ...path]),
+				issue: (code, message, path) => fail(code, message, [field, ...path]),
+			});
 
-		const checkReference = (text: string, key: string): void => {
+		const checkReference = (text: string, key: string | Path): void => {
 			const reference = parseReference(text);
 			if (!reference) {
 				fail("invalid_reference", `"${text}" is not a valid reference.`, key);
@@ -1613,7 +1627,8 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 			continue;
 		}
 		const kind = kinds[0] as StepKind;
-		const shape = STEP_SHAPES[kind] as {
+		const byExpression = kind === "ensure" && isObject(step.ensure);
+		const shape = (byExpression ? ENSURE_EXPRESSION : STEP_SHAPES[kind]) as {
 			readonly required: readonly string[];
 			readonly optional: readonly string[];
 		};
@@ -1664,10 +1679,11 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				break;
 			}
 			case "ensure": {
-				if (!ENSURE_KIND_NAMES.includes(step.ensure as string)) {
+				if (byExpression) checkCondition(step.ensure, "ensure");
+				else if (!ENSURE_KIND_NAMES.includes(step.ensure as string)) {
 					fail(
 						"invalid_step",
-						`ensure must be one of ${ENSURE_KIND_NAMES.join(", ")}.`,
+						`ensure must be one of ${ENSURE_KIND_NAMES.join(", ")}, or an expression.`,
 						"ensure",
 						{ name: step.ensure, among: ENSURE_KIND_NAMES },
 					);
@@ -1699,7 +1715,7 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 						"error",
 					);
 				}
-				checkValue(step.value, "value");
+				if (!byExpression) checkValue(step.value, "value");
 				if (step.ensure === "holds") {
 					const held =
 						isObject(step.value) && Object.hasOwn(step.value, "literal")
