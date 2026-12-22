@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `drizzleProvider({ migrations, createTables: true })` creates the tables the database lacks when `app.migrate` runs, from the Drizzle tables the provider has: columns with their defaults, primary key, unique keys (composite within a scope), checks, foreign keys and indexes, on SQLite and Postgres (#555). It works on the first run, with no lock, and with `migrations: { file }` the same DDL goes to the file. A table that exists is never dropped or recreated, and without the option nothing changes. See [The first run of a project](README.md#the-first-run-of-a-project).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 - A read of a scoped repository compares the tenant byte for byte, also over a column that compares more loosely (`COLLATE NOCASE`, `citext` declared as text), so a row of another tenant is not read; a `uuid` tenant is compared by value, as before. The README says that `citext` is refused when the Drizzle table declares the column as `citext`.
