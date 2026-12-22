@@ -4,7 +4,7 @@
 
 ### Also new
 
-- **A note for an access that may lack an owner.** `owner_not_declared` names a standard use case, or one of steps, that any authenticated caller can use on an entity with an owner, when nothing in the spec compares the two. `afora_project`, `afora_spec_validate`, the receipt and the command line give it; the spec stays valid. An `owner`, or `scopes` in the `access`, silences it (#271).
+- **A note for an access that may lack an owner.** `owner_not_declared` names a standard use case, or one of steps, that any authenticated caller can use on an entity with an owner, when nothing in the spec compares the two. `afora_project`, `afora_spec_validate`, the receipt and the command line give it; the spec stays valid. The `owner` option of a standard use case, a step that compares the owner with the caller, or `scopes` in the `access` silences it (#271).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

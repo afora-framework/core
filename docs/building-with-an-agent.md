@@ -86,7 +86,7 @@ When the agent needs to know how something works (`access`, routes, events), `af
 
 The server never writes an invalid `afora.json`, so the agent cannot leave it half broken between two calls. A rule that does not fit a declaration goes in a function the spec imports (`{ "import": "./rules.ts#canPublish" }`): see [When steps are not enough](afora-json.md#when-steps-are-not-enough).
 
-An access that asks only for a caller lets each one reach what belongs to another. `afora_project` and `afora_spec_validate` say so in `notes` (`owner_not_declared`), for a standard use case, or one of steps, that reaches an entity with an owner and does not compare it with the caller. It is a hint, and the spec stays valid. Declare the `owner`, or, when the operation is for administrators, the `scopes` it asks for: either one silences it. Code written by hand is not read, so review the owner there yourself ([when it is told](reference/spec-issue-codes.md#notes)).
+An access that asks only for a caller lets each one reach what belongs to another. `afora_project` and `afora_spec_validate` say so in `notes` (`owner_not_declared`), for a standard use case, or one of steps, that reaches an entity with an owner and does not compare it with the caller. It is a hint, and the spec stays valid. In a standard use case, declare the `owner` option. In steps, compare the owner of the row with the caller in an `ensure`: an `access.owner` alone proves who calls, not that the row is theirs. When the operation is for administrators, declare the `scopes` it asks for. Each silences it. Code written by hand is not read, so review the owner there yourself ([when it is told](reference/spec-issue-codes.md#notes)).
 
 ### Calling what was built
 

@@ -94,14 +94,177 @@ describe("owner_not_declared", () => {
 			generic("update", { options: owner, access: FROM_CALLER }),
 			generic("update", { access: { scopes: ["docs:admin"] } }),
 			finding([], { access: { scopes: ["docs:admin"] } }),
-			finding([], {
-				input: { fields: { id: "id", userId: "string" } },
-				context: undefined,
-				access: { owner: { input: "userId" } },
-			}),
 		]) {
 			expect(paths(acting(JSON.parse(JSON.stringify(useCase))))).toEqual([]);
 		}
+	});
+
+	const ERROR = { error: "NotFound" };
+	const act = (
+		steps: unknown[],
+		more: Draft = {},
+		change?: (s: Draft) => void,
+	) => paths(acting(finding(steps, more), change));
+	const NOTED = ["useCases.Act"];
+
+	test("access.owner silences steps only when they use its input with the row (#271)", () => {
+		const owned = {
+			input: { fields: { id: "id", userId: "string" } },
+			context: undefined,
+			access: { owner: { input: "userId" } },
+		};
+		const plain = (more: Draft) => JSON.parse(JSON.stringify(more));
+		const equals = {
+			ensure: "equals",
+			value: "$doc.ownerId",
+			other: "$input.userId",
+			...ERROR,
+		};
+		expect(act([], plain(owned))).toEqual(NOTED);
+		expect(notes(acting(finding([], plain(owned))))[0]?.message).toContain(
+			'compares "$doc.ownerId" with "$input.userId"',
+		);
+		expect(
+			act(
+				[{ ensure: "exists", value: "$input.userId", ...ERROR }],
+				plain(owned),
+			),
+		).toEqual(NOTED);
+		expect(act([equals], plain(owned))).toEqual([]);
+		expect(
+			act(
+				[{ ensure: { eq: ["$doc.ownerId", "$input.userId"] }, ...ERROR }],
+				plain(owned),
+			),
+		).toEqual([]);
+		expect(
+			act(
+				[
+					{
+						when: { ne: ["$doc.ownerId", "$input.userId"] },
+						return: { title: "" },
+					},
+				],
+				plain(owned),
+			),
+		).toEqual([]);
+		// The standard ones keep their rule.
+		expect(
+			paths(acting(generic("delete", { access: { owner: { input: "id" } } }))),
+		).toEqual([]);
+	});
+
+	/** Memberships of a user in what the input or a document names. */
+	const withMembers = (spec: Draft) => {
+		spec.entities.Member = { fields: { docId: "id", userId: "string" } };
+		spec.repositories.Members = { entity: "Member", actions: ["findMany"] };
+		spec.useCases.Act.dependencies.members = "Members";
+	};
+	const members = (where: Draft) => ({
+		find: "members.findMany",
+		args: [{ where }],
+		as: "members",
+	});
+	const some = { ensure: "exists", value: "$members.0", ...ERROR };
+
+	test("a context value on its own, and a find nothing checks, silence nothing (#271)", () => {
+		expect(
+			act([{ ensure: "exists", value: "$context.userId", ...ERROR }]),
+		).toEqual(NOTED);
+		// Two checks in one condition are two checks.
+		expect(
+			act([
+				{
+					ensure: {
+						and: [{ exists: "$context.userId" }, { exists: "$doc.title" }],
+					},
+					...ERROR,
+				},
+			]),
+		).toEqual(NOTED);
+		const mine = { userId: "$context.userId" };
+		expect(act([members(mine)], {}, withMembers)).toEqual(NOTED);
+		expect(act([members(mine), some], {}, withMembers)).toEqual(NOTED);
+		const inDoc = { ...mine, docId: "$doc.id" };
+		expect(act([members(inDoc)], {}, withMembers)).toEqual(NOTED);
+		expect(act([members(inDoc), some], {}, withMembers)).toEqual([]);
+		const inInput = { ...mine, docId: "$input.id" };
+		expect(act([members(inInput), some], {}, withMembers)).toEqual([]);
+	});
+
+	test("a comparison of the tenant alone silences nothing (#271)", () => {
+		const more = {
+			context: { fields: { userId: "string", teamId: "string" } },
+			access: { context: { userId: "subject", teamId: "claims.teamId" } },
+		};
+		const withTeam = (spec: Draft) => {
+			spec.entities.Doc.fields.teamId = "string";
+		};
+		const sameTeam = {
+			ensure: "equals",
+			value: "$doc.teamId",
+			other: "$context.teamId",
+			...ERROR,
+		};
+		expect(act([sameTeam], more, withTeam)).toEqual(NOTED);
+		expect(
+			act(
+				[
+					sameTeam,
+					members({ docId: "$context.teamId", userId: "$context.userId" }),
+					some,
+				],
+				more,
+				(spec) => {
+					withTeam(spec);
+					withMembers(spec);
+				},
+			),
+		).toEqual([]);
+	});
+
+	test("a use case that is called counts when it is given the row and checks it (#271)", () => {
+		const guard = (steps: unknown[]) => (spec: Draft) => {
+			spec.useCases.Guard = {
+				input: { fields: { ownerId: "id" } },
+				response: { fields: {} },
+				context: CONTEXT,
+				errors: ["NotFound"],
+				implementation: { steps: [...steps, { return: {} }] },
+			};
+			spec.useCases.Act.dependencies.guard = "Guard";
+		};
+		const call = { call: "guard", input: { ownerId: "$doc.ownerId" } };
+		const equals = {
+			ensure: "equals",
+			value: "$input.ownerId",
+			other: "$context.userId",
+			...ERROR,
+		};
+		expect(act([call], {}, guard([equals]))).toEqual([]);
+		expect(act([call], {}, guard([]))).toEqual(NOTED);
+	});
+
+	test("a write by an id of the input, with no find before, has a note (#271)", () => {
+		const increment = (id: string) => ({
+			...finding(),
+			implementation: {
+				steps: [
+					{ increment: "docs", id, by: { views: 1 }, as: "doc" },
+					{ return: { title: "$doc.title" } },
+				],
+			},
+		});
+		const told = (id: string) =>
+			checkSpec(acting(increment(id)))
+				.notes.filter(({ code }) => code === "owner_not_declared")
+				.map(({ message }) => message);
+		expect(told("$input.id")).toEqual([
+			expect.stringContaining(
+				'Add a find and an ensure before the write that compare its "ownerId" with the caller',
+			),
+		]);
+		expect(told("$context.userId")).toEqual([]);
 	});
 
 	test("a public operation, one with no access and one that no output serves have none (#271)", () => {

@@ -1,6 +1,7 @@
 import { genericUseCase } from "./catalog";
 import { selectedBy } from "./derive";
 import { everyStepOf } from "./nested-steps";
+import { comparesCaller, referencesOf } from "./owner-checks";
 import type { Decl, Scope } from "./scope";
 import { scopeOf } from "./scope";
 import { isObject } from "./spec/field";
@@ -84,49 +85,44 @@ function ownersOf(scope: Scope): Map<string, Owner> {
 	return owners;
 }
 
-/** Whether `value` refers to the context of the call, where the caller is. */
-function namesContext(value: unknown): boolean {
-	if (typeof value === "string") return /^\$context(\.|$)/.test(value);
-	if (Array.isArray(value)) return value.some(namesContext);
-	return isObject(value) && Object.values(value).some(namesContext);
+/** Whether a standard use case checks the caller, or runs code before it that may. */
+function genericChecksCaller({ spec }: Decl): boolean {
+	const { owner, before } = isObject(spec.options) ? spec.options : {};
+	return owner !== undefined || before !== undefined;
 }
 
+/** The claims that name a person; any other may say only where they belong. */
+const PERSONAL = /^(subject|claims\.(sub|email|username|user_?id))$/i;
+
 /**
- * Whether a use case may compare the owner with the caller: a step that
- * reads, checks or calls code with something of `$context`, or that calls a
- * use case that may. What code does cannot be read, so it may.
+ * Whether a context key of `useCase` says who the caller is. The key of a
+ * tenant does not, nor one filled from a claim that names no person, unless a
+ * standard use case takes it as the `owner`.
  */
-function mayCheckCaller(
-	useCase: Decl,
+function callerKeyOf(
+	{ spec }: Decl,
 	scope: Scope,
-	seen: Set<string> = new Set(),
-): boolean {
-	const { name, spec } = useCase;
-	if (seen.has(name)) return false;
-	seen.add(name);
-	if (isImported(spec)) return true;
-	if (isGeneric(spec)) {
-		const { owner, before } = isObject(spec.options) ? spec.options : {};
-		return owner !== undefined || before !== undefined;
-	}
-	const dependencies = isObject(spec.dependencies) ? spec.dependencies : {};
-	return everyStepOf(spec.implementation).some(({ step }) => {
-		if (step.when !== undefined && namesContext(step.when)) return true;
-		if (step.cases !== undefined && namesContext(step.cases)) return true;
-		// `holds` asks for a scope of the caller.
-		if (step.ensure === "holds") return true;
-		if (
-			step.find !== undefined ||
-			step.ensure !== undefined ||
-			step.run !== undefined
-		) {
-			return namesContext(step);
+	owners: ReadonlyMap<string, Owner>,
+): (key: string) => boolean {
+	const tenants = new Set<unknown>();
+	for (const { kind, spec: declared } of scope.decls.values()) {
+		const { scope: held, access } = declared;
+		if (kind === "repository" && isObject(held)) tenants.add(held.context);
+		if (kind === "useCase" && isObject(access) && isObject(access.tenant)) {
+			tenants.add(access.tenant.context);
 		}
-		if (typeof step.call !== "string") return false;
-		const called = declOf(scope, dependencies[step.call], "useCase");
-		// A service is code.
-		return called === undefined || mayCheckCaller(called, scope, seen);
-	});
+	}
+	const named = new Set(
+		[...owners.values()].map(({ option }) => option?.context),
+	);
+	const { access } = spec;
+	const filled =
+		isObject(access) && isObject(access.context) ? access.context : {};
+	return (key) =>
+		!tenants.has(key) &&
+		(named.has(key) ||
+			!Object.hasOwn(filled, key) ||
+			PERSONAL.test(String(filled[key])));
 }
 
 /** What a use case reaches of another owner, and how to say who may. */
@@ -160,36 +156,83 @@ function reachedByGeneric(
 	return { entity, key, fix: `"owner": ${owner} to its options` };
 }
 
-/** What the steps of a use case find by an id the input gives. */
+/** The repository a step reaches by an id, the id, and whether it writes at once. */
+function byIdOf(
+	step: Json,
+): { repository: string; id: unknown; writes: boolean } | undefined {
+	if (typeof step.increment === "string") {
+		return { repository: step.increment, id: step.id, writes: true };
+	}
+	if (typeof step.find !== "string") return undefined;
+	const [repository = "", action] = step.find.split(".");
+	const [id] = Array.isArray(step.args) ? step.args : [];
+	return action === "findById" ? { repository, id, writes: false } : undefined;
+}
+
+/**
+ * What the steps of a use case find, or write, by an id the input gives and
+ * never compare with the caller. An `access.owner` says that an input key
+ * holds the caller, not that the row is theirs.
+ */
 function reachedBySteps(
-	{ spec }: Decl,
+	useCase: Decl,
 	scope: Scope,
 	owners: ReadonlyMap<string, Owner>,
 ): Reached | undefined {
+	const { spec } = useCase;
 	const dependencies = isObject(spec.dependencies) ? spec.dependencies : {};
+	const callerKey = callerKeyOf(useCase, scope, owners);
+	const given =
+		isObject(spec.access) && isObject(spec.access.owner)
+			? spec.access.owner.input
+			: undefined;
+	const callerInputs = new Set(typeof given === "string" ? [given] : []);
+	const isCaller = (reference: string) => {
+		const [name, key = ""] = reference.split(".");
+		return name === "$input"
+			? callerInputs.has(key)
+			: name === "$context" && callerKey(key);
+	};
 	for (const { step } of everyStepOf(spec.implementation)) {
-		if (typeof step.find !== "string") continue;
-		const [dependency = "", action] = step.find.split(".");
-		const [id] = Array.isArray(step.args) ? step.args : [];
-		if (action !== "findById" || !/^\$input\./.test(String(id))) continue;
-		const entity = entityOf(scope, dependencies[dependency], owners);
+		const reached = byIdOf(step);
+		if (reached === undefined) continue;
+		const ids = referencesOf(reached.id);
+		const inputs = ids.filter((id) => id.startsWith("$input."));
+		// An id made of the caller finds only what is theirs.
+		if (inputs.length === 0 || ids.some(isCaller)) continue;
+		const repository = dependencies[reached.repository];
+		const entity = entityOf(scope, repository, owners);
 		if (entity === undefined) continue;
 		const { key } = owners.get(entity) as Owner;
-		const found = `$${String(step.as ?? "found")}.${key}`;
+		const row = new Set(
+			inputs.map((id) => id.split(".").slice(0, 2).join(".")),
+		);
+		if (typeof step.as === "string") row.add(`$${step.as}`);
+		// The rows of a scoped repository are those of the tenant of the call.
+		const held = declOf(scope, repository, "repository")?.spec.scope;
+		if (isObject(held)) row.add(`$context.${String(held.context)}`);
+		if (comparesCaller(useCase, scope, { row, key, callerKey, callerInputs })) {
+			continue;
+		}
+		const caller =
+			typeof given === "string"
+				? `"$input.${given}"`
+				: 'the caller in "$context"';
 		return {
 			entity,
 			key,
-			fix: `an ensure that compares "${found}" with the caller in "$context"`,
+			fix: reached.writes
+				? `a find and an ensure before the write that compare its "${key}" with ${caller}`
+				: `an ensure that compares "$${String(step.as ?? "found")}.${key}" with ${caller}`,
 		};
 	}
 	return undefined;
 }
 
-/** Whether `access` asks for a caller and for nothing else of it. */
-const takesAnyCaller = (access: unknown): boolean =>
+/** Whether `access` asks for a caller and for no scope. */
+const takesAnyCaller = (access: unknown): access is Json =>
 	isObject(access) &&
 	access.public !== true &&
-	access.owner === undefined &&
 	stringsOf(access.scopes).length === 0;
 
 /**
@@ -237,10 +280,15 @@ export function ownerNotesOf(
 				const { name, spec: declared, via } = useCase;
 				if (notes.has(name) || !kept.has(id)) continue;
 				if (!takesAnyCaller(declared.access)) continue;
-				if (mayCheckCaller(useCase, scope)) continue;
-				const reached = isGeneric(declared)
-					? reachedByGeneric(useCase, scope, owners)
-					: reachedBySteps(useCase, scope, owners);
+				const reached = isImported(declared)
+					? // What code does cannot be read.
+						undefined
+					: !isGeneric(declared)
+						? reachedBySteps(useCase, scope, owners)
+						: declared.access.owner !== undefined ||
+								genericChecksCaller(useCase)
+							? undefined
+							: reachedByGeneric(useCase, scope, owners);
 				if (reached === undefined) continue;
 				const { entity, key, fix } = reached;
 				notes.set(name, {
