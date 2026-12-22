@@ -15,6 +15,9 @@ import { isRepository } from "../../repository/repository";
 import { Kind } from "../../symbols/kind";
 import { InvalidUseCaseStep } from "../exceptions";
 import type { AccessDeclaration } from "../types/access.interface";
+import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
+import type { StepPosition } from "./list";
+import { listsOf } from "./nested";
 import {
 	isPlain,
 	isStepName,
@@ -33,7 +36,7 @@ export interface StepsDeclaration {
 	readonly access?: AccessDeclaration | undefined;
 }
 
-/** The kind of each step, with the fields it requires and those it may add. */
+/** The kind of each step, with the fields it requires and those it may add. Any step may add `when`. */
 const SHAPES = {
 	find: { required: ["find"], optional: ["args", "as"] },
 	ensure: {
@@ -56,8 +59,25 @@ const SHAPES = {
 		optional: ["delay", "at", "key", "as"],
 	},
 	run: { required: ["run", "fn"], optional: ["args", "params", "as"] },
+	cases: {
+		required: ["cases"],
+		optional: ["of", "default", "present", "absent"],
+	},
+	each: {
+		required: ["each", "item", "steps"],
+		optional: ["collect", "limit", "as"],
+	},
 	return: { required: ["return"], optional: [] },
 } as const;
+
+/** The fields of an `ensure` whose condition is an expression. */
+const ENSURE_EXPRESSION = {
+	required: ["ensure", "error"],
+	optional: ["details"],
+} as const;
+
+/** How long the position of a step with lists may be: `cases` and `each` nest at most about eight deep. */
+const MAX_NESTING = 24;
 
 type StepKind = keyof typeof SHAPES;
 const KINDS = Object.keys(SHAPES) as StepKind[];
@@ -182,7 +202,7 @@ interface Bound {
 
 /**
  * Checks `steps` against the declaration of a use case and throws
- * `InvalidUseCaseStep` (`details: { index, reason, code }`) on the first
+ * `InvalidUseCaseStep` (`details: { index, reason, code, pointer? }`) on the first
  * thing wrong: an unknown kind, a missing or extra field, a bad name, a
  * reference to what is not declared or bound yet, an action the repository
  * lacks, an error not in `errors`, or a missing, repeated or misplaced `return`.
@@ -192,29 +212,63 @@ export function validateSteps(
 	steps: unknown,
 ): void {
 	const { name } = declaration;
-	const fail = (index: number, code: string, reason: string): never => {
+	const fail = (
+		[index, ...nested]: StepPosition,
+		code: string,
+		reason: string,
+		/** Where in the step it is, when the step does not say it. */
+		path: ExpressionPath = [],
+	): never => {
+		const pointer = pointerOf([...nested, ...path]);
 		throw new InvalidUseCaseStep({
 			source: name,
-			details: { index, reason, code },
+			details:
+				pointer === ""
+					? { index, reason, code }
+					: { index, reason: `${reason} At ${pointer}.`, code, pointer },
 		});
 	};
 	if (!Array.isArray(steps) || steps.length === 0) {
-		fail(0, "missing_return", "Expected steps to be a list ending in return.");
+		fail(
+			[0],
+			"missing_return",
+			"Expected steps to be a list ending in return.",
+		);
 	}
-	const list = steps as readonly unknown[];
-	const bound = new Map<string, Bound>();
+	/** The names in scope: those of the lists around, and those bound so far in this one. */
+	let bound = new Map<string, Bound>();
 	const runs = new Set<string>();
-	let returned = false;
 
 	const useCaseDependency = (key: unknown): unknown =>
 		typeof key === "string" && Object.hasOwn(declaration.dependencies, key)
 			? declaration.dependencies[key]
 			: undefined;
 
-	const checkReference = (index: number, text: string): void => {
+	/** Checks an expression at `field` of a step, each issue with its pointer from the step. */
+	const checkCondition = (
+		at: StepPosition,
+		expression: unknown,
+		field: string,
+	): void => {
+		checkExpression(expression, {
+			reference: (text, path) => checkReference(at, text, [field, ...path]),
+			issue: (code, reason, path) => fail(at, code, reason, [field, ...path]),
+		});
+	};
+
+	const checkReference = (
+		at: StepPosition,
+		text: string,
+		inStep?: ExpressionPath,
+	): void => {
 		const reference = parseReference(text);
 		if (!reference) {
-			fail(index, "invalid_reference", `"${text}" is not a valid reference.`);
+			fail(
+				at,
+				"invalid_reference",
+				`"${text}" is not a valid reference.`,
+				inStep,
+			);
 			return;
 		}
 		const { root, path } = reference;
@@ -224,18 +278,20 @@ export function validateSteps(
 				root === "input" ? declaration.blueprint : declaration.context;
 			if (blueprint === undefined) {
 				fail(
-					index,
+					at,
 					"invalid_reference",
 					`"${text}" uses $context, but the use case declares no context.`,
+					inStep,
 				);
 				return;
 			}
 			const missing = missingSegment(blueprint, path);
 			if (missing !== undefined) {
 				fail(
-					index,
+					at,
 					"unknown_key",
 					`"${text}" names "${missing}", which the ${root} does not declare.`,
+					inStep,
 				);
 			}
 			return;
@@ -246,44 +302,51 @@ export function validateSteps(
 				!isEnvironment(useCaseDependency(firstKey))
 			) {
 				fail(
-					index,
+					at,
 					"unknown_dependency",
 					`"${text}" must name an environment dependency.`,
+					inStep,
 				);
 			}
 			return;
 		}
 		if (RESERVED_NAMES.includes(root)) {
-			fail(index, "invalid_reference", `"${root}" is reserved.`);
+			fail(at, "invalid_reference", `"${root}" is reserved.`, inStep);
 			return;
 		}
 		// The delivery the call runs for, unless an earlier step binds the name.
 		if (root === "delivery" && !bound.has(root)) {
 			if (path.length !== 1 || !DELIVERY_KEYS.has(firstKey as string)) {
 				fail(
-					index,
+					at,
 					"unknown_key",
 					`"${text}" must be $delivery.id or $delivery.attempt.`,
+					inStep,
 				);
 			}
 			return;
 		}
 		if (!bound.has(root)) {
 			fail(
-				index,
+				at,
 				"unbound_reference",
 				`"${text}" uses "${root}", which no earlier step binds.`,
+				inStep,
 			);
 		}
 	};
 
-	const checkValue = (index: number, value: unknown, field: string): void => {
+	const checkValue = (
+		at: StepPosition,
+		value: unknown,
+		field: string,
+	): void => {
 		walkValue(
 			value,
-			(_reference, text) => checkReference(index, text),
+			(_reference, text) => checkReference(at, text),
 			(issue, text) =>
 				fail(
-					index,
+					at,
 					issue,
 					issue === "invalid_reference"
 						? `"${text}" is not a valid reference.`
@@ -292,37 +355,41 @@ export function validateSteps(
 		);
 	};
 
-	const checkArgs = (index: number, args: unknown): void => {
+	const checkArgs = (at: StepPosition, args: unknown): void => {
 		if (args === undefined) return;
 		if (typeof args === "string" && args.startsWith("$")) {
-			checkReference(index, args);
+			checkReference(at, args);
 			return;
 		}
 		if (!Array.isArray(args)) {
 			fail(
-				index,
+				at,
 				"invalid_step",
 				"args must be a list of values or a reference to one.",
 			);
 		}
-		checkValue(index, args, "args");
+		checkValue(at, args, "args");
 	};
 
-	const checkTarget = (index: number, target: unknown, kind: string): void => {
+	const checkTarget = (
+		at: StepPosition,
+		target: unknown,
+		kind: string,
+	): void => {
 		if (typeof target !== "string" || !target.startsWith("$")) {
-			fail(index, "invalid_reference", `${kind} must be a reference.`);
+			fail(at, "invalid_reference", `${kind} must be a reference.`);
 			return;
 		}
-		checkReference(index, target);
+		checkReference(at, target);
 	};
 
 	/** A scope, written or referenced, checked where the use case can read its tenant. */
-	const checkHeld = (index: number, value: unknown): void => {
+	const checkHeld = (at: StepPosition, value: unknown): void => {
 		const scope =
 			isPlain(value) && Object.hasOwn(value, "literal") ? value.literal : value;
 		if (typeof scope !== "string" || scope === "") {
 			fail(
-				index,
+				at,
 				"invalid_step",
 				'ensure "holds" takes a scope: a text, or a reference to one.',
 			);
@@ -337,7 +404,7 @@ export function validateSteps(
 			!(context && Object.hasOwn(context.properties, key))
 		) {
 			fail(
-				index,
+				at,
 				"unknown_key",
 				`ensure "holds" reads the tenant from the context key "${key}" (access.tenant), which the use case does not declare in its context.`,
 			);
@@ -345,14 +412,14 @@ export function validateSteps(
 	};
 
 	const repositoryOf = (
-		index: number,
+		at: StepPosition,
 		key: unknown,
 		action: string,
 	): { actions: readonly string[] } => {
 		const dependency = useCaseDependency(key);
 		if (!isRepository(dependency)) {
 			return fail(
-				index,
+				at,
 				"unknown_dependency",
 				`"${String(key)}" is not a repository dependency.`,
 			);
@@ -360,7 +427,7 @@ export function validateSteps(
 		const actions = (dependency as { actions: readonly string[] }).actions;
 		if (!actions.includes(action)) {
 			fail(
-				index,
+				at,
 				"unknown_action",
 				`The repository "${String(key)}" has no "${action}" action.`,
 			);
@@ -368,282 +435,435 @@ export function validateSteps(
 		return { actions };
 	};
 
-	for (const [index, step] of list.entries()) {
-		if (!isPlain(step) || Array.isArray(step)) {
-			fail(index, "unknown_step", "A step must be an object.");
+	/** Checks the lists of a `cases` step, each in a scope of its own, and gives whether every way through it returns. */
+	const checkCases = (
+		at: StepPosition,
+		record: Readonly<Record<string, unknown>>,
+	): boolean => {
+		checkTarget(at, record.cases, "cases");
+		const byValue = record.of !== undefined;
+		if (
+			byValue &&
+			(!isPlain(record.of) || Object.keys(record.of).length === 0)
+		) {
+			fail(at, "invalid_step", "cases.of must hold a list of steps by value.");
 		}
-		const record = step as Record<string, unknown>;
-		const kinds = KINDS.filter((kind) => Object.hasOwn(record, kind));
-		if (kinds.length !== 1) {
+		if (
+			byValue
+				? record.present !== undefined || record.absent !== undefined
+				: record.default !== undefined ||
+					(record.present === undefined && record.absent === undefined)
+		) {
 			fail(
-				index,
-				"unknown_step",
-				kinds.length === 0
-					? `Unknown step; expected one of ${KINDS.join(", ")}.`
-					: `A step has one kind, found ${kinds.join(" and ")}.`,
+				at,
+				"invalid_step",
+				"cases takes of, with an optional default, or present and absent, or one of these two.",
 			);
 		}
-		const kind = kinds[0] as StepKind;
-		const shape = SHAPES[kind] as {
-			readonly required: readonly string[];
-			readonly optional: readonly string[];
-		};
-		for (const key of shape.required) {
-			if (!Object.hasOwn(record, key) || record[key] === undefined) {
-				fail(index, "invalid_step", `A ${kind} step needs "${key}".`);
+		if (byValue && Object.hasOwn(record.of as object, "__proto__")) {
+			fail(at, "invalid_step", '"__proto__" cannot be a case.', ["of"]);
+		}
+		if (at.length > MAX_NESTING) {
+			fail(at, "invalid_step", "The lists of steps are nested too deep.");
+		}
+		for (const field of ["default", "present", "absent"]) {
+			if (record[field] !== undefined && !Array.isArray(record[field])) {
+				fail(at, "invalid_step", "A case must be a list of steps.", [field]);
 			}
 		}
-		for (const key of Object.keys(record)) {
-			if (!shape.required.includes(key) && !shape.optional.includes(key)) {
-				fail(index, "invalid_step", `A ${kind} step has no "${key}".`);
+		const around = bound;
+		const ends: Map<string, Bound>[] = [];
+		for (const [path, nested] of listsOf(record)) {
+			bound = new Map(around);
+			const position: StepPosition = [...at, ...path];
+			if (!Array.isArray(nested)) {
+				fail(position, "invalid_step", "A case must be a list of steps.");
 			}
+			// What a list that returns binds is never read after it.
+			if (!checkList(nested, position)) ends.push(bound);
 		}
-		const as = record.as;
-		if (as !== undefined) {
-			if (!isStepName(as) || RESERVED_NAMES.includes(as) || bound.has(as)) {
+		// With no list for some value, nothing is bound for it.
+		const total = byValue
+			? record.default !== undefined
+			: record.present !== undefined && record.absent !== undefined;
+		if (!total || record.when !== undefined) ends.push(around);
+		bound = new Map(around);
+		const [first, ...others] = ends;
+		for (const [as, { record: known }] of first ?? []) {
+			if (around.has(as) || !others.every((end) => end.has(as))) continue;
+			const same = others.every((end) => end.get(as)?.record === known);
+			bound.set(as, { record: same ? known : undefined });
+		}
+		return ends.length === 0;
+	};
+
+	/** Checks the steps of an `each`, in a scope of their own with the item. */
+	const checkEach = (
+		at: StepPosition,
+		record: Readonly<Record<string, unknown>>,
+	): void => {
+		checkTarget(at, record.each, "each");
+		const { item, collect, limit } = record;
+		if (
+			!isStepName(item) ||
+			RESERVED_NAMES.includes(item) ||
+			item === "delivery" ||
+			bound.has(item) ||
+			item === record.as
+		) {
+			fail(
+				at,
+				"invalid_step_name",
+				`"${String(item)}" must be an identifier, not reserved, bound once.`,
+				["item"],
+			);
+		}
+		if (!Array.isArray(record.steps) || record.steps.length === 0) {
+			fail(at, "invalid_step", "each.steps must be a list of steps.", [
+				"steps",
+			]);
+		}
+		if (
+			limit !== undefined &&
+			!(Number.isSafeInteger(limit) && (limit as number) > 0)
+		) {
+			fail(at, "invalid_step", "each.limit must be a positive integer.", [
+				"limit",
+			]);
+		}
+		if ((collect === undefined) !== (record.as === undefined)) {
+			fail(
+				at,
+				"invalid_step",
+				"each takes collect and as together: what each run gives, and the name of the list of them.",
+			);
+		}
+		if (at.length > MAX_NESTING) {
+			fail(at, "invalid_step", "The lists of steps are nested too deep.");
+		}
+		const around = bound;
+		bound = new Map(around).set(item as string, { record: undefined });
+		checkList(record.steps as readonly unknown[], [...at, "steps"]);
+		if (collect !== undefined) checkTarget(at, collect, "collect");
+		bound = around;
+	};
+
+	/** Checks a list of steps, and gives whether it always returns. */
+	const checkList = (
+		list: readonly unknown[],
+		within: StepPosition | readonly [],
+	): boolean => {
+		let returned = false;
+		for (const [index, step] of list.entries()) {
+			const at = [...within, index] as unknown as StepPosition;
+			if (!isPlain(step) || Array.isArray(step)) {
+				fail(at, "unknown_step", "A step must be an object.");
+			}
+			const record = step as Record<string, unknown>;
+			const kinds = KINDS.filter((kind) => Object.hasOwn(record, kind));
+			if (kinds.length !== 1) {
 				fail(
-					index,
-					"invalid_step_name",
-					`"${String(as)}" must be an identifier, not reserved, bound once.`,
+					at,
+					"unknown_step",
+					kinds.length === 0
+						? `Unknown step; expected one of ${KINDS.join(", ")}.`
+						: `A step has one kind, found ${kinds.join(" and ")}.`,
 				);
 			}
-		}
-		let knownRecord: object | undefined;
-		switch (kind) {
-			case "find": {
-				const target = record.find;
-				const parts = typeof target === "string" ? target.split(".") : [];
-				const [repository, action] = parts;
-				if (parts.length !== 2 || !repository || !action) {
-					fail(index, "invalid_step", 'find must be "<repository>.<action>".');
+			const kind = kinds[0] as StepKind;
+			const byExpression = kind === "ensure" && isPlain(record.ensure);
+			const shape = (byExpression ? ENSURE_EXPRESSION : SHAPES[kind]) as {
+				readonly required: readonly string[];
+				readonly optional: readonly string[];
+			};
+			for (const key of shape.required) {
+				if (!Object.hasOwn(record, key) || record[key] === undefined) {
+					fail(at, "invalid_step", `A ${kind} step needs "${key}".`);
 				}
-				if (WRITE_ACTIONS.has(action as string)) {
-					fail(index, "write_in_find", `find cannot call "${action}".`);
-				}
-				if (action === "forEachPage") {
-					fail(
-						index,
-						"unknown_action",
-						'"forEachPage" runs a function on each page and cannot be a step; call it from a use case written in TypeScript.',
-					);
-				}
-				if (!READ_ACTION.test(action as string)) {
-					fail(index, "unknown_action", `"${action}" is not a read action.`);
-				}
-				repositoryOf(index, repository, action as string);
-				checkArgs(index, record.args);
-				break;
 			}
-			case "ensure": {
-				if (!ENSURE_KINDS.has(record.ensure as string)) {
-					fail(
-						index,
-						"invalid_step",
-						`ensure must be one of ${[...ENSURE_KINDS].join(", ")}.`,
-					);
-				}
-				const compares = COMPARE_KINDS.has(record.ensure as string);
-				if (compares && record.other === undefined) {
-					fail(index, "invalid_step", `ensure "${record.ensure}" needs other.`);
-				}
-				if (!compares && record.other !== undefined) {
-					fail(
-						index,
-						"invalid_step",
-						`ensure "${String(record.ensure)}" has no other.`,
-					);
-				}
+			for (const key of Object.keys(record)) {
 				if (
-					!isDeclaredException(record.error) ||
-					!declaration.errors.includes(record.error)
+					key !== "when" &&
+					!shape.required.includes(key) &&
+					!shape.optional.includes(key)
 				) {
-					fail(
-						index,
-						"undeclared_error",
-						"ensure.error must be a class made by exceptionOf, listed in errors.",
-					);
+					fail(at, "invalid_step", `A ${kind} step has no "${key}".`);
 				}
-				checkValue(index, record.value, "value");
-				if (record.ensure === "holds") checkHeld(index, record.value);
-				if (record.other !== undefined)
-					checkValue(index, record.other, "other");
-				if (record.details !== undefined) {
-					checkValue(index, record.details, "details");
-				}
-				break;
 			}
-			case "build": {
-				if (!isRecordClass(record.build)) {
+			const as = record.as;
+			if (as !== undefined) {
+				if (!isStepName(as) || RESERVED_NAMES.includes(as) || bound.has(as)) {
 					fail(
-						index,
-						"invalid_class",
-						"build must be a record or entity class.",
-					);
-				}
-				const values = record.values;
-				if (
-					!(typeof values === "string" && values.startsWith("$")) &&
-					!isPlain(values)
-				) {
-					fail(
-						index,
-						"invalid_step",
-						"build.values must be a mapping or a reference.",
-					);
-				}
-				checkValue(index, values, "values");
-				knownRecord = record.build as object;
-				break;
-			}
-			case "change": {
-				checkTarget(index, record.change, "change");
-				if (typeof record.key !== "string" || record.key === "") {
-					fail(index, "invalid_step", "change.key must be a string.");
-				}
-				if (
-					record.ifPresent !== undefined &&
-					typeof record.ifPresent !== "boolean"
-				) {
-					fail(index, "invalid_step", "change.ifPresent must be a boolean.");
-				}
-				const reference = parseReference(record.change as string);
-				const known =
-					reference && reference.path.length === 0
-						? bound.get(reference.root)?.record
-						: undefined;
-				if (known) {
-					const keys =
-						(known as { options?: { change?: readonly string[] } }).options
-							?.change ?? [];
-					if (!keys.includes(record.key as string)) {
-						fail(
-							index,
-							"invalid_change_key",
-							`"${String(record.key)}" is not a change key of ${(known as { name: string }).name}.`,
-						);
-					}
-				}
-				checkValue(index, record.value, "value");
-				knownRecord = known;
-				break;
-			}
-			case "invoke": {
-				checkTarget(index, record.invoke, "invoke");
-				if (typeof record.method !== "string" || record.method === "") {
-					fail(index, "invalid_step", "invoke.method must be a string.");
-				}
-				checkArgs(index, record.args);
-				break;
-			}
-			case "create":
-			case "update":
-			case "delete":
-			case "restore": {
-				repositoryOf(index, record[kind], kind);
-				checkValue(index, record.value, "value");
-				break;
-			}
-			case "call": {
-				const dependency = useCaseDependency(record.call);
-				if (
-					typeof dependency !== "function" ||
-					(dependency as unknown as { [Kind]?: unknown })[Kind] !== "use-case"
-				) {
-					fail(
-						index,
-						"unknown_dependency",
-						`"${String(record.call)}" is not a use case dependency.`,
-					);
-				}
-				checkValue(index, record.input, "input");
-				break;
-			}
-			case "enqueue": {
-				if (typeof record.enqueue !== "string" || record.enqueue === "") {
-					fail(index, "invalid_step", "enqueue must be the name of a job.");
-				}
-				if (record.delay !== undefined && record.at !== undefined) {
-					fail(
-						index,
-						"invalid_step",
-						"enqueue takes a delay or a date (at), not both.",
-					);
-				}
-				const { delay } = record;
-				if (
-					delay !== undefined &&
-					!(typeof delay === "string" && delay.startsWith("$")) &&
-					!(
-						isPlain(delay) &&
-						Object.keys(delay).every((unit) => DURATION_UNITS.has(unit))
-					)
-				) {
-					fail(
-						index,
-						"invalid_step",
-						'enqueue.delay must be a duration, e.g. { "minutes": 5 }, or a reference.',
-					);
-				}
-				for (const field of ["input", "delay", "at", "key"]) {
-					if (record[field] !== undefined) {
-						checkValue(index, record[field], field);
-					}
-				}
-				break;
-			}
-			case "run": {
-				const runName = record.run;
-				if (!isStepName(runName) || runs.has(runName)) {
-					fail(
-						index,
+						at,
 						"invalid_step_name",
-						`run "${String(runName)}" must be an identifier, unique in the use case.`,
+						`"${String(as)}" must be an identifier, not reserved, bound once.`,
 					);
 				}
-				if (typeof record.fn !== "function") {
-					fail(index, "invalid_step", "run.fn must be a function.");
-				}
-				runs.add(runName as string);
-				checkArgs(index, record.args);
-				if (record.params !== undefined) {
-					if (!isBlueprint(record.params)) {
-						fail(index, "invalid_step", "run.params must be a blueprint.");
+			}
+			if (as === "delivery" && within.length > 0) {
+				// After the list, the name is the delivery again.
+				fail(
+					at,
+					"invalid_step_name",
+					'"delivery" cannot be bound in a nested list.',
+				);
+			}
+			if (record.when !== undefined) checkCondition(at, record.when, "when");
+			let knownRecord: object | undefined;
+			switch (kind) {
+				case "find": {
+					const target = record.find;
+					const parts = typeof target === "string" ? target.split(".") : [];
+					const [repository, action] = parts;
+					if (parts.length !== 2 || !repository || !action) {
+						fail(at, "invalid_step", 'find must be "<repository>.<action>".');
 					}
-					const declared = Object.keys(
-						(record.params as AnyBlueprint).properties,
-					).length;
-					const given =
-						record.args === undefined
-							? 0
-							: Array.isArray(record.args)
-								? record.args.length
-								: undefined;
-					if (given !== undefined && given !== declared) {
+					if (WRITE_ACTIONS.has(action as string)) {
+						fail(at, "write_in_find", `find cannot call "${action}".`);
+					}
+					if (action === "forEachPage") {
 						fail(
-							index,
-							"invalid_args",
-							`run.params declares ${declared} parameter(s), args gives ${given}.`,
+							at,
+							"unknown_action",
+							'"forEachPage" runs a function on each page and cannot be a step; call it from a use case written in TypeScript.',
 						);
 					}
+					if (!READ_ACTION.test(action as string)) {
+						fail(at, "unknown_action", `"${action}" is not a read action.`);
+					}
+					repositoryOf(at, repository, action as string);
+					checkArgs(at, record.args);
+					break;
 				}
-				break;
-			}
-			case "return": {
-				checkValue(index, record.return, "return");
-				returned = true;
-				if (index !== list.length - 1) {
-					fail(
-						index,
-						"misplaced_return",
-						"return must be the last step, exactly once.",
-					);
+				case "ensure": {
+					if (byExpression) checkCondition(at, record.ensure, "ensure");
+					else if (!ENSURE_KINDS.has(record.ensure as string)) {
+						fail(
+							at,
+							"invalid_step",
+							`ensure must be one of ${[...ENSURE_KINDS].join(", ")}, or an expression.`,
+						);
+					}
+					const compares = COMPARE_KINDS.has(record.ensure as string);
+					if (compares && record.other === undefined) {
+						fail(at, "invalid_step", `ensure "${record.ensure}" needs other.`);
+					}
+					if (!compares && record.other !== undefined) {
+						fail(
+							at,
+							"invalid_step",
+							`ensure "${String(record.ensure)}" has no other.`,
+						);
+					}
+					if (
+						!isDeclaredException(record.error) ||
+						!declaration.errors.includes(record.error)
+					) {
+						fail(
+							at,
+							"undeclared_error",
+							"ensure.error must be a class made by exceptionOf, listed in errors.",
+						);
+					}
+					if (!byExpression) checkValue(at, record.value, "value");
+					if (record.ensure === "holds") checkHeld(at, record.value);
+					if (record.other !== undefined) checkValue(at, record.other, "other");
+					if (record.details !== undefined) {
+						checkValue(at, record.details, "details");
+					}
+					break;
 				}
-				break;
+				case "build": {
+					if (!isRecordClass(record.build)) {
+						fail(
+							at,
+							"invalid_class",
+							"build must be a record or entity class.",
+						);
+					}
+					const values = record.values;
+					if (
+						!(typeof values === "string" && values.startsWith("$")) &&
+						!isPlain(values)
+					) {
+						fail(
+							at,
+							"invalid_step",
+							"build.values must be a mapping or a reference.",
+						);
+					}
+					checkValue(at, values, "values");
+					knownRecord = record.build as object;
+					break;
+				}
+				case "change": {
+					checkTarget(at, record.change, "change");
+					if (typeof record.key !== "string" || record.key === "") {
+						fail(at, "invalid_step", "change.key must be a string.");
+					}
+					if (
+						record.ifPresent !== undefined &&
+						typeof record.ifPresent !== "boolean"
+					) {
+						fail(at, "invalid_step", "change.ifPresent must be a boolean.");
+					}
+					const reference = parseReference(record.change as string);
+					const known =
+						reference && reference.path.length === 0
+							? bound.get(reference.root)?.record
+							: undefined;
+					if (known) {
+						const keys =
+							(known as { options?: { change?: readonly string[] } }).options
+								?.change ?? [];
+						if (!keys.includes(record.key as string)) {
+							fail(
+								at,
+								"invalid_change_key",
+								`"${String(record.key)}" is not a change key of ${(known as { name: string }).name}.`,
+							);
+						}
+					}
+					checkValue(at, record.value, "value");
+					knownRecord = known;
+					break;
+				}
+				case "invoke": {
+					checkTarget(at, record.invoke, "invoke");
+					if (typeof record.method !== "string" || record.method === "") {
+						fail(at, "invalid_step", "invoke.method must be a string.");
+					}
+					checkArgs(at, record.args);
+					break;
+				}
+				case "create":
+				case "update":
+				case "delete":
+				case "restore": {
+					repositoryOf(at, record[kind], kind);
+					checkValue(at, record.value, "value");
+					break;
+				}
+				case "call": {
+					const dependency = useCaseDependency(record.call);
+					if (
+						typeof dependency !== "function" ||
+						(dependency as unknown as { [Kind]?: unknown })[Kind] !== "use-case"
+					) {
+						fail(
+							at,
+							"unknown_dependency",
+							`"${String(record.call)}" is not a use case dependency.`,
+						);
+					}
+					checkValue(at, record.input, "input");
+					break;
+				}
+				case "enqueue": {
+					if (typeof record.enqueue !== "string" || record.enqueue === "") {
+						fail(at, "invalid_step", "enqueue must be the name of a job.");
+					}
+					if (record.delay !== undefined && record.at !== undefined) {
+						fail(
+							at,
+							"invalid_step",
+							"enqueue takes a delay or a date (at), not both.",
+						);
+					}
+					const { delay } = record;
+					if (
+						delay !== undefined &&
+						!(typeof delay === "string" && delay.startsWith("$")) &&
+						!(
+							isPlain(delay) &&
+							Object.keys(delay).every((unit) => DURATION_UNITS.has(unit))
+						)
+					) {
+						fail(
+							at,
+							"invalid_step",
+							'enqueue.delay must be a duration, e.g. { "minutes": 5 }, or a reference.',
+						);
+					}
+					for (const field of ["input", "delay", "at", "key"]) {
+						if (record[field] !== undefined) {
+							checkValue(at, record[field], field);
+						}
+					}
+					break;
+				}
+				case "run": {
+					const runName = record.run;
+					if (!isStepName(runName) || runs.has(runName)) {
+						fail(
+							at,
+							"invalid_step_name",
+							`run "${String(runName)}" must be an identifier, unique in the use case.`,
+						);
+					}
+					if (typeof record.fn !== "function") {
+						fail(at, "invalid_step", "run.fn must be a function.");
+					}
+					runs.add(runName as string);
+					checkArgs(at, record.args);
+					if (record.params !== undefined) {
+						if (!isBlueprint(record.params)) {
+							fail(at, "invalid_step", "run.params must be a blueprint.");
+						}
+						const declared = Object.keys(
+							(record.params as AnyBlueprint).properties,
+						).length;
+						const given =
+							record.args === undefined
+								? 0
+								: Array.isArray(record.args)
+									? record.args.length
+									: undefined;
+						if (given !== undefined && given !== declared) {
+							fail(
+								at,
+								"invalid_args",
+								`run.params declares ${declared} parameter(s), args gives ${given}.`,
+							);
+						}
+					}
+					break;
+				}
+				case "return": {
+					checkValue(at, record.return, "return");
+					if (record.when !== undefined) break;
+					returned = true;
+					if (index !== list.length - 1) {
+						fail(
+							at,
+							"misplaced_return",
+							"return must be the last step, exactly once, unless it has a when.",
+						);
+					}
+					break;
+				}
+				case "each": {
+					checkEach(at, record);
+					break;
+				}
+				case "cases": {
+					returned = checkCases(at, record);
+					if (returned && index !== list.length - 1) {
+						fail(
+							at,
+							"misplaced_return",
+							"Every case returns, so no step after them runs.",
+						);
+					}
+					break;
+				}
 			}
+			if (typeof as === "string") bound.set(as, { record: knownRecord });
 		}
-		if (typeof as === "string") bound.set(as, { record: knownRecord });
-	}
-	if (!returned) {
-		fail(list.length, "missing_return", "The steps must end with return.");
+		return returned;
+	};
+	const list = steps as readonly unknown[];
+	if (!checkList(list, [])) {
+		fail([list.length], "missing_return", "The steps must end with return.");
 	}
 }

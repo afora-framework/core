@@ -259,6 +259,10 @@ export class DeclarationBuilder {
 				} = field;
 				return this.moneyOf(money);
 			}
+			case "sequence":
+				return (core.sequenceOf as (options: unknown) => AnyProperty)(
+					field.per === undefined ? {} : { per: field.per },
+				);
 			case "inline":
 				return this.blueprint(field.fields);
 			case "variant": {

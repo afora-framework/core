@@ -6,11 +6,13 @@ import {
 	PaymentCapabilityMissing,
 	PaymentMethodNotSupported,
 } from "./exceptions";
+import { card } from "./methods";
 import { randomAlphanumeric } from "./pix";
 import type {
 	AnyPaymentMethod,
 	CaptureRequest,
 	Charge,
+	CustomerPortal,
 	Payment,
 	PaymentCapabilities,
 	PaymentCapability,
@@ -18,14 +20,48 @@ import type {
 	PaymentGatewaySettings,
 	PaymentIntent,
 	RefundRequest,
+	Subscription,
+	SubscriptionCheckout,
+	SubscriptionCheckoutRequest,
 } from "./types";
 
 /** The capabilities in the order a gateway lists them. */
 export const PAYMENT_CAPABILITIES: readonly PaymentCapability[] = Object.freeze(
-	["capture", "refund", "subscribe", "cancel", "verifyWebhook"],
+	[
+		"capture",
+		"refund",
+		"subscribe",
+		"cancel",
+		"findSubscription",
+		"subscriptionCheckout",
+		"customerPortal",
+		"verifyWebhook",
+	],
 );
 
+const SUBSCRIPTION_STATUSES: readonly Subscription["status"][] = [
+	"active",
+	"past_due",
+	"incomplete",
+	"cancelled",
+];
+
 const GATEWAY_NAME = /^[a-zA-Z][a-zA-Z0-9-]*$/;
+
+/** Whether `value` is an absolute `https:` URL, or an `http:` one of `localhost`, with no username or password. */
+function isReturnUrl(value: unknown): value is string {
+	// The parser forgives spaces and missing slashes: what is given must have none of it.
+	if (typeof value !== "string" || !/^https?:\/\/[^\s\\]+$/i.test(value)) {
+		return false;
+	}
+	try {
+		const url = new URL(value);
+		if (url.username !== "" || url.password !== "") return false;
+		return url.protocol === "https:" || url.hostname === "localhost";
+	} catch {
+		return false;
+	}
+}
 
 /** Whether `value` is an amount of money as `moneyOf` holds it. */
 function isMoney(value: unknown): value is MoneyValue {
@@ -78,8 +114,8 @@ function checkedAmount(
 /**
  * Makes a payment gateway from what it implements: a `name`, the `methods`
  * it takes, `charge` and `find`, and the `capabilities` it has (`capture`,
- * `refund`, `subscribe` with `cancel`, `verifyWebhook`). What every gateway
- * must refuse is refused here, before the gateway's own code runs: an amount
+ * `refund`, `subscribe` with `cancel`, `findSubscription`,
+ * `subscriptionCheckout`, `customerPortal`, `verifyWebhook`). What every gateway must refuse is refused here, before the gateway's own code runs: an amount
  * that is not a positive integer, a method it does not take, a currency the
  * method does not take, an input its blueprint rejects, a capture or refund
  * above what is left or in another currency. The instructions the gateway
@@ -201,6 +237,86 @@ export function paymentGatewayOf<
 			});
 		}
 		return found;
+	};
+	/** What the gateway's own `findSubscription` gave, checked as `foundOf` checks a payment. */
+	const subscriptionFoundOf = (
+		subscription: unknown,
+		id: string,
+	): Subscription => {
+		const found = subscription as Subscription;
+		const reason =
+			typeof subscription !== "object" || subscription === null
+				? `findSubscription gave no subscription for "${id}".`
+				: found.id !== id
+					? `findSubscription of "${id}" gave the subscription "${String(found.id)}".`
+					: typeof found.plan !== "string" ||
+							typeof found.customer !== "string" ||
+							!SUBSCRIPTION_STATUSES.includes(found.status)
+						? `findSubscription of "${id}" gave a subscription without its plan, customer or status.`
+						: found.currentPeriodEnd !== undefined &&
+								!(
+									found.currentPeriodEnd instanceof Date &&
+									Number.isFinite(found.currentPeriodEnd.getTime())
+								)
+							? `findSubscription of "${id}" gave a currentPeriodEnd that is not a date.`
+							: undefined;
+		if (reason !== undefined) {
+			throw new InvalidPaymentResponse({
+				source: name,
+				details: { gateway: name, reason },
+			});
+		}
+		return found;
+	};
+	/** A request of `subscriptionCheckout`, checked; its URLs by the rules of the input of `card`. */
+	const checkoutOf = (
+		request: SubscriptionCheckoutRequest,
+	): SubscriptionCheckoutRequest => {
+		if (typeof request !== "object" || request === null) {
+			refuse(name, "subscriptionCheckout takes a request object.");
+		}
+		const { plan, customer, reference, returnUrl, cancelUrl, quantity } =
+			request;
+		for (const [key, value] of Object.entries({ plan, reference })) {
+			if (typeof value !== "string" || !value) {
+				refuse(name, `subscriptionCheckout needs a ${key}.`);
+			}
+		}
+		if (customer !== undefined && (typeof customer !== "string" || !customer)) {
+			refuse(
+				name,
+				"The customer of subscriptionCheckout is the id of one at the gateway; leave it out for a new one.",
+			);
+		}
+		if (
+			quantity !== undefined &&
+			(!Number.isSafeInteger(quantity) || quantity <= 0)
+		) {
+			refuse(
+				name,
+				"The quantity of subscriptionCheckout is a positive integer.",
+			);
+		}
+		const urls = card.input.safeParse(
+			cancelUrl === undefined ? { returnUrl } : { returnUrl, cancelUrl },
+		);
+		if (urls.issues) {
+			return refuse(
+				name,
+				"The URLs of subscriptionCheckout are not valid.",
+				urls.issues,
+			);
+		}
+		return {
+			plan,
+			reference,
+			returnUrl: urls.value.returnUrl,
+			...(urls.value.cancelUrl === undefined
+				? {}
+				: { cancelUrl: urls.value.cancelUrl }),
+			...(customer === undefined ? {} : { customer }),
+			...(quantity === undefined ? {} : { quantity }),
+		};
 	};
 	/**
 	 * Capture and refund of one payment run one after the other in this
@@ -424,6 +540,82 @@ export function paymentGatewayOf<
 			return (implemented.cancel as NonNullable<PaymentCapabilities["cancel"]>)(
 				subscriptionId,
 			);
+		},
+
+		async findSubscription(subscriptionId) {
+			if (implemented.findSubscription === undefined) {
+				missing("findSubscription");
+			}
+			if (typeof subscriptionId !== "string" || !subscriptionId) {
+				refuse(name, "findSubscription takes the id of a subscription.");
+			}
+			const found = await (
+				implemented.findSubscription as NonNullable<
+					PaymentCapabilities["findSubscription"]
+				>
+			)(subscriptionId);
+			return subscriptionFoundOf(found, subscriptionId);
+		},
+
+		async subscriptionCheckout(request) {
+			if (implemented.subscriptionCheckout === undefined) {
+				missing("subscriptionCheckout");
+			}
+			const checkout = await (
+				implemented.subscriptionCheckout as NonNullable<
+					PaymentCapabilities["subscriptionCheckout"]
+				>
+			)(checkoutOf(request));
+			const { id, redirectUrl } = (checkout ?? {}) as SubscriptionCheckout;
+			if (
+				typeof id !== "string" ||
+				!id ||
+				card.instructions.safeParse({ redirectUrl }).issues
+			) {
+				throw new InvalidPaymentResponse({
+					source: name,
+					details: {
+						gateway: name,
+						reason: `The gateway "${name}" gave a subscription checkout without an id or a valid redirectUrl.`,
+					},
+				});
+			}
+			return { id, redirectUrl };
+		},
+
+		async customerPortal(request) {
+			if (implemented.customerPortal === undefined) missing("customerPortal");
+			const { customer, returnUrl } = request ?? {};
+			if (typeof customer !== "string" || !customer) {
+				refuse(name, "customerPortal takes the id of a customer.");
+			}
+			if (!isReturnUrl(returnUrl)) {
+				refuse(
+					name,
+					"The returnUrl of customerPortal is an absolute https: URL (http://localhost is allowed) with no username or password.",
+				);
+			}
+			const portal = await (
+				implemented.customerPortal as NonNullable<
+					PaymentCapabilities["customerPortal"]
+				>
+			)({ customer, returnUrl });
+			const { redirectUrl, expiresAt } = (portal ?? {}) as CustomerPortal;
+			if (
+				card.instructions.safeParse({ redirectUrl }).issues ||
+				(expiresAt !== undefined &&
+					!(expiresAt instanceof Date && Number.isFinite(expiresAt.getTime())))
+			) {
+				// The reason says nothing of what was given: it may hold the link.
+				throw new InvalidPaymentResponse({
+					source: name,
+					details: {
+						gateway: name,
+						reason: `The gateway "${name}" gave a customer portal without a valid redirectUrl or expiresAt.`,
+					},
+				});
+			}
+			return { redirectUrl, ...(expiresAt === undefined ? {} : { expiresAt }) };
 		},
 
 		async verifyWebhook(request) {

@@ -1,6 +1,6 @@
 # @afora/payments
 
-The contract of a payment service for [`@afora/core`](../../README.md), independent of any gateway. A use case charges, captures, refunds, subscribes and reads webhooks through one interface, `PaymentGateway`; the gateway behind it can change, or be replaced by one in memory in tests, without touching the use case. Ways to pay are plugins: `card` and `pix` are built in. The whole guide is in [Payments](../../docs/payments.md).
+The contract of a payment service for [`@afora/core`](../../README.md), independent of any gateway. A use case charges, captures, refunds, starts and follows subscriptions and reads webhooks through one interface, `PaymentGateway`; the gateway behind it can change, or be replaced by one in memory in tests, without touching the use case. Ways to pay are plugins: `card` and `pix` are built in. The whole guide is in [Payments](../../docs/payments.md).
 
 ```bash
 bun add @afora/core @afora/payments

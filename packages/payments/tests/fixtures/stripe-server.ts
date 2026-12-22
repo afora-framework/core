@@ -5,9 +5,15 @@
  * records every request, so a test can check that none was made.
  */
 import { createHmac } from "node:crypto";
-import type { PaymentEvent, PaymentWebhookRequest } from "@afora/payments";
+import type {
+	PaymentEvent,
+	PaymentWebhookRequest,
+	Subscription,
+} from "@afora/payments";
+import portalSession from "./stripe/billing-portal-session.json";
 import checkoutSession from "./stripe/checkout-session.json";
 import errorMissing from "./stripe/error-resource-missing.json";
+import invoicePaymentFailed from "./stripe/event-invoice-payment-failed.json";
 import paymentIntent from "./stripe/payment-intent.json";
 import refundTemplate from "./stripe/refund.json";
 import subscriptionTemplate from "./stripe/subscription.json";
@@ -25,6 +31,10 @@ export interface StripeServer {
 	/** The payer completes the session: paid, or authorized under manual capture. */
 	settle(sessionId: string): void;
 	holds(sessionId: string): boolean;
+	/** Someone subscribes on the page of a session of mode "subscription"; gives the id of the subscription. */
+	subscribeAt(sessionId: string): string;
+	/** Holds `subscription`, a body as Stripe gives it, to be read by its id. */
+	keepSubscription(subscription: Json): void;
 }
 
 // One sequence for every server, so ids never repeat between two of them.
@@ -40,6 +50,13 @@ export function settleStripe(sessionId: string): void {
 	server.settle(sessionId);
 }
 
+/** Completes the subscription session `sessionId` on the server that holds it. */
+export function subscribeStripe(sessionId: string): string {
+	const server = stripeServers.find((each) => each.holds(sessionId));
+	if (!server) throw new Error(`no server holds ${sessionId}`);
+	return server.subscribeAt(sessionId);
+}
+
 export function stripeServer(): StripeServer {
 	const sessions = new Map<string, Json>();
 	const intents = new Map<string, Json>();
@@ -52,10 +69,14 @@ export function stripeServer(): StripeServer {
 			status,
 			headers: { "content-type": "application/json" },
 		});
-	const missing = (id: string) => {
+	const missing = (id: string, param?: string) => {
 		const body = clone(errorMissing) as Json;
-		(body.error as Json).message = `No such object: '${id}'`;
-		return json(404, body);
+		Object.assign(body.error as Json, {
+			message: `No such object: '${id}'`,
+			...(param === undefined ? {} : { param }),
+		});
+		// Stripe answers 404 for the object of the path, 400 for one of a parameter.
+		return json(param === undefined ? 404 : 400, body);
 	};
 	const expanded = (session: Json): Json => {
 		const intent =
@@ -82,6 +103,48 @@ export function stripeServer(): StripeServer {
 		const form = new URLSearchParams(body);
 		const parts = url.pathname.split("/").filter(Boolean);
 
+		if (method === "POST" && url.pathname === "/v1/billing_portal/sessions") {
+			const customer = form.get("customer") ?? "";
+			if (customer !== portalSession.customer) {
+				return missing(customer, "customer");
+			}
+			const id = next("bps");
+			return json(200, {
+				...portalSession,
+				id,
+				return_url: form.get("return_url"),
+				url: `https://billing.stripe.com/p/session/test_${id}`,
+			});
+		}
+		if (
+			method === "POST" &&
+			url.pathname === "/v1/checkout/sessions" &&
+			form.get("mode") === "subscription"
+		) {
+			const customer = form.get("customer");
+			const price = form.get("line_items[0][price]") ?? "";
+			if (customer?.endsWith("missing")) return missing(customer, "customer");
+			if (price.endsWith("missing")) {
+				return missing(price, "line_items[0][price]");
+			}
+			const id = next("cs_test");
+			const session = Object.assign(clone(checkoutSession) as Json, {
+				id,
+				url: `https://checkout.stripe.com/c/pay/${id}`,
+				mode: "subscription",
+				client_reference_id: form.get("client_reference_id"),
+				customer,
+				success_url: form.get("success_url"),
+				cancel_url: form.get("cancel_url"),
+				subscription: null,
+			});
+			sessions.set(id, {
+				...session,
+				price,
+				reference: form.get("subscription_data[metadata][reference]"),
+			});
+			return json(200, session);
+		}
 		if (method === "POST" && url.pathname === "/v1/checkout/sessions") {
 			const id = next("cs_test");
 			const session = clone(checkoutSession) as Json;
@@ -165,6 +228,10 @@ export function stripeServer(): StripeServer {
 			subscriptions.set(id, subscription);
 			return json(200, subscription);
 		}
+		if (method === "GET" && parts[1] === "subscriptions" && parts[2]) {
+			const subscription = subscriptions.get(parts[2]);
+			return subscription ? json(200, subscription) : missing(parts[2]);
+		}
 		if (method === "DELETE" && parts[1] === "subscriptions" && parts[2]) {
 			const subscription = subscriptions.get(parts[2]);
 			if (!subscription) return missing(parts[2]);
@@ -183,6 +250,32 @@ export function stripeServer(): StripeServer {
 		fetch: handle,
 		requests,
 		holds: (sessionId) => sessions.has(sessionId),
+		subscribeAt(sessionId) {
+			const session = sessions.get(sessionId);
+			if (!session) throw new Error(`no session ${sessionId}`);
+			const id = next("sub");
+			const subscription = clone(subscriptionTemplate) as Json;
+			const item = ((subscription.items as Json).data as Json[])[0] as Json;
+			(item.price as Json).id = session.price;
+			subscriptions.set(
+				id,
+				Object.assign(subscription, {
+					id,
+					customer: session.customer ?? next("cus"),
+					metadata:
+						session.reference === null ? {} : { reference: session.reference },
+				}),
+			);
+			Object.assign(session, {
+				subscription: id,
+				status: "complete",
+				payment_status: "paid",
+			});
+			return id;
+		},
+		keepSubscription(subscription) {
+			subscriptions.set(String(subscription.id), clone(subscription));
+		},
 		settle(sessionId) {
 			const session = sessions.get(sessionId);
 			if (!session) throw new Error(`no session ${sessionId}`);
@@ -218,6 +311,68 @@ export function stripeServer(): StripeServer {
 	return server;
 }
 
+/** A normalized subscription, as Stripe writes it. */
+function stripeSubscriptionOf(subscription: Subscription): Json {
+	const body = clone(subscriptionTemplate) as Json;
+	const item = ((body.items as Json).data as Json[])[0] as Json;
+	(item.price as Json).id = subscription.plan;
+	if (subscription.currentPeriodEnd !== undefined) {
+		item.current_period_end = Math.floor(
+			subscription.currentPeriodEnd.getTime() / 1000,
+		);
+	}
+	return Object.assign(body, {
+		id: subscription.id,
+		customer: subscription.customer,
+		status:
+			subscription.status === "cancelled" ? "canceled" : subscription.status,
+		cancel_at_period_end: subscription.cancelAtPeriodEnd ?? false,
+		metadata:
+			subscription.reference === undefined
+				? {}
+				: { reference: subscription.reference },
+	});
+}
+
+/** The type and object of the Stripe event of a subscription. */
+function subscriptionEventOf(event: PaymentEvent): Json | undefined {
+	switch (event.type) {
+		case "subscription.started":
+			return {
+				type: "customer.subscription.created",
+				data: { object: stripeSubscriptionOf(event.subscription) },
+			};
+		case "subscription.updated":
+			return {
+				type: "customer.subscription.updated",
+				data: {
+					object: stripeSubscriptionOf(event.subscription),
+					previous_attributes: { latest_invoice: "in_0Fixture" },
+				},
+			};
+		case "subscription.payment_failed": {
+			const { data } = clone(invoicePaymentFailed);
+			data.object.customer = event.subscription.customer;
+			data.object.parent.subscription_details.subscription =
+				event.subscription.id;
+			return { type: "invoice.payment_failed", data };
+		}
+		case "subscription.cancelled":
+			return {
+				type: "customer.subscription.deleted",
+				data: {
+					object: {
+						id: event.subscriptionId,
+						object: "subscription",
+						status: "canceled",
+					},
+				},
+			};
+		default:
+			return undefined;
+	}
+}
+
 /** The body of a Stripe event for a normalized one, as Stripe sends it. */
 export function stripeEventOf(event: PaymentEvent): string {
 	const created = Math.floor(Date.now() / 1000);
@@ -242,6 +397,17 @@ export function stripeEventOf(event: PaymentEvent): string {
 					status: "complete",
 				},
 			},
+		});
+	}
+	const subscription = subscriptionEventOf(event);
+	if (subscription !== undefined) {
+		return JSON.stringify({
+			id: `evt_${event.id}`,
+			object: "event",
+			api_version: "2025-03-31.basil",
+			created,
+			livemode: false,
+			...subscription,
 		});
 	}
 	throw new Error(`no fixture for ${event.type}`);
