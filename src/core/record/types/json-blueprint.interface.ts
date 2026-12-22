@@ -57,7 +57,7 @@ type SensitiveKeysOf<Class> = Class extends {
 	: never;
 
 /** The field that describes what `toJSON` gives for `Field`. */
-type JsonFieldOf<Field> = Field extends AnyRecordClass
+export type JsonFieldOf<Field> = Field extends AnyRecordClass
 	? RecordJsonBlueprint<Field>
 	: Field extends OptionalRecord<infer Record>
 		? IBlueprint<RecordJsonProperties<Record>, true>

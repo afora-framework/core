@@ -29,6 +29,7 @@ import {
 	RESERVED_NAMES,
 	walkValue,
 } from "./references";
+import { withoutViews } from "./views";
 
 /** What `validateSteps` needs to know of the use case being declared. */
 export interface StepsDeclaration {
@@ -961,7 +962,13 @@ export function validateSteps(
 					break;
 				}
 				case "return": {
-					checkValue(at, record.return, "return");
+					checkValue(
+						at,
+						withoutViews(record.return, (reason, path) =>
+							fail(at, "invalid_view", reason, ["return", ...path]),
+						),
+						"return",
+					);
 					if (record.when !== undefined) break;
 					returned = true;
 					if (index !== list.length - 1) {

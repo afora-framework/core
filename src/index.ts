@@ -567,6 +567,7 @@ export type {
 	StepReadAction,
 	StepReference,
 	StepRepositoryWith,
+	StepReturnValue,
 	StepValue,
 	UseCaseStep,
 	UseCaseStepDescription,
@@ -631,6 +632,23 @@ export {
 	UseCaseAlreadyExecuted,
 	useCaseOf,
 } from "./core/use-case/use-case";
+export {
+	InvalidViewDeclaration,
+	InvalidViewValue,
+} from "./core/view/exceptions";
+export type {
+	AnyView,
+	ComputedViewField,
+	NestedView,
+	View,
+	ViewField,
+	ViewFields,
+	ViewIncludes,
+	ViewPath,
+	ViewSource,
+	ViewSourceOf,
+} from "./core/view/types/view.interface";
+export { viewOf } from "./core/view/view";
 export { blueprintOf } from "./std/blueprint";
 export { Std } from "./std/blueprint-plugin";
 export { commandOf } from "./std/command";

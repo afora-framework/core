@@ -60,7 +60,7 @@ export function sensitiveKeysOf(blueprint: object): readonly string[] {
  * record keeps only inside an object of a class) is one `MASK`, so the walk
  * stays within the stack.
  */
-function maskAll(value: unknown, depth = 0): unknown {
+export function maskAll(value: unknown, depth = 0): unknown {
 	if (value === undefined || value === null) return value;
 	if (typeof value !== "object") return MASK;
 	if (depth >= MAX_VALUE_DEPTH) return MASK;

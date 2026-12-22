@@ -29,6 +29,7 @@ import type {
 import type { WithIncludes } from "../../../repository/types/include.interface";
 import type { StandardSchemaV1 } from "../../../standard/standard-schema";
 import type { Meta } from "../../../symbols/meta";
+import type { AnyView, ViewSourceOf } from "../../../view/types/view.interface";
 import type {
 	AnyUseCaseClass,
 	UseCaseInput,
@@ -306,9 +307,35 @@ export type StepValueCheck<Value, Expected, Scope> = [Value] extends [
 							? { readonly expr: CheckExpression<Expression, Scope> }
 							: Expected
 						: CheckMapping<Value, Expected, Scope>
-					: [Value] extends [object]
-						? CheckMapping<Value, Expected, Scope>
-						: Value;
+					: [Value] extends [{ readonly view: infer Viewed extends AnyView }]
+						? CheckView<Value, Viewed, Expected, Scope>
+						: [Value] extends [object]
+							? CheckMapping<Value, Expected, Scope>
+							: Value;
+
+/** `{ view, of }`: `of` is a value the view takes, or a list of them, and what it gives is taken. */
+type CheckView<Value, Viewed, Expected, Scope> = Value extends {
+	readonly of: infer Reference;
+}
+	? NonNullable<StepReferenceType<Scope, Reference>> extends readonly unknown[]
+		? [readonly ViewOutput<Viewed>[]] extends [Readonly<Expected>]
+			? CheckViewed<Viewed, Reference, readonly ViewSourceOf<Viewed>[], Scope>
+			: Expected
+		: [ViewOutput<Viewed>] extends [Expected]
+			? CheckViewed<Viewed, Reference, ViewSourceOf<Viewed>, Scope>
+			: Expected
+	: { readonly view: Viewed; readonly of: StepReferencesOf<Scope> };
+
+type CheckViewed<Viewed, Reference, Source, Scope> = {
+	readonly view: Viewed;
+	readonly of: CheckReference<Reference, Source, Scope>;
+};
+
+type ViewOutput<Viewed> = Viewed extends {
+	readonly properties: infer Properties extends IBlueprintCollection;
+}
+	? BlueprintValue<Properties>
+	: never;
 
 /** The parameter `Index` of a function whose parameters are `Parameters`. */
 type ParameterAt<
