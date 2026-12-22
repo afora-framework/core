@@ -10,6 +10,7 @@
 ### Specs
 
 - A standard `refresh` whose `token` has no `refresh` is refused when the spec is validated, with `invalid_generic_option` at `useCases.<Name>.options.token`. Before, only the type check of the generated code told it. A `login` whose `token` has no `refresh`, beside a `refresh` of the same entity, gets the new warning `login_without_refresh_token` (#553).
+- An `auth.check` whose repository lists its `actions` without `findById`, or that the spec does not declare, gets the new warning `auth_check_without_find_by_id`. Before, only the build of the output told it (#526).
 
 ## 27.2.0-beta.2 — 2026-12-21
 
