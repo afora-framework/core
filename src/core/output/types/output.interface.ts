@@ -7,6 +7,7 @@ import type {
 	AccessDeclaration,
 	Principal,
 } from "../../use-case/types/access.interface";
+import type { UseCaseLimit } from "../../use-case/types/limits.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type { AnyExceptionClass } from "../../use-case/use-case";
 
@@ -57,12 +58,14 @@ export interface OperationDescriptor {
 	readonly response: AnyUseCaseResponse;
 	/** The command context, else the use case one. */
 	readonly context?: AnyBlueprint;
-	/** The `errors` of the use case. */
+	/** The `errors` of the use case, and `UseCaseLimitReached` when it has `limits`. */
 	readonly errors: readonly AnyExceptionClass[];
 	/** The route the use case declares (`route` or `@Route`), if any. */
 	readonly route?: RouteDeclaration;
 	/** Who may call it, as the use case declares (`access` or `@Access`), if it does. */
 	readonly access?: AccessDeclaration;
+	/** How many times it may be called, as the use case declares (`limits`), if it does. */
+	readonly limits?: readonly UseCaseLimit[];
 	/** Present when a call repeated with the same `idempotencyKey` is answered once. */
 	readonly idempotent?: true;
 	/** Present when its optional input `version` is the one the stored entity must have: `If-Match` over HTTP. */
@@ -73,7 +76,8 @@ export interface OperationDescriptor {
 	readonly meta: Readonly<Record<string, unknown>>;
 	/**
 	 * `command.run(name, input, { context })`, after the check of `access`:
-	 * it rejects with `Unauthenticated` or `Forbidden` before anything runs.
+	 * it rejects with `Unauthenticated` or `Forbidden` before anything runs,
+	 * and with `UseCaseLimitReached` when a call is past one of its `limits`.
 	 * When the use case chose a status with `withStatus`, the body it
 	 * resolves with carries it: a sink that serves HTTP reads it with
 	 * `chosenStatusOf`, the others ignore it.
@@ -299,6 +303,10 @@ export interface Problem {
 	 * another `version` than the one the call expects.
 	 */
 	readonly current?: unknown;
+	/** Only for a limit that was reached: which one, as `"too_many_attempts"`. */
+	readonly code?: string;
+	/** Only for a limit that was reached: the seconds to wait, as the header `Retry-After`. */
+	readonly retryAfter?: number;
 	/** Only with `debug`. */
 	readonly trace?: string;
 }

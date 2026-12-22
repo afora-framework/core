@@ -6,6 +6,9 @@
  * `docs/api-tiers.md`.
  */
 
+// promote when: what it compares has not changed for one minor release; then it
+// goes to `@afora/core/adapters`, as only generated code calls it.
+export { checkedUseCase } from "./core/application/checked";
 // promote when: with `jobOf`, what a tool checks an `every` or a `cron` by.
 export { scheduleProblemOf } from "./core/application/schedules";
 // promote when: with `outboxEvents`, the `delivery` of an application and how
@@ -88,6 +91,17 @@ export type {
 	OutboxEventsOptions,
 	PublishedDelivery,
 } from "./core/event-policy/types/event-policy.interface";
+// promote when: with `attempts`, once an application has run on a counter
+// shared by its instances without a change to the interface.
+export {
+	type MemoryCounterOptions,
+	memoryCounter,
+} from "./core/limits/counter";
+// promote when: with `memoryCounter`.
+export type {
+	LimitCount,
+	LimitCounter,
+} from "./core/limits/types/counter.interface";
 // promote when: with `idempotencyKeysOf`, what a call with a key is refused with.
 export {
 	IdempotencyKeyInUse,
@@ -115,14 +129,23 @@ export type {
 // `compile`, and its second parameter (`source`, a name for the error) has
 // been reviewed.
 export { useCaseTargetOf } from "./core/use-case/target";
+// promote when: with `memoryCounter`, the `limits` of a use case.
+export type {
+	UseCaseLimit,
+	UseCaseLimitKey,
+} from "./core/use-case/types/limits.interface";
 // promote when: with `useCaseOriginOf`, the type of what it gives.
 export type { UseCaseOriginInfo } from "./core/use-case/types/plugin.interface";
 // promote when: the ready-made sessions (`login`, `refresh`, `logout`) are
 // promoted, once an application has run on them (#61). The stable
 // `LoginMaker` and `RefreshMaker` already name it.
-// promote when: the use cases of the email link are promoted, once an
-// application has run on them with limits on attempts (#272, #276).
-export type { EmailLinkMailer, StdTokenOptions } from "./std/use-cases/types";
+// promote when: the use cases of the email link are promoted, with the option
+// `attempts`, once an application has run on them with limits (#272, #276).
+export type {
+	EmailLinkMailer,
+	StdAttemptOptions,
+	StdTokenOptions,
+} from "./std/use-cases/types";
 
 // Moved out of stable before the 27.0 freeze (#59): types unused by the
 // examples, the packages and the docs, and covered by a stable export. See
@@ -199,3 +222,8 @@ export {
 	IdempotencyContractOrder,
 	idempotencyContract,
 } from "./testing/idempotency-contract";
+// promote when: with `LimitCounter`, to `@afora/core/testing`.
+export {
+	type LimitCounterContractOptions,
+	limitCounterContract,
+} from "./testing/limit-counter-contract";

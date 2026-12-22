@@ -1038,6 +1038,15 @@ export class Reserve extends ReserveBase {
 
 The generated `use-cases.ts` imports `Reserve` from `../handlers/reserve` for it. So that this has no import cycle, every use case a hand-written class needs has a file of its own, `<kebab-name>.use-case.ts`: the base of each `import` use case, and each steps use case that such a class depends on, directly or through other steps use cases. None of these files imports `use-cases.ts`, which re-exports them all. Extraction needs `useCases.Reserve` in `imports`, and gives the same spec back.
 
+### A class is checked against its spec
+
+A class usually extends the generated `<Name>Base`, and then it declares what the spec does. A class that does not, such as one a plugin of a package makes (`plugin.make(...)`), repeats the declaration by hand. The generated `application.ts` compares the two as it loads, before `applicationOf`, so an application whose code serves another thing than its spec says does not start:
+
+- **What is compared:** `route`, `access`, `input`, `response`, `context` and `errors`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
+- **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
+- **Any other class is compared by what it means.** The order of keys, scopes and errors, a default that is written out, the name of a property and its documentation make no difference. The constraints of a property do, and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
+- **What is not compared:** the `description`, the `tags`, `deprecated`, `idempotent` and the dependencies of the class.
+
 ## Entities with methods
 
 State transitions belong in the entity, as methods that change it and raise events (see [Entities](entities.md)). A method is code, so an entity that has some names its class with `implementation`, the same way a use case names its `execute`; its fields, options and events stay in the spec:
@@ -1208,6 +1217,7 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
 - **Checked against the spec.** For a use case written in the spec, each key a route places must be a key of the input (`setCookie`, of the response), no key may have two places, the `owner` of an access must name an input key and its `context` keys and the one of its `tenant` must be in the context: `invalid_route` and `invalid_access`. For a standard use case only the shape is checked, since its input follows the repository; the generated code checks the rest when it loads.
 - **The route of a sink still wins.** The `route` option of a `hono` (or `fastify`, `express`, `elysia`, `openapi`) stage, by operation id, overrides the method, path, status, `statuses` and `body` (a `delete` that reads a JSON body), as in TypeScript.
 - **Tokens.** `login` and `refresh` take `"token": { "secret": { "env": "JWT_SECRET" }, ... }` in `options`, and a sink `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" } } }`; the secret is always the name of an environment variable (see [Tokens and sessions](auth.md#tokens-and-sessions)). `"versionFrom"` and `"rotate"` in `token` end sessions: `logout` (with `"owner": { "key": "id", "context": "userId" }`) and `changePassword` take `"token": { "versionFrom": "sessionVersion" }` to add 1 to that version (a required integer of the entity, in its `change` and `sensitive`), and the repository lists `increment`. The sink option `"check": { "repository": "Members", "versionFrom": "sessionVersion" }` beside `"jwt"` checks the access token against that version on each request; the repository is the one the application registers under that name (see [Checking the token on each request](auth.md#checking-the-token-on-each-request)). `login`, `refresh` and `logout` take `"sessions": "Devices"`, the name of a repository whose entity has the plugin `"session"` and lists `create`, `findById`, `increment` and `delete` ([Sessions per device](auth.md#sessions-per-device)); the validator refuses another (`invalid_generic_option`), and `extractSpec` writes the name back. A `refresh` needs `"refresh": { "expiresIn": 604800 }` in its `token`, the life in seconds of the refresh token it answers (`invalid_generic_option` at `options.token`); a `login` of the same entity whose `token` has none gets the warning `login_without_refresh_token`. The repository of `check` needs `findById`: one whose written `actions` lack it, or that the spec does not declare, gets the warning `auth_check_without_find_by_id`.
+- **Limiting attempts.** `login` and `emailLinkStart`, experimental, take `"attempts": { "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }` in `options`. The context key is filled by the `context` of the sink. Where the counts live is not in the file: it is `configure({ counter })` ([Limiting attempts](auth.md#limiting-attempts)).
 - **A link sent by email.** `emailLinkStart`, `emailLinkSend` and `emailLinkFinish`, experimental, take their [options](auth.md#a-link-sent-by-email) as JSON: `"links": "Links"` is the name of a repository whose entity has the plugin `"emailLink"` and `"versioned": true`, `"mail": "mail"` a key of `services`, and `"job": "sendLink"` a key of `jobs` whose `run` is the use case `{ "generic": "emailLinkSend" }`. The validator refuses any other name with `invalid_generic_option`, and with the same code a `create` or a `register` that takes the key of `"verified"` from its input. The cookie is not written in the `route`: the use case adds it, and `extractSpec` leaves it out.
 
   ```json
@@ -1329,6 +1339,31 @@ A `{name}` segment of a route path is a scalar key of the input, read from the p
 
 A use case that reads with `get`, sets cookies, takes a sensitive value or gives tokens cannot be idempotent (`invalid_idempotent`). A sensitive value inside a record or a nested blueprint is found when the use case is declared, not by the validator.
 
+### Limits of a use case
+
+`"limits"` beside `access` says how many times a use case may be called in a window of time (experimental, see [Limiting calls](auth.md#limiting-calls)):
+
+```json afora:partial
+{
+	"useCases": {
+		"BuyTicket": {
+			"generic": "create",
+			"repository": "Tickets",
+			"access": { "scopes": ["tickets:buy"] },
+			"limits": [
+				{
+					"max": 4,
+					"per": ["subject", "input.eventId"],
+					"window": { "days": 1 }
+				}
+			]
+		}
+	}
+}
+```
+
+For a use case written in the spec, the keys of `per` are checked against its input and the context of the commands that have it, or its own; for a standard one, only the shape is, and the generated code checks the rest when it loads (`invalid_limits`). Where the counts live is not in the file: it is `configure({ counter })`.
+
 ## Catalogs: providers, stages, event policies and services
 
 A provider, a stage, an event policy or a service that is not built in is not part of the spec. The spec names it (`"provider": { "use": "drizzle", "options": {...} }`, `{ "sink": "hono" }`, `"events": { "policy": "audit" }`, `"services": { "mail": { "use": "smtpMail" } }`) and a catalog, a codegen option, says which module and export make it.
@@ -1379,7 +1414,7 @@ What the spec and the round trip do not cover. Each is reported by an issue or a
 - **Standard use cases come from `@afora/core`.** `generic` names a use case of `StdUseCases`; a use case plugin of another catalog cannot be named in a spec yet. A use case made by one in hand-written code is extracted as its steps.
 - **Names are shared.** Every kind of declaration shares one namespace, so a command cannot be called `Users` while a repository already is.
 - **Imported use cases and dependencies.** Any use case can list an imported one (a hand-written class, `{ "import": ... }`) as a dependency (see [When steps are not enough](#when-steps-are-not-enough)). What the generator cannot order is a hand-written module that holds several classes or functions which need each other through the generated files, such as two imported use cases in `../handlers/all.ts` where one depends on the other: the validator reports `import_cycle`, and the fix is a module per class. Two use cases whose files would have the same name (`GetURL` and `GetUrl` are both `get-url.use-case.ts`) are `file_collision`.
-- **Hand-written use cases.** With `{ "import": "../handlers/register#Register" }`, the generated `register.use-case.ts` has `export abstract class RegisterBase extends useCaseOf({...}) {}`, also re-exported by `use-cases.ts`; your class extends it and implements `execute`, and `application.ts` registers your class. Import the base from `register.use-case.ts`: a handler that imports it from `use-cases.ts` works only as long as no other use case depends on that handler, since `use-cases.ts` then imports the handler. Extraction needs the `useCases.<Name>` mapping.
+- **Hand-written use cases.** With `{ "import": "../handlers/register#Register" }`, the generated `register.use-case.ts` has `export abstract class RegisterBase extends useCaseOf({...}) {}`, also re-exported by `use-cases.ts`; your class extends it and implements `execute`, and `application.ts` registers your class, once it is [known to declare what the spec does](#a-class-is-checked-against-its-spec). Import the base from `register.use-case.ts`: a handler that imports it from `use-cases.ts` works only as long as no other use case depends on that handler, since `use-cases.ts` then imports the handler. Extraction needs the `useCases.<Name>` mapping.
 - **`Register` is written by hand.** The generated `application.ts` does not augment `Register` (two generated applications in one project would conflict), so `useApplication()` is `AnyApplication` until a file of yours declares it (see [Applications](applications.md#the-started-application)). A `provider` made with `providerFrom` is code, so it is an `{ "import": ... }`; `examples/blog` declares it as `"providers": { "database": { "import": "../provider.ts#database" } }` with `"provider": "database"` (`examples/blog/src/provider.ts`).
 - **Named providers come from this spec or one it extends directly.** `"provider": "<key>"` names a key of the top-level `providers` of the spec or of a spec it `extends` directly (imported as `Providers` from its output). A key of a spec further up is reported as `unknown_provider`. A provider written as `"inMemory"` or `{ "use" }` is made when the module loads, so it is shared by every application that registers it; for one instance per application, import a `providerFrom` (`{ "import": "./audit.ts#audit" }`).
 - **Step types are checked by TypeScript.** `check` follows the paths of `$input` and `$context` at any depth (`unknown_key` for `$input.address.zipp`), but knows nothing of the types of the results of steps or of the `run` functions. The generated steps use cases declare [`strictSteps: true`](use-cases.md#strict-steps), so type-checking the generated code reports a wrong path of a step result, an arg that does not fit the repository method, record method or `run` function, a `build` value the record does not take and a `return` the response does not take.

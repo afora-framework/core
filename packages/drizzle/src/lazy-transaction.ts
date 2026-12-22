@@ -1,0 +1,146 @@
+import { InvalidRepositoryDeclaration } from "@afora/core";
+import type { IRepositoryProvider } from "@afora/core/adapters";
+
+/** `transaction` of a provider. */
+export type Transaction = NonNullable<IRepositoryProvider["transaction"]>;
+
+/** What a transaction gives to the ones nested in it. */
+interface Scope {
+	/** Why the transaction, or one around it, is over before its end. */
+	lost(): { readonly error: unknown } | undefined;
+	/** Throws once the transaction ended, or lost its connection. */
+	check(): void;
+	/** Begins the transaction, once, and gives its provider. */
+	open(): Promise<IRepositoryProvider>;
+	/** Makes the end of the transaction wait for `operation`, which never rejects. */
+	track(operation: Promise<void>): void;
+}
+
+const nothing = (): void => {};
+
+/**
+ * A transaction that begins at its first operation: until then it holds no
+ * connection, and one without an operation is never sent. `begin` gives the
+ * transaction to run then. A nested one is a savepoint made the same way, at
+ * its own first operation, over the transaction around it (`outer`).
+ */
+export function lazyTransactions(
+	begin: () => Promise<Transaction>,
+	capabilities: IRepositoryProvider["capabilities"],
+	outer?: Scope,
+): Transaction {
+	return async <Result>(
+		run: (provider: IRepositoryProvider) => Promise<Result>,
+	): Promise<Result> => {
+		let ended = false;
+		/** Why this one is over, when it did not begin or lost its connection. */
+		let lost: { readonly error: unknown } | undefined;
+		let opened: Promise<IRepositoryProvider> | undefined;
+		/** Settles once the transaction committed or rolled back. */
+		let closed: Promise<void> | undefined;
+		const running = new Set<Promise<void>>();
+		/** Resolved to commit, rejected to roll back. */
+		const end = Promise.withResolvers<void>();
+		/** Rejects when a transaction that began is over before its end. */
+		const broken = Promise.withResolvers<never>();
+		// Either may reject while nothing waits for it.
+		end.promise.catch(nothing);
+		broken.promise.catch(nothing);
+
+		const scope: Scope = {
+			lost: () => lost ?? outer?.lost(),
+			check() {
+				const over = scope.lost();
+				if (over) throw over.error;
+				if (ended)
+					throw new InvalidRepositoryDeclaration({
+						source: "drizzle",
+						details: {
+							reason: "The transaction has ended; its provider cannot be used.",
+						},
+					});
+				outer?.check();
+			},
+			open() {
+				opened ??= new Promise((resolve, reject) => {
+					let begun = false;
+					closed = begin().then((transaction) =>
+						transaction(async (provider) => {
+							begun = true;
+							resolve(provider);
+							await end.promise;
+						}),
+					);
+					closed.catch((error: unknown) => {
+						lost ??= { error };
+						reject(error);
+						// The driver is done with the connection: `end` stays pending, as
+						// settling it would send a ROLLBACK over a closed one.
+						if (begun) broken.reject(error);
+					});
+				});
+				return opened;
+			},
+			track(operation) {
+				running.add(operation);
+				operation.then(() => running.delete(operation));
+				outer?.track(operation);
+			},
+		};
+
+		const operate = <Value>(
+			work: (provider: IRepositoryProvider) => Promise<Value>,
+		): Promise<Value> => {
+			const operation = (async () => {
+				scope.check();
+				return work(await scope.open());
+			})();
+			scope.track(operation.then(nothing, nothing));
+			return operation;
+		};
+
+		const provider: IRepositoryProvider = {
+			capabilities,
+			findOne: (...args) => operate((tx) => tx.findOne(...args)),
+			findMany: (...args) => operate((tx) => tx.findMany(...args)),
+			count: (...args) => operate((tx) => tx.count(...args)),
+			insert: (...args) => operate((tx) => tx.insert(...args)),
+			update: (...args) => operate((tx) => tx.update(...args)),
+			remove: (...args) => operate((tx) => tx.remove(...args)),
+			increment: (...args) =>
+				operate((tx) =>
+					(tx.increment as NonNullable<IRepositoryProvider["increment"]>)(
+						...args,
+					),
+				),
+			transaction: async (nested) => {
+				scope.check();
+				return lazyTransactions(
+					async () => (await scope.open()).transaction as Transaction,
+					capabilities,
+					scope,
+				)(nested);
+			},
+		};
+
+		let failure: { readonly error: unknown } | undefined;
+		let value: Result | undefined;
+		try {
+			value = await Promise.race([run(provider), broken.promise]);
+		} catch (error) {
+			failure = { error };
+		}
+		ended = true;
+		// An operation nobody waited for ends within the transaction, never after it.
+		await Promise.race([Promise.all(running), broken.promise]).catch(nothing);
+		const over = scope.lost();
+		if (over) throw (failure ?? over).error;
+		if (closed !== undefined) {
+			if (failure) end.reject(failure.error);
+			else end.resolve();
+			await closed;
+		}
+		if (failure) throw failure.error;
+		return value as Result;
+	};
+}

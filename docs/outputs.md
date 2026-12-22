@@ -143,7 +143,7 @@ Docs.build(); // { openapi: "3.1.0", info, paths, components: { schemas, securit
 - **Models.** Records and entities reachable from inputs and responses are `components.schemas` named by class name and referenced with `$ref` (see [OpenAPI](openapi.md)). Two different classes with one name, an anonymous class or a class named `Problem` throw `InvalidOutputStage`.
 
 <!-- card: statuses-default | keywords: status, statuses, http status, error status, 404, 409, 422, exception, problem, not found, conflict, sold out, map, error, hono | names: EventNotFound=exception, EventSoldOut=exception -->
-An exception a use case lists in `errors` answers its own `status`, or 422 without one. Those of afora have theirs: 400 invalid input, 401 credentials, 403 `Forbidden`, 404 not found, 409 conflicts and unique violations.
+An exception a use case lists in `errors` answers its own `status`, or 422 without one. Those of afora have theirs: 400 invalid input, 401 credentials, 403 `Forbidden`, 404 not found, 409 conflicts and unique violations, 429 with `Retry-After` when a limit was reached ([Limiting calls](auth.md#limiting-calls)).
 
 ```json afora:partial
 {

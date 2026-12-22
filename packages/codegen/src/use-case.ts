@@ -1,3 +1,4 @@
+import { attemptsProblem } from "./attempts";
 import {
 	catalog,
 	genericUseCase,
@@ -13,6 +14,7 @@ import { fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
 import { checkIncrement } from "./increment";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
+import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
 import { checkImport, isImportObject } from "./provider";
@@ -539,6 +541,7 @@ function checkGenericUseCase(
 		"route",
 		"access",
 		"idempotent",
+		"limits",
 	];
 	for (const key of Object.keys(spec)) {
 		if (!allowed.includes(key)) {
@@ -563,6 +566,7 @@ function checkGenericUseCase(
 		checkTenantAccess(decl, scope, issues);
 	}
 	checkIdempotent(spec, path, scope, [], issues);
+	checkLimits(spec, path, scope, {}, issues);
 	const names = catalog().useCases.map((useCase) => useCase.name);
 	const info =
 		typeof spec.generic === "string" ? genericUseCase(spec.generic) : undefined;
@@ -686,6 +690,13 @@ function checkGenericUseCase(
 		}
 		if (key === "as" && !(typeof value === "string" && isIdentifier(value))) {
 			invalid(key, '"as" must be an identifier: the key of the response.');
+		}
+		if (key === "attempts") {
+			const problem = attemptsProblem(
+				value,
+				scopeOfRepository(repository)?.context,
+			);
+			if (problem !== undefined) invalid(key, problem);
 		}
 		if (key === "sessions") {
 			const named =
@@ -1181,6 +1192,7 @@ export function checkUseCase(
 		"route",
 		"access",
 		"idempotent",
+		"limits",
 		"versioned",
 		"input",
 		"response",
@@ -1258,6 +1270,20 @@ export function checkUseCase(
 		checkTenantAccess(decl, scope, issues);
 	}
 	checkIdempotent(spec, path, scope, [inputFields, contextFields], issues);
+	checkLimits(
+		spec,
+		path,
+		scope,
+		{
+			...(inputFields ? { input: inputFields } : {}),
+			contexts: contextsOf(
+				decl.name,
+				{ declared: spec.context !== undefined, fields: contextFields },
+				scope,
+			),
+		},
+		issues,
+	);
 	checkVersioned(spec, path, inputFields, issues);
 
 	const dependencies = checkDependencies(
@@ -1317,7 +1343,7 @@ export function checkUseCase(
 	const implPath = [...path, "implementation"];
 	if (implementation === undefined) {
 		// A contract: what a client calls. It runs nothing, so it has nothing to run with.
-		for (const key of ["context", "dependencies"] as const) {
+		for (const key of ["context", "dependencies", "limits"] as const) {
 			if (spec[key] !== undefined) {
 				issues.push(
 					issue(

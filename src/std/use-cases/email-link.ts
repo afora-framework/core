@@ -35,6 +35,7 @@ import type { UseCaseDependency } from "../../core/use-case/use-case";
 import { Email } from "../properties/contact";
 import { BooleanProperty, StringProperty } from "../properties/primitives";
 import { DateTime } from "../properties/time";
+import { attemptsContextOf, attemptsOf } from "./attempts";
 import {
 	isNotFound,
 	type RunOptions,
@@ -421,6 +422,7 @@ export const emailLinkStart = useCasePluginOf<
 		checkOptions(target, options, [
 			"job",
 			"expiresIn",
+			"attempts",
 			"before",
 			"dependencies",
 			"throws",
@@ -435,8 +437,11 @@ export const emailLinkStart = useCasePluginOf<
 		}
 		const life = lifeOf(target, options);
 		const hooks = hooksOf(target, options);
+		const meta = metaOf(target, options, "EmailLinkStart");
+		const attempts = attemptsOf(target, options, meta.name as string);
 		return {
-			...metaOf(target, options, "EmailLinkStart"),
+			...meta,
+			...attemptsContextOf(attempts),
 			postOnly: true,
 			route: routeOf(target, options, "setCookie", {
 				name: COOKIE,
@@ -449,8 +454,9 @@ export const emailLinkStart = useCasePluginOf<
 			blueprint: fields(() => ({ email: target.field("email").field })),
 			response: fields(() => ({ [BROWSER]: Secret })),
 			dependencies: joinDependencies(target, {}, hooks),
-			errors: distinct(...hooks.throws),
+			errors: distinct(...attempts.errors, ...hooks.throws),
 			steps: [
+				...attempts.take,
 				...hooks.before(),
 				{
 					run: "newBrowser",
