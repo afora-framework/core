@@ -1,5 +1,6 @@
 import { type AnyParsable, blueprintOf, propertyOf } from "@afora/core";
 import { Type } from "typebox";
+import { isReturnUrl, RETURN_URL_RULE } from "./checks";
 import {
 	InvalidPaymentDeclaration,
 	InvalidPaymentRequest,
@@ -84,7 +85,8 @@ const CaptureMode = propertyOf({
 
 /**
  * Card, paid on a page of the gateway: the input names where the payer
- * returns (`returnUrl`, `cancelUrl`) and whether the amount is captured at
+ * returns (`returnUrl`, `cancelUrl`, each an absolute `https:` URL, or an
+ * `http:` one of `localhost`, with no username or password) and whether the amount is captured at
  * once (`"automatic"`, by default) or later (`"manual"`); the instructions
  * are the `redirectUrl` to send the payer to.
  */
@@ -97,6 +99,25 @@ export const card = paymentMethodOf({
 	})),
 	instructions: blueprintOf((ctx) => ({ redirectUrl: ctx.url })),
 	capture: true,
+	check: {
+		intent(intent) {
+			const { returnUrl, cancelUrl } = (intent.input ?? {}) as {
+				returnUrl?: unknown;
+				cancelUrl?: unknown;
+			};
+			if (
+				!isReturnUrl(returnUrl) ||
+				(cancelUrl !== undefined && !isReturnUrl(cancelUrl))
+			) {
+				throw new InvalidPaymentRequest({
+					source: "card",
+					details: {
+						reason: `The returnUrl and the cancelUrl of a card charge are each ${RETURN_URL_RULE}.`,
+					},
+				});
+			}
+		},
+	},
 });
 
 /** A txid: 26 to 35 letters and digits. */

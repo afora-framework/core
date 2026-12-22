@@ -103,6 +103,9 @@
 							"type": "integer",
 							"minimum": 0
 						},
+						"connectedAccounts": {
+							"type": "boolean"
+						},
 						"apiBase": {
 							"type": "string"
 						}

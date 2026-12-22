@@ -1,4 +1,5 @@
 import type { MoneyValue } from "@afora/core";
+import { isReturnUrl, RETURN_URL_RULE } from "./checks";
 import {
 	InvalidPaymentDeclaration,
 	InvalidPaymentRequest,
@@ -47,21 +48,6 @@ const SUBSCRIPTION_STATUSES: readonly Subscription["status"][] = [
 ];
 
 const GATEWAY_NAME = /^[a-zA-Z][a-zA-Z0-9-]*$/;
-
-/** Whether `value` is an absolute `https:` URL, or an `http:` one of `localhost`, with no username or password. */
-function isReturnUrl(value: unknown): value is string {
-	// The parser forgives spaces and missing slashes: what is given must have none of it.
-	if (typeof value !== "string" || !/^https?:\/\/[^\s\\]+$/i.test(value)) {
-		return false;
-	}
-	try {
-		const url = new URL(value);
-		if (url.username !== "" || url.password !== "") return false;
-		return url.protocol === "https:" || url.hostname === "localhost";
-	} catch {
-		return false;
-	}
-}
 
 /** Whether `value` is an amount of money as `moneyOf` holds it. */
 function isMoney(value: unknown): value is MoneyValue {
@@ -305,6 +291,15 @@ export function paymentGatewayOf<
 				name,
 				"The URLs of subscriptionCheckout are not valid.",
 				urls.issues,
+			);
+		}
+		if (
+			!isReturnUrl(returnUrl) ||
+			(cancelUrl !== undefined && !isReturnUrl(cancelUrl))
+		) {
+			refuse(
+				name,
+				`The returnUrl and the cancelUrl of subscriptionCheckout are each ${RETURN_URL_RULE}.`,
 			);
 		}
 		return {
@@ -590,10 +585,7 @@ export function paymentGatewayOf<
 				refuse(name, "customerPortal takes the id of a customer.");
 			}
 			if (!isReturnUrl(returnUrl)) {
-				refuse(
-					name,
-					"The returnUrl of customerPortal is an absolute https: URL (http://localhost is allowed) with no username or password.",
-				);
+				refuse(name, `The returnUrl of customerPortal is ${RETURN_URL_RULE}.`);
 			}
 			const portal = await (
 				implemented.customerPortal as NonNullable<

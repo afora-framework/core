@@ -212,6 +212,7 @@ describe("the read of the subscription of a failed invoice", () => {
 		stripe({
 			secretKey: STRIPE_TEST_KEY,
 			webhookSecrets: STRIPE_WEBHOOK_SECRET,
+			connectedAccounts: true,
 			fetch,
 		});
 

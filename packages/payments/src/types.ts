@@ -139,7 +139,8 @@ export interface Subscription {
 	/**
 	 * `"past_due"` was active and a renewal of it was not paid;
 	 * `"incomplete"` is not in force: its first payment has not gone through,
-	 * or the gateway holds it paused.
+	 * or the gateway holds it paused; `"cancelled"` is over for good, also when
+	 * that first payment never came.
 	 */
 	readonly status: "active" | "past_due" | "incomplete" | "cancelled";
 	/** When the current period ends, which is when it renews. */
@@ -221,6 +222,12 @@ export type PaymentEvent =
 			readonly amount: MoneyValue;
 			readonly reference?: string;
 			readonly endToEndId?: string;
+			/**
+			 * The connected account the event is of, at a gateway that has them;
+			 * absent for one of the application's own account. What such an event
+			 * holds, `reference` included, was chosen by that account.
+			 */
+			readonly account?: string;
 	  }
 	| {
 			readonly type: "failed";
@@ -229,6 +236,7 @@ export type PaymentEvent =
 			readonly paymentId: string;
 			readonly amount?: MoneyValue;
 			readonly reference?: string;
+			readonly account?: string;
 	  }
 	| {
 			readonly type: "refunded";
@@ -239,6 +247,7 @@ export type PaymentEvent =
 			readonly amount: MoneyValue;
 			readonly refundId?: string;
 			readonly reference?: string;
+			readonly account?: string;
 	  }
 	| {
 			/**
@@ -259,12 +268,14 @@ export type PaymentEvent =
 			 * out of order: `findSubscription` gives the current state.
 			 */
 			readonly subscription: Subscription;
+			readonly account?: string;
 	  }
 	| {
 			readonly type: "subscription.cancelled";
 			readonly id: string;
 			readonly method: string;
 			readonly subscriptionId: string;
+			readonly account?: string;
 	  };
 
 /** The type of a {@link PaymentEvent}. */
