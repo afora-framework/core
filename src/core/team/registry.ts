@@ -4,10 +4,34 @@ import type { AnyTeam } from "./types/team.interface";
 /** The team declared over each entity of members: one, or its roles would have two meanings. */
 const teams = new WeakMap<object, AnyTeam>();
 
-/** Records `team` as the one over the entity `members`; `false` when it has one. */
+/** The classes an entity with a team is made from: one of them has the same rows. */
+const ancestors = new WeakSet<object>();
+
+/** The classes `entity` extends, the nearest first. */
+function* parentsOf(entity: object): Generator<object> {
+	for (
+		let parent = Object.getPrototypeOf(entity);
+		typeof parent === "function" && parent !== Function.prototype;
+		parent = Object.getPrototypeOf(parent)
+	) {
+		yield parent;
+	}
+}
+
+/**
+ * Records `team` as the one over the entity `members`; `false` when it, a
+ * class it extends or one that extends it has a team already.
+ */
 export function registerTeam(members: object, team: AnyTeam): boolean {
-	if (teams.has(members)) return false;
+	const parents = [...parentsOf(members)];
+	if (
+		ancestors.has(members) ||
+		[members, ...parents].some((entity) => teams.has(entity))
+	) {
+		return false;
+	}
 	teams.set(members, team);
+	for (const parent of parents) ancestors.add(parent);
 	return true;
 }
 

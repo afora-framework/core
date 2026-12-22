@@ -5,6 +5,7 @@ import {
 	blueprintOf,
 	commandOf,
 	entityOf,
+	Key,
 	repositoryOf,
 	StdUseCases,
 } from "@afora/core";
@@ -239,6 +240,20 @@ const cases: Record<string, (store: Store) => Promise<void>> = {
 	},
 };
 
+/** Accounts and tenants whose ids are texts of their own, some of which look like JSON. */
+class NamedSpace extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "NamedSpace", id: Key },
+) {}
+class NamedPerson extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "NamedPerson", id: Key },
+) {}
+class NamedMember extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "NamedMember", versioned: true, plugins: (ctx) => [ctx.teamMember] },
+) {}
+
 setDefaultTimeout(60_000);
 const closing: (() => unknown)[] = [];
 // Without it the WASM runtime ends the process with a nonzero exit code.
@@ -300,3 +315,93 @@ for (const [name, open] of Object.entries(stores)) {
 		},
 	);
 }
+
+// Enabled with the fix of what this driver reads from a JSON column: a text
+// that is JSON itself is read back as its value.
+test.skip("an id that is the text of a number or of true stays a text on pglite (#643)", async () => {
+	const db = (await stores.pglite()) as unknown as DrizzleProviderOptions["db"];
+	const NamedSpaces = repositoryOf({
+		entity: NamedSpace,
+		actions: ["create", "findById"],
+	});
+	const NamedPeople = repositoryOf({
+		entity: NamedPerson,
+		actions: ["create", "findById"],
+	});
+	const NamedMembers = repositoryOf({
+		entity: NamedMember,
+		actions: ["findMany", "count", "create", "update", "delete"],
+	});
+	const Named = teamOf({
+		name: "Named",
+		teams: NamedSpaces,
+		members: NamedMembers,
+		accounts: NamedPeople,
+		context: "spaceId",
+		roles: { boss: ["crew:manage"], reader: [] },
+		owner: "boss",
+		manage: "crew:manage",
+	});
+	const inNamed = {
+		team: Named,
+		access: { context: { userId: "subject" } },
+	} as const;
+	const NamedCrews = commandOf({
+		name: "NamedCrews",
+		transaction: true,
+		useCases: (ctx) => ({
+			create: ctx.teamCreate(NamedSpaces, inNamed),
+			role: ctx.teamRole(NamedSpaces, inNamed),
+			remove: ctx.teamRemove(NamedSpaces, inNamed),
+		}),
+	});
+	const dialect = "postgres";
+	const App = applicationOf({
+		name: "named-store",
+		provider: drizzleProvider({
+			db,
+			migrations: "apply",
+			createTables: true,
+			tables: {
+				NamedSpace: drizzleTableOf(NamedSpace, { dialect }),
+				NamedPerson: drizzleTableOf(NamedPerson, { dialect }),
+				NamedMember: drizzleTableOf(NamedMember, { dialect }),
+			},
+		} as DrizzleProviderOptions),
+		entities: { NamedSpace, NamedPerson, NamedMember },
+		repositories: { NamedSpaces, NamedPeople, NamedMembers },
+		commands: { NamedCrews },
+	});
+	await App.migrate({ mode: "apply" });
+	const { repositories, commands } = App;
+	const [spaceId, long, truth] = ["7", "123456789012345678901", "true"];
+	for (const id of [long, truth]) await repositories.NamedPeople.create({ id });
+	await commands.NamedCrews.run(
+		"create",
+		{ id: spaceId },
+		{ context: { userId: long } },
+	);
+	await repositories.NamedMembers.create({
+		teamId: spaceId,
+		memberId: truth,
+		role: "reader",
+	});
+	// The row is read and written back, then each owner is found by their id.
+	await commands.NamedCrews.run(
+		"role",
+		{ memberId: truth, role: "boss" },
+		{ context: { spaceId, userId: long } },
+	);
+	await commands.NamedCrews.run(
+		"remove",
+		{ memberId: long },
+		{ context: { spaceId, userId: truth } },
+	);
+	const [left, ...others] = await repositories.NamedMembers.findMany();
+	expect(others).toEqual([]);
+	expect([left?.teamId, left?.memberId, left?.role]).toEqual([
+		spaceId,
+		truth,
+		"boss",
+	]);
+});

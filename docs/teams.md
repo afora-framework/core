@@ -88,6 +88,31 @@ const Teams = commandOf({
 });
 ```
 
+Each runs as any operation of a command. Over HTTP, `access.context` fills `userId` with who was authenticated; in a test or a script, the context gives it:
+
+<!-- docs:code continue -->
+```ts
+const ana = await Accounts.create({ email: "ana@example.com" });
+const bia = await Accounts.create({ email: "bia@example.com" });
+const { item: workspace } = await Teams.run(
+	"create",
+	{ title: "Docs" },
+	{ context: { userId: ana.id } },
+);
+await Members.create({
+	teamId: workspace.id,
+	memberId: bia.id,
+	role: "reader",
+});
+
+const { item: member } = await Teams.run(
+	"role",
+	{ memberId: bia.id, role: "editor" },
+	{ context: { workspaceId: workspace.id, userId: ana.id } },
+);
+member.role; // "editor"
+```
+
 | Setting    | What it says                                                                                                         |
 | ---------- | -------------------------------------------------------------------------------------------------------------------- |
 | `teams`    | The repository of the tenant, with `findById` (and `create`, for `teamCreate`).                                      |
@@ -114,13 +139,15 @@ The first argument is the repository given as `teams`, and `team` and `access` a
 
 - **`memberId` is the id of the account**, not of the row of the member.
 - **The caller** is the context key that `access.context` fills with `"subject"`. An access that fills none, or two, is refused when the use case is declared: the request would otherwise say who is calling. The context of `teamRole` and `teamRemove` also has the key named by the team.
-- **`teamCreate`** takes the options of [`create`](std-use-cases.md#options) but `owner`. The others take `as`, `notFound`, `before`, `after`, `dependencies` and `throws`. Their hooks run while the team is held, once the caller may do it: keep them short, and call no service there. The input that was checked is the one that is written, so what `before` gives back is not read.
+- **`teamCreate`** takes the options of [`create`](std-use-cases.md#options) but `owner`. The others take `as`, `errors` (`{ notFound }`, the exception for an account that is not in the team), `before`, `after`, `dependencies` and `throws`. Their hooks run while the team is held, once the caller may do it: keep them short, and call no service there. The input that was checked is the one that is written, so what `before` gives back is not read.
 
 | Error                   | Status | When                                                                                                    |
 | ----------------------- | ------ | ------------------------------------------------------------------------------------------------------- |
-| `Forbidden`             | 403    | `details.reason` is `"tenant"` (not a member, or no such team), `"scope"` (with the `scopes` that lack) or `"owner"`. |
+| `Forbidden`             | 403    | The caller may not do this. Why is in the `details` of the exception, below.                            |
 | `UseCaseEntityNotFound` | 404    | The caller manages, and the account is not in the team.                                                 |
 | `TeamNeedsOwner`        | 409    | The team would have no owner.                                                                           |
+
+The message of a `Forbidden` is always the same. `error.details.reason` says `"tenant"` (the caller is not in the team, or there is no such team), `"scope"` (with the ones they lack in `error.details.scopes`) or `"owner"`. An HTTP answer does not carry it: read it in a log or a test.
 
 ## Who may do what
 
@@ -138,7 +165,8 @@ Each use case holds the row of the tenant until its transaction ends, and reads 
 
 That needs a command with `transaction: true` and a provider whose reads can hold a row (`capabilities.locks`): without the first the command throws when it is declared, and without the second the declaration that has the provider does (the use case, the command or the application). In memory, `@afora/drizzle` on Postgres and on synchronous SQLite have it; `@afora/dynamodb` does not.
 
-- On Postgres this is right at `read committed`, the default. At a stricter level, a call that waited fails and must be tried again.
+- **On Postgres use `read committed`,** the default. At `repeatable read` or above, a call that waited still reads the members as they were when its transaction began, and nothing fails: two owners who leave at once can leave the team without one, and a role taken away meanwhile still counts for that call.
+- **While a team is held, what refers to it waits.** On Postgres, inserting a row with a foreign key to the tenant takes a lock on the row of the tenant, so it waits for the transaction to end. Another reason to keep the hooks short.
 - An operation that changes several teams in one transaction must take them in one order, by id, or two of them may wait for each other (`RepositoryDeadlock`).
 
 ## Reading the members
@@ -174,7 +202,7 @@ Over an entity with `teamMember`, these throw `UseCaseUnavailable` when they are
 - `create`, `register`, `restore` and `delete`, always: only the use cases of the team keep its rules.
 - the others, over a repository that is neither scoped by `teamId` nor owned by `memberId`: they would reach the members of every team.
 
-`teamOf` throws `InvalidTeamDeclaration` for a repository that has a `scope`, lacks an action or, for members, deletes softly; for an entity of members without the plugin, not versioned, with `expires`, with one of the four keys in `change` or with a required key of its own; for an owner that lacks a scope; and for a second team over the same entity.
+`teamOf` throws `InvalidTeamDeclaration` for a repository that has a `scope`, lacks an action or, for members, deletes softly; for an entity of members without the plugin, not versioned, with `expires`, with one of the four keys in `change` or with a required key of its own; for an owner that lacks a scope; and for a second team over the same entity, or over a class made from it.
 
 ## What stays with the application
 

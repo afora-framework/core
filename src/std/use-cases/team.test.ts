@@ -394,6 +394,57 @@ describe("the hooks (#643)", () => {
 		]);
 		expect(await roleOf(workspaceId, reader)).toBe("manager");
 	});
+
+	test("that take the other owner away leave this one (#643)", async () => {
+		const { Workspaces, Members, Crew, found, join, person, roleOf } = setup();
+		const demoteOthers = async ({
+			entity,
+			dependencies: { crew },
+		}: {
+			entity: { teamId: unknown; memberId: unknown };
+			dependencies: { crew: typeof Members };
+		}) => {
+			for (const member of await crew.findMany({
+				where: { teamId: entity.teamId, role: "boss" } as never,
+			})) {
+				if (member.memberId === entity.memberId) continue;
+				member.assignRole("reader");
+				await crew.update(member);
+			}
+		};
+		const Hooked = commandOf({
+			name: "Hooked",
+			transaction: true,
+			useCases: (ctx) => {
+				const options = {
+					team: Crew,
+					access: caller,
+					dependencies: { crew: Members },
+					before: demoteOthers,
+				};
+				return {
+					role: ctx.teamRole(Workspaces, options as never),
+					remove: ctx.teamRemove(Workspaces, options as never),
+				};
+			},
+		}) as unknown as {
+			run(operation: string, input: object, options: object): Promise<unknown>;
+		};
+		const { boss, workspaceId } = await found();
+		const second = await person();
+		await join(workspaceId, second, "boss");
+		const context = { workspaceId, userId: boss };
+		for (const [operation, input] of [
+			["role", { memberId: second, role: "reader" }],
+			["remove", { memberId: second }],
+		] as const) {
+			expect([
+				operation,
+				await refusal(Hooked.run(operation, input, { context })),
+			]).toEqual([operation, ["TeamNeedsOwner"]]);
+			expect(await roleOf(workspaceId, second)).toBe("boss");
+		}
+	});
 });
 
 describe("what is refused when it is declared (#643)", () => {
@@ -542,6 +593,20 @@ describe("what is refused when it is declared (#643)", () => {
 			);
 		expect(team({})).toBe("accepted");
 		expect(team({ members: made.Members })).toContain("already has a team");
+		// A class made from another is the same rows, whichever has the team.
+		const over = (entity: unknown) =>
+			team({
+				members: repositoryOf({
+					entity,
+					actions: ["findMany", "count", "create", "update", "delete"],
+					provider,
+				} as never),
+			});
+		expect(over(class extends made.Member {})).toContain("already has a team");
+		const parent = membersOf({});
+		const { entity } = parent as unknown as { entity: typeof made.Member };
+		expect(over(class extends entity {})).toBe("accepted");
+		expect(team({ members: parent })).toContain("already has a team");
 		expect(team({ owner: "captain" })).toContain("owner must name");
 		expect(team({ owner: "writer" })).toContain('lacks "crew:manage"');
 		expect(team({ manage: "crew:other" })).toContain('lacks "crew:other"');

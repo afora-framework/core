@@ -297,6 +297,7 @@ function memberCompilation(
 	) => Promise<void>,
 	write: (
 		rules: ReturnType<typeof rulesOf>,
+		team: AnyTeam,
 	) => (
 		member: Member,
 		input: { readonly role?: string },
@@ -348,7 +349,7 @@ function memberCompilation(
 			...hooks.before("$member"),
 			{
 				run: "writeMember",
-				fn: write(rules),
+				fn: write(rules, team),
 				args: ["$member", "$input"],
 				as: "written",
 			},
@@ -470,13 +471,15 @@ export const teamRole = useCasePluginOf<"teamRole", TeamRoleMaker>("teamRole", {
 					rules.mustHold(caller, role as string);
 					if (role !== owner) await rules.mustNotBeLastOwner(member, run);
 				},
-			(rules) =>
+			(rules, { owner }) =>
 				async (member, { role }, run) => {
 					const members = rules.membersOf(run);
 					const checked = member.role;
 					let current: Member | undefined = member;
 					for (let tries = WRITE_TRIES; ; tries--) {
 						if (current === undefined) return member;
+						// `before` may have taken the other owner away since the check.
+						if (role !== owner) await rules.mustNotBeLastOwner(current, run);
 						current.assignRole(role as string);
 						try {
 							return await members.update(current);
@@ -520,8 +523,16 @@ export const teamRemove = useCasePluginOf<"teamRemove", TeamRemoveMaker>(
 					await rules.mustNotBeLastOwner(member, run);
 				},
 				(rules) => async (member, _input, run) => {
+					// `before` may have changed who else is an owner, or this member.
+					const current = await rules.memberOf(
+						member.teamId,
+						member.memberId,
+						run,
+					);
+					if (current === undefined) return member;
+					await rules.mustNotBeLastOwner(current, run);
 					try {
-						return await rules.membersOf(run).delete(member);
+						return await rules.membersOf(run).delete(current);
 					} catch (error) {
 						// Gone already, by a use case of the application.
 						if (is(error, RepositoryEntityNotFound)) return member;
