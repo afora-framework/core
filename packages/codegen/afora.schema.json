@@ -2330,6 +2330,48 @@
 									"default": false,
 									"description": "A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency."
 								},
+								"limits": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"required": ["max", "per", "window"],
+										"properties": {
+											"max": {
+												"type": "integer",
+												"minimum": 1
+											},
+											"per": {
+												"anyOf": [
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"type": "string"
+														}
+													}
+												],
+												"description": "\"subject\", \"claims.<name>\", \"context.<key>\" or \"input.<key>\"; a list counts the values together."
+											},
+											"window": {
+												"type": "object",
+												"patternProperties": {
+													"^(days|hours|minutes|seconds)$": {
+														"type": "number",
+														"exclusiveMinimum": 0
+													}
+												},
+												"additionalProperties": false,
+												"minProperties": 1,
+												"description": "1 second to 366 days."
+											}
+										},
+										"additionalProperties": false
+									},
+									"minItems": 1,
+									"description": "Calls past max in the window get a 429."
+								},
 								"versioned": {
 									"type": "boolean",
 									"default": false,
@@ -2770,6 +2812,48 @@
 									"type": "boolean",
 									"default": false,
 									"description": "A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency."
+								},
+								"limits": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"required": ["max", "per", "window"],
+										"properties": {
+											"max": {
+												"type": "integer",
+												"minimum": 1
+											},
+											"per": {
+												"anyOf": [
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"type": "string"
+														}
+													}
+												],
+												"description": "\"subject\", \"claims.<name>\", \"context.<key>\" or \"input.<key>\"; a list counts the values together."
+											},
+											"window": {
+												"type": "object",
+												"patternProperties": {
+													"^(days|hours|minutes|seconds)$": {
+														"type": "number",
+														"exclusiveMinimum": 0
+													}
+												},
+												"additionalProperties": false,
+												"minProperties": 1,
+												"description": "1 second to 366 days."
+											}
+										},
+										"additionalProperties": false
+									},
+									"minItems": 1,
+									"description": "Calls past max in the window get a 429."
 								}
 							},
 							"additionalProperties": false,

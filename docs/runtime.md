@@ -90,7 +90,7 @@ configure({ random: (bytes) => bytes.set(nativeRandomBytes(bytes.length)) });
 
 ## Time
 
-Every read of the current time goes through one clock: the `createdAt`, `updatedAt` and `deletedAt` stamps, the time properties (`DateTime.now()`), `publish()` and `archive()`, the millisecond of a default UUID v7, the `iat`, `exp` and `nbf` of a JWT and their checks, the windows of `attempts`, the expiry of a query (unless `query.now` is given) and the `until` deadline of a walk. By default it is the platform's `Date.now()`. `configure({ clock })` takes a `Clock`, a function that returns epoch milliseconds; `manualClock()` of `@afora/core/testing` gives a `ManualClock`, one that moves only when told, by milliseconds or by a `ClockSpan` (`{ minutes: 16 }`):
+Every read of the current time goes through one clock: the `createdAt`, `updatedAt` and `deletedAt` stamps, the time properties (`DateTime.now()`), `publish()` and `archive()`, the millisecond of a default UUID v7, the `iat`, `exp` and `nbf` of a JWT and their checks, the windows of `limits` and `attempts`, the expiry of a query (unless `query.now` is given) and the `until` deadline of a walk. By default it is the platform's `Date.now()`. `configure({ clock })` takes a `Clock`, a function that returns epoch milliseconds; `manualClock()` of `@afora/core/testing` gives a `ManualClock`, one that moves only when told, by milliseconds or by a `ClockSpan` (`{ minutes: 16 }`):
 
 ```ts
 import { configure, resetRuntime } from "@afora/core";
@@ -108,7 +108,7 @@ The logger's `at` keeps the real time: logs are about when things happened. The 
 
 ## The counter of limits
 
-**Experimental.** The option [`attempts`](auth.md#limiting-attempts) counts in a `LimitCounter`: an object with `add(key, windowMs)`, `undo(key, resetsAt)` and `reset(key)`. By default each application has one in memory, `memoryCounter()`, and a use case that runs in no application uses one of the process. Several instances need one that they share: `configure({ counter })`. [Limiting attempts](auth.md#limiting-attempts) has an example over Redis, and what happens when the store fails.
+**Experimental.** The [`limits`](auth.md#limiting-calls) of a use case and the option [`attempts`](auth.md#limiting-attempts) count in a `LimitCounter`: an object with `add(key, windowMs)`, `undo(key, resetsAt)` and `reset(key)`. By default each application has one in memory, `memoryCounter()`, and a use case that runs in no application uses one of the process. Several instances need one that they share: `configure({ counter })`. [Limiting attempts](auth.md#limiting-attempts) has an example over Redis, and what happens when the store fails.
 
 ## `configure` and `resetRuntime`
 

@@ -14,6 +14,7 @@ import { componentsOf } from "../openapi/openapi";
 import type { OpenAPISchema } from "../openapi/types/openapi.interface";
 import { isProperty } from "../property/is-property";
 import { recordNameOf } from "../record/name";
+import { limitPathsOf } from "../use-case/limits";
 import { responsePropertiesOf } from "../use-case/response";
 import {
 	HEADER_NAME,
@@ -862,6 +863,12 @@ const SUCCESS_TEXT: Readonly<Record<number, string>> = {
 	504: "Gateway timeout.",
 };
 
+/** Whether a limit of `operation` counts per a claim, which a caller may lack. */
+const countsClaims = ({ limits = [] }: OperationDescriptor): boolean =>
+	limits.some(({ per }) =>
+		limitPathsOf(per).some((path) => path.startsWith("claims.")),
+	);
+
 function responsesOf(
 	operation: OperationDescriptor,
 	statuses: Readonly<Record<string, number>>,
@@ -877,7 +884,13 @@ function responsesOf(
 	const access = operation.access;
 	if (access && access.public !== true) {
 		names.set(401, []);
-		if ((access.scopes?.length ?? 0) > 0 || access.owner) names.set(403, []);
+		if (
+			(access.scopes?.length ?? 0) > 0 ||
+			access.owner ||
+			countsClaims(operation)
+		) {
+			names.set(403, []);
+		}
 	}
 	if (operation.versioned) names.set(409, []);
 	if (operation.idempotent) {

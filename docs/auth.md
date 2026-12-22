@@ -220,7 +220,7 @@ The check is made once per operation, when the output is declared, and runs insi
 | `access.tenant`, and no tenant in the call, or another one in a use case it runs | `Forbidden` | 403 |
 | The caller is not the owner            | `Forbidden`       | 403    |
 
-Both are exceptions of the `Output` layer, served as `application/problem+json` like any other; `details.reason` of `Forbidden` is `"scope"`, `"tenant"` or `"owner"`. The check comes before the input is validated, so an anonymous caller learns nothing about the input of a protected operation: only the owner key is parsed, by its own property, once the caller is authenticated and has the scopes.
+Both are exceptions of the `Output` layer, served as `application/problem+json` like any other; `details.reason` of `Forbidden` is `"scope"`, `"tenant"` or `"owner"` (and `"limit"`, of [Limiting calls](#limiting-calls)). The check comes before the input is validated, so an anonymous caller learns nothing about the input of a protected operation: only the owner key is parsed, by its own property, once the caller is authenticated and has the scopes.
 
 - **It fails closed.** A sink that passes no principal gets a 401 from every operation with an `access` other than `public`. Adding `access` to a use case served by a sink with no authentication configured closes that operation.
 - **A call in process is trusted.** `new UseCase(input).execute()`, `app.run(...)` and `command.run(...)` are your own code and are not checked: the boundary is the output.
@@ -253,6 +253,60 @@ A sink reads a bearer token with `auth.jwt`; its `secret` is the name of an envi
 }
 ```
 <!-- /card -->
+
+## Limiting calls
+
+**Experimental.** Next to `access`, `limits` says how many times a use case may be called in a window of time. It is for a rule of the domain, such as four tickets a day per person and event. A limit for the whole API stays a middleware of your server ([Providers](providers.md)).
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+} from "@afora/core";
+
+class Ticket extends entityOf(
+	blueprintOf((ctx) => ({ eventId: ctx.text, ownerId: ctx.id })),
+	{ name: "Ticket" },
+) {}
+const Tickets = repositoryOf({
+	entity: Ticket,
+	actions: ["create"],
+	provider: inMemoryProvider(),
+});
+
+export const BoxOffice = commandOf({
+	name: "BoxOffice",
+	useCases: (ctx) => ({
+		buy: ctx.create(Tickets, {
+			owner: { context: "userId" },
+			access: { context: { userId: "subject" } },
+			limits: [
+				{ max: 4, per: ["subject", "input.eventId"], window: { days: 1 } },
+				{ max: 10, per: "subject", window: { minutes: 1 } },
+			],
+		}),
+	}),
+});
+```
+
+`limits` is a setting of `useCaseOf`, of `implementationOf` and of every standard use case, and a key of a use case in `afora.json`. `window` is a duration from 1 second to 366 days, and `per` says what each count is for:
+
+| `per`             | Counts per                                                                                                                          |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `"subject"`       | who calls, with the claim `iss` when there is one. Needs an `access` that asks who calls, if only `{}`                              |
+| `"claims.<name>"` | a claim of who calls, such as an organization. Needs the same                                                                       |
+| `"context.<key>"` | a key of the context, such as the address of the caller. [Where it comes from](#limiting-attempts) decides whether it can be forged |
+| `"input.<key>"`   | a key of the input, as its property gives it: `ctx.email` trims and lowercases, a `string` does not                                 |
+| a list            | the values together: one count per person and event. For two limits that each count alone, declare two                              |
+
+- **Every output enforces them,** inside `invoke` of the operation: after the `access`, and before the use case runs. A call made in process is trusted and not counted, as for `access`.
+- **Every call that gets there counts,** also one that fails later and one repeated with an [idempotency key](idempotency.md). They are counted in the order declared, and the first limit that is passed refuses the call, which then spends none of the others. For failed sign-ins only, use [`attempts`](#limiting-attempts).
+- **A key without a value never shares a count.** A key of the input or of the context must be required, scalar and not sensitive, or the declaration is refused. A value that its property refuses is the usual 400 of the use case, and the call counts nowhere. A claim the caller lacks, or a blank text, is a 403 (`Forbidden`, with `details.reason` `"limit"`).
+- **The answer** is the 429 of [Limiting attempts](#limiting-attempts), with the `code` `"limit_reached"`. The operation has `UseCaseLimitReached` among its `errors`, so the OpenAPI document and the generated clients know it. A contract you write yourself lists it in its `errors`.
+- **The counts** live in the same counter as those of `attempts`, with the same rules: fixed windows, in the memory of the application unless you give one that the instances share, only a digest of the values, and a call refused when the counter fails, which the error `limit-not-counted` of the log tells. Each operation counts on its own, `BoxOffice.buy` here.
 
 ## In the OpenAPI document
 
@@ -834,7 +888,8 @@ export const Store = applicationOf({
 - **A sign-in that succeeds forgives.** The count of its email starts again, and the attempt is taken back from the count of the address. The address does not start again: whoever has an account would sign in to it between two guesses. In `emailLinkStart` every request counts.
 - **Attempts at the same time cannot pass `max`.** Each is counted before its password is checked. So with `max: 5`, five that are still being checked refuse a sixth, even a right one.
 - **The window is fixed.** It starts at the first attempt, and refused ones do not extend it. Around the end of a window, up to twice `max` can pass in a short time.
-- **Each use case counts on its own.** `changePassword`, which checks a password too, has no `attempts`: it is for a caller who signed in.
+- **One `max` for each thing in `by`.** For a looser limit by address, beside this one, add [`limits`](#limiting-calls), which counts every call: `limits: [{ max: 50, per: "context.address", window: { minutes: 15 } }]`.
+- **Each use case counts on its own.** `changePassword`, which checks a password too, has no `attempts`, since it is for a caller who signed in: give it `limits` per `"subject"`.
 
 The answer has the header `Retry-After`, and the body the same number, for the callers that have no headers (MCP tools and WebSocket). A client made by `clientOf` throws `UseCaseLimitReached`, with `code` and `retryAfter` in its `details`:
 

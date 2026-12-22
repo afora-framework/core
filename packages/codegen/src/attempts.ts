@@ -17,11 +17,11 @@ const KEYS = ["max", "window", "by"];
 const BY = /^(?:email|context\.[A-Za-z_][A-Za-z0-9_]*)$/;
 
 /** Whether `max` can be the `max` of a limit. */
-const isLimitMax = (max: unknown): boolean =>
+export const isLimitMax = (max: unknown): boolean =>
 	Number.isSafeInteger(max) && (max as number) > 0;
 
 /** Why `window` cannot be the window of a limit, or `undefined`. */
-function windowProblem(window: unknown): string | undefined {
+export function windowProblem(window: unknown): string | undefined {
 	const problem = durationProblem(window, '{ "minutes": 15 }');
 	if (problem !== undefined) return problem;
 	const seconds = Object.entries(window as Record<string, number>).reduce(

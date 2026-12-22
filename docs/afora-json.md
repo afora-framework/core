@@ -1328,6 +1328,31 @@ A `{name}` segment of a route path is a scalar key of the input, read from the p
 
 A use case that reads with `get`, sets cookies, takes a sensitive value or gives tokens cannot be idempotent (`invalid_idempotent`). A sensitive value inside a record or a nested blueprint is found when the use case is declared, not by the validator.
 
+### Limits of a use case
+
+`"limits"` beside `access` says how many times a use case may be called in a window of time (experimental, see [Limiting calls](auth.md#limiting-calls)):
+
+```json afora:partial
+{
+	"useCases": {
+		"BuyTicket": {
+			"generic": "create",
+			"repository": "Tickets",
+			"access": { "scopes": ["tickets:buy"] },
+			"limits": [
+				{
+					"max": 4,
+					"per": ["subject", "input.eventId"],
+					"window": { "days": 1 }
+				}
+			]
+		}
+	}
+}
+```
+
+For a use case written in the spec, the keys of `per` are checked against its input and the context of the commands that have it, or its own; for a standard one, only the shape is, and the generated code checks the rest when it loads (`invalid_limits`). Where the counts live is not in the file: it is `configure({ counter })`.
+
 ## Catalogs: providers, stages, event policies and services
 
 A provider, a stage, an event policy or a service that is not built in is not part of the spec. The spec names it (`"provider": { "use": "drizzle", "options": {...} }`, `{ "sink": "hono" }`, `"events": { "policy": "audit" }`, `"services": { "mail": { "use": "smtpMail" } }`) and a catalog, a codegen option, says which module and export make it.

@@ -102,9 +102,10 @@ export const UseCaseInvalidCredentials = exceptionOf({
 
 /**
  * A limit was reached: too many failed attempts to sign in, or too many
- * requests for a link (`attempts`). A 429 with `Retry-After`. `details.code`
- * is `"too_many_attempts"`, and `details.retryAfter` the seconds until the
- * window ends. It never says whether an account exists.
+ * requests for a link (`attempts`), or too many calls of a use case
+ * (`limits`). A 429 with `Retry-After`. `details.code` is
+ * `"too_many_attempts"` or `"limit_reached"`, and `details.retryAfter` the
+ * seconds until the window ends. It never says whether an account exists.
  */
 export const UseCaseLimitReached = exceptionOf({
 	layer: ExceptionLayers.UseCase,

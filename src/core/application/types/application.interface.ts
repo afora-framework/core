@@ -45,6 +45,7 @@ import type { ITracer } from "../../tracing/tracing";
 import type { ServiceFactories, ServiceOptions } from "../../use-case/service";
 import type { UseCaseStepDescription } from "../../use-case/steps/types/steps.interface";
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
+import type { UseCaseLimit } from "../../use-case/types/limits.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type {
 	AnyExceptionClass,
@@ -877,6 +878,8 @@ export interface UseCaseDescription {
 	readonly route?: RouteDeclaration;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access?: AccessDeclaration;
+	/** How many times it may be called, from the `limits` setting. */
+	readonly limits?: readonly UseCaseLimit[];
 	/** Present when a call repeated with the same key is answered once. */
 	readonly idempotent?: true;
 	/**

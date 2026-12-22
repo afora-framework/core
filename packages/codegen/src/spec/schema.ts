@@ -1425,6 +1425,21 @@ const UseCaseIdempotent = Type.Boolean({
 		"A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency.",
 });
 
+const UseCaseLimits = Type.Array(
+	Type.Object(
+		{
+			max: Type.Integer({ minimum: 1 }),
+			per: Type.Union([Type.String(), Type.Array(Type.String())], {
+				description:
+					'"subject", "claims.<name>", "context.<key>" or "input.<key>"; a list counts the values together.',
+			}),
+			window: Duration("1 second to 366 days."),
+		},
+		{ additionalProperties: false },
+	),
+	{ minItems: 1, description: "Calls past max in the window get a 429." },
+);
+
 const GenericUseCaseDeclaration = Type.Object(
 	{
 		generic: Type.String({
@@ -1448,6 +1463,7 @@ const GenericUseCaseDeclaration = Type.Object(
 		route: Type.Optional(UseCaseRoute),
 		access: Type.Optional(UseCaseAccess),
 		idempotent: Type.Optional(UseCaseIdempotent),
+		limits: Type.Optional(UseCaseLimits),
 	},
 	{
 		additionalProperties: false,
@@ -1464,6 +1480,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 		route: Type.Optional(UseCaseRoute),
 		access: Type.Optional(UseCaseAccess),
 		idempotent: Type.Optional(UseCaseIdempotent),
+		limits: Type.Optional(UseCaseLimits),
 		versioned: Type.Optional(
 			Type.Boolean({
 				default: false,

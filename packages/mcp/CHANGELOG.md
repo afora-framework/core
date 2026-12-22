@@ -3,7 +3,8 @@
 ## Unreleased
 
 - `afora_project` and `afora_spec_validate` give the note `owner_not_declared`, for an operation that may lack an owner. The receipt gives it too, unless it already says that the operation has no `owner` beside others that do (#271).
-- The `guarantees` of a change have the `attempts` of `login` and `emailLinkStart`: taking them out, a larger `max` or a shorter `window` is a loss (#272).
+- The `guarantees` of a change have the `attempts` of `login` and `emailLinkStart`: taking them out, a larger `max` or a shorter `window` is a loss (#272). So do the `limits` of a use case (#276).
+- The operations of `afora_project` have their `limits` (#276).
 - A tool refused by a limit answers a problem of status 429, with `code` and `retryAfter` (#272).
 
 ## 27.2.0-beta.3 — 2026-12-22

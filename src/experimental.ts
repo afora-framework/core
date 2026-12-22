@@ -129,6 +129,11 @@ export type {
 // `compile`, and its second parameter (`source`, a name for the error) has
 // been reviewed.
 export { useCaseTargetOf } from "./core/use-case/target";
+// promote when: with `memoryCounter`, the `limits` of a use case.
+export type {
+	UseCaseLimit,
+	UseCaseLimitKey,
+} from "./core/use-case/types/limits.interface";
 // promote when: with `useCaseOriginOf`, the type of what it gives.
 export type { UseCaseOriginInfo } from "./core/use-case/types/plugin.interface";
 // promote when: the ready-made sessions (`login`, `refresh`, `logout`) are

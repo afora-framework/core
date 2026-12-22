@@ -1107,7 +1107,8 @@ The caller is authenticated but may not call the operation: it lacks a
 scope the `access` of the operation asks for (`details.reason` is
 `"scope"`, with the missing `scopes`), the call names no tenant to hold it
 in, or a use case it runs would work in another one than the one checked
-(`"tenant"`), or is not the owner (`"owner"`). A 403.
+(`"tenant"`), or is not the owner (`"owner"`), or
+nothing says whose count a `limits` of the operation is (`"limit"`). A 403.
 
 ### GetMaker
 
@@ -3634,9 +3635,10 @@ What a use case made by a plugin throws for credentials that do not match, unles
 *const* · tier: stable · `import { UseCaseLimitReached } from "@afora/core"`
 
 A limit was reached: too many failed attempts to sign in, or too many
-requests for a link (`attempts`). A 429 with `Retry-After`. `details.code`
-is `"too_many_attempts"`, and `details.retryAfter` the seconds until the
-window ends. It never says whether an account exists.
+requests for a link (`attempts`), or too many calls of a use case
+(`limits`). A 429 with `Retry-After`. `details.code` is
+`"too_many_attempts"` or `"limit_reached"`, and `details.retryAfter` the
+seconds until the window ends. It never says whether an account exists.
 
 ### UseCaseMaker
 
@@ -6776,7 +6778,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 99 exports.
+Tier: experimental (may change in any release). 101 exports.
 
 ### CommandTransactionInfo
 
@@ -7313,6 +7315,20 @@ column before, from a statement of your own (`app.migrate` does not add it);
 until then, keep `Delivery`. Register it in the
 place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
 `entities: { Delivery: TracedDelivery }`.
+
+### UseCaseLimit
+
+*interface* · tier: experimental · `import type { UseCaseLimit } from "@afora/core/experimental"`
+
+How many times a use case may be called through an output in a window of
+time, before a 429 (`UseCaseLimitReached`).
+
+### UseCaseLimitKey
+
+*type* · tier: experimental · `import type { UseCaseLimitKey } from "@afora/core/experimental"`
+
+One thing a limit counts by: the `subject` of the caller, one of their
+claims, a key of the context or a key of the input.
 
 ### UseCaseOriginInfo
 
