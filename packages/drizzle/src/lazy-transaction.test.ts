@@ -275,6 +275,61 @@ describe("a transaction begins at its first operation", () => {
 		expect(sent).toEqual([]);
 	});
 
+	for (const transactions of ["lazy", "eager"] as const) {
+		it(`a nested transaction still open at the end rolls back before the commit, with ${transactions} (#604)`, async () => {
+			const { transaction, over, titles } = await setup({ transactions });
+			const wrote = Promise.withResolvers<void>();
+			const go = Promise.withResolvers<void>();
+			let left: Promise<unknown> = Promise.resolve();
+			let closed = false;
+			await transaction(async (notes, tx) => {
+				await notes.create({ title: "kept" });
+				left = nested(tx, (inner) =>
+					nested(inner, async (innermost) => {
+						await over(innermost).create({ title: "left" });
+						wrote.resolve();
+						await go.promise;
+						await over(innermost).create({ title: "late" });
+					}),
+				).catch((error: unknown) => {
+					closed = true;
+					return error;
+				});
+				await wrote.promise;
+			});
+			// Its work still waits, and it is over already.
+			expect(closed).toBe(true);
+			const error = await left;
+			expect(error).toBeInstanceOf(InvalidRepositoryDeclaration);
+			expect(String((error as Error).message)).toContain("has ended");
+			const before = sent.length;
+			go.resolve();
+			await sleep(10);
+			expect(sent.length).toBe(before);
+			expect(await titles()).toEqual(["kept"]);
+		});
+
+		it(`one still open when the work around it fails rolls back too, with ${transactions} (#604)`, async () => {
+			const { transaction, over, titles } = await setup({ transactions });
+			const wrote = Promise.withResolvers<void>();
+			let left: Promise<unknown> = Promise.resolve();
+			const failure = new Error("The work failed.");
+			await expect(
+				transaction(async (_, tx) => {
+					left = nested(tx, async (inner) => {
+						await over(inner).create({ title: "left" });
+						wrote.resolve();
+						await new Promise(() => {});
+					}).catch((error: unknown) => error);
+					await wrote.promise;
+					throw failure;
+				}),
+			).rejects.toBe(failure);
+			expect(await left).toBeInstanceOf(InvalidRepositoryDeclaration);
+			expect(await titles()).toEqual([]);
+		});
+	}
+
 	it("refuses another value of the option (#604)", () => {
 		expect(() =>
 			drizzleProvider({

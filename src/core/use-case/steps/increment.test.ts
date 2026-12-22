@@ -185,6 +185,41 @@ describe.each(RUNNERS)("increment, on %s", (_, { stepsCase }) => {
 		expect((await Counters.findById(ID as never))?.used).toBe(1);
 	});
 
+	test("it adds to a row a find holds, against a limit (#605, #606)", async () => {
+		const provider = inMemoryProvider();
+		const Counters = countersOf({ provider });
+		const Case = counting(Counters, {}, [
+			{ find: "counters.findById", args: ["$input.id"], lock: true, as: "row" },
+			{ ensure: "exists", value: "$row", error: NoCounter },
+			{ ensure: "lessThan", value: "$row.used", other: 3, error: NoCounter },
+		]);
+		const Counting = commandOf({
+			name: "Counting",
+			context: blueprintOf((ctx) => ({ tenantId: ctx.string })),
+			useCases: { create: counting(Counters, { create: fresh }), count: Case },
+			transaction: true,
+		} as never) as unknown as {
+			run(...args: unknown[]): Promise<unknown>;
+		};
+		const call = (operation: string) =>
+			Counting.run(
+				operation,
+				{ id: ID, tenant: "a" },
+				{ context: { tenantId: "a" } },
+			);
+		await call("create");
+		const calls = await Promise.allSettled(
+			Array.from({ length: 6 }, () => call("count")),
+		);
+		expect(calls.filter(({ status }) => status === "fulfilled")).toHaveLength(
+			2,
+		);
+		expect((await Counters.findById(ID as never))?.used).toBe(3);
+		expect(invalidStep(() => counting(Counters, { lock: true })).code).toBe(
+			"invalid_step",
+		);
+	});
+
 	test("what is wrong in one is refused when declared (#605)", () => {
 		const refused = (step: object, Counters: unknown = countersOf()) =>
 			invalidStep(() => counting(Counters, step));
