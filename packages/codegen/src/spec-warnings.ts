@@ -9,6 +9,7 @@ import { ENSURE_KINDS } from "./ensure-kinds";
 import { comparedReadOf } from "./expression";
 import { loginsWithoutRefresh } from "./generic-token";
 import { everyStepOf, listsOf } from "./nested-steps";
+import { unreadableTokenChecks } from "./output";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
 import type { ResolvedSpec, SpecIssue } from "./spec/types";
@@ -355,7 +356,11 @@ export function warningsOf(
 	}
 	try {
 		if (isObject(input)) {
-			warnings.push(...loginsWithoutRefresh(scopeOf(input, extended, [])));
+			const scope = scopeOf(input, extended, []);
+			warnings.push(
+				...loginsWithoutRefresh(scope),
+				...unreadableTokenChecks(scope),
+			);
 		}
 	} catch {
 		// As below.

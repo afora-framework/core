@@ -347,6 +347,7 @@ export type {
 	StringConstraints,
 } from "./core/property/types/property-options.interface";
 export type {
+	InputDefaultMark,
 	IPropertyType,
 	SensitiveMark,
 	UniqueMark,

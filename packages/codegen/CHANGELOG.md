@@ -4,8 +4,11 @@
 
 - `ensure` takes an expression, experimental, validated, generated and extracted back (#358). Issue: `invalid_expression`, at the place in the tree. `read_then_write_without_transaction` reads it too. The types `StepExpressionSpec` and `StepOperandSpec` are exported.
 - Steps take `when`, and `cases` with lists of steps, experimental: validated, generated and extracted back, each issue at its place in the list (#359). What reads the steps of a spec (`actions` left out, warnings, jobs, imports) reads the lists too. In the JSON Schema, a step and an expression are `$defs.Step` and `$defs.StepExpression`.
+- The `default` of an enum makes its key optional in the input of the generated `create` and `register` (#554).
+- A required key with a `default` that nothing gives is told in the `context` of a job, the input of a schedule and that of an `enqueue` step (#554).
 - `specGraphOf`, `sliceOf`, `specOfNodes` and `findNode` read a spec as a graph: a declaration with what it refers to, in place of the whole spec (#475).
 - `validateSpec` refuses a standard `refresh` without `token.refresh` (`invalid_generic_option` at `options.token`), and `specWarnings` has the new warning `login_without_refresh_token` (#553).
+- `specWarnings` has the new warning `auth_check_without_find_by_id`, for the `auth.check` of a sink (#526).
 
 ## 27.2.0-beta.2 — 2026-12-21
 

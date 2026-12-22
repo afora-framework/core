@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 622 exports.
+Tier: stable. 623 exports.
 
 ### Access
 
@@ -1375,6 +1375,13 @@ that is not one; `source` is the plugin name, `reason` says which.
 *const* · tier: stable · `import { IncompatibleUseCasePlugin } from "@afora/core"`
 
 The use case plugin of a catalog does not satisfy the version asked for; `source` is the plugin name.
+
+### InputDefaultMark
+
+*type* · tier: stable · `import type { InputDefaultMark } from "@afora/core"`
+
+The type of an enum declared with `default`, so that the input of the
+standard `create` and `register` tells it apart: its key is optional there.
 
 ### Integer
 
@@ -4018,7 +4025,9 @@ user.destroy().isDeleted; // true
 
 A property holding one of `values`, e.g.
 `enumOf(["draft", "published"])`. Its demo value is the first one unless
-`default` says otherwise.
+`default` says otherwise. The standard `create` and `register` take a key
+with a `default` as optional and give the entity the default when the input
+leaves it out; the constructor of the entity and `update` do not use it.
 
 ### environmentOf
 
@@ -5551,7 +5560,9 @@ Greet.route.method; // "post"
 
 A property holding one of `values`, e.g.
 `enumOf(["draft", "published"])`. Its demo value is the first one unless
-`default` says otherwise.
+`default` says otherwise. The standard `create` and `register` take a key
+with a `default` as optional and give the entity the default when the input
+leaves it out; the constructor of the entity and `update` do not use it.
 
 ### exceptionOf
 

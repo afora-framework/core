@@ -145,7 +145,7 @@ function noTokenKeyInInput(
 		const [register, token] =
 			side === "token" ? [known?.get(clash), by] : [by, known?.get(clash)];
 		target.unavailable(
-			`the token of ${token} is made from "${clash}" (token.scopesFrom or token.claims), so ${register} cannot take it from its input: omit it or set it in values`,
+			`the token of ${token} is made from "${clash}" (token.scopesFrom or token.claims), so ${register} cannot take it from its input: ${target.field(clash).optional ? "omit it or set it in values" : "set it in values"}`,
 		);
 	}
 	let recorded = own.get(target.entity);
