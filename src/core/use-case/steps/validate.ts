@@ -25,6 +25,7 @@ import { MAX_RETRIES, MAX_RETRY_DELAY } from "./attempts";
 import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
 import { isStepOf } from "./kind";
 import type { StepPosition } from "./list";
+import { lockRefusal, locksInArgs } from "./locks";
 import { listsOf } from "./nested";
 import {
 	isComputedValue,
@@ -60,7 +61,7 @@ const CALLING = new Set<string>([
 
 /** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING` `catch` and `retry`. */
 const SHAPES = {
-	find: { required: ["find"], optional: ["args", "as"] },
+	find: { required: ["find"], optional: ["args", "lock", "as"] },
 	ensure: {
 		required: ["ensure", "value", "error"],
 		optional: ["other", "details"],
@@ -820,6 +821,19 @@ export function validateSteps(
 					}
 					repositoryOf(at, repository, action as string);
 					checkArgs(at, record.args);
+					if (record.lock !== undefined) {
+						const refused = lockRefusal(
+							record,
+							declaration.dependencies[repository as string],
+						);
+						if (refused) fail(at, "invalid_lock", refused);
+					} else if (locksInArgs(record)) {
+						fail(
+							at,
+							"invalid_lock",
+							'Write "lock": true beside args, not in it.',
+						);
+					}
 					break;
 				}
 				case "ensure": {

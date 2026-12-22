@@ -137,6 +137,7 @@ import {
 	type ServiceFactory,
 } from "../use-case/service";
 import { describeSteps } from "../use-case/steps/describe";
+import { locksOf } from "../use-case/steps/locks";
 import { everyStep, exceptionsOf } from "../use-case/steps/nested";
 import { interpretedStepsOf } from "../use-case/steps/run";
 import {
@@ -198,6 +199,7 @@ import {
 import { schemaLockOf, schemaLockProblemsOf } from "./schema";
 import {
 	checkCapabilities,
+	checkLocks,
 	checkTransactions,
 	deferredEnvironments,
 	deferredProvider,
@@ -2679,6 +2681,13 @@ export function applicationOf<
 							commandTransactionProvider(command as object) === instance,
 					)
 					.map(([key]) => key),
+			);
+			checkLocks(
+				name,
+				made,
+				locksOf(Object.values(useCases) as AnyUseCaseClass[]).filter(
+					({ repository }) => repository.provider === instance,
+				),
 			);
 			checkCapabilities(
 				name,

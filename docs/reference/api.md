@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 635 exports.
+Tier: stable. 637 exports.
 
 ### Access
 
@@ -2522,6 +2522,14 @@ The query of `findCursor`: as `RepositoryQuery`, with the `next` of the
 previous page as `after` in place of `offset`. `where`, `orderBy`,
 `withDeleted` and `withExpired` must stay the same from one page to the next.
 
+### RepositoryDeadlock
+
+*const* · tier: stable · `import { RepositoryDeadlock } from "@afora/core"`
+
+The database ended this call because it and another waited for rows the
+other held. Nothing of its transaction is stored: run it again. `source`
+is the repository name, or that of the provider when a transaction ended.
+
 ### RepositoryDeleteRestricted
 
 *const* · tier: stable · `import { RepositoryDeleteRestricted } from "@afora/core"`
@@ -2544,6 +2552,12 @@ No entity of the id was found; `source` is the repository name.
 *type* · tier: stable · `import type { RepositoryFindBy } from "@afora/core"`
 
 The `findBy<Key>` of `Actions`, one for each unique key: the entity, or `undefined`.
+
+### RepositoryFindByOptions
+
+*interface* · tier: stable · `import type { RepositoryFindByOptions } from "@afora/core"`
+
+The options of `findBy<Key>`.
 
 ### RepositoryFindManyBy
 

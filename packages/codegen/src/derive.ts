@@ -11,6 +11,7 @@ import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { everyStepOf, isStepOf } from "./nested-steps";
 import { isImportObject } from "./provider";
+import { lockOf } from "./read-lock";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
@@ -724,8 +725,17 @@ function deriveCommands(
 			["useCases", useCase, "implementation", "steps"],
 		]);
 	}
-	for (const [command, from] of unsafe) {
-		if (isolates(groups.get(command) ?? [], scope, draft.spec, options)) {
+	for (const command of derived) {
+		const names = groups.get(command) ?? [];
+		const checked = unsafe.get(command);
+		const from =
+			checked !== undefined && isolates(names, scope, draft.spec, options)
+				? checked
+				: // A row is held until a transaction ends, whatever the provider.
+					names
+						.filter((name) => lockOf(name, scope) !== undefined)
+						.map((name) => ["useCases", name, "implementation", "steps"]);
+		if (from.length > 0) {
 			draft.set(["commands", command, "transaction"], true, from);
 		}
 	}
