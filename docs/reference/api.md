@@ -176,6 +176,12 @@ Any use case plugin.
 
 The `response` of a use case: an object blueprint or a list.
 
+### AnyView
+
+*type* · tier: stable · `import type { AnyView } from "@afora/core"`
+
+Any view, whatever it takes and gives.
+
 ### ApplicationAlreadyStarted
 
 *const* · tier: stable · `import { ApplicationAlreadyStarted } from "@afora/core"`
@@ -544,6 +550,12 @@ The use cases of a command, by operation name.
 
 The `useCases` of a command made by a builder: the object, or a function
 of the use case plugins of its catalogs that gives it.
+
+### ComputedViewField
+
+*interface* · tier: stable · `import type { ComputedViewField } from "@afora/core"`
+
+A field of a view that a function computes from values of the source.
 
 ### ContractCallFailed
 
@@ -1707,6 +1719,19 @@ or while the steps run (a `change` or `invoke` on something that is not a
 record or has no such member, or `args` that a `run`'s `params` reject).
 `details.index` is the position of the step.
 
+### InvalidViewDeclaration
+
+*const* · tier: stable · `import { InvalidViewDeclaration } from "@afora/core"`
+
+`viewOf` was given something it cannot make a view of: `field` is the field
+of the view that is wrong, when one is, and `reason` says what.
+
+### InvalidViewValue
+
+*const* · tier: stable · `import { InvalidViewValue } from "@afora/core"`
+
+A view was given a value that is not of what it was declared over, or a function of it gave what it cannot use.
+
 ### InvalidWebhookSignature
 
 *const* · tier: stable · `import { InvalidWebhookSignature } from "@afora/core"`
@@ -1907,6 +1932,12 @@ What `moneyOf` takes. An optional amount is `optionalOf(moneyOf(...))`
 *interface* · tier: stable · `import type { MoneyValue } from "@afora/core"`
 
 An amount of money that carries its currency, as `moneyOf()` holds it.
+
+### NestedView
+
+*interface* · tier: stable · `import type { NestedView } from "@afora/core"`
+
+A field of a view that is another view, of a value of the source or of each item of a list.
 
 ### NumberConstraints
 
@@ -3254,6 +3285,14 @@ Every reference of `Scope` whose value fits `Expected` (three keys deep at most)
 
 The repository dependencies that have the action `Action`.
 
+### StepReturnValue
+
+*type* · tier: stable · `import type { StepReturnValue } from "@afora/core"`
+
+The value of a `return`: a value, or, in its place or in one of its fields,
+a view of the value `of` references, or of each item of a list
+(`{ view: PostView, of: "$post" }`, experimental).
+
 ### StepValue
 
 *type* · tier: stable · `import type { StepValue } from "@afora/core"`
@@ -3809,6 +3848,51 @@ A UUID of any version, in lower case.
 *type* · tier: stable · `import type { VersionedIdentity } from "@afora/core"`
 
 `Identity`, with `version` when `Versioned` is `true`.
+
+### View
+
+*interface* · tier: stable · `import type { View } from "@afora/core"`
+
+A view, made by `viewOf`: the blueprint of what it gives, with `present`,
+which makes it. `Source` is the value it takes.
+
+### ViewField
+
+*type* · tier: stable · `import type { ViewField } from "@afora/core"`
+
+What gives a field of a view its value.
+
+### ViewFields
+
+*type* · tier: stable · `import type { ViewFields } from "@afora/core"`
+
+The fields of a view, by the key each has in what it gives.
+
+### ViewIncludes
+
+*type* · tier: stable · `import type { ViewIncludes } from "@afora/core"`
+
+The children of a view whose source is the result of a read with `include`,
+by the name of each include: the class of the children, or `{ count: true }`
+for their number.
+
+### ViewPath
+
+*type* · tier: stable · `import type { ViewPath } from "@afora/core"`
+
+A path of the source of a view: `$.name`, `$.author.name`, or `$` for the source itself.
+
+### ViewSource
+
+*type* · tier: stable · `import type { ViewSource } from "@afora/core"`
+
+What a view is declared over: a record, an entity or a blueprint.
+
+### ViewSourceOf
+
+*type* · tier: stable · `import type { ViewSourceOf } from "@afora/core"`
+
+The value `Viewed` takes.
 
 ### WebhookSecretMissing
 
@@ -5205,6 +5289,39 @@ class (an entity too): the value is then an instance of it, told apart by
 its class, and the key is only in what is given, in `toJSON` and in what is
 stored.
 
+### viewOf
+
+*function* · tier: stable · `import { viewOf } from "@afora/core"`
+
+A view: what a response shows of a record, an entity or a blueprint, or of
+what a read with `include` gives. Each field is a path of the source
+(`"$.author.name"`), another view of a value or of each item of a list
+(`{ view: AuthorView, of: "$.author" }`), or what a function computes from
+values of the source (`{ run, fn, args, params, returns }`).
+
+It is a blueprint, so it is the `response` of a use case, or a field of
+one, as it is; `present` makes the view of a value, and so does
+`{ return: { view: PostView, of: "$post" } }` in steps. A field is optional
+when something on its path is. What the source declares sensitive is
+masked, and cannot be given to a function.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, viewOf } from "@afora/core";
+
+class Author extends entityOf(blueprintOf((ctx) => ({ name: ctx.text }))) {}
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, author: Author })),
+) {}
+
+const PostView = viewOf(Post, { title: "$.title", author: "$.author.name" });
+const author = new Author({ name: "Ana" });
+PostView.present(new Post({ title: "Hi", author })); // { title: "Hi", author: "Ana" }
+```
+
 ### withRuntime
 
 *function* · tier: stable · `import { withRuntime } from "@afora/core"`
@@ -5854,7 +5971,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 112 exports.
+Tier: adapters. 113 exports.
 
 ### ApplicationDescription
 
@@ -6354,6 +6471,12 @@ What a use case depends on, by the name it has in the application.
 *interface* · tier: adapters · `import type { UseCaseDescription } from "@afora/core/adapters"`
 
 A use case: its metadata, fields and what it depends on.
+
+### ViewDescription
+
+*interface* · tier: adapters · `import type { ViewDescription } from "@afora/core/adapters"`
+
+What a view of `viewOf` was declared with.
 
 ### WEBHOOK_SCHEMES
 
