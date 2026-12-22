@@ -32,6 +32,7 @@ export const GENERATED_FILES = [
 	"providers.ts",
 	"repositories.ts",
 	"exceptions.ts",
+	"teams.ts",
 	"use-cases.ts",
 	"commands.ts",
 	"outputs.ts",
@@ -319,8 +320,9 @@ export function generatedFileIssues(
 ): SpecIssue[] {
 	const outDir = withoutExtension(dir);
 	const generated = new Set<string>([...GENERATED_FILES, ...files.values()]);
-	// Written only for a spec with views: another may have a module of that name.
+	// Written only for a spec with views, or with teams: another may have a module of that name.
 	if (input.views === undefined) generated.delete("views.ts");
+	if (input.teams === undefined) generated.delete("teams.ts");
 	const found: { path: (string | number)[]; module: string }[] = [];
 	importedModules(input, [], found);
 	const issues: SpecIssue[] = [];

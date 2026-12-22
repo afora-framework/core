@@ -120,10 +120,7 @@ describe("catalog", () => {
 	test("lists the standard use cases, with what each needs", () => {
 		const { useCases } = catalog();
 		expect(useCases.map((useCase) => useCase.name)).toEqual(
-			// Those of a team need one, which a spec does not declare yet (#643).
-			StdUseCases.list
-				.map((plugin) => plugin.name)
-				.filter((name) => !name.startsWith("team")),
+			StdUseCases.list.map((plugin) => plugin.name),
 		);
 		expect(useCases.find((useCase) => useCase.name === "publish")).toEqual({
 			name: "publish",
@@ -232,9 +229,6 @@ describe("validation", () => {
 		const scope = { scope: { key: "teamId", context: "workspaceId" } };
 		for (const generic of ["create", "delete"])
 			expect([generic, over(generic, scope)]).toEqual([generic, refused]);
-		expect(over("teamRole", scope)).toEqual([
-			"unknown_generic@useCases.Go.generic",
-		]);
 		expect(over("list", {})).toEqual(refused);
 		expect(over("list", scope)).toEqual([]);
 		expect(

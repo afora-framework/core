@@ -13,6 +13,7 @@ import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { RepositoryScopeSpec, SpecIssue } from "./spec/types";
 import { suggestionOf } from "./suggest";
+import { repositoriesOfTeam } from "./team";
 
 const SCOPE_KEYS = ["key", "context"];
 
@@ -207,7 +208,7 @@ export function checkRepositoryScope(
 }
 
 /** The dependencies a use case declaration has, by name of declaration. */
-function dependenciesOf(decl: Decl): string[] {
+function dependenciesOf(decl: Decl, scope: Scope): string[] {
 	const { spec } = decl;
 	if (spec.generic === undefined) return stringsIn(spec.dependencies);
 	const options = isObject(spec.options) ? spec.options : {};
@@ -222,6 +223,7 @@ function dependenciesOf(decl: Decl): string[] {
 			: []),
 		...stringsIn([options.sessions, options.links]),
 		...stringsIn(options.dependencies),
+		...repositoriesOfTeam(spec, scope),
 	];
 }
 
@@ -246,7 +248,9 @@ function scopeContextOf(
 				required.set(context, from);
 			}
 			next = stringsIn(decl.spec.relations);
-		} else if (decl.kind === "useCase") next = dependenciesOf(decl);
+		} else if (decl.kind === "useCase") {
+			next = dependenciesOf(decl, scope);
+		}
 		for (const name of next) visit(scope.decls.get(name), from);
 	};
 	for (const [name, decl] of dependencies) visit(decl, name);
@@ -309,7 +313,7 @@ export function tenantContextsOf(
 		if (found?.kind !== "useCase" || seen.has(found)) return;
 		seen.add(found);
 		const named = new Map<string, Decl>();
-		for (const name of dependenciesOf(found)) {
+		for (const name of dependenciesOf(found, scope)) {
 			const dependency = scope.decls.get(name);
 			if (dependency !== undefined) named.set(name, dependency);
 		}
@@ -374,7 +378,7 @@ export function checkTenantAccess(
 	const { context } = access.tenant;
 	if (typeof context !== "string" || context === "") return;
 	const named = new Map<string, Decl>();
-	for (const name of dependenciesOf(decl)) {
+	for (const name of dependenciesOf(decl, scope)) {
 		const dependency = scope.decls.get(name);
 		if (dependency !== undefined) named.set(name, dependency);
 	}
@@ -457,6 +461,7 @@ export function checkScopeContext(
 /** The options of a standard use case that name keys of the entity, which cannot name the one of the scope. */
 const KEYED_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	create: ["omit", "values", "computed"],
+	teamCreate: ["omit", "values", "computed"],
 	register: ["omit", "values", "computed"],
 	list: ["where"],
 };

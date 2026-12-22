@@ -31,6 +31,7 @@ import {
 	type ServiceCatalogEntry,
 	type Spec,
 } from "./spec/types";
+import { describedTeams } from "./team";
 
 /** What `extractSpec` cannot know from an application. */
 export interface ExtractOptions {
@@ -1140,6 +1141,7 @@ export function extractSpec(
 		...(keys === undefined ? {} : { idempotency: keys }),
 		...describedJobs(description),
 		...describedSchedules(description),
+		...describedTeams(description),
 		...(subscriptions.length > 0
 			? { subscriptions: Object.fromEntries(subscriptions) }
 			: {}),

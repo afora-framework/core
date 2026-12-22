@@ -84,6 +84,7 @@ import {
 	type StageCatalogEntry,
 } from "./spec/types";
 import { checkSubscriptions } from "./subscriptions";
+import { checkTeams } from "./team";
 import { urlOptionProblem } from "./url-options";
 import { checkException, checkUseCase } from "./use-case";
 import {
@@ -112,6 +113,7 @@ const TOP_LEVEL_KEYS = [
 	"queues",
 	"jobs",
 	"schedules",
+	"teams",
 	"subscriptions",
 	"services",
 	"remotes",
@@ -1768,6 +1770,7 @@ function check(
 	checkIdempotency(input, scope, issues);
 	checkJobs(input, scope, issues);
 	checkSchedules(input, scope, issues);
+	checkTeams(input, scope, catalog().reservedDeclarationNames, issues);
 	checkSubscriptions(input, scope, issues);
 	checkRetriesInTransactions(scope, issues);
 	checkServiceCalls(scope, services, issues);

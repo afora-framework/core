@@ -7,7 +7,6 @@ import {
 	stageKindOf,
 } from "@afora/core/adapters";
 import { ENSURE_KINDS, type EnsureKindInfo } from "./ensure-kinds";
-import { isOfTeam } from "./team";
 
 /** The key a versioned entity adds to its identity. */
 const VERSION_KEY = "version";
@@ -315,23 +314,18 @@ function build(): Catalog {
 			"App",
 			"Providers",
 		].sort(),
-		// An afora.json does not declare the team those of a team need.
-		useCases: core.StdUseCases.list
-			.filter(({ name }) => !isOfTeam(name))
-			.map((plugin) => {
-				const { name, version, description, requires } = plugin.toJSON();
-				return {
-					name,
-					version,
-					...(description === undefined ? {} : { description }),
-					actions: requires.actions,
-					plugins: requires.plugins,
-					options: [...(GENERIC_OPTIONS[name] ?? []), "errors"],
-					...(GENERIC_IDS[name] === undefined
-						? {}
-						: { ids: GENERIC_IDS[name] }),
-				};
-			}),
+		useCases: core.StdUseCases.list.map((plugin) => {
+			const { name, version, description, requires } = plugin.toJSON();
+			return {
+				name,
+				version,
+				...(description === undefined ? {} : { description }),
+				actions: requires.actions,
+				plugins: requires.plugins,
+				options: [...(GENERIC_OPTIONS[name] ?? []), "errors"],
+				...(GENERIC_IDS[name] === undefined ? {} : { ids: GENERIC_IDS[name] }),
+			};
+		}),
 	};
 }
 
@@ -444,6 +438,9 @@ const GENERIC_IDS: Readonly<
 	emailLinkStart: NO_IDS,
 	emailLinkSend: NO_IDS,
 	emailLinkFinish: MAKES,
+	teamCreate: MAKES,
+	teamRole: NO_IDS,
+	teamRemove: NO_IDS,
 };
 
 /**
@@ -503,6 +500,17 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"verified",
 	],
 	emailLinkFinish: ["as", "links", "token", "sessions", "create", "verified"],
+	teamCreate: [
+		"team",
+		"as",
+		"omit",
+		"computed",
+		"values",
+		"relations",
+		...GENERIC_HOOKS,
+	],
+	teamRole: ["team", "as", ...GENERIC_HOOKS],
+	teamRemove: ["team", "as", ...GENERIC_HOOKS],
 };
 
 let cached: Catalog | undefined;

@@ -1,6 +1,6 @@
 /**
- * The keys of an entity whose value the caller of a standard `create` or
- * `register` chooses: those its input takes, and those the entity derives
+ * The keys of an entity whose value the caller of a standard `create`,
+ * `register` or `teamCreate` chooses: those its input takes, and those the entity derives
  * from them. The rules are those the core holds at declaration.
  */
 import { identityKeysOf } from "./catalog";
@@ -21,7 +21,7 @@ const optionsOf = ({ options }: Json): Json =>
 
 /** Whether the use case makes an entity from its input. */
 export const makesEntity = ({ generic }: Json): boolean =>
-	generic === "create" || generic === "register";
+	generic === "create" || generic === "register" || generic === "teamCreate";
 
 /** The keys the options of a `create` or a `register` keep out of its input. */
 export function keptOut(spec: Json): string[] {
