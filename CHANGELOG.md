@@ -2,7 +2,22 @@
 
 ## Unreleased
 
-### Added
+### Fixed
+
+- A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).
+### What behaves differently from beta 3
+
+- **A transaction of `@afora/drizzle` takes its connection at its first query,** no longer before the use case runs, on every asynchronous driver. A command with `transaction: true` that validates or calls a service first holds no connection meanwhile, and one that runs no query sends no `BEGIN`. The connection is still held from the first query to the end. A database that cannot be reached is now an error at the first query, and none for a call without one. `drizzleProvider({ transactions: "eager" })` keeps the behavior of before (#604).
+- **`now` is a reserved name in steps.** A step that binds it, with `as: "now"` or `item: "now"`, is refused when the use case is declared and by `validateSpec`, with `invalid_step_name`: `$now` is the time of the call. Bind another name (#609).
+- **`{ expr: { ... } }` is a computed value in steps.** An object whose only key is `expr`, and which holds an object there, was a mapping. Data of that shape goes in `{ literal: ... }`. With other keys, or when `expr` holds a reference, a list or a `literal`, it is still a mapping (#609).
+
+### Steps
+
+- `$now` is the time of the call: one ISO text in UTC for all its steps, those of an `each` included, from the clock of the application or of `withRuntime`. Experimental. See [Computed values](docs/use-cases.md#computed-values) (#609).
+- A value of a step takes an expression inside `expr`: `{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } }`. `strictSteps` types what it gives. Experimental (#609).
+- The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).
+
+### Records and entities
 
 - **`derive`, an option of `recordOf` and `entityOf`, fills a key when a new value leaves it out.** `{ derive: { slug: "title" } }` copies another key, or a path inside an object, and the copy goes through its own field. A function of the other keys works too, in TypeScript. The key becomes optional in the types of the input, in the standard `create` and `register`, in OpenAPI and in the generated client. What a repository reads is never derived. The copies are part of `afora.json` and of `describe()`. See [Derived keys](docs/records.md#derived-keys) (#416).
 - `toOpenAPI(field, { input: true })` gives the schema of what is given: a derived key is not `required` (#416).

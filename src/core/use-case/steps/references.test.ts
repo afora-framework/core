@@ -219,7 +219,7 @@ describe.each(RUNNERS)(
 				invalidStep(() =>
 					stepsCase({
 						steps: [
-							{ run: "a", fn, args: ["$later"], as: "now" },
+							{ run: "a", fn, args: ["$later"], as: "early" },
 							{ run: "b", fn, as: "later" },
 							{ return: {} },
 						],

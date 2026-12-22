@@ -3238,7 +3238,7 @@ The actions of a repository that only read.
 
 *type* · tier: stable · `import type { StepReference } from "@afora/core"`
 
-A reference to a value: `$input.email`, `$context.userId`, `$env.mail`, `$saved.tags.0`.
+A reference to a value: `$input.email`, `$context.userId`, `$env.mail`, `$now`, `$saved.tags.0`.
 
 ### StepReferenceType
 
@@ -3263,7 +3263,8 @@ The repository dependencies that have the action `Action`.
 *type* · tier: stable · `import type { StepValue } from "@afora/core"`
 
 A value of a step: a reference, a JSON literal (`{ literal: x }` for a
-string that starts with `$`) or a mapping of values. Checked at execution.
+string that starts with `$`), a mapping of values, or one computed from
+others (`{ expr: <expression> }`, experimental). Checked at execution.
 
 ### StepValueCheck
 
@@ -3271,7 +3272,8 @@ string that starts with `$`) or a mapping of values. Checked at execution.
 
 What the step value `Value` must be where `Expected` is taken: itself when
 it fits; else, for a reference, the references that would fit, and for a
-literal, `Expected`. A mapping is checked key by key, a list item by item.
+literal, `Expected`. A mapping is checked key by key, a list item by item,
+and `{ expr }` by its operands and by what it gives.
 
 ### StepsInitialScope
 

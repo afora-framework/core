@@ -944,7 +944,7 @@ const Exception = Type.Object(
 
 const StepValue = Type.Unknown({
 	description:
-		'A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.',
+		'A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.',
 });
 const StepArgs = Type.Optional(
 	Type.Union([Type.Array(StepValue), Type.String({ pattern: "^\\$" })], {
