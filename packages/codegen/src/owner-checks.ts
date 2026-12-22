@@ -142,7 +142,10 @@ export function comparesCaller(
 		}
 	}
 
-	const owner = new Set([...row].map((name) => `${name}.${key}`));
+	// A find with `include` gives the row as `entity`, beside its children.
+	const owner = new Set(
+		[...row].flatMap((name) => [`${name}.${key}`, `${name}.entity.${key}`]),
+	);
 	return (
 		checks.some(
 			({ value }) =>

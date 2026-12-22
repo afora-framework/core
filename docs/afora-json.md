@@ -786,6 +786,27 @@ In steps an owner check is `ensure equals` of the stored owner and `$context.use
 ```
 <!-- /card -->
 
+## Children with a find
+
+A `find` step takes `include`, experimental: the children to load with each entity it gives, by the name of the repository dependency that holds them. The `parents` of that repository name the one that is read.
+
+```json
+[
+	{
+		"find": "projects.findById",
+		"args": ["$input.id"],
+		"include": {
+			"languages": { "orderBy": [{ "key": "code" }], "limit": 20 },
+			"versions": { "count": true }
+		},
+		"as": "project"
+	},
+	{ "return": { "name": "$project.entity.name", "languages": "$project.languages", "versions": "$project.versions" } }
+]
+```
+
+`as` is then `{ entity, languages, versions }`, and a list of those for a read that gives a list. An include takes `where`, `orderBy`, `limit` (per entity), `count` and `by`, the key of the children that holds the parent when more than one does ([Include](repositories.md#include)). It is one query for each include, whatever the number of entities. `check` reports a dependency that is not a repository (`unknown_dependency`), a relation that no `parents` declares or an option that is wrong (`invalid_include`) and a key the children lack (`unknown_key`), each at its place. A spec does not say what a provider can do, so one that cannot read the children in one query, such as `dynamodb`, is refused when the application is declared or starts.
+
 ## A count against a limit
 
 An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>). A guard on capacity counts with a `find` of `count` and compares the count with the limit:

@@ -149,6 +149,9 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   optional `create` with the values when the id holds none; atomic, so a quota is `increment` + `ensure atMost` on its `as`),
   experimental `patch` (repository key, `id`, `set`, `where?`; bind it with `as` and check it `"exists"`), `call` (use case key, `input`) and `run` (a unique name, `fn` is
   `{ "import": "../x.ts#fn" }`, `args`; the function gets (...args, { context })). `as` binds the result.
+- Experimental: `find` takes `include`, the children to load with each entity, by repository dependency whose `parents` name the repository read:
+  `{ "find": "projects.findById", "args": ["$input.id"], "include": { "languages": { "limit": 20 }, "versions": { "count": true } }, "as": "project" }`, then
+  `$project.entity.name`, `$project.languages`. One query each, `limit` per entity; also `where`, `orderBy`, `by`. Not over `dynamodb`.
 - Experimental: any step takes `when`, a condition as above; skipped, its `as` is undefined. `{ "when": ..., "return": ... }` ends early and commits.
   `{ "cases": "$ref", "present": [steps], "absent": [steps] }` (absent: undefined or null) or `{ "cases": "$ref", "of": { "draft": [steps] }, "default": [steps] }`
   runs one list. A name bound in a list is in scope after it only when every list that does not return binds it, `default` (or both `present` and `absent`) included.

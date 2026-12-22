@@ -76,8 +76,9 @@ const BUDGET = {
 		// Raised from 22_100 with the `change` of several keys, `clear` and
 		// `clearable` (#357, #418).
 		// Raised from 22_500 with the step `patch` (#608).
-		// Raised from 22_700 with `derive` of a record and an entity (#416).
-		"afora://spec/schema": 22_800,
+		// Raised from 22_700 with `include` (#355).
+		// Raised from 23_050 with `derive` of a record and an entity (#416).
+		"afora://spec/schema": 23_150,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -299,7 +300,8 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_930 with the step increment (#605), `limits` (#276) and `lock` (#606).
 		// Raised from 2_090 with the `change` of several keys (#357).
 		// Raised from 2_215 with the step `patch` (#608).
-		'afora_schema {"kind":"useCase"}': 2_300,
+		// Raised from 2_300 with `include` (#355).
+		'afora_schema {"kind":"useCase"}': 2_335,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 641 exports.
+Tier: stable. 645 exports.
 
 ### Access
 
@@ -1372,7 +1372,8 @@ A key of the identity of an entity is changed by `set`, or listed in
 
 *type* · tier: stable · `import type { InMemoryProvider } from "@afora/core"`
 
-The provider of `inMemoryProvider`: it runs transactions, reads by cursor,
+The provider of `inMemoryProvider`: it runs transactions, reads by cursor
+and by group,
 honors expected versions, increments atomically, leaves expired records
 out, assigns `Serial` ids and the numbers of sequences, and keeps the
 tenants of scoped repositories apart.
@@ -2574,6 +2575,20 @@ The options of `findBy<Key>`.
 The `findManyBy<Key>` of `Actions`, one for each key that is not unique
 (a unique key has `findBy<Key>`): every entity holding the value.
 
+### RepositoryInclude
+
+*interface* · tier: stable · `import type { RepositoryInclude } from "@afora/core"`
+
+An include of a read: the children of each entity it gives, held by
+`repository`, whose `parents` name the repository read. With `count`, their
+number.
+
+### RepositoryIncludes
+
+*type* · tier: stable · `import type { RepositoryIncludes } from "@afora/core"`
+
+The includes of a read, by the name each one has in what it gives; `entity` is taken.
+
 ### RepositoryIncrementDeltas
 
 *type* · tier: stable · `import type { RepositoryIncrementDeltas } from "@afora/core"`
@@ -3264,6 +3279,13 @@ A core exception or one registered in the application, by name.
 
 `"users.findByEmail"`: a repository dependency and one of its read actions.
 
+### StepInclude
+
+*interface* · tier: stable · `import type { StepInclude } from "@afora/core"`
+
+An include of a `find` step: the children of each entity it gives, or, with
+`count`, their number.
+
 ### StepReadAction
 
 *type* · tier: stable · `import type { StepReadAction } from "@afora/core"`
@@ -3856,6 +3878,12 @@ A UUID of any version, in lower case.
 *const* · tier: stable · `import { WebhookSecretMissing } from "@afora/core"`
 
 None of the variables that hold a webhook secret is set (500: configuration).
+
+### WithIncludes
+
+*type* · tier: stable · `import type { WithIncludes } from "@afora/core"`
+
+An entity read with `Includes`: `{ entity, <include>: children or their number }`.
 
 ### applicationOf
 
