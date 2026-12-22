@@ -4,6 +4,7 @@
 
 - `specGraphOf`, `sliceOf`, `specOfNodes` and `findNode` read a spec as a graph: a declaration with what it refers to, in place of the whole spec (#475).
 - `patchSpec(spec, patch)`: the spec after a JSON Patch or a JSON Merge Patch, with no path or key that reaches a prototype and with limits on the operations, the patch and the result; it throws `InvalidPatch` (#468).
+- `validateSpec` refuses a standard `refresh` without `token.refresh` (`invalid_generic_option` at `options.token`), and `specWarnings` has the new warning `login_without_refresh_token` (#553).
 
 ## 27.2.0-beta.2 — 2026-12-21
 

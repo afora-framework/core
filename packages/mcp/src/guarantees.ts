@@ -163,12 +163,22 @@ function linesOf({ spec: own, extended }: CheckedGuarantees): Set<string> {
 	]);
 }
 
+/** The lines of a spec that was in the file, which may be anything: none for one nested deeper than the stack, so that it can be replaced. */
+function readable(spec: CheckedGuarantees): Set<string> {
+	try {
+		return linesOf(spec);
+	} catch (error) {
+		if (error instanceof RangeError) return new Set();
+		throw error;
+	}
+}
+
 /** What `after` no longer guarantees, and what it does that `before` did not; all of it is added with no `before`. */
 export function guaranteesOf(
 	before: CheckedGuarantees | undefined,
 	after: CheckedGuarantees,
 ): Guarantees {
-	const old = before === undefined ? new Set<string>() : linesOf(before);
+	const old = before === undefined ? new Set<string>() : readable(before);
 	const now = linesOf(after);
 	return {
 		lost: [...old].filter((line) => !now.has(line)),

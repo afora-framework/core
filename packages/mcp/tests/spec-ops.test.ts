@@ -236,6 +236,20 @@ describe("guarantees", () => {
 		expect(data.guarantees.lost).toEqual(["masked: Card.code"]);
 	});
 
+	test("a spec in the file that is nested deeper than the stack can be replaced (#468)", () => {
+		let field: unknown = "text";
+		for (let level = 0; level < 50_000; level++)
+			field = { fields: { a: field } };
+		const of = (blueprints: object) => ({
+			spec: { version: 1, blueprints } as unknown as Spec,
+			extended: {},
+		});
+		expect(guaranteesOf(of({ B: { fields: { a: field } } }), of({}))).toEqual({
+			lost: [],
+			added: [],
+		});
+	});
+
 	test("the checks a use case makes in its steps are guarantees (#468)", () => {
 		const lines = (steps: unknown[], more: object = {}) =>
 			guaranteesOf(undefined, {
@@ -341,6 +355,38 @@ describe("afora_spec_read with about", () => {
 			const issues = validateSpec({ version: 1, ...whole }, {}, HONO);
 			expect({ about, issues }).toEqual({ about, issues: [] });
 		}
+	});
+
+	test("one answer alone lacks only what it names (#468)", async () => {
+		const { client, onDisk } = await project();
+		let whole = 0;
+		for (const about of Object.keys(onDisk().useCases)) {
+			const { data } = await client.call("afora_spec_read", { about });
+			const issues = validateSpec({ version: 1, ...data.spec }, {}, HONO);
+			if (issues.length === 0) whole++;
+			// Never a mistake in what is given: a name that is not there.
+			for (const { message } of issues) {
+				const lacks = (data.names ?? []).some((name: string) =>
+					message.includes(`"${name}"`),
+				);
+				expect({ about, message, lacks }).toEqual({
+					about,
+					message,
+					lacks: true,
+				});
+			}
+			if (data.names === undefined) expect(issues).toEqual([]);
+		}
+		expect(whole).toBeLessThan(Object.keys(onDisk().useCases).length);
+	});
+
+	test("a spec no declaration can be read of is an error that says why (#468)", async () => {
+		const { client } = await project({ version: 1, blueprints: 5 });
+		const { isError, data } = await client.call("afora_spec_read", {
+			about: "B",
+		});
+		expect(isError).toBe(true);
+		expect(data).toContain("The spec cannot be read: ");
 	});
 
 	test("says what the file leaves out, and the issues of what it gives (#468)", async () => {

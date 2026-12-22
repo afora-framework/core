@@ -27,6 +27,10 @@ function aboutNode(
 	about: string,
 ) {
 	const graph = specGraphOf(spec, extended);
+	const [issue] = issues;
+	if (graph.size === 0 && issue) {
+		throw new ToolError(`The spec cannot be read: ${issue.message}`);
+	}
 	const { ids, suggestions } = findNode(graph, about);
 	const [id, ...others] = ids;
 	if (id === undefined || others.length > 0) {
