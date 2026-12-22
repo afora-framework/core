@@ -1,0 +1,199 @@
+import { isOptionalField } from "../blueprint/is-optional";
+import type { BlueprintField } from "../blueprint/types/blueprint.interface";
+import { EntitySettings, isFixedKey } from "../entity/abstract-entity";
+import { EntityClassBrand } from "../entity/event";
+import type { EntityStorageSettings } from "../entity/types/entity.interface";
+import { parseField } from "../parse/parse";
+import type { Issue } from "../parse/types/parse.interface";
+import {
+	RecordPluginHooks,
+	recordFieldDataOf,
+} from "../record/abstract-record";
+import { recordNameOf } from "../record/name";
+import { Kind } from "../symbols/kind";
+import { InvalidRepositoryPatch } from "./exceptions";
+import { isMembership, isMissingValue, prepareQuery } from "./query";
+import { REFERENCES } from "./references";
+import type { ProviderQuery } from "./types/query.interface";
+import type {
+	AnyRepositoryEntity,
+	RepositoryContext,
+	RepositoryData,
+} from "./types/repository.interface";
+
+/** The members of an entity class that run on a change, or decide what one is. */
+const OWN_CHANGES = ["onSet", "onSetAll", "set", "change"];
+
+/** Whether a class of `Entity`, below the one `entityOf` made, declares its own constructor or a member that runs on a change. */
+function ownRuleOf(Entity: object): string | undefined {
+	for (
+		let current: unknown = Entity;
+		typeof current === "function" &&
+		!Object.hasOwn(current, EntityClassBrand) &&
+		!Object.hasOwn(current, Kind);
+		current = Object.getPrototypeOf(current)
+	) {
+		const own = OWN_CHANGES.find((member) =>
+			Object.hasOwn((current as { prototype: object }).prototype, member),
+		);
+		if (own !== undefined) return `declares ${own}`;
+		// The constructor of an empty subclass takes `...args`, which counts as none.
+		if (current.length > 0) return "declares a constructor";
+	}
+	return undefined;
+}
+
+/**
+ * Why a repository of `entity` cannot have `patch`, which writes keys without
+ * reading the row: what a change of the entity runs or checks would be left
+ * out. `undefined` when it can.
+ */
+export function patchRefusalOf(
+	entity: AnyRepositoryEntity,
+): string | undefined {
+	const name = recordNameOf(entity);
+	const why = (reason: string) =>
+		`"patch" writes without reading the entity, and ${name} ${reason}: use findById, change and update.`;
+	const { change } = entity.options as { readonly change: readonly string[] };
+	if (!change.some((key) => !isFixedKey(entity, key))) {
+		return `"patch" needs a change key, and ${name} has none.`;
+	}
+	const own = ownRuleOf(entity);
+	if (own !== undefined) return why(`${own}, which it would not run`);
+	const { [RecordPluginHooks]: hooks, [EntitySettings]: settings } = entity as {
+		readonly [RecordPluginHooks]?: readonly object[];
+		readonly [EntitySettings]?: EntityStorageSettings;
+	};
+	if (hooks !== undefined && hooks.length > 0) {
+		return why("has a record plugin that runs on a change");
+	}
+	if (Object.keys(settings?.upgrade ?? {}).length > 0) {
+		return why(
+			"has upgrade steps, which a row of an older version needs first",
+		);
+	}
+	return undefined;
+}
+
+/** Whether `patch` may write `key` of `entity`: a change key, and not the one that holds the tenant. */
+export function isPatchKey(
+	entity: AnyRepositoryEntity,
+	key: string,
+	tenantKey: string | undefined,
+): boolean {
+	const { change } = entity.options as { readonly change: readonly string[] };
+	return (
+		key !== tenantKey &&
+		change.includes(key) &&
+		Object.hasOwn(entity.blueprint.properties, key) &&
+		!isFixedKey(entity, key)
+	);
+}
+
+/** What `patch` writes: the values as stored, and the keys it clears. */
+interface PatchSet {
+	readonly set: RepositoryData;
+	readonly clear: readonly string[];
+}
+
+/**
+ * `given`, checked: each key in the `change` list of the entity, each value
+ * by its property. A key that is `undefined` is left out, and `null` clears
+ * an optional one. Throws `InvalidRepositoryPatch` with every issue.
+ */
+export function patchSetOf(
+	context: RepositoryContext,
+	given: unknown,
+): PatchSet {
+	const { name: source, entity, scope } = context;
+	const fail = (reason: string, issues: readonly Issue[]): never => {
+		throw new InvalidRepositoryPatch({ source, details: { reason, issues } });
+	};
+	const entries =
+		typeof given === "object" && given !== null && !Array.isArray(given)
+			? Object.entries(given).filter(([, value]) => value !== undefined)
+			: [];
+	if (entries.length === 0) {
+		const message = "Expected an object of the values to store, by key.";
+		fail(message, [{ code: "invalid_type", path: [], message, source }]);
+	}
+	const properties = entity.blueprint.properties as Readonly<
+		Record<string, BlueprintField | undefined>
+	>;
+	const issues: Issue[] = [];
+	const set: Record<string, unknown> = {};
+	const clear: string[] = [];
+	for (const [key, value] of entries) {
+		const field = properties[key];
+		const refused =
+			key === scope?.key
+				? `holds the tenant of ${recordNameOf(entity)} and never changes`
+				: !isPatchKey(entity, key, scope?.key)
+					? `is not in the change list of ${recordNameOf(entity)}`
+					: undefined;
+		if (refused !== undefined || field === undefined) {
+			issues.push({
+				code: "undeclared_key",
+				path: [key],
+				message: `"${key}" ${refused}.`,
+				source,
+			});
+			continue;
+		}
+		if (value === null && isOptionalField(field)) {
+			clear.push(key);
+			continue;
+		}
+		const result = parseField(field, value, [key], source, true);
+		if (result.issues) issues.push(...result.issues);
+		// A property may give no value for one it takes, such as a blank text.
+		else if (result.value === undefined) clear.push(key);
+		else set[key] = recordFieldDataOf(field, result.value, REFERENCES);
+	}
+	if (issues.length > 0) {
+		const keys = [...new Set(issues.map((issue) => `"${issue.path[0]}"`))];
+		fail(`"${source}" cannot patch ${keys.join(", ")}.`, issues);
+	}
+	return { set, clear };
+}
+
+/** What the stored row must hold for a patch to be written. */
+interface PatchCondition {
+	readonly where?: NonNullable<ProviderQuery["where"]>;
+	/** The keys it must have no value for. */
+	readonly absent: readonly string[];
+}
+
+/**
+ * The `where` of the options of `patch`, which takes what `findMany` takes,
+ * but where `undefined` or `null` asks for a key with no value. Throws
+ * `InvalidRepositoryQuery` for one that is not valid.
+ */
+export function patchConditionOf(
+	context: RepositoryContext,
+	options: unknown,
+): PatchCondition {
+	const properties = context.entity.blueprint.properties as Readonly<
+		Record<string, BlueprintField | undefined>
+	>;
+	const { where } = prepareQuery(
+		context,
+		options,
+		(key, value) => recordFieldDataOf(properties[key], value, REFERENCES),
+		["where"],
+	);
+	const absent: string[] = [];
+	const present: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(where ?? {})) {
+		if (isMissingValue(value)) absent.push(key);
+		else {
+			present[key] = isMembership(value)
+				? { in: value.in.filter((item) => !isMissingValue(item)) }
+				: value;
+		}
+	}
+	return {
+		...(Object.keys(present).length === 0 ? {} : { where: present }),
+		absent,
+	};
+}

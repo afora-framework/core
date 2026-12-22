@@ -253,6 +253,20 @@ export type UseCaseStep<
 			readonly when?: StepExpression;
 	  }
 	| {
+			/** Stores keys of an entity in one atomic write that does not read it first. Experimental. */
+			readonly patch: StepRepositoryWith<Dependencies, "patch">;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValue;
+			/** The value of each change key it stores: an absent one is left as it is, and `null` clears an optional key. */
+			readonly set: { readonly [key: string]: StepValue };
+			/** What the stored entity must hold, as in `findMany`, and `null` for a key with no value; when it does not match, nothing is written and `as` is `undefined`. */
+			readonly where?: { readonly [key: string]: StepValue };
+			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
 			readonly call: UseCaseKeys<Dependencies>;
 			readonly input: StepValue;
 			readonly as?: string;
@@ -415,6 +429,20 @@ export type UseCaseStepDescription =
 	| {
 			readonly restore: string;
 			readonly value: StepValue;
+			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Stores keys of an entity in one atomic write that does not read it first. Experimental. */
+			readonly patch: string;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValue;
+			/** The value of each change key it stores: an absent one is left as it is, and `null` clears an optional key. */
+			readonly set: { readonly [key: string]: StepValue };
+			/** What the stored entity must hold, as in `findMany`, and `null` for a key with no value; when it does not match, nothing is written and `as` is `undefined`. */
+			readonly where?: { readonly [key: string]: StepValue };
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;
 			readonly retry?: StepRetry;

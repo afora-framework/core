@@ -164,6 +164,7 @@ export type {
 	RepositoryCreate,
 	RepositoryDelete,
 	RepositoryIncrement,
+	RepositoryPatch,
 	RepositoryRestore,
 	RepositoryUpdate,
 } from "./core/repository/types/repository.interface";

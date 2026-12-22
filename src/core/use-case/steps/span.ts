@@ -3,6 +3,7 @@ import type { Step } from "./actions";
 import type { StepPosition } from "./list";
 
 const KINDS = [
+	"patch",
 	"find",
 	"ensure",
 	"build",

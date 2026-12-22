@@ -9,6 +9,7 @@ type DependencyField =
 	| "update"
 	| "delete"
 	| "restore"
+	| "patch"
 	| "call";
 
 type AnyDependency<Step> = Step extends unknown

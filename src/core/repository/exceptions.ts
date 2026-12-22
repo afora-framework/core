@@ -236,6 +236,22 @@ export const InvalidRepositoryIncrement = exceptionOf({
 });
 
 /**
+ * `patch` got values it cannot store: none, a key out of the `change` list of
+ * the entity, or a value its property refuses. Its `issues` name each, so an
+ * output answers it as invalid input.
+ */
+export const InvalidRepositoryPatch = exceptionOf({
+	layer: ExceptionLayers.Repository,
+	name: "InvalidRepositoryPatch",
+	message: ({
+		reason,
+	}: {
+		readonly reason: string;
+		readonly issues: readonly Issue[];
+	}) => reason,
+});
+
+/**
  * The entity has ids the database assigns (`Serial`) and the provider does
  * not assign them (no `capabilities.generatedIds`), or gave no valid id for
  * an entity it inserted; `source` is the repository name, or the

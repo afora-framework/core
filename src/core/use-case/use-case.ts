@@ -592,7 +592,14 @@ function loggerOfCall(state: ExecutionState): ILogger | undefined {
 const states = new WeakMap<object, ExecutionState>();
 
 /** The repository methods that write. */
-const WRITES = new Set(["create", "update", "delete", "restore", "increment"]);
+const WRITES = new Set([
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+	"patch",
+]);
 
 /**
  * The transactions a call wrote in, by the providers it gives the call, which

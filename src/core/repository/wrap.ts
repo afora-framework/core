@@ -17,6 +17,7 @@ export const PROVIDER_OPERATIONS = [
 	"remove",
 	"count",
 	"increment",
+	"patch",
 	"migrate",
 ] as const satisfies readonly ProviderOperation[];
 

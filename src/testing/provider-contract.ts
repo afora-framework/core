@@ -20,6 +20,7 @@ import {
 	Serial,
 	TenantMismatch,
 } from "../index";
+import { patchCases } from "./patch-contract";
 
 /** The parts of a test runner the kit uses; `bun:test`, vitest and jest fit. */
 export interface ContractRunner {
@@ -58,6 +59,15 @@ export interface ProviderContractOptions {
 	readonly versioning?: boolean;
 	/** Run the cases of `increment`. Defaults to `provider.capabilities?.atomic`. */
 	readonly atomic?: boolean;
+	/** Run the cases of `patch`. Defaults to `provider.capabilities?.patch`. */
+	readonly patch?: boolean;
+	/**
+	 * Run the case of a `patch` of a unique key; `false` for a provider that
+	 * refuses one.
+	 *
+	 * @default true
+	 */
+	readonly patchUniqueKeys?: boolean;
 	/** Run the cases of expired records. Defaults to `provider.capabilities?.expiry`. */
 	readonly expiry?: boolean;
 	/**
@@ -118,6 +128,7 @@ export interface ProviderContractOptions {
 type GatedCapability =
 	| "versioning"
 	| "atomic"
+	| "patch"
 	| "expiry"
 	| "generatedIds"
 	| "scopes"
@@ -1665,6 +1676,21 @@ export function providerContract(
 					data.id,
 				]);
 				expect(await provider.count(context, { now: NOW })).toBe(1);
+			});
+		});
+
+		describe("patch", () => {
+			patchCases({
+				expect,
+				it: gated("patch"),
+				makeProvider,
+				contextOf: () => contextOf(),
+				scopedContextsOf,
+				row,
+				failure,
+				has: (provider, capability) =>
+					(options[capability] ?? provider.capabilities?.[capability]) === true,
+				uniqueKeys: options.patchUniqueKeys !== false,
 			});
 		});
 

@@ -22,6 +22,7 @@ import { changeShapeOf, changesFrom, checkChangeKeys } from "./change";
 import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
 import type { StepPosition } from "./list";
 import { listsOf } from "./nested";
+import { checkPatchStep, PATCH_SHAPE } from "./patch";
 import {
 	isPlain,
 	isStepName,
@@ -47,12 +48,14 @@ const CALLING = new Set<string>([
 	"update",
 	"delete",
 	"restore",
+	"patch",
 	"call",
 	"run",
 ]);
 
 /** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING` `catch` and `retry`. */
 const SHAPES = {
+	patch: PATCH_SHAPE,
 	find: { required: ["find"], optional: ["args", "as"] },
 	ensure: {
 		required: ["ensure", "value", "error"],
@@ -130,6 +133,7 @@ const WRITE_ACTIONS = new Set([
 	"delete",
 	"restore",
 	"increment",
+	"patch",
 ]);
 
 const INDEX = /^(?:0|[1-9][0-9]*)$/;
@@ -843,6 +847,20 @@ export function validateSteps(
 				case "restore": {
 					repositoryOf(at, record[kind], kind);
 					checkValue(at, record.value, "value");
+					break;
+				}
+				case "patch": {
+					repositoryOf(at, record.patch, kind);
+					checkPatchStep(
+						record,
+						useCaseDependency(record.patch),
+						(code, reason, path) => fail(at, code, reason, path),
+					);
+					checkValue(at, record.id, "id");
+					checkValue(at, record.set, "set");
+					if (record.where !== undefined) {
+						checkValue(at, record.where, "where");
+					}
 					break;
 				}
 				case "call": {
