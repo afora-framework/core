@@ -102,14 +102,14 @@
 		{
 			"code": "unknown_action",
 			"path": ["repositories", "Users", "actions", 1],
-			"message": "\"craete\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+			"message": "\"craete\" is not an action. Use create, update, delete, restore, increment, patch, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
 		}
 	],
 	"actions: findBy of a key that is not unique": [
 		{
 			"code": "unknown_action",
 			"path": ["repositories", "Users", "actions", 0],
-			"message": "\"fndByName\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+			"message": "\"fndByName\" is not an action. Use create, update, delete, restore, increment, patch, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
 		},
 		{
 			"code": "action_unknown_key",
@@ -133,12 +133,12 @@
 		{
 			"code": "unknown_action",
 			"path": ["repositories", "Users", "actions", 0],
-			"message": "\"findBy\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+			"message": "\"findBy\" is not an action. Use create, update, delete, restore, increment, patch, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
 		},
 		{
 			"code": "unknown_action",
 			"path": ["repositories", "Users", "actions", 1],
-			"message": "\"findManyBy\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+			"message": "\"findManyBy\" is not an action. Use create, update, delete, restore, increment, patch, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
 		}
 	],
 	"errors: an exception misspelled": [
@@ -181,7 +181,7 @@
 		{
 			"code": "unknown_step",
 			"path": ["useCases", "Get", "implementation", "steps", 0],
-			"message": "Unknown step; expected one of find, ensure, build, change, invoke, create, update, delete, restore, increment, call, enqueue, run, cases, each, return."
+			"message": "Unknown step; expected one of find, ensure, build, change, invoke, create, update, delete, restore, increment, patch, call, enqueue, run, cases, each, return."
 		},
 		{
 			"code": "unbound_reference",

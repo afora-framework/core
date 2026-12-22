@@ -122,6 +122,7 @@ const HANDLING: Record<string, string> = {
 	InvalidRepositoryDeclaration: DECLARATION,
 	InvalidRepositoryEntity: `${BUG} Pass an instance of the repository's entity.`,
 	InvalidRepositoryIncrement: INPUT,
+	InvalidRepositoryPatch: INPUT,
 	InvalidRepositoryQuery:
 		"Fix the query: only declared keys, a supported ordering and pagination. When the query comes from a caller, validate it first.",
 	InvalidSchemaMigration: DECLARATION,

@@ -1,5 +1,6 @@
 import { type TSchema, Type } from "typebox";
 import Compile from "typebox/compile";
+import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { recordFieldOf } from "../blueprint/record-field";
@@ -247,13 +248,15 @@ const BLUEPRINT = 2;
 const RECORD = 3;
 const UNDECLARED_FIELD = 4;
 const VARIANT = 5;
+const CLEARABLE = 6;
 type Kind =
 	| typeof PROPERTY
 	| typeof LIST
 	| typeof BLUEPRINT
 	| typeof RECORD
 	| typeof UNDECLARED_FIELD
-	| typeof VARIANT;
+	| typeof VARIANT
+	| typeof CLEARABLE;
 
 /**
  * How a field handles a value, worked out once: what it is, and what it is
@@ -269,7 +272,7 @@ interface Step {
 	 */
 	parser: ((value: unknown) => unknown) | null | undefined;
 	readonly list: AnyBlueprintList | undefined;
-	/** The step of the items of `list`, made on its first item. */
+	/** The step of the items of `list`, made on its first item, or of the field a clearable one takes besides `null`. */
 	item: Step | undefined;
 	readonly blueprint: AnyBlueprint | undefined;
 	/** The steps of the fields of `blueprint`, made on its first value. */
@@ -428,6 +431,10 @@ function parsersOf(collection: Collection): readonly Parser[] | null {
 }
 
 function stepOf(field: BlueprintField | undefined): Step {
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) {
+		return { ...UNDECLARED, kind: CLEARABLE, item: keptStepOf(cleared) };
+	}
 	const record = recordFieldOf(field);
 	const kind = isBlueprintList(field)
 		? LIST
@@ -1221,6 +1228,11 @@ function fieldAt(step: Step, value: unknown, run: Run, depth: number): unknown {
 			}
 			return REJECTED;
 		}
+
+		case CLEARABLE:
+			return value === null
+				? value
+				: fieldAt(step.item as Step, value, run, depth);
 
 		default:
 			return reject(

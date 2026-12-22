@@ -52,6 +52,7 @@ export type {
 } from "./core/application/types/application.interface";
 export { blueprintBuilderOf } from "./core/blueprint/blueprint";
 export { blueprintPluginOf } from "./core/blueprint/blueprint-plugin";
+export { clearableOf } from "./core/blueprint/clearable";
 export {
 	InvalidBlueprintValue,
 	InvalidBlueprintVariant,
@@ -413,6 +414,7 @@ export {
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryEntity,
 	InvalidRepositoryIncrement,
+	InvalidRepositoryPatch,
 	InvalidRepositoryQuery,
 	InvalidStoredSchemaVersion,
 	RepositoryConcurrencyConflict,
@@ -475,6 +477,8 @@ export type {
 	RepositoryIncrementDeltas,
 	RepositoryIncrementOptions,
 	RepositoryParent,
+	RepositoryPatchOptions,
+	RepositoryPatchSet,
 	RepositoryScope,
 	ScopedRepositoryCreateInput,
 } from "./core/repository/types/repository.interface";

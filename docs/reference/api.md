@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 637 exports.
+Tier: stable. 641 exports.
 
 ### Access
 
@@ -1636,6 +1636,14 @@ A method of a repository got a value that is not an entity of it.
 `change` list of the entity, or a value that is not a finite number. Its
 `issues` name each, so an output answers it as invalid input.
 
+### InvalidRepositoryPatch
+
+*const* · tier: stable · `import { InvalidRepositoryPatch } from "@afora/core"`
+
+`patch` got values it cannot store: none, a key out of the `change` list of
+the entity, or a value its property refuses. Its `issues` name each, so an
+output answers it as invalid input.
+
 ### InvalidRepositoryQuery
 
 *const* · tier: stable · `import { InvalidRepositoryQuery } from "@afora/core"`
@@ -2633,6 +2641,19 @@ holds the id of the parent: the repository of the parent, and what its
 `delete` does to them, once an application registers both: delete them
 with it (`"cascade"`, hard or soft as their repository deletes), or
 refuse with `RepositoryDeleteRestricted` while any is left (`"restrict"`).
+
+### RepositoryPatchOptions
+
+*interface* · tier: stable · `import type { RepositoryPatchOptions } from "@afora/core"`
+
+The options of `patch`.
+
+### RepositoryPatchSet
+
+*type* · tier: stable · `import type { RepositoryPatchSet } from "@afora/core"`
+
+What `patch` stores, by key of the `change` list of `Entity`: a key left
+out keeps its value, and `null` clears an optional one.
 
 ### RepositoryPlan
 
@@ -3942,6 +3963,15 @@ what is checked in the issues and the exception, e.g. the content type.
 The value is typed by a schema whose type is known (`Static`), else as
 `JsonValue`, as for a schema loaded at runtime. See `jsonSchemaIssues`.
 
+### clearableOf
+
+*function* · tier: stable · `import { clearableOf } from "@afora/core"`
+
+The version of `field` that takes `null` too, and gives it as `null`: the
+field of an input that changes something, where a key left out keeps what
+is stored and `null` clears it. It is always optional. A record or an entity
+has no such field: there, a key with no value is absent.
+
 ### clientOf
 
 *function* · tier: stable · `import { clientOf } from "@afora/core"`
@@ -4978,7 +5008,7 @@ const Shop = applicationOf({
 A repository of `entity` with the methods of `actions`: `findBy<Key>` for a
 unique key (`id`, `options.unique`, a `unique` property), giving the entity
 or `undefined`; `findManyBy<Key>` for any other key, giving a list;
-`create`, `update`, `delete`, `restore` (soft deletion only), `increment`, `count`, and the queries `findMany`,
+`create`, `update`, `delete`, `restore` (soft deletion only), `increment`, `patch`, `count`, and the queries `findMany`,
 `exists`, `findPage` and `findCursor`, and `forEachPage`, which walks the
 pages of a cursor query, resumably. Every method is async and reads and writes through `provider`
 (a new {@link inMemoryProvider } by default), which gets the variables of
@@ -5327,7 +5357,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 46 exports.
+Tier: stable. 47 exports.
 
 ### AnyContract
 
@@ -5606,6 +5636,15 @@ const parsed = Signup.safeParse({
 if (!parsed.issues) parsed.value.email; // "ana@example.com"
 ```
 
+### clearableOf
+
+*function* · tier: stable · `import { clearableOf } from "@afora/core/client"`
+
+The version of `field` that takes `null` too, and gives it as `null`: the
+field of an input that changes something, where a key left out keeps what
+is stored and `null` clears it. It is always optional. A record or an entity
+has no such field: there, a key with no value is absent.
+
 ### clientOf
 
 *function* · tier: stable · `import { clientOf } from "@afora/core/client"`
@@ -5868,7 +5907,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 112 exports.
+Tier: adapters. 113 exports.
 
 ### ApplicationDescription
 
@@ -5945,7 +5984,8 @@ An exception: its layer and, when declared as a string, its message.
 
 *type* · tier: adapters · `import type { FieldDescription } from "@afora/core/adapters"`
 
-What a key of a blueprint, record or environment holds.
+What a key of a blueprint, record or environment holds. `clearable` when it
+takes `null` too, as `clearableOf` makes it.
 
 ### FieldsDescription
 
@@ -6170,6 +6210,12 @@ What `IRepositoryProvider.migrate` may give. With `deferred` it did not
 apply the plan to the store (it wrote it to a file to be run later):
 `app.migrate` skips the backfill of the entity and reports it `deferred`.
 `notes` says what of the plan it left undone, for the report.
+
+### ProviderPatchOptions
+
+*interface* · tier: adapters · `import type { ProviderPatchOptions } from "@afora/core/adapters"`
+
+What `patch` of a provider gets after the values to store.
 
 ### ProviderQuery
 
@@ -6820,7 +6866,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 101 exports.
+Tier: experimental (may change in any release). 103 exports.
 
 ### CommandTransactionInfo
 
@@ -7210,6 +7256,18 @@ The `forEachPage` method of a repository, for the actions that list it.
 `increment`: adds the deltas to the numeric keys of the entity of the id
 (or the one given) in one atomic write, and gives the entity as stored.
 
+### RepositoryPatch
+
+*interface* · tier: experimental · `import type { RepositoryPatch } from "@afora/core/experimental"`
+
+`patch`: stores `set` in the entity of the id (or the one given) in one
+atomic write that does not read it first, and gives the entity as stored;
+`undefined`, with nothing written, when none has the id or it does not
+match `where`. Deleted and expired entities, and those of another tenant,
+never match.
+
+**Throws** {
+
 ### RepositoryRestore
 
 *interface* · tier: experimental · `import type { RepositoryRestore } from "@afora/core/experimental"`
@@ -7304,6 +7362,14 @@ Experimental: it may change in any release.
 What the errors of a step become, by the name of the exception: each a
 class made by `exceptionOf`, listed in `errors`, whose message needs no
 `details`. The original is its `cause`.
+
+### StepClear
+
+*type* · tier: experimental · `import type { StepClear } from "@afora/core/experimental"`
+
+The value a `change` step reads as none, which clears an optional key: a
+`null`, or with `empty` (what a form sends for a field left blank) an empty
+text too. A required key refuses it, as any value it does not take.
 
 ### StepExpression
 

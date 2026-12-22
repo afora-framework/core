@@ -50,6 +50,8 @@ export class DeclarationBuilder {
 	private readonly building = new Set<string>();
 	/** The placeholder of each opaque property, by its class. */
 	readonly opaque = new WeakMap<object, string>();
+	/** What each clearable field takes besides `null`. */
+	readonly clearable = new WeakMap<object, unknown>();
 	readonly steps: FactorySteps = new WeakMap();
 
 	constructor(private readonly scope: Scope) {}
@@ -229,7 +231,14 @@ export class DeclarationBuilder {
 					? list(built, { ...field.list })
 					: list(built);
 		}
-		return field.optional ? this.optionalField(built) : built;
+		if (!field.optional) return built;
+		const optional = this.optionalField(built);
+		if (!field.clearable) return optional;
+		const clearable = (core.clearableOf as (field: unknown) => object)(
+			optional,
+		);
+		this.clearable.set(clearable, optional);
+		return clearable;
 	}
 
 	private optionalField(built: unknown): unknown {

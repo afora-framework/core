@@ -1,3 +1,4 @@
+import { clearablePathOf } from "../blueprint/clearable-path";
 import { isFileField } from "../blueprint/files";
 import type {
 	AnyBlueprint,
@@ -172,6 +173,14 @@ export function declareRecord(
 				details: { key },
 			});
 		}
+	}
+
+	const clearable = clearablePathOf(blueprint.properties);
+	if (clearable) {
+		throw new InvalidRecordDeclaration({
+			source: name,
+			details: `"${clearable.join(".")}" is clearable, which only an input can be: a key of a record with no value is absent (use optional).`,
+		});
 	}
 
 	// A file is not stored, compared nor masked: it is read and passed on.

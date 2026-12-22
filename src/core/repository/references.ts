@@ -11,9 +11,10 @@ import {
 	isBlueprintVariant,
 	namedVariantOf,
 } from "../blueprint/variant";
-import { isEntityClass } from "../entity/entity";
+import { isEntity, isEntityClass } from "../entity/entity";
 import { isIdValue } from "../entity/id";
 import type { IdValue } from "../entity/types/id.interface";
+import type { RecordDataOptions } from "../record/abstract-record";
 import { withoutDeriving } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
 import type { ExecutionScope } from "../use-case/scope";
@@ -21,6 +22,7 @@ import {
 	InvalidRepositoryData,
 	InvalidRepositoryDeclaration,
 	RepositoryEntityNotFound,
+	UnstoredEntity,
 } from "./exceptions";
 import { findState, type RepositoryState } from "./state";
 import { callContextOf, callProviderOf } from "./tenant";
@@ -29,6 +31,28 @@ import type {
 	RepositoryData,
 } from "./types/repository.interface";
 import { upcastRows } from "./upcast";
+
+/**
+ * Stores each entity a record holds as its id; throws `UnstoredEntity` for
+ * one whose id the database is still to assign.
+ */
+export const REFERENCES: RecordDataOptions = {
+	reference: (record) => {
+		if (!isEntity(record)) return undefined;
+		const { id } = record as unknown as { readonly id?: IdValue };
+		if (id === undefined) {
+			const name = recordNameOf(record.constructor);
+			throw new UnstoredEntity({
+				source: name,
+				details: {
+					entity: name,
+					reason: `A ${name} held by another entity has no id yet: create it first, so the database assigns the id it is stored by.`,
+				},
+			});
+		}
+		return id;
+	},
+};
 
 type Plain = Readonly<Record<string, unknown>>;
 

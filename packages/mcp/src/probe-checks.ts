@@ -436,7 +436,9 @@ class Probe {
 							strings(step.args).length > 0
 							? []
 							: [step.args]
-						: [];
+						: typeof step.patch === "string"
+							? [step.where]
+							: [];
 			return textsIn(compared).some((text) => reads.has(text));
 		});
 		if (!holds && ownerInput === undefined) return;

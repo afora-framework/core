@@ -116,7 +116,7 @@ export function optionalOf(given: BlueprintField): unknown {
 		return optional;
 	}
 
-	const Property = field;
+	const Property = field as AnyPropertyConstructor;
 	if (Property.type.optional) return Property;
 
 	const base = Property.type;

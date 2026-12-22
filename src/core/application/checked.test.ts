@@ -4,6 +4,7 @@ import {
 	Access,
 	applicationOf,
 	blueprintOf,
+	clearableOf,
 	Email,
 	ExceptionLayers,
 	entityOf,
@@ -303,6 +304,27 @@ describe("checkedUseCase", () => {
 		expect(sameInput({ a: Address }, { a: Address })).toBe(true);
 		expect(sameInput({ a: Address }, { a: optionalOf(Address) })).toBe(false);
 		expect(sameInput({ a: Address }, { a: Other })).toBe(false);
+	});
+
+	test("a field that null clears is not an optional one, of any kind (#418)", () => {
+		class Address extends recordOf(blueprintOf(() => ({ x: Integer }))) {}
+		const fields: Any[] = [
+			StringProperty,
+			Address,
+			listOf(StringProperty),
+			blueprintOf(() => ({ x: Integer })),
+			variantOf("kind", { point: blueprintOf(() => ({ x: Integer })) }),
+		];
+		for (const field of fields) {
+			const [clearable, optional] = [clearableOf(field), optionalOf(field)];
+			expect(sameInput({ a: clearable }, { a: optional })).toBe(false);
+			expect(sameInput({ a: optional }, { a: clearable })).toBe(false);
+			expect(sameInput({ a: clearable }, { a: clearableOf(field) })).toBe(true);
+		}
+		const max = (size: number) =>
+			clearableOf(StringProperty.with({ max: size }) as Any);
+		expect(sameInput({ a: max(5) }, { a: max(5) })).toBe(true);
+		expect(sameInput({ a: max(5) }, { a: max(6) })).toBe(false);
 	});
 
 	test("a key that a record marks as sensitive is not one it does not (#603)", () => {
