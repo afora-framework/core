@@ -187,6 +187,8 @@ const HANDLING: Record<string, string> = {
 	UseCaseAlreadyExecuted: `${BUG} Create a new instance for each call (\`app.run\` and commands do).`,
 	UseCaseEntityConflict:
 		"An output answers 409. Pass your own error in the use case's options to name it in your domain.",
+	EmailLinkNotSent:
+		"The job tries again until the link would have expired. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
 	UseCaseEntityNotFound:
 		"An output answers 404. Pass your own error in the use case's options to name it in your domain.",
 	UseCaseInvalidCredentials:

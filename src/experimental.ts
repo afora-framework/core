@@ -94,6 +94,8 @@ export {
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
 } from "./core/output/exceptions";
+// promote when: with `emailLinkSend`, what its job fails with.
+export { EmailLinkNotSent } from "./core/use-case/exceptions";
 // promote when: a package (codegen, mcp) reads the origin of a use case class
 // instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";
@@ -106,7 +108,9 @@ export type { UseCaseOriginInfo } from "./core/use-case/types/plugin.interface";
 // promote when: the ready-made sessions (`login`, `refresh`, `logout`) are
 // promoted, once an application has run on them (#61). The stable
 // `LoginMaker` and `RefreshMaker` already name it.
-export type { StdTokenOptions } from "./std/use-cases/types";
+// promote when: the use cases of the email link are promoted, once an
+// application has run on them with limits on attempts (#272, #276).
+export type { EmailLinkMailer, StdTokenOptions } from "./std/use-cases/types";
 
 // Moved out of stable before the 27.0 freeze (#59): types unused by the
 // examples, the packages and the docs, and covered by a stable export. See

@@ -174,6 +174,37 @@ const Session = recordPluginOf("session", SessionRecord, {
 });
 
 /**
+ * The last sign-in link of an `email`, one row for each: digests of its token
+ * (`digest`) and of the cookie of the browser that asked for it (`browser`),
+ * when it was asked for and expires, and how many `uses` it had, added to by
+ * `increment`. The entity of the repository given as `links` to
+ * `emailLinkSend` and `emailLinkFinish` has it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class EmailLinkRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		email: ctx.email,
+		digest: ctx.string,
+		browser: ctx.string,
+		requestedAt: ctx.dateTime,
+		expiresAt: ctx.dateTime,
+		uses: ctx.integer,
+	})),
+	{
+		unique: ["email", "digest"],
+		sensitive: ["digest", "browser"],
+		change: ["digest", "browser", "requestedAt", "expiresAt", "uses"],
+	},
+) {}
+
+/** The last sign-in link of an email, for `links`. */
+const EmailLink = recordPluginOf("emailLink", EmailLinkRecord, {
+	description:
+		"The last sign-in link of an email, stored as digests: for the option links of the email link.",
+});
+
+/**
  * The standard plugins, by name, for `options.plugins` to pick from, as
  * `(ctx) => [ctx.publishable, ctx.taggable]`, and to resolve their
  * descriptors.
@@ -185,4 +216,5 @@ export const StdRecordPlugins = recordPluginCatalogOf(
 	Ownable,
 	Authenticatable,
 	Session,
+	EmailLink,
 );
