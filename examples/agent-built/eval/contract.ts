@@ -123,6 +123,32 @@ function withoutContractValue(value: unknown): unknown {
 	return value;
 }
 
+/** The tools of the server without the contract tool, its drafts and what says of them. */
+function toolsWithoutContract<
+	T extends {
+		readonly name: string;
+		readonly description?: string;
+		readonly inputSchema: object;
+	},
+>(tools: readonly T[]) {
+	return tools
+		.filter(({ name }) => name !== CONTRACT_TOOL)
+		.map((tool) => {
+			const schema = tool.inputSchema as T["inputSchema"] & {
+				properties?: Record<string, unknown>;
+			};
+			const properties = { ...(schema.properties ?? {}) };
+			if (tool.name === "afora_spec_upsert") {
+				for (const key of DRAFT_KEYS) delete properties[key];
+			}
+			return {
+				...tool,
+				description: withoutContractText(tool.description ?? ""),
+				inputSchema: { ...schema, properties },
+			};
+		});
+}
+
 /**
  * The server as the contexts before #467 knew it: no afora_from_contract, in
  * the list of tools, in a description or in a result, so that a `contract`
@@ -137,21 +163,7 @@ export function withoutContract(mcp: McpSession): McpSession {
 				const listed = await target.listTools(...args);
 				return {
 					...listed,
-					tools: listed.tools
-						.filter(({ name }) => name !== CONTRACT_TOOL)
-						.map((tool) => {
-							const properties = {
-								...(tool.inputSchema.properties ?? {}),
-							} as Record<string, unknown>;
-							if (tool.name === "afora_spec_upsert") {
-								for (const key of DRAFT_KEYS) delete properties[key];
-							}
-							return {
-								...tool,
-								description: withoutContractText(tool.description ?? ""),
-								inputSchema: { ...tool.inputSchema, properties },
-							};
-						}),
+					tools: toolsWithoutContract(listed.tools),
 				};
 			};
 		},
@@ -167,6 +179,28 @@ export function withoutContract(mcp: McpSession): McpSession {
 		},
 		readResource: async (uri) =>
 			withoutContractText(await mcp.readResource(uri)),
+		async authoringTools() {
+			const source = await mcp.authoringTools();
+			return {
+				tools: toolsWithoutContract(source.tools),
+				async call(name, input, extra) {
+					if (name === CONTRACT_TOOL) {
+						return {
+							isError: true,
+							content: [{ type: "text", text: `Unknown tool "${name}".` }],
+						};
+					}
+					const result = await source.call(name, input, extra);
+					return {
+						...result,
+						content: result.content.map((block) => ({
+							...block,
+							text: withoutContractText(block.text),
+						})),
+					};
+				},
+			};
+		},
 		close: () => mcp.close(),
 	};
 }
