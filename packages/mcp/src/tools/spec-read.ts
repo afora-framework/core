@@ -1,3 +1,12 @@
+import {
+	findNode,
+	type ResolvedSpec,
+	type Spec,
+	type SpecIssue,
+	sliceOf,
+	specGraphOf,
+	specOfNodes,
+} from "@afora/codegen";
 import { extractFromApp, ToolError } from "../extract";
 import { readSpec, targetSpec, validateInProject } from "../spec-file";
 import {
@@ -7,6 +16,45 @@ import {
 	type ToolDefinition,
 } from "./shared";
 
+/**
+ * One node of the complete `spec`, those it refers to and the names of the
+ * next ones, with the issues of what is given.
+ */
+function aboutNode(
+	spec: Spec,
+	extended: Readonly<Record<string, ResolvedSpec>>,
+	issues: readonly SpecIssue[],
+	about: string,
+) {
+	const graph = specGraphOf(spec, extended);
+	const [issue] = issues;
+	if (graph.size === 0 && issue) {
+		throw new ToolError(`The spec cannot be read: ${issue.message}`);
+	}
+	const { ids, suggestions } = findNode(graph, about);
+	const [id, ...others] = ids;
+	if (id === undefined || others.length > 0) {
+		const near = [...ids, ...suggestions].map((name) => `"${name}"`).join(", ");
+		throw new ToolError(
+			`${
+				id === undefined
+					? `The spec has nothing named ${JSON.stringify(about)}.`
+					: `${JSON.stringify(about)} names several.`
+			}${near === "" ? "" : ` Did you mean one of: ${near}?`}`,
+		);
+	}
+	const { nodes, names } = sliceOf(graph, id);
+	const told = issues.filter(({ path }) =>
+		nodes.some((node) => node.path.every((key, at) => path[at] === key)),
+	);
+	return {
+		about: id,
+		...specOfNodes(nodes),
+		...(names.length > 0 ? { names } : {}),
+		...(told.length > 0 ? { issues: told } : {}),
+	};
+}
+
 export const aforaSpecReadTool: ToolDefinition = {
 	name: "afora_spec_read",
 	description:
@@ -15,6 +63,10 @@ export const aforaSpecReadTool: ToolDefinition = {
 		type: "object",
 		properties: {
 			spec: { type: "string", description: SPEC_PATH_DESCRIPTION },
+			about: {
+				type: "string",
+				description: "Only this declaration and what it references.",
+			},
 			derived: {
 				type: "boolean",
 				description:
@@ -28,14 +80,34 @@ export const aforaSpecReadTool: ToolDefinition = {
 		if (args.derived !== undefined && typeof args.derived !== "boolean") {
 			throw new ToolError("`derived` must be a boolean.");
 		}
+		const { about } = args;
+		if (about !== undefined && (typeof about !== "string" || about === "")) {
+			throw new ToolError("`about` must be the name of a declaration.");
+		}
+		if (about !== undefined && args.derived !== undefined) {
+			throw new ToolError("`about` goes without `derived`.");
+		}
 		const file = await targetSpec(project, args.spec);
 		const spec = await readSpec(project, file);
 		if (spec) {
-			const { issues, notes, complete, derived } = await validateInProject(
-				project,
-				spec,
-				file,
-			);
+			const { issues, notes, complete, derived, extended } =
+				await validateInProject(project, spec, file);
+			if (about !== undefined) {
+				const slice = aboutNode(complete, extended, issues, about);
+				const held = slice.spec as Record<string, object | undefined>;
+				const filled = derived
+					.filter(({ path: [key = "", name = ""] }) =>
+						Object.hasOwn(held[key] ?? {}, name),
+					)
+					.map(({ path }) => path.join("."));
+				return {
+					source: "file",
+					path: file.path,
+					...slice,
+					// Not in the file: a pointer into one of these finds nothing.
+					...(filled.length > 0 ? { derived: filled } : {}),
+				};
+			}
 			if (args.derived === true) {
 				return {
 					source: "file",
@@ -63,6 +135,9 @@ export const aforaSpecReadTool: ToolDefinition = {
 		if (!file.isRoot) throw new ToolError(`${file.path} cannot be read.`);
 		if (project.app) {
 			const extracted = await extractFromApp(project.root, project.app);
+			if (about !== undefined) {
+				return { source: "app", ...aboutNode(extracted, {}, [], about) };
+			}
 			return {
 				source: "app",
 				app: project.app,

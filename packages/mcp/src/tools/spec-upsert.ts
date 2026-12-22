@@ -1,4 +1,4 @@
-import type { Spec } from "@afora/codegen";
+import { InvalidPatch, patchSpec, type Spec } from "@afora/codegen";
 import { ToolError } from "../extract";
 import { type Project, targetSpec } from "../spec-file";
 import { collisionsOf, compileInProject, lostBy } from "./from-contract";
@@ -209,20 +209,77 @@ async function writeDraft(args: Json, project: Project): Promise<unknown> {
 		);
 	}
 	next = withUpserts(next, upserts);
-	const saved = await saveIfValid(project, file, next as unknown as Spec, {
-		action: "added",
-		...(replaced.length > 0 ? { replaced } : {}),
-		...(assumptions.length > 0 ? { assumptions } : {}),
-		...(left.length > 0 ? { left } : {}),
-		...(source === "app" ? FROM_APP : {}),
-	});
+	const saved = await saveIfValid(
+		project,
+		file,
+		next as unknown as Spec,
+		{
+			action: "added",
+			...(replaced.length > 0 ? { replaced } : {}),
+			...(assumptions.length > 0 ? { assumptions } : {}),
+			...(left.length > 0 ? { left } : {}),
+			...(source === "app" ? FROM_APP : {}),
+		},
+		{ before: spec },
+	);
+	return withGeneration(project, file, saved, args.generate);
+}
+
+/** The lines in `accept`. */
+function acceptOf(value: unknown): readonly string[] {
+	if (value === undefined) return [];
+	if (
+		!Array.isArray(value) ||
+		!value.every((line) => typeof line === "string")
+	) {
+		throw new ToolError(
+			"`accept` must list the lines of `guarantees.lost` that the change may drop.",
+		);
+	}
+	return value;
+}
+
+/** The patch: some clients send a value with no type in the schema as its JSON. */
+function opsOf(value: unknown): unknown {
+	if (typeof value !== "string") return value;
+	try {
+		return JSON.parse(value);
+	} catch {
+		return value;
+	}
+}
+
+/** Writes the spec after a patch, unless it drops a guarantee the call does not name. */
+async function writePatch(args: Json, project: Project): Promise<unknown> {
+	for (const key of ["kind", "name", "declaration", "draft"]) {
+		if (args[key] !== undefined) {
+			throw new ToolError(`\`ops\` goes without \`${key}\`.`);
+		}
+	}
+	const accept = acceptOf(args.accept);
+	const file = await targetSpec(project, args.spec);
+	const { spec, source } = await currentSpec(project, file);
+	let next: Spec;
+	try {
+		next = patchSpec(spec, opsOf(args.ops));
+	} catch (error) {
+		if (error instanceof InvalidPatch) throw new ToolError(error.message);
+		throw error;
+	}
+	const saved = await saveIfValid(
+		project,
+		file,
+		next,
+		{ action: "patched", ...(source === "app" ? FROM_APP : {}) },
+		{ before: spec, accept },
+	);
 	return withGeneration(project, file, saved, args.generate);
 }
 
 export const aforaSpecUpsertTool: ToolDefinition = {
 	name: "afora_spec_upsert",
 	description:
-		"Adds or replaces ONE declaration in afora.json (creating the file if needed), or writes the `draft` of afora_from_contract; it validates the whole spec and writes only if it is valid, else it returns the issues and writes nothing. Declare what a declaration references first. The shape of `declaration` for a `kind`: afora_schema.",
+		"Changes afora.json with `ops`, adds or replaces ONE declaration (creating the file if needed), or writes the `draft` of afora_from_contract, only if the whole spec is valid, else returns the issues. Declare what a declaration references first. The shape of `declaration`: afora_schema.",
 	inputSchema: {
 		type: "object",
 		properties: {
@@ -240,6 +297,14 @@ export const aforaSpecUpsertTool: ToolDefinition = {
 				description:
 					"The declaration, as JSON. Its shape: afora_schema with this `kind`.",
 				type: "object",
+			},
+			ops: {
+				description: "A JSON Patch ([{ op, path, value }]) or a merge patch.",
+			},
+			accept: {
+				type: "array",
+				items: { type: "string" },
+				description: "With `ops`: the lines of `guarantees.lost` meant.",
 			},
 			draft: {
 				type: "string",
@@ -267,24 +332,36 @@ export const aforaSpecUpsertTool: ToolDefinition = {
 	readOnly: false,
 	async handle(args, project) {
 		checkGenerate(args.generate);
-		if (args.draft !== undefined) return writeDraft(args, project);
-		for (const key of ["answers", "upserts", "replace"]) {
-			if (args[key] !== undefined) {
-				throw new ToolError(`\`${key}\` goes with a \`draft\`.`);
+		if (args.draft === undefined) {
+			for (const key of ["answers", "upserts", "replace"]) {
+				if (args[key] !== undefined) {
+					throw new ToolError(`\`${key}\` goes with a \`draft\`.`);
+				}
 			}
 		}
+		if (args.ops !== undefined) return writePatch(args, project);
+		if (args.accept !== undefined) {
+			throw new ToolError("`accept` goes with `ops`.");
+		}
+		if (args.draft !== undefined) return writeDraft(args, project);
 		const upsert = upsertOf(args);
 		const { kind, name } = upsert;
 		const file = await targetSpec(project, args.spec);
 		const { spec, source } = await currentSpec(project, file);
 		const existing = collectionIn(spec as unknown as Json, COLLECTION_OF[kind]);
 		const next = withUpserts(spec as unknown as Json, [upsert]);
-		const saved = await saveIfValid(project, file, next as unknown as Spec, {
-			action: Object.hasOwn(existing, name) ? "replaced" : "added",
-			kind,
-			name,
-			...(source === "app" ? FROM_APP : {}),
-		});
+		const saved = await saveIfValid(
+			project,
+			file,
+			next as unknown as Spec,
+			{
+				action: Object.hasOwn(existing, name) ? "replaced" : "added",
+				kind,
+				name,
+				...(source === "app" ? FROM_APP : {}),
+			},
+			{ before: spec },
+		);
 		return withGeneration(project, file, saved, args.generate);
 	},
 };

@@ -255,7 +255,7 @@ A number that `create` assigns, counted from 1 inside a parent ([Sequences](repo
 
 `{ "sequence": {} }` counts in the whole repository, and a repository with a [`scope`](#tenants) counts in each tenant either way. It takes no `optional`, `list`, `with`, `fill` nor `renamedFrom`. No input takes the key: the standard use cases leave it out, and naming it in `values`, `computed` or `owner` is `invalid_generic_option`.
 
-`invalid_sequence` is a `per` that is not a required field of the entity holding a text, a number or an entity, or one that is sensitive or in `change`; a sequence in `change`; one in `unique` whose `per` is not the key of the scope of its repository; and one declared outside of an entity or inside another field. A provider that does not assign numbers (`capabilities.sequences`) is refused when the application is declared. When codegen writes the tables of the provider, it adds the one of the counters.
+`invalid_sequence` is a `per` that is not a required field of the entity holding a text, a number or an entity, or one that is sensitive or in `change`; a sequence in `change`; one in `unique` whose `per` is not the key of the scope of its repository; two repositories, extended specs included, that create its entity over one provider with other scopes, unless `per` is the key of the only one; and one declared outside of an entity or inside another field. A provider that does not assign numbers (`capabilities.sequences`) is refused when the application is declared. When codegen writes the tables of the provider, it adds the one of the counters.
 
 It is generated as `ctx.sequence({ per })` and extracted back from `describe()`.
 

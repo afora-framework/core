@@ -383,27 +383,53 @@ const usesOfNamed = (key: NamedKey, value: unknown): string[] =>
 			? strings(value.use).map((name) => `services.${name}`)
 			: [];
 
-/** The graph of `input` and of what it extends. What cannot be read is left out: it never throws for an invalid spec. */
+/**
+ * The graph of `input` and of what it extends. What cannot be read is left
+ * out: it never throws for an invalid spec, and one nested deeper than the
+ * stack, which `validateSpec` answers with an issue, gives an empty graph.
+ */
 export function specGraphOf(
 	input: unknown,
 	extended: Readonly<Record<string, ResolvedSpec>> = {},
 	options: CodegenOptions = {},
 ): Graph<SpecNode> {
+	try {
+		return graphOfSpec(input, extended, options);
+	} catch (error) {
+		if (error instanceof RangeError) return new Map();
+		throw error;
+	}
+}
+
+function graphOfSpec(
+	input: unknown,
+	extended: Readonly<Record<string, ResolvedSpec>>,
+	options: CodegenOptions,
+): Graph<SpecNode> {
 	const complete = completeSpec(input, extended, options);
 	const spec: Json = isObject(complete.spec) ? complete.spec : {};
 	const scope = scopeOf(spec, complete.extended, []);
 	const nodes = new Map<string, SpecNode>();
+	/** The derived paths, by the node they are under: `entities.Event`, or `provider`. */
+	const derived = new Map<string, (readonly (string | number)[])[]>();
+	for (const { path } of complete.derived) {
+		for (const under of path.length > 1
+			? [path.slice(0, 1), path.slice(0, 2)]
+			: [path]) {
+			const key = JSON.stringify(under);
+			const paths = derived.get(key);
+			if (paths) paths.push(path);
+			else derived.set(key, [path]);
+		}
+	}
 	const add = (node: Omit<SpecNode, "derived">) => {
 		nodes.set(node.id, {
 			...node,
 			uses: [...new Set(node.uses)],
-			derived: complete.derived
-				.map(({ path }) => path)
-				.filter(
-					(path) =>
-						node.inherited === undefined &&
-						node.path.every((segment, at) => path[at] === segment),
-				),
+			derived:
+				node.inherited === undefined
+					? (derived.get(JSON.stringify(node.path)) ?? [])
+					: [],
 		});
 	};
 
@@ -480,7 +506,9 @@ export function specGraphOf(
 /**
  * The node `id`, those it refers to until `depth` steps from it (1 by
  * default, `Infinity` for all it needs), and the ids of the nodes one step
- * further. A node that is not in the graph gives an empty slice.
+ * further. A node that is not in the graph gives an empty slice. A slice is
+ * a part of a spec to read: it is valid on its own only when `names` is
+ * empty, since what is in `names` is referred to and not given.
  */
 export function sliceOf<Node extends GraphNode>(
 	graph: Graph<Node>,

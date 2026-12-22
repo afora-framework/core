@@ -187,3 +187,12 @@ describe("codeModeTool over the authoring server", () => {
 		}
 	});
 });
+
+test("has afora_probe only when its options ask for it, as the server (#468)", async () => {
+	const names = async (options: { probe?: boolean }) =>
+		(
+			await authoringTools({ project: dir, discover: false, ...options })
+		).tools.map(({ name }) => name);
+	expect(await names({})).not.toContain("afora_probe");
+	expect(await names({ probe: true })).toContain("afora_probe");
+});

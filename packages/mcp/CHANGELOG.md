@@ -6,6 +6,12 @@
 - `afora_project` gives the `sequences` of an entity that has them, each with the key it is counted `per` (#353).
 - `codeModeTool` takes any source of tools, `{ tools, call }`, and `authoringTools` of `@afora/mcp/experimental` gives the tools of the authoring server in that shape; a failure the agent can act on reaches the code as a 400 problem with its text (#450, #451).
 - `afora_catalog` takes `about`: one entry of the catalog with the cards that use it, in place of a section (#475).
+- `afora_spec_read` takes `about`: one declaration with what it refers to (#468).
+- `afora_spec_upsert` takes `ops`, a JSON Patch or a merge patch, and `accept` (#468).
+- Every write of a spec answers `guarantees: { lost, added }`; a write with `ops` that loses one is refused unless `accept` lists it (#468).
+- The instructions and the guide point at `about` and `ops` for a change (#468).
+- `--probe` (`createServer({ probe: true })`) adds `afora_probe`: it runs the application of `afora.json` in memory and returns what does not hold (#468).
+- The subprocesses of `afora_extract`, `afora_project` and `afora_generate` no longer let Bun install a package that is missing (#468).
 
 ## 27.2.0-beta.2 — 2026-12-21
 

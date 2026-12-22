@@ -2,7 +2,7 @@ import type { CodeModeSource } from "./code-mode";
 import { ToolError } from "./extract";
 import { projectOf, type ServerOptions } from "./server";
 import type { McpToolResult } from "./sink";
-import { tools } from "./tools";
+import { toolsOf } from "./tools";
 
 /** The longest text of a tool failure that reaches a caller as `detail`. */
 const MAX_DETAIL = 4_000;
@@ -40,6 +40,7 @@ export async function authoringTools(
 	options: ServerOptions = {},
 ): Promise<CodeModeSource> {
 	const project = await projectOf(options);
+	const tools = toolsOf(options);
 	return Object.freeze({
 		tools: Object.freeze(
 			tools.map((tool) =>

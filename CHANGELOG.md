@@ -29,6 +29,14 @@
 
 - `@afora/codegen` reads a spec as a graph: `specGraphOf(spec)` gives each declaration, job, queue, schedule, subscription, service and provider with what it refers to, and `sliceOf(graph, "BuyTicket", { depth })` one of them with what it needs. `BuyTicket` of `examples/agent-built` and what it refers to are 335 tokens, where the spec is 1,098 (#475).
 - `afora_catalog` takes `about`: one entry and the cards that use it, in place of a section (#475).
+- `afora_spec_read` takes `about`: one declaration with what it refers to, the names of what those need, and the issues of what it gives, in place of the whole spec (#468).
+
+### Changing a spec without losing a guarantee
+
+- `afora_spec_upsert` takes `ops`: a JSON Patch (RFC 6902) or a JSON Merge Patch (RFC 7396) of `afora.json`. The whole spec is validated and nothing of it is sent back. A path or a key that names a prototype is refused, and the operations, the patch and the spec it gives have limits. In code, it is `patchSpec(spec, patch)` of `@afora/codegen` (#468).
+- Every write of a spec answers `guarantees: { lost, added }`: the access, the owner and the idempotency of each operation, how an output reads callers, the tenant of a repository, the transactions, the 409s and the masked fields that the spec no longer declares, or that it now does. With `ops`, a change that loses one is not written until `accept` lists it; the other writes report it and go through, as before (#468).
+- `afora mcp --probe` adds the tool `afora_probe`, off by default: it generates the application of `afora.json`, runs it in memory in a subprocess and calls each HTTP operation, and returns only what does not hold: access, owners, undeclared input, 409s, masked values, limits under calls made at once (#468). It runs only code generated from the spec. See [Calling what was built](docs/building-with-an-agent.md#calling-what-was-built).
+- The subprocesses of the MCP server no longer let Bun install a package that is missing: it is an error (#468).
 
 ### One trace per request
 
@@ -61,6 +69,8 @@ All of it is experimental.
 - `ctx.sequence({ per: "projectId" })` (`sequenceOf`) is a number `create` assigns, counted from 1 inside each value of a key of the entity, and inside each tenant of a repository with a `scope` (#353). No input takes it and it never changes. Concurrent creates get different numbers: consecutive in memory and with `@afora/drizzle`, also when a transaction rolls back; unique and increasing with `@afora/dynamodb`, where a failed create may leave a gap. The number of a removed row is not given again, and the first one follows the highest already stored. See [Sequences](docs/repositories.md#sequences).
 - A provider assigns the numbers with `capabilities.sequences`, and a repository with `create` over one without it is refused with the new `UnsupportedSequence`. `InvalidSequence` is a sequence declared wrong. `sequenceCounterOf` and `sequenceNumberOf` (`@afora/core/adapters`) help a provider of your own, and `providerContract` has the cases (#353).
 - `afora.json` has the field `{ "sequence": { "per" } }`, validated (`invalid_sequence`), generated and extracted back (#353). See [Sequences in afora.json](docs/afora-json.md#sequences).
+- Two repositories that create one entity over one provider with other scopes, and so would count a sequence apart, are refused by `applicationOf` (`InvalidRepositoryDeclaration`) and `validateSpec` (`invalid_sequence`). Counted `per` the key of the scope, they share the numbers (#353).
+- Declaring an entity reads a blueprint it holds in several places once.
 
 ### Payments
 
