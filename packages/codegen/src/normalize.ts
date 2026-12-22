@@ -365,6 +365,10 @@ function canonicalStep(step: unknown): unknown {
 	if (Object.hasOwn(copy, "run") && copy.params !== undefined) {
 		copy.params = canonicalBlueprintRef(copy.params) as Json;
 	}
+	if (Object.hasOwn(copy, "run") && copy.returns !== undefined) {
+		const field = parseField(copy.returns, [], []);
+		if (field) copy.returns = canonicalField(field);
+	}
 	return copy;
 }
 
@@ -834,6 +838,9 @@ export function compactSpec(normalized: Spec): Spec {
 			for (const { step } of everyStepOf(implementation)) {
 				if (isObject(step.params)) {
 					step.params.fields = compactFields(step.params.fields);
+				}
+				if (Object.hasOwn(step, "run") && isObject(step.returns)) {
+					step.returns = compactField(step.returns);
 				}
 			}
 		}

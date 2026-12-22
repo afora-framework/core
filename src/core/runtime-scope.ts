@@ -36,9 +36,15 @@ export const DefaultCounterKey: unique symbol = Symbol(
 	"afora.application.counter",
 );
 
+/** Key of the runtime of an application that holds its name, which the keys of its counts carry. @internal */
+export const CountingApplicationKey: unique symbol = Symbol(
+	"afora.application.counting",
+);
+
 /** The runtime services an application runs a use case with. @internal */
 export interface ApplicationRuntime extends RuntimeServices {
 	readonly [DefaultCounterKey]?: LimitCounter;
+	readonly [CountingApplicationKey]?: string;
 }
 
 /**

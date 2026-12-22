@@ -21,6 +21,7 @@ import {
 	pullEntityEvents,
 } from "./event";
 import { DeletedEntity, ImmutableEntityKey } from "./exceptions";
+import { setEntityBase } from "./is-entity";
 import { isCountedKey, sequencesOf } from "./sequence";
 import type { ValidMakers } from "./trust";
 import type {
@@ -523,3 +524,5 @@ export abstract class AbstractEntity<
 	/** The side effect of `destroy`: runs after `deletedAt` is set. */
 	protected onDestroy(): void {}
 }
+
+setEntityBase(AbstractEntity);

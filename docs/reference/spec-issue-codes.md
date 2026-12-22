@@ -163,7 +163,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | Code                   | When                                                                                                                             |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `invalid_args`         | The `args` of a `run` step are not as many as the `params` it declares.                                                          |
-| `invalid_change_key`   | A `change` step names a key that is not a change key of the record or entity it changes, or the `by` of an `increment` one that is not a number in the `change` list of the entity.                                         |
+| `invalid_change_key`   | A `change` step names a key that is not a change key of the record or entity it changes, built or found, or the `by` of an `increment` one that is not a number in the `change` list of the entity.                                         |
 | `invalid_class`        | A `build` step does not name a declared record or entity.                                                                        |
 | `invalid_import`       | An `import` is not `{ "import": "./file.ts#name" }` (module, `#`, exported name), for example the `fn` of a `run` step, an event handler, a service, a publisher or a schema upgrade. |
 | `invalid_include`      | The `include` of a `find` step names a repository whose `parents` do not name the one read, or has an option it does not take or a wrong value, or the read gives no entity (`count`, `exists`). |
@@ -176,7 +176,8 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`, or a `cases` has no list, or lists that do not go together, or an `each` has no steps, a `limit` that is not a positive integer, or `collect` without `as`, or a `catch` or a `retry` is malformed or out of its bounds, or a `try` has no steps, or an entry of its `catch` no `steps`, or one for every error is not the last. |
 | `invalid_step_name`    | The name a step binds (`as`, or the name of a `run`) is not an identifier, is reserved, or is bound twice.                       |
 | `invalid_value`        | A value of a step holds something other than JSON values and references.                                                         |
-| `unknown_method` | A `service` step names a method that the catalog entry of the service does not have in its `methods`. |
+| `type_mismatch` | A value of a step does not fit where it is given: it is of another type, it may be missing where a value is needed, or an object lacks a key. The message says what it is and what is taken. See [The types of the steps](../afora-json.md#the-types-of-the-steps). |
+| `unknown_method` | A `service` step names a method that the catalog entry of the service does not have in its `methods`, or an `invoke` one that its record does not have. |
 | `lock_without_transaction` | A `find` step with `lock` may be reached by a command without `"transaction": true`, or by a job that runs the use case with no command: nothing would hold the row. |
 | `misplaced_return`     | `return` is not the last step, or appears more than once without a `when`, or a step follows a `cases` or a `try` in which every list returns. |
 | `missing_return`       | `steps` is empty or does not end with a `return` without `when`, or with a `cases` in which every list returns. |
@@ -187,7 +188,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `unknown_action`       | A step calls an action the repository does not have, or `find` names an action that is not a read (including `forEachPage`, which cannot be a step); also an unknown action in `actions` of a repository. |
 | `unknown_dependency`   | A step names a repository, use case or environment that is not a dependency of the use case.                                     |
 | `unknown_job` | An `enqueue` step, or a schedule, names a job that is not in `jobs`. |
-| `unknown_key`          | A key is not valid where it stands (the message lists the valid ones), for any object of the spec; in a reference, the name is not declared by the input or the context. |
+| `unknown_key`          | A key is not valid where it stands (the message lists the valid ones), for any object of the spec; in a reference, the input, the context or the result of the step it reads has no such key. |
 | `unknown_step`         | A step is not an object or is of no known kind.                                                                                  |
 | `write_in_find`        | A `find` step calls a write action (such as `create` or `update`); `find` only reads.                                            |
 
@@ -305,12 +306,13 @@ These come from generating the validators or the client of a spec, not from chec
 
 ## Errors while the steps run
 
-The validator checks the steps, not the values they will get. A few things can only fail when a use case of steps runs: it then throws `InvalidUseCaseStep` (the `use-case` layer) with `details: { index, reason, code }`, `index` being the step. `invalid_comparison` and `invalid_target` never come back from `afora_spec_validate`. `invalid_args` does, as an issue (above), when the `args` of a `run` are a list of another length than its `params`; here it is what the validator cannot see: `args` that resolve to a list only when the step runs, and values a parameter rejects.
+The validator checks the steps, not the values they will get. A few things can only fail when a use case of steps runs: it then throws `InvalidUseCaseStep` (the `use-case` layer) with `details: { index, reason, code }`, `index` being the step. `invalid_comparison`, `invalid_result` and `invalid_target` never come back from `afora_spec_validate`. `invalid_args` does, as an issue (above), when the `args` of a `run` are a list of another length than its `params`; here it is what the validator cannot see: `args` that resolve to a list only when the step runs, and values a parameter rejects.
 
 | Code                 | When                                                                                                                                       |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `invalid_args`       | The args of a `run` do not match its `params`: another number of values, or a value a parameter rejects (its issues are in `details.issues`). |
 | `invalid_comparison` | An ordering `ensure` (`lessThan`, `atMost`, `atLeast`, `greaterThan`) got values that are not two finite numbers or two Dates.              |
+| `invalid_result`     | What the function of a `run` gave does not match its `returns` (the issues are in `details.issues`). |
 | `invalid_target`     | `args` did not resolve to a list, or the target of a `change` or `invoke` is not a record, or lacks the change key or public method named. |
 
 ## Warnings

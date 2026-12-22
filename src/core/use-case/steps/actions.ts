@@ -1,7 +1,11 @@
-import { isRecordClass } from "../../blueprint/record-field";
-import type { AnyBlueprint } from "../../blueprint/types/blueprint.interface";
+import { fieldOf } from "../../blueprint/callable";
+import { isRecordClass, recordFieldOf } from "../../blueprint/record-field";
+import type {
+	AnyBlueprint,
+	BlueprintField,
+} from "../../blueprint/types/blueprint.interface";
 import type { JobEnqueueOptions } from "../../delivery/job";
-import type { Issue } from "../../parse/types/parse.interface";
+import type { Issue, ParseResult } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
 import { invalidUseCaseValue } from "../use-case";
@@ -105,6 +109,33 @@ function parsedArgs(
 	}
 	const value = result.value as Record<string, unknown>;
 	return keys.map((key) => value[key]);
+}
+
+interface ParsedField {
+	safeParse(value: unknown): ParseResult<unknown>;
+}
+
+/** What the function of a `run` gave, checked by its `returns` and handled by it. */
+function parsedResult(
+	returns: unknown,
+	given: unknown,
+	invalid: (reason: string, code: string, issues?: readonly Issue[]) => never,
+): unknown {
+	const field = fieldOf(returns as BlueprintField);
+	const held = recordFieldOf(field);
+	if (held?.optional && given === undefined) return undefined;
+	// By the method of the field, so that the steps do not load the parser.
+	const parsed = (held?.record ?? (field as ParsedField)).safeParse(given);
+	if (parsed.issues === undefined) return parsed.value;
+	const { issues } = parsed;
+	const [first] = issues;
+	const at = first?.path.length ? ` "${first.path.join(".")}"` : "";
+	const more = issues.length > 1 ? ` (and ${issues.length - 1} more)` : "";
+	return invalid(
+		`the result${at} ${first?.message}${more}.`,
+		"invalid_result",
+		issues,
+	);
 }
 
 /** Runs `run` so that what it did can be undone, with the names in scope as they were. */
@@ -353,13 +384,17 @@ export async function runStep(
 	if (Object.hasOwn(step, "run")) {
 		const fn = step.fn as Method;
 		const args = list(step.args);
+		const given = await fn(
+			...(step.params === undefined
+				? args
+				: parsedArgs(step.params as AnyBlueprint, args, invalid)),
+			{ context, dependencies },
+		);
 		return {
-			result: await fn(
-				...(step.params === undefined
-					? args
-					: parsedArgs(step.params as AnyBlueprint, args, invalid)),
-				{ context, dependencies },
-			),
+			result:
+				step.returns === undefined
+					? given
+					: parsedResult(step.returns, given, invalid),
 		};
 	}
 	if (Object.hasOwn(step, "increment")) {

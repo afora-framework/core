@@ -31,7 +31,7 @@ const colliding = () => ({
 		CreateBlog: { generic: "create", repository: "Blogs" },
 		CountUsers: {
 			input: { fields: { id: "id" } },
-			response: { fields: { name: "text" } },
+			response: { fields: { name: "text?" } },
 			dependencies: { Users: "Users", posts: "Posts" },
 			implementation: {
 				steps: [

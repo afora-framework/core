@@ -36,6 +36,7 @@ import { StringProperty } from "../properties/primitives";
 import { currentHasher, type PasswordHasher, uuidv7 } from "../runtime";
 import { attemptsContextOf, attemptsOf } from "./attempts";
 import { createCompilation } from "./crud";
+import { derivedNote } from "./derived";
 import {
 	asOf,
 	checkOptions,
@@ -123,7 +124,7 @@ function noVersionInInput(
 		const [register, token] =
 			side === "version" ? [clash.by, by] : [by, clash.by];
 		target.unavailable(
-			`the refresh tokens of ${token} carry the token version "${clash.key}" (token.versionFrom), so ${register} cannot take it from its input (takesTokenKeys does not lift this): a new entity starts at its default version, set it with values`,
+			`the refresh tokens of ${token} carry the token version "${clash.key}" (token.versionFrom), so ${register} cannot take it from its input (takesTokenKeys does not lift this): a new entity starts at its default version, set it with values${derivedNote(target, clash.key)}`,
 		);
 	}
 }
@@ -148,7 +149,7 @@ function noTokenKeyInInput(
 		const [register, token] =
 			side === "token" ? [known?.get(clash), by] : [by, known?.get(clash)];
 		target.unavailable(
-			`the token of ${token} is made from "${clash}" (token.scopesFrom or token.claims), so ${register} cannot take it from its input: ${target.field(clash).optional ? "omit it or set it in values" : "set it in values"}`,
+			`the token of ${token} is made from "${clash}" (token.scopesFrom or token.claims), so ${register} cannot take it from its input: ${target.field(clash).optional ? "omit it or set it in values" : "set it in values"}${derivedNote(target, clash)}`,
 		);
 	}
 	let recorded = own.get(target.entity);

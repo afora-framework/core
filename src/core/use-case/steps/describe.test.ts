@@ -127,6 +127,35 @@ describe.each(RUNNERS)(
 			expect(JSON.parse(JSON.stringify(run))).toEqual(run);
 		});
 
+		test("the returns of a run is described as the field it is (#295)", () => {
+			const Count = class extends useCaseOf({
+				name: "Count",
+				blueprint: Empty,
+				response: Empty,
+				steps: [
+					{ run: "one", fn: () => new User({} as never), returns: User },
+					{
+						run: "all",
+						fn: () => [],
+						returns: blueprintOf((ctx) => ({ all: ctx.listOf(User) }))
+							.properties.all,
+					},
+					{ return: {} },
+				],
+			}) {};
+			const described = applicationOf({
+				name: "x",
+				entities: { User },
+				useCases: { Count },
+			} as never).describe();
+			const user = { kind: "entity", ref: "User", optional: false };
+			expect(stepsOf(described, "Count")).toMatchObject([
+				{ returns: user },
+				{ returns: { kind: "list", item: user } },
+				{},
+			]);
+		});
+
 		test("a core exception is described as { core }", () => {
 			const Core = class extends useCaseOf({
 				name: "Core",

@@ -14,6 +14,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The client takes any value for a sensitive `json`, whose mask keeps its shape, in place of text (#354).
 - A `find` step takes `include`, experimental: validated (`invalid_include`), generated and extracted back, and the actions of the repositories it names are derived (#355).
 - Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
+- `validateSpec` refuses a `register` or a `create` whose entity derives, from what the input gives, a key that a token or a proven email is read from, and the note `owner_not_declared` follows `derive` too (SEC-82). A sensitive key that a plugin adds to a nested entity counts as sensitive in `derive`. `keptFromCaller` gives the keys that each `create` and `register` keeps from its caller.
 - A record and an entity take `derive`: validated (`unknown_field`, `invalid_derive`), generated and extracted back. The generated client may leave a derived key out of what it sends (#416).
 - Steps take `try` with its `catch`, experimental: validated, generated and extracted back (#607). `specWarnings` has the new warning `unknown_handled_exception`, for a name in `on` that no known exception has.
 - Steps take `service`, experimental: validated, generated and extracted back, its dependency derived (#356). An entry of the service catalog may state its `methods`, with how many arguments each takes, which `check` verifies the steps against (`unknown_method`, `invalid_args`).
@@ -22,6 +23,8 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The step `increment`, experimental, is validated, generated and extracted back, and gives a repository with no `actions` the one it needs (#605). A key of `by` that is not a number in the `change` list of the entity is `invalid_change_key`. It counts as a write for `retry_after_write` and `read_then_write_without_transaction`.
 - The option `attempts` of `login` and `emailLinkStart`, experimental, is validated (`invalid_generic_option`), generated and extracted back (#272).
 - The `limits` of a use case, experimental, are validated (the new issue `invalid_limits`), generated and extracted back, and a generated client has `UseCaseLimitReached` in the errors of the contract (#276).
+- `validateSpec` knows what each step gives and takes, and reports a path its result lacks (`unknown_key`), a value that does not fit (`type_mismatch`) and a change key or a method the record found lacks (`invalid_change_key`, `unknown_method`). What the spec does not tell is not reported. The `path` of an issue about a reference reaches the reference (#295).
+- A `run` step takes `returns`, validated, generated and extracted back. The spec graph has what it refers to (#295).
 
 ## 27.2.0-beta.3 — 2026-12-22
 
