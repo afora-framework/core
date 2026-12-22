@@ -14,6 +14,7 @@
 - **`findById` and `findBy<Key>` have a second parameter,** so TypeScript refuses `ids.map(users.findById)`: write `ids.map((id) => users.findById(id))`. At run time the index is ignored, as before (#606).
 - **A deadlock on Postgres is a `RepositoryDeadlock`,** where it was an `UnexpectedError`: `catch` and `retry` of a step name it. One that named `UnexpectedError` for it names the new exception instead (#606).
 - **A `switch` over the operations of a provider has one more case.** `ProviderOperation`, which `wrapProvider` gives its interceptor, gains `"patch"`. Only a wrapped provider that has `patch` is called with it (#608).
+- **`strictSteps` refuses a `run` whose function has a parameter after the `args` that cannot take `{ context, dependencies }`,** which it gets there: with one arg, the `loud` of `(title: string, loud = false) => ...` was that object, and nothing said so. The type check of such a step, of the code generated from an `afora.json` too, now fails. Give the arg or wrap the function. What the function receives does not change (#610).
 
 ### Steps
 

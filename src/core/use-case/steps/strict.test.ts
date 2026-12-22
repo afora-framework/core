@@ -167,6 +167,65 @@ describe("strictSteps", () => {
 		expect([name, tag, email, nope, strings, method]).toHaveLength(6);
 	});
 
+	test("a run whose function has a parameter after the args takes what is added there (#610)", async () => {
+		const label = (title: string, loud = false) =>
+			loud ? title.toUpperCase() : title;
+		const withOptions = (title: string, _options?: { loud?: boolean }) => title;
+		const withRest = (...titles: string[]) => titles.join();
+		const inTenant = (
+			title: string,
+			{ context }: { context: { tenant: string } },
+		) => `${title}@${context.tenant}`;
+		const base = {
+			blueprint: SignUp,
+			response: blueprintOf((ctx) => ({ text: ctx.string })),
+			context: Tenant,
+			strictSteps: true,
+		} as const;
+		const args = ["$input.name"] as const;
+		class Right extends useCaseOf({
+			...base,
+			name: "Right",
+			steps: [
+				{ run: "tenant", fn: inTenant, args: ["$input.name"], as: "a" },
+				{ run: "label", fn: label, args: ["$a", true], as: "b" },
+				{ run: "wrapped", fn: (text: string) => label(text), args: ["$b"] },
+				{ run: "all", fn: (...all: unknown[]) => all.length, args: ["$b"] },
+				{ return: { text: "$b" } },
+			],
+		}) {}
+		const { text } = await new Right(
+			{
+				name: "Ana",
+				email: "ana@example.com",
+				plainPassword: "secret",
+				age: 30,
+				address: { zip: "1" },
+				tags: [],
+			},
+			{ context: { tenant: "acme" } },
+		).execute();
+		expect(text).toBe("ANA@ACME");
+		// Declared, not called.
+		const declare = () =>
+			useCaseOf({
+				...base,
+				name: "Wrong",
+				steps: [
+					// @ts-expect-error: loud would get { context, dependencies }
+					{ run: "label", fn: label, args },
+					// @ts-expect-error: and so would the options, which share no key with it
+					{ run: "options", fn: withOptions, args: ["$input.name"] },
+					// @ts-expect-error: and the rest
+					{ run: "rest", fn: withRest, args: ["$input.name"] },
+					// @ts-expect-error: and a parameter with no arg
+					{ run: "greet", fn: greet, args: ["$input.name"] },
+					{ return: { text: "$input.name" } },
+				],
+			});
+		expect(declare).toBeFunction();
+	});
+
 	test("TypeScript rejects wrong references, args and values", () => {
 		// Declared, not called: the runtime would reject some of them too.
 		const declare = () => [
