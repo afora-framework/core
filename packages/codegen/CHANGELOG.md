@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `specGraphOf`, `sliceOf`, `specOfNodes` and `findNode` read a spec as a graph: a declaration with what it refers to, in place of the whole spec (#475).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
