@@ -292,7 +292,7 @@ export const BoxOffice = commandOf({
 
 | `per`             | Counts per                                                                                                                          |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `"subject"`       | who calls, with the claim `iss` when there is one. Needs an `access` that asks who calls, if only `{}`                              |
+| `"subject"`       | who calls, with the claim `iss` when the authenticator gives one. Needs an `access` that asks who calls, if only `{}`                              |
 | `"claims.<name>"` | a claim of who calls, such as an organization. Needs the same                                                                       |
 | `"context.<key>"` | a key of the context, such as the address of the caller. [Where it comes from](#limiting-attempts) decides whether it can be forged |
 | `"input.<key>"`   | a key of the input, as its property gives it: `ctx.email` trims and lowercases, a `string` does not                                 |
@@ -302,7 +302,8 @@ export const BoxOffice = commandOf({
 - **Every call that gets there counts,** also one that fails later and one repeated with an [idempotency key](idempotency.md). They are counted in the order declared, and the first limit that is passed refuses the call, which then spends none of the others. For failed sign-ins only, use [`attempts`](#limiting-attempts).
 - **A key without a value never shares a count.** A key of the input or of the context must be required, scalar and not sensitive, or the declaration is refused. A value that its property refuses is the usual 400 of the use case, and the call counts nowhere. A claim the caller lacks, or a blank text, is a 403 (`Forbidden`, with `details.reason` `"limit"`).
 - **The answer** is the 429 of [Limiting attempts](#limiting-attempts), with the `code` `"limit_reached"`. The operation has `UseCaseLimitReached` among its `errors`, so the OpenAPI document and the generated clients know it. A contract you write yourself lists it in its `errors`.
-- **The counts** live in the same counter as those of `attempts`, with the same rules: fixed windows, in the memory of the application unless you give one that the instances share, only a digest of the values, and a call refused when the counter fails, which the error `limit-not-counted` of the log tells. Each operation counts on its own, `BoxOffice.buy` here.
+- **The counts** live in the same counter as those of `attempts`, with the same rules: fixed windows, in the memory of the application unless you give one that the instances share, only a digest of the values, and a call refused when the counter fails, which the error `limit-not-counted` of the log tells. Each operation of each application counts on its own, `BoxOffice.buy` here. Applications that share a counter need [different names, or a prefix for each](#limiting-attempts).
+- **Several issuers.** The tokens afora reads itself (`auth.jwt`, `jwtOf`) keep the issuer out of the claims, so `"subject"` counts by the subject alone. If an application accepts callers of several issuers, its authenticator must put `iss` in the claims, or make each subject unique among them, as for an [idempotency key](idempotency.md#whose-key-it-is).
 
 ## In the OpenAPI document
 
@@ -931,7 +932,7 @@ const UNDO = `
 		redis.call("DECR", KEYS[1])
 	end`;
 
-// A prefix per application: two that share a store must not share a count.
+// A prefix per application, for two of the same name or without one.
 const keyOf = (key: string) => `store:${key}`;
 
 const counter: LimitCounter = {
@@ -949,6 +950,7 @@ configure({ counter });
 ```
 
 - **`add` is one atomic operation.** Reading a count and writing it back lets attempts made at the same time pass. `limitCounterContract` of `@afora/core/experimental` checks a counter in your test runner: `limitCounterContract({ describe, it, expect }, () => counter)`.
+- **Applications of different names count apart in a shared counter:** the name is in every key. Two of the same name, and outputs served without `applicationOf`, are one to it, so a sign-in in one would forgive the attempts at the other: give each a prefix of its own in the counter, as `keyOf` does above.
 - **It does not write in the transaction of the command.** A refused attempt rolls that back, and its count has to stay. A counter over your database uses a connection of its own.
 - **A key holds no email and no address,** only a SHA-256 of them. That keeps them out of the store and its logs, but it is not a secret: whoever reads the store can check whether an email they already have is there.
 

@@ -4,6 +4,7 @@
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
+- `guarantees` tells a check of a key together with the earlier step that set it, so adding such a step before a check is told. The rows a use case holds are read from its steps only, not from a value written as one.
 - `guarantees` tells what a `patch` step takes of the caller and the errors it catches, and `afora_catalog` lists the action (#608).
 - The `guarantees` of a change have the keys that a `create` or a `register` keeps from its caller, so one that a new `derive` fills from the input is told as lost (SEC-82).
 - `afora_project` gives what an entity derives in `derive`, and says when the application and `afora.json` differ on it. The input schema of a tool does not require a derived key (#416).

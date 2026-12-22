@@ -639,6 +639,167 @@ describe("guarantees", () => {
 		expect(lost(attempt([], [away]), attempt([], [away]))).toEqual([]);
 	});
 
+	describe("SEC-83: a check of a key an earlier step set", () => {
+		const find = (as = "post") => ({
+			find: "posts.findById",
+			args: ["$input.id"],
+			as,
+		});
+		const own = (reference = "$post.ownerId") => ({
+			ensure: "equals",
+			value: reference,
+			other: "$context.userId",
+			error: "NotFound",
+		});
+		const set = (target = "$post", key = "ownerId", more: object = {}) => ({
+			change: target,
+			key,
+			value: "$context.userId",
+			...more,
+		});
+		const patch = {
+			patch: "posts",
+			id: "$input.id",
+			set: { ownerId: "$context.userId" },
+		};
+		const update = (value = "$post") => ({ update: "posts", value });
+		const item = { each: "$all", item: "one" };
+		const ensures = expect.stringMatching(/^owner: Edit ensures /);
+
+		test.each<[string, object[], object[]]>([
+			["key and value", [find(), own()], [find(), set(), own()]],
+			[
+				"keys and from",
+				[find(), own()],
+				[
+					find(),
+					{
+						change: "$post",
+						keys: ["ownerId"],
+						from: { ownerId: "$context.userId" },
+					},
+					own(),
+				],
+			],
+			[
+				"another name of the value",
+				[find(), own()],
+				[find(), set("$post", "title", { as: "same" }), set("$same"), own()],
+			],
+			[
+				"the item of a list",
+				[find("all"), { ...item, steps: [own("$one.ownerId")] }],
+				[
+					find("all"),
+					{ each: "$all", item: "other", steps: [set("$other")] },
+					{ ...item, steps: [own("$one.ownerId")] },
+				],
+			],
+			["a patch read again", [find(), own()], [patch, find(), own()]],
+			[
+				"an update read again",
+				[find(), own()],
+				[find("first"), set("$first"), update("$first"), find(), own()],
+			],
+			[
+				"a list that may run",
+				[find(), own()],
+				[
+					find(),
+					{ cases: "$input.kind", of: { a: [set()] }, default: [] },
+					own(),
+				],
+			],
+			[
+				"a try, then its catch",
+				[find(), { try: [], catch: [{ steps: [own()] }] }],
+				[find(), { try: [set()], catch: [{ steps: [own()] }] }],
+			],
+			[
+				"what a value is built from",
+				[
+					find(),
+					{ build: "Copy", values: { by: "$post.ownerId" }, as: "copy" },
+					own("$copy.by"),
+				],
+				[
+					find(),
+					set(),
+					{ build: "Copy", values: { by: "$post.ownerId" }, as: "copy" },
+					own("$copy.by"),
+				],
+			],
+			[
+				"what a membership is found by",
+				[
+					find(),
+					{ find: "members.findOne", args: ["$post.ownerId"], as: "member" },
+					own("$member.userId"),
+				],
+				[
+					find(),
+					set(),
+					{ find: "members.findOne", args: ["$post.ownerId"], as: "member" },
+					own("$member.userId"),
+				],
+			],
+		])("is not the same check: %s", (_, before, after) => {
+			expect(lost(steps(...before), steps(...after))).toContainEqual(ensures);
+		});
+
+		test("nor is a condition on it, or a 409", () => {
+			const when = { eq: ["$post.ownerId", "$context.userId"] };
+			const kept = { find: "posts.count", args: ["$context.userId"], when };
+			expect(
+				lost(steps(find(), kept), steps(find(), set(), kept)),
+			).toHaveLength(1);
+			const taken = {
+				ensure: "true",
+				value: "$post.free",
+				error: { core: "UseCaseEntityConflict" },
+			};
+			expect(
+				lost(steps(find(), taken), steps(find(), set("$post", "free"), taken)),
+			).toEqual([expect.stringMatching(/^409: Edit ensures true /)]);
+		});
+
+		test("what does not touch the check loses nothing", () => {
+			const branches = (first: object[]) => ({
+				cases: "$input.kind",
+				of: { a: first },
+				default: [own()],
+			});
+			for (const [before, after] of [
+				[
+					[find(), own()],
+					[find(), own(), set()],
+				],
+				[
+					[find(), own()],
+					[find(), set("$post", "title"), own()],
+				],
+				[
+					[find(), own()],
+					[find(), find("other"), set("$other"), own()],
+				],
+				[
+					[find(), own()],
+					[{ ...patch, patch: "drafts" }, find(), own()],
+				],
+				[
+					[find(), set(), own()],
+					[find(), set(), own()],
+				],
+				[
+					[find(), branches([])],
+					[find(), branches([set()])],
+				],
+			] as [object[], object[]][]) {
+				expect(lost(steps(...before), steps(...after))).toEqual([]);
+			}
+		});
+	});
+
 	test("a check whose error a catch goes on after no longer guards what follows (#607)", () => {
 		const holds = { ensure: "holds", value: "admin", error: "NotFound" };
 		const conflict = {

@@ -249,11 +249,11 @@ const PRIVATE_IPV4 =
 
 /**
  * The names that the text alone shows are not public: those under `localhost`,
- * `local`, `internal`, `home.arpa` and `service.arpa`, kept for private or
- * local use.
+ * `localdomain`, `local`, `internal`, `home.arpa` and `service.arpa`, kept for
+ * private or local use.
  */
 const PRIVATE_NAME =
-	/(\.(internal|local|localhost)|(^|\.)(home|service)\.arpa)$/;
+	/(\.(internal|local(host|domain)?)|(^|\.)(home|service)\.arpa)$/;
 
 /** Whether the 32 bits of an IPv4 address are those of a public one. */
 const isPublicIpv4 = (high: number, low: number): boolean =>

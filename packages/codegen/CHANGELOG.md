@@ -4,6 +4,7 @@
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
+- The note `owner_not_declared` does not count a check of a key that an earlier step set.
 - The action `patch` and the step `patch` are validated, generated and extracted back. An action an entity cannot have is `patch_unavailable`, and a key of `set` that is not a change key is `invalid_change_key` (#608).
 - The `change` step with `from`, `keys`, `clear` and `trim`, and `clear` in the one with `key` and `value`, are validated, generated and extracted back (#357).
 - A field takes `"clearable": true`, in the input of a use case: `null` is a value of it. It is `invalid_field` in a record, an entity or an environment. The clients made from contracts and the standalone validators read it; the generated `runtime.ts` of the validators has a few more lines (#418).

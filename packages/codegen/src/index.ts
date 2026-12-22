@@ -12,6 +12,7 @@ export {
 	type StdPropertyInfo,
 } from "./catalog";
 export { type CatalogKey, loadCatalog } from "./catalog-module";
+export { type ChangedKey, changedBy, changedKeysOf } from "./changed-keys";
 export { type CheckedSpec, checkSpec } from "./check";
 export {
 	type GenerateClientOptions,
@@ -61,7 +62,7 @@ export {
 	resolveExtended,
 	SpecLoadError,
 } from "./load";
-export { ensuredErrorOf, outcomeOfTry } from "./nested-steps";
+export { ensuredErrorOf, everyStepOf, outcomeOfTry } from "./nested-steps";
 export { compactSpec, normalizeSpec } from "./normalize";
 export {
 	documentHash,

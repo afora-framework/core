@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Type } from "typebox";
-import { compileRoutes, type HttpRequest } from "../../adapters";
+import { compileRoutes, type HttpRequest, jwtOf } from "../../adapters";
 import {
 	type LimitCounter,
 	memoryCounter,
@@ -37,6 +37,7 @@ function build(
 	given: {
 		readonly access?: object;
 		readonly counter?: LimitCounter;
+		readonly name?: string;
 	} = { access: known },
 ) {
 	const clock = manualClock("2027-01-01T09:00:00Z");
@@ -66,7 +67,7 @@ function build(
 	}
 	const Shop = commandOf({ name: "Shop", useCases: { buy: Buy } });
 	const App = applicationOf({
-		name: "shop",
+		name: given.name ?? "shop",
 		useCases: { Buy },
 		commands: { Shop },
 		outputs: { Api: outputOf({ name: "Api", commands: [Shop] }) },
@@ -127,6 +128,39 @@ describe("limits of a use case (#276)", () => {
 			await buy({ claims: { iss: "a" } }),
 			await buy({ claims: { iss: "b" } }),
 			await buy({ claims: { iss: "a" } }),
+		]).toEqual(["sold", "sold", REACHED]);
+	});
+
+	test("SEC-78: applications of different names that share a counter count apart", async () => {
+		const counter = memoryCounter();
+		const limits = [{ max: 1, per: "subject", window: DAY }] as const;
+		const shop = build(limits, { access: known, counter });
+		const instance = build(limits, { access: known, counter });
+		const admin = build(limits, { access: known, counter, name: "admin" });
+		expect([
+			await shop.buy(),
+			await admin.buy(),
+			await admin.buy(),
+			await instance.buy(),
+		]).toEqual(["sold", "sold", REACHED, REACHED]);
+	});
+
+	test("SEC-79: jwtOf gives no iss, so issuers count apart once the authenticator puts it in the claims", async () => {
+		const callerOf = async (issuer: string) => {
+			const jwt = jwtOf({ secret: issuer.repeat(40), issuer });
+			return jwt.verify(await jwt.sign({ subject: "1" }));
+		};
+		const [a, b] = [await callerOf("a"), await callerOf("b")];
+		expect(a.claims?.iss).toBeUndefined();
+		const alone = build([{ max: 1, per: "subject", window: DAY }]);
+		expect([await alone.buy(a), await alone.buy(b)]).toEqual(["sold", REACHED]);
+		const told = build([{ max: 1, per: "subject", window: DAY }]);
+		const from = (principal: typeof a, iss: string) =>
+			told.buy({ ...principal, claims: { ...principal.claims, iss } });
+		expect([
+			await from(a, "a"),
+			await from(b, "b"),
+			await from(a, "a"),
 		]).toEqual(["sold", "sold", REACHED]);
 	});
 
@@ -239,8 +273,10 @@ describe("limits of a use case (#276)", () => {
 		await buy();
 		expect(added).toHaveLength(2);
 		// What is counted is told by its digest only.
-		expect(added[0]).toMatch(/^limits:Shop\.buy:subject:[0-9a-f]{64}$/);
-		expect(added[1]).toMatch(/^limits:Shop\.buy:input\.email:[0-9a-f]{64}$/);
+		expect(added[0]).toMatch(/^limits:shop:Shop\.buy:subject:[0-9a-f]{64}$/);
+		expect(added[1]).toMatch(
+			/^limits:shop:Shop\.buy:input\.email:[0-9a-f]{64}$/,
+		);
 	});
 
 	test("a counter that fails refuses the call (#276)", async () => {
