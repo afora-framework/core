@@ -8,6 +8,7 @@ import {
 	tableOf,
 	versionPropertyOf,
 } from "./provider";
+import { SEQUENCES_TABLE, sequencesDdlOf } from "./sequences";
 
 /**
  * The part of a `SchemaPlan` of `@afora/core` the provider reads, written out
@@ -500,7 +501,7 @@ export function migrateOf(
 			);
 		}
 		const schema = (context as { readonly schema?: unknown }).schema;
-		const { statements, notes } = migrationOf({
+		const { statements: changes, notes } = migrationOf({
 			table: name,
 			postgres,
 			file: migrations !== "apply",
@@ -517,6 +518,17 @@ export function migrateOf(
 						},
 					}),
 		});
+		// The counters of its sequences, when the database has no table for them.
+		const uncounted =
+			context.sequences !== undefined &&
+			(
+				await shielded(context.name, "migrate", () =>
+					existingColumns(db, SEQUENCES_TABLE, postgres),
+				)
+			).length === 0;
+		const statements = uncounted
+			? [sequencesDdlOf(postgres), ...changes]
+			: changes;
 		if (migrations === "apply") {
 			if (statements.length > 0)
 				await apply(context.name, db, statements, postgres);

@@ -10,6 +10,7 @@ import { canonicalJobs } from "./jobs";
 import { type Field, parseField } from "./model";
 import { canonicalSchedules } from "./schedules";
 import { type Scope, scopeOf } from "./scope";
+import { canonicalSequence } from "./sequence";
 import { isListResponseSpec, isObject } from "./spec/field";
 import {
 	COLLECTIONS,
@@ -49,12 +50,15 @@ export function canonicalField(field: Field): Json {
 						? { file: canonicalFile(field) }
 						: field.kind === "money"
 							? { money: canonicalMoney(field) }
-							: { fields: canonicalFields(field.fields) };
+							: field.kind === "sequence"
+								? { sequence: canonicalSequence(field) }
+								: { fields: canonicalFields(field.fields) };
 	const evolution =
 		field.kind === "inline" ||
 		field.kind === "variant" ||
 		field.kind === "file" ||
-		field.kind === "money"
+		field.kind === "money" ||
+		field.kind === "sequence"
 			? {}
 			: {
 					...(field.fill === undefined ? {} : { fill: field.fill }),

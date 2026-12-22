@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_project` gives the `sequences` of an entity that has them, each with the key it is counted `per` (#353).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

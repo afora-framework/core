@@ -7,18 +7,25 @@ import { isBlueprintVariant } from "../blueprint/variant";
 import { currentTime } from "../clock";
 import {
 	assignEntityId,
+	assignEntitySequence,
+	assignedKeysOf,
 	assignsIdsOnInsert,
 	EntityClock,
 	EntitySettings,
 	EntityUniqueKeys,
 	identityKeysOf,
 	isVersionedEntityClass,
+	queueAwaited,
 	storeEntityVersion,
 } from "../entity/abstract-entity";
 import { isEntity, isEntityClass } from "../entity/entity";
 import { enqueueLifecycle, moveEntityEvents } from "../entity/event";
-import { InvalidEntitySchemaVersion } from "../entity/exceptions";
+import {
+	ImmutableEntityKey,
+	InvalidEntitySchemaVersion,
+} from "../entity/exceptions";
 import { isIdValue } from "../entity/id";
+import { sequencesOf } from "../entity/sequence";
 import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import type { IdValue } from "../entity/types/id.interface";
 import {
@@ -59,6 +66,7 @@ import {
 	RepositoryIsFrozen,
 	UnstoredEntity,
 	UnsupportedIdentity,
+	UnsupportedSequence,
 } from "./exceptions";
 import { inMemoryProvider } from "./in-memory";
 import { planQuery } from "./plan";
@@ -886,9 +894,15 @@ const create = writeAction(async (self, input: unknown) => {
 				);
 	const data = self.dataOf(entity);
 	assertTenant(self.context.name, tenantOfCall(self), data);
+	const numbered = self.context.sequences !== undefined;
+	if (numbered) assertUnnumbered(self, data);
 	await referencesExist(self, data);
 	if (!assignsIdsOnInsert(Entity)) {
-		await self.provider.insert(self.context, data);
+		const stored = await self.provider.insert(self.context, data);
+		if (numbered) {
+			assignSequences(self, entity, stored);
+			queueAwaited(entity);
+		}
 		return entity;
 	}
 	if (data.id !== undefined) rejectGivenId(self, data.id as IdValue);
@@ -907,6 +921,7 @@ const create = writeAction(async (self, input: unknown) => {
 			},
 		});
 	}
+	if (numbered) assignSequences(self, entity, result);
 	try {
 		assignEntityId(entity, id);
 	} catch (cause) {
@@ -921,6 +936,122 @@ const create = writeAction(async (self, input: unknown) => {
 	}
 	return entity;
 });
+
+function unsupportedSequence(
+	source: string,
+	entity: unknown,
+	reason: string,
+	cause?: unknown,
+): never {
+	throw new UnsupportedSequence({
+		source,
+		details: { entity: recordNameOf(entity as object), reason },
+		...(cause === undefined ? {} : { cause }),
+	});
+}
+
+/**
+ * Throws `UnsupportedSequence` when `data`, a new entity, already holds a
+ * number of a sequence, which only the provider assigns, or when the
+ * provider does not.
+ */
+function assertUnnumbered(self: Internal, data: RepositoryData): void {
+	const { entity, name, sequences = {} } = self.context;
+	for (const key of Object.keys(sequences)) {
+		if (data[key] === undefined) continue;
+		unsupportedSequence(
+			name,
+			entity,
+			`"${key}" of ${recordNameOf(entity)} is a sequence, whose numbers create assigns: a new ${recordNameOf(entity)} is created without one, and ${JSON.stringify(data[key])} was given.`,
+		);
+	}
+	assertSequences(name, entity, self.provider);
+}
+
+/** Sets on `entity`, just inserted, the numbers its provider assigned (`stored.sequences`). */
+function assignSequences(
+	self: Internal,
+	entity: object,
+	stored: unknown,
+): void {
+	const { context } = self;
+	const numbers = (
+		stored as
+			| { readonly sequences?: Readonly<Record<string, unknown>> }
+			| undefined
+	)?.sequences;
+	const name = recordNameOf(context.entity);
+	for (const key of Object.keys(context.sequences ?? {})) {
+		const number = numbers?.[key];
+		if (number === undefined) {
+			unsupportedSequence(
+				context.name,
+				context.entity,
+				`The provider inserted ${name} and gave no number for "${key}": an insert of an entity with sequences gives { id, sequences }.`,
+			);
+		}
+		try {
+			assignEntitySequence(entity, key, number);
+		} catch (cause) {
+			unsupportedSequence(
+				context.name,
+				context.entity,
+				`The provider inserted ${name} and gave ${String(number)} for "${key}", which is not a positive integer.`,
+				cause,
+			);
+		}
+	}
+}
+
+/**
+ * Throws `UnsupportedSequence` when `entity` has sequences and `provider`
+ * does not assign their numbers (`capabilities.sequences`). @internal
+ */
+export function assertSequences(
+	source: string,
+	entity: unknown,
+	provider: IRepositoryProvider,
+): void {
+	const sequences = sequencesOf(entity);
+	if (sequences === undefined || provider.capabilities?.sequences === true) {
+		return;
+	}
+	const keys = Object.keys(sequences).map((key) => `"${key}"`);
+	unsupportedSequence(
+		source,
+		entity,
+		`${keys.join(", ")} of ${recordNameOf(entity as object)} is a sequence, and the provider does not assign its numbers atomically (capabilities.sequences).`,
+	);
+}
+
+/**
+ * Throws `ImmutableEntityKey` when `data`, about to be stored by an update,
+ * changes a sequence of the stored row or the key it is counted by, as an
+ * entity built again from an input could. A key once stored never changes, so
+ * the read before the write misses nothing.
+ */
+async function assertNumbers(
+	self: Internal,
+	data: RepositoryData,
+): Promise<void> {
+	const { entity, expiry, sequences = {} } = self.context;
+	const row = await rowToWrite(self, data.id as IdValue, {
+		withDeleted: true,
+		...(expiry === undefined ? {} : { withExpired: true }),
+	});
+	// The write says that there is none.
+	if (row === undefined) return;
+	const [stored] = upcastRows(stateOf(self), [row]) as [RepositoryData];
+	for (const [key, { per }] of Object.entries(sequences)) {
+		for (const fixed of per === undefined ? [key] : [key, per]) {
+			if ((stored[fixed] ?? undefined) === (data[fixed] ?? undefined)) continue;
+			throw new ImmutableEntityKey({
+				source: recordNameOf(entity),
+				details: { key: fixed },
+			});
+		}
+	}
+}
 
 /**
  * Throws `UnsupportedIdentity` for `id`, given for a new entity whose ids
@@ -1026,6 +1157,7 @@ async function writeEntity(
 	const data = self.dataOf(entity);
 	storedIdOf(self, data, action);
 	assertTenant(self.context.name, tenantOfCall(self), data);
+	if (self.context.sequences !== undefined) await assertNumbers(self, data);
 	await referencesExist(self, data);
 	const written = await write(self, data);
 	if (written.version !== undefined && isEntity(entity)) {
@@ -1231,6 +1363,13 @@ const increment = writeAction(
 		// The row it would create holds the id given, which the database must assign.
 		if (create !== undefined && assignsIdsOnInsert(context.entity)) {
 			rejectGivenId(self, id);
+		}
+		if (create !== undefined && context.sequences !== undefined) {
+			unsupportedSequence(
+				context.name,
+				context.entity,
+				`${recordNameOf(context.entity)} has a sequence, whose numbers only create assigns: increment cannot create one.`,
+			);
 		}
 		const created =
 			create === undefined
@@ -1702,7 +1841,7 @@ function parentsOf(
 	const properties = entity.blueprint.properties as Readonly<
 		Record<string, BlueprintField | undefined>
 	>;
-	const identity = new Set<string>(identityKeysOf(entity));
+	const identity = new Set<string>(assignedKeysOf(entity));
 	const found: Record<string, RepositoryParentState> = {};
 	for (const [key, parent] of Object.entries(parents)) {
 		const field = Object.hasOwn(properties, key) ? properties[key] : undefined;
@@ -1815,7 +1954,7 @@ function scopeOf(
 			`The scope key "${key}" is not a key of ${recordNameOf(entity)}.`,
 		);
 	}
-	if (identityKeysOf(entity).includes(key)) {
+	if (assignedKeysOf(entity).includes(key)) {
 		invalid(
 			name,
 			`The scope key "${key}" is an identity key; a tenant is held by a key of its own.`,
@@ -1952,6 +2091,14 @@ export function repositoryOf<
 		assertScopes(name, provider);
 	}
 	const unique = entity[EntityUniqueKeys];
+	for (const [key, { per }] of Object.entries(sequencesOf(entity) ?? {})) {
+		if (unique.includes(key) && per !== undefined && per !== scope?.key) {
+			invalid(
+				name,
+				`"${key}" is counted per "${per}", so two ${recordNameOf(entity)} may hold the same number: take it out of unique.`,
+			);
+		}
+	}
 	const methods = new Map<string, readonly [string, Method]>();
 	for (const key of Object.keys(entity.blueprint.properties)) {
 		const suffix = capitalize(key);
@@ -1998,6 +2145,7 @@ export function repositoryOf<
 			(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
 		) {
 			assertGeneratedIds(name, entity, provider);
+			assertSequences(name, entity, provider);
 		}
 		// A provider of `providersOf` may only exist once an application starts.
 		if (

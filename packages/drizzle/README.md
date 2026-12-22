@@ -242,6 +242,39 @@ export const tickets = sqliteTable("tickets", {
 });
 ```
 
+## Sequences
+
+`capabilities.sequences` is true. An entity with a [`ctx.sequence`](../../docs/repositories.md#sequences) keeps the last number of each parent in a table of its own, `afora_sequences`, which the database must have. `drizzleSequencesTable(dialect)` gives it as any other Drizzle table: export it from the module drizzle-kit reads, and give it to the provider.
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+import { drizzleSequencesTable, drizzleTableOf } from "@afora/drizzle";
+
+class Deploy extends entityOf(
+	blueprintOf((ctx) => ({
+		projectId: ctx.string,
+		number: ctx.sequence({ per: "projectId" }),
+	})),
+	{ name: "Deploy" },
+) {}
+
+export const deploy = drizzleTableOf(Deploy, {
+	dialect: "postgres",
+	indexes: { byNumber: { where: ["projectId", "number"] } },
+});
+export const aforaSequences = drizzleSequencesTable("postgres");
+
+// drizzleProvider({ db, tables })
+export const tables = { Deploy: deploy, afora_sequences: aforaSequences };
+```
+
+One table serves every entity. It has two columns, `counter` (`text`, the primary key) and `value` (`bigint` on Postgres, `integer` on SQLite, not null). With the option `migrations`, `app.migrate` creates it, or writes its DDL, when it migrates an entity with a sequence and the database has none; codegen writes it in the generated `schema.ts`. A `create` without it throws `InvalidRepositoryDeclaration`, which names the table. The key of the sequence is a nullable integer column (`bigint` on Postgres), as rows from before the sequence have no number.
+
+- **How a number is taken.** `create` adds 1 to the counter and inserts the row in one transaction, or in a savepoint of the one it runs in, so what refuses the row gives the number back. On Postgres the row of the counter stays locked until that transaction ends: another `create` under the same parent waits, and one under another parent does not.
+- **The first number** of a parent is one above the highest stored. That query reads the rows of the parent once: an index on the keys, as above, makes it short.
+- **The counters are named by the SQL table**, so renaming it starts them again from the highest number stored, and the number of a last row that was removed could then be given again.
+- An asynchronous driver needs `db.transaction`. One without it (D1, `neon-http`) cannot create an entity with a sequence.
+
 ## Transactions
 
 `capabilities.transactions` is true. `provider.transaction(run)` uses `db.transaction`, and a nested one a savepoint. Synchronous SQLite drivers (`bun:sqlite`, `better-sqlite3`) cannot run an asynchronous `db.transaction` callback, so there the provider issues `BEGIN` / `SAVEPOINT` itself and makes the other operations wait for the transaction, since there is one connection. The scoped provider throws once its callback ends. Use it with `commandOf({ transaction: true })`.
@@ -302,10 +335,12 @@ and generates `drizzleProvider({ db, tables })`.
 - with one dialect, in `schema.ts` of the output directory, which exports the tables and `tables`, by entity name; a provider without a `tables` option is given it, so `"options": { "db": { "import": "./db.ts#db" } }` is enough;
 - with both (`dialect: ["sqlite", "postgres"]`), in `schema.sqlite.ts` and `schema.pg.ts`, one for each drizzle-kit config; the provider needs a `tables` option of your own that picks the tables of the database it connects to (`afora-codegen check` says so).
 
+An entity with a [sequence](#sequences) adds the table of the counters, as `afora_sequences` of `tables`.
+
 A spec that gives `tables` with the plain `providers` entry keeps its hand-written `schema.ts`: nothing is generated over it.
 
 A Drizzle provider is an opaque provider: `db` and `tables` are not JSON, so `drizzleProvider` does not register a descriptor, and `extractSpec` needs an import mapping for it (`--import provider=./db.ts#provider`) instead of guessing options.
 
 ## Tests
 
-`bun run test:drizzle` runs `providerContract` against in-memory `bun:sqlite` and PGlite, over tables written by hand and over tables of `drizzleTableOf` (with `migrations: "apply"`, so the journal too), plus a test for each rule of `drizzleTableOf` and repository-level tests (relations, soft deletion, `findPage`, `findCursor`, a command with a transaction, records that expire over a Postgres timestamp).
+`bun run test:drizzle` runs `providerContract` against in-memory `bun:sqlite` and PGlite, over tables written by hand and over tables of `drizzleTableOf` (with `migrations: "apply"`, so the journal too), plus a test for each rule of `drizzleTableOf` and repository-level tests (relations, soft deletion, `findPage`, `findCursor`, a command with a transaction, records that expire over a Postgres timestamp). The cases of [sequences](#sequences) over two connections of a Postgres server run when `AFORA_POSTGRES_URL` names one.

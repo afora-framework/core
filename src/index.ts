@@ -174,9 +174,11 @@ export {
 	InvalidEntityExpiry,
 	InvalidEntitySchemaVersion,
 	InvalidIdStrategy,
+	InvalidSequence,
 	ReservedEntityKey,
 } from "./core/entity/exceptions";
 export { idOf, isIdStrategy, isIdValue } from "./core/entity/id";
+export { type SequenceOptions, sequenceOf } from "./core/entity/sequence";
 export type {
 	DeclaredEntityInstance,
 	EntityBuilder,
@@ -349,6 +351,8 @@ export type {
 export type {
 	IPropertyType,
 	SensitiveMark,
+	SequenceMark,
+	SequenceSettings,
 	UniqueMark,
 } from "./core/property/types/property-type.interface";
 export {
@@ -416,6 +420,7 @@ export {
 	TenantMismatch,
 	UnstoredEntity,
 	UnsupportedIdentity,
+	UnsupportedSequence,
 } from "./core/repository/exceptions";
 export {
 	type InMemoryProvider,

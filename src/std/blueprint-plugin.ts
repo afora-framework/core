@@ -1,4 +1,5 @@
 import { blueprintPluginOf } from "../core/blueprint/blueprint-plugin";
+import { sequenceOf } from "../core/entity/sequence";
 import { Email, Ip, Phone, Url } from "./properties/contact";
 import { enumOf } from "./properties/enum";
 import { FileProperty, fileOf } from "./properties/file";
@@ -24,7 +25,8 @@ import {
 
 /**
  * The standard properties, for blueprints to pick from, and the factories
- * `enumOf`, `jsonOf`, `fileOf` and `money` (`moneyOf`), as
+ * `enumOf`, `jsonOf`, `fileOf`, `money` (`moneyOf`) and `sequence`
+ * (`sequenceOf`), as
  * `ctx.enumOf(["draft", "published"])` or `ctx.money({ currency: "BRL" })`.
  */
 export const Std = blueprintPluginOf(
@@ -51,5 +53,5 @@ export const Std = blueprintPluginOf(
 		json: JsonProperty,
 		file: FileProperty,
 	},
-	{ enumOf, jsonOf, fileOf, money: moneyOf },
+	{ enumOf, jsonOf, fileOf, money: moneyOf, sequence: sequenceOf },
 );

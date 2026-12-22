@@ -234,6 +234,29 @@ A field that holds an amount of money ([`ctx.money`](std-properties.md#money)) i
 }
 ```
 
+## Sequences
+
+A number that `create` assigns, counted from 1 inside a parent ([Sequences](repositories.md#sequences)), is `{ "sequence": { "per": "projectId" } }` in the fields of an entity:
+
+```json
+{
+	"entities": {
+		"Deploy": {
+			"fields": {
+				"projectId": "string",
+				"number": { "sequence": { "per": "projectId" } }
+			}
+		}
+	}
+}
+```
+
+`{ "sequence": {} }` counts in the whole repository, and a repository with a [`scope`](#tenants) counts in each tenant either way. It takes no `optional`, `list`, `with`, `fill` nor `renamedFrom`. No input takes the key: the standard use cases leave it out, and naming it in `values`, `computed` or `owner` is `invalid_generic_option`.
+
+`invalid_sequence` is a `per` that is not a required field of the entity holding a text, a number or an entity, or one that is sensitive or in `change`; a sequence in `change`; one in `unique` whose `per` is not the key of the scope of its repository; and one declared outside of an entity or inside another field. A provider that does not assign numbers (`capabilities.sequences`) is refused when the application is declared. When codegen writes the tables of the provider, it adds the one of the counters.
+
+It is generated as `ctx.sequence({ per })` and extracted back from `describe()`.
+
 ## A list as the response
 
 The `response` of a use case written in the spec is a blueprint (its name, or `{ "fields": {...} }`), or a list written as a list field, for a use case that [answers an array](use-cases.md#a-list-as-the-response):

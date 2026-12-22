@@ -19,6 +19,7 @@ import { providerContract } from "@afora/core/testing";
 import { PGlite } from "@electric-sql/pglite";
 import { is, SQL } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	getTableConfig,
 	integer,
@@ -30,7 +31,11 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import { drizzleProvider, drizzleTableOf } from "./index";
+import {
+	drizzleProvider,
+	drizzleSequencesTable,
+	drizzleTableOf,
+} from "./index";
 
 const accountTable = (name: string) =>
 	pgTable(name, {
@@ -80,9 +85,21 @@ async function freshDatabase() {
 	await client.exec(
 		`CREATE UNIQUE INDEX ${scoped}_tenant_email ON ${scoped} ("tenantId", email)`,
 	);
+	const numbered = `numbered_accounts_${round}`;
+	await client.exec(
+		`CREATE TABLE ${numbered} (id text PRIMARY KEY, "tenantId" text, "parentId" text, name text, number bigint, "deletedAt" text); CREATE TABLE IF NOT EXISTS afora_sequences (counter text PRIMARY KEY, value bigint NOT NULL)`,
+	);
 	return {
 		db: drizzle(client),
 		tables: {
+			NumberedAccounts: pgTable(numbered, {
+				id: text("id").primaryKey(),
+				tenantId: text("tenantId"),
+				parentId: text("parentId"),
+				name: text("name"),
+				number: bigint("number", { mode: "number" }),
+				deletedAt: text("deletedAt"),
+			}),
 			ScopedAccounts: pgTable(
 				scoped,
 				{
@@ -553,6 +570,15 @@ class ContractScopedAccount extends entityOf(
 		expires: { after: { days: 1 } },
 	},
 ) {}
+class ContractNumberedAccount extends entityOf(
+	blueprintOf((ctx) => ({
+		tenantId: ctx.string,
+		parentId: ctx.string,
+		name: ctx.string,
+		number: ctx.sequence({ per: "parentId" }),
+	})),
+	{ name: "NumberedAccounts" },
+) {}
 class ContractSerial extends entityOf(
 	blueprintOf((ctx) => ({
 		email: ctx.optionalOf(ctx.string),
@@ -589,7 +615,14 @@ async function derivedDatabase() {
 			scope: "tenantId",
 			overrides: overrides(),
 		}),
+		NumberedAccounts: drizzleTableOf(ContractNumberedAccount, {
+			dialect: "postgres",
+			name: `derived_numbered_${round}`,
+			overrides: { createdAt: text("createdAt") },
+		}),
+		afora_sequences: drizzleSequencesTable("postgres"),
 	};
+	await client.exec("DROP TABLE IF EXISTS afora_sequences");
 	for (const table of Object.values(tables))
 		for (const statement of createStatementsOf(table))
 			await client.exec(statement);

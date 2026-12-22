@@ -34,6 +34,7 @@ import {
 	type DrizzleProvider,
 	drizzleCatalogOf,
 	drizzleProvider,
+	drizzleSequencesTable,
 	drizzleTableOf,
 	providers,
 } from "./index";
@@ -68,6 +69,15 @@ function contractDatabase() {
 			email: text("email").unique(),
 			name: text("name"),
 		}),
+		NumberedAccounts: sqliteTable("numbered_accounts", {
+			id: text("id").primaryKey(),
+			tenantId: text("tenantId"),
+			parentId: text("parentId"),
+			name: text("name"),
+			number: integer("number"),
+			deletedAt: text("deletedAt"),
+		}),
+		afora_sequences: drizzleSequencesTable("sqlite"),
 		ScopedAccounts: sqliteTable(
 			"scoped_accounts",
 			{
@@ -102,6 +112,12 @@ function contractDatabase() {
 	sqlite.run(
 		"CREATE UNIQUE INDEX scoped_accounts_tenant_email ON scoped_accounts (tenantId, email)",
 	);
+	sqlite.run(
+		"CREATE TABLE numbered_accounts (id TEXT PRIMARY KEY, tenantId TEXT, parentId TEXT, name TEXT, number INTEGER, deletedAt TEXT)",
+	);
+	sqlite.run(
+		"CREATE TABLE afora_sequences (counter TEXT PRIMARY KEY NOT NULL, value INTEGER NOT NULL)",
+	);
 	return { db: drizzle(sqlite), tables };
 }
 
@@ -125,7 +141,11 @@ describe("catalog", () => {
 				name: "drizzle",
 				module: "@afora/drizzle",
 				export: "drizzleProvider",
-				tables: { export: "drizzleTableOf", dialect: "sqlite" },
+				tables: {
+					export: "drizzleTableOf",
+					dialect: "sqlite",
+					sequences: "drizzleSequencesTable",
+				},
 			},
 		]);
 		expect(
@@ -992,6 +1012,17 @@ class ContractScopedAccount extends entityOf(
 	},
 ) {}
 
+/** The entity of the sequences cases of the kit. */
+class ContractNumberedAccount extends entityOf(
+	blueprintOf((ctx) => ({
+		tenantId: ctx.string,
+		parentId: ctx.string,
+		name: ctx.string,
+		number: ctx.sequence({ per: "parentId" }),
+	})),
+	{ name: "NumberedAccounts" },
+) {}
+
 function derivedContractDatabase() {
 	const sqlite = new Database(":memory:");
 	// The kit writes rows without createdAt nor version.
@@ -1020,6 +1051,12 @@ function derivedContractDatabase() {
 			scope: "tenantId",
 			overrides: overrides(),
 		}),
+		NumberedAccounts: drizzleTableOf(ContractNumberedAccount, {
+			dialect: "sqlite",
+			name: "numbered_accounts",
+			overrides: { createdAt: text("createdAt") },
+		}),
+		afora_sequences: drizzleSequencesTable("sqlite"),
 	};
 	for (const table of Object.values(tables))
 		for (const statement of createStatementsOf(table)) sqlite.run(statement);
@@ -1526,5 +1563,130 @@ describe("SEC-57: driver errors on SQLite", () => {
 		const logged = JSON.stringify(memory.entries);
 		expect(logged).toContain('refused \\"…');
 		expect(logged).not.toContain(SECRET);
+	});
+});
+
+describe("sequences on SQLite", () => {
+	class Deploy extends entityOf(
+		blueprintOf((ctx) => ({
+			projectId: ctx.string,
+			tag: ctx.string,
+			number: ctx.sequence({ per: "projectId" }),
+		})),
+		{ name: "Deploy", unique: ["tag"] },
+	) {}
+	const deploy = drizzleTableOf(Deploy, { dialect: "sqlite" });
+	const deploysOf = (sqlite: Database, tables: object = {}) =>
+		repositoryOf({
+			entity: Deploy,
+			provider: drizzleProvider({
+				db: drizzle(sqlite),
+				tables: { Deploy: deploy, ...tables },
+			}),
+			actions: ["create", "count"],
+		} as never) as unknown as {
+			create(input: object): Promise<InstanceType<typeof Deploy>>;
+			count(): Promise<number>;
+		};
+	const prepare = (sqlite: Database, counters = true) => {
+		const tables = counters
+			? [deploy, drizzleSequencesTable("sqlite")]
+			: [deploy];
+		for (const table of tables)
+			for (const statement of createStatementsOf(table)) sqlite.run(statement);
+	};
+
+	it("two connections never give the same number (#353)", async () => {
+		const folder = await mkdtemp(join(tmpdir(), "afora-drizzle-"));
+		const connections = [1, 2].map(() => {
+			const sqlite = new Database(join(folder, "db.sqlite"));
+			sqlite.run("PRAGMA journal_mode = WAL");
+			sqlite.run("PRAGMA busy_timeout = 2000");
+			return sqlite;
+		});
+		prepare(connections[0] as Database);
+		const [one, two] = connections.map((sqlite) => deploysOf(sqlite));
+		const made = await Promise.all(
+			Array.from({ length: 40 }, (_, index) =>
+				(index % 2 === 0 ? one : two)?.create({
+					projectId: "a",
+					tag: `t${index}`,
+				}),
+			),
+		);
+		expect(
+			made.map((item) => Number(item?.number)).sort((a, b) => a - b),
+		).toEqual(Array.from({ length: 40 }, (_, index) => index + 1));
+		for (const sqlite of connections) sqlite.close();
+	});
+
+	it("a create the database rejects leaves no gap (#353)", async () => {
+		const sqlite = new Database(":memory:");
+		prepare(sqlite);
+		const Deploys = deploysOf(sqlite);
+		await Deploys.create({ projectId: "a", tag: "one" });
+		await Deploys.create({ projectId: "a", tag: "one" }).catch(() => {});
+		sqlite.run(
+			"CREATE TRIGGER refuse BEFORE INSERT ON deploy WHEN NEW.tag = 'no' BEGIN SELECT RAISE(ABORT, 'refused'); END",
+		);
+		await Deploys.create({ projectId: "a", tag: "no" }).catch(() => {});
+		expect(await Deploys.count()).toBe(1);
+		const two = await Deploys.create({ projectId: "a", tag: "two" });
+		expect(two.number).toBe(2);
+	});
+
+	it("says which table is missing (#353)", async () => {
+		const sqlite = new Database(":memory:");
+		prepare(sqlite, false);
+		const error = await deploysOf(sqlite)
+			.create({ projectId: "a", tag: "one" })
+			.then(
+				() => undefined,
+				(thrown: Error) => thrown,
+			);
+		expect(error?.message).toContain('no table "afora_sequences"');
+		expect(error?.message).toContain("drizzleSequencesTable");
+	});
+
+	it("migrations create the table of the counters (#353)", async () => {
+		class Before extends entityOf(
+			blueprintOf((ctx) => ({ projectId: ctx.string, tag: ctx.string })),
+			{ name: "Deploy", unique: ["tag"] },
+		) {}
+		const sqlite = new Database(":memory:");
+		for (const statement of createStatementsOf(
+			drizzleTableOf(Before, { dialect: "sqlite" }),
+		))
+			sqlite.run(statement);
+		const appOf = (entity: typeof Before | typeof Deploy) =>
+			applicationOf({
+				name: "app",
+				entities: { Deploy: entity },
+				repositories: {
+					Deploys: repositoryOf({
+						entity,
+						actions: ["create"],
+						provider: drizzleProvider({
+							db: drizzle(sqlite),
+							tables: { Deploy: deploy },
+							migrations: "apply",
+						}),
+					}),
+				},
+				commands: {},
+			} as never) as unknown as {
+				describe(): never;
+				migrate(options: object): Promise<unknown>;
+			};
+		await appOf(Deploy).migrate({
+			mode: "apply",
+			lock: schemaLockOf(appOf(Before).describe()),
+		});
+		const made = await deploysOf(sqlite).create({ projectId: "a", tag: "x" });
+		expect(made.number).toBe(1);
+	});
+
+	it("drizzleSequencesTable refuses another dialect (#353)", () => {
+		expect(() => drizzleSequencesTable("mysql" as never)).toThrow();
 	});
 });

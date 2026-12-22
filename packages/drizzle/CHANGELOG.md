@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Sequences (#353): `capabilities.sequences` is `true`, with consecutive numbers across connections, also when a transaction rolls back. The counters are in the table `afora_sequences`, which `drizzleSequencesTable(dialect)` gives and a database whose entities have a sequence needs; `migrations` creates it, and `drizzleCatalogOf` has codegen write it. See [Sequences](README.md#sequences).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 - A read of a scoped repository compares the tenant byte for byte, also over a column that compares more loosely (`COLLATE NOCASE`, `citext` declared as text), so a row of another tenant is not read; a `uuid` tenant is compared by value, as before. The README says that `citext` is refused when the Drizzle table declares the column as `citext`.

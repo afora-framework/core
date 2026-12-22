@@ -17,8 +17,8 @@ import type {
 	RecordPluginContext,
 } from "../record/types/plugin.interface";
 import { rawTypeOf } from "../schema/schema";
-import { Kind } from "../symbols/kind";
 import type { ISchema } from "../schema/types/schema.interface";
+import { Kind } from "../symbols/kind";
 import {
 	AbstractEntity,
 	completeOf,
@@ -50,6 +50,7 @@ import {
 	ReservedEntityKey,
 } from "./exceptions";
 import { isIdStrategy, vouchedIdsOf } from "./id";
+import { declaredSequencesOf, EntitySequences } from "./sequence";
 import { type ValidMakers, validMakersOf } from "./trust";
 import type {
 	EntityBuilder,
@@ -133,6 +134,12 @@ export function entityBuilderOf<
 			}
 		}
 
+		const sequences = declaredSequencesOf(
+			options.name ?? "entity",
+			blueprint.properties,
+			options,
+		);
+
 		const DeclaredEntity = declareRecord(
 			AbstractEntity,
 			joinOf([
@@ -164,6 +171,11 @@ export function entityBuilderOf<
 		if (options.id !== undefined) {
 			Object.defineProperty(DeclaredEntity, EntityIdStrategy, {
 				value: options.id,
+			});
+		}
+		if (sequences !== undefined) {
+			Object.defineProperty(DeclaredEntity, EntitySequences, {
+				value: sequences,
 			});
 		}
 		Object.defineProperty(DeclaredEntity, EntityUniqueKeys, {

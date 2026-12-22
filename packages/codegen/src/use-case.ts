@@ -19,6 +19,7 @@ import {
 } from "./repository-scope";
 import { checkAccess, checkRoute } from "./route";
 import { type Decl, issue, type Scope } from "./scope";
+import { sequencesGivenBy } from "./sequence";
 import { isIdentifier, isListResponseSpec, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
 import { suggestionOf } from "./suggest";
@@ -583,6 +584,9 @@ function checkGenericUseCase(
 	const keys = entity?.kind === "entity" ? entityKeysOf(entity) : undefined;
 	const isKey = (key: unknown): boolean =>
 		typeof key === "string" && (keys === undefined || keys.includes(key));
+	for (const [key, message] of sequencesGivenBy(entity, options)) {
+		invalid(key, message);
+	}
 	for (const [key, value] of Object.entries(options)) {
 		if (info && !known.includes(key)) {
 			invalid(
@@ -1370,7 +1374,12 @@ function missingInField(
 		}
 		return segment;
 	}
-	if (field.kind === "enum" || field.kind === "file") return segment;
+	if (
+		field.kind === "enum" ||
+		field.kind === "file" ||
+		field.kind === "sequence"
+	)
+		return segment;
 	if (field.kind === "money") {
 		// An amount in one currency is an integer; any other is { amount, currency }.
 		return typeof field.currency !== "string" &&
