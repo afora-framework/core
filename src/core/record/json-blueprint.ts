@@ -14,6 +14,7 @@ import { isBlueprintVariant, variantOf } from "../blueprint/variant";
 import { isProperty } from "../property/is-property";
 import { propertyOf } from "../property/property";
 import type { AnyPropertyConstructor } from "../property/types/property-collection.type";
+import { rawTypeOf } from "../schema/schema";
 import { InvalidRecordJson } from "./exceptions";
 import type { RecordJsonBlueprint } from "./types/json-blueprint.interface";
 
@@ -26,7 +27,7 @@ const MaskedText = propertyOf({
 	schema: Type.String(),
 	sensitive: true,
 });
-/** A masked object or list: any value, whose every leaf is masked; `sensitive` too. */
+/** A masked object or list, or a property that may hold one: any value, whose every leaf is masked; `sensitive` too. */
 const MaskedValue = propertyOf({
 	name: "masked",
 	schema: Type.Unknown(),
@@ -35,6 +36,8 @@ const MaskedValue = propertyOf({
 
 /** The blueprints already made, so that one class always gives the same. */
 const made = new WeakMap<AnyRecordClass, AnyBlueprint>();
+/** Those `jsonFieldOf` makes with `masked`. */
+const madeMasked = new WeakMap<AnyRecordClass, AnyBlueprint>();
 
 /**
  * The blueprint of what `toJSON` of a record of `Record` gives, an entity's
@@ -42,7 +45,7 @@ const made = new WeakMap<AnyRecordClass, AnyBlueprint>();
  * value a use case responding with the record sends, as a client reads it.
  * Each key keeps its property, except a key the record declares `sensitive`
  * and a property declared `sensitive` (a `Password`), which are their mask
- * (text, or any value for an object or a list); a nested record is the
+ * (text, or any value for what may be an object or a list); a nested record is the
  * blueprint of its own `toJSON`, at any depth of blueprints, lists and
  * variants. Its value is a plain frozen object, not an instance, so it fits
  * the `response` of a contract a client imports. One class always gives the
@@ -73,36 +76,58 @@ export function recordJsonOf<Record extends AnyRecordClass>(
 	return jsonBlueprintOf(Record) as unknown as RecordJsonBlueprint<Record>;
 }
 
-function jsonBlueprintOf(Record: AnyRecordClass): AnyBlueprint {
-	const known = made.get(Record);
+/** The keys of a blueprint that are masked wherever it is, given by who asks: no client needs them. */
+type SensitiveKeys = (blueprint: object) => readonly string[];
+
+/** The keys `Record` declares `sensitive`. */
+export function sensitiveKeysOfRecord(
+	Record: AnyRecordClass,
+): readonly string[] {
+	const { options } = Record as {
+		readonly options?: { readonly sensitive?: readonly string[] };
+	};
+	return options?.sensitive ?? [];
+}
+
+function jsonBlueprintOf(
+	Record: AnyRecordClass,
+	masked?: SensitiveKeys,
+): AnyBlueprint {
+	const cache = masked ? madeMasked : made;
+	const known = cache.get(Record);
 	if (known) return known;
-	const sensitive: readonly string[] =
-		(
-			Record as {
-				readonly options?: { readonly sensitive?: readonly string[] };
-			}
-		).options?.sensitive ?? [];
+	const sensitive = [
+		...sensitiveKeysOfRecord(Record),
+		...(masked?.(Record.blueprint) ?? []),
+	];
 	const properties: IBlueprintCollection = {};
 	for (const [key, field] of Object.entries(
 		Record.blueprint.properties as IBlueprintCollection,
 	)) {
 		properties[key] = sensitive.includes(key)
 			? maskedFieldOf(field)
-			: jsonFieldOf(field);
+			: jsonFieldOf(field, masked);
 	}
 	const blueprint = blueprintFromProperties(
 		Record.blueprint.plugins,
 		properties,
 	) as AnyBlueprint;
-	made.set(Record, blueprint);
+	cache.set(Record, blueprint);
 	return blueprint;
 }
 
-/** The field that describes what `toJSON` gives for `field`. */
-function jsonFieldOf(field: BlueprintField): BlueprintField {
+/**
+ * The field that describes what `toJSON` gives for `field`. With
+ * `masked` (`sensitiveKeysOf`), what `maskValueOf` gives for it: the keys a record declares
+ * `sensitive` are masked in its blueprint wherever it is.
+ */
+export function jsonFieldOf(
+	field: BlueprintField,
+	masked?: SensitiveKeys,
+): BlueprintField {
 	const record = recordFieldOf(field);
 	if (record) {
-		const blueprint = jsonBlueprintOf(record.record);
+		const blueprint = jsonBlueprintOf(record.record, masked);
 		return record.optional ? optionalOf(blueprint) : blueprint;
 	}
 	if (isProperty(field)) {
@@ -110,16 +135,19 @@ function jsonFieldOf(field: BlueprintField): BlueprintField {
 	}
 	if (isBlueprint(field)) {
 		const properties: IBlueprintCollection = {};
+		const sensitive = masked?.(field) ?? [];
 		for (const [key, item] of Object.entries(
 			field.properties as IBlueprintCollection,
 		)) {
-			properties[key] = jsonFieldOf(item);
+			properties[key] = sensitive.includes(key)
+				? maskedFieldOf(item)
+				: jsonFieldOf(item, masked);
 		}
 		const blueprint = blueprintFromProperties(field.plugins, properties);
 		return field.optional ? optionalOf(blueprint) : blueprint;
 	}
 	if (isBlueprintList(field)) {
-		const list = listOf(jsonFieldOf(field.item), {
+		const list = listOf(jsonFieldOf(field.item, masked), {
 			minItems: field.minItems,
 			maxItems: field.maxItems,
 		});
@@ -128,7 +156,10 @@ function jsonFieldOf(field: BlueprintField): BlueprintField {
 	if (isBlueprintVariant(field)) {
 		const variants: { [tag: string]: AnyBlueprint } = {};
 		for (const [tag, variant] of Object.entries(field.variants)) {
-			variants[tag] = jsonFieldOf(variant as BlueprintField) as AnyBlueprint;
+			variants[tag] = jsonFieldOf(
+				variant as BlueprintField,
+				masked,
+			) as AnyBlueprint;
 		}
 		const variant = variantOf(field.key, variants);
 		return field.optional ? optionalOf(variant) : variant;
@@ -136,12 +167,50 @@ function jsonFieldOf(field: BlueprintField): BlueprintField {
 	return field;
 }
 
-/** The field of `field` masked: text for a property, any value otherwise. */
-function maskedFieldOf(field: BlueprintField): AnyPropertyConstructor {
+const SCALARS = new Set(["string", "number", "integer", "boolean", "bigint"]);
+
+/** Whether each value of `schema` is one scalar, `null` too when `nullable`. */
+function isScalarSchema(schema: unknown, nullable: boolean): boolean {
+	const {
+		type,
+		anyOf,
+		enum: values,
+		const: only,
+	} = schema as {
+		readonly type?: unknown;
+		readonly anyOf?: readonly unknown[];
+		readonly enum?: readonly unknown[];
+		readonly const?: unknown;
+	};
+	const isScalar = (value: unknown) =>
+		value === null ? nullable : typeof value !== "object";
+	if (only !== undefined) return isScalar(only);
+	if (values !== undefined) return values.every(isScalar);
+	if (anyOf !== undefined) {
+		return anyOf.every((form) => isScalarSchema(form, nullable));
+	}
+	return SCALARS.has(type as string) || (nullable && type === "null");
+}
+
+/** Whether nothing is below the values of `field`: text, a number, a boolean, `null` unless `nullable` is `false`. */
+export const isScalarProperty = (
+	field: AnyPropertyConstructor,
+	nullable = true,
+): boolean => isScalarSchema(rawTypeOf(field.type.schema), nullable);
+
+/**
+ * The field of `field` masked, as `maskAll` gives its value: text for a
+ * property that holds one scalar, any value for the rest (an object, a list,
+ * a `json`), which keeps its shape.
+ */
+export function maskedFieldOf(field: BlueprintField): AnyPropertyConstructor {
 	const optional = isProperty(field)
 		? field.type.optional === true
 		: (recordFieldOf(field)?.optional ??
 			(field as { readonly optional?: boolean }).optional === true);
-	const masked = isProperty(field) ? MaskedText : MaskedValue;
+	const masked =
+		isProperty(field) && isScalarProperty(field, false)
+			? MaskedText
+			: MaskedValue;
 	return (optional ? optionalOf(masked) : masked) as AnyPropertyConstructor;
 }

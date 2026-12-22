@@ -150,6 +150,7 @@ export type {
 	UseCaseImplementationSpec,
 	UseCaseSpec,
 	VariantField,
+	ViewSpec,
 	VariantSpec,
 	WithOptions,
 } from "./spec/types";

@@ -43,7 +43,8 @@ const BUDGET = {
 		// Raised from 390 with `replace` of afora_spec_upsert (#467).
 		// Raised from 414 with `ops` and `accept`: a change then sends the change, not the declaration (#468).
 		afora_spec_upsert: 440,
-		afora_spec_remove: 245,
+		// Raised from 245 with the kind `view` (#354).
+		afora_spec_remove: 255,
 		afora_spec_write: 235,
 		afora_generate: 193,
 		afora_diagram: 270,
@@ -77,12 +78,14 @@ const BUDGET = {
 		// `clearable` (#357, #418).
 		// Raised from 22_500 with the step `patch` (#608).
 		// Raised from 22_700 with `include` (#355).
-		"afora://spec/schema": 23_050,
+		// Raised from 23_050 with `views` (#354).
+		"afora://spec/schema": 23_600,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
 		// Raised from 6_640 with the action `patch` (#608).
-		"afora://catalog": 6_660,
+		// Raised with the two exceptions of a view (#354).
+		"afora://catalog": 6_690,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -104,7 +107,8 @@ const BUDGET = {
 	// a brief with a route table then takes about 3 requests where it took 26 (#467).
 	// Raised from 2_940 with `replace` of afora_spec_upsert (#467).
 	// Lowered from 2_972 with the line on `spec` (#468).
-	totalTools: 2_945,
+	// Raised from 2_945 with the kind `view` in the tools that take one (#354).
+	totalTools: 2_955,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).
@@ -120,7 +124,8 @@ const BUDGET = {
 	// Raised from 11_084 with the guide of #371, merged.
 	// Raised from 11_088 with the kind `sequence` (#353).
 	// Raised from 11_150 with the email link in the catalog (#560).
-	firstCall: 11_610,
+	// Raised with the two exceptions of a view (#354).
+	firstCall: 11_640,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -285,7 +290,8 @@ const SAMPLE_BUDGET = {
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
-		'afora_catalog {"section":"all"}': 7_150,
+		// Raised with the two exceptions of a view (#354).
+		'afora_catalog {"section":"all"}': 7_180,
 		'afora_catalog {"section":"index"}': 260,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,

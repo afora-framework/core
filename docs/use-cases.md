@@ -150,6 +150,68 @@ const articles = await new RecentArticles({ limit: 10 }).execute();
 
 The list validates the array and each item, with its bounds (`minItems`, `maxItems`); an invalid item is an `InvalidUseCaseResponse` whose issue paths start with the index (`[1, "title"]`, read `"1.title"` in the message). Its items may be blueprints, records, entities or properties, and the events of the entities in it are collected as for any response. The array is frozen and typed read-only: `UseCaseResponse<typeof RecentArticles>`, a dependency function and the `execute` of a steps use case give `readonly { slug: string; title: string }[]` (an override of `execute` keeps the type it returns). HTTP outputs send the array as the JSON body, OpenAPI documents it as `type: array` with the items, and the MCP and WebSocket sinks send it as is. A list has no keys, so `route.setCookie` is rejected with it at declaration; respond with a blueprint (`{ items, token }`) to set a cookie or to add paging later. The response must not be optional.
 
+## A view as the response
+
+Experimental. A **view** says once what a response shows of an entity, a record or a blueprint. `viewOf(Source, fields)` gives a blueprint, so the view is the `response` of a use case, or a field of one, and the contract, the OpenAPI document and the client have the same type without writing it again. `present` makes the view of a value or of a list.
+
+```ts
+import { blueprintOf, entityOf, viewOf } from "@afora/core";
+
+class Author extends entityOf(blueprintOf((ctx) => ({ name: ctx.text }))) {}
+class Post extends entityOf(
+	blueprintOf((ctx) => ({
+		title: ctx.text,
+		tags: ctx.listOf(ctx.string),
+		author: Author,
+	})),
+) {}
+
+const AuthorView = viewOf(Author, { id: "$.id", name: "$.name" });
+const PostView = viewOf(Post, {
+	id: "$.id",
+	title: "$.title",
+	firstTag: "$.tags.0",
+	author: { view: AuthorView, of: "$.author" },
+	summary: {
+		run: "summary",
+		args: ["$.title", "$.author.name"],
+		params: blueprintOf((ctx) => ({ title: ctx.text, name: ctx.text })),
+		fn: (title: string, name: string) => `${title}, by ${name}`,
+		returns: blueprintOf((ctx) => ({ summary: ctx.string })).properties.summary,
+	},
+});
+
+const author = new Author({ name: "Ana" });
+const post = new Post({ title: "Hi", tags: [], author });
+PostView.present(post); // { id, title: "Hi", author: { id, name: "Ana" }, summary: "Hi, by Ana" }
+PostView.present([post]); // a list of those
+```
+
+| Field                                  | What it gives                                                                                                           |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `"$.author.name"`                      | The value at a path of the source, through its blueprints, records, entities and lists (`$.tags.0`). `"$"` is the source. |
+| `{ view, of }`                         | Another view, of the value at `of`, or of each item when it is a list. The view is of the class the path holds.        |
+| `{ run, fn, args, params, returns }`   | What `fn` gives for `args`: paths, or JSON values. `params` checks them first, and `returns` is the field of the answer. |
+
+- The values are those of `toJSON`: a date is its text. A field is optional when something on its path may be missing: an optional key, or an item of a list.
+- What is sensitive in the source is masked in the view, whatever the path, and is never given to `fn`, alone or inside a value: such an argument is refused.
+- `fn` answers at once. A view reads nothing: load what it shows before, with the [relations](repositories.md) of a repository or an [`include`](repositories.md#include).
+- For the result of a read with `include`, name the children: `viewOf(Project, { name: "$.entity.name", languages: { view: LanguageView, of: "$.languages" } }, { include: { languages: Language } })`, or `{ count: true }` for a number. The paths then start at `$.entity` and at the name of each include.
+- A path the source lacks is an error of TypeScript, and an `InvalidViewDeclaration` that names the field when the module loads. `present` throws `InvalidViewValue` for a value of another class.
+- In an application, list the views among its `blueprints`: `describe()` gives each with what it is of and its fields.
+
+In [steps](#steps), a `return` makes the view, as its whole value or in one of its fields:
+
+<!-- docs:code skip: two steps of a steps array, shown alone -->
+```ts
+{ find: "posts.findMany", as: "posts" },
+{ return: { total: "$total", items: { view: PostView, of: "$posts" } } },
+```
+
+With `strictSteps`, TypeScript checks that `of` is what the view takes, or a list of it, and that the response takes what the view gives.
+
+These views are data. The view hosts of [`@afora/mvc`](views.md), which put a screen together from a contract, are another thing: a screen may well show what one of these views gives.
+
 ## Routes
 
 A use case can say where it is served over HTTP, next to its input, instead of in the options of a sink:

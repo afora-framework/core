@@ -29,6 +29,12 @@
 - `ProviderQuery` has `group`, and `ProviderCapabilities` has `groups`: a provider that sets it reads the children of many parents in one query. The in-memory provider and `@afora/drizzle` do. `providerContract` has the cases (#355).
 - `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of its `multipleOf`. It was stored, and the row could no longer be read. The error is `InvalidRepositoryIncrement`, answered with 400 (#605).
 
+### Views
+
+- `viewOf(Source, fields)` declares what a response shows of an entity, a record or a blueprint: each field is a path (`"$.author.name"`), another view of a value or of each item of a list, or what a function gives. The view is a blueprint, so the contract, OpenAPI and the client have its type; `present` makes it, and so does `{ return: { view: PostView, of: "$posts" } }` in steps, checked by `strictSteps`. Sensitive keys stay masked. Its source may be what a read with `include` gives. Experimental. See [A view as the response](docs/use-cases.md#a-view-as-the-response) (#354).
+- `views` in `afora.json` declares the same, and `check` reports a path the source lacks with its place in the view. See [Views](docs/afora-json.md#views) (#354).
+- `recordJsonOf` takes any value for a sensitive key that may hold an object or a list in one property, such as `ctx.json`, whose mask keeps its shape. It was described as text, so the JSON of such a record was refused by its own blueprint (#354).
+
 ### Changing part of an entity
 
 - **`patch`, a repository action,** stores some keys in one atomic write that does not read the entity: `ApiKeys.patch(id, { lastUsedAt })`, or `Jobs.patch(id, { status: "running" }, { where: { status: "queued" } })`, which gives the entity to one of many concurrent calls and `undefined` to the others. It takes change keys, each checked by its property, bumps the version and `updatedAt`, raises `onUpdate` once when an entity matched, and never writes a row that is deleted, expired or of another tenant. An entity that checks or does something on a change is refused when the repository is declared. The provider advertises `capabilities.patch`: memory, Drizzle and DynamoDB do, and `providerContract` has its cases (#608). See [Repositories](docs/repositories.md#repositories).

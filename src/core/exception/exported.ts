@@ -15,6 +15,7 @@ import * as Repository from "../repository/exceptions";
 import * as Tracing from "../tracing/exceptions";
 import * as UseCaseSteps from "../use-case/exceptions";
 import * as UseCase from "../use-case/use-case";
+import * as View from "../view/exceptions";
 import { isMarkedExported, markExported } from "./exported-mark";
 
 /**
@@ -46,6 +47,7 @@ export function isExportedException(Declared: unknown): boolean {
 			Repository,
 			Tracing,
 			UseCase,
+			View,
 			UseCaseSteps,
 		]) {
 			markExported(...Object.values(module));
