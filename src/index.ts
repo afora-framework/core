@@ -178,7 +178,7 @@ export {
 	ReservedEntityKey,
 } from "./core/entity/exceptions";
 export { idOf, isIdStrategy, isIdValue } from "./core/entity/id";
-export { type SequenceOptions, sequenceOf } from "./core/entity/sequence";
+export { type SequenceOptions, sequenceOf } from "./core/entity/sequence-of";
 export type {
 	DeclaredEntityInstance,
 	EntityBuilder,

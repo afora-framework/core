@@ -1,5 +1,5 @@
 import { blueprintPluginOf } from "../core/blueprint/blueprint-plugin";
-import { sequenceOf } from "../core/entity/sequence";
+import { sequenceOf } from "../core/entity/sequence-of";
 import { Email, Ip, Phone, Url } from "./properties/contact";
 import { enumOf } from "./properties/enum";
 import { FileProperty, fileOf } from "./properties/file";
