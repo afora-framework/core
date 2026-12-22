@@ -3,6 +3,21 @@ import { isObject } from "./spec/field";
 type Json = Record<string, unknown>;
 type Path = readonly (string | number)[];
 
+/**
+ * The keys that name a kind of step and that a step of another kind holds as
+ * one of its fields, with that kind: an `increment` says what to `create`.
+ */
+const FIELD_OF: Readonly<Record<string, string>> = { create: "increment" };
+
+/** Whether `step` is of `kind`: it has the key of it, and not as a field of another kind. */
+export function isStepOf(step: Json, kind: string): boolean {
+	const holder = Object.hasOwn(FIELD_OF, kind) ? FIELD_OF[kind] : undefined;
+	return (
+		Object.hasOwn(step, kind) &&
+		(holder === undefined || !Object.hasOwn(step, holder))
+	);
+}
+
 /** The lists nested in `step`, each with where it is in the step; none for a step without any. */
 export function listsOf(
 	step: Json,

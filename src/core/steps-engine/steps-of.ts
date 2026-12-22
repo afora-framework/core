@@ -12,11 +12,17 @@ type DependencyField =
 	| "update"
 	| "delete"
 	| "restore"
+	| "increment"
 	| "call";
+
+/** Those of `Step`: the `create` of an `increment` is a value. */
+type NamesDependency<Step> = Step extends { readonly increment: unknown }
+	? Exclude<DependencyField, "create">
+	: DependencyField;
 
 type AnyDependency<Step> = Step extends unknown
 	? {
-			readonly [Field in keyof Step]: Field extends DependencyField
+			readonly [Field in keyof Step]: Field extends NamesDependency<Step>
 				? string
 				: Field extends "present" | "absent" | "default"
 					? readonly AnyStep[] | undefined

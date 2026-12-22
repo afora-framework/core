@@ -247,6 +247,20 @@ export type UseCaseStep<
 			readonly when?: StepExpression;
 	  }
 	| {
+			/** Adds to number keys of a stored entity in one atomic write. Experimental. */
+			readonly increment: StepRepositoryWith<Dependencies, "increment">;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValue;
+			/** What to add to each key: a number, or a reference to one. */
+			readonly by: { readonly [key: string]: StepValue };
+			/** The entity to create when the id holds none; without it, that is `RepositoryEntityNotFound`. */
+			readonly create?: StepValue;
+			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
 			readonly call: UseCaseKeys<Dependencies>;
 			readonly input: StepValue;
 			readonly as?: string;
@@ -410,6 +424,16 @@ export type UseCaseStepDescription =
 	| {
 			readonly restore: string;
 			readonly value: StepValue;
+			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			readonly increment: string;
+			readonly id: StepValue;
+			readonly by: { readonly [key: string]: StepValue };
+			readonly create?: StepValue;
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;
 			readonly retry?: StepRetry;

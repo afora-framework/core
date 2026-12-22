@@ -1,6 +1,6 @@
 import * as core from "@afora/core";
 import { catalog, genericUseCase } from "./catalog";
-import { listsOf, MAX_LISTS } from "./nested-steps";
+import { isStepOf, listsOf, MAX_LISTS } from "./nested-steps";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./retry-bounds";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -17,11 +17,19 @@ export const CALLING_STEPS: ReadonlySet<string> = new Set([
 	"update",
 	"delete",
 	"restore",
+	"increment",
 	"call",
 	"run",
 ]);
 
-const WRITE_STEPS = ["create", "update", "delete", "restore", "enqueue"];
+const WRITE_STEPS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+	"enqueue",
+];
 
 /** Whether the message of an exception of the core reads its details, which a `catch` does not give. */
 function readsDetails(name: string): boolean {
@@ -234,7 +242,7 @@ export function checkRetriesInTransactions(
 					if (typeof step.call === "string" && isObject(dependencies)) {
 						wrote = visitUseCase(dependencies[step.call], wrote);
 					}
-					wrote ||= WRITE_STEPS.some((kind) => Object.hasOwn(step, kind));
+					wrote ||= WRITE_STEPS.some((kind) => isStepOf(step, kind));
 				}
 				return wrote;
 			};
