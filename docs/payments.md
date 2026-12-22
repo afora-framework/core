@@ -223,7 +223,7 @@ The link opens someone's billing with no other sign-in, so two rules hold:
 - **`customer` comes from the caller's own record, never from the input of the operation.** An operation that takes the id of a customer opens the billing of whoever the caller names. The id is `subscription.customer` of the events, kept with the account.
 - **The link is made when it is asked for, and is neither stored nor logged.** Send the customer to it at once, and make another the next time. afora writes no value of a response in its log lines or spans, and no exception of `customerPortal` holds the link. Do not declare the operation `idempotent`: [idempotency](idempotency.md) stores the answer, and the link with it.
 
-`returnUrl` is an absolute `https:` URL (`http://localhost` is allowed, for development); another is refused with `InvalidPaymentRequest` before any call. A customer the gateway does not know throws `PaymentCustomerNotFound`. `expiresAt` is there when the gateway says until when the link works.
+`returnUrl` is an absolute `https:` URL (`http://localhost` is allowed, for development) with no username or password; another is refused with `InvalidPaymentRequest` before any call. A customer the gateway does not know throws `PaymentCustomerNotFound`. `expiresAt` is there when the gateway says until when the link works.
 
 In a test, `memoryGateway({ customers: ["customer_1"] })` knows those customers, and any that subscribed there.
 

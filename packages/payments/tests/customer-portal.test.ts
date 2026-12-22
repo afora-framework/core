@@ -96,6 +96,10 @@ describe("the returnUrl of customerPortal", () => {
 				"http://localhost.shop.example",
 				"http://localhost@shop.example",
 				"ftp://localhost",
+				"https://shop.example@other.example/account",
+				"https://user:password@shop.example/account",
+				"https://:password@shop.example/account",
+				"http://user@localhost:3000/account",
 				"javascript:alert(1)",
 			]) {
 				await expect(

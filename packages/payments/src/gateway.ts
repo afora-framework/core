@@ -48,7 +48,7 @@ const SUBSCRIPTION_STATUSES: readonly Subscription["status"][] = [
 
 const GATEWAY_NAME = /^[a-zA-Z][a-zA-Z0-9-]*$/;
 
-/** Whether `value` is an absolute `https:` URL, or an `http:` one of `localhost`. */
+/** Whether `value` is an absolute `https:` URL, or an `http:` one of `localhost`, with no username or password. */
 function isReturnUrl(value: unknown): value is string {
 	// The parser forgives spaces and missing slashes: what is given must have none of it.
 	if (typeof value !== "string" || !/^https?:\/\/[^\s\\]+$/i.test(value)) {
@@ -56,6 +56,7 @@ function isReturnUrl(value: unknown): value is string {
 	}
 	try {
 		const url = new URL(value);
+		if (url.username !== "" || url.password !== "") return false;
 		return url.protocol === "https:" || url.hostname === "localhost";
 	} catch {
 		return false;
@@ -591,7 +592,7 @@ export function paymentGatewayOf<
 			if (!isReturnUrl(returnUrl)) {
 				refuse(
 					name,
-					"The returnUrl of customerPortal is an absolute https: URL (http://localhost is allowed).",
+					"The returnUrl of customerPortal is an absolute https: URL (http://localhost is allowed) with no username or password.",
 				);
 			}
 			const portal = await (
