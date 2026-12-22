@@ -305,6 +305,35 @@ describe("checkedUseCase", () => {
 		expect(sameInput({ a: Address }, { a: Other })).toBe(false);
 	});
 
+	test("a key that a record marks as sensitive is not one it does not (#603)", () => {
+		const fields = () => blueprintOf((ctx) => ({ total: ctx.string }));
+		class Shown extends recordOf(fields()) {}
+		class Hidden extends recordOf(fields(), { sensitive: ["total"] }) {}
+		const giving = (response: Any) => written({ response });
+		const hidden = () => giving(Hidden.blueprint);
+		expect(refused(giving(Shown.blueprint), hidden())).toEqual(["response"]);
+		expect(refused(hidden(), giving(fields()))).toEqual(["response"]);
+		expect(refused(hidden(), hidden())).toEqual([]);
+		expect(refused(giving(Shown.blueprint), giving(fields()))).toEqual([]);
+		// At any depth.
+		expect(sameInput({ a: Hidden.blueprint }, { a: fields() })).toBe(false);
+	});
+
+	test("a bigint in a schema is compared by its value (#603)", () => {
+		const held = (maximum: bigint) =>
+			propertyOf({ name: "held", schema: Type.BigInt({ maximum }) });
+		expect(sameInput({ a: held(5n) }, { a: held(5n) })).toBe(true);
+		expect(sameInput({ a: held(5n) }, { a: held(6n) })).toBe(false);
+	});
+
+	test("a regular expression in a schema is compared by its source and flags (#603)", () => {
+		const held = (pattern: RegExp) =>
+			propertyOf({ name: "held", schema: Type.String({ pattern }) });
+		expect(sameInput({ a: held(/^a/) }, { a: held(/^a/) })).toBe(true);
+		expect(sameInput({ a: held(/^a/) }, { a: held(/^b/) })).toBe(false);
+		expect(sameInput({ a: held(/^a/) }, { a: held(/^a/i) })).toBe(false);
+	});
+
 	test("a list response is compared as a list (#603)", () => {
 		const item = () => blueprintOf((ctx) => ({ label: ctx.string }));
 		const Listed = written({ response: listOf(item()) });

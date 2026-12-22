@@ -2,13 +2,18 @@ import { fieldOf } from "../blueprint/callable";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { recordFieldOf } from "../blueprint/record-field";
-import type { BlueprintField } from "../blueprint/types/blueprint.interface";
+import type {
+	AnyBlueprint,
+	BlueprintField,
+} from "../blueprint/types/blueprint.interface";
 import { isBlueprintVariant } from "../blueprint/variant";
 import { parsingDefinitionOf } from "../property/abstract-property";
 import { checkOnlyOf } from "../property/define-property";
 import { isProperty } from "../property/is-property";
 import { propertyLineageOf } from "../property/lineage";
 import type { AnyPropertyConstructor } from "../property/types/property-collection.type";
+import { isMarked } from "../record/marks";
+import { sensitiveKeysOf } from "../record/mask";
 import { rawTypeOf } from "../schema/schema";
 import type { AccessDeclaration } from "../use-case/types/access.interface";
 import type { RouteDeclaration } from "../use-case/types/route.interface";
@@ -31,6 +36,9 @@ function textOf(value: unknown): string {
 		identities.set(value, identity);
 		return `#${identity}`;
 	}
+	if (typeof value === "bigint") return `${value}n`;
+	if (value instanceof RegExp) return `#${value}`;
+	if (value instanceof Date) return `#${value.getTime()}`;
 	if (Array.isArray(value)) return `[${value.map(textOf).join()}]`;
 	if (!isObject(value)) return JSON.stringify(value) ?? "undefined";
 	return `{${Object.keys(value)
@@ -129,6 +137,8 @@ const TYPEBOX = new Set([
 function checksOf(schema: unknown): unknown {
 	if (Array.isArray(schema)) return schema.map(checksOf);
 	if (!isObject(schema)) return schema;
+	// Their keys say nothing of what they hold: `textOf` reads them.
+	if (schema instanceof RegExp || schema instanceof Date) return schema;
 	const checks: Record<string, unknown> = {};
 	// The keys of TypeBox are not enumerable.
 	for (const key of Object.getOwnPropertyNames(schema)) {
@@ -226,6 +236,23 @@ function sameFields(left: Fields, right: Fields): boolean {
 }
 
 /**
+ * Whether two blueprints mask the same keys: those the record they come from
+ * lists as `sensitive`. A property marked so is told by `sameProperty`.
+ */
+function sameSensitive(left: AnyBlueprint, right: AnyBlueprint): boolean {
+	const listed = (blueprint: AnyBlueprint) =>
+		textOf(
+			setOf(
+				sensitiveKeysOf(blueprint).filter(
+					(key) =>
+						!isMarked((blueprint.properties as Fields)[key], "sensitive"),
+				),
+			),
+		);
+	return listed(left) === listed(right);
+}
+
+/**
  * Whether two fields, blueprints or lists mean the same. A record or an
  * entity is the same only as the same class: an application registers one.
  */
@@ -266,7 +293,8 @@ function sameField(
 		isBlueprint(a) &&
 		isBlueprint(b) &&
 		a.optional === b.optional &&
-		sameFields(a.properties, b.properties)
+		sameFields(a.properties, b.properties) &&
+		sameSensitive(a, b)
 	);
 }
 
