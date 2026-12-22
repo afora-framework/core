@@ -20,6 +20,8 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The step `increment`, experimental, is validated, generated and extracted back, and gives a repository with no `actions` the one it needs (#605). A key of `by` that is not a number in the `change` list of the entity is `invalid_change_key`. It counts as a write for `retry_after_write` and `read_then_write_without_transaction`.
 - The option `attempts` of `login` and `emailLinkStart`, experimental, is validated (`invalid_generic_option`), generated and extracted back (#272).
 - The `limits` of a use case, experimental, are validated (the new issue `invalid_limits`), generated and extracted back, and a generated client has `UseCaseLimitReached` in the errors of the contract (#276).
+- `validateSpec` knows what each step gives and takes, and reports a path its result lacks (`unknown_key`), a value that does not fit (`type_mismatch`) and a change key or a method the record found lacks (`invalid_change_key`, `unknown_method`). What the spec does not tell is not reported. The `path` of an issue about a reference reaches the reference (#295).
+- A `run` step takes `returns`, validated, generated and extracted back. The spec graph has what it refers to (#295).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

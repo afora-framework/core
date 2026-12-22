@@ -1724,7 +1724,8 @@ or with options that are not a plain object. `source` is the plugin name.
 
 A step of a use case is invalid: at declaration (`useCaseOf({ steps })`),
 or while the steps run (a `change` or `invoke` on something that is not a
-record or has no such member, or `args` that a `run`'s `params` reject).
+record or has no such member, `args` that a `run`'s `params` reject, or a
+result its `returns` does).
 `details.index` is the position of the step.
 
 ### InvalidViewDeclaration
