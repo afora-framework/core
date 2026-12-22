@@ -709,6 +709,8 @@ export type StepSpec =
 			readonly args?: readonly StepValueSpec[] | string;
 			/** Checks the `args` when the step runs: each against the field at its position. */
 			readonly params?: BlueprintRefSpec;
+			/** The field the result is, checked when the step runs; without it, nothing is known of the result. */
+			readonly returns?: FieldSpec;
 			readonly as?: string;
 			readonly catch?: StepCatchSpec;
 			readonly retry?: StepRetrySpec;

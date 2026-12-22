@@ -36,8 +36,25 @@ import { sequencesGivenBy } from "./sequence";
 import { checkServiceStep } from "./service-step";
 import { isIdentifier, isListResponseSpec, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
+import {
+	checkOrdered,
+	checkStepTypes,
+	rootTypesOf,
+	typeOfReference,
+	typeOfValueAt,
+} from "./step-check";
+import { StepNames } from "./step-scope";
+import {
+	itemOf,
+	listOfType,
+	maybeType,
+	recordOf,
+	type StepType,
+	typeOfSpec,
+	UNKNOWN,
+} from "./step-types";
 import { suggestionOf } from "./suggest";
-import { bindCommon, checkTry } from "./try";
+import { checkTry } from "./try";
 
 type Path = readonly (string | number)[];
 
@@ -69,7 +86,10 @@ const STEP_SHAPES = {
 		required: ["enqueue", "input"],
 		optional: ["delay", "at", "key", "as"],
 	},
-	run: { required: ["run", "fn"], optional: ["args", "params", "as"] },
+	run: {
+		required: ["run", "fn"],
+		optional: ["args", "params", "returns", "as"],
+	},
 	cases: {
 		required: ["cases"],
 		optional: ["of", "default", "present", "absent"],
@@ -211,15 +231,19 @@ export const isComputedValue = (
  */
 export function walkValue(
 	value: unknown,
-	onReference: (text: string) => void,
-	onIssue: (code: "invalid_value" | "invalid_reference", text: string) => void,
+	onReference: (text: string, path: Path) => void,
+	onIssue: (
+		code: "invalid_value" | "invalid_reference",
+		text: string,
+		path: Path,
+	) => void,
 	onComputed?: (expression: unknown, path: Path) => void,
 	path: Path = [],
 ): void {
 	if (typeof value === "string") {
 		if (!value.startsWith("$")) return;
-		if (parseReference(value)) onReference(value);
-		else onIssue("invalid_reference", value);
+		if (parseReference(value)) onReference(value, path);
+		else onIssue("invalid_reference", value, path);
 		return;
 	}
 	if (
@@ -246,7 +270,7 @@ export function walkValue(
 		}
 		return;
 	}
-	onIssue("invalid_value", String(value));
+	onIssue("invalid_value", String(value), path);
 }
 
 // ---------------------------------------------------------------- blueprints
@@ -1326,7 +1350,7 @@ export function checkUseCase(
 				issue(
 					[...path, "errors"],
 					"invalid_option",
-					'"errors" must be an array of exception names.',
+					'"errors" must be an array of exception names, a core exception by its name alone: ["PostNotFound", "RepositoryUniqueViolation"].',
 				),
 			);
 		} else {
@@ -1404,8 +1428,11 @@ export function checkUseCase(
 	}
 	checkSteps(implementation.steps, implPath, {
 		scope,
-		inputFields,
-		contextFields,
+		roots: rootTypesOf(inputFields, contextFields, dependencies),
+		// Told at the response, when it is wrong.
+		response: issues.some((one) => isWithin(one.path, [...path, "response"]))
+			? UNKNOWN
+			: typeOfSpec(spec.response),
 		hasContext: context !== undefined,
 		dependencies,
 		given: spec.dependencies,
@@ -1424,33 +1451,12 @@ export function isContractUseCase(decl: Decl): boolean {
 	);
 }
 
-const INDEX = /^(?:0|[1-9][0-9]*)$/;
 export const PRIMITIVE_SCHEMAS = new Set([
 	"string",
 	"number",
 	"integer",
 	"boolean",
 ]);
-
-/**
- * The first segment of `path` that a value of `fields` cannot hold, or
- * `undefined` when the path may name a value. `followed` are keys that exist
- * but whose values are not followed (identity and plugin keys).
- */
-function missingIn(
-	fields: Readonly<Record<string, Field>>,
-	followed: readonly string[],
-	path: readonly string[],
-	scope: Scope,
-): string | undefined {
-	const [segment, ...rest] = path;
-	if (segment === undefined) return undefined;
-	const field = fields[segment];
-	if (!Object.hasOwn(fields, segment) || field === undefined) {
-		return followed.includes(segment) ? undefined : segment;
-	}
-	return missingInField(field, rest, scope, false);
-}
 
 /** The keys of a record or entity besides its fields: identity keys and those of its plugins. */
 export function followedKeysOf(decl: Decl): string[] {
@@ -1464,72 +1470,16 @@ export function followedKeysOf(decl: Decl): string[] {
 	];
 }
 
-/** `missingIn` for the value of one field: a list, inline fields, a variant, a declaration or a property. */
-function missingInField(
-	field: Field,
-	path: readonly string[],
-	scope: Scope,
-	item: boolean,
-): string | undefined {
-	const [segment, ...rest] = path;
-	if (segment === undefined) return undefined;
-	if (field.list && !item) {
-		// The length of a list is a number, which has no keys to follow.
-		if (segment === "length") return rest[0];
-		return INDEX.test(segment)
-			? missingInField(field, rest, scope, true)
-			: segment;
-	}
-	if (field.kind === "inline") return missingIn(field.fields, [], path, scope);
-	if (field.kind === "variant") {
-		// Its key, or a key of any of its variants: which one a value is, is
-		// only known when it runs.
-		if (segment === field.key) return undefined;
-		for (const target of Object.values(field.variants)) {
-			if ("fields" in target) {
-				if (Object.hasOwn(target.fields, segment))
-					return missingIn(target.fields, [], path, scope);
-				continue;
-			}
-			const decl = scope.decls.get(target.type);
-			const fields = decl ? fieldsOfDecl(decl) : undefined;
-			if (!decl || !fields) continue;
-			const followed = followedKeysOf(decl);
-			if (Object.hasOwn(fields, segment) || followed.includes(segment))
-				return missingIn(fields, followed, path, scope);
-		}
-		return segment;
-	}
-	if (
-		field.kind === "enum" ||
-		field.kind === "file" ||
-		field.kind === "sequence"
-	)
-		return segment;
-	if (field.kind === "money") {
-		// An amount in one currency is an integer; any other is { amount, currency }.
-		return typeof field.currency !== "string" &&
-			(segment === "amount" || segment === "currency")
-			? rest[0]
-			: segment;
-	}
-	const decl = scope.decls.get(field.type);
-	if (decl) {
-		const fields = fieldsOfDecl(decl);
-		if (!fields || (decl.kind !== "record" && decl.kind !== "entity"))
-			return fields ? missingIn(fields, [], path, scope) : undefined;
-		return missingIn(fields, followedKeysOf(decl), path, scope);
-	}
-	const schema = stdProperty(field.type)?.schemaType;
-	return schema !== undefined && PRIMITIVE_SCHEMAS.has(schema)
-		? segment
-		: undefined;
-}
+/** Whether `path` is `outer`, or leads into it. */
+const isWithin = (path: Path, outer: Path): boolean =>
+	outer.every((segment, index) => path[index] === segment);
 
 interface StepsContext {
 	readonly scope: Scope;
-	readonly inputFields: Readonly<Record<string, Field>> | undefined;
-	readonly contextFields: Readonly<Record<string, Field>> | undefined;
+	/** The types of what every use case may read. */
+	readonly roots: ReadonlyMap<string, StepType>;
+	/** What it returns. */
+	readonly response: StepType;
 	readonly hasContext: boolean;
 	readonly dependencies: ReadonlyMap<string, Decl>;
 	/** The `dependencies` as the use case writes them: a service is no declaration. */
@@ -1552,7 +1502,7 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 		);
 		return;
 	}
-	if (!checkList(steps, stepsPath, new Map(), new Set(), 0, ctx)) {
+	if (!checkList(steps, stepsPath, new StepNames(), new Set(), 0, ctx)) {
 		issues.push(
 			issue(
 				[...stepsPath, steps.length],
@@ -1563,9 +1513,6 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 	}
 }
 
-/** The names in scope of a list of steps, with the record each is known to hold. */
-type BoundNames = Map<string, { readonly record: Decl | undefined }>;
-
 /**
  * Checks a list of steps at `listPath`, adding to `bound` the names it binds,
  * and gives whether it always returns. `depth` is how long its path is from
@@ -1574,7 +1521,7 @@ type BoundNames = Map<string, { readonly record: Decl | undefined }>;
 function checkList(
 	steps: readonly unknown[],
 	listPath: Path,
-	bound: BoundNames,
+	bound: StepNames,
 	/** The names of the `run` steps so far, unique in the use case. */
 	runs: Set<string>,
 	depth: number,
@@ -1585,6 +1532,10 @@ function checkList(
 
 	for (const [index, step] of steps.entries()) {
 		const here = [...listPath, index];
+		let seen = bound;
+		const told = issues.length;
+		/** What an `each` collects. */
+		let collected: StepType | undefined;
 		const fail = (
 			code: string,
 			message: string,
@@ -1597,7 +1548,15 @@ function checkList(
 		/** Checks an expression at `field` of the step, each issue where it is in the tree. */
 		const checkCondition = (expression: unknown, field: Path): void =>
 			checkExpression(expression, {
-				reference: (text, path) => checkReference(text, [...field, ...path]),
+				reference: (text, path) => {
+					checkReference(text, [...field, ...path]);
+				},
+				operand: (value, path) =>
+					checkOrdered(value, [...field, ...path], {
+						...ctx,
+						names: seen,
+						fail,
+					}),
 				issue: (code, message, path) =>
 					fail(code, message, [...field, ...path]),
 			});
@@ -1605,7 +1564,7 @@ function checkList(
 		const checkReference = (
 			text: string,
 			key: string | Path,
-			names: ReadonlyMap<string, unknown> = bound,
+			names: StepNames = bound,
 		): void => {
 			const reference = parseReference(text);
 			if (!reference) {
@@ -1614,6 +1573,23 @@ function checkList(
 			}
 			const { root, path } = reference;
 			const first = path[0];
+			/** Tells the segment of the path that names nothing, if any. */
+			const checkPath = (holder: string): void => {
+				const type = typeOfReference(text, { ...ctx, names });
+				if (!("missing" in type)) return;
+				const { missing, depth, among } = type;
+				fail(
+					"unknown_key",
+					`"${text}" names "${missing}", which ${holder}.`,
+					key,
+					referenceMeant(
+						text,
+						`$${[root, ...path.slice(0, depth)].join(".")}.`,
+						missing,
+						among,
+					),
+				);
+			};
 			if (root === "input" || root === "context") {
 				if (root === "context" && !ctx.hasContext) {
 					fail(
@@ -1623,15 +1599,7 @@ function checkList(
 					);
 					return;
 				}
-				const fields = root === "input" ? ctx.inputFields : ctx.contextFields;
-				const missing = fields && missingIn(fields, [], path, scope);
-				if (missing !== undefined) {
-					fail(
-						"unknown_key",
-						`"${text}" names "${missing}", which the ${root} does not declare.`,
-						key,
-					);
-				}
+				checkPath(`the ${root} does not declare`);
 				return;
 			}
 			if (root === "env") {
@@ -1654,7 +1622,7 @@ function checkList(
 										.map(([name]) => name),
 								),
 					);
-				}
+				} else checkPath(`"${first}" does not declare`);
 				return;
 			}
 			// The delivery the call runs for, unless an earlier step binds the name.
@@ -1695,19 +1663,21 @@ function checkList(
 						"now",
 					]),
 				);
+				return;
 			}
+			checkPath(`"${root}" does not have`);
 		};
 		const checkValue = (value: unknown, key: string): void =>
 			walkValue(
 				value,
-				(text) => checkReference(text, key),
-				(code, text) =>
+				(text, path) => checkReference(text, [key, ...path]),
+				(code, text, path) =>
 					fail(
 						code,
 						code === "invalid_reference"
 							? `"${text}" is not a valid reference.`
 							: `${key} must hold only JSON values and references.`,
-						key,
+						[key, ...path],
 					),
 				(expression, path) => checkCondition(expression, [key, ...path]),
 			);
@@ -1730,7 +1700,7 @@ function checkList(
 		const checkTarget = (
 			target: unknown,
 			key: string,
-			names: ReadonlyMap<string, unknown> = bound,
+			names: StepNames = bound,
 		): void => {
 			if (typeof target !== "string" || !target.startsWith("$")) {
 				fail("invalid_reference", `${key} must be a reference.`, key);
@@ -1812,14 +1782,15 @@ function checkList(
 					.map((field): [Path, unknown] => [[field], step[field]]),
 			];
 			let malformed = false;
-			const ends: BoundNames[] = [];
+			const ends: StepNames[] = [];
 			for (const [path, list] of named) {
 				if (!Array.isArray(list)) {
 					fail("invalid_step", "A case must be a list of steps.", path);
 					malformed = true;
 					continue;
 				}
-				const names: BoundNames = new Map(bound);
+				const names = seen.copy();
+				if (path[0] === "present") names.found(step.cases);
 				const inner = depth + 1 + path.length;
 				// What a list that returns binds is never read after it.
 				if (!checkList(list, [...here, ...path], names, runs, inner, ctx)) {
@@ -1830,8 +1801,14 @@ function checkList(
 			const total = byValue
 				? step.default !== undefined
 				: step.present !== undefined && step.absent !== undefined;
-			if (!total || step.when !== undefined) ends.push(new Map(bound));
-			bindCommon(bound, ends);
+			if (!total) {
+				const rest = seen.copy();
+				// Left out, "present" is a list with no steps.
+				if (!byValue && step.present === undefined) rest.found(step.cases);
+				ends.push(rest);
+			}
+			if (step.when !== undefined) ends.push(bound.copy());
+			bound.keepCommon(ends, scope);
 			return malformed ? undefined : ends.length === 0;
 		};
 
@@ -1867,12 +1844,17 @@ function checkList(
 				fail("invalid_step", "The lists of steps are nested too deep.");
 				return;
 			}
-			const names: BoundNames = new Map(bound);
-			if (typeof item === "string") names.set(item, { record: undefined });
+			const names = seen.copy();
+			if (typeof item === "string") {
+				const list = typeOfValueAt(step.each, { ...ctx, names });
+				names.set(item, list.list ? itemOf(list) : UNKNOWN);
+			}
 			const path = [...here, "steps"];
 			checkList(step.steps, path, names, runs, depth + 2, ctx);
 			// Read where the steps end, not where they start.
-			if (collect !== undefined) checkTarget(collect, "collect", names);
+			if (collect === undefined) return;
+			checkTarget(collect, "collect", names);
+			collected = listOfType(typeOfValueAt(collect, { ...ctx, names }));
 		};
 
 		if (!isObject(step)) {
@@ -1928,13 +1910,19 @@ function checkList(
 			}
 		}
 		if (!shapeOk) {
+			if (kind === "ensure") bound.found(step.value);
 			// Said once: not also that the list has no return.
 			if (kind === "return" || kind === "cases" || kind === "try") {
 				returned = true;
 			}
 			continue;
 		}
-		if (step.when !== undefined) checkCondition(step.when, ["when"]);
+		// What the condition of the step finds to exist does, in the step.
+		if (step.when !== undefined) {
+			seen = bound.copy();
+			seen.holds(step.when);
+			checkCondition(step.when, ["when"]);
+		}
 		const report = {
 			errors: ctx.errors,
 			isKnown: (name: string) => isKnownException(name, scope),
@@ -1957,7 +1945,6 @@ function checkList(
 				fail("invalid_step_name", nameReason(as), "as");
 			}
 		}
-		let knownRecord: Decl | undefined;
 		switch (kind) {
 			case "find": {
 				const target = step.find;
@@ -2239,7 +2226,7 @@ function checkList(
 						"build must name a declared record or entity.",
 						"build",
 					);
-				} else knownRecord = target;
+				}
 				const values = step.values;
 				if (
 					!(typeof values === "string" && values.startsWith("$")) &&
@@ -2256,14 +2243,10 @@ function checkList(
 			}
 			case "change": {
 				checkTarget(step.change, "change");
-				const reference =
-					typeof step.change === "string"
-						? parseReference(step.change)
-						: undefined;
-				const known =
-					reference && reference.path.length === 0
-						? bound.get(reference.root)?.record
-						: undefined;
+				const known = recordOf(
+					typeOfValueAt(step.change, { ...ctx, names: seen }),
+					scope,
+				);
 				checkChangeStep(
 					step,
 					known && { decl: known, keys: changeKeysOf(known) },
@@ -2272,7 +2255,6 @@ function checkList(
 				);
 				const source = changeSourceOf(step);
 				checkValue(step[source], source);
-				knownRecord = known;
 				break;
 			}
 			case "invoke": {
@@ -2348,7 +2330,9 @@ function checkList(
 				if (!isStepName(runName) || runs.has(runName)) {
 					fail(
 						"invalid_step_name",
-						`run "${String(runName)}" must be an identifier, unique in the use case.`,
+						typeof runName === "string" && runs.has(runName)
+							? `Another run is named "${runName}": give this one a name of its own. It does not have to be the name of the function.`
+							: `run "${String(runName)}" must be an identifier.`,
 						"run",
 					);
 				} else runs.add(runName);
@@ -2373,6 +2357,8 @@ function checkList(
 						"args",
 					);
 				}
+				if (step.returns !== undefined)
+					ctx.inline({ returns: step.returns }, here);
 				if (step.params !== undefined) {
 					const ref = checkBlueprintRef(
 						step.params,
@@ -2444,6 +2430,8 @@ function checkList(
 				const ends = checkTry(step, {
 					fail,
 					bound,
+					seen,
+					scope,
 					checkCondition,
 					refusedName: (name) =>
 						!isStepName(name) ||
@@ -2473,7 +2461,34 @@ function checkList(
 				break;
 			}
 		}
-		if (typeof as === "string") bound.set(as, { record: knownRecord });
+		const wrong = issues.slice(told).map(({ path }) => path.slice(here.length));
+		// Of a step whose head is wrong nothing is known, nor is it told again.
+		const unknown = wrong.some(
+			([field]) => field === undefined || field === kind || field === "include",
+		);
+		const result = unknown
+			? UNKNOWN
+			: checkStepTypes(kind, step, {
+					...ctx,
+					names: seen,
+					fail: (code, message, at, meant) => {
+						if (!wrong.some((path) => isWithin(path, at) || isWithin(at, path)))
+							fail(code, message, at, meant);
+					},
+				});
+		if (typeof as === "string") {
+			bound.set(
+				as,
+				step.when === undefined
+					? (collected ?? result)
+					: maybeType(collected ?? result),
+			);
+		}
+		if (step.when === undefined) {
+			if (step.ensure === "exists" || (kind === "ensure" && unknown))
+				bound.found(step.value);
+			else if (byExpression) bound.holds(step.ensure);
+		} else if (kind === "return") bound.fails(step.when);
 	}
 	return returned;
 }

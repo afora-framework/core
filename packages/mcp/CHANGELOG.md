@@ -15,6 +15,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - A tool refused by a limit answers a problem of status 429, with `code` and `retryAfter` (#272).
 - `view` is a kind of declaration of `afora_spec_upsert`, `afora_spec_remove` and `afora_schema`, and `afora_project` lists the `views` with their keys (#354).
 - `guarantees` tells the condition an `include` takes from the caller (#355).
+- The tools that validate give the issues of the types of the steps, such as `type_mismatch`, with what is taken in the message, and the `guarantees` of a change have the `returns` of a `run` (#295).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

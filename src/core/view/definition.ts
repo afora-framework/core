@@ -1,5 +1,9 @@
 import { isBlueprint } from "../blueprint/is-blueprint";
+import { isBlueprintList } from "../blueprint/list";
+import { recordFieldOf } from "../blueprint/record-field";
 import type { IBlueprintCollection } from "../blueprint/types/blueprint.interface";
+import { isBlueprintVariant } from "../blueprint/variant";
+import { isProperty } from "../property/is-property";
 import type {
 	AnyView,
 	ViewFields,
@@ -42,3 +46,11 @@ export function viewDefinitionOf(value: unknown): ViewDefinition | undefined {
 export function isView(value: unknown): value is AnyView {
 	return viewDefinitionOf(value) !== undefined && "present" in Object(value);
 }
+
+/** Whether `field` is one a blueprint may have. */
+export const isField = (field: unknown): boolean =>
+	isProperty(field) ||
+	isBlueprint(field) ||
+	isBlueprintList(field) ||
+	isBlueprintVariant(field) ||
+	recordFieldOf(field) !== undefined;

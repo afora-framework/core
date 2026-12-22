@@ -22,7 +22,12 @@ import {
 } from "../record/json-blueprint";
 import { isMarked } from "../record/marks";
 import { maskAll, maskValueOf, sensitiveKeysOf } from "../record/mask";
-import { type Json, setViewDefinition, viewDefinitionOf } from "./definition";
+import {
+	isField,
+	type Json,
+	setViewDefinition,
+	viewDefinitionOf,
+} from "./definition";
 import { InvalidViewDeclaration, InvalidViewValue } from "./exceptions";
 import type {
 	CheckedViewFields,
@@ -480,13 +485,6 @@ function madeField(
 		},
 	};
 }
-
-const isField = (field: unknown): boolean =>
-	isProperty(field) ||
-	isBlueprint(field) ||
-	isBlueprintList(field) ||
-	isBlueprintVariant(field) ||
-	recordFieldOf(field) !== undefined;
 
 /** Whether `field`, a place of the source, is what a view over `of` takes. */
 function isSameSource(field: BlueprintField, of: ViewSource): boolean {

@@ -16,9 +16,12 @@
 - **`findById` and `findBy<Key>` have a second parameter,** so TypeScript refuses `ids.map(users.findById)`: write `ids.map((id) => users.findById(id))`. At run time the index is ignored, as before (#606).
 - **A deadlock on Postgres is a `RepositoryDeadlock`,** where it was an `UnexpectedError`: `catch` and `retry` of a step name it. One that named `UnexpectedError` for it names the new exception instead (#606).
 - **A `switch` over the operations of a provider has one more case.** `ProviderOperation`, which `wrapProvider` gives its interceptor, gains `"patch"`. Only a wrapped provider that has `patch` is called with it (#608).
+- **`check`, `generate` and the MCP server refuse an `afora.json` whose steps do not fit their types.** A path the result of a step lacks is `unknown_key`, and a value of another type, or one that may be missing, is `type_mismatch`. The generated code of such a spec already failed its type check, so one that is generated and compiles does not change (#295).
+- **The `path` of an issue about a reference in a step is that of the reference:** `steps.0.args.1` or `steps.2.return.user`, where it ended at `args` or `return` (#295).
 
 ### Steps
 
+- `run` takes `returns`, the field of what its function gives: `{ run: "price", fn, args: ["$input.items"], params, returns: Price, as: "price" }`. The result is parsed by it, and one that does not match is `InvalidUseCaseStep` with `code: "invalid_result"`. In an `afora.json` it is `"returns": "Address[]"` or `{ "fields": {...} }`, and `check` knows what the steps after may read of it. Without it a `run` is as before. See [The types of the steps](docs/afora-json.md#the-types-of-the-steps) (#295).
 - A `find` step takes `include`, by repository dependency: `{ find: "projects.findById", args: ["$input.id"], include: { languages: { limit: 20 }, versions: { count: true } }, as: "project" }`, then `$project.entity.name` and `$project.languages`. Experimental. See [Children with a find](docs/use-cases.md#children-with-a-find) (#355).
 - `$now` is the time of the call: one ISO text in UTC for all its steps, those of an `each` included, from the clock of the application or of `withRuntime`. Experimental. See [Computed values](docs/use-cases.md#computed-values) (#609).
 - A value of a step takes an expression inside `expr`: `{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } }`. `strictSteps` types what it gives. Experimental (#609).
@@ -78,6 +81,7 @@
 ### Fixed
 
 - A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).
+- Under `strictSteps`, `{ and: [{ exists: "$found" }, { eq: [...] }] }` says that `$found` is there, as an `and` of only `exists` did. So do `ensure: "exists"` for a path (`"$input.nick"`), an `exists` of an item of a list (`"$found.0"`) and a `cases` whose `absent` returns, for the steps after (#295).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

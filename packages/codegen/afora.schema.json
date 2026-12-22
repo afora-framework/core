@@ -4375,6 +4375,9 @@
 							],
 							"description": "A blueprint by name (\"RegisterInput\") or declared in place ({ \"fields\": {...} })."
 						},
+						"returns": {
+							"$ref": "#/$defs/Field"
+						},
 						"as": {
 							"type": "string",
 							"description": "Binds the result."
