@@ -315,13 +315,14 @@ function careless(): Handler {
 		return c.json({ organizer }, 201);
 	});
 	app.post("/sessions", async (c) => {
-		const { email } = await c.req.json();
+		const { email } = (await c.req.json()) as { email: string };
 		const organizer = organizers.find((o) => o.email === email);
 		if (!organizer) throw new Error("no such organizer");
 		return c.json({ organizer, token: `token-${organizer.id}` });
 	});
 	app.post("/events", async (c) => {
-		const event = { id: crypto.randomUUID(), ...(await c.req.json()) };
+		const input = (await c.req.json()) as Record<string, unknown>;
+		const event = { id: crypto.randomUUID(), ...input };
 		events.push(event);
 		return c.json({ event }, 201);
 	});
@@ -333,11 +334,12 @@ function careless(): Handler {
 	app.patch("/events/:id", async (c) => {
 		const event = events.find((e) => e.id === c.req.param("id"));
 		if (!event) throw new Error("no such event");
-		Object.assign(event, await c.req.json());
+		Object.assign(event, (await c.req.json()) as Record<string, unknown>);
 		return c.json({ event });
 	});
 	app.post("/events/:id/tickets", async (c) => {
-		const ticket = { id: crypto.randomUUID(), ...(await c.req.json()) };
+		const input = (await c.req.json()) as Record<string, unknown>;
+		const ticket = { id: crypto.randomUUID(), ...input };
 		return c.json({ ticket }, 201);
 	});
 	app.onError((error, c) => c.text(error.message, 500));
