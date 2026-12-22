@@ -511,6 +511,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"scopes",
 		"prefix",
 		"maxLife",
+		"team",
 	],
 	apiKeyRevoke: ["as", "owner"],
 	teamCreate: [

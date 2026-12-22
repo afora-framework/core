@@ -89,6 +89,13 @@ export interface HttpOptions extends RouteOptions {
 	 * without a `scope`. The caller is `apiKey:<id>`; a key that is unknown,
 	 * revoked or expired is a 401. It costs one read per request.
 	 * Experimental.
+	 *
+	 * `team` reads what the caller may do in a tenant from the members of a
+	 * team (`teamOf`): `repository` names the one it takes as `members`. For an
+	 * operation with `access.tenant`, the caller holds the scopes of their role
+	 * in the tenant of the call, as it is stored now, and none in a tenant they
+	 * are not in; `jwt.tenants` does not go with it. An API key keeps its own.
+	 * It costs one read of one row per call of such an operation. Experimental.
 	 */
 	readonly auth?: {
 		readonly jwt?: DescribedJwtOptions & {
@@ -118,6 +125,10 @@ export interface HttpOptions extends RouteOptions {
 			 * repository makes the keys.
 			 */
 			readonly tenant?: string;
+		};
+		readonly team?: {
+			/** The name of the repository of the members, as the application registers it. */
+			readonly repository: string;
 		};
 	};
 	/**

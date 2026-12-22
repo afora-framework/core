@@ -87,6 +87,22 @@ export const OriginKey: unique symbol = Symbol("afora.call.origin");
  */
 export const CallerSpanKey: unique symbol = Symbol("afora.call.span");
 
+/** Gives a caller the scopes they hold in `tenant`, read from the store. */
+export type TenantScopesReader = (
+	principal: Principal,
+	tenant: string | number,
+) => Promise<Principal>;
+
+/**
+ * Key of the options of an operation call that carries the reader of the
+ * scopes of the caller in the tenant of the call (`auth.team`). The tenant is
+ * known only once the operation has read its context. Not exported by the
+ * package.
+ */
+export const TenantScopesKey: unique symbol = Symbol(
+	"afora.call.tenant-scopes",
+);
+
 /**
  * Key of the options of `command.run` that carries the delivery the call
  * runs for. Not exported by the package: only the engine of an application

@@ -943,6 +943,8 @@ export interface TeamSpec {
 	readonly owner: string;
 	/** The scope that manages the members. */
 	readonly manage: string;
+	/** The scoped repository of the API keys that end with who made them. */
+	readonly keys?: string;
 }
 
 /** The operation that runs when an event is published. */

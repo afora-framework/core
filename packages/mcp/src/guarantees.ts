@@ -482,7 +482,10 @@ function signInLines(name: string, { generic, options }: Json): string[] {
 }
 
 /** What a team keeps: who owns it, what manages it, and what each other role cannot do. */
-function teamLines(name: string, { roles, owner, manage }: Json): string[] {
+function teamLines(
+	name: string,
+	{ roles, owner, manage, keys }: Json,
+): string[] {
 	const scopesOf = (role: unknown): unknown[] => {
 		const scopes = isObject(roles) ? roles[String(role)] : undefined;
 		return Array.isArray(scopes) ? scopes : [];
@@ -490,6 +493,9 @@ function teamLines(name: string, { roles, owner, manage }: Json): string[] {
 	return [
 		`team: ${name} always has a member with the role ${owner}`,
 		`team: ${name} is managed with ${manage}`,
+		...(keys === undefined
+			? []
+			: [`team: ${name} ends the keys of who leaves it, in ${keys}`]),
 		...Object.keys(isObject(roles) ? roles : {}).flatMap((role) =>
 			scopesOf(owner)
 				.filter((scope) => !scopesOf(role).includes(scope))

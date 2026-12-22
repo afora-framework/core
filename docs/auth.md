@@ -1111,7 +1111,7 @@ Experimental. `apiKeyCreate` answers `{ item, key }`, the key only once; a calle
 
 ### What a request with a key may do
 
-- **The caller is the key.** Its subject is `apiKey:<id>`, never the id alone, so no one is taken for a user whose id is the same. Its `scopes` are those of the key: it does not follow what the person who made it gains or loses later. Revoke the keys of someone who leaves (`createdBy`).
+- **The caller is the key.** Its subject is `apiKey:<id>`, never the id alone, so no one is taken for a user whose id is the same. Its `scopes` are those of the key: it does not follow what the person who made it gains or loses later. Revoke the keys of someone who leaves (`createdBy`), or let [their team](teams.md#the-api-keys-of-a-team) do it.
 - **One 401** answers a key that is unknown, revoked or expired. It does not say which.
 - **A key and a token are told apart by their form,** never by trying one and then the other. With `header`, as `"header": "x-api-key"`, keys come in a header of their own. A token whose subject starts with `apiKey:` is refused when the sink takes keys.
 - **An `authenticator` given in the hooks of the sink replaces `auth.apiKey` too,** as it does `auth.jwt`. To take keys there, use [`apiKeysOf`](#keys-in-other-outputs).

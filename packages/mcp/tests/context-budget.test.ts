@@ -83,7 +83,7 @@ const BUDGET = {
 		// Raised from 23_800 with the step service (#356).
 		// Raised from 23_990 with `derive` of a record and an entity (#416).
 		// Raised with `teams` and the use cases that name one (#643).
-		"afora://spec/schema": 24_370,
+		"afora://spec/schema": 24_410,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -339,7 +339,7 @@ const SAMPLE_BUDGET = {
 	// Raised from 5_720 with the kind `sequence` (#353).
 	// Raised from 5_730 with the names of the email link (#560).
 	// Raised with `teams` and the use cases that name one (#643).
-	leanCallWithCatalog: 5_920,
+	leanCallWithCatalog: 5_925,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

@@ -78,6 +78,8 @@
 - **`teamOf` declares who is in a tenant, and with which role,** experimental: the repositories, the scopes of each role, the one that owns and the scope that manages. `teamCreate` makes a tenant and its first owner, `teamRole` gives a member another role, and `teamRemove` removes one or lets the caller leave. See [Teams](docs/teams.md) (#643).
 - A team always has an owner (`TeamNeedsOwner`, a 409), also when two leave at once, and nobody gives, changes or takes a role with a scope they lack. The role of the caller is read from the store in each call, while the row of the tenant is held, so the command needs `transaction: true` and a provider with `capabilities.locks`.
 - The record plugin `teamMember` gives an entity the keys of a member.
+- **`auth.team: { repository }`** of the HTTP sinks gives a caller the scopes of their role in the tenant of the call, read from the members on each request, so a role taken away stops at the next one. Without a member there is no scope in the tenant, whatever the token says (#643).
+- `keys` of `teamOf`, and the option `team` of `apiKeyCreate`: the API keys of a member end when they leave, and those a lower role could not make end with the change (#643).
 - An `afora.json` declares them in `teams`, and `app.describe()` gives the teams its use cases name (#643).
 
 ### API keys

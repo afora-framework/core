@@ -241,6 +241,9 @@ export const warningsOfComplete = (complete: CompleteSpec): SpecIssue[] =>
  * `login_without_refresh_token`, a `login` whose `token` has no `refresh`
  * beside a `refresh` of the same entity; `auth_check_without_find_by_id`, an
  * `auth.check` whose repository has no `findById` or is not declared;
+ * `team_without_keys`, an output that takes the API keys and the members of a
+ * team that does not end the keys of who leaves; `team_without_authentication`,
+ * an `auth.team` with no `auth.jwt`;
  * `holds_without_caller`, one whose steps ask for a scope of the caller
  * while its access is absent or public; `unknown_handled_exception`, a name
  * in the `on` of the `catch` of a `try` that no known exception has; and
