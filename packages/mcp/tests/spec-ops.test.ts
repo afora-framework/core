@@ -325,6 +325,19 @@ describe("guarantees", () => {
 		other: "$context.userId",
 		error: "NotFound",
 	};
+	const CHECKED = {
+		run: "isOwner",
+		fn: { import: "../handlers/ok#isOwner" },
+		args: ["$post.ownerId", "$context.userId"],
+		as: "ok",
+	};
+	const INVOKED = {
+		invoke: "members",
+		method: "isOwner",
+		args: ["$post.id", "$context.userId"],
+		as: "ok",
+	};
+	const ALLOWED = { ensure: "true", value: "$ok", error: "NotFound" };
 	const WEAKER: [what: string, before: unknown[], after: unknown[]][] = [
 		[
 			"compares the caller with itself",
@@ -423,6 +436,74 @@ describe("guarantees", () => {
 			[{ build: "Post", values: { ownerId: "$context.userId" }, as: "made" }],
 			[{ build: "Post", values: { ownerId: "$input.userId" }, as: "made" }],
 		],
+		...(
+			[
+				["that is gone", [CHECKED]],
+				["of nothing", [CHECKED, { ensure: "true", value: true, error: "No" }]],
+				["that runs less", [CHECKED, { ...ALLOWED, when: "$input.strict" }]],
+				[
+					"of another function",
+					[{ ...CHECKED, fn: { import: "../handlers/ok#always" } }, ALLOWED],
+				],
+				[
+					"of other args",
+					[
+						{ ...CHECKED, args: ["$context.userId", "$context.userId"] },
+						ALLOWED,
+					],
+				],
+			] as const
+		).map(([what, after]): (typeof WEAKER)[number] => [
+			`reads the result of a run, ${what},`,
+			[POST, CHECKED, ALLOWED],
+			[POST, ...after],
+		]),
+		[
+			"reads the result of an invoke that is gone",
+			[POST, INVOKED, ALLOWED],
+			[POST, INVOKED],
+		],
+		[
+			"reads the result of another method",
+			[POST, INVOKED, ALLOWED],
+			[POST, { ...INVOKED, method: "exists" }, ALLOWED],
+		],
+		[
+			"is by default, when a value gains an empty case",
+			[POST, { cases: "$context.role", of: { admin: [] }, default: [OWNED] }],
+			[
+				POST,
+				{
+					cases: "$context.role",
+					of: { admin: [], viewer: [] },
+					default: [OWNED],
+				},
+			],
+		],
+		[
+			"compares a row found from another row",
+			[
+				{ find: "users.findById", args: ["$post.ownerId"], as: "own" },
+				{ find: "teams.findById", args: ["$own.teamId"], as: "team" },
+				{ ...OWNED, value: "$team.ownerId" },
+			],
+			[
+				{ find: "users.findById", args: ["$context.userId"], as: "own" },
+				{ find: "teams.findById", args: ["$own.teamId"], as: "team" },
+				{ ...OWNED, value: "$team.ownerId" },
+			],
+		],
+		[
+			"runs per item of a list found another way",
+			[
+				{ find: "posts.findMany", args: ["$input.ids"], as: "posts" },
+				{ each: "$posts", item: "post", steps: [OWNED] },
+			],
+			[
+				{ find: "posts.findMany", args: ["$input.mine"], as: "posts" },
+				{ each: "$posts", item: "post", steps: [OWNED] },
+			],
+		],
 	];
 	for (const [what, before, after] of WEAKER) {
 		test(`a check of the caller that ${what} is lost (#468)`, () => {
@@ -430,6 +511,84 @@ describe("guarantees", () => {
 			expect(lines.length).toBeGreaterThan(0);
 			expect(lines.every((line) => line.startsWith("owner: Edit"))).toBe(true);
 			expect(lost(steps(...before), steps(...before))).toEqual([]);
+		});
+	}
+
+	test("a 409 by default is lost when a value gains an empty case (#468)", () => {
+		const cases = (of: object) =>
+			steps({
+				cases: "$input.kind",
+				of,
+				default: [
+					{
+						ensure: "true",
+						value: "$input.free",
+						error: { core: "UseCaseEntityConflict" },
+					},
+				],
+			});
+		expect(lost(cases({ a: [] }), cases({ b: [], a: [] }))).toEqual([
+			'409: Edit ensures true $input.free, UseCaseEntityConflict (case of $input.kind: default other than "a")',
+		]);
+	});
+
+	const cases = (of: object, more: object = {}) => ({
+		cases: "$input.kind",
+		of,
+		default: [OWNED],
+		...more,
+	});
+	const RETURN = { return: { post: "$post" } };
+	const HARMLESS: [what: string, before: unknown[], after: unknown[]][] = [
+		[
+			"cases in another order",
+			[POST, cases({ a: [RETURN], b: [ME, RETURN] }), OWNED],
+			[POST, cases({ b: [ME, RETURN], a: [RETURN] }), OWNED],
+		],
+		[
+			"a new case with the check of default",
+			[POST, cases({ a: [] })],
+			[POST, cases({ a: [], b: [OWNED] })],
+		],
+		[
+			"a case removed in favour of the same default",
+			[POST, cases({ a: [OWNED] })],
+			[POST, cases({})],
+		],
+		[
+			"a new case where default checks nothing",
+			[POST, cases({ a: [OWNED] }, { default: [] })],
+			[POST, cases({ a: [OWNED], b: [] }, { default: [] })],
+		],
+		[
+			"a find the check does not read",
+			[POST, OWNED],
+			[POST, { find: "tags.findMany", args: [], as: "tags" }, OWNED],
+		],
+		[
+			"a run the check does not read",
+			[POST, CHECKED, ALLOWED],
+			[
+				POST,
+				CHECKED,
+				{
+					run: "slugify",
+					fn: { import: "../handlers/slug#slugify" },
+					args: ["$input.title"],
+					as: "slug",
+				},
+				ALLOWED,
+			],
+		],
+		[
+			"another label of a run",
+			[POST, { ...CHECKED, args: ["$post.id"] }, OWNED],
+			[POST, { ...CHECKED, run: "check", args: ["$post.id"] }, OWNED],
+		],
+	];
+	for (const [what, before, after] of HARMLESS) {
+		test(`${what} loses nothing (#468)`, () => {
+			expect(lost(steps(...before), steps(...after))).toEqual([]);
 		});
 	}
 

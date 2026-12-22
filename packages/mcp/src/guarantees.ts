@@ -74,8 +74,19 @@ const VALUES: ReadonlySet<string> = new Set([
 	"when",
 ]);
 
-/** The lists of steps a step holds, each with what says when it runs. */
-function nestedIn(step: Json): [when: string, steps: readonly unknown[]][] {
+/** A line of a step, and the conditions it runs under, the outer ones first. */
+interface Line {
+	readonly line: string;
+	readonly under: readonly string[];
+}
+
+/**
+ * The lists of steps a step holds, each with what says when it runs, and the
+ * value of its case when it is one of `of`.
+ */
+function nestedIn(
+	step: Json,
+): [when: string, steps: readonly unknown[], value?: string][] {
 	const base =
 		step.each !== undefined
 			? `each of ${text(step.each)}`
@@ -83,21 +94,92 @@ function nestedIn(step: Json): [when: string, steps: readonly unknown[]][] {
 				? `case of ${text(step.cases)}`
 				: "inside a step";
 	return Object.entries(step).flatMap(
-		([key, held]): [string, readonly unknown[]][] => {
+		([key, held]): [string, readonly unknown[], string?][] => {
 			if (VALUES.has(key)) return [];
 			if (Array.isArray(held)) {
 				return [[key === "steps" ? base : `${base}: ${key}`, held]];
 			}
 			return isObject(held)
 				? Object.entries(held).flatMap(
-						([name, steps]): [string, readonly unknown[]][] =>
+						([name, steps]): [string, readonly unknown[], string?][] =>
 							Array.isArray(steps)
-								? [[`${base}: ${JSON.stringify(name)}`, steps]]
+								? [[`${base}: ${JSON.stringify(name)}`, steps, name]]
 								: [],
 					)
 				: [];
 		},
 	);
+}
+
+/**
+ * The lines of the lists of a step. With `of`, a line of `default` names the
+ * cases that do not have it, since a value given its own case leaves
+ * `default`; a case with the same line as `default` adds nothing to it.
+ * `depth` is where `under` says which list a line is in.
+ */
+function linesOfCases(
+	lists: readonly {
+		readonly when: string;
+		readonly value: string | undefined;
+		readonly lines: readonly Line[];
+	}[],
+	depth: number,
+): Line[] {
+	const same = ({ line, under }: Line) =>
+		JSON.stringify([line, under.filter((_, at) => at !== depth)]);
+	const cases = lists.flatMap(({ value, lines }) =>
+		value === undefined ? [] : [{ value, has: new Set(lines.map(same)) }],
+	);
+	const rest = lists.find(({ value }) => value === undefined);
+	if (cases.length === 0 || rest === undefined) {
+		return lists.flatMap(({ lines }) => lines);
+	}
+	const byDefault = new Set(rest.lines.map(same));
+	return lists.flatMap(({ value, when, lines }) => {
+		if (value !== undefined) {
+			return lines.filter((line) => !byDefault.has(same(line)));
+		}
+		return lines.map((line) => {
+			const without = cases
+				.filter(({ has }) => !has.has(same(line)))
+				.map((other) => JSON.stringify(other.value))
+				.sort();
+			return without.length === 0
+				? line
+				: {
+						line: line.line,
+						under: line.under.with(
+							depth,
+							`${when} other than ${without.join(", ")}`,
+						),
+					};
+		});
+	});
+}
+
+/** What gives a step its name (`as`): the values it reads, and how it is told. */
+function loadedBy(step: Json): { read: unknown; told: string } | undefined {
+	const call = (what: string, args: unknown) => ({
+		read: args,
+		told: `${what}(${(Array.isArray(args) ? args : [args])
+			.filter((arg) => arg !== undefined)
+			.map(text)
+			.join(", ")})`,
+	});
+	if (step.find !== undefined) return call(`${step.find}`, step.args);
+	if (step.call !== undefined) return call(`${step.call}`, step.input);
+	if (step.run !== undefined) {
+		return call(`run ${text(step.fn ?? step.run)}`, step.args);
+	}
+	if (step.invoke !== undefined) {
+		return call(`${step.invoke}.${step.method}`, step.args);
+	}
+	return step.each === undefined
+		? undefined
+		: {
+				read: [step.each, step.collect],
+				told: `each of ${text(step.each)} gives ${text(step.collect)}`,
+			};
 }
 
 /**
@@ -112,21 +194,20 @@ function stepLines(
 	{ implementation }: Json,
 	conflicts: ReadonlySet<string>,
 ): string[] {
-	const lines: string[] = [];
-	const callers = new Set(["context"]);
-	/** What each name was loaded by. */
-	const loaded = new Map<string, string>();
+	const lines: Line[] = [];
+	let callers = new Set(["context"]);
+	/** What each name was loaded by, after what loaded the names it was given. */
+	let loaded = new Map<string, readonly string[]>();
 	/** The conditions under which an earlier step already ended the use case. */
-	const ended: string[] = [];
+	let ended: readonly string[] = [];
 	const readsCaller = (value: unknown) =>
 		namesIn(value).some((held) => callers.has(held));
-	const from = (value: unknown): string => {
-		const known = [...new Set(namesIn(value))].flatMap((held) => {
-			const by = loaded.get(held);
-			return by === undefined ? [] : [`$${held} = ${by}`];
-		});
-		return known.length > 0 ? `, with ${known.join(", ")}` : "";
-	};
+	/** What loaded the names in `value`, and those they were loaded with. */
+	const sourcesOf = (value: unknown): string[] => [
+		...new Set(namesIn(value).flatMap((held) => loaded.get(held) ?? [])),
+	];
+	const load = (as: string, value: unknown, by: string) =>
+		loaded.set(as, [...sourcesOf(value), `$${as} = ${by}`]);
 	const visit = (steps: unknown, within: readonly string[]): void => {
 		for (const step of Array.isArray(steps) ? steps : []) {
 			if (!isObject(step)) continue;
@@ -135,8 +216,14 @@ function stepLines(
 					? within
 					: [...within, `when ${text(step.when)}`];
 			const under = [...runs, ...ended];
-			const tell = (line: string) =>
-				lines.push(under.length > 0 ? `${line} (${under.join("; ")})` : line);
+			/** `compared` has the values whose sources the line tells. */
+			const tell = (line: string, compared?: unknown) => {
+				const known = sourcesOf(compared);
+				lines.push({
+					line: known.length > 0 ? `${line}, with ${known.join(", ")}` : line,
+					under,
+				});
+			};
 			const caller = (value: unknown) =>
 				leavesOf(value).filter(([, leaf]) => readsCaller(leaf));
 			if (step.ensure !== undefined) {
@@ -151,10 +238,10 @@ function stepLines(
 				const error = isObject(step.error) ? step.error.core : step.error;
 				if (step.ensure === "holds") tell(`access: ${name} ${check}`);
 				else if (readsCaller(compared)) {
-					tell(`owner: ${name} ${check}${from(compared)}`);
+					tell(`owner: ${name} ${check}`, compared);
 				}
 				if (typeof error === "string" && conflicts.has(error)) {
-					tell(`409: ${name} ${check}, ${error}${from(compared)}`);
+					tell(`409: ${name} ${check}, ${error}`, compared);
 				}
 			}
 			for (const [verb, value] of [
@@ -181,35 +268,47 @@ function stepLines(
 				const item = typeof step.item === "string" ? step.item : "item";
 				if (readsCaller(step.each)) callers.add(item);
 				else callers.delete(item);
+				load(item, step.each, `each of ${text(step.each)}`);
 			}
-			for (const [when, held] of nestedIn(step)) visit(held, [...runs, when]);
+			visitNested(step, runs);
 			if (typeof step.as === "string") {
-				const read = [
-					...(step.find === undefined ? [] : [step.args]),
-					...(step.call === undefined ? [] : [step.input]),
-					...(step.each === undefined ? [] : [step.each, step.collect]),
-				];
-				if (readsCaller(read)) callers.add(step.as);
+				const by = loadedBy(step);
+				if (by !== undefined && readsCaller(by.read)) callers.add(step.as);
 				else callers.delete(step.as);
-				loaded.delete(step.as);
-				if (step.find !== undefined) {
-					const args = Array.isArray(step.args) ? step.args : [step.args];
-					loaded.set(
-						step.as,
-						`${step.find}(${args
-							.filter((arg) => arg !== undefined)
-							.map(text)
-							.join(", ")})`,
-					);
-				}
+				if (by === undefined) loaded.delete(step.as);
+				else load(step.as, by.read, by.told);
 			}
 			if (step.return !== undefined && runs.length > 0) {
-				ended.push(`unless it returned ${runs.join("; ")}`);
+				ended = [...ended, `unless it returned ${runs.join("; ")}`];
 			}
 		}
 	};
+	/**
+	 * The lists of steps `step` holds. One of them runs, so what one names or
+	 * returns says nothing of the others.
+	 */
+	const visitNested = (step: Json, runs: readonly string[]): void => {
+		const before = { callers, loaded, ended };
+		const start = lines.length;
+		const returned: string[] = [];
+		const lists = nestedIn(step).map(([when, held, value]) => {
+			callers = new Set(before.callers);
+			loaded = new Map(before.loaded);
+			ended = before.ended;
+			const from = lines.length;
+			visit(held, [...runs, when]);
+			returned.push(...ended.slice(before.ended.length));
+			return { when, value, lines: lines.slice(from) };
+		});
+		// The `collect` of an `each` reads what its steps name.
+		if (step.each === undefined) ({ callers, loaded } = before);
+		ended = [...before.ended, ...returned.sort()];
+		lines.splice(start, lines.length, ...linesOfCases(lists, runs.length));
+	};
 	visit(isObject(implementation) ? implementation.steps : [], []);
-	return lines;
+	return lines.map(({ line, under }) =>
+		under.length > 0 ? `${line} (${under.join("; ")})` : line,
+	);
 }
 
 /** Who may call the use case `name`, as its `access` says. */
