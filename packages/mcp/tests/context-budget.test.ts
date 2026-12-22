@@ -21,26 +21,30 @@ const BUDGET = {
 		// Raised from 110 on purpose: `section` and `name` (phase 3) let an agent
 		// read the catalog by section instead of whole, which saves far more.
 		// Lowered from 230 (#466).
-		afora_catalog: 220,
+		// Lowered from 220 (#475).
+		afora_catalog: 216,
 		afora_schema: 140,
 		// Raised from 140 on purpose: `derived` (#466) shows what a spec leaves out,
 		// which is about a sixth of it, when an agent has to see it.
-		afora_spec_read: 170,
+		// Raised from 170 with `about` (#468).
+		afora_spec_read: 177,
 		// A route table in, a draft of the spec out (#467).
 		afora_from_contract: 155,
 		afora_project: 275,
 		afora_extract: 220,
-		afora_spec_validate: 240,
+		// The tools that take `spec` lowered, 240 to 222 here, with a shorter line on it (#468).
+		afora_spec_validate: 222,
 		// Raised from 300 and 210 on purpose: `generate` (phase 4) writes and
 		// generates in one call, which saves a turn of every tool definition.
 		// Lowered from 340: it no longer sends an agent to a page of the docs (#466).
 		// Raised from 328 on purpose: `draft`, `answers` and `upserts` write what
 		// afora_from_contract compiled, in place of a spec of about 700 tokens (#467).
 		// Raised from 390 with `replace` of afora_spec_upsert (#467).
-		afora_spec_upsert: 414,
-		afora_spec_remove: 265,
-		afora_spec_write: 250,
-		afora_generate: 215,
+		// Raised from 414 with `ops` and `accept`: a change then sends the change, not the declaration (#468).
+		afora_spec_upsert: 440,
+		afora_spec_remove: 245,
+		afora_spec_write: 235,
+		afora_generate: 193,
 		afora_diagram: 270,
 		// Raised from 165 on purpose: `need` (#465) answers with a card of about
 		// 300 tokens where an agent read a page of thousands.
@@ -91,7 +95,8 @@ const BUDGET = {
 	// Raised from 2_730 with afora_from_contract and the draft of afora_spec_upsert:
 	// a brief with a route table then takes about 3 requests where it took 26 (#467).
 	// Raised from 2_940 with `replace` of afora_spec_upsert (#467).
-	totalTools: 2_972,
+	// Lowered from 2_972 with the line on `spec` (#468).
+	totalTools: 2_945,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).

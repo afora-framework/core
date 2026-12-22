@@ -20,6 +20,12 @@
 
 - `@afora/codegen` reads a spec as a graph: `specGraphOf(spec)` gives each declaration, job, queue, schedule, subscription, service and provider with what it refers to, and `sliceOf(graph, "BuyTicket", { depth })` one of them with what it needs. `BuyTicket` of `examples/agent-built` and what it refers to are 335 tokens, where the spec is 1,098 (#475).
 - `afora_catalog` takes `about`: one entry and the cards that use it, in place of a section (#475).
+- `afora_spec_read` takes `about`: one declaration with what it refers to, the names of what those need, and the issues of what it gives, in place of the whole spec (#468).
+
+### Changing a spec without losing a guarantee
+
+- `afora_spec_upsert` takes `ops`: a JSON Patch (RFC 6902) or a JSON Merge Patch (RFC 7396) of `afora.json`. The whole spec is validated and nothing of it is sent back. A path or a key that names a prototype is refused, and the operations, the patch and the spec it gives have limits. In code, it is `patchSpec(spec, patch)` of `@afora/codegen` (#468).
+- Every write of a spec answers `guarantees: { lost, added }`: the access, the owner and the idempotency of each operation, how an output reads callers, the tenant of a repository, the transactions, the 409s and the masked fields that the spec no longer declares, or that it now does. With `ops`, a change that loses one is not written until `accept` lists it; the other writes report it and go through, as before (#468).
 
 ### One trace per request
 
