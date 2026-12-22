@@ -71,6 +71,14 @@ export interface DrizzleProviderOptions {
 	 */
 	readonly migrations?: "apply" | { readonly file: string };
 	/**
+	 * With `migrations`, `migrate` also creates the table of an entity when
+	 * the database lacks it, as `tables` declares it: columns, primary key,
+	 * unique keys, foreign keys and indexes, on the database or in the file. A
+	 * table that exists is never dropped, recreated or compared. `false` by
+	 * default: a missing table is then an error.
+	 */
+	readonly createTables?: boolean;
+	/**
 	 * The column holding the schema version of each row (the `$v` key of
 	 * `context.schema`), by its SQL name or its key in the Drizzle table.
 	 * Defaults to `schema_version`; used when the table has it.
@@ -264,7 +272,11 @@ function checkScope(context: RepositoryContext, mapping: Mapping): void {
 	verified.set(mapping, done);
 }
 
-function mappingOf(settings: Settings, context: RepositoryContext): Mapping {
+/** The mapping of the table of `context`, refused when it cannot hold its scope. */
+export function mappingOf(
+	settings: Settings,
+	context: RepositoryContext,
+): Mapping {
 	const mapping = mappingOfTable(settings, context);
 	checkScope(context, mapping);
 	return mapping;
@@ -1242,6 +1254,13 @@ export function drizzleProvider(
 			migrations.file.length === 0)
 	)
 		invalid('Expected migrations to be "apply" or { file } with a path.');
+	const { createTables = false } = options;
+	if (typeof createTables !== "boolean")
+		invalid("Expected createTables to be a boolean.");
+	if (createTables && migrations === undefined)
+		invalid(
+			'createTables needs migrations, "apply" or { file }: it says where the tables are created.',
+		);
 	const settings: Settings = {
 		tables,
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
@@ -1257,7 +1276,9 @@ export function drizzleProvider(
 	if (migrations === undefined) return provider as DrizzleProvider;
 	// A file is applied later by drizzle-kit, which keeps its own history.
 	return Object.assign(provider, {
-		migrate: migrateOf(settings, db, migrations),
-		...(migrations === "apply" ? { journal: journalOf(db) } : {}),
+		migrate: migrateOf(settings, db, migrations, createTables),
+		...(migrations === "apply"
+			? { journal: journalOf(db, createTables ? Object.values(tables) : []) }
+			: {}),
 	}) as DrizzleProvider;
 }
