@@ -18,6 +18,7 @@ import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { JobSpec, QueueSpec, ResolvedSpec, SpecIssue } from "./spec/types";
 import {
+	isComputedValue,
 	isContractUseCase,
 	isGeneric,
 	isLiteralEscape,
@@ -615,10 +616,12 @@ function checkContext(
 	}
 }
 
+/** Whether a reference or an expression gives a value of a step. */
 const isReference = (value: unknown): boolean =>
-	typeof value === "string" && value.startsWith("$");
+	(typeof value === "string" && value.startsWith("$")) ||
+	isComputedValue(value);
 
-/** The value written for a field of a step; `undefined` when a reference gives it. */
+/** The value written for a field of a step; `undefined` when it is known only when it runs. */
 const writtenOf = (value: unknown): unknown =>
 	isReference(value)
 		? undefined

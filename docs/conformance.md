@@ -127,7 +127,7 @@ An expression has no spec around it, so its vectors have their own file, `expres
 }
 ```
 
-`names` holds what each name is bound to: `$entry.version` is the key `version` of `entry`, and what is not there is undefined. `expect` is the `value` it gives, `{ "absent": true }` when that is undefined, or the `issues` it is refused with, in the order of the tree, each with its JSON Pointer from the root of the expression. Whether a name is in scope is not in the vectors: it depends on the steps around. The runner checks `@afora/core` and `@afora/codegen` against the same file. Expressions are experimental, so a vector may change until they are not.
+`names` holds what each name is bound to: `$entry.version` is the key `version` of `entry`, and what is not there is undefined. `expect` is the `value` it gives, `{ "absent": true }` when that is undefined, or the `issues` it is refused with, in the order of the tree, each with its JSON Pointer from the root of the expression. Whether a name is in scope is not in the vectors: it depends on the steps around. A second list, `values`, has vectors with a `value` in place of the `expression`: what a step reads in it, where `{ "expr": <expression> }` is [computed](use-cases.md#computed-values) and anything else is data. The runner checks `@afora/core` and `@afora/codegen` against the same file. Expressions are experimental, so a vector may change until they are not.
 
 ## Another runner
 

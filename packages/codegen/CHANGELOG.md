@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
 - A `find` step takes `"lock": true`, validated, generated and extracted back. New issue codes: `invalid_lock` and `lock_without_transaction`. A derived command that holds one gets `"transaction": true` (#606).
 
 ## 27.2.0-beta.3 — 2026-12-22
