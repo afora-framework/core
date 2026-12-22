@@ -8,7 +8,7 @@ import { genericUseCase } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { comparedReadOf } from "./expression";
 import { loginsWithoutRefresh } from "./generic-token";
-import { everyStepOf, listsOf } from "./nested-steps";
+import { everyStepOf, isStepOf, listsOf } from "./nested-steps";
 import { unreadableTokenChecks } from "./output";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
@@ -40,7 +40,13 @@ const CHECK_KINDS: ReadonlySet<string> = new Set(
 const OWNER_KINDS: ReadonlySet<string> = new Set(["equals", "notEquals"]);
 
 /** The steps that write through a repository. */
-const WRITE_STEPS = ["create", "update", "delete", "restore"] as const;
+const WRITE_STEPS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+] as const;
 
 /** The roots of the references in `value` (`$sold.total` gives `sold`). */
 function rootsOf(value: unknown, roots: Set<string> = new Set()): Set<string> {
@@ -89,6 +95,8 @@ function useCaseOf(
 interface Effects {
 	/** Whether what it answers may come from a `find`. */
 	readonly reads: boolean;
+	/** Whether what it answers may come from an `increment`, and from no `find`. */
+	readonly counts?: boolean;
 	/** The first write, with the use case called for it when it is another. */
 	readonly write?: string;
 	/** The first check on a value a `find` read that a write follows. */
@@ -142,6 +150,9 @@ function effectsOfSteps(
 ): Effects {
 	// The names bound to what a find read, or to a value made from it.
 	const read = new Set<string>();
+	// Those bound to what an increment gave, or to a value made from it: the
+	// count of this call, which no concurrent one changes.
+	const counted = new Set<string>();
 	let check: string | undefined;
 	let first: string | undefined;
 	let race: Effects["race"];
@@ -151,12 +162,15 @@ function effectsOfSteps(
 	};
 	const isRead = (reference: string) =>
 		[...rootsOf(reference)].some((root) => read.has(root));
+	const isCounted = (value: unknown) =>
+		[...rootsOf(value)].some((root) => counted.has(root));
 	/** Reads a list in order, and gives whether it always returns. */
 	const visit = (list: readonly unknown[]): boolean => {
 		for (const step of list) {
 			if (!isObject(step)) continue;
 			// What a condition compares decides the steps after it, as an ensure does.
-			if (step.when !== undefined) check ??= comparedReadOf(step.when, isRead);
+			if (step.when !== undefined)
+				check ??= comparedReadOf(step.when, isRead, isCounted);
 			if (Object.hasOwn(step, "return") && step.when === undefined) return true;
 			if (Object.hasOwn(step, "cases")) {
 				if (
@@ -216,6 +230,7 @@ function effectsOfSteps(
 					CHECK_KINDS.has(step.ensure) &&
 					// A check against the caller (an owner) is not one a concurrent call changes.
 					!(OWNER_KINDS.has(step.ensure) && roots.has("context")) &&
+					!isCounted([step.value, step.other]) &&
 					[...roots].some((root) => read.has(root))
 				) {
 					check = step.ensure;
@@ -223,12 +238,15 @@ function effectsOfSteps(
 				continue;
 			}
 			if (isObject(step.ensure)) {
-				check ??= comparedReadOf(step.ensure, isRead);
+				check ??= comparedReadOf(step.ensure, isRead, isCounted);
 				continue;
 			}
-			const write = WRITE_STEPS.find((kind) => Object.hasOwn(step, kind));
+			const write = WRITE_STEPS.find((kind) => isStepOf(step, kind));
 			if (write !== undefined) {
 				wrote(write);
+				if (write === "increment" && typeof step.as === "string") {
+					counted.add(step.as);
+				}
 				continue;
 			}
 			const called =
@@ -241,6 +259,9 @@ function effectsOfSteps(
 				}
 				if (called.write !== undefined) wrote(through(called.write));
 				if (called.reads && typeof step.as === "string") read.add(step.as);
+				if (called.counts && typeof step.as === "string") {
+					counted.add(step.as);
+				}
 			}
 			// A value made from what was read is still what was read.
 			if (typeof step.as === "string") {
@@ -248,6 +269,7 @@ function effectsOfSteps(
 				if ([...rootsOf(rest)].some((root) => read.has(root))) {
 					read.add(step.as);
 				}
+				if (isCounted(rest)) counted.add(step.as);
 			}
 		}
 		return false;
@@ -255,6 +277,7 @@ function effectsOfSteps(
 	visit(steps);
 	return {
 		reads: read.size > 0,
+		counts: counted.size > 0 && read.size === 0,
 		...(first === undefined ? {} : { write: first }),
 		...(race === undefined ? {} : { race }),
 	};

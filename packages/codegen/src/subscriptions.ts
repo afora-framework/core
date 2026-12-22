@@ -9,7 +9,7 @@ import {
 	rootOf,
 } from "./graph";
 import { type Field, parseFields } from "./model";
-import { everyStepOf } from "./nested-steps";
+import { everyStepOf, isStepOf } from "./nested-steps";
 import { isOptional, unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
@@ -124,10 +124,10 @@ const stepsOf = ({ spec }: Decl): readonly Json[] | undefined =>
 		? spec.implementation.steps.filter(isObject)
 		: undefined;
 
-const isStepOf =
+const isOneOf =
 	(kinds: readonly string[]) =>
 	(step: Json): boolean =>
-		kinds.some((kind) => Object.hasOwn(step, kind));
+		kinds.some((kind) => isStepOf(step, kind));
 
 const useCaseOf = (
 	scope: Scope,
@@ -743,7 +743,7 @@ function entitiesRaisedBy(command: Decl, scope: Scope): ReadonlySet<string> {
 		const steps = stepsOf(decl);
 		const every = everyStepOf(decl.spec.implementation).map(({ step }) => step);
 		const reads =
-			(steps !== undefined && every.every(isStepOf(READING_STEPS))) ||
+			(steps !== undefined && every.every(isOneOf(READING_STEPS))) ||
 			(isGeneric(decl.spec) &&
 				READING_USE_CASES.includes(String(decl.spec.generic)));
 		for (const step of every) {
@@ -780,7 +780,7 @@ function certainEventsOf(useCase: Decl, scope: Scope): ReadonlySet<string> {
 	const steps = stepsOf(useCase);
 	if (
 		steps === undefined ||
-		!steps.every(isStepOf(CERTAIN_STEPS)) ||
+		!steps.every(isOneOf(CERTAIN_STEPS)) ||
 		steps.some((step) => step.when !== undefined)
 	) {
 		return found;

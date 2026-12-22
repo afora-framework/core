@@ -12,9 +12,11 @@ import { checkExpression } from "./expression";
 import { checkRefreshToken } from "./generic-token";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
+import { checkIncrement } from "./increment";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
+import { isStepOf } from "./nested-steps";
 import { checkImport, isImportObject } from "./provider";
 import {
 	checkGenericScope,
@@ -51,6 +53,10 @@ const STEP_SHAPES = {
 	update: { required: ["update", "value"], optional: ["as"] },
 	delete: { required: ["delete", "value"], optional: ["as"] },
 	restore: { required: ["restore", "value"], optional: ["as"] },
+	increment: {
+		required: ["increment", "id", "by"],
+		optional: ["create", "as"],
+	},
 	call: { required: ["call", "input"], optional: ["as"] },
 	service: { required: ["service"], optional: ["args", "as"] },
 	enqueue: {
@@ -505,7 +511,7 @@ function checkUpdate(
 }
 
 /** The keys of an entity declaration: identity, fields and the keys of its plugins. */
-function entityKeysOf(decl: Decl): string[] {
+export function entityKeysOf(decl: Decl): string[] {
 	const plugins = Array.isArray(decl.spec.plugins) ? decl.spec.plugins : [];
 	return [
 		...identityKeysOf(decl.spec),
@@ -1865,7 +1871,7 @@ function checkList(
 			fail("unknown_step", "A step must be an object.");
 			continue;
 		}
-		const kinds = STEP_KINDS.filter((kind) => Object.hasOwn(step, kind));
+		const kinds = STEP_KINDS.filter((kind) => isStepOf(step, kind));
 		if (kinds.length !== 1) {
 			fail(
 				"unknown_step",
@@ -2175,8 +2181,9 @@ function checkList(
 						isObject(step.value) && Object.hasOwn(step.value, "literal")
 							? step.value.literal
 							: step.value;
+					// What a literal holds is data, even in the shape of a computed value.
 					if (
-						!isComputedValue(held) &&
+						!isComputedValue(step.value) &&
 						(typeof held !== "string" || held === "")
 					) {
 						fail(
@@ -2268,6 +2275,21 @@ function checkList(
 			case "restore": {
 				repository(step[kind], kind, kind);
 				checkValue(step.value, "value");
+				break;
+			}
+			case "increment": {
+				repository(step.increment, kind, kind);
+				const target =
+					typeof step.increment === "string"
+						? ctx.dependencies.get(step.increment)
+						: undefined;
+				checkIncrement(
+					step,
+					target?.kind === "repository" ? target : undefined,
+					scope,
+					fail,
+					checkValue,
+				);
 				break;
 			}
 			case "call": {
