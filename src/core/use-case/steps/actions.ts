@@ -112,6 +112,10 @@ export interface StepFrame {
 	readonly value: (raw: unknown) => unknown;
 	/** What an `enqueue` step stores a job with (see `stepHostOf`). */
 	readonly enqueue: StepHost["enqueue"] | undefined;
+	/** Runs a step that may run again (see `stepHostOf`). */
+	readonly attempt?: StepHost["attempt"] | undefined;
+	/** Why no step may run again now, if so (see `stepHostOf`). */
+	readonly retryRefusal?: StepHost["retryRefusal"] | undefined;
 	/** Whether the caller holds a scope, in the tenant of `access.tenant` when the use case declares it. */
 	readonly holds: (scope: unknown) => boolean;
 }

@@ -85,6 +85,9 @@ const definitions = new WeakMap<
 	(entity: object) => EntityEvent<object>
 >();
 const queues = new WeakMap<object, EntityEvent<object>[]>();
+/** How many events were queued, and the place of each among them. */
+let queued = 0;
+const places = new WeakMap<EntityEvent<object>, number>();
 /** Whether a definition was given a handler. */
 const withHandler = new WeakSet<EventDefinition>();
 
@@ -202,6 +205,7 @@ export function enqueueEvent(
 	const bind = definitions.get(event);
 	if (!bind) throw new TypeError("Expected an eventOf definition");
 	const occurrence = bind(entity);
+	places.set(occurrence, ++queued);
 	const queue = queues.get(entity) ?? [];
 	if (first) queue.unshift(occurrence);
 	else queue.push(occurrence);
@@ -214,6 +218,26 @@ export function pullEntityEvents<Entity extends object>(
 	const queue = queues.get(entity) ?? [];
 	queues.delete(entity);
 	return queue as EntityEvent<Entity>[];
+}
+
+/** A point in time among the events queued, for `returnEvents`. @internal */
+export function eventMark(): number {
+	return queued;
+}
+
+/**
+ * Puts the `events` queued before `mark` back at the start of the queue of
+ * their entity, in order, and forgets the others: what a failed attempt does
+ * with the events it pulled. @internal
+ */
+export function returnEvents(
+	events: readonly EntityEvent[],
+	mark: number,
+): void {
+	for (const event of [...events].reverse()) {
+		if ((places.get(event) ?? 0) > mark) continue;
+		queues.set(event.entity, [event, ...(queues.get(event.entity) ?? [])]);
+	}
 }
 
 /**

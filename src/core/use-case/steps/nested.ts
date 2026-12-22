@@ -23,6 +23,14 @@ export function listsOf(
 	return lists;
 }
 
+/** The exceptions `step` may throw by its declaration: the `error` of an `ensure`, and what its `catch` maps to. */
+export function exceptionsOf(step: Step): readonly unknown[] {
+	return [
+		...(step.error === undefined ? [] : [step.error]),
+		...Object.values((step.catch as object | undefined) ?? {}),
+	];
+}
+
 /** Every step of `steps`, those of nested lists right after the step that holds them, each with where it is. */
 export function everyStep(
 	steps: readonly Step[],
