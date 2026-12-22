@@ -7305,6 +7305,26 @@ Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives i
 
 A mask for values, which have no blueprint to check its keys against.
 
+### checkedUseCase
+
+*function* · tier: experimental · `import { checkedUseCase } from "@afora/core/experimental"`
+
+`UseCase`, a class written by hand, once it is known to declare what
+`declaration` does: the same `route`, `access`, `input`, `response`,
+`context` and `errors`. The application `@afora/codegen` generates calls it
+for each use case whose `implementation` is an `import`, with the
+`<Name>Base` of the spec.
+
+A class that extends the base and overrides none of them passes with no
+work. Any other is compared by what it means, not by reference, so a class
+made by a plugin of a package passes when it matches: documentation, the
+names of properties, the order of keys, scopes and errors, and a default
+that is written out make no difference. A record or an entity must be the
+same class.
+
+Throws {@link InvalidApplicationDeclaration }, naming the use case and the
+keys that differ.
+
 ### deliveriesOf
 
 *function* · tier: experimental · `import { deliveriesOf } from "@afora/core/experimental"`
