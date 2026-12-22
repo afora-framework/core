@@ -154,7 +154,11 @@ export interface Subscription {
 export interface SubscriptionCheckoutRequest {
 	/** The id of the plan at the gateway. */
 	readonly plan: string;
-	/** The id of the customer at the gateway, when the application has one; the gateway makes one otherwise. */
+	/**
+	 * The id of the customer at the gateway, when the application has one; the
+	 * gateway makes one otherwise. Read it from the caller's own record, never
+	 * from the input: the page may show what that customer saved.
+	 */
 	readonly customer?: string;
 	/** The application's own reference (an account id), given back in the events of the subscription. */
 	readonly reference: string;

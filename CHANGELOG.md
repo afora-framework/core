@@ -5,6 +5,9 @@
 ### What behaves differently from beta 2
 
 - **`@afora/payments`: a `switch` over the events or the status of a subscription has more cases.** `PaymentEvent` gains `subscription.started`, `subscription.updated` and `subscription.payment_failed`, `Subscription["status"]` gains `"past_due"`, and `PaymentCapability` gains `"findSubscription"`, `"subscriptionCheckout"` and `"customerPortal"`. A `switch` that is exhaustive today stops type checking until it handles them. The Stripe adapter gives `past_due` where it gave `incomplete` for a subscription that is `past_due` or `unpaid` at Stripe, and gives events for webhooks it answered with none (#557, #558, #559).
+- **`PaymentGateway` of `@afora/payments` has the members `findSubscription` and `subscriptionCheckout`.** An object written by hand as a `PaymentGateway` stops type checking until it has them. Gateways made by `paymentGatewayOf` and `paymentRouterOf` are not affected (#557, #559).
+- **`subscribe` and `cancel` give more keys:** `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference`, when the gateway has them. A use case that returns the subscription as it is, with a response blueprint of exactly `id`, `plan`, `customer` and `status`, is refused: pick the keys, or declare the new ones (#559).
+- **`verifyWebhook` of the Stripe adapter makes a call for a failed invoice of a subscription.** It reads the subscription from Stripe, for 10 seconds at most, and throws `PaymentGatewayFailed` when it cannot, so that Stripe sends the webhook again. Every other event is still read with no call (#559).
 
 ### Payments
 

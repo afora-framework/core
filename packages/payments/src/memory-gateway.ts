@@ -192,7 +192,7 @@ export function memoryGateway(
 	): Subscription => {
 		sequence += 1;
 		const subscription: Subscription = {
-			id: `sub_memory_${sequence}`,
+			id: `sub_memory_${instance}_${sequence}`,
 			plan,
 			customer,
 			status: "active",
