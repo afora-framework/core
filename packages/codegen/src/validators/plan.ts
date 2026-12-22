@@ -65,8 +65,16 @@ let known:
 			readonly safeParse: unknown;
 			readonly steps: ReadonlyMap<unknown, Step>;
 			readonly schema: unknown;
+			readonly publicHosts: unknown;
 	  }
 	| undefined;
+
+/** The `afterHandle` of a property that takes only public hosts, of this @afora/core. */
+function publicHostsStep(plain: Definition): unknown {
+	const Url = coreExports.Url as { with(options: object): object };
+	const step = definitionOf(Url.with({ hosts: "public" })).afterHandle;
+	return step === plain.afterHandle ? undefined : step;
+}
 
 /**
  * What the Std properties do before their schema, by the function that does
@@ -100,6 +108,7 @@ function knownSteps(): NonNullable<typeof known> {
 		safeParse: (coreExports.StringProperty as PropertyClass).safeParse,
 		steps,
 		schema: definitionOf(coreExports.SchemaProperty as object).preHandle,
+		publicHosts: publicHostsStep(plain),
 	};
 	return known;
 }
@@ -161,7 +170,9 @@ function propertyPlan(
 		}
 	}
 	let post: Step | undefined;
-	if (definition.afterHandle !== plain.afterHandle) {
+	const hosts = knownSteps().publicHosts;
+	const publicHosts = hosts !== undefined && definition.afterHandle === hosts;
+	if (!publicHosts && definition.afterHandle !== plain.afterHandle) {
 		post = factory?.post;
 		if (post === undefined) {
 			fail(
@@ -189,6 +200,7 @@ function propertyPlan(
 		...(shape ? { shape } : {}),
 		...(pre !== undefined ? { pre } : {}),
 		...(post !== undefined ? { post } : {}),
+		...(publicHosts ? { publicHosts } : {}),
 		...(union ? { union } : {}),
 	};
 	// The runtime's types, as each validator module imports them (aliased, so

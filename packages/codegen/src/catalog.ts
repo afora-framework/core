@@ -182,6 +182,9 @@ const NUMBER_OPTIONS = [
 	"multipleOf",
 ] as const;
 
+/** The options `Url` takes beside those of a string. */
+const URL_OPTIONS = ["protocols", "hosts"] as const;
+
 /** Properties whose class cannot be used from JSON. */
 const UNUSABLE = new Set(["schema"]);
 
@@ -242,7 +245,10 @@ function build(): Catalog {
 			sensitive: Property.type.sensitive === true,
 			unique: Property.type.unique === true,
 			optional: Property.type.optional === true,
-			options: optionsOf(schemaType),
+			options:
+				name === "url"
+					? [...optionsOf(schemaType), ...URL_OPTIONS]
+					: optionsOf(schemaType),
 			usable: exported !== undefined && !UNUSABLE.has(name),
 		};
 	});

@@ -1867,7 +1867,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface Issue extends StandardSchemaV1.Issue { readonly code: IssueCode; readonly path: readonly (string | number)[]; readonly source: string; readonly cause?: Exception; }",
   ],
   "IssueCode": [
-    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
+    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "private_host" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
   ],
   "JSONSchema": [
     "export interface JSONSchema extends OpenAPISchema { readonly $schema: "https://json-schema.org/draft/2020-12/schema"; readonly $defs?: { readonly [name: string]: OpenAPISchema; }; }",
@@ -2632,7 +2632,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare class Url extends Url_base { static with<Self extends AnyPropertyConstructor>(this: Self, options: UrlOptions): Self; }",
   ],
   "UrlOptions": [
-    "export type UrlOptions = PropertyOptions<Type.TString, string> & { readonly protocols?: readonly string[]; };",
+    "export type UrlOptions = PropertyOptions<Type.TString, string> & { readonly protocols?: readonly string[]; readonly hosts?: "public"; };",
   ],
   "UseCaseAlreadyExecuted": [
     "UseCaseAlreadyExecuted: DeclaredExceptionClass<undefined>",
@@ -3498,7 +3498,7 @@ exports[`client entry (contract) 1`] = `
     "export declare class Url extends Url_base { static with<Self extends AnyPropertyConstructor>(this: Self, options: UrlOptions): Self; }",
   ],
   "(internal) UrlOptions": [
-    "export type UrlOptions = PropertyOptions<Type.TString, string> & { readonly protocols?: readonly string[]; };",
+    "export type UrlOptions = PropertyOptions<Type.TString, string> & { readonly protocols?: readonly string[]; readonly hosts?: "public"; };",
   ],
   "(internal) Url_base": [
     "Url_base: import("../../index.js").PropertyClass<Type.TString, string>",
@@ -3592,7 +3592,7 @@ exports[`client entry (contract) 1`] = `
     "export interface Issue extends StandardSchemaV1.Issue { readonly code: IssueCode; readonly path: readonly (string | number)[]; readonly source: string; readonly cause?: Exception; }",
   ],
   "IssueCode": [
-    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
+    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "private_host" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
   ],
   "ParseResult": [
     "export type ParseResult<Output> = { readonly value: Output; readonly issues?: undefined; } | { readonly issues: readonly Issue[]; };",
@@ -4000,7 +4000,7 @@ exports[`adapters entry (contract) 1`] = `
     "interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; }",
   ],
   "(internal) IssueCode": [
-    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
+    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "private_host" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
   ],
   "(internal) JobDescription": [
     "export interface JobDescription extends Omit<JobSettings, "run"> { readonly from: string; readonly run: string; }",
@@ -5195,7 +5195,7 @@ exports[`experimental entry (not contract) 1`] = `
     "interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; }",
   ],
   "(internal) IssueCode": [
-    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
+    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "private_host" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
   ],
   "(internal) JobHandleOf": [
     "export type JobHandleOf<UseCase extends AnyUseCaseClass> = JobHandle<UseCaseInput<UseCase>>;",
@@ -6183,7 +6183,7 @@ exports[`steps entry (not contract) 1`] = `
     "interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; }",
   ],
   "(internal) IssueCode": [
-    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
+    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "private_host" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
   ],
   "(internal) JobReference": [
     "export interface JobReference<UseCase extends AnyUseCaseClass = AnyUseCaseClass> { readonly [Kind]: "job"; readonly name: string; readonly useCase: UseCase; }",
@@ -6945,7 +6945,7 @@ exports[`testing entry (contract) 1`] = `
     "interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; }",
   ],
   "(internal) IssueCode": [
-    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
+    "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "private_host" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
   ],
   "(internal) JobDescription": [
     "export interface JobDescription extends Omit<JobSettings, "run"> { readonly from: string; readonly run: string; }",
@@ -7680,7 +7680,7 @@ exports[`afora.json schema 1`] = `
               "type": "string",
             },
             "with": {
-              "description": "Options of the property: title, description, examples, deprecated, readOnly, writeOnly, default; min, max, pattern for strings; min, max, exclusiveMin, exclusiveMax, multipleOf for numbers. See afora_catalog for what each property takes.",
+              "description": "Options of the property: title, description, examples, deprecated, readOnly, writeOnly, default; min, max, pattern for strings; min, max, exclusiveMin, exclusiveMax, multipleOf for numbers; protocols and hosts ("public") for url. See afora_catalog for what each property takes.",
               "patternProperties": {
                 "^.*$": {},
               },
@@ -9952,7 +9952,7 @@ exports[`afora.json schema 1`] = `
                   "type": "boolean",
                 },
                 "with": {
-                  "description": "Options of the property: title, description, examples, deprecated, readOnly, writeOnly, default; min, max, pattern for strings; min, max, exclusiveMin, exclusiveMax, multipleOf for numbers. See afora_catalog for what each property takes.",
+                  "description": "Options of the property: title, description, examples, deprecated, readOnly, writeOnly, default; min, max, pattern for strings; min, max, exclusiveMin, exclusiveMax, multipleOf for numbers; protocols and hosts ("public") for url. See afora_catalog for what each property takes.",
                   "patternProperties": {
                     "^.*$": {},
                   },

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The `with` of `url` takes `hosts: "public"` and `protocols`, which `validateSpec` refused. The generated code, `extractSpec` and the validators carry them; the validators report a host that is not public with `private_host` (#275).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

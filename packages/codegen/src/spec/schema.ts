@@ -35,7 +35,7 @@ const EnumValues = Type.Array(Type.Union([Type.String(), Type.Number()]), {
 
 const WithOptions = Type.Record(Type.String(), Type.Unknown(), {
 	description:
-		"Options of the property: title, description, examples, deprecated, readOnly, writeOnly, default; min, max, pattern for strings; min, max, exclusiveMin, exclusiveMax, multipleOf for numbers. See afora_catalog for what each property takes.",
+		"Options of the property: title, description, examples, deprecated, readOnly, writeOnly, default; min, max, pattern for strings; min, max, exclusiveMin, exclusiveMax, multipleOf for numbers; protocols and hosts (\"public\") for url. See afora_catalog for what each property takes.",
 });
 
 const FieldRef = Type.Ref("#/$defs/Field");

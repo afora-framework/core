@@ -196,6 +196,59 @@
 			}
 		},
 		{
+			"id": "std/url/public-host",
+			"description": "With hosts public, the value is a URL whose host is written as a public one.",
+			"spec": {
+				"version": 1,
+				"name": "hooks",
+				"blueprints": {
+					"HookBox": {
+						"fields": {
+							"value": { "type": "url", "with": { "hosts": "public" } }
+						}
+					}
+				}
+			},
+			"operation": "parse",
+			"target": "HookBox",
+			"input": {
+				"value": "https://example.com/hook"
+			},
+			"expect": {
+				"value": {
+					"value": "https://example.com/hook"
+				}
+			}
+		},
+		{
+			"id": "std/url/private-host",
+			"description": "A loopback address written in hexadecimal is the same address.",
+			"spec": {
+				"version": 1,
+				"name": "hooks",
+				"blueprints": {
+					"HookBox": {
+						"fields": {
+							"value": { "type": "url", "with": { "hosts": "public" } }
+						}
+					}
+				}
+			},
+			"operation": "parse",
+			"target": "HookBox",
+			"input": {
+				"value": "http://0x7f000001/"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "private_host",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
 			"id": "std/url/no-scheme",
 			"specFile": "specs/std.afora.json",
 			"operation": "parse",
