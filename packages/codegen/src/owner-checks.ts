@@ -157,7 +157,10 @@ export function comparesCaller(
 		steps.some((step) => {
 			// `holds` asks for a scope of the caller.
 			if (step.ensure === "holds") return true;
-			if (step.run !== undefined) return both(step.args);
+			// Code, which may compare what it is given.
+			if (step.run !== undefined || step.service !== undefined) {
+				return both(step.args);
+			}
 			if (typeof step.call !== "string") return false;
 			const called = scope.decls.get(String(dependencies[step.call]));
 			// A service is code.

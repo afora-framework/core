@@ -318,6 +318,15 @@ describe("owner_not_declared", () => {
 		}
 	});
 
+	test("a service counts when it is given the row and the caller, as code does (#356)", () => {
+		const asking = (...args: unknown[]) =>
+			acting(finding([{ service: "guard.allow", args }]), (spec) => {
+				spec.services = { guard: { import: "../services.ts#guard" } };
+			});
+		expect(paths(asking("$doc"))).toEqual(["useCases.Act"]);
+		expect(paths(asking("$doc", "$context.userId"))).toEqual([]);
+	});
+
 	test("the steps of a try are read as the others (#607)", () => {
 		const trying = (checks: unknown[]) => {
 			const useCase = finding(checks);
