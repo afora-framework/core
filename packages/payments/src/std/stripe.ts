@@ -143,12 +143,64 @@ const moneyOf = (amount: unknown, currency: unknown): MoneyValue => {
 	};
 };
 
+/** The id of a field Stripe gives as an id, or as the object when it is expanded. */
+const idOf = (value: unknown): string | undefined => {
+	const id = typeof value === "string" ? value : objectOf(value).id;
+	return typeof id === "string" && id !== "" ? id : undefined;
+};
+
+/**
+ * A Stripe subscription, normalized. Since the API version 2025-03-31 the
+ * period is of each item, and before it of the subscription: both are read.
+ * With items of several periods, the one that ends first counts, which is
+ * when Stripe cancels a subscription set to be cancelled at the period end.
+ */
+function subscriptionOf(json: Json): Subscription {
+	const { data } = objectOf(json.items);
+	const items = Array.isArray(data) ? data.map(objectOf) : [];
+	const price = objectOf(items[0]?.price);
+	const { status } = json;
+	const ends = items
+		.map((item) => item.current_period_end)
+		.filter((end): end is number => typeof end === "number");
+	const end = ends.length > 0 ? Math.min(...ends) : json.current_period_end;
+	// A cancellation at the period end is a flag, or the date itself in `cancel_at`.
+	const cancelAtPeriodEnd =
+		json.cancel_at_period_end === true ||
+		(typeof json.cancel_at === "number" &&
+			typeof end === "number" &&
+			json.cancel_at <= end);
+	const { reference } = objectOf(json.metadata);
+	return {
+		id: String(json.id),
+		plan:
+			typeof price.id === "string"
+				? price.id
+				: String(objectOf(json.plan).id ?? ""),
+		customer: idOf(json.customer) ?? "",
+		status:
+			status === "active" || status === "trialing"
+				? "active"
+				: status === "canceled"
+					? "cancelled"
+					: status === "past_due" || status === "unpaid"
+						? "past_due"
+						: "incomplete",
+		...(typeof end === "number"
+			? { currentPeriodEnd: new Date(end * 1000) }
+			: {}),
+		cancelAtPeriodEnd,
+		...(typeof reference === "string" && reference !== "" ? { reference } : {}),
+	};
+}
+
 /**
  * A payment gateway for the `card` method over Stripe's HTTP API, through
  * `fetch` (so it loads on Bun, Node, browsers and Workers). A charge is a
  * Checkout Session, whose `url` is the redirect; its id is the payment id.
  * `capture`, `refund` (through the session's PaymentIntent),
- * `subscribe`/`cancel` (a price and a customer) and `verifyWebhook` (the
+ * `subscribe`/`cancel` (a price and a customer), `findSubscription` and
+ * `verifyWebhook` (the
  * `"stripe"` scheme of `@afora/core/adapters`, given `webhookSecrets`).
  *
  * Experimental: see the promotion condition in `docs/payments.md`.
@@ -292,26 +344,10 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 		return id;
 	}
 
-	const subscriptionOf = (json: Json): Subscription => {
-		const items = objectOf(json.items).data;
-		const first = Array.isArray(items) ? items[0] : undefined;
-		const price = objectOf(objectOf(first).price);
-		const status = json.status;
-		return {
-			id: String(json.id),
-			plan:
-				typeof price.id === "string"
-					? price.id
-					: String(objectOf(json.plan).id ?? ""),
-			customer: String(json.customer ?? ""),
-			status:
-				status === "active" || status === "trialing"
-					? "active"
-					: status === "canceled"
-						? "cancelled"
-						: "incomplete",
-		};
-	};
+	const findSubscription = async (id: string): Promise<Subscription> =>
+		subscriptionOf(
+			await request("GET", `/v1/subscriptions/${encodeURIComponent(id)}`),
+		);
 
 	return paymentGatewayOf({
 		name: NAME,
@@ -420,20 +456,28 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 					),
 				);
 			},
+			findSubscription,
 			...(secrets.length === 0
 				? {}
 				: {
 						async verifyWebhook(webhook) {
 							await verifiedOrThrow(NAME, scheme, secrets, webhook);
-							return eventsOf(jsonBodyOf(NAME, webhook));
+							return eventsOf(jsonBodyOf(NAME, webhook), findSubscription);
 						},
 					}),
 		},
 	});
 }
 
-/** The normalized events of a Stripe event; one the contract has no type for gives none. */
-function eventsOf(body: unknown): readonly PaymentEvent[] {
+/**
+ * The normalized events of a Stripe event; one the contract has no type for
+ * gives none. A failed invoice names its subscription and does not hold it,
+ * so `find` reads that one.
+ */
+async function eventsOf(
+	body: unknown,
+	find: (subscriptionId: string) => Promise<Subscription>,
+): Promise<readonly PaymentEvent[]> {
 	const event = objectOf(body);
 	const object = objectOf(objectOf(event.data).object);
 	const id = String(event.id ?? "");
@@ -488,6 +532,44 @@ function eventsOf(body: unknown): readonly PaymentEvent[] {
 					paymentId: String(metadata.payment ?? object.payment_intent ?? ""),
 					amount: moneyOf(object.amount, object.currency),
 					refundId: String(object.id),
+				},
+			];
+		}
+		case "customer.subscription.created": {
+			// One created incomplete starts when its first payment goes through.
+			const subscription = subscriptionOf(object);
+			return subscription.status === "active"
+				? [{ type: "subscription.started", id, method: "card", subscription }]
+				: [];
+		}
+		case "customer.subscription.updated":
+		case "customer.subscription.paused":
+		case "customer.subscription.resumed": {
+			const subscription = subscriptionOf(object);
+			const previous = objectOf(objectOf(event.data).previous_attributes);
+			const started =
+				previous.status === "incomplete" && subscription.status === "active";
+			return [
+				{
+					type: started ? "subscription.started" : "subscription.updated",
+					id,
+					method: "card",
+					subscription,
+				},
+			];
+		}
+		case "invoice.payment_failed": {
+			// Since the API version 2025-03-31 under `parent`, before it at the top.
+			const details = objectOf(objectOf(object.parent).subscription_details);
+			const subscriptionId =
+				idOf(details.subscription) ?? idOf(object.subscription);
+			if (subscriptionId === undefined) return [];
+			return [
+				{
+					type: "subscription.payment_failed",
+					id,
+					method: "card",
+					subscription: await find(subscriptionId),
 				},
 			];
 		}

@@ -12,6 +12,7 @@ import type {
 	PaymentCapabilities,
 	PaymentCapability,
 	PaymentEvent,
+	PaymentEventType,
 	PaymentGateway,
 	PaymentIntent,
 	PaymentWebhookRequest,
@@ -46,6 +47,14 @@ export interface MemoryWebhookOptions {
 	readonly secret?: string;
 }
 
+/** What {@link MemoryGateway.raise} changes of a subscription. */
+export type MemorySubscriptionChange = Partial<
+	Pick<
+		Subscription,
+		"status" | "plan" | "currentPeriodEnd" | "cancelAtPeriodEnd"
+	>
+>;
+
 /** The in-memory gateway, with what a test uses to move a payment along. */
 export interface MemoryGateway
 	extends PaymentGateway<typeof card | typeof pix> {
@@ -53,6 +62,19 @@ export interface MemoryGateway
 	pay(paymentId: string): Payment;
 	/** The payment fails. */
 	fail(paymentId: string): Payment;
+	/**
+	 * Moves a subscription as the provider would, and gives the event that
+	 * tells it, to be signed by `webhookOf([event])`. `subscription.started`
+	 * makes it active; `subscription.updated` applies `change`, or renews it
+	 * for 30 days without one; `subscription.payment_failed` makes it
+	 * `past_due` (one never paid stays `incomplete`);
+	 * `subscription.cancelled` cancels it.
+	 */
+	raise(
+		type: Extract<PaymentEventType, `subscription.${string}`>,
+		subscriptionId: string,
+		change?: MemorySubscriptionChange,
+	): PaymentEvent;
 	/** The calls that reached its own code, after the checks of `paymentGatewayOf`. */
 	calls(): readonly string[];
 	/** A webhook request carrying `events`, signed as this gateway signs. */
@@ -63,6 +85,24 @@ export interface MemoryGateway
 }
 
 const DEFAULT_SECRET = `whsec_${btoa("afora-memory-gateway-webhook-key")}`;
+
+/** The period of a subscription here: 30 days. */
+const PERIOD = 30 * 24 * 3600 * 1000;
+
+/** An event read back from JSON, the end of its period a date again. */
+function revived(event: PaymentEvent): PaymentEvent {
+	if (!("subscription" in event)) return event;
+	const { currentPeriodEnd, ...subscription } = event.subscription;
+	return {
+		...event,
+		subscription: {
+			...subscription,
+			...(currentPeriodEnd === undefined
+				? {}
+				: { currentPeriodEnd: new Date(currentPeriodEnd) }),
+		},
+	};
+}
 
 interface Stored {
 	payment: Payment;
@@ -78,7 +118,8 @@ const zero = (amount: MoneyValue): MoneyValue => ({
  * A payment gateway in memory, for `card` and `pix`, with every capability
  * and no network: what a test gives a use case as
  * `execute({ payments: memoryGateway() })`. `pay(id)` and `fail(id)` move a
- * payment as a payer would, and `webhookOf(events)` signs a webhook its
+ * payment as a payer would, `raise(type, id)` a subscription as the
+ * provider would, and `webhookOf(events)` signs a webhook its
  * `verifyWebhook` trusts. Each call gives a new, empty gateway.
  */
 export function memoryGateway(
@@ -94,6 +135,7 @@ export function memoryGateway(
 			"refund",
 			"subscribe",
 			"cancel",
+			"findSubscription",
 			"verifyWebhook",
 		],
 	);
@@ -107,6 +149,16 @@ export function memoryGateway(
 
 	const stored = (id: string): Stored => {
 		const found = payments.get(id);
+		if (found === undefined) {
+			throw new PaymentNotFound({
+				source: "memory",
+				details: { gateway: "memory", id },
+			});
+		}
+		return found;
+	};
+	const subscribed = (id: string): Subscription => {
+		const found = subscriptions.get(id);
 		if (found === undefined) {
 			throw new PaymentNotFound({
 				source: "memory",
@@ -176,22 +228,24 @@ export function memoryGateway(
 				plan,
 				customer,
 				status: "active",
+				currentPeriodEnd: new Date(Date.now() + PERIOD),
+				cancelAtPeriodEnd: false,
 			};
 			subscriptions.set(subscription.id, subscription);
 			return subscription;
 		},
 		async cancel(subscriptionId) {
 			calls.push("cancel");
-			const found = subscriptions.get(subscriptionId);
-			if (found === undefined) {
-				throw new PaymentNotFound({
-					source: "memory",
-					details: { gateway: "memory", id: subscriptionId },
-				});
-			}
-			const cancelled: Subscription = { ...found, status: "cancelled" };
+			const cancelled: Subscription = {
+				...subscribed(subscriptionId),
+				status: "cancelled",
+			};
 			subscriptions.set(subscriptionId, cancelled);
 			return cancelled;
+		},
+		async findSubscription(subscriptionId) {
+			calls.push("findSubscription");
+			return subscribed(subscriptionId);
 		},
 		async verifyWebhook(request) {
 			calls.push("verifyWebhook");
@@ -202,7 +256,9 @@ export function memoryGateway(
 				request,
 			);
 			const body = jsonBodyOf("memory", request) as { events?: unknown };
-			return Array.isArray(body.events) ? (body.events as PaymentEvent[]) : [];
+			return Array.isArray(body.events)
+				? (body.events as PaymentEvent[]).map(revived)
+				: [];
 		},
 	};
 	const capabilities: PaymentCapabilities = {};
@@ -321,6 +377,38 @@ export function memoryGateway(
 				: update(paymentId, { status: "paid", captured: payment.amount });
 		},
 		fail: (paymentId) => update(paymentId, { status: "failed" }),
+		raise(type, subscriptionId, change) {
+			const current = subscribed(subscriptionId);
+			const moved: MemorySubscriptionChange =
+				type === "subscription.started"
+					? { status: "active" }
+					: type === "subscription.cancelled"
+						? { status: "cancelled" }
+						: type === "subscription.payment_failed"
+							? {
+									status:
+										current.status === "incomplete" ? "incomplete" : "past_due",
+								}
+							: change === undefined
+								? {
+										status: "active",
+										currentPeriodEnd: new Date(
+											(current.currentPeriodEnd?.getTime() ?? Date.now()) +
+												PERIOD,
+										),
+									}
+								: {};
+			const subscription: Subscription = { ...current, ...moved, ...change };
+			subscriptions.set(subscriptionId, subscription);
+			sequence += 1;
+			const event = {
+				id: `evt_memory_${instance}_${sequence}`,
+				method: gateway.methods[0] as string,
+			};
+			return type === "subscription.cancelled"
+				? { type, ...event, subscriptionId }
+				: { type, ...event, subscription };
+		},
 		calls: () => [...calls],
 		async webhookOf(events, webhook = {}) {
 			const body = JSON.stringify({ events });

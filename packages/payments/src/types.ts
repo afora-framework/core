@@ -136,7 +136,18 @@ export interface Subscription {
 	readonly id: string;
 	readonly plan: string;
 	readonly customer: string;
-	readonly status: "active" | "incomplete" | "cancelled";
+	/**
+	 * `"past_due"` was active and a renewal of it was not paid;
+	 * `"incomplete"` is not in force: its first payment has not gone through,
+	 * or the gateway holds it paused.
+	 */
+	readonly status: "active" | "past_due" | "incomplete" | "cancelled";
+	/** When the current period ends, which is when it renews. */
+	readonly currentPeriodEnd?: Date;
+	/** Whether it is to be cancelled when the current period ends. */
+	readonly cancelAtPeriodEnd?: boolean;
+	/** The application's own reference (an account id), when the gateway holds one. */
+	readonly reference?: string;
 }
 
 /** A webhook request, as `verifyWebhook` reads it: the shape of `@afora/core/adapters`. */
@@ -185,6 +196,26 @@ export type PaymentEvent =
 			readonly reference?: string;
 	  }
 	| {
+			/**
+			 * `subscription.started`: it is active for the first time.
+			 * `subscription.updated`: a renewal, a change of plan or of status,
+			 * a cancellation scheduled or withdrawn.
+			 * `subscription.payment_failed`: a payment of it failed, the first
+			 * (its status is `"incomplete"`) or a renewal (`"past_due"`).
+			 */
+			readonly type:
+				| "subscription.started"
+				| "subscription.updated"
+				| "subscription.payment_failed";
+			readonly id: string;
+			readonly method: string;
+			/**
+			 * The subscription as the event tells it. Events may arrive twice and
+			 * out of order: `findSubscription` gives the current state.
+			 */
+			readonly subscription: Subscription;
+	  }
+	| {
 			readonly type: "subscription.cancelled";
 			readonly id: string;
 			readonly method: string;
@@ -200,6 +231,7 @@ export type PaymentCapability =
 	| "refund"
 	| "subscribe"
 	| "cancel"
+	| "findSubscription"
 	| "verifyWebhook";
 
 /** The optional capabilities a gateway implements, given to `paymentGatewayOf`. */
@@ -213,6 +245,8 @@ export interface PaymentCapabilities {
 	): Promise<Refund>;
 	subscribe?(plan: string, customer: string): Promise<Subscription>;
 	cancel?(subscriptionId: string): Promise<Subscription>;
+	/** The subscription with this id as it is now, cancelled or not; throws `PaymentNotFound` when there is none. */
+	findSubscription?(subscriptionId: string): Promise<Subscription>;
 	/** Throws `InvalidWebhookSignature` of `@afora/core` for a request it does not trust. */
 	verifyWebhook?(
 		request: PaymentWebhookRequest,
@@ -285,6 +319,13 @@ export interface PaymentGateway<
 	refund(payment: Payment, request?: RefundRequest): Promise<Refund>;
 	subscribe(plan: string, customer: string): Promise<Subscription>;
 	cancel(subscriptionId: string): Promise<Subscription>;
+	/**
+	 * The subscription with this id as the gateway holds it now, cancelled or
+	 * not; throws `PaymentNotFound` when there is none. On any event of a
+	 * subscription, read it and store what it says: the order of the events
+	 * no longer matters.
+	 */
+	findSubscription(subscriptionId: string): Promise<Subscription>;
 	/**
 	 * Checks the signature of a webhook and gives its events, normalized; an
 	 * event the gateway sends that the contract has no type for gives none.

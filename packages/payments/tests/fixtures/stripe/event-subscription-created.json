@@ -1,0 +1,52 @@
+{
+	"id": "evt_sub_created_fixture",
+	"object": "event",
+	"api_version": "2025-03-31.basil",
+	"created": 1799539205,
+	"type": "customer.subscription.created",
+	"livemode": false,
+	"data": {
+		"object": {
+			"id": "sub_1Fixture",
+			"object": "subscription",
+			"cancel_at": null,
+			"cancel_at_period_end": false,
+			"canceled_at": null,
+			"collection_method": "charge_automatically",
+			"created": 1796860800,
+			"currency": "brl",
+			"customer": "cus_Fixture",
+			"ended_at": null,
+			"items": {
+				"object": "list",
+				"data": [
+					{
+						"id": "si_Fixture",
+						"object": "subscription_item",
+						"created": 1796860800,
+						"current_period_end": 1799539200,
+						"current_period_start": 1796860800,
+						"metadata": {},
+						"price": {
+							"id": "price_Fixture",
+							"object": "price",
+							"currency": "brl",
+							"unit_amount": 1990
+						},
+						"quantity": 1,
+						"subscription": "sub_1Fixture"
+					}
+				],
+				"has_more": false
+			},
+			"latest_invoice": "in_1Fixture",
+			"livemode": false,
+			"metadata": {
+				"reference": "account-1"
+			},
+			"start_date": 1796860800,
+			"status": "active",
+			"trial_end": null
+		}
+	}
+}

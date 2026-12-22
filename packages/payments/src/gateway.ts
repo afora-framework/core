@@ -18,12 +18,27 @@ import type {
 	PaymentGatewaySettings,
 	PaymentIntent,
 	RefundRequest,
+	Subscription,
 } from "./types";
 
 /** The capabilities in the order a gateway lists them. */
 export const PAYMENT_CAPABILITIES: readonly PaymentCapability[] = Object.freeze(
-	["capture", "refund", "subscribe", "cancel", "verifyWebhook"],
+	[
+		"capture",
+		"refund",
+		"subscribe",
+		"cancel",
+		"findSubscription",
+		"verifyWebhook",
+	],
 );
+
+const SUBSCRIPTION_STATUSES: readonly Subscription["status"][] = [
+	"active",
+	"past_due",
+	"incomplete",
+	"cancelled",
+];
 
 const GATEWAY_NAME = /^[a-zA-Z][a-zA-Z0-9-]*$/;
 
@@ -78,8 +93,8 @@ function checkedAmount(
 /**
  * Makes a payment gateway from what it implements: a `name`, the `methods`
  * it takes, `charge` and `find`, and the `capabilities` it has (`capture`,
- * `refund`, `subscribe` with `cancel`, `verifyWebhook`). What every gateway
- * must refuse is refused here, before the gateway's own code runs: an amount
+ * `refund`, `subscribe` with `cancel`, `findSubscription`, `verifyWebhook`).
+ * What every gateway must refuse is refused here, before the gateway's own code runs: an amount
  * that is not a positive integer, a method it does not take, a currency the
  * method does not take, an input its blueprint rejects, a capture or refund
  * above what is left or in another currency. The instructions the gateway
@@ -194,6 +209,36 @@ export function paymentGatewayOf<
 							!isMoney(found.refunded)
 						? `find of "${id}" gave a payment without its method, status or amounts.`
 						: undefined;
+		if (reason !== undefined) {
+			throw new InvalidPaymentResponse({
+				source: name,
+				details: { gateway: name, reason },
+			});
+		}
+		return found;
+	};
+	/** What the gateway's own `findSubscription` gave, checked as `foundOf` checks a payment. */
+	const subscriptionFoundOf = (
+		subscription: unknown,
+		id: string,
+	): Subscription => {
+		const found = subscription as Subscription;
+		const reason =
+			typeof subscription !== "object" || subscription === null
+				? `findSubscription gave no subscription for "${id}".`
+				: found.id !== id
+					? `findSubscription of "${id}" gave the subscription "${String(found.id)}".`
+					: typeof found.plan !== "string" ||
+							typeof found.customer !== "string" ||
+							!SUBSCRIPTION_STATUSES.includes(found.status)
+						? `findSubscription of "${id}" gave a subscription without its plan, customer or status.`
+						: found.currentPeriodEnd !== undefined &&
+								!(
+									found.currentPeriodEnd instanceof Date &&
+									Number.isFinite(found.currentPeriodEnd.getTime())
+								)
+							? `findSubscription of "${id}" gave a currentPeriodEnd that is not a date.`
+							: undefined;
 		if (reason !== undefined) {
 			throw new InvalidPaymentResponse({
 				source: name,
@@ -424,6 +469,21 @@ export function paymentGatewayOf<
 			return (implemented.cancel as NonNullable<PaymentCapabilities["cancel"]>)(
 				subscriptionId,
 			);
+		},
+
+		async findSubscription(subscriptionId) {
+			if (implemented.findSubscription === undefined) {
+				missing("findSubscription");
+			}
+			if (typeof subscriptionId !== "string" || !subscriptionId) {
+				refuse(name, "findSubscription takes the id of a subscription.");
+			}
+			const found = await (
+				implemented.findSubscription as NonNullable<
+					PaymentCapabilities["findSubscription"]
+				>
+			)(subscriptionId);
+			return subscriptionFoundOf(found, subscriptionId);
 		},
 
 		async verifyWebhook(request) {

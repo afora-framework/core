@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### What behaves differently
+
+- `PaymentEvent`, `Subscription["status"]` and `PaymentCapability` have more members, so a `switch` that is exhaustive today stops type checking until it handles them. The Stripe adapter gives `past_due` where it gave `incomplete` for a subscription whose renewal was not paid (#559).
+
+### Added
+
+- The events `subscription.started`, `subscription.updated` and `subscription.payment_failed`; `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference` of a `Subscription`; the optional capability `findSubscription`; and `raise` of `memoryGateway()` (#559). See [Keeping a copy of a subscription](../../docs/payments.md#keeping-a-copy-of-a-subscription).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.1. See the [root CHANGELOG](../../CHANGELOG.md).
