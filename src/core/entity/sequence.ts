@@ -96,7 +96,8 @@ export function countedSequencesOf(
  * Throws `InvalidSequence` when `properties`, the keys of the entity `source`
  * with those of its plugins, hold a sequence that is not one of `declared`,
  * its own: inside a blueprint, a list, a variant or a record, or in a plugin.
- * An entity they hold is stored apart, with its own.
+ * An entity they hold is stored apart, with its own. What is held in several
+ * places is read once.
  */
 export function assertOwnSequences(
 	source: string,
@@ -112,6 +113,10 @@ export function assertOwnSequences(
 					reason: `"${path}" is a sequence, which must be a key of the blueprint of the entity itself: only those get a number.`,
 				},
 			});
+		}
+		if (typeof field === "object" && field !== null) {
+			if (seen.has(field)) return;
+			seen.add(field);
 		}
 		if (isBlueprintList(field)) {
 			visit(field.item, path);

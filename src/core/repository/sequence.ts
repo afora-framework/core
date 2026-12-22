@@ -1,5 +1,8 @@
 import { isIdValue } from "../entity/id";
+import { sequencesOf } from "../entity/sequence";
 import type { IdValue } from "../entity/types/id.interface";
+import { InvalidRepositoryDeclaration } from "./exceptions";
+import type { RepositoryInspection } from "./state";
 import type { RepositoryContext } from "./types/repository.interface";
 
 /** What a number of a sequence is counted by, as `sequenceCounterOf` gives it. */
@@ -41,6 +44,54 @@ export function sequenceCounterOf(
 		id: JSON.stringify([key, values]),
 		where: Object.fromEntries(values),
 	};
+}
+
+/**
+ * Throws `InvalidRepositoryDeclaration` when two of `repositories` create one
+ * entity over one provider and count a sequence of it by other keys, as one
+ * with a `scope` and one without: each has counters of its own, so a number
+ * would repeat. Counted `per` the key of the scope, both have the same ones.
+ * @internal
+ */
+export function assertSharedCounters(
+	source: string,
+	repositories: Iterable<{
+		readonly name: string;
+		readonly inspection: RepositoryInspection;
+		readonly provider: unknown;
+	}>,
+): void {
+	const creating = [...repositories].filter(
+		({ inspection }) =>
+			inspection.actions.includes("create") &&
+			sequencesOf(inspection.entity) !== undefined,
+	);
+	for (const [index, one] of creating.entries()) {
+		const sequences = sequencesOf(one.inspection.entity) ?? {};
+		for (const other of creating.slice(0, index)) {
+			if (
+				other.inspection.entity !== one.inspection.entity ||
+				other.provider !== one.provider
+			) {
+				continue;
+			}
+			const [scope, before] = [one, other].map(
+				({ inspection }) => inspection.scope?.key,
+			);
+			if (scope === before) continue;
+			const single = scope === undefined ? before : scope;
+			for (const [key, { per }] of Object.entries(sequences)) {
+				const alone = scope === undefined || before === undefined;
+				if (alone && per === single) continue;
+				throw new InvalidRepositoryDeclaration({
+					source,
+					details: {
+						reason: `"${other.name}" and "${one.name}" create the same entity with other scopes (${before ?? "none"}, ${scope ?? "none"}), so each counts "${key}" apart and a number may repeat: ${alone ? `count it per the key of the scope, ctx.sequence({ per: "${single}" }), or ` : ""}give both the same scope, or leave create to one of them.`,
+					},
+				});
+			}
+		}
+	}
 }
 
 /**

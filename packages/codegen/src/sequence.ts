@@ -167,6 +167,81 @@ export function checkRepositorySequences(
 }
 
 /**
+ * What `repository` writes through: a key of `providers`, or the provider of
+ * the application; `undefined` for one made in place, which is its own.
+ */
+function storeOf(
+	repository: Decl,
+	given: unknown,
+	scope: Scope,
+): string | undefined {
+	const provider = repository.spec.provider ?? given;
+	if (typeof provider === "string" && scope.providerKeys.has(provider)) {
+		return `key ${provider}`;
+	}
+	return repository.spec.provider === undefined ? "application" : undefined;
+}
+
+/**
+ * Checks that the repositories that create one entity over one provider,
+ * inherited ones included, count its sequences by the same keys, as
+ * `applicationOf` does: with a `scope` in one alone, or two of them, each has
+ * counters of its own and a number may repeat.
+ */
+export function checkSharedCounters(
+	input: Readonly<Record<string, unknown>>,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const before: { decl: Decl; key: string | undefined; store: string }[] = [];
+	for (const decl of scope.decls.values()) {
+		if (decl.kind !== "repository") continue;
+		const { actions, entity: name } = decl.spec;
+		const entity = typeof name === "string" ? scope.decls.get(name) : undefined;
+		const store = storeOf(decl, input.provider, scope);
+		if (
+			entity?.kind !== "entity" ||
+			store === undefined ||
+			(actions !== undefined && !stringsIn(actions).includes("create"))
+		) {
+			continue;
+		}
+		const sequences = sequenceFieldsOf(fieldsOfDecl(entity) ?? {});
+		if (sequences.length === 0) continue;
+		const given = isObject(decl.spec.scope) ? decl.spec.scope.key : undefined;
+		const key = typeof given === "string" ? given : undefined;
+		for (const other of before) {
+			if (
+				other.decl.spec.entity !== name ||
+				other.store !== store ||
+				other.key === key
+			) {
+				continue;
+			}
+			const alone = key === undefined || other.key === undefined;
+			const single = key ?? other.key;
+			const apart = sequences.find(([, { per }]) => !alone || per !== single);
+			if (apart === undefined) continue;
+			// Reported in this spec: at the repository it declares, or at the
+			// spec it takes the later one from.
+			const own = [decl, other.decl].find(({ via }) => via === undefined);
+			const refs = Array.isArray(input.extends) ? input.extends : [];
+			issues.push(
+				issue(
+					own === undefined
+						? ["extends", Math.max(0, refs.indexOf(decl.via))]
+						: ["repositories", own.name],
+					"invalid_sequence",
+					`"${other.decl.name}" and "${decl.name}" create "${entity.name}" with other scopes (${other.key ?? "none"}, ${key ?? "none"}), so each counts "${apart[0]}" apart and a number may repeat: ${alone ? `count it per the key of the scope, { "sequence": { "per": "${single}" } }, or ` : ""}give both the same scope, or leave "create" to one of them.`,
+				),
+			);
+			break;
+		}
+		before.push({ decl, key, store });
+	}
+}
+
+/**
  * Why the options of a standard use case of `entity` are refused, by option:
  * they give a sequence a value, which only the repository does.
  */
