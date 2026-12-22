@@ -38,7 +38,9 @@ export function comparedReadOf(
 	if (!isObject(expression) || isLiteralEscape(expression)) return undefined;
 	for (const [operator, taken] of Object.entries(expression)) {
 		if (operator === "exists") continue;
-		const operands = (Array.isArray(taken) ? taken : [taken]).flat();
+		const operands = (Array.isArray(taken) ? taken : [taken]).flat(
+			Number.POSITIVE_INFINITY,
+		);
 		const ofCaller =
 			(operator === "eq" || operator === "ne") &&
 			operands.some(

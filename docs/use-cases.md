@@ -703,7 +703,8 @@ Experimental. An expression is a condition or a value computed from others, writ
 
 An operand is a reference, a literal, a list of operands, or another expression. An object that is data goes in `{ literal: ... }`, as a string that starts with `$` does.
 
-- **An expression never throws.** A missing path is `undefined`, and a comparison that means nothing is `false`.
+- **An expression never throws over data.** A missing path is `undefined`, and a comparison that means nothing is `false`. An error that a getter of a record throws is not hidden.
+- **It reads data only.** A function is `undefined`, so a member every object inherits (`$post.toString`) does not exist, and neither do `__proto__`, `constructor` and `prototype`.
 - **Only `true` holds.** A condition whose value is a text or a number does not pass, and `{ not: "$text" }` does.
 - **Two missing values are equal.** `{ eq: ["$post.ownerId", "$context.userId"] }` passes when neither is there: where a key may be absent, add an `exists` in the `and`.
 - **Dates.** Values of the Std properties are texts: two of the same form in UTC (`2026-12-22T10:00:00Z`) are in order as texts, and two with different offsets are not. A `Date` that a function gave has no order here; `ensure: "lessThan"` compares two of them.

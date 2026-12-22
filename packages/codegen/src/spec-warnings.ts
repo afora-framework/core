@@ -6,6 +6,7 @@
 import { genericUseCase } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { comparedReadOf } from "./expression";
+import { loginsWithoutRefresh } from "./generic-token";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
 import type { ResolvedSpec, SpecIssue } from "./spec/types";
@@ -320,6 +321,13 @@ export function warningsOf(
 				...tenantsFromHeaders(input, extended),
 				...holdsWithoutCaller(input, extended),
 			);
+		}
+	} catch {
+		// As below.
+	}
+	try {
+		if (isObject(input)) {
+			warnings.push(...loginsWithoutRefresh(scopeOf(input, extended, [])));
 		}
 	} catch {
 		// As below.
