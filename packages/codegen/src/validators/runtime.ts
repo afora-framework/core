@@ -242,6 +242,14 @@ export const FORMATS: {
 const PRIVATE_IPV4 =
 	/^((0|10|127|22[4-9]|2[34]\d|25[0-5])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.(0\.[02]\.|88\.99\.|168\.)|198\.(1[89]|51\.100)\.|203\.0\.113\.)/;
 
+/**
+ * The names that the text alone shows are not public: those under `localhost`,
+ * `local`, `internal`, `home.arpa` and `service.arpa`, kept for private or
+ * local use.
+ */
+const PRIVATE_NAME =
+	/(\.(internal|local|localhost)|(^|\.)(home|service)\.arpa)$/;
+
 /** Whether the 32 bits of an IPv4 address are those of a public one. */
 const isPublicIpv4 = (high: number, low: number): boolean =>
 	!PRIVATE_IPV4.test(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
@@ -324,7 +332,8 @@ export function isPublicHost(url: string): boolean {
 	// Connection strings list several hosts with commas, any of them private.
 	if (host.includes(",")) return false;
 	if (/^[\d.]+$/.test(host)) return !PRIVATE_IPV4.test(host);
-	return host !== "" && host !== "localhost" && !host.endsWith(".localhost");
+	// A name with no dot (`localhost`, `intranet`) is one of a local network.
+	return host.includes(".") && !PRIVATE_NAME.test(host);
 }
 
 // ------------------------------------------------------------- toSlug

@@ -13,7 +13,7 @@
 ### Also new
 
 - `checkedUseCase` in `@afora/core/experimental`: the comparison that generated code calls (#603).
-- `Url.with({ hosts: "public" })`, for a URL the server fetches: `localhost` and loopback, link-local, private and reserved addresses, however written, are rejected with the new issue code `private_host`. It reads the text and does not resolve names. In `afora.json`, the `with` of `url` takes `hosts`, and `protocols` too (#275).
+- `Url.with({ hosts: "public" })`, for a URL the server fetches: `localhost`, names with no dot or under `.local`, `.internal`, `.home.arpa` and `.service.arpa`, and loopback, link-local, private and reserved addresses, however written, are rejected with the new issue code `private_host`. It reads the text and does not resolve names. In `afora.json`, the `with` of `url` takes `hosts`, and `protocols` too (#275).
 ### Fixed
 
 - A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).

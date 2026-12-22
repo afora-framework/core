@@ -25,7 +25,7 @@ describe('Url.with({ hosts: "public" })', () => {
 			"https://example.com",
 			"https://example.com./hook",
 			"https://localhost.example.com",
-			"https://notlocalhost",
+			"https://notlocalhost.com",
 			"http://8.8.8.8",
 			"http://100.63.255.255",
 			"http://100.128.0.0",
@@ -83,6 +83,31 @@ describe('Url.with({ hosts: "public" })', () => {
 			"http://user:pass@localhost/",
 			"postgres://localhost/db",
 			"postgres://LOCALHOST/db",
+		);
+	});
+
+	test("rejects a name kept for private or local use, or with no dot (#275)", () => {
+		rejects(
+			"http://intranet/",
+			"http://intranet./",
+			"http://metadata/latest",
+			"postgres://db/app",
+			"http://metadata.google.internal/",
+			"http://foo.INTERNAL./",
+			"http://printer.local/",
+			"http://a.b.local../",
+			"http://home.arpa/",
+			"http://nas.home.arpa/",
+			"http://default.service.arpa/",
+		);
+		accepts(
+			"http://internal.example.com",
+			"http://local.example.com",
+			"http://mylocal.com",
+			"http://example.internal.com",
+			"http://foo.myinternal",
+			"http://myhome.arpa",
+			"http://home.arpa.example.com",
 		);
 	});
 

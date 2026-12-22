@@ -249,6 +249,34 @@
 			}
 		},
 		{
+			"id": "std/url/private-name",
+			"description": "A name kept for private use is not a public host.",
+			"spec": {
+				"version": 1,
+				"name": "hooks",
+				"blueprints": {
+					"HookBox": {
+						"fields": {
+							"value": { "type": "url", "with": { "hosts": "public" } }
+						}
+					}
+				}
+			},
+			"operation": "parse",
+			"target": "HookBox",
+			"input": {
+				"value": "http://metadata.google.internal/"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "private_host",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
 			"id": "std/url/no-scheme",
 			"specFile": "specs/std.afora.json",
 			"operation": "parse",
