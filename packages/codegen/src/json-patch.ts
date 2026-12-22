@@ -204,6 +204,8 @@ const MAX_OPERATIONS = 100;
 const MAX_PATCH = 200_000;
 /** The values a patched spec may hold: a `copy` doubles what it copies, so a short patch can ask for any size. */
 const MAX_VALUES = 200_000;
+/** The characters of its keys and strings, for the same reason: a few copies of a long text are few values. */
+const MAX_TEXT = 2_000_000;
 /** How deep a value of a patch, or a patched spec, may be. */
 const MAX_DEPTH = 100;
 
@@ -221,12 +223,21 @@ function checkSize(
 	checkKey: (key: string) => void = () => {},
 ): void {
 	let left = MAX_VALUES;
+	let characters = MAX_TEXT;
+	const count = (values: number, text: string): void => {
+		left -= values;
+		characters -= text.length;
+		if (left < 0 || characters < 0) {
+			throw new InvalidPatch(`${what} is too large.`);
+		}
+	};
 	const visit = (node: unknown, depth: number): void => {
-		if (--left < 0) throw new InvalidPatch(`${what} is too large.`);
+		count(1, typeof node === "string" ? node : "");
 		if (typeof node !== "object" || node === null) return;
 		if (depth > MAX_DEPTH) throw new InvalidPatch(`${what} is too deep.`);
 		for (const key of Object.keys(node)) {
 			checkKey(key);
+			count(0, key);
 			visit((node as Record<string, unknown>)[key], depth + 1);
 		}
 	};

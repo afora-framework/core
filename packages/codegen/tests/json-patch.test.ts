@@ -102,6 +102,18 @@ describe("patchSpec", () => {
 			})),
 		);
 		expect(performance.now() - started).toBeLessThan(5_000);
+		// Few values, of a long text each: as a value, and as a key.
+		const long = "x".repeat(190_000);
+		for (const held of [{ title: long }, { [long]: "text" }]) {
+			refused([
+				{ op: "add", path: "/entities/Long", value: { fields: held } },
+				...Array.from({ length: 8 }, (_, at) => ({
+					op: "copy",
+					from: "/entities",
+					path: `/entities/Copy${at}`,
+				})),
+			]);
+		}
 		let deep: unknown = "text";
 		for (let level = 0; level < 101; level++) deep = { a: deep };
 		refused({ entities: deep });
