@@ -3,7 +3,9 @@ import type { AnyBlueprint } from "../../blueprint/types/blueprint.interface";
 import type { JobEnqueueOptions } from "../../delivery/job";
 import type { Issue } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
+import { isCallerReader } from "../caller";
 import { InvalidUseCaseStep } from "../exceptions";
+import type { Principal } from "../types/access.interface";
 import { invalidUseCaseValue } from "../use-case";
 import { runChange } from "./change";
 import { evaluateExpression, pointerOf } from "./expression";
@@ -132,6 +134,8 @@ export interface StepFrame {
 	readonly trace?: StepHost["trace"];
 	/** Whether the caller holds a scope, in the tenant of `access.tenant` when the use case declares it. */
 	readonly holds: (scope: unknown) => boolean;
+	/** Who calls, for the `run` of a standard use case that reads it (see `readsCaller`). */
+	readonly caller?: () => Principal | undefined;
 }
 
 /** What throws that the step at `position` of `useCaseName` cannot run, while it runs. */
@@ -166,7 +170,15 @@ export function invalidStepOf(
 export async function runStep(
 	step: Step,
 	position: StepPosition,
-	{ useCaseName, context, dependencies, value, enqueue, holds }: StepFrame,
+	{
+		useCaseName,
+		context,
+		dependencies,
+		value,
+		enqueue,
+		holds,
+		caller,
+	}: StepFrame,
 ): Promise<StepOutput> {
 	const invalid = invalidStepOf(useCaseName, position);
 	const list = (raw: unknown): unknown[] => {
@@ -358,7 +370,9 @@ export async function runStep(
 				...(step.params === undefined
 					? args
 					: parsedArgs(step.params as AnyBlueprint, args, invalid)),
-				{ context, dependencies },
+				isCallerReader(fn)
+					? { context, dependencies, principal: caller?.() }
+					: { context, dependencies },
 			),
 		};
 	}

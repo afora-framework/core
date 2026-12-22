@@ -7,6 +7,7 @@ import {
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
 import { derivedSourcesOf } from "../../core/record/derived-keys";
+import { hasPlugin } from "../../core/record/plugin";
 import { ShowsCurrent } from "../../core/repository/current";
 import { planQuery } from "../../core/repository/plan";
 import { inspectRepository } from "../../core/repository/state";
@@ -60,6 +61,18 @@ import type {
 } from "./types";
 import { noVerifiedInInput } from "./verified";
 
+/** What a use case makes itself of the entity it creates, by `checks`: no input gives it. */
+interface Made {
+	/** The keys of the entity it gives, each a reference. */
+	readonly values: Readonly<Record<string, unknown>>;
+	/** What the input takes in their place. */
+	readonly input: Readonly<Record<string, BlueprintField>>;
+	readonly response: Readonly<Record<string, BlueprintField>>;
+	readonly returned: Readonly<Record<string, unknown>>;
+	/** The steps that run once the entity is stored, as `$item`. */
+	readonly after: readonly Step[];
+}
+
 /**
  * The declaration of `create` and of `register`, which adds `checks` and
  * their errors: an input of the keys of the entity, the entity built from
@@ -76,6 +89,7 @@ export function createCompilation(
 	errors: readonly AnyExceptionClass[] = [],
 	taken?: (keys: readonly string[]) => void,
 	extraOptions: readonly string[] = [],
+	made: Made = { values: {}, input: {}, response: {}, returned: {}, after: [] },
 ): UseCaseCompilation {
 	checkOptions(target, options, [
 		...extraOptions,
@@ -161,7 +175,7 @@ export function createCompilation(
 		}
 	}
 
-	const input: Record<string, BlueprintField> = {};
+	const input: Record<string, BlueprintField> = { ...made.input };
 	const values: Record<string, unknown> = {};
 	const dependencies: Record<string, UseCaseDependency> = {
 		repository: target.repository,
@@ -214,6 +228,10 @@ export function createCompilation(
 
 	for (const plan of target.fields) {
 		const { key } = plan;
+		if (Object.hasOwn(made.values, key)) {
+			values[key] = made.values[key];
+			continue;
+		}
 		// The tenant is that of the call, whatever the input says.
 		if (key === target.scope?.key) {
 			if (
@@ -291,7 +309,10 @@ export function createCompilation(
 	return {
 		...meta,
 		blueprint: fields(() => input),
-		response: fields(() => ({ [asOf(target, options)]: target.entity })),
+		response: fields(() => ({
+			[asOf(target, options)]: target.entity,
+			...made.response,
+		})),
 		...contextOf(owner),
 		dependencies: joinDependencies(target, dependencies, hooks),
 		errors: distinct(...used),
@@ -321,8 +342,9 @@ export function createCompilation(
 					}
 				: { build: target.entity, values, as: "built" },
 			{ create: "repository", value: "$built", as: "item" },
+			...made.after,
 			...hooks.after("$item"),
-			{ return: { [asOf(target, options)]: "$item" } },
+			{ return: { [asOf(target, options)]: "$item", ...made.returned } },
 		],
 	};
 }
@@ -404,7 +426,14 @@ export const create = useCasePluginOf<"create", CreateMaker>("create", {
 	description:
 		"Builds an entity from the input (its keys, less the identity; an entity it holds by id) and stores it.",
 	requires: { actions: ["create"] },
-	compile: (target, options) => createCompilation(target, options, "Create"),
+	compile: (target, options) => {
+		if (hasPlugin(target.entity, "apiKey")) {
+			target.unavailable(
+				"its entity is an API key, whose digest and scopes no input may give: use apiKeyCreate",
+			);
+		}
+		return createCompilation(target, options, "Create");
+	},
 });
 
 /** Gives the entity of an id. */

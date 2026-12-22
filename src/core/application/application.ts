@@ -2625,7 +2625,7 @@ export function applicationOf<
 					...(declared.access === undefined ? {} : { access: declared.access }),
 					pipe: declared.stages,
 				});
-		// A sink that names a repository (auth.check) reads the one this
+		// A sink that names a repository (auth.check, auth.apiKey) reads the one this
 		// application registers under that name, bound as its use cases are.
 		const served = readsRepositories(declared)
 			? servedOutputOf(rebuilt as AnyOutput, shownRepositories)

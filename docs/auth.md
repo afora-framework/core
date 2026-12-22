@@ -977,3 +977,125 @@ In `afora.json`, `attempts` is written the same in `options`: `"attempts": { "ma
 - **It fails closed and says nothing.** An error of the read (the database is down, say) answers 401 too, with no word of the cause. A request with no token never reads the repository.
 - **Its repository cannot have a [`scope`](repositories.md#tenants).** The check reads before the call has a tenant, so every token would be refused: register another repository of the entity, without a scope, and name it.
 - **It costs one read per request**, which short-lived access tokens exist to avoid: give it where a change must take effect at once. Without `auth.check` nothing is read. `mcpTools` refuses the option; check the token in an `authenticator` hook there.
+
+## API keys
+
+**Experimental.** An API key lets a program call your API: a script, a build, the server of a customer. Two standard use cases make and end them, over an entity of yours with the record plugin `apiKey`, and `auth.apiKey` of an HTTP sink takes them, alone or beside `auth.jwt`.
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	repositoryOf,
+} from "@afora/core";
+import { hono } from "@afora/hono";
+
+class ProgramKey extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text })),
+	{ versioned: true, change: ["name"], plugins: (ctx) => [ctx.apiKey] },
+) {}
+const Keys = repositoryOf({
+	entity: ProgramKey,
+	actions: ["create", "findById", "findPage", "update"],
+});
+
+const access = { scopes: ["keys:manage"] };
+const KeyRing = commandOf({
+	name: "KeyRing",
+	useCases: (ctx) => ({
+		create: ctx.apiKeyCreate(Keys, {
+			access,
+			prefix: "acme_live",
+			scopes: ["posts:read", "posts:write"],
+			maxLife: { days: 365 },
+			route: { method: "post", path: "/keys", status: 201 },
+		}),
+		revoke: ctx.apiKeyRevoke(Keys, {
+			access,
+			route: { method: "post", path: "/keys/{id}/revoke" },
+		}),
+		list: ctx.list(Keys, { access, route: { method: "get", path: "/keys" } }),
+	}),
+});
+
+export const Program = applicationOf({
+	name: "program",
+	provider: inMemoryProvider(),
+	entities: { ProgramKey },
+	repositories: { Keys },
+	commands: { KeyRing },
+	outputs: {
+		Api: outputOf({
+			name: "Api",
+			commands: [KeyRing],
+			pipe: [
+				hono({
+					auth: {
+						jwt: { secret: { env: "JWT_SECRET" } },
+						apiKey: { repository: "Keys" },
+					},
+				}),
+			],
+		}),
+	},
+});
+```
+
+`POST /keys` with `{ "name": "ci", "scopes": ["posts:read"] }` answers `{ item, key }`. The program sends the key as `Authorization: Bearer <key>`.
+
+- **The key is shown once.** It is in the answer of `apiKeyCreate` and nowhere else: not in a log, a trace, `describe()` or the store, which keeps a digest, masked in every answer. `idempotent` is refused, since it would store the answer. A lost key is revoked, and another one is made.
+- **A key is `<prefix>_<secret>_<id>`.** `prefix` is a word of yours (`key` by default), so that people and secret scanners recognize one. The stored `prefix` is the start of the key, with 6 characters of the secret, to tell keys apart in a list. The id finds the row by its primary key, on any store.
+- **Nobody makes a key stronger than they are.** `scopes` lists what may be asked for, and the caller must hold each scope they ask: one they lack is a 403. In a [scoped](repositories.md#tenants) repository they must hold it in the tenant of the call. So `apiKeyCreate` needs an `access` that asks for a caller, and a call in process gives one (`operation.invoke(input, { principal })`).
+- **A key cannot make a key,** whatever its scopes: that is a 403. The new one would outlive the key that made it, revoked or expired. `createdBy` is the subject of the person who asked.
+- **`maxLife`** is the longest a key may live. The input takes `expiresAt`: a date in the past or after `maxLife` is a 400, and without one the key gets the whole `maxLife`. Without `maxLife`, a key with no `expiresAt` has no end.
+- **`apiKeyRevoke`** takes `{ id }`, and the key stops on the next request. Revoking twice keeps the first date. `owner` works as in the other use cases.
+- **The entity is yours**, and may have other keys, which `apiKeyCreate` takes in its input. It must be [versioned](entities.md#versioned-entities), so that a write that read the key before it was revoked is refused, and the keys of the plugin cannot be in its `change` list. The standard `create` refuses it.
+
+### What a request with a key may do
+
+- **The caller is the key.** Its subject is `apiKey:<id>`, never the id alone, so no one is taken for a user whose id is the same. Its `scopes` are those of the key: it does not follow what the person who made it gains or loses later. Revoke the keys of someone who leaves (`createdBy`).
+- **One 401** answers a key that is unknown, revoked or expired. It does not say which.
+- **A key and a token are told apart by their form,** never by trying one and then the other. With `header`, as `"header": "x-api-key"`, keys come in a header of their own. A token whose subject starts with `apiKey:` is refused when the sink takes keys.
+- **It costs one read per request** with a key, by id. When the read fails (the database is down, say) the request is refused with a 500, not a 401, so that a program does not discard a good key.
+- **[`auth.check`](#checking-the-token-on-each-request) is for tokens.** A key was just read, so it is not checked again.
+- **[`limits`](#limiting-calls) per `subject`** count each key apart.
+- **`access: {}` lets a key in**, as any caller. Name a scope where only people should enter, and do not list it in `scopes`.
+- **The digest is a SHA-256.** A slow hash protects what a person chose, which can be guessed. The secret of a key is 256 random bits, which cannot, and it is read on every request.
+- **When a key was last used is not stored,** since that is a write per request. To keep it, give the entity a `lastUsedAt` in its `change` list, and [`patch`](repositories.md) it from the use cases that matter to you, once an hour at most.
+
+### The keys of a tenant
+
+When a scoped repository makes the keys, each one belongs to a tenant. Name the key of the entity that holds it in `tenant`, and a second repository of the entity with no scope, since a key is read before the call has a tenant:
+
+```json
+{
+	"auth": {
+		"jwt": { "secret": { "env": "JWT_SECRET" }, "tenants": "teams" },
+		"apiKey": { "repository": "AllKeys", "tenant": "teamId" }
+	}
+}
+```
+
+The scopes of the key then count in its tenant only: the caller is `{ subject, scopes: [], tenants: { [tenant]: scopes }, claims: { teamId } }`, so [`access.tenant`](#access-per-tenant) refuses it in another, and `access.context` can fill the tenant of the call with `"claims.teamId"`. Without `tenant` the output is refused when it is built: the scopes would count everywhere. `AllKeys` needs `findById` alone, and nothing should be served over it.
+
+### Keys in other outputs
+
+`apiKeysOf` reads the same keys where the sink has no `auth.apiKey`, as `mcpTools`. `otherwise` gets a request whose credential is not a key:
+
+<!-- docs:code continue -->
+```ts
+import { jwtOf } from "@afora/core/adapters";
+import { apiKeysOf } from "@afora/core/experimental";
+
+const jwt = jwtOf({ secret: { env: "JWT_SECRET" } });
+const keys = apiKeysOf({ repository: Program.repositories.Keys });
+export const authenticator = keys.authenticator({
+	otherwise: jwt.authenticator(),
+});
+```
+
+`keys.verify(key)` gives the caller of one key, or rejects with `Unauthenticated`.

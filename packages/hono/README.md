@@ -73,7 +73,7 @@ What JSON cannot hold goes in a second argument, the hooks: `hono(options, { aut
 | Hook            | Meaning                                                                                                                                                                                       |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `authenticator` | `(request) => Principal \| null`: who calls, from the credentials of the request. See [Authentication](#authentication).                                                                      |
-| `repositories`  | `{ [name]: repository }`: the repository `auth.check` names, for an output served outside an application; inside one, the application's repository of that name is read unless this gives it. |
+| `repositories`  | `{ [name]: repository }`: the repositories `auth.check` and `auth.apiKey` name, for an output served outside an application; inside one, the application's repository of each name is read unless this gives it. |
 | `middlewares`   | Hono middlewares (`cors()`, a rate limiter, your own), run in order before every route of the sink.                                                                                           |
 | `app`           | A Hono app to add the routes to, instead of a new one. Its own middlewares, `notFound` and `onError` are kept, so the sink does not replace them with problem ones.                           |
 
