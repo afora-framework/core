@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 630 exports.
+Tier: stable. 623 exports.
 
 ### Access
 
@@ -602,12 +602,6 @@ The route of a contract declared with `Route`: its method in lower case, as
 What {@link contractOf } takes: the public part of a use case, what a caller
 needs to call it and nothing it runs with. The same settings as
 `useCaseOf`, checked the same way.
-
-### CountedSequence
-
-*interface* · tier: stable · `import type { CountedSequence } from "@afora/core"`
-
-A sequence as a provider counts it (`context.sequences`).
 
 ### CreateMaker
 
@@ -1294,8 +1288,9 @@ A span afora started; it ends it once, with the attributes of the outcome.
 
 *interface* · tier: stable · `import type { ITracer } from "@afora/core"`
 
-What traces an application: a span per command operation, use case and
-repository call made through a use case. `@afora/otel` adapts an
+What traces an application: a span per output operation, command operation,
+use case, step of one made of steps, repository or service call made through
+a use case, and event handler. `@afora/otel` adapts an
 OpenTelemetry `Tracer` to it; `memoryTracer()` keeps the spans for tests.
 
 ### IUseCaseCatalog
@@ -1366,8 +1361,7 @@ A key of the identity of an entity is changed by `set`, or listed in
 
 The provider of `inMemoryProvider`: it runs transactions, reads by cursor,
 honors expected versions, increments atomically, leaves expired records
-out, assigns `Serial` ids and the numbers of sequences, and keeps the
-tenants of scoped repositories apart.
+out, assigns `Serial` ids and keeps the tenants of scoped repositories apart.
 
 ### IncompatibleRecordPlugin
 
@@ -1640,14 +1634,6 @@ A query contains unsupported keys, ordering or pagination.
 
 `app.migrate` got invalid options, or names an entity without a
 repository; `source` is the application name.
-
-### InvalidSequence
-
-*const* · tier: stable · `import { InvalidSequence } from "@afora/core"`
-
-A sequence is invalid: `sequenceOf` was given something other than
-`{ per?: key }`, or the entity holding it has no key `per` to count by, or
-lets it change. `source` is `sequenceOf` or the entity name.
 
 ### InvalidStoredSchemaVersion
 
@@ -2895,24 +2881,6 @@ The options of `select`.
 The type of a property declared `sensitive`, as `Password`, so that the
 type of `toJSON` masks the keys holding it.
 
-### SequenceMark
-
-*type* · tier: stable · `import type { SequenceMark } from "@afora/core"`
-
-The type of a property made by `sequenceOf`, whose keys no input takes.
-
-### SequenceOptions
-
-*interface* · tier: stable · `import type { SequenceOptions } from "@afora/core"`
-
-What `sequenceOf` takes.
-
-### SequenceSettings
-
-*interface* · tier: stable · `import type { SequenceSettings } from "@afora/core"`
-
-How a sequence is counted: by the value of the key `per`, when it has one.
-
 ### Serial
 
 *const* · tier: stable · `import { Serial } from "@afora/core"`
@@ -3051,8 +3019,7 @@ done.
 *const* · tier: stable · `import { Std } from "@afora/core"`
 
 The standard properties, for blueprints to pick from, and the factories
-`enumOf`, `jsonOf`, `fileOf`, `money` (`moneyOf`) and `sequence`
-(`sequenceOf`), as
+`enumOf`, `jsonOf`, `fileOf` and `money` (`moneyOf`), as
 `ctx.enumOf(["draft", "published"])` or `ctx.money({ currency: "BRL" })`.
 
 ### StdCreateOptions
@@ -3463,16 +3430,6 @@ The entity has ids the database assigns (`Serial`) and the provider does
 not assign them (no `capabilities.generatedIds`), or gave no valid id for
 an entity it inserted; `source` is the repository name, or the
 application whose provider is made on start.
-
-### UnsupportedSequence
-
-*const* · tier: stable · `import { UnsupportedSequence } from "@afora/core"`
-
-The numbers of a sequence (`sequenceOf`) cannot be assigned: the provider
-does not assign them (no `capabilities.sequences`) or gave none for an
-entity it inserted, or `create` got an entity that already holds one.
-`source` is the repository name, or the application whose provider is made
-on start.
 
 ### UnusedUseCaseReplacement
 
@@ -4994,38 +4951,6 @@ spread the rest: `(ctx) => ({ ...resourceOf(Posts, options)(ctx), create: ctx.cr
 Keeps the operations that match every given option: `tags` (any of),
 `operations` (ids to keep) and `exclude` (ids to drop).
 
-### sequenceOf
-
-*function* · tier: stable · `import { sequenceOf } from "@afora/core"`
-
-A number `repository.create` assigns, counted from 1 inside the value of
-the key `per` (and inside the tenant, in a repository with a `scope`): the
-deploys of a project are 1, 2, 3..., and so are those of another one. Only a
-key of an entity is counted. It reads `undefined` until the entity is
-created, no input takes it, and neither it nor the key of `per` ever
-changes. The repository needs a provider with `capabilities.sequences`.
-
-**Throws** {
-
-**Example**
-
-```ts
-import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
-
-class Deploy extends entityOf(
-	blueprintOf((ctx) => ({
-		projectId: ctx.string,
-		number: ctx.sequence({ per: "projectId" }),
-	})),
-	{ name: "Deploy" },
-) {}
-const Deploys = repositoryOf({ entity: Deploy, actions: ["create"] });
-
-(await Deploys.create({ projectId: "site" })).number; // 1
-(await Deploys.create({ projectId: "site" })).number; // 2
-(await Deploys.create({ projectId: "docs" })).number; // 1
-```
-
 ### serviceOf
 
 *function* · tier: stable · `import { serviceOf } from "@afora/core"`
@@ -5810,7 +5735,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 112 exports.
+Tier: adapters. 109 exports.
 
 ### ApplicationDescription
 
@@ -6242,12 +6167,6 @@ A key of an entity in the lock.
 
 What `IRepositoryProvider.migrate` gets: the changes of one entity.
 
-### SequenceCounter
-
-*interface* · tier: adapters · `import type { SequenceCounter } from "@afora/core/adapters"`
-
-What a number of a sequence is counted by, as `sequenceCounterOf` gives it.
-
 ### ServiceDescription
 
 *type* · tier: adapters · `import type { ServiceDescription } from "@afora/core/adapters"`
@@ -6637,22 +6556,6 @@ entity whose `schemaVersion` is lower than the lock's. Empty when it can.
 
 The rows of `query` after ordering, `after`, offset and limit.
 
-### sequenceCounterOf
-
-*function* · tier: adapters · `import { sequenceCounterOf } from "@afora/core/adapters"`
-
-The counter of the sequence `key` of `context` (one of
-`context.sequences`) that the row `data` takes its number from: for a
-provider with `capabilities.sequences`. In a row stored before a key was
-renamed (`renamedFrom`), the value is read from the old key.
-
-### sequenceNumberOf
-
-*function* · tier: adapters · `import { sequenceNumberOf } from "@afora/core/adapters"`
-
-The number `value` holds, when it is one a sequence can hold (a positive
-integer); a store may give it as a `bigint` or as text.
-
 ### serviceFactoryOf
 
 *function* · tier: adapters · `import { serviceFactoryOf } from "@afora/core/adapters"`
@@ -6759,7 +6662,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 82 exports.
+Tier: experimental (may change in any release). 89 exports.
 
 ### CommandTransactionInfo
 
@@ -7013,6 +6916,30 @@ How `describe` gives a queue of the top level `queues`.
 
 A queue: how many of its deliveries run at once in each process.
 
+### RecentRequest
+
+*interface* · tier: experimental · `import type { RecentRequest } from "@afora/core/experimental"`
+
+A request as `recentTracer` keeps it: its first span, with the tree under it.
+
+### RecentSpan
+
+*interface* · tier: experimental · `import type { RecentSpan } from "@afora/core/experimental"`
+
+A span as `recentTracer` keeps it, with those it made.
+
+### RecentTracer
+
+*interface* · tier: experimental · `import type { RecentTracer } from "@afora/core/experimental"`
+
+A tracer that keeps the last requests in memory.
+
+### RecentTracerOptions
+
+*interface* · tier: experimental · `import type { RecentTracerOptions } from "@afora/core/experimental"`
+
+What {@link recentTracer} takes.
+
 ### RepositoryCount
 
 *interface* · tier: experimental · `import type { RepositoryCount } from "@afora/core/experimental"`
@@ -7209,6 +7136,16 @@ How `describe` gives one of the `subscriptions` of an application.
 
 One of the `subscriptions` of an application.
 
+### TracedDelivery
+
+*class* · tier: experimental · `import { TracedDelivery } from "@afora/core/experimental"`
+
+`Delivery` with one more key, `trace`: the span that stored it, which the
+span of each attempt then links to. A table made for `Delivery` gets the
+column from a migration; until then, keep `Delivery`. Register it in the
+place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
+`entities: { Delivery: TracedDelivery }`.
+
 ### UseCaseOriginInfo
 
 *interface* · tier: experimental · `import type { UseCaseOriginInfo } from "@afora/core/experimental"`
@@ -7296,6 +7233,27 @@ handler, unless `handle: false`; one that fails stops the call with
 `CommandEventFailed`, and the deliveries stay. `execute` applies no policy,
 so it stores nothing.
 
+### recentTracer
+
+*function* · tier: experimental · `import { recentTracer } from "@afora/core/experimental"`
+
+A tracer that keeps the last requests in memory, each as a tree that
+`String(request)` prints: the way to see what a request did with nothing to
+set up. A request is what starts a trace: the call of an output, a command
+run without one, an attempt of a delivery.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { applicationOf } from "@afora/core";
+import { recentTracer } from "@afora/core/experimental";
+
+const tracer = recentTracer({ onRequest: (request) => console.error(`${request}`) });
+const App = applicationOf({ name: "blog", trace: tracer });
+```
+
 ### scheduleProblemOf
 
 *function* · tier: experimental · `import { scheduleProblemOf } from "@afora/core/experimental"`
@@ -7324,6 +7282,12 @@ lists, without validating it. A record instance is read by its `toJSON`, so
 what is sensitive stays masked; a plain object is copied as it is. A key
 missing from `value` is left out. `selector` is a mask or a blueprint or
 record class, as for `sliceOf`.
+
+### tracedDeliveriesOf
+
+*function* · tier: experimental · `import { tracedDeliveriesOf } from "@afora/core/experimental"`
+
+The repository of `TracedDelivery`, used as the one `deliveriesOf` makes.
 
 ### useCaseOriginOf
 

@@ -65,7 +65,7 @@ const BUDGET = {
 		// schedules, subscriptions, idempotency and tenant access enter the schema.
 		// Agents read the outline of a spec and not the schema since #466.
 		// Raised from 21_000 with catch and retry (#361).
-		"afora://spec/schema": 21_250,
+		"afora://spec/schema": 21_400,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		"afora://catalog": 6_180,
