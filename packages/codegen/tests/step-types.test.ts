@@ -408,6 +408,12 @@ const MORE: readonly Wrong[] = [
 		["type_mismatch@2/value", "type_mismatch@3/value/expr/gt/0"],
 	],
 	[
+		"a key of a read that may be missing",
+		[found, { return: { v: "$u.name" } }],
+		["type_mismatch@1/return/v"],
+		{ response: { fields: { v: "string" } } },
+	],
+	[
 		"a boolean where an order is asked",
 		[{ ensure: { gt: [true, 1] }, error: "Missing" }, done],
 		["type_mismatch@0/ensure/gt/0"],
@@ -742,6 +748,22 @@ ${[
 			TOLD.map((_, index) => label("Wrong", index)).sort(),
 		);
 	}, 120_000);
+
+	test("a second run of a function, and a core exception, are told how to be named (#295)", () => {
+		const messages = (useCase: Json) =>
+			validateSpec(shop({ Try: useCase })).map(({ message }) => message);
+		expect(
+			messages({ implementation: { steps: [RUN, { ...RUN, as: "s" }, done] } }),
+		).toEqual([
+			expect.stringContaining("not have to be the name of the function"),
+		]);
+		expect(
+			messages({
+				errors: [{ core: "RepositoryUniqueViolation" }],
+				implementation: { steps: [done] },
+			}),
+		).toEqual([expect.stringContaining("a core exception by its name alone")]);
+	});
 
 	test("a null where a change could clear the key tells how (#295)", () => {
 		const messages = (step: Json) =>

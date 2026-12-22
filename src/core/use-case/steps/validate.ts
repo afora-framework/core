@@ -1196,7 +1196,9 @@ export function validateSteps(
 						fail(
 							at,
 							"invalid_step_name",
-							`run "${String(runName)}" must be an identifier, unique in the use case.`,
+							typeof runName === "string" && runs.has(runName)
+								? `Another run is named "${runName}": give this one a name of its own. It does not have to be the name of the function.`
+								: `run "${String(runName)}" must be an identifier.`,
 						);
 					}
 					if (typeof record.fn !== "function") {

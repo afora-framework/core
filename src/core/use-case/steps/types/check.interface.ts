@@ -65,7 +65,8 @@ type Split<Path extends string> = Path extends `${infer Head}.${infer Tail}`
 type GetDefined<Value, Key extends string> = Value extends readonly unknown[]
 	? Key extends `${number}`
 		? Key extends keyof Value
-			? Value[Key]
+			? // An item found to exist is still one of the list.
+				Value[number] & Value[Key]
 			: Value[number]
 		: Key extends "length"
 			? number
@@ -960,13 +961,7 @@ type AtPath<Path extends string, Scope> = Path extends `delivery.${string}`
 		? unknown
 		: { readonly delivery: CurrentDeliveryInfo }
 	: Path extends `${infer Head}.${infer Tail}`
-		? {
-				// An item says that its list is there: what a list holds is not told by index.
-				readonly [Key in Head]: Tail extends `${number}` | `${number}.${string}`
-					? // biome-ignore lint/complexity/noBannedTypes: what is neither undefined nor null
-						{}
-					: AtPath<Tail, never>;
-			}
+		? { readonly [Key in Head]: AtPath<Tail, never> }
 		: // biome-ignore lint/complexity/noBannedTypes: what is neither undefined nor null
 			{ readonly [Key in Path]: {} };
 

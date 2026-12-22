@@ -586,6 +586,23 @@ test("strictSteps follows the scope of when and cases (#359)", async () => {
 			{ return: { name: "$found.name" } },
 		],
 	});
+	// An item of a list, and a key of it, that a condition found (#295).
+	useCaseOf({
+		...base,
+		name: "RightItem",
+		steps: [
+			{ find: "users.findMany", as: "all" },
+			{
+				when: { exists: "$all.0" },
+				update: "users",
+				value: "$all.0",
+				as: "first",
+			},
+			{ when: { exists: "$all.0" }, return: { name: "$all.0.name" } },
+			{ ensure: "exists", value: "$all.1.name", error: UserAlreadyExists },
+			{ return: { name: "$all.1.name" } },
+		],
+	});
 	// And a key of what a step found (#295).
 	useCaseOf({
 		...base,
