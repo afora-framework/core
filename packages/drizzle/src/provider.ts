@@ -1,4 +1,5 @@
 import {
+	Exception,
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
 	RepositoryConcurrencyConflict,
@@ -29,6 +30,14 @@ import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { driverFailure, shielded } from "./driver-error";
 import { journalOf, migrateOf } from "./migrate";
+import {
+	hasEnded,
+	type OpenNested,
+	openNested,
+	runNested,
+} from "./open-nested";
+import { innermost, type Place, placeNow, runIn } from "./place";
+import { type Turns, turnsOf } from "./turns";
 
 /** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
 // biome-ignore-start lint/suspicious/noExplicitAny: the generics of Drizzle databases are driver specific
@@ -442,13 +451,19 @@ function violatedKey(error: unknown, mapping: Mapping): string | undefined {
 	return undefined;
 }
 
+/** Runs `work` in its turn. */
+type Guard = <Result>(work: () => Promise<Result>) => Promise<Result>;
+
+/** `transaction` of a provider. */
+type Transaction = NonNullable<IRepositoryProvider["transaction"]>;
+
 /** One executor (a database or a transaction) as an `IRepositoryProvider`. */
 function providerOver(
 	settings: Settings,
 	exec: Executor,
 	hooks: {
-		/** Runs every operation of a root provider once no transaction holds it. */
-		guard<Result>(work: () => Promise<Result>): Promise<Result>;
+		/** Runs an operation in its turn. */
+		guard: Guard;
 		transaction: IRepositoryProvider["transaction"];
 	},
 ): IRepositoryProvider {
@@ -758,135 +773,210 @@ function replacingExpired(
 	return set;
 }
 
-/** Wraps a provider so that it fails once `alive()` is false. */
-function whileAlive(alive: () => boolean) {
-	return async <Result>(work: () => Promise<Result>): Promise<Result> => {
-		if (!alive())
-			invalid("The transaction has ended; its provider cannot be used.");
-		return work();
-	};
+/** One executor, and how a transaction begins over it. */
+interface Connection {
+	readonly exec: Executor;
+	/** Runs `work` in a transaction, or in a savepoint of the current one. */
+	transaction<Result>(
+		work: (inner: Connection) => Promise<Result>,
+	): Promise<Result>;
+	/** Whether the database ended the transaction it is in. */
+	over(): boolean;
 }
+
+/** The connection of an asynchronous driver, which runs its own transactions. */
+const connectionOf = (exec: Executor): Connection => ({
+	exec,
+	transaction: (work) =>
+		exec.transaction((tx: Executor) => work(connectionOf(tx))),
+	over: () => false,
+});
 
 let savepoints = 0;
 
-/** Transactions of a scope over a SQL executor, as `db.transaction` runs them. */
-function nestedTransactions(
-	settings: Settings,
+/**
+ * The connection of a synchronous SQLite driver (`bun:sqlite`,
+ * `better-sqlite3`). These run the callback of `db.transaction` to its first
+ * `await`, so the transactions of such a database are driven by hand with
+ * `BEGIN` and `SAVEPOINT`.
+ */
+function manualConnection(
+	db: Executor,
+	/** Of the transaction it is in: why a savepoint of it could not be undone. */
+	broken?: { by?: { readonly error: unknown } },
+): Connection {
+	/** Runs a statement of the transaction; a driver error leaves without the SQL. */
+	const statement = (query: SQL) =>
+		shielded(SOURCE, "transaction", () => db.run(query));
+	return {
+		exec: db,
+		over: () => broken?.by !== undefined,
+		async transaction(work) {
+			const root = broken === undefined;
+			const name = `afora_sp_${++savepoints}`;
+			await statement(root ? sql`BEGIN` : sql.raw(`SAVEPOINT ${name}`));
+			// SQLite ends the whole transaction on some errors: every scope of it
+			// has ended then, as what one wrote would be outside of it.
+			const whole: NonNullable<typeof broken> = broken ?? {};
+			try {
+				const result = await work(manualConnection(db, whole));
+				if (whole.by !== undefined) throw whole.by.error;
+				await statement(root ? sql`COMMIT` : sql.raw(`RELEASE ${name}`));
+				return result;
+			} catch (error) {
+				if (whole.by !== undefined) {
+					// It may still be open, and there is nothing more to say if not.
+					if (root) await statement(sql`ROLLBACK`).catch(() => {});
+				} else if (root) await statement(sql`ROLLBACK`);
+				else {
+					try {
+						await statement(sql.raw(`ROLLBACK TO ${name}`));
+						await statement(sql.raw(`RELEASE ${name}`));
+					} catch {
+						whole.by = { error };
+					}
+				}
+				throw error;
+			}
+		},
+	};
+}
+
+/** An open transaction, or savepoint. */
+interface Scope extends Place {
+	readonly outer: Scope | undefined;
+	readonly connection: Connection;
+	/** Of its operations and of those nested in it. */
+	readonly turns: Turns;
+	/** The transactions open in it. */
+	readonly nested: OpenNested;
+	/** What its operations failed with, which its work may have caught. */
+	readonly failures: unknown[];
+}
+
+/**
+ * Throws when one of the `failures` left the transaction of `exec` aborted.
+ * Postgres answers its COMMIT with a rollback, which is not an error, and a
+ * driver may not tell (`pg`).
+ */
+async function assertCommits(
 	exec: Executor,
-): IRepositoryProvider["transaction"] {
-	return async <Result>(
+	failures: readonly unknown[],
+): Promise<void> {
+	if (failures.length === 0 || typeof exec.execute !== "function") return;
+	try {
+		await exec.execute(sql`SELECT 1`);
+	} catch (aborted) {
+		// The first error of the database is the one that aborted it.
+		throw failures.find((error) => !(error instanceof Exception)) ?? aborted;
+	}
+}
+
+const assertOpen = (scope: Scope): void => {
+	if (!scope.alive() || scope.connection.over()) throw hasEnded();
+};
+
+/**
+ * Transactions over a connection; with `outer`, those nested in a scope. One
+ * takes the turn of `turns` for itself from its first statement to its last.
+ */
+function transactionsOver(
+	settings: Settings,
+	connection: Connection,
+	turns: Turns | undefined,
+	outer?: Scope,
+): Transaction {
+	const transact = async <Result>(
 		run: (provider: IRepositoryProvider) => Promise<Result>,
-	) => {
+		stopped: Promise<never>,
+	): Promise<Result> => {
 		// What `run` threw passes as it is; a failure of the driver (to begin,
 		// commit or roll back) leaves without the SQL or its parameters.
 		let failure: { readonly error: unknown } | undefined;
-		try {
-			return (await exec.transaction(async (tx: Executor) => {
-				let alive = true;
+		const around = placeNow();
+		const begin = () => {
+			// The one around may have ended while this one waited for its turn.
+			if (outer) assertOpen(outer);
+			return connection.transaction(async (inner) => {
+				let running = true;
+				const scope: Scope = {
+					outer,
+					around,
+					connection: inner,
+					turns: turnsOf(),
+					nested: openNested(),
+					failures: [],
+					alive: () => running && (outer?.alive() ?? true),
+				};
+				let result: Result;
 				try {
-					return await run(scoped(settings, tx, () => alive));
+					// Or while it began.
+					if (outer) assertOpen(outer);
+					result = await Promise.race([
+						runIn(scope, () => run(scoped(settings, scope))),
+						stopped,
+					]);
 				} catch (error) {
 					failure = { error };
 					throw error;
 				} finally {
-					alive = false;
+					running = false;
+					// One nested that nobody waited for rolls back before this one ends,
+					// and the operations asked for by then end in it.
+					await scope.nested.end(hasEnded());
+					await scope.turns.alone(() => {});
 				}
-			})) as Result;
+				await assertCommits(inner.exec, scope.failures);
+				return result;
+			});
+		};
+		try {
+			return await (turns ? turns.alone(begin) : begin());
 		} catch (error) {
 			if (failure && failure.error === error) throw error;
 			throw driverFailure(error, SOURCE, "transaction");
 		}
 	};
+	return (run) => runNested(outer?.nested, (stopped) => transact(run, stopped));
 }
 
-function scoped(
-	settings: Settings,
-	tx: Executor,
-	alive: () => boolean,
-): IRepositoryProvider {
-	return providerOver(settings, tx, {
-		guard: whileAlive(alive),
-		transaction: nestedTransactions(settings, tx),
+function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
+	const guard: Guard = async (work) => {
+		const at = innermost(scope);
+		assertOpen(at);
+		return at.turns.share(async () => {
+			if (at.connection.over()) throw hasEnded();
+			try {
+				return await work();
+			} catch (error) {
+				at.failures.push(error);
+				throw error;
+			}
+		});
+	};
+	return providerOver(settings, scope.connection.exec, {
+		guard,
+		transaction: async (run) => {
+			const at = innermost(scope);
+			assertOpen(at);
+			return transactionsOver(settings, at.connection, at.turns, at)(run);
+		},
 	});
 }
 
 /**
- * Synchronous SQLite drivers (`bun:sqlite`, `better-sqlite3`) run the callback
- * of `db.transaction` to its first `await`, so the transactions of such a
- * database are driven by hand with `BEGIN` and `SAVEPOINT`, and one at a time:
- * the other operations wait for it, as the database has a single connection.
+ * The provider of a synchronous SQLite database, which has a single
+ * connection: a transaction waits for the operations that run outside of it,
+ * and those asked for meanwhile, other transactions included, wait for it.
  */
-function manualScope(
+function singleConnection(
 	settings: Settings,
 	db: Executor,
-	root: { held: Promise<void> | undefined } | undefined,
-	alive: () => boolean,
 ): IRepositoryProvider {
-	const state = root ?? { held: undefined };
-	/** Runs a statement of the transaction; a driver error leaves without the SQL. */
-	const statement = (query: SQL) =>
-		shielded(SOURCE, "transaction", () => db.run(query));
-	const guard = async <Result>(
-		work: () => Promise<Result>,
-	): Promise<Result> => {
-		if (!alive())
-			invalid("The transaction has ended; its provider cannot be used.");
-		if (root === undefined) while (state.held) await state.held;
-		return work();
-	};
+	const turns = turnsOf();
 	return providerOver(settings, db, {
-		guard,
-		async transaction<Result>(
-			run: (provider: IRepositoryProvider) => Promise<Result>,
-		) {
-			if (root === undefined) while (state.held) await state.held;
-			if (!alive())
-				invalid("The transaction has ended; its provider cannot be used.");
-			let release: () => void = () => {};
-			if (root === undefined) {
-				state.held = new Promise<void>((resolve) => {
-					release = resolve;
-				});
-			}
-			const name = `afora_sp_${++savepoints}`;
-			try {
-				await statement(
-					root === undefined ? sql`BEGIN` : sql.raw(`SAVEPOINT ${name}`),
-				);
-			} catch (error) {
-				// Nothing began: the other operations need not wait for it.
-				if (root === undefined) {
-					state.held = undefined;
-					release();
-				}
-				throw error;
-			}
-			let open = true;
-			try {
-				const result = await run(
-					manualScope(settings, db, state, () => open && alive()),
-				);
-				open = false;
-				await statement(
-					root === undefined ? sql`COMMIT` : sql.raw(`RELEASE ${name}`),
-				);
-				return result;
-			} catch (error) {
-				open = false;
-				if (root === undefined) await statement(sql`ROLLBACK`);
-				else {
-					await statement(sql.raw(`ROLLBACK TO ${name}`));
-					await statement(sql.raw(`RELEASE ${name}`));
-				}
-				throw error;
-			} finally {
-				open = false;
-				if (root === undefined) {
-					state.held = undefined;
-					release();
-				}
-			}
-		},
+		guard: (work) => turns.share(work),
+		transaction: transactionsOver(settings, manualConnection(db), turns),
 	});
 }
 
@@ -929,12 +1019,11 @@ export function drizzleProvider(
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
 		mappings: new WeakMap(),
 	};
-	const alwaysAlive = () => true;
 	const provider = isSyncSqlite(db)
-		? manualScope(settings, db, undefined, alwaysAlive)
+		? singleConnection(settings, db)
 		: providerOver(settings, db, {
 				guard: (work) => work(),
-				transaction: nestedTransactions(settings, db),
+				transaction: transactionsOver(settings, connectionOf(db), undefined),
 			});
 	if (migrations === undefined) return provider as DrizzleProvider;
 	// A file is applied later by drizzle-kit, which keeps its own history.

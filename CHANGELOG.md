@@ -5,6 +5,8 @@
 ### Fixed
 
 - `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
+- **Transactions of `@afora/drizzle` no longer share what they undo.** While a nested transaction is open, the other operations of the transaction around it wait until it ends, and on synchronous SQLite a transaction waits for the operations running outside of it. What the work of the nested one asks of the scope around it runs in the nested one. A nested one still open when the one around it ends is rejected and rolled back: wait for every nested transaction. `providerContract` checks the first two, so a provider of yours that does not wait fails its new cases.
+- `@afora/drizzle`: a transaction that Postgres aborted always rejects, also when the work caught the error of the failed statement and the driver (`pg`) does not report it at the commit.
 
 ## 27.1.0-rc.2 — 2026-12-22
 

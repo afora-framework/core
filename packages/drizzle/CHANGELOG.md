@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Operations of a transaction wait for a transaction nested in it to end, and so do the others nested there, so a rollback undoes only what the nested one wrote. What the work of the nested one asks of the scope around it runs in the nested one.
+- Synchronous SQLite: `BEGIN` waits for the operations running outside of the transaction, which so stay out of it.
+- When a transaction ends, a nested one still open is rejected with "The transaction has ended" and rolled back, and the operations nobody waited for end first.
+- Postgres: a transaction that a failed statement aborted rejects with the error of that statement, also with a driver that does not report it at the commit (`pg`).
+
 ## 27.1.0-rc.2 — 2026-12-22
 
 A candidate of 27.1.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).
