@@ -466,6 +466,33 @@ type CountOfArgs<Step> = [Step] extends [{ readonly args: infer Args }]
 		: number
 	: 0;
 
+/** What the function of a `run` gets after its `args`: a type, as a `Record<string, unknown>` does not take an interface. */
+type RunExtra = {
+	// biome-ignore lint/suspicious/noExplicitAny: a function may type what it reads of them
+	readonly context: any;
+	// biome-ignore lint/suspicious/noExplicitAny: a function may type what it reads of them
+	readonly dependencies: any;
+};
+
+/** A `run`, whose function must take what it gets after the `args` when it has a parameter there. */
+type RunStep<Step, Run, Scope> =
+	number extends CountOfArgs<Step>
+		? CallStep<Step, Run, Scope>
+		: [ParameterAt<ParametersOf<Run>, `${CountOfArgs<Step>}`>] extends [
+					infer After,
+				]
+			? [After] extends [undefined]
+				? CallStep<Step, Run, Scope>
+				: [RunExtra] extends [After]
+					? CallStep<Step, Run, Scope>
+					: [
+							Omit<Step, "fn"> & {
+								readonly fn: "the parameter after the args gets { context, dependencies }, which it does not take: give its arg, or wrap the function";
+							},
+							ResultOf<Run>,
+						]
+			: never;
+
 /**
  * A call of a method of a service. With another number of `args` than it
  * takes, it needs its parameters: no blueprint checks the call when it runs.
@@ -754,7 +781,7 @@ type CheckKind<Step, Dependencies, Scope, Response> = [Step] extends [
 				>
 			: CallStep<Step, FindMethod<Dependencies, Target>, Scope>
 		: [Step] extends [{ readonly run: unknown; readonly fn: infer Run }]
-			? CallStep<Step, Run, Scope>
+			? RunStep<Step, Run, Scope>
 			: [Step] extends [{ readonly service: infer Target }]
 				? ServiceStep<Step, ServiceMethod<Dependencies, Target>, Scope>
 				: [Step] extends [{ readonly invoke: infer Reference }]

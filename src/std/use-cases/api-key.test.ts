@@ -405,6 +405,16 @@ describe("apiKeyCreate", () => {
 			[{ access, scopes, omit: ["expiresAt"] }, "omit names"],
 			[{ access, scopes, values: { createdBy: "x" } }, "values names"],
 			[{ access, scopes, before: () => undefined }, "before"],
+			[{ access, scopes, maxLife: { days: 36_501 } }, "100 years"],
+			[{ access, scopes, as: "key" }, "as cannot be"],
+			[
+				{
+					scopes,
+					access: { context: { by: "subject" } },
+					owner: { key: "createdBy", context: "by" },
+				},
+				"is one the use case gives",
+			],
 		] as const) {
 			expect(refusal(options)).toContain(said);
 		}
@@ -757,6 +767,149 @@ describe("apiKeysOf", () => {
 		}).verify(app.key);
 		expect(apiKeyOriginOf(principal)).toMatchObject({ createdBy: "ana" });
 		expect(apiKeyOriginOf({ ...principal })).toBeUndefined();
+	});
+
+	/** The entity of the keys of a tenant, as each program that shares a store declares it. */
+	const teamKeyOf = () =>
+		entityOf(
+			blueprintOf((ctx) => ({ name: ctx.string, teamId: ctx.string })),
+			{
+				name: "SharedKey",
+				versioned: true,
+				plugins: (ctx) => [ctx.apiKey],
+			},
+		);
+	/** A key of the tenant `a`, made by a repository with a scope. */
+	const makeIn = async (
+		entity: ReturnType<typeof teamKeyOf>,
+		provider: ReturnType<typeof inMemoryProvider>,
+	) => {
+		const Scoped = repositoryOf({
+			entity,
+			actions,
+			provider,
+			scope: { key: "teamId", context: "teamId" },
+		});
+		const Own = commandOf({
+			name: "Own",
+			useCases: {
+				create: ctx.apiKeyCreate(Scoped, {
+					access: { scopes: ["posts:read"], tenant: { context: "teamId" } },
+					scopes: ["posts:read"],
+				}),
+			},
+		});
+		const [create] = outputOf({ name: "Api", commands: [Own] }).operations;
+		const made = await create?.invoke(
+			{ name: "ci", scopes: ["posts:read"] },
+			{
+				context: { teamId: "a" },
+				principal: {
+					subject: "ana",
+					scopes: [],
+					tenants: { a: ["posts:read"] },
+				},
+			},
+		);
+		return (made as { key: string }).key;
+	};
+	const inTenant = { scopes: [], tenants: { a: ["posts:read"] } };
+
+	test("a program that does not know the keys have a tenant takes none (#642)", async () => {
+		const provider = inMemoryProvider();
+		const key = await makeIn(teamKeyOf(), provider);
+		// Another program: its own class, and no repository with a scope.
+		const All = repositoryOf({
+			entity: teamKeyOf(),
+			actions: ["findById"],
+			provider,
+		});
+		const unaware = apiKeysOf({ repository: All });
+		expect(await unaware.verify(key).catch(failed)).toBeInstanceOf(
+			Unauthenticated,
+		);
+		const aware = apiKeysOf({ repository: All, tenant: "teamId" });
+		expect(await aware.verify(key)).toMatchObject(inTenant);
+	});
+
+	test("nor does a reader made before the use case that makes them (#642)", async () => {
+		const provider = inMemoryProvider();
+		const entity = teamKeyOf();
+		const All = repositoryOf({ entity, actions: ["findById"], provider });
+		const early = apiKeysOf({ repository: All });
+		const aware = apiKeysOf({ repository: All, tenant: "teamId" });
+		const key = await makeIn(entity, provider);
+		expect(await early.verify(key).catch(failed)).toBeInstanceOf(
+			Unauthenticated,
+		);
+		expect(await aware.verify(key)).toMatchObject(inTenant);
+	});
+
+	test("with tenant, a key made with no scope counts in the tenant of its row (#642)", async () => {
+		const provider = inMemoryProvider();
+		const Keys = repositoryOf({ entity: teamKeyOf(), actions, provider });
+		const Own = commandOf({
+			name: "Own",
+			useCases: {
+				create: ctx.apiKeyCreate(Keys, {
+					access: { scopes: [] },
+					scopes: ["posts:read"],
+				}),
+			},
+		});
+		const [create] = outputOf({ name: "Api", commands: [Own] }).operations;
+		const made = await create?.invoke(
+			{ name: "ci", teamId: "a", scopes: ["posts:read"] },
+			{ principal: { subject: "ana", scopes: ["posts:read"] } },
+		);
+		const { key } = made as { key: string };
+		const aware = apiKeysOf({ repository: Keys, tenant: "teamId" });
+		expect(await aware.verify(key)).toMatchObject(inTenant);
+	});
+
+	test("an id that none can be is a 401, and is not read (#642)", async () => {
+		const base = inMemoryProvider();
+		const read: unknown[] = [];
+		const provider = {
+			...base,
+			findOne: (...args: Parameters<typeof base.findOne>) => {
+				read.push(args);
+				return base.findOne(...args);
+			},
+		} as typeof base;
+		const start = `key_${"a".repeat(43)}`;
+		const keysOf = (id?: typeof Integer | typeof StringProperty) =>
+			apiKeysOf({
+				repository: repositoryOf({
+					entity: entityOf(
+						blueprintOf(() => ({})),
+						{
+							name: "Odd",
+							versioned: true,
+							...(id && { id: idOf(id) }),
+							plugins: (ctx) => [ctx.apiKey],
+						},
+					) as unknown as typeof Key,
+					actions: ["findById"],
+					provider,
+				}),
+			});
+		for (const [keys, ids] of [
+			[keysOf(), ["~00", "x", "7", "~FF"]],
+			[
+				keysOf(Integer),
+				["x", "1~2E5", "1e3", "0x1", "~207", "9007199254740993"],
+			],
+			[keysOf(StringProperty), ["a~00", "~0A", "a".repeat(1025)]],
+		] as const) {
+			for (const id of ids) {
+				const error = await keys.verify(`${start}_${id}`).catch(failed);
+				expect([id, (error as Error).name]).toEqual([id, "Unauthenticated"]);
+			}
+		}
+		expect(read).toEqual([]);
+		await keysOf(Integer).verify(`${start}_7`).catch(failed);
+		expect(read).toHaveLength(1);
 	});
 
 	test("the keys of an entity are not those of another (#642)", async () => {

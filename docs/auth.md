@@ -1050,7 +1050,7 @@ export const Program = applicationOf({
 - **A key is `<prefix>_<secret>_<id>`.** `prefix` is a word of yours (`key` by default), so that people and secret scanners recognize one. The stored `prefix` is the start of the key, with 6 characters of the secret, to tell keys apart in a list. The id finds the row by its primary key, on any store.
 - **Nobody makes a key stronger than they are.** `scopes` lists what may be asked for, and the caller must hold each scope they ask: one they lack is a 403. In a [scoped](repositories.md#tenants) repository they must hold it in the tenant of the call. So `apiKeyCreate` needs an `access` that asks for a caller, and a call in process gives one (`operation.invoke(input, { principal })`).
 - **A key cannot make a key,** whatever its scopes: that is a 403. The new one would outlive the key that made it, revoked or expired. `createdBy` is the subject of the person who asked.
-- **`maxLife`** is the longest a key may live. The input takes `expiresAt`: a date in the past or after `maxLife` is a 400, and without one the key gets the whole `maxLife`. Without `maxLife`, a key with no `expiresAt` has no end.
+- **`maxLife`** is the longest a key may live. The input takes `expiresAt`: a date in the past or after `maxLife` is a 400, and without one the key gets the whole `maxLife`. `maxLife` is 100 years at most, and without it a key with no `expiresAt` has no end.
 - **`apiKeyRevoke`** takes `{ id }`, and the key stops on the next request. Revoking twice keeps the first date. `owner` works as in the other use cases.
 - **The entity is yours**, and may have other keys, which `apiKeyCreate` takes in its input. It must be [versioned](entities.md#versioned-entities), so that a write that read the key before it was revoked is refused, and the keys of the plugin cannot be in its `change` list. The standard `create` refuses it.
 
@@ -1114,6 +1114,7 @@ Experimental. `apiKeyCreate` answers `{ item, key }`, the key only once; a calle
 - **The caller is the key.** Its subject is `apiKey:<id>`, never the id alone, so no one is taken for a user whose id is the same. Its `scopes` are those of the key: it does not follow what the person who made it gains or loses later. Revoke the keys of someone who leaves (`createdBy`).
 - **One 401** answers a key that is unknown, revoked or expired. It does not say which.
 - **A key and a token are told apart by their form,** never by trying one and then the other. With `header`, as `"header": "x-api-key"`, keys come in a header of their own. A token whose subject starts with `apiKey:` is refused when the sink takes keys.
+- **An `authenticator` given in the hooks of the sink replaces `auth.apiKey` too,** as it does `auth.jwt`. To take keys there, use [`apiKeysOf`](#keys-in-other-outputs).
 - **It costs one read per request** with a key, by id. When the read fails (the database is down, say) the request is refused with a 500, not a 401, so that a program does not discard a good key.
 - **[`auth.check`](#checking-the-token-on-each-request) is for tokens.** A key was just read, so it is not checked again.
 - **[`limits`](#limiting-calls) per `subject`** count each key apart.
@@ -1134,7 +1135,7 @@ When a scoped repository makes the keys, each one belongs to a tenant. Name the 
 }
 ```
 
-The scopes of the key then count in its tenant only: the caller is `{ subject, scopes: [], tenants: { [tenant]: scopes }, claims: { teamId } }`, so [`access.tenant`](#access-per-tenant) refuses it in another, and `access.context` can fill the tenant of the call with `"claims.teamId"`. Without `tenant` the output is refused when it is built: the scopes would count everywhere. `AllKeys` needs `findById` alone, and nothing should be served over it.
+The scopes of the key then count in its tenant only: the caller is `{ subject, scopes: [], tenants: { [tenant]: scopes }, claims: { teamId } }`, so [`access.tenant`](#access-per-tenant) refuses it in another, and `access.context` can fill the tenant of the call with `"claims.teamId"`. A key made in a scoped repository says so in its digest, so a reader without `tenant` refuses it with a 401, in any program over the same store: its scopes never count everywhere. An application that also holds the scoped repository is told sooner, since its output is refused when it is built. `AllKeys` needs `findById` alone, and nothing should be served over it.
 
 ### Keys in other outputs
 

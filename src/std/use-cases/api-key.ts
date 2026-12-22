@@ -44,6 +44,8 @@ const KEYS = [
 	"expiresAt",
 	"revokedAt",
 ];
+/** The longest `maxLife`, 100 years: a date past the year 9999 cannot be stored. */
+const MAX_LIFE = 36_500 * 86_400_000;
 /** How many times a key is revoked again when another write came first. */
 const REVOKE_TRIES = 5;
 
@@ -85,9 +87,12 @@ function settingsOf(target: UseCaseTargetInfo, options: Options) {
 		);
 	}
 	const life = maxLife === undefined ? undefined : millisecondsOf(maxLife);
-	if (maxLife !== undefined && !(life !== undefined && life >= 1000)) {
+	if (
+		maxLife !== undefined &&
+		!(life !== undefined && life >= 1000 && life <= MAX_LIFE)
+	) {
 		return target.unavailable(
-			"the option maxLife must be a duration of 1 second or more, as { days: 90 }",
+			"the option maxLife must be a duration from 1 second to 100 years, as { days: 90 }",
 		);
 	}
 	return { scopes: scopes as readonly string[], prefix, life };
@@ -123,6 +128,17 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 				);
 			}
 			checkEntity(target);
+			if (options.as === "key") {
+				target.unavailable(
+					'as cannot be "key", which is the key itself in the response',
+				);
+			}
+			const owner = isPlain(options.owner) ? options.owner.key : undefined;
+			if (typeof owner === "string" && KEYS.includes(owner)) {
+				target.unavailable(
+					`owner.key "${owner}" is one the use case gives the key itself`,
+				);
+			}
 			for (const option of ["omit", "values"]) {
 				const given = options[option];
 				const named = Array.isArray(given)
@@ -210,7 +226,7 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 					}
 					const expiresAt = endOf(input.expiresAt);
 					return {
-						...(await newApiKey(target.entity, prefix)),
+						...(await newApiKey(target.entity, prefix, scope?.key)),
 						scopes: asked,
 						createdBy: principal.subject,
 						expiresAt,
