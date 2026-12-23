@@ -3,6 +3,7 @@
  * `@afora/core`): `teamInvite`, `teamInviteSend`, `teamInvitations` and
  * `teamJoin`. What they share with the others of a team is in `team.ts`.
  */
+import { pluginKeyTypesOf } from "./catalog";
 import {
 	checkBodyRoute,
 	checkJob,
@@ -10,10 +11,12 @@ import {
 	refuseRoute,
 } from "./email-link";
 import { fieldsOfDecl } from "./graph";
+import type { Field } from "./model";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
 import { entityOf, stringsOf } from "./team";
+import { entityKeysOf, sensitiveKeysOf } from "./use-case";
 
 type Invalid = (key: string | undefined, message: string) => void;
 
@@ -63,7 +66,7 @@ export function checkInvitation(
 					`The team "${String(options.team)}" has no "verified": anyone may sign up with the email of someone else, and would see their invitations.`,
 				);
 			}
-			checkShown(options.show, entity, repository, invalid);
+			checkShown(options.show, entity, repository, scope, invalid);
 	}
 }
 
@@ -92,10 +95,21 @@ function checkAccounts(
 	);
 }
 
+/** Whether a field holds one value of a property, and not a list, an object or an entity. */
+const holdsValue = (field: Field | undefined, scope: Scope): boolean =>
+	field === undefined ||
+	field.kind === "sequence" ||
+	(field.kind === "enum" && field.list === undefined) ||
+	(field.kind === "type" &&
+		field.list === undefined &&
+		(!/^[A-Z]/.test(field.type) ||
+			scope.decls.get(field.type)?.kind === "property"));
+
 function checkShown(
 	show: unknown,
 	entity: Decl | undefined,
 	repository: Decl | undefined,
+	scope: Scope,
 	invalid: Invalid,
 ): void {
 	if (show === undefined) return;
@@ -103,20 +117,28 @@ function checkShown(
 		invalid("show", '"show" must be a list of keys of the team.');
 		return;
 	}
-	const { sensitive, fields } = entity?.spec ?? {};
-	for (const key of show as string[]) {
-		const field = entity && fieldsOfDecl(entity)?.[key];
-		if (
-			isObject(fields) &&
-			Object.hasOwn(fields, key) &&
-			(field?.kind !== "type" ||
-				field.list !== undefined ||
-				stringsOf(sensitive).includes(key))
-		) {
-			invalid(
-				"show",
-				`"show" gives "${key}" to who is not in the team: name keys that hold a value and are not in "sensitive".`,
-			);
+	if (entity !== undefined) {
+		const fields = fieldsOfDecl(entity) ?? {};
+		const keys = entityKeysOf(entity);
+		const sensitive = sensitiveKeysOf(entity, scope);
+		const lists = stringsOf(entity.spec.plugins).flatMap((name) =>
+			Object.entries(pluginKeyTypesOf(name)).flatMap(([key, type]) =>
+				type.endsWith("[]") ? [key] : [],
+			),
+		);
+		for (const key of show as string[]) {
+			if (!keys.includes(key)) {
+				invalid("show", `"${key}" is not a key of "${entity.name}".`);
+			} else if (
+				sensitive.has(key) ||
+				lists.includes(key) ||
+				!holdsValue(fields[key], scope)
+			) {
+				invalid(
+					"show",
+					`"show" gives "${key}" to who is not in the team: name keys that hold a value and are not in "sensitive".`,
+				);
+			}
 		}
 	}
 	const actions = repository?.spec.actions;

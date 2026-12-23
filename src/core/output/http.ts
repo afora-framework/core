@@ -430,7 +430,10 @@ function tokenCheckOf(
 		}
 		if (
 			!isObject(found) ||
-			(found as Readonly<Record<string, unknown>>)[versionFrom] !== claimed
+			(found as Readonly<Record<string, unknown>>)[versionFrom] !== claimed ||
+			// Whatever the repository says of its deletion.
+			((found as Readonly<Record<string, unknown>>).deletedAt ?? undefined) !==
+				undefined
 		) {
 			throw refused();
 		}

@@ -34,6 +34,13 @@ const secondsOf = (duration: Json): number =>
 		0,
 	);
 
+/** The other standard use cases that make an entity from an input. */
+const MAKERS: ReadonlySet<unknown> = new Set([
+	"create",
+	"register",
+	"teamCreate",
+]);
+
 const listOf = (value: unknown): unknown[] =>
 	Array.isArray(value) ? value : [];
 
@@ -73,7 +80,7 @@ export function checkApiKey(
 	const { generic } = spec;
 	if (entity?.kind !== "entity") return;
 	const keeps = listOf(entity.spec.plugins).includes(PLUGIN);
-	if (generic === "create" && keeps) {
+	if (MAKERS.has(generic) && keeps) {
 		invalid(
 			undefined,
 			`"${entity.name}" is an API key, whose digest and scopes no input may give: use "apiKeyCreate".`,
@@ -88,13 +95,10 @@ export function checkApiKey(
 	}
 	const held = repository?.spec.scope;
 	const tenant = isObject(held) ? held.key : undefined;
-	const changed = listOf(entity.spec.change).find(
-		(key) => KEYS.includes(String(key)) || key === tenant,
-	);
-	if (changed !== undefined) {
+	if (tenant !== undefined && listOf(entity.spec.change).includes(tenant)) {
 		invalid(
 			undefined,
-			`"${String(changed)}" cannot be in the "change" of "${entity.name}": an update would change what a key may do.`,
+			`"${String(tenant)}" cannot be in the "change" of "${entity.name}": an update would change what a key may do.`,
 		);
 	}
 	if (generic === "apiKeyCreate") checkCreate(spec, invalid);
@@ -274,6 +278,11 @@ export function checkApiKeyAuth(
 		invalid(
 			"tenant",
 			`"${name}" is not a key of "${entity.name}" with one value.`,
+		);
+	} else if (listOf(entity.spec.change).includes(name)) {
+		invalid(
+			"tenant",
+			`"${name}" is in the "change" of "${entity.name}": an update would move a key to another tenant.`,
 		);
 	}
 }

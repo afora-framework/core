@@ -92,6 +92,14 @@ export function createCompilation(
 	extraOptions: readonly string[] = [],
 	made: Made = { values: {}, input: {}, response: {}, returned: {}, after: [] },
 ): UseCaseCompilation {
+	if (
+		hasPlugin(target.entity, "apiKey") &&
+		!Object.hasOwn(made.values, "digest")
+	) {
+		target.unavailable(
+			"its entity is an API key, whose digest and scopes no input may give: use apiKeyCreate",
+		);
+	}
 	checkOptions(target, options, [
 		...extraOptions,
 		"as",
@@ -434,11 +442,6 @@ export const create = useCasePluginOf<"create", CreateMaker>("create", {
 		"Builds an entity from the input (its keys, less the identity; an entity it holds by id) and stores it.",
 	requires: { actions: ["create"] },
 	compile: (target, options) => {
-		if (hasPlugin(target.entity, "apiKey")) {
-			target.unavailable(
-				"its entity is an API key, whose digest and scopes no input may give: use apiKeyCreate",
-			);
-		}
 		return createCompilation(target, options, "Create");
 	},
 });

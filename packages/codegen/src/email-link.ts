@@ -234,6 +234,13 @@ export function checkJob(
 			"job",
 			`The job "${String(options.job)}" sends the links of "${String(sends.repository)}", and this use case is of "${String(spec.repository)}".`,
 		);
+	} else {
+		const { team } = isObject(sends.options) ? sends.options : {};
+		if (team === options.team) return;
+		invalid(
+			"job",
+			`The job "${String(options.job)}" sends the invitations of the team "${String(team)}", and this use case is of "${String(options.team)}": give each team a job of its own.`,
+		);
 	}
 }
 

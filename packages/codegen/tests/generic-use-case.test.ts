@@ -247,6 +247,33 @@ describe("validation", () => {
 		).toEqual([]);
 	});
 
+	test("refuses in change the keys a plugin keeps, and takes the others (#560, #642, #643)", () => {
+		const over = (plugin: string, change: string[]) =>
+			codes({
+				version: 1,
+				entities: {
+					Held: {
+						fields: { note: "text?" },
+						plugins: [plugin],
+						versioned: true,
+						change,
+					},
+				},
+			});
+		const refused = ["plugin_conflict@entities.Held.change.1"];
+		for (const [plugin, key] of [
+			["teamMember", "role"],
+			["teamMember", "memberId"],
+			["emailLink", "email"],
+			["apiKey", "scopes"],
+		] as const) {
+			expect([key, over(plugin, ["note", key])]).toEqual([key, refused]);
+		}
+		// Keys the plugin itself changes, and the one a refresh compares.
+		expect(over("emailLink", ["note", "uses"])).toEqual([]);
+		expect(over("session", ["note", "generation", "subject"])).toEqual([]);
+	});
+
 	const cases: [string, (spec: Draft) => void, string][] = [
 		[
 			"an unknown standard use case",

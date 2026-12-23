@@ -110,10 +110,17 @@ function declare({ verified = true }: { readonly verified?: boolean } = {}) {
 }
 
 interface Hooks {
-	readonly beforeJoin?: (invitation: {
-		readonly teamId: unknown;
-		readonly role: string;
-	}) => unknown;
+	readonly beforeJoin?: (
+		invitation: {
+			readonly teamId: unknown;
+			readonly role: string;
+			readonly invitedBy: unknown;
+		},
+		members: {
+			findMany(query: object): Promise<readonly object[]>;
+			delete(member: never): Promise<unknown>;
+		},
+	) => unknown;
 	readonly send?: () => Promise<void>;
 }
 
@@ -143,7 +150,9 @@ async function crowd(
 			mine: ctx.teamInvitations(Workspaces, { ...options, show: ["title"] }),
 			join: ctx.teamJoin(Workspaces, {
 				...options,
-				before: ({ entity }) => hooks.beforeJoin?.(entity),
+				dependencies: { crew: made.Members },
+				before: ({ entity, dependencies }) =>
+					hooks.beforeJoin?.(entity, dependencies.crew as never),
 			}),
 			revoke: ctx.delete(TeamInvitations),
 			list: ctx.list(TeamInvitations),
@@ -520,6 +529,110 @@ describe("teamJoin (#643)", () => {
 			[app.workspaceId, "writer"],
 			[app.workspaceId, "writer"],
 		]);
+	});
+
+	test("before may remove who sent it, and it then lets nobody in (#643)", async () => {
+		const app = await crowd({
+			beforeJoin: async ({ invitedBy }, members) => {
+				const [sender] = await members.findMany({
+					where: { memberId: String(invitedBy) },
+				});
+				await members.delete(sender as never);
+			},
+		});
+		const mia = await app.joined("mia", "manager");
+		await app.invite(mia, "ana", "reader");
+		const token = await app.sent();
+		const ana = await app.person("ana");
+		expect(await refusal(app.join(ana, { token }))).toBe(
+			"UseCaseEntityNotFound",
+		);
+		expect(await app.roleOf(ana)).toBeUndefined();
+		// The refusal undoes what the hook did.
+		expect(await app.roleOf(mia)).toBe("manager");
+	});
+
+	test("a job sends for one team (#643)", () => {
+		const one = declare();
+		const Crew = one.team();
+		class Guest extends entityOf(
+			blueprintOf(() => ({})),
+			{ name: "Guest", versioned: true, plugins: (ctx) => [ctx.teamMember] },
+		) {}
+		class Letter extends entityOf(
+			blueprintOf(() => ({})),
+			{
+				name: "Letter",
+				versioned: true,
+				plugins: (ctx) => [ctx.teamInvitation],
+			},
+		) {}
+		const Guests = repositoryOf({
+			entity: Guest,
+			actions: ["findMany", "count", "create", "update", "delete"],
+		});
+		const Letters = repositoryOf({
+			entity: Letter,
+			actions: ["findById", "findMany", "create", "update", "delete"],
+		});
+		const Other = teamOf({
+			...one.settings,
+			name: "Other",
+			members: Guests,
+			invitations: Letters,
+		});
+		const options = { access: caller } as const;
+		const Invite = ctx.teamInvite(one.Workspaces, {
+			...options,
+			team: Crew,
+			job: "sendInvite",
+		});
+		const sender = (team: typeof Crew | typeof Other) =>
+			ctx.teamInviteSend(one.Workspaces, {
+				name: "SendInvite",
+				team: team as typeof Crew,
+				mail: Mail,
+				url: "https://app.example/join",
+			});
+		const Deliveries = deliveriesOf();
+		const build = (Send: ReturnType<typeof sender>) =>
+			why(() =>
+				applicationOf({
+					name: "jobs",
+					provider: inMemoryProvider(),
+					entities: {
+						Workspace: one.Workspace,
+						Person: one.Person,
+						Member: one.Member,
+						Invitation: one.Invitation,
+						Guest,
+						Letter,
+						Delivery,
+					},
+					repositories: {
+						Workspaces: one.Workspaces,
+						People: one.People,
+						Members: one.Members,
+						Invitations: one.Invitations,
+						Guests,
+						Letters,
+						Deliveries,
+					},
+					useCases: { SendInvite: Send },
+					commands: {
+						Crews: commandOf({
+							name: "Crews",
+							transaction: true,
+							useCases: { invite: Invite },
+						}),
+					},
+					services: { mail: () => ({ send: async () => undefined }) },
+					delivery: { repository: Deliveries },
+					jobs: { sendInvite: { run: Send } },
+				} as never),
+			);
+		expect(build(sender(Other))).toContain('is of the team "Other"');
+		expect(build(sender(Crew))).toBe("nothing thrown");
 	});
 
 	test("a stranger does not hold the row of the team (#643)", async () => {

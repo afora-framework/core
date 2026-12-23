@@ -18,7 +18,7 @@ export interface StoredMember {
 
 /**
  * `value` as an id of the entity of `repository`, given as text by a token or
- * a link. `undefined` for what cannot be one, such as the `apiKey:<id>` of a
+ * a link. `undefined` for what cannot be one, such as the `apiKey:<Entity>:<id>` of a
  * key where ids are numbers.
  */
 export function idIn(

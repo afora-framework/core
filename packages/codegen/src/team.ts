@@ -63,18 +63,6 @@ const TEAM_KEYS = [
 	"verified",
 ];
 const REQUIRED = quoted(TEAM_KEYS.slice(0, 7));
-/** The keys the use cases give a member; the entity cannot let anyone change them. */
-const MEMBER_KEYS = ["teamId", "memberId", "role", "membership"];
-/** The keys the use cases give an invitation. */
-const INVITATION_KEYS = [
-	"teamId",
-	"email",
-	"role",
-	"invitedBy",
-	"expiresAt",
-	"digest",
-	"invitation",
-];
 
 /** What each repository of a team must declare. */
 export const TEAM_ACTIONS = {
@@ -162,6 +150,8 @@ export function checkTeams(
 	const known = new Map<string, TeamDecl>();
 	/** By entity of members, the team it has. */
 	const members = new Map<string, string>();
+	/** By entity of invitations, the team they are to. */
+	const invited = new Map<string, string>();
 	/** By entity of API keys, the team that ends them. */
 	const keys = new Map<string, string>();
 	for (const team of teamDeclsOf(spec, scope.extended)) {
@@ -199,6 +189,20 @@ export function checkTeams(
 						at,
 						"invalid_team",
 						`"${maker.name}", of the extended spec "${maker.origin}", makes keys of "${ended}" and names no team, so a key made while its maker is removed would stay: give "${team.name}" keys of an entity of its own, or declare the team there.`,
+					),
+				);
+			}
+		}
+		const invitation = entityOf(team.spec.invitations, scope)?.name;
+		if (invitation !== undefined) {
+			const first = invited.get(invitation);
+			if (first === undefined) invited.set(invitation, team.name);
+			else {
+				issues.push(
+					issue(
+						own ? [...path, "invitations"] : path,
+						"invalid_team",
+						`"${invitation}", the entity of the invitations of "${team.name}", already has the team "${first}": give each team an entity of its own.`,
 					),
 				);
 			}
@@ -408,7 +412,6 @@ function checkRepository(
 interface Rows {
 	readonly key: "members" | "invitations";
 	readonly plugin: string;
-	readonly keys: readonly string[];
 	readonly one: string;
 	readonly soft: string;
 	readonly expires: string;
@@ -417,7 +420,6 @@ interface Rows {
 const MEMBERS: Rows = {
 	key: "members",
 	plugin: "teamMember",
-	keys: MEMBER_KEYS,
 	one: "a new member",
 	soft: "who left would keep the place of who comes back",
 	expires: "an owner no read gives would leave a team without one",
@@ -427,7 +429,6 @@ const MEMBERS: Rows = {
 const INVITATIONS: Rows = {
 	key: "invitations",
 	plugin: "teamInvitation",
-	keys: INVITATION_KEYS,
 	one: "a new invitation",
 	soft: "one that was revoked would keep the place of the next",
 	expires: "one that no read gives would keep the place of the next",
@@ -484,14 +485,6 @@ function checkRows(
 	if (spec.versioned !== true) {
 		refuse(
 			`"${name}" must be versioned ("versioned": true), so that ${rows.versioned}.`,
-		);
-	}
-	const changed = stringsOf(spec.change).filter((key) =>
-		rows.keys.includes(key),
-	);
-	if (changed.length > 0) {
-		refuse(
-			`"${name}" lists ${quoted(changed)} in "change", which the standard update would take from its input.`,
 		);
 	}
 	const derived = deriveOf(spec);

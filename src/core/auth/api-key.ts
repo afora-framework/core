@@ -1,10 +1,14 @@
 import { currentTime } from "../clock";
+import { EntitySettings } from "../entity/abstract-entity";
+import { idKeyOf } from "../entity/id";
+import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import { coerceTextValues } from "../output/coerce";
 import { InvalidOutputStage, Unauthenticated } from "../output/exceptions";
 import type { AuthRequest } from "../output/types/http.interface";
 import type { ParseResult } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
 import { hasPlugin } from "../record/plugin";
+import { renamedFromOf } from "../repository/repository";
 import { inspectRepository, runtimeOfRepository } from "../repository/state";
 import type { AnyRepositoryEntity } from "../repository/types/repository.interface";
 import { withApplicationRuntime } from "../runtime-scope";
@@ -56,21 +60,41 @@ const origins = new WeakMap<object, ApiKeyOrigin>();
 export const apiKeyOriginOf = (principal: object): ApiKeyOrigin | undefined =>
 	origins.get(principal);
 
+/** The key that holds the tenant of a row, and its value there. */
+interface TenantOfKey {
+	readonly key: string;
+	readonly value: unknown;
+}
+
 /**
  * What is stored of the start of a key of `entity`, all of it but the id. That
- * of a key which belongs to a tenant names `tenant`, the key that holds it: who
- * reads keys without knowing they have one computes another digest and refuses
- * them, in any process and whatever was declared first.
+ * of a key which belongs to a tenant names it, by the key that holds it and its
+ * value: who reads keys without knowing they have one computes another digest
+ * and refuses them, in any process and whatever was declared first, and so is
+ * a key whose row was moved to another tenant. The names are quoted, so that
+ * no two tenants are written the same.
  */
 const digestOf = (
-	entity: object,
+	entity: string,
 	start: string,
-	tenant: string | undefined,
+	tenant?: TenantOfKey,
 ): Promise<string> =>
 	digestOfSecret(
-		`api-key:${recordNameOf(entity)}${tenant === undefined ? "" : `:${tenant}`}`,
+		`api-key:${entity}${
+			tenant === undefined
+				? ""
+				: `:${JSON.stringify(tenant.key)}:${JSON.stringify(idKeyOf(tenant.value as string | number))}`
+		}`,
 		start,
 	);
+
+/** The names `entity` has and had. */
+const namesOf = (entity: AnyRepositoryEntity): string[] => {
+	const { [EntitySettings]: settings } = entity as {
+		readonly [EntitySettings]?: EntityStorageSettings;
+	};
+	return [recordNameOf(entity), ...(settings?.previousNames ?? [])];
+};
 
 /** `id` in letters, digits and `-`: any other byte is `~` and its two hex digits. */
 const idTextOf = (id: unknown): string =>
@@ -83,20 +107,40 @@ const idTextOf = (id: unknown): string =>
 		})
 		.join("");
 
+/** `value` as a row of `entity` gives it back under `key`: a property may change what it is given. */
+function storedValueOf(
+	entity: AnyRepositoryEntity,
+	key: string,
+	value: unknown,
+): unknown {
+	const field = entity.blueprint.properties[key] as unknown as {
+		safeParse(value: unknown): ParseResult<unknown>;
+	};
+	const parsed = field.safeParse(value);
+	return parsed.issues ? value : parsed.value;
+}
+
 /**
  * The start of a new key of `entity`, with what is stored of it: the key ends
- * with the id of its entity (see `apiKeyOf`). `tenant` is the scope key of the
- * repository that makes it, if any. @internal
+ * with the id of its entity (see `apiKeyOf`). `tenant` is the scope of the
+ * repository that makes it, if any, with the value the call has. @internal
  */
 export async function newApiKey(
-	entity: object,
+	entity: AnyRepositoryEntity,
 	prefix: string,
-	tenant?: string,
+	tenant?: TenantOfKey,
 ) {
 	const start = `${prefix}_${newSecret()}`;
 	return {
 		start,
-		digest: await digestOf(entity, start, tenant),
+		digest: await digestOf(
+			recordNameOf(entity),
+			start,
+			tenant && {
+				key: tenant.key,
+				value: storedValueOf(entity, tenant.key, tenant.value),
+			},
+		),
 		prefix: start.slice(0, start.length - SECRET_LENGTH + SHOWN),
 	};
 }
@@ -156,6 +200,12 @@ export function apiKeysIssue(
 	}
 	if (tenant !== undefined && !isScalarKey(info.entity.blueprint, tenant)) {
 		return `has no key "${tenant}" with one value, which tenant names`;
+	}
+	const { change } = info.entity.options as {
+		readonly change: readonly string[];
+	};
+	if (tenant !== undefined && change.includes(tenant)) {
+		return `has "${tenant}", which tenant names, in the change list of its entity: an update would move a key to another tenant`;
 	}
 	return undefined;
 }
@@ -229,15 +279,34 @@ export function apiKeysOf(options: ApiKeysOptions): ApiKeys {
 		return value;
 	};
 
+	const names = namesOf(entity);
+	/** What the key of the tenant is called, and was. */
+	const tenantKeys =
+		tenant === undefined
+			? []
+			: [tenant, renamedFromOf(entity.blueprint.properties[tenant])].filter(
+					(key) => key !== undefined,
+				);
+
 	const read = async (start: string, id: string): Promise<Principal> => {
-		const digests = [await digestOf(entity, start, undefined)];
-		if (tenant !== undefined) {
-			digests.push(await digestOf(entity, start, tenant));
-		}
+		const digests = await Promise.all(
+			names.map((name) => digestOf(name, start)),
+		);
 		const row = await (repository as KeyRepository).findById(idOf(id));
+		const value = tenant === undefined ? undefined : row?.[tenant];
+		// With no row too, so that the answer takes as long.
+		for (const digest of await Promise.all(
+			tenantKeys.flatMap((key) =>
+				names.map((name) => digestOf(name, start, { key, value: value ?? "" })),
+			),
+		)) {
+			digests.push(digest);
+		}
 		if (
 			!row ||
 			!digests.includes(row.digest as string) ||
+			// Whatever the repository says of its deletion.
+			(row.deletedAt ?? undefined) !== undefined ||
 			(row.revokedAt ?? undefined) !== undefined ||
 			((row.expiresAt ?? undefined) !== undefined &&
 				!(timeOf(row.expiresAt) > currentTime()))
@@ -245,7 +314,7 @@ export function apiKeysOf(options: ApiKeysOptions): ApiKeys {
 			throw refused();
 		}
 		const scopes = (row.scopes as readonly unknown[]).filter(isScopeToken);
-		const subject = `${SUBJECT}${row.id}`;
+		const subject = `${SUBJECT}${recordNameOf(entity)}:${row.id}`;
 		if (tenant === undefined) return kept({ subject, scopes }, row);
 		const held = row[tenant];
 		if ((typeof held !== "string" || held === "") && typeof held !== "number") {

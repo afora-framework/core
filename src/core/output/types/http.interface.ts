@@ -86,7 +86,7 @@ export interface HttpOptions extends RouteOptions {
 	 * `apiKey` takes the keys `apiKeyCreate` makes, alone or beside `jwt`. A
 	 * credential with the form of a key is read as one, and any other as a
 	 * token. It names a repository as `check` does, with `findById` and
-	 * without a `scope`. The caller is `apiKey:<id>`; a key that is unknown,
+	 * without a `scope`. The caller is `apiKey:<Entity>:<id>`; a key that is unknown,
 	 * revoked or expired is a 401. It costs one read per request.
 	 * Experimental.
 	 *

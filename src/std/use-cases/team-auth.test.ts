@@ -59,7 +59,10 @@ function declare({ keys = true }: { readonly keys?: boolean } = {}) {
 		{ name: "Member", versioned: true, plugins: (ctx) => [ctx.teamMember] },
 	) {}
 	class Key extends entityOf(
-		blueprintOf((ctx) => ({ workspaceId: ctx.string })),
+		blueprintOf((ctx) => ({
+			workspaceId: ctx.string,
+			label: ctx.optional.text,
+		})),
 		{ name: "Key", versioned: true, plugins: (ctx) => [ctx.apiKey] },
 	) {}
 	const Workspaces = repositoryOf({
@@ -122,12 +125,14 @@ const AUTH = {
 	team: { repository: "Members" },
 } as const;
 
-function build(auth: HttpOptions["auth"] = AUTH) {
+function build(
+	auth: HttpOptions["auth"] = AUTH,
+	inner: ReturnType<typeof inMemoryProvider> = inMemoryProvider(),
+) {
 	const made = declare();
 	const Crew = made.team();
 	const { Workspaces, Keys } = made;
 	const reads: unknown[] = [];
-	const inner = inMemoryProvider();
 	const provider = new Proxy(inner, {
 		get(target, key) {
 			const value = Reflect.get(target, key, target);
@@ -261,8 +266,11 @@ const tokenOf = (subject: string) =>
 	jwtOf({ secret }).sign({ subject, scopes: [] }, { expiresIn: 3600 });
 
 /** A workspace with an owner, a writer and a reader, each with a token. */
-async function crowd(auth?: HttpOptions["auth"]) {
-	const app = build(auth);
+async function crowd(
+	auth?: HttpOptions["auth"],
+	inner?: ReturnType<typeof inMemoryProvider>,
+) {
+	const app = build(auth, inner);
 	const { People, Members } = app.App.repositories;
 	const person = async (name: string) =>
 		(await People.create({ email: `${name}@example.com` })).id;
@@ -525,6 +533,54 @@ describe("the keys of a team (#643)", () => {
 			} else expect(status).toBe(403);
 		}
 		expect(await App.repositories.Members.count()).toBe(3);
+	});
+
+	test("a key that is being written when its maker is removed ends too (#643)", async () => {
+		const inner = inMemoryProvider();
+		const locks: boolean[] = [];
+		let writing = false;
+		type Transaction = NonNullable<typeof inner.transaction>;
+		const watched = {
+			...inner,
+			transaction: ((run) =>
+				(inner.transaction as Transaction)((held) =>
+					run({
+						...held,
+						// Another write comes between the read of the key and its revocation.
+						findMany: async (context, query) => {
+							const rows = await held.findMany(context, query);
+							const [row] = rows;
+							if (context.name === "KeyRepository" && writing && row) {
+								writing = false;
+								const version = Number(row.version) + 1;
+								await held.update(context, { ...row, label: "used", version });
+							}
+							return rows;
+						},
+						findOne: async (context, query) => {
+							if (context.name === "KeyRepository") {
+								locks.push(query?.lock === true);
+							}
+							return held.findOne(context, query);
+						},
+					}),
+				)) as Transaction,
+		};
+		const { App, call, key, ids, tokens, workspaceId } = await crowd(
+			undefined,
+			watched,
+		);
+		const made = await key("writer", ["entries:read"]);
+		writing = true;
+		const removal = { memberId: ids.writer };
+		expect(
+			(await call("/remove", tokens.boss, workspaceId, removal)).status,
+		).toBe(200);
+		// The row is read again held, so no third write comes first.
+		expect(locks).toEqual([true]);
+		const kept = await App.repositories.AllKeys.findById(made.json.item.id);
+		expect(kept?.isRevoked).toBe(true);
+		expect(kept?.label).toBe("used");
 	});
 
 	test("a use case that names no team is refused, whichever comes first (#643)", () => {

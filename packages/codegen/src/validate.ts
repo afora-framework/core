@@ -11,7 +11,7 @@ import { checkDelivery } from "./delivery";
 import { whyNoActions } from "./derive";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
-import { checkEntitySchema } from "./entity-schema";
+import { checkEntitySchema, checkPreviousNames } from "./entity-schema";
 import {
 	entitiesIn,
 	fieldsOfDecl,
@@ -24,6 +24,7 @@ import {
 import { checkIdempotency } from "./idempotency";
 import { numericChangeKeysOf } from "./increment";
 import { checkJobs } from "./jobs";
+import { keeperOf } from "./kept-keys";
 import {
 	checkEnum,
 	checkFile,
@@ -916,6 +917,7 @@ function checkRecord(
 
 	if (owner === "entity") {
 		checkEntitySchema(decl.name, decl.spec, path, issues);
+		checkPreviousNames(decl, path, scope, issues);
 		if (fields) checkEntitySequences(decl, fields, path, scope, issues);
 	}
 	if (fields) checkRecordDerive(decl, fields, path, scope, issues);
@@ -1010,12 +1012,22 @@ function checkRecord(
 		const keys = checkStringList(decl.spec[option], [...path, option], issues);
 		for (const [index, key] of (keys ?? []).entries()) {
 			const here = [...path, option, index];
+			const keeper =
+				option === "change" ? keeperOf(key, seenPlugins) : undefined;
 			if (option === "change" && owner === "entity" && identity.has(key)) {
 				issues.push(
 					issue(
 						here,
 						"change_identity",
 						`"${key}" is part of the identity of an entity and cannot be changed (no change.${key}).`,
+					),
+				);
+			} else if (keeper !== undefined) {
+				issues.push(
+					issue(
+						here,
+						"plugin_conflict",
+						`"${key}" is a key of the plugin "${keeper}", which no input may give: it cannot be in the "change" of "${decl.name}".`,
 					),
 				);
 			} else if (

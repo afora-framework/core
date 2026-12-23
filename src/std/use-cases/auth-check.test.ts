@@ -45,10 +45,14 @@ const token = {
 	versionFrom: "sessionVersion",
 } as const;
 
-function build(check: "off" | "on" = "on", repository?: unknown) {
+function build(
+	check: "off" | "on" = "on",
+	repository?: unknown,
+	provider = inMemoryProvider(),
+) {
 	const Members = repositoryOf({
 		entity: Member,
-		provider: inMemoryProvider(),
+		provider,
 		actions: ["findById", "findByEmail", "create", "increment", "delete"],
 	});
 	class Me extends useCaseOf({
@@ -128,8 +132,12 @@ function build(check: "off" | "on" = "on", repository?: unknown) {
 	return { Members, call };
 }
 
-async function signedIn(check: "off" | "on" = "on", repository?: unknown) {
-	const built = build(check, repository);
+async function signedIn(
+	check: "off" | "on" = "on",
+	repository?: unknown,
+	provider?: ReturnType<typeof inMemoryProvider>,
+) {
+	const built = build(check, repository, provider);
 	await built.call("/users", { body: ana });
 	const login = await built.call("/login", {
 		body: { email: ana.email, password: ana.password },
@@ -166,6 +174,21 @@ describe("auth.check: the access token against the entity, on each request", () 
 	test("a token whose entity no longer exists is refused with 401 (#193)", async () => {
 		const { call, bearer, Members, id } = await signedIn();
 		await Members.delete(id);
+		expect((await call("/me", { headers: bearer })).status).toBe(401);
+	});
+
+	test("SEC-89: a token whose entity was deleted softly is refused, whichever repository reads it", async () => {
+		const provider = inMemoryProvider();
+		const { call, bearer, id } = await signedIn("on", undefined, provider);
+		expect((await call("/me", { headers: bearer })).status).toBe(200);
+		// The repository of the check does not say its entities are deleted softly.
+		const Removing = repositoryOf({
+			entity: Member,
+			provider,
+			actions: ["delete"],
+			deletion: "soft",
+		});
+		await Removing.delete(id);
 		expect((await call("/me", { headers: bearer })).status).toBe(401);
 	});
 

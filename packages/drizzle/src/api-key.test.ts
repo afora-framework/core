@@ -7,12 +7,21 @@ import {
 	entityOf,
 	outputOf,
 	repositoryOf,
+	Serial,
 } from "@afora/core";
 import { apiKeysOf } from "@afora/core/experimental";
 import { manualClock } from "@afora/core/testing";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
-import { integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import {
+	customType,
+	integer,
+	jsonb,
+	pgTable,
+	serial,
+	text,
+	uuid,
+} from "drizzle-orm/pg-core";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import {
 	type DrizzleProviderOptions,
@@ -107,7 +116,7 @@ const REFUSED = "Unauthenticated";
 async function readsInItsTenant(provider: Provider) {
 	const { read, made, scopes, clock } = await build(provider);
 	expect(await read(made.key)).toEqual({
-		subject: `apiKey:${made.item.id}`,
+		subject: `apiKey:TeamKey:${made.item.id}`,
 		scopes: [],
 		tenants: { a: scopes },
 		claims: { teamId: "a" },
@@ -204,6 +213,95 @@ test("an id a uuid column cannot hold is refused before Postgres reads it (#642)
 	for (const id of ["~00", "nobody", "7"]) {
 		expect(await read(`key_${"a".repeat(43)}_${id}`)).toBe(REFUSED);
 	}
+});
+
+test("a number an integer column cannot hold finds no row, and a server that fails is still told (#642)", async () => {
+	class SerialKey extends entityOf(
+		blueprintOf((ctx) => ({ teamId: ctx.string })),
+		{
+			name: "SerialKey",
+			versioned: true,
+			id: Serial,
+			plugins: (ctx) => [ctx.apiKey],
+		},
+	) {}
+	const client = new PGlite();
+	const columns = columnsOf("jsonb").replace("id text", "id serial");
+	await client.exec(`CREATE TABLE serial_key (${columns})`);
+	const Keys = repositoryOf({
+		entity: SerialKey,
+		actions: ["findById", "findMany"],
+		provider: drizzleProvider({
+			db: drizzlePglite(client) as unknown as DrizzleProviderOptions["db"],
+			tables: {
+				SerialKey: pgTable("serial_key", {
+					id: serial("id").primaryKey(),
+					teamId: text("teamId"),
+					digest: text("digest"),
+					prefix: text("prefix"),
+					scopes: jsonb("scopes"),
+					createdBy: text("createdBy"),
+					expiresAt: text("expiresAt"),
+					revokedAt: text("revokedAt"),
+					version: integer("version"),
+					createdAt: text("createdAt"),
+					updatedAt: text("updatedAt"),
+					deletedAt: text("deletedAt"),
+				}),
+			},
+		}),
+	});
+	const keys = apiKeysOf({ repository: Keys, tenant: "teamId" });
+	const read = (id: number) =>
+		keys
+			.verify(`key_${"a".repeat(43)}_${id}`)
+			.catch((error: Error) => error.name);
+	for (const id of [1, 2 ** 31 - 1, 2 ** 31, -(2 ** 31) - 1, 2 ** 53 - 1]) {
+		expect([id, await read(id)]).toEqual([id, REFUSED]);
+	}
+	const found = await Keys.findMany({ where: { id: { in: [1, 2 ** 31] } } });
+	expect(found).toEqual([]);
+	await client.close();
+	expect(await read(1)).not.toBe(REFUSED);
+});
+
+test("a column with a mapping of its own is compared by what it stores (#642)", async () => {
+	const seconds = customType<{ data: number; driverData: number }>({
+		dataType: () => "integer",
+		toDriver: (value) => value / 1000,
+		fromDriver: (value) => value * 1000,
+	});
+	class Visit extends entityOf(
+		blueprintOf((ctx) => ({ at: ctx.integer })),
+		{ name: "Visit" },
+	) {}
+	const client = new PGlite();
+	await client.exec(
+		'CREATE TABLE visit (id text PRIMARY KEY, at integer, "createdAt" text, "updatedAt" text, "deletedAt" text)',
+	);
+	const Visits = repositoryOf({
+		entity: Visit,
+		actions: ["create", "findMany"],
+		provider: drizzleProvider({
+			db: drizzlePglite(client) as unknown as DrizzleProviderOptions["db"],
+			tables: {
+				Visit: pgTable("visit", {
+					id: text("id").primaryKey(),
+					at: seconds("at"),
+					createdAt: text("createdAt"),
+					updatedAt: text("updatedAt"),
+					deletedAt: text("deletedAt"),
+				}),
+			},
+		}),
+	});
+	const at = 1_766_444_400_000;
+	await Visits.create({ at });
+	expect(await Visits.findMany({ where: { at } })).toHaveLength(1);
+	expect(await Visits.findMany({ where: { at: { in: [at] } } })).toHaveLength(
+		1,
+	);
+	await client.close();
 });
 
 for (const dialect of ["sqlite", "postgres"] as const) {

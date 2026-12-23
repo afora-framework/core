@@ -130,7 +130,7 @@ member.role; // "editor"
 
 The first three repositories have no `scope`: creating a team happens before a call is in one. The use cases name the team in every read themselves.
 
-The record plugin `teamMember` gives the entity of members four keys: `teamId`, `memberId` (the id of the account), `role`, and `membership`, a unique key made from the first two, so that an account is once in a team. Keys of your own are optional, since nothing gives them to a new member. The entity is `versioned: true`: a write of a member that was read before a change of role is then refused, and never brings the old role back.
+The record plugin `teamMember` gives the entity of members four keys: `teamId`, `memberId` (the id of the account), `role`, and `membership`, a unique key made from the first two, so that an account is once in a team. None of the four can be in the `change` list of an entity: `entityOf` throws `InvalidRecordDeclaration`, since a role or an account would come from an input. Keys of your own are optional, since nothing gives them to a new member. The entity is `versioned: true`: a write of a member that was read before a change of role is then refused, and never brings the old role back.
 
 ## The use cases
 
@@ -379,7 +379,7 @@ The application gives the `mail` service, a [`delivery`](jobs.md) and the job: `
 
 - **The link is a credential.** Whoever has it, and has no account yet, can sign up with the invited email and accept. Ask for the email to be proven before that when the team holds more than that is worth.
 - **Accepting proves no email.** It writes nothing on the account. When your application proves the email of an account that already existed, by a password reset for example, [end the sessions](auth.md#tokens-and-sessions) opened before it: whoever opened one could go on accepting in the name of that email.
-- **An invitation is worth what its sender still is.** It is refused when who sent it could not send it now, and `teamRemove` ends the ones the member sent, and the one for their own email.
+- **An invitation is worth what its sender is now.** It is refused while who sent it could not send it: a demotion pauses it, and it counts again if the sender gets the role back before it expires. Until then `teamInvitations` still lists it, and accepting it is a 404. `teamRemove` ends the ones the member sent, and the one for their own email.
 - **A member who accepts keeps the role they have.** An invitation never changes it.
 - **`teamInvite` reads no account,** so neither its answer nor its time says who has one. To say "already a member", read the members.
 - **One invitation for each email in a team.** Inviting again replaces it, with a new id, and the link before stops working. Only who could give the role of the first may replace it while it is open.
@@ -407,6 +407,10 @@ const OpenInvites = commandOf({
 	}),
 });
 ```
+
+Whoever may call `delete` ends any invitation, one an owner sent too. Both check only the scope, so an [API key](#the-api-keys-of-a-team) that holds it lists and revokes them, and the list shows the emails that were invited: do not give that scope to keys that need neither.
+
+With `@afora/drizzle` both repositories use one table, derived with `scope: "teamId"`.
 
 A revocation and an acceptance at once give one of the two: the member, with a 404 for who revokes, or nobody, with a 404 for who accepts.
 
@@ -472,7 +476,7 @@ A team always has an owner, and nobody gives a role with a scope they lack. `mem
 Invitations add two settings, `invitations` and `verified`, a job and a mail service:
 
 <!-- card: team-invitations | keywords: invite, invites, invitation, invitations, accept invitation, join team, pending invitations, revoke invitation, teamInvite, teamInviteSend, teamInvitations, teamJoin, invite by email, invite link | names: Workspaces=repository, Members=repository, Users=repository, Invitation=entity, Invitations=repository, Invite=useCase, SendInvite=useCase, Join=useCase -->
-Over the card team-members. The page of `url` posts the `token` after its `#`. Revoke and list with `delete` and `list` over a repository scoped by `teamId`.
+Over the card team-members. The page of `url` posts the `token` after its `#`. Revoke and list with `delete` and `list` over a repository scoped by `teamId`, with the `manage` scope in `access`.
 
 ```json afora:partial
 {
@@ -542,7 +546,7 @@ Over an entity with `teamMember`, these throw `UseCaseUnavailable` when they are
 
 Over an entity with `teamInvitation`, `create`, `register` and `restore` are refused, and the others need a repository scoped by `teamId`. With `verified`, a `create` or `register` over the accounts that takes that key from its input is refused.
 
-`teamOf` throws `InvalidTeamDeclaration` for a repository that has a `scope`, lacks an action or, for members and invitations, deletes softly; for an entity of either without its plugin, not versioned, with `expires`, with a key of the plugin in `change` or with a required key of its own; for an owner that lacks a scope; and for a second team over the same entity, or over a class made from it.
+`teamOf` throws `InvalidTeamDeclaration` for a repository that has a `scope`, lacks an action or, for members and invitations, deletes softly; for an entity of either without its plugin, not versioned, with `expires` or with a required key of its own; for an owner that lacks a scope; and for a second team over the same entity, or over a class made from it.
 
 ## What stays with the application
 
