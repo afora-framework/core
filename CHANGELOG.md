@@ -12,6 +12,24 @@
 - `@afora/drizzle` on Postgres: an id, a `where` value or a cursor beyond the range of its integer column, 64-bit ones included, is compared as a number no row holds: it finds none, in reads and as the id of `update`, `delete` and `increment`. The query failed, with a 500. A value being written is still refused by the database.
 - `app.migrate({ mode: "apply" })` rewrites a row only while it is still the row it read: one written in between is read again and brought up, and one deleted for good is skipped instead of ending the run. On a provider that cannot compare or hold a row (libsql, a driver without transactions, a provider of yours) this holds for `versioned` entities only, but for the first `increment` of a row stored without a version: see [While the application writes](docs/schema-evolution.md#while-the-application-writes).
 - **`@afora/drizzle` on Postgres reads a text in a JSON column as it was stored.** An `OwnerId` or a `ctx.json` that held `"7"` came back as the number 7, `"1e3"` as 1000, and `"true"` or `"null"` failed. A row that an `update` already stored as a number stays one: the README of the package says how to find them. Bun SQL was not affected. `providerContract` has a case for it.
+- **`app.migrate` over `@afora/drizzle` changes the columns the application uses.** With `migrations: "apply"`, it follows the `casing` of the database, never drops nor renames a column another key uses, fills an added column with its `sql` default, and gives a unique key its index also when another table has one of the same name. A table that lacks a column the plan does not add is refused, where it was reported as up to date: from the first change of an entity on, give `app.migrate` the `lock` of the shape the tables have. On SQLite a read of such a table is an error too; it gave the name of the column as its value. See its [CHANGELOG](packages/drizzle/CHANGELOG.md).
+- **To repair:** a database that `app.migrate` changed through `@afora/drizzle` 27.1.0-rc.2 or earlier, with `migrations: "apply"` or a file it wrote. The journal has the plan as applied, so `app.migrate` does not make the change again.
+
+  When the Drizzle instance has a `casing`, a column or a unique index may be under the name of the key instead of that of the column. On SQLite such an index lets the table take one row only. For a key `taxId` of `user` that became unique, and a key `nickName` that was added, with `snake_case`:
+
+  ```sql
+  DROP INDEX IF EXISTS "user_taxId_unique";
+  CREATE UNIQUE INDEX IF NOT EXISTS "user_tax_id_unique" ON "user" ("tax_id");
+  ALTER TABLE "user" RENAME COLUMN "nickName" TO "nick_name";
+  ```
+
+  With or without a `casing`, the rows stored before a column with an `sql` default was added may hold a text that starts with `{"decoder"`. For a column `region` whose default is `'eu'`:
+
+  ```sql
+  UPDATE "user" SET "region" = 'eu' WHERE "region" LIKE '{"decoder"%';
+  ```
+
+  Without the wrong column or index (`PRAGMA table_info("user")` and `PRAGMA index_list("user")` list them on SQLite, `\d "user"` in `psql`) and without such a text, there is nothing to repair.
 
 ## 27.1.0-rc.2 — 2026-12-22
 

@@ -234,6 +234,15 @@ export function versionPropertyOf(
 	)?.[0];
 }
 
+/**
+ * What a read of `column` selects on SQLite. Drizzle names the columns of one
+ * table without it, and SQLite reads a quoted name no column has as a text:
+ * `"mood"` would give the value "mood" in every row. Within another expression
+ * a column keeps its table, and one that is missing is an error, as on Postgres.
+ */
+const qualified = (column: Column): SQL =>
+	sql`${sql`${column}`}`.mapWith(column);
+
 function mappingOf(settings: Settings, context: RepositoryContext): Mapping {
 	const table = tableOf(settings, context);
 	const schemaKey = schemaKeyOf(context);
@@ -250,18 +259,19 @@ function mappingOf(settings: Settings, context: RepositoryContext): Mapping {
 		columns[dataKey] = column;
 		property[dataKey] = key;
 	}
+	const postgres = Object.values(declared).some((column) =>
+		column.columnType.startsWith("Pg"),
+	);
 	const mapping: Mapping = {
 		table,
 		columns,
 		property,
 		schemaKey,
-		postgres: Object.values(declared).some((column) =>
-			column.columnType.startsWith("Pg"),
-		),
+		postgres,
 		selection: Object.fromEntries(
 			Object.entries(columns).map(([key, column]) => [
 				key,
-				readOf(column, settings.json),
+				postgres ? readOf(column, settings.json) : qualified(column),
 			]),
 		),
 	};

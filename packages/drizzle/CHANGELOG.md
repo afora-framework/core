@@ -10,6 +10,12 @@
 - Postgres: a number out of the range of a `smallint`, `integer`, `bigint` or serial column, in a `where` or as the id of a read, an `update`, an `increment` or a `remove`, finds no row, and one in a cursor (`after`) has every row on one side. The query failed before.
 - The backfill of `app.migrate` rewrites each row in a transaction that holds it (`FOR UPDATE` on Postgres) and compares it with the row that was read, on Postgres and synchronous SQLite. An asynchronous SQLite driver, and one that runs no transaction (`neon-http`, `xata-http`, `pg-proxy`, `durable-sqlite`), rewrites as before: make the entity `versioned`, or stop the writes meanwhile ([what stays unseen](../../docs/schema-evolution.md#while-the-application-writes)).
 - Postgres: a text in a JSON column that is JSON by itself (`"7"`, `"1e3"`, `"true"`), such as an `OwnerId` or a `ctx.json`, is read as that text. It came back as the number, the boolean or nothing, except on Bun SQL.
+- `migrate` follows the `casing` of the database for the columns of added, renamed and unique keys, as queries do. A database that an earlier version changed with a `casing` needs a repair by hand: see the [root CHANGELOG](../../CHANGELOG.md).
+- A destructive run keeps a column that the Drizzle table uses, also under another key than the one removed, and a renamed key never takes it.
+- An added column with an `sql` default, or a value its column stores in another form (a date, a boolean, JSON), gets that default. It got the JSON of the expression, or the value in another form. On SQLite, a default that is not constant (`CURRENT_TIMESTAMP`) is refused by the database when the table has rows.
+- `migrations: "apply"` refuses a table that lacks a column its plan does not add, as with no `lock` after an entity changed, and names the columns. It reported success before, and changed nothing.
+- On SQLite, a read over a table that lacks a column is an error, as on Postgres. SQLite gave the name of the column as its value.
+- A new unique key gets its index also when another table, or another column, has one of the same name, and a key that is no longer unique never drops the index of another. Names already in a database are kept.
 
 ## 27.1.0-rc.2 — 2026-12-22
 
