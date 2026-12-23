@@ -1,5 +1,5 @@
 import { currentTime } from "../core/clock";
-import { recordPluginOf } from "../core/record/plugin";
+import { keepPluginKeys, recordPluginOf } from "../core/record/plugin";
 import { recordPluginCatalogOf } from "../core/record/plugin-catalog";
 import { recordOf } from "../core/record/record";
 import { membershipOf } from "../core/team/registry";
@@ -200,10 +200,12 @@ export class EmailLinkRecord extends recordOf(
 ) {}
 
 /** The last sign-in link of an email, for `links`. */
-const EmailLink = recordPluginOf("emailLink", EmailLinkRecord, {
-	description:
-		"The last sign-in link of an email, stored as digests: for the option links of the email link.",
-});
+const EmailLink = keepPluginKeys(
+	recordPluginOf("emailLink", EmailLinkRecord, {
+		description:
+			"The last sign-in link of an email, stored as digests: for the option links of the email link.",
+	}),
+);
 
 /**
  * Who is in a team: the team, the account, its role and `membership`, which
@@ -234,9 +236,11 @@ export class TeamMemberRecord extends recordOf(
 }
 
 /** The role of an account in a team, for `teamOf`. */
-const TeamMember = recordPluginOf("teamMember", TeamMemberRecord, {
-	description: "The role of an account in a team: for the members of teamOf.",
-});
+const TeamMember = keepPluginKeys(
+	recordPluginOf("teamMember", TeamMemberRecord, {
+		description: "The role of an account in a team: for the members of teamOf.",
+	}),
+);
 
 /**
  * An invitation of an email to a team, with the role it gives: at most one in
@@ -271,10 +275,12 @@ export class TeamInvitationRecord extends recordOf(
 }
 
 /** An invitation of an email to a team, for `teamOf`. */
-const TeamInvitation = recordPluginOf("teamInvitation", TeamInvitationRecord, {
-	description:
-		"An invitation of an email to a team: for the invitations of teamOf.",
-});
+const TeamInvitation = keepPluginKeys(
+	recordPluginOf("teamInvitation", TeamInvitationRecord, {
+		description:
+			"An invitation of an email to a team: for the invitations of teamOf.",
+	}),
+);
 
 /**
  * An API key: the `digest` of its secret, never the key itself; `prefix`,
@@ -308,9 +314,11 @@ export class ApiKeyRecord extends recordOf(
 }
 
 /** An API key, stored as a digest, with `revoke` and `isRevoked`. */
-const ApiKey = recordPluginOf("apiKey", ApiKeyRecord, {
-	description: "An API key, stored as a digest.",
-});
+const ApiKey = keepPluginKeys(
+	recordPluginOf("apiKey", ApiKeyRecord, {
+		description: "An API key, stored as a digest.",
+	}),
+);
 
 /**
  * The standard plugins, by name, for `options.plugins` to pick from, as

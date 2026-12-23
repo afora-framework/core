@@ -77,7 +77,7 @@
 
 - **`teamOf` declares who is in a tenant, and with which role,** experimental: the repositories, the scopes of each role, the one that owns and the scope that manages. `teamCreate` makes a tenant and its first owner, `teamRole` gives a member another role, and `teamRemove` removes one or lets the caller leave. See [Teams](docs/teams.md) (#643).
 - A team always has an owner (`TeamNeedsOwner`, a 409), also when two leave at once, and nobody gives, changes or takes a role with a scope they lack. The role of the caller is read from the store in each call, while the row of the tenant is held, so the command needs `transaction: true` and a provider with `capabilities.locks`.
-- The record plugin `teamMember` gives an entity the keys of a member.
+- The record plugin `teamMember` gives an entity the keys of a member, which cannot be in its `change` list.
 - **`auth.team: { repository }`** of the HTTP sinks gives a caller the scopes of their role in the tenant of the call, read from the members on each request, so a role taken away stops at the next one. Without a member there is no scope in the tenant, whatever the token says (#643).
 - `keys` of `teamOf`, and the option `team` of `apiKeyCreate`: the API keys of a member end when they leave, and those a lower role could not make end with the change (#643).
 - **Invitations,** with the settings `invitations` and `verified` of `teamOf` and the record plugin `teamInvitation`: `teamInvite` invites an email with a role, `teamInviteSend` sends the link in a job, `teamInvitations` lists those of the caller, and `teamJoin` accepts one, once, by its link or by a proven email. An invitation ends when who sent it could not send it now. See [Inviting](docs/teams.md#inviting) (#643).
@@ -86,7 +86,11 @@
 ### API keys
 
 - **`apiKeyCreate` and `apiKeyRevoke`** are standard use cases, experimental, over an entity with the record plugin `apiKey`. The first answers `{ item, key }` once and stores a digest: a caller gives a key only scopes they hold, in the tenant of the call when the repository has a `scope`. `prefix`, `scopes` and `maxLife` are its options. See [API keys](docs/auth.md#api-keys) (#642).
-- **`auth.apiKey: { repository, header?, tenant? }`** of the HTTP sinks takes those keys, alone or beside `auth.jwt`, which is now optional in `auth`. The caller is `apiKey:<id>`, with the scopes of the key, in its tenant when it has one. A key that is unknown, revoked or expired is a 401 on the next request. Code that reads `options.auth.jwt` of `HttpOptions` may need a check (#642).
+- **`auth.apiKey: { repository, header?, tenant? }`** of the HTTP sinks takes those keys, alone or beside `auth.jwt`, which is now optional in `auth`. The caller is `apiKey:<Entity>:<id>`, with the scopes of the key, in its tenant when it has one. A key that is unknown, revoked or expired is a 401 on the next request. Code that reads `options.auth.jwt` of `HttpOptions` may need a check (#642).
+- A key stops when its entity is deleted, whichever repository reads it (SEC-84), and when its row changes tenant (SEC-88). The keys of two entities are two callers, whatever their ids (SEC-85).
+- Only `apiKeyCreate` makes an entity with the plugin `apiKey` (SEC-86), and no class of one lists the keys of the plugin in `change` (SEC-88). `auth.apiKey` refuses a `tenant` that is in `change`.
+- `apiKeyRevoke` holds the row of a key that other calls write, in a command with `transaction: true` over a provider with locks, and tries more times elsewhere (SEC-87).
+- A key still works after its entity (`previousNames`) or the key of its tenant (`renamedFrom`) is renamed (#642).
 - `apiKeysOf({ repository, tenant? })` reads the keys in the other sinks, with `verify` and `authenticator`, as `jwtOf` has (#642).
 
 ### Also new
@@ -98,6 +102,9 @@
 
 ### Fixed
 
+- An entity with the record plugin `emailLink` cannot list `email` in `change` (`InvalidRecordDeclaration`) (#560).
+- An application refuses an entity that has a name another one lists in `previousNames`, whose rows `app.migrate` would move to the other (`InvalidApplicationDeclaration`) (#642).
+- `auth.check` also reads `deletedAt` of the entity (SEC-89).
 - `@afora/drizzle`: a repository with a `scope` over a key of any id, such as the `ownerId` of `ownable`, found no row of its tenant, since that key is stored as JSON. It now reads and writes them (#643).
 - A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).
 - Under `strictSteps`, `{ and: [{ exists: "$found" }, { eq: [...] }] }` says that `$found` is there, as an `and` of only `exists` did. So do `ensure: "exists"` for a path (`"$input.nick"`), an `exists` of an item of a list (`"$found.0"`) and a `cases` whose `absent` returns, for the steps after (#295).

@@ -63,18 +63,6 @@ const TEAM_KEYS = [
 	"verified",
 ];
 const REQUIRED = quoted(TEAM_KEYS.slice(0, 7));
-/** The keys the use cases give a member; the entity cannot let anyone change them. */
-const MEMBER_KEYS = ["teamId", "memberId", "role", "membership"];
-/** The keys the use cases give an invitation. */
-const INVITATION_KEYS = [
-	"teamId",
-	"email",
-	"role",
-	"invitedBy",
-	"expiresAt",
-	"digest",
-	"invitation",
-];
 
 /** What each repository of a team must declare. */
 export const TEAM_ACTIONS = {
@@ -408,7 +396,6 @@ function checkRepository(
 interface Rows {
 	readonly key: "members" | "invitations";
 	readonly plugin: string;
-	readonly keys: readonly string[];
 	readonly one: string;
 	readonly soft: string;
 	readonly expires: string;
@@ -417,7 +404,6 @@ interface Rows {
 const MEMBERS: Rows = {
 	key: "members",
 	plugin: "teamMember",
-	keys: MEMBER_KEYS,
 	one: "a new member",
 	soft: "who left would keep the place of who comes back",
 	expires: "an owner no read gives would leave a team without one",
@@ -427,7 +413,6 @@ const MEMBERS: Rows = {
 const INVITATIONS: Rows = {
 	key: "invitations",
 	plugin: "teamInvitation",
-	keys: INVITATION_KEYS,
 	one: "a new invitation",
 	soft: "one that was revoked would keep the place of the next",
 	expires: "one that no read gives would keep the place of the next",
@@ -484,14 +469,6 @@ function checkRows(
 	if (spec.versioned !== true) {
 		refuse(
 			`"${name}" must be versioned ("versioned": true), so that ${rows.versioned}.`,
-		);
-	}
-	const changed = stringsOf(spec.change).filter((key) =>
-		rows.keys.includes(key),
-	);
-	if (changed.length > 0) {
-		refuse(
-			`"${name}" lists ${quoted(changed)} in "change", which the standard update would take from its input.`,
 		);
 	}
 	const derived = deriveOf(spec);

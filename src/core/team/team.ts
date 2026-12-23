@@ -255,12 +255,6 @@ function checkRows(rows: Rows, repository: unknown, invalid: Refuse): void {
 			`the entity of ${key} must be versioned (versioned: true), so that ${rows.versioned}`,
 		);
 	}
-	const changed = given.filter((name) => target.changeKeys.includes(name));
-	if (changed.length > 0) {
-		invalid(
-			`the entity of ${key} has ${changed.map((name) => `"${name}"`).join(", ")} in change, which the standard update would take from its input`,
-		);
-	}
 	const derived = derivedSourcesOf(entity);
 	const extra = target.fields.filter(
 		(plan) =>

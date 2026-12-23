@@ -13,6 +13,7 @@ import { millisecondsOf } from "../../core/delivery/duration";
 import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
 import { Forbidden, Unauthenticated } from "../../core/output/exceptions";
 import type { Issue } from "../../core/parse/types/parse.interface";
+import type { AnyRepositoryEntity } from "../../core/repository/types/repository.interface";
 import { registerFreeKeyMaker, teamOfKeys } from "../../core/team/registry";
 import { holdsScope } from "../../core/use-case/access";
 import { type CallerOptions, readsCaller } from "../../core/use-case/caller";
@@ -25,7 +26,12 @@ import { enumOf } from "../properties/enum";
 import { StringProperty } from "../properties/primitives";
 import { DateTime } from "../properties/time";
 import { createCompilation } from "./crud";
-import { type Key, type KeysRepository, revoked } from "./revoke-keys";
+import {
+	heldAgain,
+	type Key,
+	type KeysRepository,
+	revoked,
+} from "./revoke-keys";
 import {
 	checkOptions,
 	entityUseCase,
@@ -57,12 +63,10 @@ interface KeyInput {
 
 /** What both use cases need of the entity. */
 function checkEntity(target: UseCaseTargetInfo): void {
-	const changed = target.changeKeys.find(
-		(key) => KEYS.includes(key) || key === target.scope?.key,
-	);
-	if (changed !== undefined) {
+	const { scope } = target;
+	if (scope && target.changeKeys.includes(scope.key)) {
 		target.unavailable(
-			`"${changed}" cannot be in the change list of its entity: an update would change what a key may do`,
+			`"${scope.key}" cannot be in the change list of its entity: an update would change what a key may do`,
 		);
 	}
 	// A write of the whole entity, read before the key was revoked, would
@@ -251,7 +255,11 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 				}
 				const expiresAt = endOf(input.expiresAt);
 				return {
-					...(await newApiKey(target.entity, prefix, scope?.key)),
+					...(await newApiKey(
+						target.entity as unknown as AnyRepositoryEntity,
+						prefix,
+						scope && { key: scope.key, value: tenant?.value },
+					)),
 					scopes: asked,
 					createdBy:
 						caller === undefined ? principal.subject : String(caller.id),
@@ -343,8 +351,10 @@ export const apiKeyRevoke = useCasePluginOf<"apiKeyRevoke", ApiKeyRevokeMaker>(
 				{ dependencies }: Omit<CallerOptions, "principal">,
 			): Promise<Key> => {
 				const repository = dependencies.repository as KeysRepository;
-				const ended = await revoked(found, repository, () =>
-					repository.findById(found.id),
+				const ended = await revoked(
+					found,
+					repository,
+					heldAgain(found.id, repository, () => repository.findById(found.id)),
 				);
 				if (!ended) throw new notFound({ source: name });
 				return ended;

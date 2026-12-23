@@ -206,6 +206,32 @@ describe("diffSchemas", () => {
 		]);
 	});
 
+	test("an application refuses an entity named as another was before (#642)", () => {
+		const blueprint = blueprintOf((ctx) => ({ title: ctx.text }));
+		const Post = entityOf(blueprint, { name: "Post" });
+		const Article = entityOf(blueprint, {
+			name: "Article",
+			previousNames: ["Post"],
+		});
+		const declared = [
+			() => applicationOf({ name: "app", entities: { Post, Article } }),
+			() =>
+				applicationOf({
+					name: "app",
+					entities: { Article },
+					extends: [applicationOf({ name: "base", entities: { Post } })],
+				}),
+		];
+		for (const declare of declared) {
+			expect(declare).toThrow(
+				'"Post" is an entity of the application and a previous name of "Article"',
+			);
+		}
+		expect(() =>
+			applicationOf({ name: "app", entities: { Article } }),
+		).not.toThrow();
+	});
+
 	test("entities added, renamed with previousNames, and removed", () => {
 		const post = lockOf(
 			blueprintOf((ctx) => ({ title: ctx.text })),

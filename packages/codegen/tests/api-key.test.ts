@@ -272,10 +272,10 @@ describe("API keys in afora.json (#642)", () => {
 			},
 		],
 		[
-			"scopes an update would change",
+			"a tenant an update would change",
 			CREATE,
 			(c) => {
-				c.entities.TeamKey.change = ["scopes"];
+				c.entities.TeamKey.change = ["teamId"];
 			},
 		],
 		[
@@ -286,8 +286,26 @@ describe("API keys in afora.json (#642)", () => {
 				c.useCases.CreateKey.options = {};
 			},
 		],
+		[
+			"SEC-86: a register",
+			CREATE,
+			(c) => {
+				c.entities.TeamKey.plugins = ["authenticatable", "apiKey"];
+				c.repositories.TeamKeys.actions.push("findByEmail");
+				c.useCases.CreateKey.generic = "register";
+				c.useCases.CreateKey.options = {};
+			},
+		],
 	])("refuses %s (#642)", (_name, at, change) => {
 		expect(issuesOf(draft(change))).toContain(`invalid_generic_option@${at}`);
+	});
+	test("SEC-88: refuses in change what only its use cases write, with no use case of keys", () => {
+		const spec = draft((c) => {
+			c.entities.TeamKey.change = ["name", "scopes"];
+		});
+		expect(issuesOf(spec)).toContain(
+			"plugin_conflict@entities.TeamKey.change.1",
+		);
 	});
 
 	test.each<[string, string, (apiKey: Draft, c: Draft) => void]>([
@@ -310,6 +328,14 @@ describe("API keys in afora.json (#642)", () => {
 			`${AUTH}.tenant`,
 			(apiKey, c) => {
 				apiKey.tenant = "team";
+				delete c.repositories.TeamKeys.scope;
+			},
+		],
+		[
+			"SEC-88: a tenant an update would change",
+			`${AUTH}.tenant`,
+			(_apiKey, c) => {
+				c.entities.TeamKey.change = ["teamId"];
 				delete c.repositories.TeamKeys.scope;
 			},
 		],
