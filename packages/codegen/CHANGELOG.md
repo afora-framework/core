@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A standard `refresh` whose `token` has no `refresh` is `invalid_generic_option` at `options.token` (#553). See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.2 — 2026-12-22
 
 - `validateSpec` refuses `find` step query arguments that are not valid query options (with `suggestion: "where"` when the key names a field of the entity), unknown `where` keys, and invalid `limit`, `offset`, `withDeleted`, `withExpired` or `orderBy` values (#459). See the [root CHANGELOG](../../CHANGELOG.md).
