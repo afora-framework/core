@@ -218,6 +218,40 @@ describe("owner_not_declared", () => {
 		}
 	});
 
+	test("the notes of use cases that call each other around writes take little time", () => {
+		const depth = 30;
+		const call = { call: "next", input: { id: "$input.id" } };
+		const level = (at: number) =>
+			finding([
+				...(at === 0
+					? []
+					: [
+							call,
+							{ patch: "docs", id: "$input.id", set: { [`k${at}`]: "x" } },
+							call,
+						]),
+			]);
+		const spec = acting(level(depth), (draft) => {
+			draft.repositories.Docs.actions.push("patch");
+			for (let at = 1; at <= depth; at++) {
+				draft.entities.Doc.fields[`k${at}`] = "text";
+				draft.entities.Doc.change.push(`k${at}`);
+			}
+			for (let at = 0; at <= depth; at++) {
+				const useCase = level(at);
+				if (at > 0) {
+					useCase.dependencies.next = at === 1 ? "Level0" : `Level${at - 1}`;
+				}
+				if (at === depth) draft.useCases.Act = useCase;
+				else {
+					delete useCase.access;
+					draft.useCases[`Level${at}`] = useCase;
+				}
+			}
+		});
+		expect(paths(spec)).toEqual(NOTED);
+	}, 20_000);
+
 	test("access.owner silences steps only when they use its input with the row (#271)", () => {
 		const owned = {
 			input: { fields: { id: "id", userId: "string" } },

@@ -19,6 +19,8 @@ export interface ChangedKey {
 	readonly under: readonly string[];
 	/** Whether a `build` gave it to a value not stored yet, which is no row that was found. */
 	readonly built?: true;
+	/** Whether a `build` copied it from the row its `id` is of, which it leaves as it was. */
+	readonly kept?: true;
 }
 
 /** A key written to the rows of an entity. */
@@ -55,6 +57,10 @@ export function changedBy(step: Json): [key: string, value: unknown][] {
 
 const isReference = (value: unknown): value is string =>
 	typeof value === "string" && /^\$[A-Za-z_]/.test(value);
+
+/** A name as a spec gives it: `""` for anything that is not a text. */
+const nameOf = (value: unknown): string =>
+	typeof value === "string" ? value : "";
 
 /** Where a reference points, by the first name that holds the value. */
 function placeOf(reference: string, same: Before["same"]): readonly string[] {
@@ -121,20 +127,53 @@ const NOTHING_RAN: Ran = { written: [], given: [], entities: new Set() };
 /** The kinds of step that reach the rows of a repository. */
 const REACHING = ["find", "update", "patch", "increment"] as const;
 
-/** The keys written, one of each: what a use case writes twice says the same to who calls it. */
-const distinct = <Key extends ChangedKey>(keys: readonly Key[]): Key[] => [
+/** The values told of one key, and the keys told of the values a use case is given, before they are told as one. */
+const MAX_VALUES = 8;
+const MAX_GIVEN = 64;
+const SEVERAL = "several values";
+
+/** The items of `keys` with one per `idOf`, with no condition they ran under. */
+const oneOf = <Key extends ChangedKey>(
+	keys: readonly Key[],
+	idOf: (key: Key) => unknown,
+): Key[] => [
 	...new Map(
-		keys.map((held) => [
-			JSON.stringify([
-				(held as Partial<WrittenKey>).to,
-				held.at,
-				held.key,
-				held.value,
-			]),
-			{ ...held, under: [] },
-		]),
+		keys.map((held) => [JSON.stringify(idOf(held)), { ...held, under: [] }]),
 	).values(),
 ];
+
+/**
+ * The keys written, one of each: what a use case writes twice says the same
+ * to who calls it. A key written with many values is told once, so that calls
+ * of calls do not multiply them.
+ */
+function distinctWrites(keys: readonly WrittenKey[]): WrittenKey[] {
+	const placeOfKey = ({ to, at, key }: WrittenKey) => [to, at, key];
+	const single = oneOf(keys, (held) => [...placeOfKey(held), held.value]);
+	const values = Map.groupBy(single, (held) =>
+		JSON.stringify(placeOfKey(held)),
+	);
+	return [...values.values()].flatMap((held) => {
+		const [first] = held;
+		return first === undefined || held.length <= MAX_VALUES
+			? held
+			: [{ ...first, value: SEVERAL }];
+	});
+}
+
+/** The same of the keys set on what a use case was given: with too many, each key of the input is told whole. */
+function distinctGiven(keys: readonly ChangedKey[]): ChangedKey[] {
+	const single = oneOf(keys, ({ at, key, value }) => [at, key, value]);
+	if (single.length <= MAX_GIVEN) return single;
+	const whole = single.map((held) => {
+		const at = held.at.slice(0, 2);
+		return { ...held, at, key: `$${at.join(".")}`, value: SEVERAL };
+	});
+	return oneOf(whole, ({ at }) => at);
+}
+
+/** What the use cases a spec declares did, read once each. */
+const RAN = new WeakMap<Declared, Map<Json, Ran>>();
 
 /** A value of a called use case, as the one that calls it with `input` gives it. */
 function givenBy(value: unknown, input: unknown): unknown {
@@ -154,14 +193,18 @@ function givenBy(value: unknown, input: unknown): unknown {
  * What the steps of `useCase` set before each of them, the use cases they
  * call included. A comparison of a key that an earlier step set says nothing
  * of the row as it was found: it compares what the use case has just put
- * there. `written` is what was written before the use case ran.
+ * there. `written` is what was written before the use case ran. The use
+ * cases called are read once for each `declared`: give the same one for the
+ * same spec.
  */
 export function changedKeysOf(
 	useCase: Json,
 	declared: Declared,
 	written: readonly WrittenKey[] = [],
 ): ChangedBefore {
-	return changesOf(useCase, declared, written, new Map()).before;
+	const ran = RAN.get(declared) ?? new Map<Json, Ran>();
+	RAN.set(declared, ran);
+	return changesOf(useCase, declared, written, ran).before;
 }
 
 /** `changedKeysOf`, with what `useCase` did in the end; `ran` has the use cases already read. */
@@ -177,14 +220,15 @@ function changesOf(
 		: {};
 	const befores = new Map<Json, Before>();
 	const entityNamed = (dependency: unknown): string => {
-		const named = dependencies[String(dependency)] ?? dependency;
-		return String(declared(String(named))?.entity ?? named);
+		const name = nameOf(dependency);
+		const named = nameOf(dependencies[name]) || name;
+		return nameOf(declared(named)?.entity) || named;
 	};
 	/** What the use case a step calls does. */
 	const ranBy = (step: Json): Ran => {
 		const called =
 			typeof step.call === "string"
-				? declared(String(dependencies[step.call]))
+				? declared(nameOf(dependencies[step.call]))
 				: undefined;
 		if (called === undefined) return NOTHING_RAN;
 		const known = ran.get(called);
@@ -197,6 +241,28 @@ function changesOf(
 				: ranByGeneric(called, declared);
 		ran.set(called, end);
 		return end;
+	};
+
+	const steps = everyStepOf(implementation).map(({ step }) => step);
+	/** The names that only a `find` gives, each with the entity of its rows. */
+	const found = new Map<string, string | undefined>();
+	for (const { as, item, find } of steps) {
+		if (typeof item === "string") found.set(item, undefined);
+		if (typeof as !== "string") continue;
+		const entity =
+			typeof find === "string" ? entityNamed(find.split(".")[0]) : undefined;
+		found.set(
+			as,
+			found.has(as) && found.get(as) !== entity ? undefined : entity,
+		);
+	}
+	/** The row whose `id` a `build` of its entity takes: what is stored is that row. */
+	const rowOf = ({ build, values }: Json): string | undefined => {
+		const id = isObject(values) ? values.id : undefined;
+		if (!isReference(id) || !id.endsWith(".id")) return undefined;
+		const row = id.slice(0, -".id".length);
+		const entity = found.get(row.slice(1).split(".")[0] ?? "");
+		return entity !== undefined && entity === build ? row : undefined;
 	};
 
 	const visit = (
@@ -241,9 +307,13 @@ function changesOf(
 		}
 		if (typeof step.update === "string" && isReference(step.value)) {
 			const place = placeOf(step.value, same);
-			for (const { built: _, ...change } of changed) {
+			for (const { built: _, kept, ...change } of changed) {
 				const at = innerOf(place, change.at);
-				if (at) written.push({ ...change, at, to: entityNamed(step.update) });
+				// The id says which row it is, and what was read from storage is written already.
+				if (at === undefined || kept || at[0] === "id" || at[0] === DEEP) {
+					continue;
+				}
+				written.push({ ...change, at, to: entityNamed(step.update) });
 			}
 		}
 		if (typeof step.patch === "string" && isObject(step.set)) {
@@ -321,6 +391,7 @@ function changesOf(
 			}
 		}
 		if (step.build !== undefined && isObject(step.values)) {
+			const row = rowOf(step);
 			for (const [key, value] of Object.entries(step.values)) {
 				const read = isReference(value) ? reading(value, nested, false) : [];
 				for (const change of read) others.push({ ...change, at: [as, key] });
@@ -328,10 +399,13 @@ function changesOf(
 				if (read.some(({ built }) => built)) continue;
 				others.push({
 					at: [as, key],
-					key: `${String(step.build)}.${key}`,
+					key: `${nameOf(step.build)}.${key}`,
 					value,
 					under,
 					built: true,
+					...(row !== undefined && value === `${row}.${key}`
+						? { kept: true }
+						: {}),
 				});
 			}
 		}
@@ -391,7 +465,6 @@ function changesOf(
 			? []
 			: reading(reference, before, true);
 	};
-	const steps = everyStepOf(implementation).map(({ step }) => step);
 	return {
 		before: Object.assign(read, {
 			picked: (step: Json, dependency: string, keys: readonly string[]) => {
@@ -405,9 +478,9 @@ function changesOf(
 			entityOf: entityNamed,
 		}),
 		end: {
-			written: distinct(end.written),
-			given: distinct(
-				end.changed.filter(({ at }) => at[0] === "input" && at.length > 2),
+			written: distinctWrites(end.written),
+			given: distinctGiven(
+				end.changed.filter(({ at }) => at[0] === "input" && at.length > 1),
 			),
 			entities: new Set(
 				steps.flatMap((step) => [
@@ -425,7 +498,7 @@ function changesOf(
 
 /** What a standard use case did: `update` writes what its input gives, told by a key with no place. */
 function ranByGeneric({ generic, repository }: Json, declared: Declared): Ran {
-	const entity = declared(String(repository))?.entity;
+	const entity = declared(nameOf(repository))?.entity;
 	if (typeof entity !== "string") return NOTHING_RAN;
 	return {
 		written:

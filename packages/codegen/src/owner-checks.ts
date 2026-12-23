@@ -1,4 +1,4 @@
-import { changedKeysOf, type WrittenKey } from "./changed-keys";
+import { changedKeysOf, type Declared, type WrittenKey } from "./changed-keys";
 import { ensuredErrorOf, everyStepOf, outcomeOfTry } from "./nested-steps";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -81,6 +81,8 @@ export interface Checked {
 	readonly key: string;
 	/** Whether the context key says who the caller is, and not only their tenant. */
 	readonly callerKey: (key: string) => boolean;
+	/** The use case an output serves, whose context `callerKey` is of; none for that one. */
+	readonly caller?: string;
 	/** Where the step that reaches the row is; none for a row given to the use case. */
 	readonly at?: Path;
 	/** The input keys that hold the caller, as `access.owner` checks. */
@@ -120,25 +122,80 @@ function checksOf(step: Json): { value: unknown; equal: boolean }[] {
 }
 
 /**
+ * How many use cases are read for the notes of one spec. A use case is read
+ * again for each way it is called; past this, a check is taken as missing.
+ */
+const MAX_READ = 5_000;
+
+/** What was read of a spec: its declarations, and whether each use case checks its caller, by how it was called. */
+interface ReadScope {
+	readonly declared: Declared;
+	readonly checks: Map<string, boolean>;
+}
+const READ = new WeakMap<Scope, ReadScope>();
+
+function readOf(scope: Scope): ReadScope {
+	const known = READ.get(scope);
+	if (known !== undefined) return known;
+	const read: ReadScope = {
+		declared: (name) => scope.decls.get(name)?.spec,
+		checks: new Map(),
+	};
+	READ.set(scope, read);
+	return read;
+}
+
+/**
  * Whether the steps of `useCase` compare the row with the caller: a condition
  * (`ensure`, `when` or `cases`) with something of both in one comparison, or
  * code that is given both. A value a step gives carries what the step was
  * given, so a membership found by the row and the caller counts once it is
  * checked; one that nothing checks does not, nor does a caller or a tenant on
  * its own. What an `equals` holds equal to the row is as the row. A key an
- * earlier step set is no longer what the row held, so nothing it is in counts;
- * `written` has those set before the use case is called.
+ * earlier step set is no longer what the row held, so nothing it is in counts.
  */
-export function comparesCaller(
+export const comparesCaller = (
 	useCase: Decl,
 	scope: Scope,
-	{ row, key, at, callerKey, callerInputs }: Checked,
-	seen: ReadonlySet<string> = new Set(),
-	written: readonly WrittenKey[] = [],
+	checked: Checked,
+): boolean => comparesIn(useCase, scope, checked, []);
+
+/**
+ * `comparesCaller` for a use case that is called after `written` was. One
+ * that calls itself, which no valid spec has, checks nothing.
+ */
+function comparesCalled(
+	useCase: Decl,
+	scope: Scope,
+	checked: Checked,
+	written: readonly WrittenKey[],
 ): boolean {
-	if (seen.has(useCase.name)) return false;
+	const { checks } = readOf(scope);
+	const places = new Set(written.map(({ to, at }) => JSON.stringify([to, at])));
+	const id = JSON.stringify([
+		useCase.name,
+		checked.key,
+		[...checked.row].sort(),
+		[...checked.callerInputs].sort(),
+		[...places].sort(),
+		checked.caller,
+	]);
+	const known = checks.get(id);
+	if (known !== undefined) return known;
+	if (checks.size >= MAX_READ) return false;
+	checks.set(id, false);
+	const compares = comparesIn(useCase, scope, checked, written);
+	checks.set(id, compares);
+	return compares;
+}
+
+function comparesIn(
+	useCase: Decl,
+	scope: Scope,
+	{ row, key, at, caller, callerKey, callerInputs }: Checked,
+	written: readonly WrittenKey[],
+): boolean {
 	const { spec } = useCase;
-	const within = new Set([...seen, useCase.name]);
 	const dependencies = isObject(spec.dependencies) ? spec.dependencies : {};
 	const placed = everyStepOf(spec.implementation);
 	const steps = placed.map(({ step }) => step);
@@ -147,11 +204,7 @@ export function comparesCaller(
 		.map(({ step }) => step);
 	const ofRow = new Set(row);
 	const ofCaller = new Set([...callerInputs].map((name) => `$input.${name}`));
-	const changed = changedKeysOf(
-		spec,
-		(name) => scope.decls.get(name)?.spec,
-		written,
-	);
+	const changed = changedKeysOf(spec, readOf(scope).declared, written);
 	/** The references of `step` in `value` that still hold what was found. */
 	const readBy = (step: Json, value: unknown) =>
 		referencesOf(value).flatMap((reference) => {
@@ -250,16 +303,16 @@ export function comparesCaller(
 					(options.owner !== undefined || options.before !== undefined)
 				);
 			}
-			return comparesCaller(
+			return comparesCalled(
 				called,
 				scope,
 				{
 					row: new Set(rows.map((name) => `$input.${name}`)),
 					key,
+					caller: caller ?? useCase.name,
 					callerKey,
 					callerInputs: new Set(inputs(isCaller)),
 				},
-				within,
 				changed.written(step),
 			);
 		})
