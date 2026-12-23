@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
 	applicationOf,
 	blueprintOf,
@@ -59,7 +59,7 @@ const deletedAt = "2026-01-02T00:00:00.000Z";
 describe.skipIf(!endpoint)(
 	"SEC-105: a rewrite keeps what was written after its page was read",
 	() => {
-		test("reads the row again, brings it up and writes it", async () => {
+		beforeAll(async () => {
 			await client.send(
 				new CreateTableCommand({
 					TableName,
@@ -74,6 +74,9 @@ describe.skipIf(!endpoint)(
 					],
 				}),
 			);
+		});
+
+		test("reads the row again, brings it up and writes it", async () => {
 			const provider = dynamoDbProvider({
 				table: TableName,
 				client,
@@ -150,6 +153,58 @@ describe.skipIf(!endpoint)(
 			calls.length = 0;
 			await app.migrate({ mode: "apply" });
 			expect(calls).toEqual(["migrate", "findMany"]);
+		});
+
+		test("a number with more digits than JavaScript reads is compared as stored", async () => {
+			class Meter extends entityOf(
+				blueprintOf((ctx) => ({
+					total: ctx.number,
+					label: ctx.string.with({ fill: "none" }),
+				})),
+				{ name: "Meter" },
+			) {}
+			const provider = dynamoDbProvider({
+				table: TableName,
+				client,
+				indexes: false,
+			});
+			const raw = {
+				entity: Meter,
+				name: "MeterRepository",
+				unique: ["id"],
+				indexes: {},
+				env: {},
+			} as unknown as RepositoryContext;
+			for (const id of [a, b]) {
+				await provider.insert(raw, { id, createdAt, total: 100000.1 });
+				// Added in decimal: 100000.4333333333333333.
+				await provider.increment?.(raw, id, { total: 1 / 3 });
+			}
+			let ran = false;
+			const app = applicationOf({
+				name: "energy",
+				entities: { Meter },
+				repositories: {
+					Meters: repositoryOf({ entity: Meter, actions: ["findMany"] }),
+				},
+				provider: wrapProvider(provider as IRepositoryProvider, {
+					async around({ operation }, next) {
+						const result = await next();
+						if (operation === "findMany" && !ran) {
+							ran = true;
+							await provider.increment?.(raw, b, { total: 1 });
+						}
+						return result;
+					},
+				}),
+			});
+			await app.migrate({ mode: "apply" });
+			const rows = await provider.findMany(raw, {
+				orderBy: [{ key: "id", direction: "asc" }],
+			});
+			expect(rows).toMatchObject([{ label: "none" }, { label: "none" }]);
+			expect(rows[0]?.total).toBeCloseTo(100000.43333333333, 9);
+			expect(rows[1]?.total).toBeCloseTo(100001.43333333333, 9);
 		});
 	},
 );

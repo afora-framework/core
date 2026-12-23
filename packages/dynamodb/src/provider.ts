@@ -16,11 +16,12 @@ import type {
 } from "@afora/core/adapters";
 import {
 	matchesQuery,
+	sameValue,
 	selectRows,
 	sequenceCounterOf,
 	sequenceNumberOf,
 } from "@afora/core/adapters";
-import type { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { type DynamoDBClient, GetItemCommand } from "@aws-sdk/client-dynamodb";
 import {
 	BatchGetCommand,
 	DeleteCommand,
@@ -37,6 +38,7 @@ import {
 	byteLength,
 	counterKey,
 	entityPk,
+	exactNumber,
 	indexPartitionOf,
 	indexSortKeyOf,
 	isPresent,
@@ -45,12 +47,14 @@ import {
 	MAX_SORT_KEY_BYTES,
 	markerOf,
 	markersOf,
+	readNumber,
 	SCOPED_MARKERS,
 	scopedMarkersOf,
 	scopedUniquePk,
 	storable,
 	tenantOfMarkers,
 	uniquePk,
+	valueOfAttribute,
 } from "./encoding";
 import { backoffOf, writeFailureOf } from "./errors";
 import {
@@ -988,6 +992,30 @@ export function dynamoDbProvider(
 			if (Item) return Item as EntityItem;
 		}
 		return undefined;
+	}
+
+	/**
+	 * The data stored for `item`, with every digit of its numbers, while it
+	 * reads as `row`. DynamoDB adds in decimal, up to 38 digits, so an
+	 * `increment` may leave more of them than a JavaScript number has, and a
+	 * condition on what was read would never hold.
+	 */
+	async function exactly(
+		{ pk, sk }: EntityItem,
+		row: RepositoryData,
+	): Promise<unknown> {
+		const { Item } = await db.send(
+			new GetItemCommand({
+				TableName,
+				Key: { pk: { S: pk }, sk: { S: sk } },
+				ConsistentRead: true,
+			}),
+		);
+		const data = Item?.data;
+		return data !== undefined &&
+			sameValue(valueOfAttribute(data, readNumber), row)
+			? valueOfAttribute(data, exactNumber)
+			: undefined;
 	}
 
 	const batchGet = (context: RepositoryContext, keys: readonly ItemKey[]) =>
@@ -2134,11 +2162,26 @@ export function dynamoDbProvider(
 				const id = idOf(context, value);
 				const { expectedVersion: expected, [EXPECTED_ROW]: row } = options;
 				await assertMoved(context);
+				const conflict = () =>
+					new RepositoryConcurrencyConflict({
+						source: context.name,
+						details: {
+							id,
+							expected: typeof row?.version === "number" ? row.version : 1,
+						},
+					});
+				// `row`, then what is stored for it: the condition of a first write
+				// that failed may be right but for the digits JavaScript leaves out.
+				let held: unknown = row;
 				for (let attempt = 1; attempt <= attempts; attempt++) {
 					const previous = await getItem(context, id);
 					if (!previous) throw notFound(context, id);
 					assertTenant(context, previous.data);
 					assertMarkers(context, previous);
+					if (row !== undefined && attempt > 1) {
+						held = await exactly(previous, row);
+						if (held === undefined) throw conflict();
+					}
 					const actual = previous.data.version;
 					// An item stored before the entity was versioned holds no
 					// version: it reads back as version 1, so 1 matches it.
@@ -2161,18 +2204,9 @@ export function dynamoDbProvider(
 						...(expected === undefined
 							? []
 							: [["version", expected, expected === 1] as const]),
-						...(row === undefined ? [] : [[undefined, row] as const]),
+						...(row === undefined ? [] : [[undefined, held] as const]),
 					];
 					if (await replace(context, previous, value, equal)) return;
-					if (row !== undefined) {
-						throw new RepositoryConcurrencyConflict({
-							source: context.name,
-							details: {
-								id,
-								expected: typeof row.version === "number" ? row.version : 1,
-							},
-						});
-					}
 				}
 				exhausted(context, "update");
 			},

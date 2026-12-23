@@ -8,6 +8,9 @@
  * - counter of a sequence: `pk = S#<JSON of [context.name, counter]>`, `sk = "n"`
  */
 
+import type { AttributeValue } from "@aws-sdk/client-dynamodb";
+import { NumberValue } from "@aws-sdk/lib-dynamodb";
+
 /** The partition of the entities of a repository. */
 export const entityPk = (name: string): string => `E#${name}`;
 
@@ -151,6 +154,38 @@ export function storable(value: unknown): unknown {
 		return copy;
 	}
 	return value;
+}
+
+/** The value of `attribute`, each of its numbers given by `number`. */
+export function valueOfAttribute(
+	attribute: AttributeValue,
+	number: (text: string) => unknown,
+): unknown {
+	const { S, N, BOOL, B, L, M, SS, NS, BS } = attribute;
+	const each = (item: AttributeValue) => valueOfAttribute(item, number);
+	if (S !== undefined) return S;
+	if (N !== undefined) return number(N);
+	if (BOOL !== undefined) return BOOL;
+	if (L !== undefined) return L.map(each);
+	if (M !== undefined)
+		return Object.fromEntries(
+			Object.entries(M).map(([key, item]) => [key, each(item)]),
+		);
+	if (B !== undefined) return B;
+	if (SS !== undefined) return new Set(SS);
+	if (NS !== undefined) return new Set(NS.map(number));
+	return BS === undefined ? null : new Set(BS);
+}
+
+/** A number with every digit it is stored with, to be sent back as it is. */
+export const exactNumber = (text: string): unknown => NumberValue.from(text);
+
+/** A number as the document client reads it: a `bigint` beyond the safe integers. */
+export function readNumber(text: string): unknown {
+	const value = Number(text);
+	return Math.abs(value) > Number.MAX_SAFE_INTEGER && /^-?[0-9]+$/.test(text)
+		? BigInt(text)
+		: value;
 }
 
 /** The size in bytes of `text` as UTF-8. */
