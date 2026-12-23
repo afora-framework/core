@@ -3,20 +3,13 @@ import {
 	changedBy,
 	changedKeysOf,
 	ensuredErrorOf,
-	everyStepOf,
 	keptFromCaller,
 	outcomeOfTry,
 	type ResolvedSpec,
 	type Spec,
 } from "@afora/codegen";
 import { lockLines } from "./held-rows";
-import {
-	type Reach,
-	reachBeyond,
-	reachesOf,
-	scopesBeyond,
-	shown,
-} from "./reach";
+import { type Reach, reachBeyond, reachesOf, shown } from "./reach";
 import { isObject, keysWith, objects, strings, withInherited } from "./receipt";
 import { createIn } from "./step-kind";
 
@@ -714,11 +707,13 @@ const CATCHING = [
 	"run",
 ] as const;
 
-/** The steps of one kind over one entity, service or use case, and what each `catch` of them maps. */
+/** The steps of one kind, those over one entity when it is a repository they name, and what each `catch` of them maps. */
 interface Caught {
 	/** How the steps are told. */
 	readonly told: string;
 	readonly steps: number;
+	/** How many of them throw `error` as far as the spec says. */
+	readonly throwing: (error: string) => number;
 	/** The 409s one of them may throw, whatever is around it. */
 	readonly throws: ReadonlySet<string>;
 	readonly errors: readonly {
@@ -745,24 +740,32 @@ function entriesFor({ catch: entries }: Json, error: string): Json[] {
 	return last < 0 ? named : named.slice(0, last + 1);
 }
 
-/** The exception the steps of an entry always end with: that of an `ensure` that cannot hold, with nothing before it that may return. */
-function alwaysThrown({ steps }: Json): string | undefined {
+/**
+ * The 409s one of which the steps of an entry always throw: they start with
+ * an `ensure` that cannot hold, or with others that throw a 409 before it.
+ * Any other step may throw something else first.
+ */
+function alwaysThrown(
+	{ steps }: Json,
+	conflicts: ReadonlySet<string>,
+): readonly string[] | undefined {
+	const thrown: string[] = [];
 	for (const step of Array.isArray(steps) ? steps : []) {
-		if (!isObject(step)) return undefined;
+		const error = isObject(step) ? ensuredErrorOf(step) : undefined;
+		if (error === undefined || !conflicts.has(error)) return undefined;
+		thrown.push(error);
 		const never =
 			(step.ensure === "true" && step.value === false) ||
 			(step.ensure === "false" && step.value === true);
-		if (never && step.when === undefined) return ensuredErrorOf(step);
-		const inside = everyStepOf({ steps: [step] });
-		if (inside.some((held) => held.step.return !== undefined)) return undefined;
+		if (never && step.when === undefined) return thrown;
 	}
 	return undefined;
 }
 
 /**
  * What becomes of a 409 `error` inside `tries`, the innermost first: whether
- * the steps after one of them go on, or it returns, in place of the 409. An
- * entry that always throws a 409 still answers one.
+ * the steps after one of them may go on, or it may return, in place of the
+ * 409. An entry that always throws a 409 still answers one.
  */
 function outcomeIn(
 	tries: readonly Json[],
@@ -772,20 +775,24 @@ function outcomeIn(
 	let errors = new Set([error]);
 	for (const tried of tries) {
 		const next = new Set<string>();
+		let returns = false;
 		for (const held of errors) {
 			const entries = entriesFor(tried, held);
-			for (const entry of entries) {
-				const thrown = alwaysThrown(entry);
-				if (thrown === undefined || !conflicts.has(thrown)) {
-					return outcomeOfTry(tried, held);
+			for (const { steps, ...entry } of entries) {
+				const thrown = alwaysThrown({ steps }, conflicts);
+				if (thrown === undefined) {
+					// Its `when` may hold, so what its steps do counts.
+					const alone = { catch: [{ steps }] };
+					if (outcomeOfTry(alone, held) !== "returns") return "goes on";
+					returns = true;
 				}
-				next.add(thrown);
+				for (const other of thrown ?? []) next.add(other);
+				// None may take it, as with every entry under a `when`.
+				if (entry.when !== undefined) next.add(held);
 			}
-			// None may take it, as with every entry under a `when`.
-			if (entries.at(-1)?.when !== undefined || entries.length === 0) {
-				next.add(held);
-			}
+			if (entries.length === 0) next.add(held);
 		}
+		if (returns) return "returns";
 		errors = next;
 	}
 	return "passes";
@@ -824,7 +831,10 @@ const namedBy = (step: Json, kind: (typeof CATCHING)[number]): string => {
 	return kind === "find" ? (named.split(".")[0] ?? "") : named;
 };
 
-/** The steps of a use case that may catch an error, by their kind and what they are over. */
+/** The kinds of step that name a use case or code: another one may do the same. */
+const CODE: readonly string[] = ["call", "service", "run"];
+
+/** The steps of a use case that may catch an error, by their kind and, when they name a repository, its entity. */
 function caughtIn(
 	name: string,
 	useCase: Json,
@@ -834,26 +844,23 @@ function caughtIn(
 	const dependencies = isObject(useCase.dependencies)
 		? useCase.dependencies
 		: {};
-	/** What code throws, known only when an entry of a `try` names it: a 409 the spec declares. */
-	const thrownByCode = (
-		step: Json,
-		kind: (typeof CATCHING)[number],
-		tries: readonly Json[],
-	): string[] => {
+	/** Whether a step runs code, which may throw any 409 the spec declares. */
+	const isCode = (step: Json, kind: (typeof CATCHING)[number]): boolean => {
 		const called =
 			kind === "call"
 				? declared(shown(dependencies[namedBy(step, kind)]))?.implementation
 				: undefined;
-		const isCode =
+		return (
 			kind === "service" ||
 			kind === "run" ||
-			(isObject(called) && called.import !== undefined);
-		return isCode ? namedIn(tries).filter((error) => conflicts.has(error)) : [];
+			(isObject(called) && called.import !== undefined)
+		);
 	};
 	const all = triedStepsOf(useCase);
 	return CATCHING.flatMap((kind) => {
 		const some = all.filter(([step]) => isKind(step, kind));
 		const groups = Map.groupBy(some, ([step]) => {
+			if (CODE.includes(kind)) return "";
 			const named = namedBy(step, kind);
 			const declaration = shown(dependencies[named] ?? named);
 			return shown(declared(declaration)?.entity ?? declaration);
@@ -863,6 +870,13 @@ function caughtIn(
 			{
 				told: `${name} ${plural(kind)}`,
 				steps: held.length,
+				throwing: (error) =>
+					held.filter(
+						([step]) =>
+							isCode(step, kind) ||
+							throws(step, kind, useCase).includes(error) ||
+							caughtBy(step).some(([from]) => from === error),
+					).length,
 				throws: new Set(
 					held.flatMap(([step]) => [...throws(step, kind, useCase)]),
 				),
@@ -875,7 +889,10 @@ function caughtIn(
 							: [
 									...new Set([
 										...thrownHere,
-										...thrownByCode(step, kind, tries),
+										// Known only when an entry of the `try` names it.
+										...(isCode(step, kind)
+											? namedIn(tries).filter((error) => conflicts.has(error))
+											: []),
 									]),
 								];
 					return [
@@ -1160,7 +1177,17 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 	};
 	const throws = throwsOf(spec, reading);
 	const kept = keptFromCaller(spec);
-	const reaches = reachesOf(spec, useCases);
+	const operations = new Map(
+		objects(spec.commands).flatMap(([command, { useCases }]) =>
+			Object.entries(isObject(useCases) ? useCases : {}).map(
+				([operation, named]): [string, string] => {
+					const id = `${command}.${operation}`;
+					return [id, typeof named === "string" ? named : id];
+				},
+			),
+		),
+	);
+	const reaches = reachesOf(spec, useCases, operations);
 	const declared = new Set([
 		...useCases.flatMap(([name, useCase]) => [
 			...accessLines(name, useCase.access),
@@ -1223,16 +1250,7 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 		),
 		conflicts: conflicts.names,
 		reaches,
-		operations: new Map(
-			objects(spec.commands).flatMap(([command, { useCases }]) =>
-				Object.entries(isObject(useCases) ? useCases : {}).map(
-					([operation, named]): [string, string] => {
-						const id = `${command}.${operation}`;
-						return [id, typeof named === "string" ? named : id];
-					},
-				),
-			),
-		),
+		operations,
 		heldTo: (name) => {
 			const useCase = byName.get(name);
 			if (useCase === undefined) return [];
@@ -1292,25 +1310,19 @@ const limitsBeyond = (held: Held, other: Held, any: boolean): string[] =>
 	});
 
 /**
- * What the operations that run another use case in `other` lose: the scope
- * they reached an entity by, and what the one they ran asked of its caller.
- * One whose use case is gone has the lines of it for the second.
+ * The operations that run another use case in `other`, one that asks less of
+ * its caller. One whose use case is gone has the lines of it; the scope an
+ * entity is reached by has its own.
  */
 const operationsBeyond = (held: Held, other: Held): string[] =>
 	[...held.operations].flatMap(([operation, name]) => {
 		const theirs = other.operations.get(operation);
-		if (theirs === undefined || theirs === name) return [];
-		const asksLess =
-			other.reaches.has(name) &&
-			beyond(held.heldTo(name), other.heldTo(theirs)).length > 0;
-		return [
-			...scopesBeyond(
-				operation,
-				held.reaches.get(name),
-				other.reaches.get(theirs),
-			),
-			...(asksLess ? [`access: ${operation} runs ${name}`] : []),
-		];
+		return theirs === undefined ||
+			theirs === name ||
+			!other.reaches.has(name) ||
+			beyond(held.heldTo(name), other.heldTo(theirs)).length === 0
+			? []
+			: [`access: ${operation} runs ${name}`];
 	});
 
 /** The 409s that `after` catches as an exception that is not one, in a step that answered them in `before`. */
@@ -1330,7 +1342,11 @@ const caughtAway = (before: Held, after: Held): string[] => [
 					).length;
 				const [was, is] = [away(old, before), away(now, after)];
 				// One more step that catches it takes nothing from the others.
-				return is > was && now.steps - is < old.steps - was
+				// Nor does one more that throws none, as far as the spec says.
+				const fewer =
+					now.steps - is < old.steps - was ||
+					now.throwing(conflict) - is < old.throwing(conflict) - was;
+				return is > was && fewer
 					? [`409: ${old.told} with ${conflict} not caught as another status`]
 					: [];
 			}),

@@ -1037,6 +1037,33 @@ describe("guarantees", () => {
 			]);
 		});
 
+		test("a job and a subscription reach what the operation they run does, told once", () => {
+			const spec = (kind: string, run: string, open = "Every") =>
+				using(
+					{ One: reaching(["Mine"]), Every: reaching(["All"]) },
+					{
+						commands: { Rows: { useCases: { mine: "One", all: open } } },
+						[kind]: { sync: { run } },
+					},
+				);
+			for (const [kind, run] of [
+				["jobs", "Rows.mine"],
+				["jobs", "One"],
+				["subscriptions", "Rows.mine"],
+			] as const) {
+				expect(between(spec(kind, run), spec(kind, "Rows.all")).lost).toEqual([
+					`tenant: ${kind}.sync reaches Row only by teamId = teamId`,
+				]);
+			}
+			// The operation is what changed, and not the job.
+			expect(
+				between(spec("jobs", "Rows.all", "One"), spec("jobs", "Rows.all")).lost,
+			).toEqual(["tenant: Rows.all reaches Row only by teamId = teamId"]);
+			expect(
+				between(spec("jobs", "One"), spec("jobs", "Rows.mine")).lost,
+			).toEqual([]);
+		});
+
 		test("repositories that name each other are read in any order", () => {
 			const of = (order: string[]) => {
 				const held: Record<string, object> = {
@@ -1237,6 +1264,48 @@ describe("guarantees", () => {
 			}
 		});
 
+		test("a build of what another one kept, for another row, sets its keys", () => {
+			const build = (as: string, id: string, from: string) => ({
+				build: "Row",
+				values: { id, ownerId: `${from}.ownerId` },
+				as,
+			});
+			const mine = { find: "rows.findById", args: ["$input.o"], as: "mine" };
+			const set = (id: string) => [
+				mine,
+				build("next", "$mine.id", "$mine"),
+				build("last", id, "$next"),
+				{ update: "rows", value: "$last" },
+			];
+			expect(lost([mine, ...own], [...set("$input.id"), ...own])).toHaveLength(
+				1,
+			);
+			expect(lost([mine, ...own], [...set("$next.id"), ...own])).toEqual([]);
+		});
+
+		test.each([2, 64, 65, 200])(
+			"a call that sets %i keys of a row it is given, stored after, is told",
+			(count) => {
+				const set = Array.from({ length: count }, (_, index) => ({
+					change: "$input.post",
+					key: index === 0 ? "ownerId" : `k${index}`,
+					value: "$context.userId",
+				}));
+				const spec = (list: object[]) => {
+					const { repositories, useCases } = edit(list);
+					const Take = { implementation: { steps: set } };
+					return { repositories, useCases: { ...useCases, Take } };
+				};
+				const taken = call("take", { post: "$row" });
+				const store = { update: "rows", value: "$row" };
+				const told = [expect.stringMatching(/^owner: Edit ensures /)];
+				expect(
+					between(spec([ROW, ...own]), spec([ROW, taken, store, ...own])).lost,
+				).toEqual(told);
+				expect(between(spec(own), spec([ROW, taken, MINE])).lost).toEqual(told);
+			},
+		);
+
 		const LIMIT = 20_000;
 		const leveled = (depth: number, stepsOf: (level: number) => object[]) => {
 			const useCases: Record<string, object> = {
@@ -1330,11 +1399,16 @@ describe("guarantees", () => {
 						rows: "Rows",
 						notes: "Notes",
 						make: "Make",
+						remake: "Remake",
 						safe: "Safe",
 					},
 					implementation: { steps: list },
 				},
 				Make: {
+					dependencies: { rows: "Rows" },
+					implementation: { steps: [SAVE] },
+				},
+				Remake: {
 					dependencies: { rows: "Rows" },
 					implementation: { steps: [SAVE] },
 				},
@@ -1390,15 +1464,42 @@ describe("guarantees", () => {
 				[{ ...never, error: "NotFound" }],
 				[{ when: "$input.x", return: {} }, never],
 				[{ cases: "$input.x", present: [never] }],
+				[{ ...never, value: "$input.x", error: "NotFound" }, never],
+				[{ call: "safe", input: {} }, never],
 			]) {
 				expect(lost([SAVE], attempt(SAVE, [UNIQUE], steps))).toEqual(line);
 			}
 			expect(lost([SAVE], attempt(SAVE, [UNIQUE], [never]))).toEqual([]);
+			const maybe = { ...never, value: "$input.x" };
+			expect(lost([SAVE], attempt(SAVE, [UNIQUE], [maybe, never]))).toEqual([]);
 			// The 409 it throws may be taken by the try around it.
 			const inner = attempt(SAVE, [UNIQUE], [never]);
 			expect(
 				lost([SAVE], [{ try: inner, catch: [{ on: ["Taken"], steps: [] }] }]),
 			).toContain(line[0] as string);
+		});
+
+		test("an entry that may take a 409 and returns is told", () => {
+			const [tried] = attempt(SAVE, [UNIQUE], [{ return: {} }]);
+			const [entry] = (tried as { catch: object[] }).catch;
+			const when = { ...tried, catch: [{ ...entry, when: "$input.x" }] };
+			expect(lost([SAVE], [when])).toEqual(away("creates"));
+		});
+
+		test("a 409 of another use case or service in place of the first is told", () => {
+			const make = { call: "make", input: {} };
+			const other = { call: "remake", input: {} };
+			expect(lost([make], attempt(other, [UNIQUE]))).toEqual(away("calls"));
+			// One more call, that throws none, hides nothing.
+			const safe = { call: "safe", input: {} };
+			expect(lost([make], [...attempt(make, [UNIQUE]), safe])).toContain(
+				away("calls")[0] as string,
+			);
+			const charge = { service: "pay.charge", args: [] };
+			const card = { service: "pay.chargeCard", args: [] };
+			expect(lost([charge], attempt(card, ["Taken"]))).toEqual(
+				away("services", "Taken"),
+			);
 		});
 
 		test("a key that becomes unique, or an entity versioned, takes no 409 from a try", () => {

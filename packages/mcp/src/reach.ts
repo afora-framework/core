@@ -3,7 +3,7 @@ import { isObject, objects, strings } from "./receipt";
 
 type Json = Record<string, unknown>;
 
-/** What a use case, a repository, a team, a job or a subscription reaches the rows of entities by. */
+/** What a use case, an operation, a repository, a team, a job or a subscription reaches the rows of entities by. */
 export interface Reach {
 	/** How it is told. */
 	readonly told: string;
@@ -62,11 +62,13 @@ function namesOf(useCase: Json): string[] {
 /**
  * What each declaration of `spec` that names repositories reaches: a use case
  * by its repository, its dependencies, its options, the jobs it enqueues and
- * the use cases it calls; a repository by its `relations` too.
+ * the use cases it calls; a repository by its `relations` too; one of
+ * `operations`, and so a job or a subscription that runs it, by its use case.
  */
 export function reachesOf(
 	spec: Json,
 	useCases: readonly (readonly [string, Json])[],
+	operations: ReadonlyMap<string, string>,
 ): ReadonlyMap<string, Reach> {
 	const repositories = new Map(objects(spec.repositories));
 	const reaches = new Map<string, Reach>();
@@ -100,6 +102,7 @@ export function reachesOf(
 		return scopes;
 	};
 	for (const [name, useCase] of useCases) declare(name, name, namesOf(useCase));
+	for (const [name, useCase] of operations) declare(name, name, [useCase]);
 	for (const [name, { relations }] of repositories) {
 		declare(name, name, strings(relations));
 	}
@@ -120,7 +123,7 @@ export function reachesOf(
  * The entities `held` reaches by a scope only, and `theirs` by another or by
  * none, told of `who`. One it no longer reaches is no loss.
  */
-export const scopesBeyond = (
+const scopesBeyond = (
 	who: string,
 	held: Reach | undefined,
 	theirs: Reach | undefined,
