@@ -18,6 +18,10 @@
 - A deadlock on Postgres is thrown as `RepositoryDeadlock` of `@afora/core` (#606).
 - Synchronous SQLite: two providers over one client take turns together, so what one writes stays out of a transaction of the other. What the work of a transaction asks of the other provider runs in that transaction. `migrate` and the journal take turns as well, so an open transaction that is undone leaves what they wrote, and a journal undone with its transaction is made again.
 - The backfill of `app.migrate` rewrites each row in a transaction that holds it (`FOR NO KEY UPDATE` on Postgres) and compares it with the row that was read, on Postgres and synchronous SQLite. On SQLite that transaction begins with `BEGIN IMMEDIATE`, so beside another process that writes the file it waits up to `busy_timeout`. An asynchronous SQLite driver, or one that runs no transaction, has no locks and rewrites as before: make the entity `versioned`, or stop the writes meanwhile ([what stays unseen](../../docs/schema-evolution.md#while-the-application-writes)).
+- `migrate`, `createTables` and the journal work on `sqlite-proxy`, whose rows are arrays: a table that exists is found with its columns and indexes, and a plan is applied once.
+- SQLite: a `numeric` column with `mode: "bigint"` is read with all its digits, and a read by id costs less.
+- A query over a table that lacks a column says to add it first, also in `app.migrate({ mode: "check" })`, which on SQLite could report rows as up to date before 27.2.0-beta.3.
+- An `increment` with `create` on an entity that expires works with a `casing`.
 
 ## 27.2.0-beta.3 — 2026-12-22
 

@@ -39,6 +39,7 @@ import {
 	type BaseSQLiteDatabase,
 	getTableConfig as sqliteConfigOf,
 } from "drizzle-orm/sqlite-core";
+import { columnNameOf, type DdlDialect, quote } from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
 import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
@@ -129,6 +130,8 @@ export interface Settings {
 	readonly mappings: WeakMap<object, Mapping>;
 	/** How the JSON columns of Postgres are read. */
 	readonly json: JsonReader;
+	/** The dialect of the database, which names the columns. */
+	readonly dialect: DdlDialect;
 }
 
 /** The default column of the schema version. */
@@ -260,18 +263,31 @@ interface Mapping {
 /**
  * The columns a read of one table selects. Drizzle names them without their
  * table, and SQLite reads a quoted name no column has as a text: `"mood"`
- * would give the value "mood" in every row. Within another expression they
- * keep the table, and a column that is missing is an error, as on Postgres.
+ * would give the value "mood" in every row. With its table, a column that is
+ * missing is an error, as on Postgres. It is written once, as every read uses
+ * it, and a `numeric` read as a `bigint` comes as text, as Drizzle reads it:
+ * the driver would round it.
  */
+const qualified = (column: Column, dialect: DdlDialect): SQL => {
+	const name = `${quote(getTableName(column.table))}.${quote(columnNameOf(column, dialect))}`;
+	return sql
+		.raw(
+			column.columnType === "SQLiteNumericBigInt"
+				? `cast(${name} as text)`
+				: name,
+		)
+		.mapWith(column);
+};
+
 const selectionOf = (
 	columns: Readonly<Record<string, Column>>,
 	postgres: boolean,
-	json: JsonReader,
+	{ json, dialect }: Settings,
 ): Record<string, Column | SQL> =>
 	Object.fromEntries(
 		Object.entries(columns).map(([key, column]) => [
 			key,
-			postgres ? readOf(column, json) : sql`${sql`${column}`}`.mapWith(column),
+			postgres ? readOf(column, json) : qualified(column, dialect),
 		]),
 	);
 
@@ -420,7 +436,7 @@ function mappingOfTable(
 		property,
 		schemaKey,
 		postgres,
-		selection: selectionOf(columns, postgres, settings.json),
+		selection: selectionOf(columns, postgres, settings),
 	};
 	settings.mappings.set(table, mapping);
 	return mapping;
@@ -1374,7 +1390,7 @@ function providerOver(
 							set:
 								fresh === undefined
 									? changes
-									: replacingExpired(mapping, changes, fresh),
+									: replacingExpired(mapping, changes, fresh, settings.dialect),
 							...(and(alive, tenant?.guard)
 								? { setWhere: and(alive, tenant?.guard) as SQL }
 								: {}),
@@ -1500,6 +1516,7 @@ function replacingExpired(
 	mapping: Mapping,
 	changes: Readonly<Record<string, unknown>>,
 	fresh: SQL,
+	dialect: DdlDialect,
 ): Record<string, unknown> {
 	const set: Record<string, unknown> = {};
 	for (const [dataKey, column] of Object.entries(mapping.columns)) {
@@ -1507,7 +1524,7 @@ function replacingExpired(
 		if (key === "id") continue;
 		const kept = Object.hasOwn(changes, key) ? changes[key] : column;
 		set[key] =
-			sql`CASE WHEN ${fresh} THEN ${kept} ELSE excluded.${sql.identifier(column.name)} END`;
+			sql`CASE WHEN ${fresh} THEN ${kept} ELSE excluded.${sql.identifier(columnNameOf(column, dialect))} END`;
 	}
 	return set;
 }
@@ -1845,6 +1862,7 @@ export function drizzleProvider(
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
 		mappings: new WeakMap(),
 		json: jsonReaderOf(db),
+		dialect: (db as Executor).dialect,
 	};
 	const eager = transactionsOver(settings, connectionOf(db), undefined);
 	const single = isSyncSqlite(db) ? singleConnection(settings, db) : undefined;

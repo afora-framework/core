@@ -116,7 +116,7 @@ const report = await app.migrate({
 	mode: "check", // or "apply"
 	destructive: false, // removing keys, and the rows of a previous name, needs true
 	pageSize: 100,
-	lock, // the committed afora.lock.json, for the plan of provider.migrate
+	lock, // of the shape the store has, for the plan of provider.migrate
 });
 report.entities.Entry;
 // { scanned, upToDate, upgraded, removalPending, invalid: [{ id, issues }], movedFromPreviousNames, removedKeys, deferred, alreadyApplied, notes?, legacyRemaining? }
@@ -174,11 +174,19 @@ The pieces above, in the order a change goes through them. The example renames `
 
 1. **Change the code.** Edit the blueprint and declare what the change needs: `renamedFrom: "fullName"` on `name`, a `fill` on `locale` (or an `upgrade` step and a higher `schemaVersion` when the change is not a key-by-key one). From this commit on, every read brings an old row up in memory, so the new code works before any row is rewritten.
 2. **Check it before merging.** `afora-codegen schema check src/app.ts#App` (with `bunx --bun`) fails CI when a change declares nothing, and prints the stub to add. Once the code declares what it needs, `afora-codegen schema lock src/app.ts#App` writes the new `afora.lock.json`; commit it with the change.
-3. **Look first.** Against the store of production, `app.migrate({ mode: "check", lock })` reads every row and reports how many would be upgraded, and in `invalid` the rows the new shape rejects (a tightened constraint, a duplicate under a new unique key), each with its issues. Fix those rows, or the declaration, before going on.
-4. **Change the store's structure, before or with the deploy.** For SQL, the columns must exist before the new code writes: run `app.migrate({ mode: "apply", lock })` with `drizzleProvider({ migrations: "apply" })` and the lock of the release that store has (the `afora.lock.json` of its commit, not the one step 2 wrote, from which nothing changed), which adds and renames them, as a step of the deploy that runs before the new code serves; or write the SQL with `migrations: { file }` and apply it with drizzle-kit in your usual migration step ([`@afora/drizzle`](../packages/drizzle/README.md#schema-evolution)). A document store (in memory, DynamoDB) needs nothing here.
-5. **Deploy.** `await app.start({ lock })` refuses to start with `SchemaLockMismatch` when the code and the committed lock disagree on something a read cannot handle (an entity renamed without `previousNames`, a `schemaVersion` that went down).
+3. **Look first.** Against the store of production, `app.migrate({ mode: "check", lock })` reads every row and reports how many would be upgraded, and in `invalid` the rows the new shape rejects (a tightened constraint, a duplicate under a new unique key), each with its issues. Fix those rows, or the declaration, before going on. In a SQL store the code reads the columns it declares, so while one is missing the check fails and names it: run this step once the columns are there, after step 4, or first on a copy of the database.
+4. **Change the store's structure, before or with the deploy.** For SQL, the columns must exist before the new code writes: run `app.migrate({ mode: "apply", lock })` with `drizzleProvider({ migrations: "apply" })`, which adds and renames them, as a step of the deploy that runs before the new code serves; or write the SQL with `migrations: { file }` and apply it with drizzle-kit in your usual migration step ([`@afora/drizzle`](../packages/drizzle/README.md#schema-evolution)). A document store (in memory, DynamoDB) needs nothing here.
+5. **Deploy.** With the lock of step 2, `await app.start({ lock })` refuses to start with `SchemaLockMismatch` when the code and the committed lock disagree on something a read cannot handle (an entity renamed without `previousNames`, a `schemaVersion` that went down).
 6. **Rewrite the rows.** `app.migrate({ mode: "apply", lock })`, from a one-off job or a deploy hook; with `migrations: "apply"`, the run of step 4 already did it. It is idempotent and resumable, so a run stopped halfway is run again. Until it runs, nothing breaks: reads keep bringing rows up. The application may serve meanwhile, except on a provider that cannot tell a row changed ([While the application writes](#while-the-application-writes)).
 7. **Remove what is gone, later.** The old keys (`fullName`) stay in the rows until a run with `destructive: true`, which you run once you no longer need the old values.
+
+**Which lock.** The `lock` of `app.migrate` is that of the version in production, whose shape the store has: the `afora.lock.json` of the previous release, not the one step 2 wrote, from which nothing changed. Take it from the history, with the tag or the commit in production:
+
+```bash
+git show v1.4.0:afora.lock.json > production.lock.json
+```
+
+With the new lock the plan is empty, and `@afora/drizzle` refuses a table that lacks a column.
 
 ## Providers
 
