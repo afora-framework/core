@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+See the [root CHANGELOG](../../CHANGELOG.md) for what changed in `@afora/core`.
+
+### Changed
+
+- **Change of behavior:** the `generation` of the record plugin `session` is sensitive, as in the core: an `update` of sessions with no other change key is `generic_unavailable`. A `list` whose `where` names it passes the validation, and is refused when the generated code is loaded (SEC-109).
+
 ## 27.1.0-rc.2 — 2026-12-22
 
 - `validateSpec` refuses `find` step query arguments that are not valid query options (with `suggestion: "where"` when the key names a field of the entity), unknown `where` keys, and invalid `limit`, `offset`, `withDeleted`, `withExpired` or `orderBy` values (#459). See the [root CHANGELOG](../../CHANGELOG.md).

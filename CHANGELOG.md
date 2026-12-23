@@ -6,6 +6,10 @@
 
 - `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
 
+### Changed
+
+- **Change of behavior:** the `generation` of the record plugin `session` is sensitive. The standard `update` over the sessions no longer takes it as input, and responses mask it (`"********"`), where they gave the number. An `update` over an entity with no other change key, and a `list` whose `where` names it, are refused when they are declared (`UseCaseUnavailable`). In TypeScript, `generation` is among the sensitive keys of `SessionRecord`. `login`, `refresh` and `logout` with `sessions`, and `session.generation` in your own code, are as they were (SEC-109).
+
 ## 27.1.0-rc.2 — 2026-12-22
 
 The second release candidate of 27.1. It fixes the two bugs found in the agent-built evaluation of 27.1.0-rc.1 (#458).
