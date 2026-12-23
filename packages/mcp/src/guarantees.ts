@@ -778,7 +778,6 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 			...ownerLines(name, useCase),
 			...signInLines(name, useCase),
 			...(useCase.idempotent === true ? [`idempotent: ${name}`] : []),
-			...lockLines(name, useCase.implementation),
 		]),
 		...[...keptFromCaller(spec)].flatMap(([name, keys]) =>
 			keys.map((key) => `access: ${name} keeps ${key} from its caller`),
@@ -812,11 +811,14 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 		),
 	]);
 	return {
-		// The same check made twice is two lines.
+		// The same check made twice is two lines, and so are two rows held.
 		lines: [
 			...declared,
 			...useCases.flatMap(([name, useCase]) =>
 				stepLines(name, useCase, conflicts.names, spec.repositories),
+			),
+			...useCases.flatMap(([name, useCase]) =>
+				lockLines(name, useCase.implementation),
 			),
 		],
 		lives: new Map(
