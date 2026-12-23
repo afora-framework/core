@@ -193,6 +193,31 @@ describe("the whole path (#642)", () => {
 		expect((await write(carla, team)).status).toBe(403);
 	});
 
+	test("the list of invitations comes in pages (#643)", async () => {
+		const carla = await signIn("carla");
+		const titles = ["Atlas", "Borealis", "Cygnus"];
+		for (const title of titles) {
+			const owner = await signIn(`owner-of-${title.toLowerCase()}`);
+			const team = await workspace(owner, title);
+			await invite(owner, carla.email, "reader", team);
+		}
+
+		const seen: string[] = [];
+		let after: string | undefined;
+		let pages = 0;
+		do {
+			const query = after ? `&after=${encodeURIComponent(after)}` : "";
+			const page = await carla.call("GET", `/my-invitations?limit=1${query}`);
+			expect(page.status).toBe(200);
+			expect(page.body.items.length).toBeLessThanOrEqual(1);
+			seen.push(...page.body.items.map((item: Json) => item.team.title));
+			after = page.body.next;
+			pages += 1;
+		} while (after !== undefined && pages < 10);
+		expect(after).toBeUndefined();
+		expect(seen.sort()).toEqual(titles);
+	});
+
 	test("an invitation revoked by a manager cannot be accepted (#643)", async () => {
 		const ana = await signIn("ana");
 		const team = await workspace(ana);
