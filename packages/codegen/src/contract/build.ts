@@ -892,7 +892,11 @@ function list(context: Context): Made {
 		{
 			...parentInput(operation.parents),
 			limit: { type: "integer", with: { min: 1, max: 100 }, optional: true },
-			offset: { type: "integer", with: { min: 0 }, optional: true },
+			offset: {
+				type: "integer",
+				with: { min: 0, max: Number.MAX_SAFE_INTEGER },
+				optional: true,
+			},
 		},
 		bare
 			? `${entity.name}[]`
