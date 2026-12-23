@@ -4,6 +4,7 @@
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
+- A use case that a job runs and that has no `route` no longer gets the warning `internal_use_case`: that is how the docs declare it (#642).
 - The record plugin `teamMember` is known: a standard use case that would read the members of every team, or go around the rules of a team, is `invalid_generic_option` (#643).
 - **`teams` in an `afora.json`,** experimental: who is in a tenant and with which role, for `teamCreate`, `teamRole` and `teamRemove`, which name a team in the option `team`. It is validated (`invalid_team`), generated into `teams.ts`, inherited, and extracted back (#643).
 - `invitations` and `verified` of a team, and `teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin`, are checked, generated and extracted. The warning `team_invite_without_limits` tells a `teamInvite` that sends as many emails as its caller asks for (#643).
