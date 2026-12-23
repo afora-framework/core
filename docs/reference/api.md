@@ -5640,7 +5640,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 108 exports.
+Tier: adapters. 109 exports.
 
 ### ApplicationDescription
 
@@ -5771,6 +5771,12 @@ an implementation.
 **Throws** {
 
 **Throws** {
+
+### IncrementBounds
+
+*interface* · tier: adapters · `import type { IncrementBounds } from "@afora/core/adapters"`
+
+Numeric bounds `increment` enforces atomically on a key's resulting value.
 
 ### InvalidJwtOptions
 
