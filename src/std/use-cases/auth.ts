@@ -13,6 +13,7 @@ import { Unauthenticated } from "../../core/output/exceptions";
 import { outputValueOf } from "../../core/output/problem";
 import { isProperty } from "../../core/property/is-property";
 import { ownInputOf, withSecretKeys } from "../../core/record/mask";
+import { recordNameOf } from "../../core/record/name";
 import { hasPlugin } from "../../core/record/plugin";
 import { RepositoryEntityNotFound } from "../../core/repository/exceptions";
 import { isRepository } from "../../core/repository/repository";
@@ -90,6 +91,25 @@ const inputKeys = new WeakMap<object, Map<string, string>>();
 const versionKeys = new WeakMap<object, Map<string, string>>();
 const versionInput = new WeakMap<object, Map<string, string>>();
 
+/**
+ * The class the keys of `entity` are recorded by: the one furthest up its
+ * chain, up to the class `entityOf` made, that has its name. Classes of one
+ * name are stored in one place, so an account `register` made over one of
+ * them signs in over another; a subclass with a name of its own has rows of
+ * its own.
+ */
+function recordedClassOf(entity: object): object {
+	const name = recordNameOf(entity);
+	let found = entity;
+	let current: unknown = entity;
+	while (typeof current === "function") {
+		if (recordNameOf(current) === name) found = current;
+		if (Object.hasOwn(current, "blueprint")) break;
+		current = Object.getPrototypeOf(current);
+	}
+	return found;
+}
+
 /** Records `keys` in `own` for `by`, and the first of `keys` that `other` holds, with its owner. */
 function crossed(
 	target: UseCaseTargetInfo,
@@ -98,12 +118,13 @@ function crossed(
 	keys: readonly string[],
 	by: string,
 ): { key: string; by: string } | undefined {
-	const known = other.get(target.entity);
+	const entity = recordedClassOf(target.entity);
+	const known = other.get(entity);
 	const key = keys.find((item) => known?.has(item));
-	let recorded = own.get(target.entity);
+	let recorded = own.get(entity);
 	if (!recorded) {
 		recorded = new Map();
-		own.set(target.entity, recorded);
+		own.set(entity, recorded);
 	}
 	for (const item of keys) if (!recorded.has(item)) recorded.set(item, by);
 	return key === undefined ? undefined : { key, by: known?.get(key) ?? "" };
@@ -144,7 +165,8 @@ function noTokenKeyInInput(
 ): void {
 	const [own, other] =
 		side === "token" ? [tokenKeys, inputKeys] : [inputKeys, tokenKeys];
-	const known = other.get(target.entity);
+	const entity = recordedClassOf(target.entity);
+	const known = other.get(entity);
 	const clash = keys.find((key) => known?.has(key));
 	if (clash !== undefined) {
 		const [register, token] =
@@ -153,10 +175,10 @@ function noTokenKeyInInput(
 			`the token of ${token} is made from "${clash}" (token.scopesFrom or token.claims), so ${register} cannot take it from its input: ${target.field(clash).optional ? "omit it or set it in values" : "set it in values"}${derivedNote(target, clash)}`,
 		);
 	}
-	let recorded = own.get(target.entity);
+	let recorded = own.get(entity);
 	if (!recorded) {
 		recorded = new Map();
-		own.set(target.entity, recorded);
+		own.set(entity, recorded);
 	}
 	for (const key of keys) if (!recorded.has(key)) recorded.set(key, by);
 }
