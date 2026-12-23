@@ -14,6 +14,7 @@ import {
 	type RepositoryContext,
 	type SchemaPlan,
 	schemaLockOf,
+	statusOf,
 } from "@afora/core/adapters";
 import { providerContract } from "@afora/core/testing";
 import { PGlite } from "@electric-sql/pglite";
@@ -877,5 +878,75 @@ describe("SEC-57: driver errors on Postgres", () => {
 		expect(logged).toContain("check constraint");
 		expect(logged).not.toContain(SECRET);
 		expect(memory.entries.some((entry) => entry.level === "error")).toBe(true);
+	});
+});
+
+describe("NUL characters on Postgres", () => {
+	class Note extends entityOf(
+		blueprintOf((ctx) => ({
+			title: ctx.string,
+			data: ctx.optionalOf(ctx.json),
+		})),
+		{ name: "Note" },
+	) {}
+
+	it("rejects NUL on write as InvalidRecordValue (400) and matches no row on read", async () => {
+		const tableName = "notes_nul_test";
+		await client.exec(
+			`CREATE TABLE ${tableName} (id text PRIMARY KEY, "createdAt" text NOT NULL, "updatedAt" text, "deletedAt" text, title text NOT NULL, data jsonb)`,
+		);
+		const notes = pgTable(tableName, {
+			id: text("id").primaryKey(),
+			createdAt: text("createdAt").notNull(),
+			updatedAt: text("updatedAt"),
+			deletedAt: text("deletedAt"),
+			title: text("title").notNull(),
+			data: jsonb("data"),
+		});
+		const Notes = repositoryOf({
+			entity: Note,
+			provider: drizzleProvider({
+				db: drizzle(client),
+				tables: { Note: notes },
+			}),
+			actions: ["create", "findById", "findMany"],
+		});
+
+		const textErr = await Notes.create(new Note({ title: "a\0b" })).catch(
+			(e: unknown) => e,
+		);
+		expect(textErr).toBeInstanceOf(Exception);
+		expect((textErr as Exception).name).toBe("InvalidRecordValue");
+		expect(statusOf(textErr)).toBe(400);
+		expect(
+			((textErr as Exception).details as { issues: { path: string[] }[] })
+				.issues[0]?.path,
+		).toEqual(["title"]);
+
+		const jsonValErr = await Notes.create(
+			new Note({ title: "ok", data: { nested: "x\0y" } }),
+		).catch((e: unknown) => e);
+		expect((jsonValErr as Exception).name).toBe("InvalidRecordValue");
+		expect(statusOf(jsonValErr)).toBe(400);
+		expect(
+			((jsonValErr as Exception).details as { issues: { path: string[] }[] })
+				.issues[0]?.path,
+		).toEqual(["data", "nested"]);
+
+		const jsonKeyErr = await Notes.create(
+			new Note({ title: "ok", data: { "k\0ey": "val" } }),
+		).catch((e: unknown) => e);
+		expect((jsonKeyErr as Exception).name).toBe("InvalidRecordValue");
+		expect(statusOf(jsonKeyErr)).toBe(400);
+		expect(
+			((jsonKeyErr as Exception).details as { issues: { path: string[] }[] })
+				.issues[0]?.path,
+		).toEqual(["data", "k\0ey"]);
+
+		expect(await Notes.findMany({ where: { title: "a\0b" } })).toEqual([]);
+		expect(
+			await Notes.findMany({ where: { title: { in: ["a\0b", "other"] } } }),
+		).toEqual([]);
+		expect(await Notes.findById("id\0bad")).toBeUndefined();
 	});
 });

@@ -112,6 +112,7 @@ await users.findPage({
 - On Postgres a JSON column is read as its text and parsed once by the provider, whatever the driver does, so the text `"7"` stays a text. Before this, a text that is JSON by itself (`"7"`, `"1e3"`, `"true"`) was read as that JSON, and an `update` of the entity stored it so. A row changed that way cannot be told from one that always held a number: look for them with `jsonb_typeof("ownerId") <> 'string'` where only texts were written.
 - Bun SQL stores a JSON value as a JSON string that holds it, which the provider undoes when it reads through Bun SQL. Another driver reads the string. Before you change from Bun SQL to another one, rewrite each JSON column once: `UPDATE t SET c = (c #>> '{}')::jsonb WHERE jsonb_typeof(c) = 'string'`.
 - Dates and timestamps: a stored date is an ISO 8601 string. Use a `text` column, or a timestamp with `{ mode: "date" }` (converted both ways; on Postgres use `withTimezone: true`). A Postgres `timestamp` in `mode: "string"` returns a non-ISO string that the entity rejects.
+- Postgres cannot store the NUL character (`U+0000`) in text or JSON columns (values or object keys). Writing one throws `InvalidRecordValue` (answered with 400 and the key path in `details.issues`) before hitting the database; reading with one in `where`, `in` or `findById` matches no row instead of failing with a 500.
 - Booleans and numbers use the driver's column types (`integer({ mode: "boolean" })` on SQLite).
 
 ## Tables from entities

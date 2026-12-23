@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `@afora/drizzle`: on Postgres, writing a string or JSON value/key containing the NUL character (`U+0000`) throws `InvalidRecordValue` (HTTP 400 with the key path in `details.issues`) instead of failing with a 500, and reading with one in `where`, `in` or `findById` matches no row (#805).
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 The third release candidate of 27.1. It fixes what could lose or change stored data in transactions, `app.migrate` and `increment`, and bugs of sign-in, HTTP, the MCP server and Stripe. One declaration of the public API changes: `generation` of a session is sensitive. A database that `app.migrate` changed with `migrations: "apply"` may need a repair: see "To repair" below.
