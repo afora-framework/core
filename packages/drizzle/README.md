@@ -303,6 +303,8 @@ The provider sets no isolation level: a transaction runs at the default of the d
 
 **Locks.** `findById(id, { lock: true })` and any `findBy<Key>` read `FOR UPDATE` on Postgres: other calls that lock the row wait for the commit or the rollback, then read it as it was left. On synchronous SQLite it is the plain read. Calls that lock two rows in opposite orders may end with `RepositoryDeadlock`. `capabilities.locks` is `false` on an asynchronous SQLite driver, which refuses a lock. See [Lock a row](../../docs/repositories.md#lock-a-row).
 
+**Two processes on one SQLite file.** Transactions run one at a time within one client, and so does what `lock` gives: it does not hold the row against another process, or another client, on the same file. SQLite itself keeps them apart. When one of them writes after a command read and before it writes, the command fails with `database is locked` (an `UnexpectedError`), whatever `busy_timeout` says: waiting could not help, as what the command read is no longer current. Nothing of it is stored, so the call can be repeated. `app.migrate` rewrites each row in such a transaction, and can be run again too. `busy_timeout` does help a write that only waits for its turn: set it.
+
 ## The first run of a project
 
 A new database has no tables. With `createTables: true`, beside `migrations`, `app.migrate` creates the ones that are missing, from the Drizzle tables the provider has:
