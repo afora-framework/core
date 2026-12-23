@@ -10,7 +10,7 @@ import {
 	resolveTracer,
 	traced,
 } from "../tracing/tracing";
-import { isPrincipal, isTenantValue } from "../use-case/access";
+import { isPrincipal, isPublicAccess, isTenantValue } from "../use-case/access";
 import { UseCaseLimitReached } from "../use-case/exceptions";
 import { useCaseLimitsOf } from "../use-case/limits";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
@@ -26,7 +26,7 @@ import {
 import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
 import type { AnyUseCaseClass } from "../use-case/use-case";
-import { accessGuardOf } from "./access";
+import { accessGuardOf, guardedInvoke } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
 import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
 import { limitGuardOf } from "./limits";
@@ -306,7 +306,7 @@ function operationsOfCommand(
 						runtime: (UseCase as RuntimeHolder)[ApplicationRuntimeKey],
 						logger: () => resolveLogger(undefined, UseCase),
 					});
-		return Object.freeze({
+		const described = Object.freeze({
 			kind: "operation" as const,
 			version: 1 as const,
 			id,
@@ -376,6 +376,10 @@ function operationsOfCommand(
 						},
 			),
 		});
+		if (UseCase.access !== undefined && !isPublicAccess(UseCase.access)) {
+			guardedInvoke.add(described.invoke);
+		}
+		return described;
 	});
 }
 

@@ -8,6 +8,7 @@ import {
 } from "../../core/entity/abstract-entity";
 import { Exception } from "../../core/exception/exception";
 import { derivedSourcesOf } from "../../core/record/derived-keys";
+import { ownInputOf } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import {
 	RepositoryConcurrencyConflict,
@@ -35,6 +36,7 @@ import { DateTime } from "../properties/time";
 import { attemptsContextOf, attemptsOf } from "./attempts";
 import {
 	isNotFound,
+	liveOf,
 	type RunOptions,
 	recordVerifier,
 	refuseIdempotent,
@@ -470,7 +472,7 @@ export const emailLinkSend = useCasePluginOf<
 			// A job that ran late, or that was tried until now: the cookie is gone.
 			if (timeOf(expiresAt) <= currentTime()) return;
 			const accounts = dependencies.repository as AccountsRepository;
-			const account = await accounts.findByEmail(email);
+			const account = liveOf(await accounts.findByEmail(email));
 			if (account ? !opensFor(account, email, verified) : !signUp) return;
 			const repository = dependencies.links as LinksRepository;
 			const url = page();
@@ -530,12 +532,16 @@ export const emailLinkSend = useCasePluginOf<
 
 		return {
 			...meta,
-			blueprint: fields(() => ({
-				email: Email,
-				browser: StringProperty,
-				requestedAt: DateTime,
-				expiresAt: DateTime,
-			})),
+			// The payload of its job: the email, which the job cannot do without,
+			// and the digest of the cookie.
+			blueprint: ownInputOf(
+				fields(() => ({
+					email: Email,
+					browser: StringProperty,
+					requestedAt: DateTime,
+					expiresAt: DateTime,
+				})),
+			),
 			response: fields(() => ({ done: BooleanProperty })),
 			dependencies: {
 				repository: target.repository,
@@ -630,9 +636,13 @@ export const emailLinkFinish = useCasePluginOf<
 			{ dependencies }: RunOptions,
 		): Promise<Row | undefined> => {
 			const repository = dependencies.repository as AccountsRepository;
-			const account = await repository.findByEmail(email);
-			if (account) {
-				return opensFor(account, email, verified) ? account : undefined;
+			const found = await repository.findByEmail(email);
+			if (found) {
+				// One that was deleted still holds the email: none is made for it.
+				const account = liveOf(found);
+				return account && opensFor(account, email, verified)
+					? account
+					: undefined;
 			}
 			if (!values) return undefined;
 			try {
@@ -662,11 +672,13 @@ export const emailLinkFinish = useCasePluginOf<
 			...meta,
 			postOnly: true,
 			route: routeOf(target, options, "cookie", COOKIE),
-			blueprint: fields(() => ({
-				token: Secret,
-				// Optional, so that a call without the cookie is refused as any other.
-				[BROWSER]: optionalOf(Secret),
-			})),
+			blueprint: ownInputOf(
+				fields(() => ({
+					token: Secret,
+					// Optional, so that a call without the cookie is refused as any other.
+					[BROWSER]: optionalOf(Secret),
+				})),
+			),
 			response: signedIn.response,
 			dependencies: {
 				repository: target.repository,

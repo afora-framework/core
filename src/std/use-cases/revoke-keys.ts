@@ -6,10 +6,10 @@ import {
 	RepositoryEntityNotFound,
 } from "../../core/repository/exceptions";
 
-/** How many times a key is revoked again when another write came first and its row cannot be held. */
-const REVOKE_TRIES = 50;
+/** How many times a row is written again when another write came first and it cannot be held. */
+export const WRITE_TRIES = 50;
 /** The longest wait before one of them, in milliseconds: at random, so that it falls out of step with the writers. */
-const REVOKE_WAIT = 10;
+const WRITE_WAIT = 10;
 
 /** An entity of `apiKey`, as the steps revoke it. */
 export interface Key {
@@ -36,21 +36,27 @@ const failedWith = (
 ): boolean => error instanceof Exception && error.is(Class);
 
 /**
- * What reads the key `id` again for `revoked`, its row held where the command
- * has a transaction and its provider locks: no other write comes first again.
- * Elsewhere `read`, after a wait.
+ * What reads the row `id` again once another write came first, held where the
+ * command has a transaction and its provider locks: no other write comes first
+ * again. Elsewhere `read`, after a wait.
  */
-export function heldAgain(
+export function heldAgain<Row>(
 	id: unknown,
-	repository: Pick<KeysRepository, "findById">,
-	read: () => Promise<Key | undefined>,
-): () => Promise<Key | undefined> {
-	// The keys of a team need no findById.
-	let holds = typeof repository.findById === "function";
+	repository: {
+		findById?(
+			id: unknown,
+			options?: { readonly lock?: boolean },
+		): Promise<Row | undefined>;
+	},
+	read: () => Promise<Row | undefined>,
+): () => Promise<Row | undefined> {
+	const { findById } = repository;
+	// The keys and the members of a team need no findById.
+	let holds = typeof findById === "function";
 	return async () => {
 		if (holds) {
 			try {
-				return await repository.findById(id, { lock: true });
+				return await findById?.call(repository, id, { lock: true });
 			} catch (error) {
 				if (
 					!failedWith(error, InvalidRepositoryQuery) &&
@@ -62,7 +68,7 @@ export function heldAgain(
 			}
 		}
 		await new Promise<void>((resolve) =>
-			setTimeout(resolve, Math.random() * REVOKE_WAIT),
+			setTimeout(resolve, Math.random() * WRITE_WAIT),
 		);
 		return read();
 	};
@@ -73,7 +79,7 @@ export async function revoked(
 	key: Key,
 	repository: Pick<KeysRepository, "update">,
 	again: () => Promise<Key | undefined>,
-	tries = REVOKE_TRIES,
+	tries = WRITE_TRIES,
 ): Promise<Key | undefined> {
 	if (key.isRevoked) return key;
 	key.revoke();

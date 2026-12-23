@@ -16,7 +16,7 @@ interface Storage {
 
 let storage: Storage | null | undefined;
 
-/** Looked up at the first transaction, not at import: `null` where the runtime has none. */
+/** Looked up at the first use, not at import: `null` where the runtime has none. */
 function storageOf(): Storage | null {
 	if (storage !== undefined) return storage;
 	const { process } = globalThis as {
@@ -28,6 +28,9 @@ function storageOf(): Storage | null {
 	storage = hooks?.AsyncLocalStorage ? new hooks.AsyncLocalStorage() : null;
 	return storage;
 }
+
+/** Whether the runtime tells the place of the code running now. */
+export const tellsPlaces = (): boolean => storageOf() !== null;
 
 /** The place of the code running now. */
 export const placeNow = (): Place | undefined => storageOf()?.getStore();
@@ -52,4 +55,13 @@ export function innermost<P extends Place>(place: P): P {
 	for (let at = placeNow(); at; at = at.around)
 		if (at.alive() && isWithin(at, place)) return at as P;
 	return place;
+}
+
+/** The innermost open transaction the code running now is in, of those `among` accepts. */
+export function openPlace<P extends Place>(
+	among: (place: Place) => place is P,
+): P | undefined {
+	for (let at = placeNow(); at; at = at.around)
+		if (at.alive() && among(at)) return at;
+	return undefined;
 }

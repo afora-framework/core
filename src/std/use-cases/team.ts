@@ -4,6 +4,7 @@ import { idKeyOf } from "../../core/entity/id";
 import { Exception } from "../../core/exception/exception";
 import { Forbidden } from "../../core/output/exceptions";
 import type { Issue } from "../../core/parse/types/parse.interface";
+import { ownInputOf } from "../../core/record/mask";
 import {
 	RepositoryConcurrencyConflict,
 	RepositoryEntityNotFound,
@@ -29,7 +30,12 @@ import { CallerId } from "../properties/identity";
 import type { RunOptions } from "./auth";
 import { createCompilation } from "./crud";
 import { endInvitations, invitationsIn } from "./invitations";
-import { type KeysRepository, revokeKeysOf } from "./revoke-keys";
+import {
+	heldAgain,
+	type KeysRepository,
+	revokeKeysOf,
+	WRITE_TRIES,
+} from "./revoke-keys";
 import {
 	asOf,
 	checkOptions,
@@ -45,9 +51,6 @@ import {
 } from "./shared";
 import type { TeamCreateMaker, TeamRemoveMaker, TeamRoleMaker } from "./types";
 
-/** How many times a member is written again when another write came first. */
-const WRITE_TRIES = 5;
-
 export type Id = string | number;
 
 /** A member of a team, as the steps read and change it. */
@@ -61,6 +64,11 @@ export interface Member {
 
 /** The repository of the members, as the steps call it. */
 interface MembersRepository {
+	/** Only where the repository has it. */
+	findById?(
+		id: unknown,
+		options?: { readonly lock?: boolean },
+	): Promise<Member | undefined>;
 	findMany(query: object): Promise<readonly Member[]>;
 	count(query: object): Promise<number>;
 	create(values: object): Promise<Member>;
@@ -392,10 +400,9 @@ function memberCompilation(
 	const as = asOf(target, options);
 	return {
 		...meta,
-		blueprint: fields(() => ({
-			memberId: accountField(team),
-			...input(team),
-		})),
+		blueprint: ownInputOf(
+			fields(() => ({ memberId: accountField(team), ...input(team) })),
+		),
 		response: fields(() => ({ [as]: memberEntity(team) })),
 		context: fields(() => ({
 			[team.context]: target.field("id").field,
@@ -593,6 +600,9 @@ export const teamRole = useCasePluginOf<"teamRole", TeamRoleMaker>("teamRole", {
 					await rules.endKeys(member, scopesOfRole(team, role), run);
 					const members = rules.membersOf(run);
 					const checked = member.role;
+					const read = () =>
+						rules.memberOf(member.teamId, member.memberId, run);
+					const again = heldAgain(member.id, members, read);
 					let current: Member | undefined = member;
 					for (let tries = WRITE_TRIES; ; tries--) {
 						if (current === undefined) return member;
@@ -609,11 +619,8 @@ export const teamRole = useCasePluginOf<"teamRole", TeamRoleMaker>("teamRole", {
 							if (tries <= 1 || !is(error, RepositoryConcurrencyConflict)) {
 								throw error;
 							}
-							current = await rules.memberOf(
-								member.teamId,
-								member.memberId,
-								run,
-							);
+							// Deleted and made again meanwhile, it has another id.
+							current = (await again()) ?? (await read());
 							if (current?.role !== checked) throw error;
 						}
 					}

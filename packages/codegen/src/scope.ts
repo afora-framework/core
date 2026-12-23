@@ -12,7 +12,7 @@ import {
 } from "./spec/types";
 import { suggestionOf } from "./suggest";
 import { type TeamDecl, teamsInScope } from "./team";
-import { resolveViews } from "./views";
+import { resolveViews, type TooLargeView } from "./views";
 
 /** A declaration of the spec, or of one it extends. */
 export interface Decl {
@@ -24,6 +24,8 @@ export interface Decl {
 	readonly view?: Record<string, unknown>;
 	/** The fields of what a view gives, parsed, with what `spec` cannot say (a key that is masked). */
 	readonly viewFields?: Readonly<Record<string, Field>>;
+	/** Why a view gives more than can be checked: what it gives is then unknown. */
+	readonly tooLarge?: TooLargeView;
 	/** The label of the spec that declares it. */
 	readonly origin: string;
 	/** For an inherited declaration: the reference of the extended spec it comes through. */

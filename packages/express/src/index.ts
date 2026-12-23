@@ -185,6 +185,22 @@ export const RequestBodyTooLarge = exceptionOf({
 		`The request body is larger than ${limit} bytes.`,
 });
 
+/** A segment of the path is not percent-encoded text. */
+const InvalidRequestPath = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "InvalidRequestPath",
+	message: "The path of the request is not valid percent-encoded text.",
+});
+
+/**
+ * Whether `error` is the one the router of Express makes of a path parameter
+ * it cannot decode: the `URIError` of `decodeURIComponent`, to which it gives
+ * the status 400. No other error is read for a status.
+ */
+const isUndecodedPath = (error: unknown): boolean =>
+	error instanceof URIError &&
+	(error as { readonly status?: unknown }).status === 400;
+
 /**
  * The body of a route of `webhooks`, as sent: the bytes `express.raw()` kept,
  * else the stream. A body another parser already turned into a value cannot
@@ -335,9 +351,15 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 				send(response, table.notFound(requestOf(request, response)));
 			});
 			const failed: ErrorRequestHandler = (error, request, response, _next) => {
+				const incoming = requestOf(request, response);
 				send(
 					response,
-					table.failure(error, { request: requestOf(request, response) }),
+					isUndecodedPath(error)
+						? table.failure(new InvalidRequestPath({ source: "express" }), {
+								status: 400,
+								request: incoming,
+							})
+						: table.failure(error, { request: incoming }),
 				);
 			};
 			app.use(failed);

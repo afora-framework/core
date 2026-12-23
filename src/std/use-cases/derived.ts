@@ -18,7 +18,7 @@ export function builtFrom(
 ): object {
 	const Entity = target.entity as unknown as new (values: object) => object;
 	try {
-		return withholding(fixed, () => new Entity(values));
+		return withholding(Entity, fixed, () => new Entity(values));
 	} catch (error) {
 		const issues = issuesOf(error);
 		const derived = derivedSourcesOf(target.entity);

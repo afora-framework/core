@@ -6,7 +6,7 @@ import { coerceTextValues } from "../output/coerce";
 import { InvalidOutputStage, Unauthenticated } from "../output/exceptions";
 import type { AuthRequest } from "../output/types/http.interface";
 import type { ParseResult } from "../parse/types/parse.interface";
-import { recordNameOf } from "../record/name";
+import { recordedClassOf, recordNameOf } from "../record/name";
 import { hasPlugin } from "../record/plugin";
 import { renamedFromOf } from "../repository/repository";
 import { inspectRepository, runtimeOfRepository } from "../repository/state";
@@ -162,7 +162,7 @@ const tenants = new WeakMap<object, string>();
  * `digestOf`). @internal
  */
 export function keepTenantOfKeys(entity: object, key: string): void {
-	tenants.set(entity, key);
+	tenants.set(recordedClassOf(entity), key);
 }
 
 type Row = Readonly<Record<string, unknown>>;
@@ -191,10 +191,14 @@ export function apiKeysIssue(
 	if (info.scope !== undefined) {
 		return "has a scope, and a key is read before the call has a tenant: use a repository of the same entity without one, and name the key of the tenant in tenant";
 	}
+	const entity = recordedClassOf(info.entity);
 	const scoped = others
 		.map(inspectRepository)
-		.find((other) => other?.entity === info.entity && other.scope);
-	const belongs = scoped?.scope?.key ?? tenants.get(info.entity);
+		.find(
+			(other) =>
+				other?.scope !== undefined && recordedClassOf(other.entity) === entity,
+		);
+	const belongs = scoped?.scope?.key ?? tenants.get(entity);
 	if (belongs !== undefined && tenant !== belongs) {
 		return `holds keys that belong to a tenant: name its key (tenant: "${belongs}"), or a key would hold its scopes in every tenant`;
 	}
