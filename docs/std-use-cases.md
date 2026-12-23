@@ -135,7 +135,7 @@ useCases: (ctx) => ({
 | ---------------------- | -------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------- | --------------------------------- |
 | `create`               | `create`                                                       |                   | the keys of the entity, see below                                                           | `{ <as>: entity }`                |
 | `get`                  | `findById`                                                     |                   | `{ id }`                                                                                    | `{ <as>: entity }`                |
-| `list`                 | `findPage`                                                     |                   | `{ limit?, offset? }`, `limit` from 1 to `maxLimit` (100), `offset` from 0                  | `{ items, total, limit, offset }` |
+| `list`                 | `findPage`                                                     |                   | `{ limit?, offset? }`, `limit` from 0 to `maxLimit` (100), `offset` from 0                  | `{ items, total, limit, offset }` |
 | `update`               | `findById`, `update`                                           |                   | `{ id }` and each change key that is not sensitive, optional; `null` clears an optional key | `{ <as>: entity }`                |
 | `delete`               | `findById`, `delete`                                           |                   | `{ id }`                                                                                    | `{ <as>: entity }`, deleted       |
 | `restore`              | `restore` (so `deletion: "soft"`); `exists` too with `owner`   |                   | `{ id }`                                                                                    | `{ <as>: entity }`, alive         |
@@ -453,7 +453,7 @@ Each key is a required key of the input, so it can be a path parameter, and goes
 A key the entity lacks, one named twice, one that is optional (the input could leave it out), one that is sensitive or does not hold a scalar value (a list, a blueprint, an entity), and `limit` or `offset` throw `UseCaseUnavailable` when the use case is declared. When a declared index of the repository serves the `where` keys (and the owner key) with the first `orderBy` as its order, `describe()` names it as `generic.index` of the use case (`"byModule"` above), and `afora.json` leaves it out, since it follows from the declaration.
 
 <!-- card: list-by-key | keywords: list, pagination, page, limit, offset, maxLimit, where, filter, children of, path parameter, orderBy, total | names: Posts=repository, ListAuthorPosts=useCase -->
-`list` answers `{ items, total, limit, offset }`. A `limit` under 1 or above `maxLimit` (100 by default) is a 400, and so is an `offset` under 0. Each `where` key is a required input key, so it can be a path parameter.
+`list` answers `{ items, total, limit, offset }`. A `limit` under 0 or above `maxLimit` (100 by default) is a 400, and so is an `offset` under 0 or above 9007199254740991 (`Number.MAX_SAFE_INTEGER`). Each `where` key is a required input key, so it can be a path parameter.
 
 ```json afora:partial
 {

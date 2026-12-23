@@ -1,4 +1,5 @@
 import { idKeyOf } from "../entity/id";
+import { recordedClassOf } from "../record/name";
 import { Kind } from "../symbols/kind";
 import type { AnyTeam, Team } from "./types/team.interface";
 
@@ -22,7 +23,7 @@ function* parentsOf(entity: object): Generator<object> {
 	}
 }
 
-/** What is known of an entity, of a class it extends and of one that extends it: they may have the same rows. */
+/** What is known of an entity, of a class it extends, of one that extends it and of one that shares its name with it: they may have the same rows. */
 class Lineage<Value> {
 	readonly #own = new WeakMap<object, Value>();
 	readonly #above = new WeakMap<object, Value>();
@@ -36,7 +37,8 @@ class Lineage<Value> {
 			const value = this.#own.get(known);
 			if (value !== undefined) return value;
 		}
-		return this.#above.get(entity);
+		// Then one that extends it, or that extends the same class with its name.
+		return this.#above.get(entity) ?? this.#above.get(recordedClassOf(entity));
 	}
 
 	add(entity: object, value: Value): void {

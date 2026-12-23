@@ -6655,7 +6655,7 @@ only reads, coerces and runs:
   `context.variables` (as is); a missing one leaves the key out.
 - An operation with an `access` other than `public` asks
   `settings.authenticator` who calls; without one, or without credentials,
-  it is a 401.
+  it is a 401, before the body is read.
 - The header `Idempotency-Key` of an `idempotent` operation is the key of
   the call: a repeat gets the stored answer.
 - `If-Match` of a `versioned` operation is the `version` of its input, and
