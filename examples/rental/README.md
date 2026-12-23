@@ -1,6 +1,6 @@
 # Rental
 
-An equipment rental shop in which every use case is a list of [steps](../../docs/use-cases.md#steps), declared in one [`afora.json`](afora.json). Read it to see how far steps go: customers, items with units in stock, reservations, payments through a service and notices sent by a job, with no `execute` written by hand. For the format of the spec, see [afora.json](../../docs/afora-json.md).
+An equipment rental shop in which every use case is a list of [steps](../../docs/use-cases.md#steps), declared in one [`afora.json`](afora.json). Read it to see how far steps go: customers, items with units in stock, reservations, payments through a service and notices sent by a job, with no `execute` written by hand. Many of these steps, the jobs and the limits are experimental, and may change in any release. For the format of the spec, see [afora.json](../../docs/afora-json.md).
 
 ## What it does
 
@@ -52,7 +52,7 @@ Written by hand:
 - **No unit held twice.** Each command that writes has `transaction: true`, so `inMemory` runs those calls one at a time. `Reserve` also locks the item (`"lock": true`, which holds the row on Postgres), and takes each unit with a `patch` that only matches while it is `available`.
 - **A refused payment.** The steps that mark the reservation as paid and call the gateway are in a `try`. When the gateway refuses, what they wrote is undone before the `catch` runs.
 - **What a transaction does not undo.** A charge stays when the call fails after it, such as when the answer of the gateway is lost. `Pay` can be sent again: the gateway here takes the reference of the reservation as the identity of the charge, so it charges once. A reservation that is cancelled, by the customer or by expiry, enqueues `refundPayment`, stored with the commit, which refunds by that reference and does nothing when there was no charge. No refund is asked for inside a transaction.
-- **A real gateway.** One that replays the first answer of a repeated key would answer a second attempt with the first refusal: give each attempt its own key there, and keep the reference to find the charges. It is also slow, and the charge happens inside the transaction.
+- **A real gateway.** One that replays the first answer of a repeated key would answer a second attempt with the first refusal: give each attempt its own key there, and keep the reference to find the charges. Its calls also take time, and the charge happens inside the transaction: on Postgres, the row of the reservation is held until it ends.
 
 `check` reports no error and no warning.
 

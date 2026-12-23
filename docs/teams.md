@@ -2,12 +2,14 @@
 
 **Experimental**, in every part: it may change in any release.
 
-A team is a tenant with people in it: a workspace, a project, a clinic. Each person has a role there, and the role says what they may do. The application names the roles; afora keeps the rules that are the same everywhere: a team always has an owner, and nobody gives, changes or takes away more than they hold.
+A team is a tenant with people in it: a workspace, a project, a clinic. Each person has a role there, and the role says what they may do. The application names the roles; afora keeps the rules that are the same everywhere: a team always has an owner, and nobody gives, changes or takes away more than they hold. The use cases of this page keep those rules; [what stays with the application](#what-stays-with-the-application) says what they do not cover.
 
 - [Declaring a team](#declaring-a-team)
 - [The use cases](#the-use-cases)
 - [Who may do what](#who-may-do-what)
 - [What holds when calls run at once](#what-holds-when-calls-run-at-once)
+- [The role in the rest of the API](#the-role-in-the-rest-of-the-api)
+- [The API keys of a team](#the-api-keys-of-a-team)
 - [Reading the members](#reading-the-members)
 - [Inviting](#inviting)
 - [In an afora.json](#in-an-aforajson)
@@ -162,13 +164,13 @@ The message of a `Forbidden` is always the same. `error.details.reason` says `"t
 - **The role is read from the store at each call,** not from the token, so a role taken away stops working in these use cases at once.
 - **A stranger learns nothing.** Someone out of the team gets the same answer for a team that exists and one that does not, and who does not manage is not told whether an account is a member.
 - **An administrator of the platform is a stranger** in a team they are not in. For support, give the application a use case of its own.
-- **An API key is not a member**: its caller is not an account, so it changes no team.
+- **An API key is not a member**: its caller is not an account, so the use cases of the team refuse it. The standard `list` and `delete` over the invitations check only the scope, and [take a key that holds it](#inviting).
 
 ## What holds when calls run at once
 
-Each use case holds the row of the tenant until its transaction ends, and reads the caller again once it holds it. Two owners who leave at the same time run one after the other, and the second is refused. A manager who loses the role while their call waits is refused with the role they have by then. `teamInvite` and `teamJoin` do the same, so an invitation is accepted once, and an email invited twice at once has one.
+`teamRole` and `teamRemove` hold the row of the tenant until their transaction ends, and read the caller again once they hold it. Two owners who leave at the same time run one after the other, and the second is refused. A manager who loses the role while their call waits is refused with the role they have by then. `teamInvite` and `teamJoin` do the same, so an invitation is accepted once, and an email invited twice at once has one.
 
-That needs a command with `transaction: true` and a provider whose reads can hold a row (`capabilities.locks`): without the first the command throws when it is declared, and without the second the declaration that has the provider does (the use case, the command or the application). In memory, `@afora/drizzle` on Postgres and on synchronous SQLite have it; `@afora/dynamodb` does not.
+That needs a command with `transaction: true` and a provider whose reads can hold a row (`capabilities.locks`): without the first, the command throws when it is declared; without the second, the declaration that gets the provider throws (the use case, the command or the application). In memory, `@afora/drizzle` on Postgres and on synchronous SQLite have it; `@afora/dynamodb` does not.
 
 - **On Postgres use `read committed`,** the default. At `repeatable read` or above, a call that waited still reads the members as they were when its transaction began, and nothing fails: two owners who leave at once can leave the team without one, and a role taken away meanwhile still counts for that call.
 - **While a team is held, what refers to it waits.** On Postgres, inserting a row with a foreign key to the tenant takes a lock on the row of the tenant, so it waits for the transaction to end. Another reason to keep the hooks short.
@@ -223,14 +225,18 @@ ctx.apiKeyCreate(WorkspaceKeys, {
 - **`apiKeyCreate` reads the role while the team is held,** and gives only scopes of that role. A key asked for during a removal is made before it, and revoked by it, or refused. So the command needs `transaction: true`.
 - **An `apiKeyCreate` over the same entity that names no team is refused,** whichever is declared first.
 - The repository has a `scope` with the `context` of the team, `findMany` and `update`, and its entity is versioned. With `findById` too, a key that another call is writing is revoked with its row held.
-
-- **Its entity is of one team,** and the key of its `scope` holds the same type as the id of a team.
+- **The entity of the keys belongs to one `teamOf`,** and the key of its `scope` holds the same type as the id of a team.
 - **A key that was deleted never works again:** the standard `restore` is refused over an entity with `apiKey`. A repository of yours that restores one brings it back, with what it could do.
 - **The keys of a deleted team live until they are revoked.** Declare the team their [parent](repositories.md#parents), so that they go with it.
 - **A member deleted by hand keeps their keys:** only `teamRemove` revokes them.
 - **Taking a scope from a role in the declaration** changes no key already made with it: revoke those yourself.
 
-An output of an `afora.json` with `auth.apiKey` and `auth.team`, whose team has no `keys`, gets the warning `team_without_keys`. One that reads tokens and serves operations with `access.tenant` in a team, and has neither `auth.team` nor `auth.jwt.tenants`, gets `team_roles_not_read`: every member would get a 403. A scope that no role has, asked for in a team or listed in its `apiKeyCreate`, gets `team_scope_without_role`. One with `auth.team` and no `auth.jwt` gets `team_without_authentication`.
+An `afora.json` gets a warning for each of these:
+
+- `team_without_keys`: an output has `auth.apiKey` and `auth.team`, and the team has no `keys`.
+- `team_roles_not_read`: an output reads tokens and serves operations with `access.tenant` in a team, and has neither `auth.team` nor `auth.jwt.tenants`. Every member would get a 403.
+- `team_scope_without_role`: a scope that no role has is asked for in a team or listed in its `apiKeyCreate`.
+- `team_without_authentication`: an output has `auth.team` and no `auth.jwt`.
 
 ## Reading the members
 
@@ -478,9 +484,9 @@ The application gives the `mail` service, a [`delivery`](jobs.md) and the job: `
 
 **Who may accept.** The account must have the email that was invited, and the link, or an email that was proven. Signing up with the email of someone else gives neither. Every refusal is one 404: a link that was used, revoked, replaced or has expired, or that is of another email. A second click on "accept" is a 404 too, so let the page read whether the person is already in.
 
-- **The link is a credential.** Whoever has it, and has no account yet, can sign up with the invited email and accept. Ask for the email to be proven before that when the team holds more than that is worth.
+- **The link is a credential.** Whoever has it, and has no account yet, can sign up with the invited email and accept. When what the team holds needs more protection than that, ask for the email to be proven before the invitation is accepted.
 - **Accepting proves no email.** It writes nothing on the account. When your application proves the email of an account that already existed, by a password reset for example, [end the sessions](auth.md#tokens-and-sessions) opened before it: whoever opened one could go on accepting in the name of that email.
-- **An invitation is worth what its sender is now.** It is refused while who sent it could not send it: a demotion pauses it, and it counts again if the sender gets the role back before it expires. Until then `teamInvitations` still lists it, and accepting it is a 404. `teamRemove` ends the ones the member sent, and the one for their own email.
+- **An invitation depends on what its sender may do now.** It is refused while who sent it could not send it: a demotion pauses it, and it counts again if the sender gets the role back before it expires. Until then `teamInvitations` still lists it, and accepting it is a 404. `teamRemove` ends the ones the member sent, and the one for their own email.
 - **A member who accepts keeps the role they have.** An invitation never changes it.
 - **`teamInvite` reads no account,** so neither its answer nor its time says who has one. To say "already a member", read the members.
 - **One invitation for each email in a team.** Inviting again replaces it, with a new id, and the link before stops working. Only who could give the role of the first may replace it while it is open.

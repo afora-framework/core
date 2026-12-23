@@ -20,7 +20,7 @@ The data and the mail are in memory, and `docs.example` stands for your pages: t
 | `documents:write`, `keys:manage`      | yes   | yes    |        |
 | `members:manage`                      | yes   |        |        |
 
-`workspace:member` is held by every member and can be given to no API key, so only people read who is in a workspace. Any editor can delete any document, and whoever holds `keys:manage` can revoke any key of the workspace. A member can always leave (`POST /members/removal` of oneself).
+`workspace:member` is held by every member and can be given to no API key, so only people read who is in a workspace. Any owner or editor can delete any document, and whoever holds `keys:manage` can revoke any key of the workspace. A member of any role can leave (`POST /members/removal` with their own account id), except the last owner, who gets a 409.
 
 ## The path
 
@@ -29,7 +29,7 @@ The data and the mail are in memory, and `docs.example` stands for your pages: t
 3. **Invite** by email (`POST /invitations`). A job sends the link, in a mail that says who invites, to which workspace and as what. The person accepts with the token of the link, or picks the invitation from `GET /my-invitations` and sends its `id`, both to `POST /join`. The list comes in pages: send the `next` of one as the `after` of the following, until there is none.
 4. **Manage**: `GET /members`, `POST /members/role`, `POST /members/removal`, `GET` and `DELETE /invitations`.
 5. **Write** with `POST /documents`, read with `GET`, remove with `DELETE`.
-6. **Give a program a key** (`POST /keys`), list and revoke them. The program sends it as `Authorization: Bearer <key>` with the workspace header. The key stops after 90 days at most, and when its maker is removed or gets a role without one of its scopes.
+6. **Give a program a key** (`POST /keys`), list and revoke them. The program sends it as `Authorization: Bearer <key>` with the workspace header. The key stops after 90 days at most, when it is revoked, and when its maker leaves, is removed or gets a role without one of its scopes.
 
 ## Limits of sign-in
 
