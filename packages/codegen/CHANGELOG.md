@@ -4,6 +4,7 @@
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
+- A marker of the instructions of `init` counts when it is alone on its line. A file whose directory takes no new file is written in place.
 - `check` lets steps leave out the keys the plugins `teamMember` and `teamInvitation` derive, and knows the keys of plugins that hold the id of another entity: text or number, taken where either is (#610).
 - A use case that a job runs and that has no `route` no longer gets the warning `internal_use_case`: that is how the docs declare it (#642).
 - The record plugin `teamMember` is known: a standard use case that would read the members of every team, or go around the rules of a team, is `invalid_generic_option` (#643).
