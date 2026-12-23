@@ -654,11 +654,6 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 	});
 
 	test("team-members: who is in a team acts by their role, and an owner stays (#643)", async () => {
-		const sink = sinkOf(["C"]);
-		Object.assign(sink.outputs.Api.pipe[0]?.options as object, {
-			context: { headers: { workspaceId: "x-workspace" } },
-			auth: { jwt: { secret: { env: "JWT_SECRET" } } },
-		});
 		const over = [
 			...frag("team-members"),
 			{
@@ -667,6 +662,26 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 						generic: "register",
 						repository: "Users",
 						access: { public: true },
+					},
+					RemoveMember: {
+						generic: "teamRemove",
+						repository: "Workspaces",
+						options: { team: "Crew" },
+						access: { context: { userId: "subject" } },
+					},
+					ListMembers: {
+						generic: "list",
+						repository: "TeamMembers",
+						access: {
+							scopes: ["entries:read"],
+							tenant: { context: "workspaceId" },
+						},
+					},
+				},
+				repositories: {
+					TeamMembers: {
+						entity: "Member",
+						scope: { key: "teamId", context: "workspaceId" },
 					},
 				},
 			},
@@ -679,11 +694,12 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 							open: "CreateWorkspace",
 							role: "GiveRole",
 							remove: "RemoveMember",
+							list: "ListMembers",
 						},
 					},
 				},
 			},
-			sink,
+			{ outputs: { Api: { commands: ["C"] } } },
 		];
 		expect(specWarnings(specOf(over), {}, CATALOG)).toEqual([]);
 		const call = await serve(over);
@@ -706,6 +722,12 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		expect(await role(ana, "reader", await token(bia))).toBe(403);
 		expect(await role(ana, "reader", asAna)).toBe(409);
 		expect(await role(bia, "reader", asAna)).toBe(404);
+		const list = async (as?: string) => call("POST", "/c/list", {}, as, at);
+		expect((await list()).status).toBe(401);
+		expect((await list(await token(bia))).status).toBe(403);
+		const listed = await list(asAna);
+		expect(listed.status).toBe(200);
+		expect(listed.body.items).toHaveLength(1);
 		const leave = await call("POST", "/c/remove", { memberId: ana }, asAna, at);
 		expect(leave.status).toBe(409);
 	});
