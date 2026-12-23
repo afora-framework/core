@@ -113,6 +113,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 - An entity whose constructor or class field builds a record with `derive` is read back from its repository. The read failed, or left an optional derived key absent (#416).
 - The options given to a clearable property with `.with` apply, and it stays clearable. TypeScript does not offer it: write `clearableOf(ctx.text.with({ max: 5 }))` (SEC-98).
 - A view over a blueprint with a clearable object, list, record or variant takes the `null` it presents (#418).
+- `sliceOf` keeps a clearable object, list or record clearable when it takes some of its keys (#418).
 - **Under `strictSteps`, the id of another entity is taken where a step looks up or parses a text or a number.** `{ find: "teams.findById", args: ["$invite.teamId"] }` did not compile, since an `OwnerId` is `string | number`; it runs, and an id of another strategy finds nothing. The same holds for any reference of the type `string | number`. The `args` of `run`, `invoke` and `service` must fit as before (#610).
 - `check` lets a `create` or a `build` leave out what the plugins `teamMember` and `teamInvitation` derive (`membership`, `invitation`), and refuses the id of another entity where TypeScript does: for a boolean, an enum, an entity, or inside an object given whole (#610).
 - An entity with the record plugin `emailLink` cannot list `email` in `change` (`InvalidRecordDeclaration`) (#560).
