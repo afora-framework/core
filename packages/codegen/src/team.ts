@@ -150,6 +150,8 @@ export function checkTeams(
 	const known = new Map<string, TeamDecl>();
 	/** By entity of members, the team it has. */
 	const members = new Map<string, string>();
+	/** By entity of invitations, the team they are to. */
+	const invited = new Map<string, string>();
 	/** By entity of API keys, the team that ends them. */
 	const keys = new Map<string, string>();
 	for (const team of teamDeclsOf(spec, scope.extended)) {
@@ -187,6 +189,20 @@ export function checkTeams(
 						at,
 						"invalid_team",
 						`"${maker.name}", of the extended spec "${maker.origin}", makes keys of "${ended}" and names no team, so a key made while its maker is removed would stay: give "${team.name}" keys of an entity of its own, or declare the team there.`,
+					),
+				);
+			}
+		}
+		const invitation = entityOf(team.spec.invitations, scope)?.name;
+		if (invitation !== undefined) {
+			const first = invited.get(invitation);
+			if (first === undefined) invited.set(invitation, team.name);
+			else {
+				issues.push(
+					issue(
+						own ? [...path, "invitations"] : path,
+						"invalid_team",
+						`"${invitation}", the entity of the invitations of "${team.name}", already has the team "${first}": give each team an entity of its own.`,
 					),
 				);
 			}

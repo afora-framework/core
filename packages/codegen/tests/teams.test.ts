@@ -668,6 +668,54 @@ describe("invitations", () => {
 			`${options}.Mine.options.show`,
 		],
 		[
+			"a key the team lacks",
+			(c) => (c.useCases.Mine.options.show = ["titel"]),
+			`${options}.Mine.options.show`,
+		],
+		[
+			"a sensitive key of a plugin of the team",
+			(c) => {
+				c.entities.Workspace.plugins = ["authenticatable"];
+				c.useCases.Mine.options.show = ["title", "password"];
+			},
+			`${options}.Mine.options.show`,
+		],
+		[
+			"two teams over one entity of invitations, by another repository",
+			(c) => {
+				c.entities.Guest = { ...c.entities.Member };
+				c.repositories.Guests = { ...c.repositories.Members, entity: "Guest" };
+				c.repositories.Letters = { ...c.repositories.Invitations };
+				c.teams.Visitors = {
+					...c.teams.Crew,
+					members: "Guests",
+					invitations: "Letters",
+				};
+				delete c.teams.Visitors.keys;
+			},
+			"invalid_team@teams.Visitors.invitations",
+		],
+		[
+			"the job of another team",
+			(c) => {
+				c.entities.Guest = { ...c.entities.Member };
+				c.entities.Letter = { ...c.entities.Invitation };
+				c.repositories.Guests = { ...c.repositories.Members, entity: "Guest" };
+				c.repositories.Letters = {
+					...c.repositories.Invitations,
+					entity: "Letter",
+				};
+				c.teams.Visitors = {
+					...c.teams.Crew,
+					members: "Guests",
+					invitations: "Letters",
+				};
+				delete c.teams.Visitors.keys;
+				c.useCases.SendInvite.options.team = "Visitors";
+			},
+			`${options}.Invite.options.job`,
+		],
+		[
 			"a link that a get accepts",
 			(c) => (c.useCases.Join.route = { method: "get", path: "/join" }),
 			`${options}.Join.options`,
@@ -707,6 +755,27 @@ describe("invitations", () => {
 			expect([...found].sort()).toEqual([expected].flat().sort());
 		});
 	}
+
+	test("a team that extends another cannot take its invitations (#643)", () => {
+		const base = invited();
+		const own = {
+			version: 1,
+			name: "own",
+			output: { dir: "src/own" },
+			extends: ["./base.json"],
+			entities: { Guest: { ...base.entities.Member } },
+			repositories: {
+				Guests: { ...base.repositories.Members, entity: "Guest" },
+			},
+			teams: { Visitors: { ...base.teams.Crew, members: "Guests" } },
+		};
+		const found = validateSpec(own, {
+			"./base.json": { spec: base, extends: {} },
+		} as Any);
+		expect(found.map(({ path }) => path.join("."))).toContain(
+			"teams.Visitors.invitations",
+		);
+	});
 
 	test("an invitation with no limits is warned of (#643)", () => {
 		const warned = (spec: Any) => specWarnings(spec).map(({ code }) => code);

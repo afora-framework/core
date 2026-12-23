@@ -379,7 +379,7 @@ The application gives the `mail` service, a [`delivery`](jobs.md) and the job: `
 
 - **The link is a credential.** Whoever has it, and has no account yet, can sign up with the invited email and accept. Ask for the email to be proven before that when the team holds more than that is worth.
 - **Accepting proves no email.** It writes nothing on the account. When your application proves the email of an account that already existed, by a password reset for example, [end the sessions](auth.md#tokens-and-sessions) opened before it: whoever opened one could go on accepting in the name of that email.
-- **An invitation is worth what its sender still is.** It is refused when who sent it could not send it now, and `teamRemove` ends the ones the member sent, and the one for their own email.
+- **An invitation is worth what its sender is now.** It is refused while who sent it could not send it: a demotion pauses it, and it counts again if the sender gets the role back before it expires. Until then `teamInvitations` still lists it, and accepting it is a 404. `teamRemove` ends the ones the member sent, and the one for their own email.
 - **A member who accepts keeps the role they have.** An invitation never changes it.
 - **`teamInvite` reads no account,** so neither its answer nor its time says who has one. To say "already a member", read the members.
 - **One invitation for each email in a team.** Inviting again replaces it, with a new id, and the link before stops working. Only who could give the role of the first may replace it while it is open.
@@ -407,6 +407,10 @@ const OpenInvites = commandOf({
 	}),
 });
 ```
+
+Whoever may call `delete` ends any invitation, one an owner sent too. Both check only the scope, so an [API key](#the-api-keys-of-a-team) that holds it lists and revokes them, and the list shows the emails that were invited: do not give that scope to keys that need neither.
+
+With `@afora/drizzle` both repositories use one table, derived with `scope: "teamId"`.
 
 A revocation and an acceptance at once give one of the two: the member, with a 404 for who revokes, or nobody, with a 404 for who accepts.
 
@@ -472,7 +476,7 @@ A team always has an owner, and nobody gives a role with a scope they lack. `mem
 Invitations add two settings, `invitations` and `verified`, a job and a mail service:
 
 <!-- card: team-invitations | keywords: invite, invites, invitation, invitations, accept invitation, join team, pending invitations, revoke invitation, teamInvite, teamInviteSend, teamInvitations, teamJoin, invite by email, invite link | names: Workspaces=repository, Members=repository, Users=repository, Invitation=entity, Invitations=repository, Invite=useCase, SendInvite=useCase, Join=useCase -->
-Over the card team-members. The page of `url` posts the `token` after its `#`. Revoke and list with `delete` and `list` over a repository scoped by `teamId`.
+Over the card team-members. The page of `url` posts the `token` after its `#`. Revoke and list with `delete` and `list` over a repository scoped by `teamId`, with the `manage` scope in `access`.
 
 ```json afora:partial
 {
