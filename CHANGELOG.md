@@ -5,6 +5,7 @@
 ### Fixed
 
 - `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
+- `login` and `refresh` count an account that was softly deleted as absent, also when the repository they are given does not declare `deletion: "soft"` (SEC-107).
 
 ## 27.1.0-rc.2 — 2026-12-22
 
