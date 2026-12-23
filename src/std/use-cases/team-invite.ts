@@ -16,7 +16,7 @@ import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interfa
 import type { UseCaseDependency } from "../../core/use-case/use-case";
 import { Email } from "../properties/contact";
 import { enumOf } from "../properties/enum";
-import { OwnerId } from "../properties/identity";
+import { CallerId } from "../properties/identity";
 import { BooleanProperty, StringProperty } from "../properties/primitives";
 import { DateTime } from "../properties/time";
 import { type RunOptions, refuseIdempotent } from "./auth";
@@ -72,8 +72,10 @@ const DAY = 24 * 60 * 60;
 const LIFE = 7 * DAY;
 const SHORTEST_LIFE = 60 * 60;
 const LONGEST_LIFE = 30 * DAY;
-/** How many invitations `teamInvitations` gives, the last to expire first. */
+/** How many invitations `teamInvitations` gives, the first to expire first. */
 const MOST = 50;
+/** How many times it reads as many rows, past those that are of no use. */
+const MOST_READS = 20;
 
 const SUBJECT = "You are invited to a team";
 const TEXT =
@@ -136,22 +138,6 @@ function outsiderKeyOf(
 	}
 	return callerKeyOf(target, options, team);
 }
-
-/** Who calls, as an account; a key of an API, or an account that is gone, is refused. */
-const accountReader =
-	(rules: ReturnType<typeof rulesOf>) =>
-	async (
-		subject: unknown,
-		{ dependencies }: RunOptions,
-	): Promise<Readonly<Record<string, unknown>>> => {
-		const accounts = dependencies.accounts as {
-			findById(id: Id): Promise<Readonly<Record<string, unknown>> | undefined>;
-		};
-		return (
-			(await accounts.findById(rules.accountOf(subject))) ??
-			rules.forbidden("tenant")
-		);
-	};
 
 /** Invites an email to the team of the call. */
 export const teamInvite = useCasePluginOf<"teamInvite", TeamInviteMaker>(
@@ -235,7 +221,7 @@ export const teamInvite = useCasePluginOf<"teamInvite", TeamInviteMaker>(
 				})),
 				context: fields(() => ({
 					[team.context]: target.field("id").field,
-					[callerKey]: OwnerId,
+					[callerKey]: CallerId,
 				})),
 				dependencies: joinDependencies(
 					target,
@@ -398,44 +384,69 @@ export const teamInvitations = useCasePluginOf<
 				'with show, the repository needs the action "findMany"',
 			);
 		}
-		const accountOf = accountReader(rulesOf(team, meta.name as string));
-		const list = async (subject: unknown, run: RunOptions) => {
-			const { email, [proven]: known } = await accountOf(subject, run);
-			if (known !== email) return [];
-			const open = await invitationsIn(run).findMany({
-				where: { email },
-				orderBy: [{ key: "expiresAt", direction: "desc" }],
-				limit: MOST,
-			});
-			const items = open
-				.filter((item) => item.email === email && isLive(item))
-				.map(({ id, teamId, role, expiresAt }) => ({
-					id,
-					teamId,
-					role,
-					expiresAt,
-				}));
-			if (shown.length === 0 || items.length === 0) return items;
-			const teams = run.dependencies.repository as {
-				findMany(
-					query: object,
-				): Promise<readonly Readonly<Record<string, unknown>>[]>;
+		const { liveAccountOf } = rulesOf(team, meta.name as string);
+		type Row = Readonly<Record<string, unknown>>;
+		const inOneRead = target.actions.includes("findMany");
+		/** The teams of `open` that are there, by id. */
+		const teamsOf = async (
+			open: readonly Invitation[],
+			{ dependencies }: RunOptions,
+		): Promise<ReadonlyMap<unknown, Row>> => {
+			const ids = [...new Set(open.map(({ teamId }) => teamId))];
+			if (ids.length === 0) return new Map();
+			const teams = dependencies.repository as {
+				findById(id: Id): Promise<Row | undefined>;
+				findMany(query: object): Promise<readonly Row[]>;
 			};
-			const found = await teams.findMany({
-				where: { id: { in: [...new Set(items.map(({ teamId }) => teamId))] } },
-			});
-			return items.flatMap((item) => {
-				const row = found.find(({ id }) => id === item.teamId);
-				// A team that was deleted invites nobody.
-				if (row === undefined) return [];
-				const given = shown.filter(({ key }) => row[key] !== undefined);
-				return [
-					{
-						...item,
-						team: Object.fromEntries(given.map(({ key }) => [key, row[key]])),
-					},
-				];
-			});
+			const found = inOneRead
+				? await teams.findMany({ where: { id: { in: ids } } })
+				: await Promise.all(ids.map((id) => teams.findById(id)));
+			return new Map(
+				found.flatMap((row) =>
+					row === undefined || row.isDeleted === true ? [] : [[row.id, row]],
+				),
+			);
+		};
+		const list = async (subject: unknown, run: RunOptions) => {
+			const { email, [proven]: known } = await liveAccountOf(subject, run);
+			if (known !== email) return [];
+			const items: object[] = [];
+			// The oldest first: a newer one never hides it. Those that expired,
+			// and those of a team that was deleted, take no place.
+			for (let read = 0; read < MOST_READS; read++) {
+				const rows = await invitationsIn(run).findMany({
+					where: { email },
+					orderBy: [
+						{ key: "expiresAt", direction: "asc" },
+						{ key: "id", direction: "asc" },
+					],
+					limit: MOST,
+					offset: read * MOST,
+				});
+				const open = rows.filter((row) => row.email === email && isLive(row));
+				const teams = await teamsOf(open, run);
+				for (const { id, teamId, role, expiresAt } of open) {
+					const row = teams.get(teamId);
+					if (row === undefined) continue;
+					const given = shown.filter(({ key }) => row[key] !== undefined);
+					items.push({
+						id,
+						teamId,
+						role,
+						expiresAt,
+						...(shown.length === 0
+							? {}
+							: {
+									team: Object.fromEntries(
+										given.map(({ key }) => [key, row[key]]),
+									),
+								}),
+					});
+					if (items.length === MOST) return items;
+				}
+				if (rows.length < MOST) break;
+			}
+			return items;
 		};
 		const invitations = useCaseTargetOf(team.invitations);
 		const item = fields(() => ({
@@ -455,7 +466,7 @@ export const teamInvitations = useCasePluginOf<
 			...meta,
 			blueprint: fields(() => ({})),
 			response: fields(() => ({ items: listOf(item as never) })),
-			context: fields(() => ({ [callerKey]: OwnerId })),
+			context: fields(() => ({ [callerKey]: CallerId })),
 			dependencies: {
 				repository: target.repository,
 				accounts: team.accounts,
@@ -511,7 +522,6 @@ export const teamJoin = useCasePluginOf<"teamJoin", TeamJoinMaker>("teamJoin", {
 		);
 		const as = asOf(target, options);
 		const rules = rulesOf(team, name);
-		const accountOf = accountReader(rules);
 		type Input = { readonly token?: string; readonly id?: Id };
 
 		/** The invitation of the input, when it is open and the caller's; `undefined` for any refusal. */
@@ -520,7 +530,7 @@ export const teamJoin = useCasePluginOf<"teamJoin", TeamJoinMaker>("teamJoin", {
 			subject: unknown,
 			run: RunOptions,
 		): Promise<Invitation | undefined> => {
-			const account = await accountOf(subject, run);
+			const account = await rules.liveAccountOf(subject, run);
 			const { token } = input;
 			if ((token === undefined) === (input.id === undefined)) return undefined;
 			const given = token === undefined ? input : partsOf(token);
@@ -591,7 +601,7 @@ export const teamJoin = useCasePluginOf<"teamJoin", TeamJoinMaker>("teamJoin", {
 							},
 			),
 			response: fields(() => ({ [as]: memberEntity(team) })),
-			context: fields(() => ({ [callerKey]: OwnerId })),
+			context: fields(() => ({ [callerKey]: CallerId })),
 			dependencies: joinDependencies(
 				target,
 				{

@@ -67,7 +67,7 @@ function declare({ keys = true }: { readonly keys?: boolean } = {}) {
 	) {}
 	const Workspaces = repositoryOf({
 		entity: Workspace,
-		actions: ["findById", "create"],
+		actions: ["findById", "create", "delete"],
 	});
 	const People = repositoryOf({
 		entity: Person,
@@ -341,6 +341,14 @@ describe("auth.team (#643)", () => {
 		expect((await call("/read", tokens.stranger, workspaceId)).status).toBe(
 			403,
 		);
+	});
+
+	test("a team that was deleted gives nobody a scope (#643)", async () => {
+		const { App, call, tokens, workspaceId } = await crowd();
+		expect((await call("/read", tokens.boss, workspaceId)).status).toBe(200);
+		await App.repositories.Workspaces.delete(workspaceId);
+		expect(await App.repositories.Members.count({})).toBeGreaterThan(0);
+		expect((await call("/read", tokens.boss, workspaceId)).status).toBe(403);
 	});
 
 	test("each option of auth finds the repository it names, with no other beside (#643)", () => {

@@ -64,6 +64,10 @@ export function keepIncludeView(bound: object, view: object | undefined): void {
 	if (view !== undefined) views.set(bound, view);
 }
 
+/** The view `keepIncludeView` keeps for `bound`. */
+export const includeViewOf = (bound: object): object | undefined =>
+	views.get(bound);
+
 /** Whether `parent` is the repository `state`, or one of the same entity. */
 const isParent = (parent: RepositoryState, state: RepositoryState): boolean =>
 	parent === declarationOf(state) || parent.entity === state.entity;

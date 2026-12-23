@@ -5,6 +5,7 @@ import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
 import { isDeclaredException } from "../../core/exception/exception";
 import { hasPlugin } from "../../core/record/plugin";
 import { assertVersion } from "../../core/repository/current";
+import { findState, type RepositoryState } from "../../core/repository/state";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
 import { isPlain } from "../../core/use-case/steps/references";
 import type {
@@ -87,6 +88,12 @@ function refuseTeamRows(
 	options: Options,
 	verb: string,
 ): void {
+	if (verb === "Restore" && hasPlugin(target.entity, "apiKey")) {
+		target.unavailable(
+			"its entity is an API key, and one that was deleted never works again: make another with apiKeyCreate",
+		);
+	}
+	refuseTeamRelations(target);
 	if (hasPlugin(target.entity, "teamInvitation")) {
 		refuseInvitationRows(target, verb);
 	}
@@ -102,6 +109,30 @@ function refuseTeamRows(
 	target.unavailable(
 		'its entity has the teamMember plugin, and this repository gives the members of every team: use one with scope: { key: "teamId", context }, or owner: { key: "memberId", context } for the memberships of the caller',
 	);
+}
+
+/**
+ * An entity that holds a member or an invitation gives the whole row, read by
+ * the repository of its `relations`: that of one team.
+ */
+function refuseTeamRelations(target: UseCaseTargetInfo): void {
+	const seen = new Set<RepositoryState>();
+	const visit = (state: RepositoryState | undefined): void => {
+		if (state === undefined || seen.has(state)) return;
+		seen.add(state);
+		for (const related of state.relations.values()) {
+			const plugin = ["teamMember", "teamInvitation"].find((name) =>
+				hasPlugin(related.entity, name),
+			);
+			if (plugin !== undefined && related.scope?.key !== "teamId") {
+				target.unavailable(
+					`it reaches "${related.name}" by its relations, whose entity has the ${plugin} plugin, and that repository gives the rows of every team: name one with scope: { key: "teamId", context }`,
+				);
+			}
+			visit(related);
+		}
+	};
+	visit(findState(target.repository));
 }
 
 /** An invitation is made by `teamInvite`, and read or revoked inside one team. */

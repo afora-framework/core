@@ -577,6 +577,51 @@ describe("the keys of a team, and auth.team", () => {
 		tenant: { context: "workspaceId" },
 	});
 
+	test("SEC-91: restore is refused over the keys of a team", () => {
+		const spec = keyed();
+		const [name, repository] = Object.entries<Any>(spec.repositories).find(
+			([, { entity }]) => spec.entities[entity].plugins?.includes("apiKey"),
+		) as [string, Any];
+		spec.repositories.OldKeys = {
+			...repository,
+			deletion: "soft",
+			actions: ["restore", "exists"],
+		};
+		expect(name).toBeDefined();
+		spec.useCases.Back = { generic: "restore", repository: "OldKeys" };
+		expect(
+			validateSpec(spec).some(
+				({ path, message }) =>
+					path[1] === "Back" && message.includes("never works again"),
+			),
+		).toBe(true);
+	});
+
+	test("SEC-95: a relation to a member names the repository of one team", () => {
+		const over = (relation: string) => {
+			const spec = structuredClone(site) as Any;
+			spec.entities.Task = {
+				fields: { workspaceId: "string", about: "Member" },
+			};
+			spec.repositories.Members.actions.push("findById");
+			spec.repositories.OneTeam = {
+				entity: "Member",
+				actions: ["findById"],
+				scope: { key: "teamId", context: "workspaceId" },
+			};
+			spec.repositories.Tasks = {
+				entity: "Task",
+				actions: ["create"],
+				relations: [relation],
+				scope: { key: "workspaceId", context: "workspaceId" },
+			};
+			spec.useCases.MakeTask = { generic: "create", repository: "Tasks" };
+			return validateSpec(spec).map(({ message }) => message);
+		};
+		expect(over("OneTeam")).toEqual([]);
+		expect(over("Members").join()).toContain("gives the rows of every team");
+	});
+
 	test("a scope that no role has is warned of, with the nearest (#643)", () => {
 		const spec = served((c) => {
 			const [key] = Object.entries<Any>(c.useCases).find(
