@@ -3,6 +3,9 @@ import { type Column, entityKind, type SQL, sql } from "drizzle-orm";
 /** Reads the text of a JSON column of Postgres. */
 export type JsonReader = (text: string) => unknown;
 
+/** Distinguishes a stored JSON `null` from a SQL `NULL` (missing value). */
+export const JSON_NULL = Symbol("afora.drizzle.jsonNull");
+
 const parsed: JsonReader = (text) => JSON.parse(text);
 
 /**
@@ -36,5 +39,9 @@ export function jsonReaderOf(db: unknown): JsonReader {
  */
 export const readOf = (column: Column, read: JsonReader): Column | SQL =>
 	column.columnType === "PgJsonb" || column.columnType === "PgJson"
-		? sql`${column}::text`.mapWith(read)
+		? sql`${column}::text`.mapWith((value: string) => {
+				if (value === null || value === undefined) return null;
+				const result = read(value);
+				return result === null ? JSON_NULL : result;
+			})
 		: column;

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `@afora/drizzle`: a required `ctx.json` key now stores `null` as a JSON `null` instead of SQL `NULL` on SQLite and Postgres, and an optional `ctx.json` key tells `null` from a missing value (`undefined`) (#804).
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 The third release candidate of 27.1. It fixes what could lose or change stored data in transactions, `app.migrate` and `increment`, and bugs of sign-in, HTTP, the MCP server and Stripe. One declaration of the public API changes: `generation` of a session is sensitive. A database that `app.migrate` changed with `migrations: "apply"` may need a repair: see "To repair" below.

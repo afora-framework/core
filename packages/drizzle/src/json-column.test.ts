@@ -18,6 +18,14 @@ class Asset extends entityOf(
 	{ name: "Asset", change: ["uses"] },
 ) {}
 
+class RequiredJson extends entityOf(
+	blueprintOf((ctx) => ({
+		title: ctx.string,
+		data: ctx.json,
+	})),
+	{ name: "RequiredJson" },
+) {}
+
 /** Texts that are JSON by themselves. */
 const TEXTS = [
 	"7",
@@ -37,7 +45,7 @@ const VALUES = [
 ];
 
 const CREATE =
-	'CREATE TABLE asset (id text PRIMARY KEY, "createdAt" text NOT NULL, "updatedAt" text, "deletedAt" text, "ownerId" jsonb NOT NULL, note jsonb, uses integer NOT NULL)';
+	'CREATE TABLE asset (id text PRIMARY KEY, "createdAt" text NOT NULL, "updatedAt" text, "deletedAt" text, "ownerId" jsonb NOT NULL, note jsonb, uses integer NOT NULL); CREATE TABLE required_json (id text PRIMARY KEY, "createdAt" text NOT NULL, "updatedAt" text, "deletedAt" text, title text NOT NULL, data jsonb NOT NULL)';
 
 /** The cases of a driver, over the table made by `CREATE`. */
 function cases(
@@ -100,23 +108,57 @@ function cases(
 			[`'{"a": ["7"]}'`, { a: ["7"] }],
 			[`'"plain"'`, "plain"],
 			["'7'", 7],
-			["'null'", undefined],
+			["'null'", null],
 			["NULL", undefined],
 		] as const) {
 			await run(`UPDATE asset SET note = ${stored} WHERE id = '${id}'`);
 			expect((await Assets.findById(id))?.note).toEqual(read as never);
 		}
 	});
+
+	it("stores null in a required ctx.json key and tells null from missing in an optional one", async () => {
+		const { provider } = open();
+		const Assets = repositoryOf({
+			entity: Asset,
+			provider,
+			actions: [...ACTIONS],
+		});
+		const created = await Assets.create(
+			new Asset({ ownerId: "me", note: null, uses: 0 }),
+		);
+		expect(created.note).toBeNull();
+		expect((await Assets.findById(created.id))?.note).toBeNull();
+		const absent = await Assets.create(new Asset({ ownerId: "me", uses: 0 }));
+		expect(absent.note).toBeUndefined();
+		expect((await Assets.findById(absent.id))?.note).toBeUndefined();
+
+		const Docs = repositoryOf({
+			entity: RequiredJson,
+			provider,
+			actions: ["create", "findById", "update"],
+		});
+		const doc = await Docs.create(
+			new RequiredJson({ title: "a", data: null }),
+		);
+		expect(doc.data).toBeNull();
+		expect((await Docs.findById(doc.id))?.data).toBeNull();
+	});
 }
 
-const tables = { Asset: drizzleTableOf(Asset, { dialect: "postgres" }) };
+const tables = {
+	Asset: drizzleTableOf(Asset, { dialect: "postgres" }),
+	RequiredJson: drizzleTableOf(RequiredJson, { dialect: "postgres" }),
+};
 
 describe("JSON columns on SQLite", () => {
 	const db = new Database(":memory:");
 	db.exec(CREATE);
 	const provider = drizzleProvider({
 		db: drizzleSqlite(db),
-		tables: { Asset: drizzleTableOf(Asset, { dialect: "sqlite" }) },
+		tables: {
+			Asset: drizzleTableOf(Asset, { dialect: "sqlite" }),
+			RequiredJson: drizzleTableOf(RequiredJson, { dialect: "sqlite" }),
+		},
 	});
 	cases(() => ({ provider, run: async (query) => db.exec(query) }));
 });

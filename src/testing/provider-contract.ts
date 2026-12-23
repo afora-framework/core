@@ -279,6 +279,17 @@ export function providerContract(
 				expect(await provider.count(one)).toBe(1);
 				expect(await provider.count(two)).toBe(0);
 			});
+
+			it("stores null in a JSON field and tells it from a missing value", async () => {
+				const { provider, context } = await fixture();
+				const data = row({ address: null });
+				await provider.insert(context, data);
+				const found = await provider.findOne(context, {
+					where: { id: data.id },
+				});
+				expect(found?.address).toBe(null);
+				expect(found?.tags).toBe(undefined);
+			});
 		});
 
 		describe("unique keys", () => {
