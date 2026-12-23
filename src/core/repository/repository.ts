@@ -96,6 +96,7 @@ import type {
 	AnyRepositoryEntity,
 	EntityInstanceOf,
 	EntityKeyOf,
+	IncrementBounds,
 	IRepositoryProvider,
 	ProviderKeyset,
 	RepositoryAction,
@@ -909,7 +910,7 @@ function isPlainObject(
 }
 
 /** What `increment` reads of the schema of a number. */
-interface NumberSchema {
+interface NumberSchema extends IncrementBounds {
 	readonly type: "number" | "integer";
 	readonly multipleOf?: number;
 }
@@ -1102,6 +1103,39 @@ async function bringUpRenamed(
 	}
 }
 
+/** Bounds of each key in `deltas` whose schema declares any finite bound. */
+function boundsOf(
+	context: RepositoryContext,
+	deltas: Readonly<Record<string, number>>,
+): Readonly<Record<string, IncrementBounds>> | undefined {
+	const properties = context.entity.blueprint.properties as Readonly<
+		Record<string, BlueprintField | undefined>
+	>;
+	const bounds: Record<string, IncrementBounds> = {};
+	for (const key of Object.keys(deltas)) {
+		const schema = numberSchemaOf(properties[key]);
+		if (schema === undefined) continue;
+		const entry: {
+			minimum?: number;
+			maximum?: number;
+			exclusiveMinimum?: number;
+			exclusiveMaximum?: number;
+		} = {};
+		for (const bound of [
+			"minimum",
+			"maximum",
+			"exclusiveMinimum",
+			"exclusiveMaximum",
+		] as const) {
+			const limit = schema[bound];
+			if (typeof limit === "number" && Number.isFinite(limit))
+				entry[bound] = limit;
+		}
+		if (Object.keys(entry).length > 0) bounds[key] = entry;
+	}
+	return Object.keys(bounds).length > 0 ? bounds : undefined;
+}
+
 const increment = writeAction(
 	async (self, target: unknown, deltas: unknown, options: unknown) => {
 		const { context } = self;
@@ -1126,11 +1160,13 @@ const increment = writeAction(
 		if (created !== undefined)
 			await referencesExist(self, self.dataOf(created));
 		await bringUpRenamed(self, id, checked);
+		const bounds = boundsOf(context, checked);
 		const stored = await (
 			self.provider.increment as NonNullable<IRepositoryProvider["increment"]>
 		)(context, id, versioned ? { ...checked, version: 1 } : checked, {
 			set: { updatedAt: nowOf(context) },
 			...(created === undefined ? {} : { create: self.dataOf(created) }),
+			...(bounds === undefined ? {} : { bounds }),
 			// An expired record counts as absent: created again, or not found.
 			...(context.expiry === undefined
 				? {}

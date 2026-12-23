@@ -1,6 +1,7 @@
 import {
 	Exception,
 	InvalidRepositoryDeclaration,
+	InvalidRepositoryIncrement,
 	InvalidRepositoryQuery,
 	RepositoryConcurrencyConflict,
 	RepositoryEntityNotFound,
@@ -8,6 +9,7 @@ import {
 	RepositoryUniqueViolation,
 } from "@afora/core";
 import type {
+	IncrementBounds,
 	IRepositoryProvider,
 	RepositoryContext,
 	RepositoryData,
@@ -23,6 +25,7 @@ import {
 	inArray,
 	isNotNull,
 	isNull,
+	lte,
 	ne,
 	or,
 	type SQL,
@@ -820,38 +823,92 @@ function providerOver(
 				const mapping = mappingOf(settings, context);
 				const idColumn = columnOf(mapping, "id");
 				const changes = incrementOf(context, mapping, deltas, options.set);
+				const { bounds } = options;
+				const inBounds = boundsSqlOf(mapping, deltas, bounds);
 				const deleted = mapping.columns.deletedAt;
 				const alive = deleted ? isNull(deleted) : undefined;
 				// For an entity that expires, an expired row counts as absent.
 				const expiry = expiryKeyOf(context);
 				const expiryColumn =
 					expiry === undefined ? undefined : columnOf(mapping, expiry);
+				const now =
+					expiryColumn === undefined
+						? undefined
+						: toColumn(expiryColumn, options.now ?? new Date().toISOString());
 				const fresh =
 					expiryColumn === undefined
 						? undefined
-						: or(
-								isNull(expiryColumn),
-								gt(
-									expiryColumn,
-									toColumn(
-										expiryColumn,
-										options.now ?? new Date().toISOString(),
-									),
-								),
-							);
+						: or(isNull(expiryColumn), gt(expiryColumn, now));
+				const expired =
+					expiryColumn === undefined
+						? undefined
+						: and(isNotNull(expiryColumn), lte(expiryColumn, now));
+				const failBounds = (row: Readonly<Record<string, unknown>>): never => {
+					const next: Record<string, unknown> = { ...row };
+					for (const [key, delta] of Object.entries(deltas)) {
+						const value = row[key];
+						next[key] = (typeof value === "number" ? value : 0) + delta;
+					}
+					const issues = boundsIssuesOf(context, next, bounds);
+					const fallback =
+						issues.length > 0
+							? issues
+							: Object.keys(bounds ?? {})
+									.filter((key) => Object.hasOwn(deltas, key))
+									.map((key) => ({
+										code: "invalid_value" as const,
+										path: [key],
+										message: `Out of bounds for "${key}".`,
+										source: context.name,
+									}));
+					throw new InvalidRepositoryIncrement({
+						source: context.name,
+						details: {
+							reason: `"${context.name}" cannot increment ${fallback.map((issue) => `"${issue.path[0]}"`).join(", ")}.`,
+							issues: fallback,
+						},
+					});
+				};
 				if (options.create === undefined) {
 					const [updated] = (await write(context, mapping, () =>
 						exec
 							.update(mapping.table)
 							.set(changes)
-							.where(and(isRow(idColumn, id), alive, fresh))
+							.where(and(isRow(idColumn, id), alive, fresh, inBounds))
 							.returning(mapping.selection),
 					)) as Record<string, unknown>[];
-					if (!updated) throw notFound(context, id);
+					if (!updated) {
+						if (inBounds !== undefined) {
+							const [existing] = (await exec
+								.select(mapping.selection)
+								.from(mapping.table)
+								.where(and(isRow(idColumn, id), alive, fresh))
+								.limit(1)) as Record<string, unknown>[];
+							if (existing) failBounds(dataFromRow(existing));
+						}
+						throw notFound(context, id);
+					}
 					return dataFromRow(updated);
 				}
+				const created = { ...options.create, id };
+				const createIssues = boundsIssuesOf(context, created, bounds);
+				if (createIssues.length > 0) {
+					throw new InvalidRepositoryIncrement({
+						source: context.name,
+						details: {
+							reason: `"${context.name}" cannot increment ${createIssues.map((issue) => `"${issue.path[0]}"`).join(", ")}.`,
+							issues: createIssues,
+						},
+					});
+				}
 				// One statement: inserted, or incremented when a row holds the id.
-				const row = dataOf(mapping, { ...options.create, id });
+				const row = dataOf(mapping, created);
+				const conflictWhere = and(
+					alive,
+					fresh === undefined || inBounds === undefined
+						? inBounds
+						: or(expired, inBounds),
+				);
 				const [stored] = (await write(context, mapping, () =>
 					exec
 						.insert(mapping.table)
@@ -862,12 +919,21 @@ function providerOver(
 								fresh === undefined
 									? changes
 									: replacingExpired(mapping, changes, fresh, settings.dialect),
-							...(alive ? { setWhere: alive } : {}),
+							...(conflictWhere ? { setWhere: conflictWhere } : {}),
 						})
 						.returning(mapping.selection),
 				)) as Record<string, unknown>[];
-				// A soft-deleted row keeps its id, as an insert finds.
 				if (!stored) {
+					if (inBounds !== undefined) {
+						const [existing] = (await exec
+							.select(mapping.selection)
+							.from(mapping.table)
+							.where(isRow(idColumn, id))
+							.limit(1)) as Record<string, unknown>[];
+						if (existing && (!deleted || existing.deletedAt == null))
+							failBounds(dataFromRow(existing));
+					}
+					// A soft-deleted row keeps its id, as an insert finds.
 					throw new RepositoryUniqueViolation({
 						source: context.name,
 						details: { key: "id" },
@@ -887,6 +953,89 @@ function providerOver(
 			}),
 		transaction: hooks.transaction,
 	};
+}
+
+function boundsIssuesOf(
+	context: RepositoryContext,
+	values: Readonly<Record<string, unknown>>,
+	bounds: Readonly<Record<string, IncrementBounds>> | undefined,
+): {
+	readonly code: "invalid_value";
+	readonly path: readonly (string | number)[];
+	readonly message: string;
+	readonly source: string;
+}[] {
+	if (bounds === undefined) return [];
+	const issues: {
+		readonly code: "invalid_value";
+		readonly path: readonly (string | number)[];
+		readonly message: string;
+		readonly source: string;
+	}[] = [];
+	for (const [key, limit] of Object.entries(bounds)) {
+		const value = values[key];
+		if (typeof value !== "number") continue;
+		if (limit.minimum !== undefined && value < limit.minimum) {
+			issues.push({
+				code: "invalid_value",
+				path: [key],
+				message: `Expected at least ${limit.minimum}.`,
+				source: context.name,
+			});
+		} else if (limit.maximum !== undefined && value > limit.maximum) {
+			issues.push({
+				code: "invalid_value",
+				path: [key],
+				message: `Expected at most ${limit.maximum}.`,
+				source: context.name,
+			});
+		} else if (
+			limit.exclusiveMinimum !== undefined &&
+			value <= limit.exclusiveMinimum
+		) {
+			issues.push({
+				code: "invalid_value",
+				path: [key],
+				message: `Expected more than ${limit.exclusiveMinimum}.`,
+				source: context.name,
+			});
+		} else if (
+			limit.exclusiveMaximum !== undefined &&
+			value >= limit.exclusiveMaximum
+		) {
+			issues.push({
+				code: "invalid_value",
+				path: [key],
+				message: `Expected less than ${limit.exclusiveMaximum}.`,
+				source: context.name,
+			});
+		}
+	}
+	return issues;
+}
+
+function boundsSqlOf(
+	mapping: Mapping,
+	deltas: Readonly<Record<string, number>>,
+	bounds: Readonly<Record<string, IncrementBounds>> | undefined,
+): SQL | undefined {
+	if (bounds === undefined) return undefined;
+	const parts: SQL[] = [];
+	for (const [key, delta] of Object.entries(deltas)) {
+		const limit = bounds[key];
+		const column = mapping.columns[key];
+		if (limit === undefined || column === undefined) continue;
+		const next = sql`(coalesce(${column}, 0) + ${delta})`;
+		if (limit.minimum !== undefined)
+			parts.push(sql`${next} >= ${limit.minimum}`);
+		if (limit.maximum !== undefined)
+			parts.push(sql`${next} <= ${limit.maximum}`);
+		if (limit.exclusiveMinimum !== undefined)
+			parts.push(sql`${next} > ${limit.exclusiveMinimum}`);
+		if (limit.exclusiveMaximum !== undefined)
+			parts.push(sql`${next} < ${limit.exclusiveMaximum}`);
+	}
+	return parts.length > 0 ? and(...parts) : undefined;
 }
 
 /**

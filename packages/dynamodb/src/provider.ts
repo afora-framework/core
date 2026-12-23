@@ -2,12 +2,14 @@ import {
 	Exception,
 	type ILogger,
 	InvalidRepositoryDeclaration,
+	InvalidRepositoryIncrement,
 	InvalidRepositoryQuery,
 	RepositoryConcurrencyConflict,
 	RepositoryEntityNotFound,
 	RepositoryUniqueViolation,
 } from "@afora/core";
 import type {
+	IncrementBounds,
 	IRepositoryProvider,
 	ProviderQuery,
 	RepositoryContext,
@@ -1707,6 +1709,7 @@ export function dynamoDbProvider(
 					readonly set?: RepositoryData;
 					readonly create?: RepositoryData;
 					readonly now?: string;
+					readonly bounds?: Readonly<Record<string, IncrementBounds>>;
 				} = {},
 			) => {
 				const marked = markedKeys(context);
@@ -1721,12 +1724,77 @@ export function dynamoDbProvider(
 						});
 					}
 				}
+				const bounds = options.bounds;
+				const checkBounds = (values: Readonly<Record<string, unknown>>) => {
+					if (bounds === undefined) return;
+					const issues: {
+						readonly code: "invalid_value";
+						readonly path: readonly string[];
+						readonly message: string;
+						readonly source: string;
+					}[] = [];
+					for (const [key, limit] of Object.entries(bounds)) {
+						const value = values[key];
+						if (typeof value !== "number") continue;
+						if (limit.minimum !== undefined && value < limit.minimum) {
+							issues.push({
+								code: "invalid_value",
+								path: [key],
+								message: `Expected at least ${limit.minimum}.`,
+								source: context.name,
+							});
+						} else if (limit.maximum !== undefined && value > limit.maximum) {
+							issues.push({
+								code: "invalid_value",
+								path: [key],
+								message: `Expected at most ${limit.maximum}.`,
+								source: context.name,
+							});
+						} else if (
+							limit.exclusiveMinimum !== undefined &&
+							value <= limit.exclusiveMinimum
+						) {
+							issues.push({
+								code: "invalid_value",
+								path: [key],
+								message: `Expected more than ${limit.exclusiveMinimum}.`,
+								source: context.name,
+							});
+						} else if (
+							limit.exclusiveMaximum !== undefined &&
+							value >= limit.exclusiveMaximum
+						) {
+							issues.push({
+								code: "invalid_value",
+								path: [key],
+								message: `Expected less than ${limit.exclusiveMaximum}.`,
+								source: context.name,
+							});
+						}
+					}
+					if (issues.length === 0) return;
+					throw new InvalidRepositoryIncrement({
+						source: context.name,
+						details: {
+							reason: `"${context.name}" cannot increment ${issues.map((issue) => `"${issue.path[0]}"`).join(", ")}.`,
+							issues,
+						},
+					});
+				};
+				if (options.create !== undefined) {
+					checkBounds({ ...options.create, id });
+				}
 				const names: Record<string, string> = {
 					"#data": "data",
 					"#deletedAt": "deletedAt",
 				};
 				const values: Record<string, unknown> = { ":null": "NULL" };
 				const assignments: string[] = [];
+				const conditions = [
+					"attribute_exists(pk)",
+					"(attribute_not_exists(#data.#deletedAt) OR attribute_type(#data.#deletedAt, :null))",
+				];
+				let boundCounter = 0;
 				Object.entries(deltas).forEach(([key, delta], index) => {
 					names[`#d${index}`] = key;
 					values[`:d${index}`] = delta;
@@ -1734,6 +1802,42 @@ export function dynamoDbProvider(
 					assignments.push(
 						`#data.#d${index} = if_not_exists(#data.#d${index}, :zero) + :d${index}`,
 					);
+					const limit = bounds?.[key];
+					if (limit !== undefined) {
+						const addBound = (
+							op: ">=" | "<=" | ">" | "<",
+							boundValue: number,
+							zeroOk: boolean,
+						) => {
+							const tag = `:b${boundCounter++}`;
+							values[tag] = boundValue;
+							conditions.push(
+								zeroOk
+									? `(attribute_not_exists(#data.#d${index}) OR #data.#d${index} ${op} ${tag})`
+									: `(attribute_exists(#data.#d${index}) AND #data.#d${index} ${op} ${tag})`,
+							);
+						};
+						if (limit.minimum !== undefined) {
+							addBound(">=", limit.minimum - delta, delta >= limit.minimum);
+						}
+						if (limit.maximum !== undefined) {
+							addBound("<=", limit.maximum - delta, delta <= limit.maximum);
+						}
+						if (limit.exclusiveMinimum !== undefined) {
+							addBound(
+								">",
+								limit.exclusiveMinimum - delta,
+								delta > limit.exclusiveMinimum,
+							);
+						}
+						if (limit.exclusiveMaximum !== undefined) {
+							addBound(
+								"<",
+								limit.exclusiveMaximum - delta,
+								delta < limit.exclusiveMaximum,
+							);
+						}
+					}
 				});
 				Object.entries(set).forEach(([key, value], index) => {
 					if (Object.hasOwn(deltas, key)) return;
@@ -1741,10 +1845,6 @@ export function dynamoDbProvider(
 					values[`:s${index}`] = value;
 					assignments.push(`#data.#s${index} = :s${index}`);
 				});
-				const conditions = [
-					"attribute_exists(pk)",
-					"(attribute_not_exists(#data.#deletedAt) OR attribute_type(#data.#deletedAt, :null))",
-				];
 				const expiry = expiryKeyOf(context);
 				if (expiry !== undefined) {
 					// ISO 8601 dates of one format compare as strings.
@@ -1791,6 +1891,14 @@ export function dynamoDbProvider(
 						// Moved to its current key, then incremented there.
 						await replace(context, stored, stored.data);
 						continue;
+					}
+					if (alive && bounds !== undefined) {
+						const next: Record<string, unknown> = { ...stored.data };
+						for (const [key, delta] of Object.entries(deltas)) {
+							const value = stored.data[key];
+							next[key] = (typeof value === "number" ? value : 0) + delta;
+						}
+						checkBounds(next);
 					}
 					if (!options.create) {
 						if (alive) continue;

@@ -318,6 +318,14 @@ export interface ProviderUpdateOptions {
 	readonly expectedVersion?: number;
 }
 
+/** Numeric bounds `increment` enforces atomically on a key's resulting value. */
+export interface IncrementBounds {
+	readonly minimum?: number;
+	readonly maximum?: number;
+	readonly exclusiveMinimum?: number;
+	readonly exclusiveMaximum?: number;
+}
+
 /** What `increment` of a provider gets after the deltas. */
 export interface ProviderIncrementOptions {
 	/** Values stored as they are by the same write, e.g. `updatedAt`. */
@@ -334,6 +342,12 @@ export interface ProviderIncrementOptions {
 	 * current time.
 	 */
 	readonly now?: string;
+	/**
+	 * Bounds each key's resulting value must satisfy in the same atomic step.
+	 * A write that would leave a key out of its bounds is refused with
+	 * `InvalidRepositoryIncrement` and writes nothing.
+	 */
+	readonly bounds?: Readonly<Record<string, IncrementBounds>>;
 }
 
 /** `RepositoryContext.schema`. */

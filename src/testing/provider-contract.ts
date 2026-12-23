@@ -12,6 +12,7 @@ import {
 	applicationOf,
 	blueprintOf,
 	entityOf,
+	InvalidRepositoryIncrement,
 	RepositoryConcurrencyConflict,
 	RepositoryEntityNotFound,
 	type RepositoryQuery,
@@ -1417,6 +1418,129 @@ export function providerContract(
 				});
 				expect(stored?.visits).toBe(1);
 			});
+
+			atomic(
+				"increment refuses sums past bounds without writing, including concurrently and with create",
+				async () => {
+					const { provider, context, seed } = await fixture();
+					const data = row({ visits: 1 });
+					await seed(data);
+					const below = await failure(
+						increment(
+							provider,
+							context,
+							data.id as string,
+							{ visits: -2 },
+							{ bounds: { visits: { minimum: 0, maximum: 5 } } },
+						),
+					);
+					expect(below instanceof InvalidRepositoryIncrement).toBe(true);
+					expect(
+						(await provider.findOne(context, { where: { id: data.id } }))
+							?.visits,
+					).toBe(1);
+
+					const above = await failure(
+						increment(
+							provider,
+							context,
+							data.id as string,
+							{ visits: 5 },
+							{ bounds: { visits: { minimum: 0, maximum: 5 } } },
+						),
+					);
+					expect(above instanceof InvalidRepositoryIncrement).toBe(true);
+					expect(
+						(await provider.findOne(context, { where: { id: data.id } }))
+							?.visits,
+					).toBe(1);
+
+					const exclMin = await failure(
+						increment(
+							provider,
+							context,
+							data.id as string,
+							{ visits: -1 },
+							{ bounds: { visits: { exclusiveMinimum: 0 } } },
+						),
+					);
+					expect(exclMin instanceof InvalidRepositoryIncrement).toBe(true);
+
+					const exclMax = await failure(
+						increment(
+							provider,
+							context,
+							data.id as string,
+							{ visits: 4 },
+							{ bounds: { visits: { exclusiveMaximum: 5 } } },
+						),
+					);
+					expect(exclMax instanceof InvalidRepositoryIncrement).toBe(true);
+
+					// Concurrent increments racing a maximum of 5 starting from 1: at most 4 succeed.
+					const results = await Promise.all(
+						Array.from({ length: 10 }, () =>
+							increment(
+								provider,
+								context,
+								data.id as string,
+								{ visits: 1 },
+								{ bounds: { visits: { minimum: 0, maximum: 5 } } },
+							).then(
+								() => "ok",
+								(err: unknown) =>
+									err instanceof InvalidRepositoryIncrement ? "bounded" : "err",
+							),
+						),
+					);
+					expect(results.filter((r) => r === "ok").length).toBe(4);
+					expect(results.filter((r) => r === "bounded").length).toBe(6);
+					expect(
+						(await provider.findOne(context, { where: { id: data.id } }))
+							?.visits,
+					).toBe(5);
+
+					// With create on existing row that would exceed maximum.
+					const createOver = await failure(
+						increment(
+							provider,
+							context,
+							data.id as string,
+							{ visits: 1 },
+							{
+								create: row({ id: data.id as string, visits: 1 }),
+								bounds: { visits: { minimum: 0, maximum: 5 } },
+							},
+						),
+					);
+					expect(createOver instanceof InvalidRepositoryIncrement).toBe(true);
+					expect(
+						(await provider.findOne(context, { where: { id: data.id } }))
+							?.visits,
+					).toBe(5);
+
+					// With create on a missing row whose initial value violates bounds.
+					const fresh = row({ visits: 6 });
+					const createInvalid = await failure(
+						increment(
+							provider,
+							context,
+							fresh.id as string,
+							{ visits: 1 },
+							{
+								create: fresh,
+								bounds: { visits: { minimum: 0, maximum: 5 } },
+							},
+						),
+					);
+					expect(createInvalid instanceof InvalidRepositoryIncrement).toBe(
+						true,
+					);
+					expect(
+						await provider.findOne(context, { where: { id: fresh.id } }),
+					).toBe(undefined);
+				},
+			);
 
 			atomic(
 				"an increment of version makes an update with the old one conflict",

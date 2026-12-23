@@ -514,4 +514,33 @@ describe("turning versioned on for stored rows", () => {
 		const stored = (await Notes.findById(id)) as typeof first;
 		expect([stored.title, stored.version]).toEqual(["b", 2]);
 	});
+
+	test("increment refuses a sum outside minimum/maximum without corrupting the row (#806)", async () => {
+		class Stock extends entityOf(
+			blueprintOf((ctx) => ({
+				left: ctx.integer.with({ min: 0, max: 10 }),
+			})),
+			{ name: "Stock", change: ["left"] },
+		) {}
+		const Stocks = repositoryOf({
+			entity: Stock,
+			actions: ["create", "findById", "increment"],
+			provider: inMemoryProvider(),
+		});
+		const { id } = await Stocks.create({ left: 1 });
+		const below = await Stocks.increment(id, { left: -5 }).catch(
+			(caught: unknown) => caught,
+		);
+		expect(below).toBeInstanceOf(InvalidRepositoryIncrement);
+		expect((await Stocks.findById(id))?.left).toBe(1);
+
+		const above = await Stocks.increment(id, { left: 10 }).catch(
+			(caught: unknown) => caught,
+		);
+		expect(above).toBeInstanceOf(InvalidRepositoryIncrement);
+		expect((await Stocks.findById(id))?.left).toBe(1);
+
+		expect((await Stocks.increment(id, { left: 9 })).left).toBe(10);
+		expect((await Stocks.increment(id, { left: -10 })).left).toBe(0);
+	});
 });

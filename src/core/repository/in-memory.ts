@@ -2,6 +2,7 @@ import type { IdValue } from "../entity/types/id.interface";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
 import {
 	InvalidRepositoryDeclaration,
+	InvalidRepositoryIncrement,
 	RepositoryConcurrencyConflict,
 	RepositoryEntityNotFound,
 	RepositoryUniqueViolation,
@@ -11,6 +12,7 @@ import { matchesQuery, nowOf, sameValue, selectRows } from "./query";
 import { ExpectedRow, expectedRowOf, sameStored } from "./stored-row";
 import type {
 	AnyRepositoryEntity,
+	IncrementBounds,
 	IRepositoryProvider,
 	RepositoryContext,
 	RepositoryData,
@@ -79,6 +81,67 @@ function snapshotOf(tables: Tables): Tables {
 }
 
 const copy = (data: RepositoryData): RepositoryData => structuredClone(data);
+
+function assertInBounds(
+	context: RepositoryContext,
+	values: Readonly<Record<string, unknown>>,
+	bounds: Readonly<Record<string, IncrementBounds>> | undefined,
+): void {
+	if (bounds === undefined) return;
+	const issues: {
+		readonly code: "invalid_value";
+		readonly path: readonly string[];
+		readonly message: string;
+		readonly source: string;
+	}[] = [];
+	for (const [key, limit] of Object.entries(bounds)) {
+		const value = values[key];
+		if (typeof value !== "number") continue;
+		if (limit.minimum !== undefined && value < limit.minimum) {
+			issues.push({
+				code: "invalid_value",
+				path: [key],
+				message: `Expected at least ${limit.minimum}.`,
+				source: context.name,
+			});
+		} else if (limit.maximum !== undefined && value > limit.maximum) {
+			issues.push({
+				code: "invalid_value",
+				path: [key],
+				message: `Expected at most ${limit.maximum}.`,
+				source: context.name,
+			});
+		} else if (
+			limit.exclusiveMinimum !== undefined &&
+			value <= limit.exclusiveMinimum
+		) {
+			issues.push({
+				code: "invalid_value",
+				path: [key],
+				message: `Expected more than ${limit.exclusiveMinimum}.`,
+				source: context.name,
+			});
+		} else if (
+			limit.exclusiveMaximum !== undefined &&
+			value >= limit.exclusiveMaximum
+		) {
+			issues.push({
+				code: "invalid_value",
+				path: [key],
+				message: `Expected less than ${limit.exclusiveMaximum}.`,
+				source: context.name,
+			});
+		}
+	}
+	if (issues.length === 0) return;
+	throw new InvalidRepositoryIncrement({
+		source: context.name,
+		details: {
+			reason: `"${context.name}" cannot increment ${issues.map((issue) => `"${issue.path[0]}"`).join(", ")}.`,
+			issues,
+		},
+	});
+}
 
 /**
  * The last id assigned in each table, shared by every scope of a provider:
@@ -260,6 +323,7 @@ function scopeOf(
 						});
 					}
 					const created = { ...options.create, id };
+					assertInBounds(context, created, options.bounds);
 					assertUnique(context, created);
 					// Replaces an expired row.
 					table.set(id, copy(created));
@@ -270,6 +334,7 @@ function scopeOf(
 					const value = stored[key];
 					next[key] = (typeof value === "number" ? value : 0) + delta;
 				}
+				assertInBounds(context, next, options.bounds);
 				table.set(id, copy(next));
 				return copy(next);
 			}),
