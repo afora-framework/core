@@ -402,7 +402,11 @@ function markersOf(text: string, start: string, marker: string) {
 	let at = 0;
 	for (const line of text.split("\n")) {
 		const alone = line.trim();
-		if (alone.startsWith(start) && alone.indexOf("-->") === alone.length - 3) {
+		if (
+			alone.startsWith(start) &&
+			alone.endsWith("-->") &&
+			!alone.slice(0, -3).includes("-->")
+		) {
 			found.push({ at: at + line.indexOf(start), exact: alone === marker });
 		}
 		at += line.length + 1;
