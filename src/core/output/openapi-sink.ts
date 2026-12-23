@@ -863,10 +863,14 @@ const SUCCESS_TEXT: Readonly<Record<number, string>> = {
 	504: "Gateway timeout.",
 };
 
-/** Whether a limit of `operation` counts per a claim, which a caller may lack. */
-const countsClaims = ({ limits = [] }: OperationDescriptor): boolean =>
+/**
+ * Whether a limit of `operation` may refuse a call with a 403: it counts per a
+ * claim, which a caller may lack, or per a key of the input or of the context,
+ * whose text may be blank. A subject always has a value.
+ */
+const limitsForbid = ({ limits = [] }: OperationDescriptor): boolean =>
 	limits.some(({ per }) =>
-		limitPathsOf(per).some((path) => path.startsWith("claims.")),
+		limitPathsOf(per).some((path) => path !== "subject"),
 	);
 
 function responsesOf(
@@ -884,14 +888,9 @@ function responsesOf(
 	const access = operation.access;
 	if (access && access.public !== true) {
 		names.set(401, []);
-		if (
-			(access.scopes?.length ?? 0) > 0 ||
-			access.owner ||
-			countsClaims(operation)
-		) {
-			names.set(403, []);
-		}
+		if ((access.scopes?.length ?? 0) > 0 || access.owner) names.set(403, []);
 	}
+	if (limitsForbid(operation)) names.set(403, []);
 	if (operation.versioned) names.set(409, []);
 	if (operation.idempotent) {
 		names.set(409, []);

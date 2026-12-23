@@ -1,5 +1,7 @@
 import { Type } from "typebox";
 import { blueprintFromProperties } from "../blueprint/blueprint";
+import { clearableOf } from "../blueprint/clearable";
+import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList, listOf } from "../blueprint/list";
 import { optionalOf } from "../blueprint/optional";
@@ -36,8 +38,11 @@ const MaskedValue = propertyOf({
 
 /** The blueprints already made, so that one class always gives the same. */
 const made = new WeakMap<AnyRecordClass, AnyBlueprint>();
-/** Those `jsonFieldOf` makes with `masked`. */
-const madeMasked = new WeakMap<AnyRecordClass, AnyBlueprint>();
+/** Those `jsonFieldOf` makes with `masked`, and the `marksOf` of the record then. */
+const madeMasked = new WeakMap<
+	AnyRecordClass,
+	{ readonly blueprint: AnyBlueprint; readonly marks: string }
+>();
 
 /**
  * The blueprint of what `toJSON` of a record of `Record` gives, an entity's
@@ -76,8 +81,13 @@ export function recordJsonOf<Record extends AnyRecordClass>(
 	return jsonBlueprintOf(Record) as unknown as RecordJsonBlueprint<Record>;
 }
 
-/** The keys of a blueprint that are masked wherever it is, given by who asks: no client needs them. */
-type SensitiveKeys = (blueprint: object) => readonly string[];
+/** What is masked in a blueprint wherever it is, given by who asks: no client needs it. */
+interface Masking {
+	/** `sensitiveKeysOf`. */
+	readonly keysOf: (blueprint: object) => readonly string[];
+	/** `sensitiveMarksOf`. */
+	readonly marksOf: (field: BlueprintField) => string;
+}
 
 /** The keys `Record` declares `sensitive`. */
 export function sensitiveKeysOfRecord(
@@ -91,14 +101,20 @@ export function sensitiveKeysOfRecord(
 
 function jsonBlueprintOf(
 	Record: AnyRecordClass,
-	masked?: SensitiveKeys,
+	masked?: Masking,
 ): AnyBlueprint {
-	const cache = masked ? madeMasked : made;
-	const known = cache.get(Record);
+	const marks = masked?.marksOf(Record);
+	const kept = madeMasked.get(Record);
+	const known =
+		marks === undefined
+			? made.get(Record)
+			: kept?.marks === marks
+				? kept.blueprint
+				: undefined;
 	if (known) return known;
 	const sensitive = [
 		...sensitiveKeysOfRecord(Record),
-		...(masked?.(Record.blueprint) ?? []),
+		...(masked?.keysOf(Record.blueprint) ?? []),
 	];
 	const properties: IBlueprintCollection = {};
 	for (const [key, field] of Object.entries(
@@ -112,19 +128,25 @@ function jsonBlueprintOf(
 		Record.blueprint.plugins,
 		properties,
 	) as AnyBlueprint;
-	cache.set(Record, blueprint);
+	if (marks === undefined) made.set(Record, blueprint);
+	else madeMasked.set(Record, { blueprint, marks });
 	return blueprint;
 }
 
 /**
  * The field that describes what `toJSON` gives for `field`. With
- * `masked` (`sensitiveKeysOf`), what `maskValueOf` gives for it: the keys a record declares
+ * `masked`, what `maskValueOf` gives for it: the keys a record declares
  * `sensitive` are masked in its blueprint wherever it is.
  */
 export function jsonFieldOf(
 	field: BlueprintField,
-	masked?: SensitiveKeys,
+	masked?: Masking,
 ): BlueprintField {
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) {
+		const json = jsonFieldOf(cleared, masked);
+		return json === cleared ? field : (clearableOf(json) as BlueprintField);
+	}
 	const record = recordFieldOf(field);
 	if (record) {
 		const blueprint = jsonBlueprintOf(record.record, masked);
@@ -135,7 +157,7 @@ export function jsonFieldOf(
 	}
 	if (isBlueprint(field)) {
 		const properties: IBlueprintCollection = {};
-		const sensitive = masked?.(field) ?? [];
+		const sensitive = masked?.keysOf(field) ?? [];
 		for (const [key, item] of Object.entries(
 			field.properties as IBlueprintCollection,
 		)) {
@@ -201,9 +223,15 @@ export const isScalarProperty = (
 /**
  * The field of `field` masked, as `maskAll` gives its value: text for a
  * property that holds one scalar, any value for the rest (an object, a list,
- * a `json`), which keeps its shape.
+ * a `json`), which keeps its shape. `null` stays `null` in a clearable one.
  */
 export function maskedFieldOf(field: BlueprintField): AnyPropertyConstructor {
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) {
+		return clearableOf(
+			maskedFieldOf(cleared),
+		) as unknown as AnyPropertyConstructor;
+	}
 	const optional = isProperty(field)
 		? field.type.optional === true
 		: (recordFieldOf(field)?.optional ??

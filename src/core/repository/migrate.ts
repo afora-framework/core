@@ -6,8 +6,8 @@ import {
 } from "../entity/abstract-entity";
 import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import { Exception } from "../exception/exception";
+import { safeParseStored } from "../parse/stored";
 import type { Issue } from "../parse/types/parse.interface";
-import { withoutDeriving } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
 import { hasPlugin } from "../record/plugin";
 import {
@@ -254,8 +254,7 @@ async function upcastPage(
 		(item): item is Extract<Upcasted, { current: RepositoryData }> =>
 			"current" in item,
 	);
-	const parse = (data: RepositoryData) =>
-		withoutDeriving(() => state.entity.safeParse(data));
+	const parse = (data: RepositoryData) => safeParseStored(state.entity, data);
 	const resolvedOf = async (
 		items: readonly Extract<Upcasted, { current: RepositoryData }>[],
 	) =>

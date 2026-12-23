@@ -15,8 +15,8 @@ import { isEntityClass } from "../entity/entity";
 import { isIdValue } from "../entity/id";
 import { isEntity } from "../entity/is-entity";
 import type { IdValue } from "../entity/types/id.interface";
+import { safeParseStored } from "../parse/stored";
 import type { RecordDataOptions } from "../record/abstract-record";
-import { withoutDeriving } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
 import type { ExecutionScope } from "../use-case/scope";
 import {
@@ -228,7 +228,7 @@ export function relationsOf(
 
 /** The entity of a stored value, whose own references are already instances. */
 export function parseEntity(state: RepositoryState, data: RepositoryData) {
-	const parsed = withoutDeriving(() => state.entity.safeParse(data));
+	const parsed = safeParseStored(state.entity, data);
 	if (parsed.issues) {
 		throw new InvalidRepositoryData({
 			source: state.name,

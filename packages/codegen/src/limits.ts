@@ -79,10 +79,11 @@ function keyProblem(
 	if (isOptional(field, scope)) {
 		return `"${path}" may be absent, and the calls without it would share one count: make the key required.`;
 	}
-	return flagOf(field, "sensitive", scope)
-		? `"${path}" is sensitive, and the store of the counts would hold a digest of it.`
-		: undefined;
+	return flagOf(field, "sensitive", scope) ? sensitiveProblem(path) : undefined;
 }
+
+const sensitiveProblem = (path: string): string =>
+	`"${path}" is sensitive, and the store of the counts would hold a digest of it.`;
 
 /**
  * Checks the `limits` of a use case at `path`. The keys of the input and of
@@ -92,7 +93,12 @@ export function checkLimits(
 	spec: Json,
 	path: readonly (string | number)[],
 	scope: Scope,
-	known: { readonly input?: Fields; readonly contexts?: readonly Fields[] },
+	known: {
+		readonly input?: Fields;
+		readonly contexts?: readonly Fields[];
+		/** The sensitive keys of an input the spec does not tell. */
+		readonly sensitive?: { has(key: string): boolean };
+	},
 	issues: SpecIssue[],
 ): void {
 	const { limits, access } = spec;
@@ -144,10 +150,12 @@ export function checkLimits(
 					? holding
 							.map((fields) => keyProblem(fields, each, key, scope))
 							.find((found) => found !== undefined)
-					: (side === "subject" || side === "claims") &&
-							(!isObject(access) || access.public === true)
-						? `"${each}" needs an "access" that asks who calls, if only {}.`
-						: undefined;
+					: side === "input" && known.sensitive?.has(key)
+						? sensitiveProblem(each)
+						: (side === "subject" || side === "claims") &&
+								(!isObject(access) || access.public === true)
+							? `"${each}" needs an "access" that asks who calls, if only {}.`
+							: undefined;
 			if (problem !== undefined) bad([index, "per"], problem);
 		}
 		if (window !== undefined) continue;
