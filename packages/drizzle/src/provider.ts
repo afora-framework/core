@@ -17,6 +17,7 @@ import { sequenceCounterOf, sequenceNumberOf } from "@afora/core/adapters";
 import {
 	and,
 	type Column,
+	entityKind,
 	eq,
 	getTableColumns,
 	getTableName,
@@ -170,6 +171,7 @@ type KeysetQuery = RepositoryQuery & {
 	readonly now?: string;
 	readonly withExpired?: boolean;
 	readonly lock?: true;
+	readonly [HELD_ROW]?: boolean;
 };
 
 /** The key holding the expiry of the entities of `context`, on any version of `@afora/core`. */
@@ -195,10 +197,37 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly generatedIds: true;
 		readonly scopes: true;
 		readonly sequences: true;
-		/** Not on an asynchronous SQLite driver (libsql). */
+		/** Not on an asynchronous SQLite driver (libsql), nor on one that runs no transaction (`neon-http`). */
 		readonly locks: boolean;
 	};
 };
+
+/**
+ * The key of `app.migrate` for a row it reads to write, as `@afora/core` names
+ * it: in the query of a `findOne` with `lock`, and in the options of the
+ * `transaction` it is read in.
+ */
+const HELD_ROW: unique symbol = Symbol.for("afora.repository.heldRow") as never;
+
+/** The sessions of Drizzle over a driver that runs no transaction. */
+const WITHOUT_TRANSACTIONS = new Set<unknown>([
+	"NeonHttpSession",
+	"PgRemoteSession",
+	"PrismaPgSession",
+	"SQLiteDOSession",
+	"XataHttpSession",
+]);
+
+/**
+ * Whether a transaction of `db` can hold a row it read: by `FOR UPDATE` on
+ * Postgres, and on a synchronous SQLite driver as transactions run one at a
+ * time, which an asynchronous one does not say it does.
+ */
+function holdsRows(db: Executor): boolean {
+	if (db.resultKind === "async") return false;
+	const session = db.session?.constructor;
+	return !WITHOUT_TRANSACTIONS.has(session?.[entityKind]);
+}
 
 const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 	Object.freeze({
@@ -212,9 +241,7 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		generatedIds: true,
 		scopes: true,
 		sequences: true,
-		// FOR UPDATE on Postgres; on a synchronous SQLite driver transactions run
-		// one at a time, which an asynchronous one does not say it does.
-		locks: db.resultKind !== "async",
+		locks: holdsRows(db),
 	});
 
 interface Mapping {
@@ -889,7 +916,9 @@ function providerOver(
 			builder = builder.limit(limit ?? NO_LIMIT);
 		if (query.offset) builder = builder.offset(query.offset);
 		// The rest of the providers here run their transactions one at a time.
-		if (query.lock && mapping.postgres) builder = builder.for("update");
+		// `app.migrate` lets the rows that refer to the one it holds be inserted.
+		if (query.lock && mapping.postgres)
+			builder = builder.for(query[HELD_ROW] ? "no key update" : "update");
 		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 
@@ -1510,12 +1539,15 @@ let savepoints = 0;
  * The connection of a synchronous SQLite driver (`bun:sqlite`,
  * `better-sqlite3`). These run the callback of `db.transaction` to its first
  * `await`, so the transactions of such a database are driven by hand with
- * `BEGIN` and `SAVEPOINT`.
+ * `BEGIN` and `SAVEPOINT`. One that is `writing` takes the write lock of the
+ * file as it begins, which waits (`busy_timeout`) for another process; one that
+ * reads first is refused at once when the other wrote meanwhile.
  */
 function manualConnection(
 	db: Executor,
 	/** Of the transaction it is in: why a savepoint of it could not be undone. */
 	broken?: { by?: { readonly error: unknown } },
+	writing = false,
 ): Connection {
 	/** Runs a statement of the transaction; a driver error leaves without the SQL. */
 	const statement = (query: SQL) =>
@@ -1527,7 +1559,8 @@ function manualConnection(
 		async transaction(work) {
 			const root = broken === undefined;
 			const name = `afora_sp_${++savepoints}`;
-			await statement(root ? sql`BEGIN` : sql.raw(`SAVEPOINT ${name}`));
+			const begin = writing ? sql`BEGIN IMMEDIATE` : sql`BEGIN`;
+			await statement(root ? begin : sql.raw(`SAVEPOINT ${name}`));
 			// SQLite ends the whole transaction on some errors: every scope of it
 			// has ended then, as what one wrote would be outside of it.
 			const whole: NonNullable<typeof broken> = broken ?? {};
@@ -1728,6 +1761,11 @@ function singleConnection(
 		return at?.settings === settings ? undefined : at;
 	};
 	const begin = transactionsOver(settings, connection, turns);
+	const beginWriting = transactionsOver(
+		settings,
+		manualConnection(db, undefined, true),
+		turns,
+	);
 	const provider = providerOver(settings, db, {
 		guard: async (work) => {
 			const at = joined();
@@ -1735,9 +1773,13 @@ function singleConnection(
 				? turns.share(() => work(db))
 				: runAt(at, "share", () => work(db));
 		},
-		transaction: async (run) => {
+		transaction: async <Result>(
+			run: (provider: IRepositoryProvider) => Promise<Result>,
+			options?: { readonly [HELD_ROW]?: boolean },
+		) => {
 			const at = joined();
-			if (at === undefined) return begin(run);
+			if (at === undefined)
+				return options?.[HELD_ROW] === true ? beginWriting(run) : begin(run);
 			assertOpen(at);
 			const inner = at.connection.through?.(db) ?? at.connection;
 			return transactionsOver(settings, inner, at.turns, at)(run);

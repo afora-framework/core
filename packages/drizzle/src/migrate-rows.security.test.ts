@@ -1,9 +1,13 @@
 import { Database } from "bun:sqlite";
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	applicationOf,
 	blueprintOf,
 	entityOf,
+	providerFrom,
 	repositoryOf,
 	wrapProvider,
 } from "@afora/core";
@@ -12,10 +16,13 @@ import type {
 	RepositoryContext,
 	RepositoryData,
 } from "@afora/core/adapters";
+import { PGlite } from "@electric-sql/pglite";
 import { SQL } from "bun";
+import { entityKind } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/bun-sql";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
 import * as pg from "drizzle-orm/pg-core";
+import { drizzle as drizzleProxy } from "drizzle-orm/pg-proxy";
 import * as lite from "drizzle-orm/sqlite-core";
 import { type DrizzleProviderOptions, drizzleProvider } from "./index";
 
@@ -176,6 +183,261 @@ for (const [name, open] of Object.entries(STORES)) {
 		},
 	);
 }
+
+/** The table of `Wallet` on SQLite. */
+const liteWallet = lite.sqliteTable("wallet", {
+	id: lite.text().primaryKey(),
+	createdAt: lite.text(),
+	updatedAt: lite.text(),
+	deletedAt: lite.text(),
+	amount: lite.integer(),
+	balance: lite.integer(),
+	owner: lite.text(),
+	label: lite.text(),
+	schema_version: lite.integer(),
+});
+const Wallets = repositoryOf({ entity: Wallet, actions: ["findMany"] });
+
+describe.skipIf(url === undefined)(
+	"SEC-105: a row held for its rewrite, on Postgres",
+	() => {
+		it("refuses a write of it, and lets rows that refer to it be inserted", async () => {
+			const name = `${schema}_held`;
+			const client = new SQL(
+				url as string,
+				{
+					max: 3,
+					connection: { search_path: name, lock_timeout: "300" },
+				} as never,
+			);
+			try {
+				await client.unsafe(`CREATE SCHEMA ${name}`);
+				await client.unsafe(CREATE);
+				await client.unsafe(
+					"CREATE TABLE payment (wallet text REFERENCES wallet (id))",
+				);
+				await client.unsafe(
+					`INSERT INTO wallet (id, "createdAt", amount, owner) VALUES ('${a}', '${createdAt}', 100, 'ana')`,
+				);
+				const outcomes: string[] = [];
+				const outcomeOf = (query: string) =>
+					client.unsafe(query).then(
+						() => "done",
+						() => "refused",
+					);
+				const { integer, text } = pg;
+				const app = applicationOf({
+					name: "bank",
+					entities: { Wallet },
+					repositories: { Wallets },
+					provider: wrapProvider(
+						drizzleProvider({
+							db: drizzlePostgres({ client }),
+							tables: {
+								Wallet: pg.pgTable("wallet", {
+									id: text().primaryKey(),
+									createdAt: text(),
+									updatedAt: text(),
+									deletedAt: text(),
+									amount: integer(),
+									balance: integer(),
+									owner: text(),
+									label: text(),
+									schema_version: integer(),
+								}),
+							},
+						}) as IRepositoryProvider,
+						{
+							async around({ operation }, next) {
+								const result = await next();
+								if (operation === "findOne")
+									outcomes.push(
+										await outcomeOf(`INSERT INTO payment VALUES ('${a}')`),
+										await outcomeOf("UPDATE wallet SET amount = 1"),
+										await outcomeOf("DELETE FROM wallet"),
+									);
+								return result;
+							},
+						},
+					),
+				});
+				await app.migrate({ mode: "apply" });
+				expect(outcomes).toEqual(["done", "refused", "refused"]);
+			} finally {
+				await client.unsafe(`DROP SCHEMA IF EXISTS ${name} CASCADE`);
+				await client.close();
+			}
+		});
+	},
+);
+
+describe("SEC-105: beside another connection that writes the SQLite file", () => {
+	/** Two clients of one file: one for the provider, whose `findOne` the other follows with a write. */
+	const open = () => {
+		const directory = mkdtempSync(join(tmpdir(), "afora-rows-"));
+		const file = join(directory, "wallet.db");
+		const client = new Database(file);
+		client.run("PRAGMA journal_mode = WAL");
+		client.run(CREATE);
+		client.run("CREATE TABLE other (n integer)");
+		for (const id of ids)
+			client.run(
+				`INSERT INTO wallet (id, "createdAt", amount, owner) VALUES (?, ?, 100, 'ana')`,
+				[id, createdAt],
+			);
+		const other = new Database(file);
+		let refused = 0;
+		const watched = (provider: IRepositoryProvider) =>
+			wrapProvider(provider, {
+				async around({ operation }, next) {
+					const result = await next();
+					if (operation === "findOne") {
+						try {
+							other.run("INSERT INTO other VALUES (1)");
+						} catch {
+							refused += 1;
+						}
+					}
+					return result;
+				},
+			});
+		return {
+			client,
+			watched,
+			refused: () => refused,
+			close() {
+				client.close();
+				other.close();
+				rmSync(directory, { recursive: true, force: true });
+			},
+		};
+	};
+	const balances = (client: Database) =>
+		client.query("SELECT balance FROM wallet").values().flat();
+
+	for (const made of ["given", "made on start"])
+		test(`every row is rewritten in one run, with a provider ${made}`, async () => {
+			const { client, watched, refused, close } = open();
+			const provider = () =>
+				watched(
+					drizzleProvider({
+						db: drizzleSqlite(client),
+						tables: { Wallet: liteWallet },
+					}) as IRepositoryProvider,
+				);
+			const app = applicationOf({
+				name: "bank",
+				entities: { Wallet },
+				repositories: { Wallets },
+				provider: made === "given" ? provider() : providerFrom(provider),
+			});
+			await app.start();
+			const report = await app.migrate({ mode: "apply" });
+			expect(report.entities.Wallet?.upgraded).toBe(5);
+			expect(balances(client)).toEqual([100, 100, 100, 100, 100]);
+			// The transaction had its turn to write before it read.
+			expect(refused()).toBe(5);
+			await app.stop();
+			close();
+		});
+
+	test("the transaction of a command holds nobody back until it writes", async () => {
+		const { client, watched, refused, close } = open();
+		const provider = watched(
+			drizzleProvider({
+				db: drizzleSqlite(client),
+				tables: { Wallet: liteWallet },
+			}) as IRepositoryProvider,
+		);
+		const context = {
+			entity: Wallet,
+			name: "WalletRepository",
+			unique: ["id"],
+		};
+		await provider.transaction?.((tx) =>
+			tx.findOne(context as unknown as RepositoryContext, { where: { id: a } }),
+		);
+		expect(refused()).toBe(0);
+		close();
+	});
+
+	test("inside a transaction of the client it is a savepoint of it", async () => {
+		const { client, close } = open();
+		const options = {
+			db: drizzleSqlite(client),
+			tables: { Wallet: liteWallet },
+		};
+		const [one, two] = [drizzleProvider(options), drizzleProvider(options)];
+		const app = applicationOf({
+			name: "bank",
+			entities: { Wallet },
+			repositories: { Wallets },
+			provider: two,
+		});
+		const undone = one.transaction?.(async () => {
+			await app.migrate({ mode: "apply" });
+			expect(balances(client)).toEqual([100, 100, 100, 100, 100]);
+			throw new Error("refused");
+		});
+		await expect(undone).rejects.toThrow("refused");
+		expect(balances(client)).toEqual([null, null, null, null, null]);
+		close();
+	});
+});
+
+for (const kind of ["PgRemoteSession", "PrismaPgSession"])
+	test(`a driver that runs no transaction still rewrites the rows (${kind})`, async () => {
+		const client = new PGlite();
+		await client.exec(CREATE);
+		const { integer, text } = pg;
+		const db = drizzleProxy(async (query, params, method) => {
+			const { rows } = await client.query(query, params, {
+				rowMode: method === "all" ? "array" : "object",
+			});
+			return { rows };
+		});
+		// Prisma needs a client it generates: its session differs by this name.
+		const { session } = db as unknown as { session: object };
+		const Session = class extends (session.constructor as new () => object) {
+			static readonly [entityKind] = kind;
+		};
+		Object.setPrototypeOf(session, Session.prototype);
+		const provider = drizzleProvider({
+			db,
+			tables: {
+				Wallet: pg.pgTable("wallet", {
+					id: text().primaryKey(),
+					createdAt: text(),
+					updatedAt: text(),
+					deletedAt: text(),
+					amount: integer(),
+					balance: integer(),
+					owner: text(),
+					label: text(),
+					schema_version: integer(),
+				}),
+			},
+		});
+		await client.query(
+			`INSERT INTO wallet (id, "createdAt", amount, owner) VALUES ($1, $2, 100, 'ana')`,
+			[a, createdAt],
+		);
+		const app = applicationOf({
+			name: "bank",
+			entities: { Wallet },
+			repositories: { Wallets },
+			provider,
+		});
+		expect(provider.capabilities.locks).toBe(false);
+		await app.migrate({ mode: "apply" });
+		const { rows } = await client.query(
+			"SELECT balance, label, schema_version FROM wallet",
+		);
+		expect(rows).toEqual([
+			{ balance: 100, label: "ana: 100", schema_version: 2 },
+		]);
+		await client.close();
+	});
 
 describe("SEC-105: a column whose values cannot be compared", () => {
 	class Cents {

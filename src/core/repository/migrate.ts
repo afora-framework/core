@@ -23,6 +23,7 @@ import {
 	canCompare,
 	copyOfStored,
 	ExpectedRow,
+	HeldRow,
 	sameStored,
 } from "./stored-row";
 import { EVERY_TENANT } from "./tenant";
@@ -324,6 +325,9 @@ const REWRITE_ATTEMPTS = 100;
 /** A row that needs nothing more. */
 const SETTLED = Symbol("settled");
 
+/** What became of a row to rewrite: written, or the row stored now, if any. */
+type Stored = typeof SETTLED | RepositoryData | undefined;
+
 /**
  * How a row of `context` is rewritten: only while it is still the one that
  * was read, as the application may be writing. Gives `SETTLED` once written;
@@ -356,23 +360,28 @@ function rewriteOf(
 			where: { id },
 			withDeleted: true,
 			...(context.expiry === undefined ? {} : { withExpired: true }),
-			...(lock ? { lock } : {}),
+			...(lock ? { lock, [HeldRow]: true } : {}),
 		});
 	return async (
 		row: RepositoryData,
 		write: (row: RepositoryData) => RepositoryData,
-	): Promise<typeof SETTLED | RepositoryData | undefined> => {
+	): Promise<Stored> => {
 		const byVersion = versioned && typeof row.version === "number";
 		try {
 			const compared = compares && (!holds || canCompare(row));
 			if (!byVersion && !compared && holds) {
-				return await (
-					provider.transaction as NonNullable<typeof provider.transaction>
-				)(async (tx) => {
+				const transaction = provider.transaction as (
+					run: (tx: IRepositoryProvider) => Promise<Stored>,
+					options: object,
+				) => Promise<Stored>;
+				const hold = async (tx: IRepositoryProvider): Promise<Stored> => {
 					const now = await read(tx, row.id, true);
 					if (now === undefined || !sameStored(now, row, true)) return now;
 					await tx.update(context, write(now));
 					return SETTLED;
+				};
+				return await transaction.call(provider, hold, {
+					[HeldRow]: true,
 				});
 			}
 			await provider.update(
