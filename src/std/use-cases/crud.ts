@@ -387,6 +387,8 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 			target.unavailable("the option maxLimit must be a whole number above 0");
 		}
 		const Limit = Integer.with({ max: maxLimit as number });
+		// The largest offset a query takes.
+		const Offset = Integer.with({ max: Number.MAX_SAFE_INTEGER });
 		if (!Array.isArray(orderBy)) {
 			target.unavailable("the option orderBy must be a list of orders");
 		}
@@ -402,7 +404,7 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 					filters.map((plan) => [plan.input.key, plan.input.field]),
 				),
 				limit: optionalOf(Limit),
-				offset: optionalOf(Integer),
+				offset: optionalOf(Offset),
 			})),
 			response: fields(() => ({
 				items: listOf(target.entity),

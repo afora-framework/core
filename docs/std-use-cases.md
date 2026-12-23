@@ -428,7 +428,7 @@ A command registers the standard use cases it holds, under their names, so they 
 ## Limits
 
 - No pluralization: `ctx.list(Posts)` is `ListPost`; name it (`{ name: "ListPosts" }`).
-- `list` filters by `owner` and by the keys of `where`, all by equality, and pages by `offset`, at most `maxLimit` entities a page.
+- `list` filters by `owner` and by the keys of `where`, all by equality, and pages by `offset`, at most `maxLimit` entities a page. An `offset` above 9007199254740991 (`Number.MAX_SAFE_INTEGER`) is a 400.
 - `restore` does not follow `parents`: the children a soft delete reached stay deleted.
 - A key that holds an entity that may be absent, or a list of entities, is not taken by an input.
 - One behavior per property class: the input of a `Password` is always a plain password.
