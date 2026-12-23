@@ -16,8 +16,9 @@ export const ExpectedRow: unique symbol = Symbol.for(
  * What `app.migrate` asks of the `findOne` of a provider that compares no row
  * in its `update`: under this key, `capabilities` says that a `transaction` can
  * hold a row, and the query of a `findOne` in one asks for it, so that no other
- * call writes the row before the transaction ends. `Symbol.for`, as
- * `@afora/drizzle` names it too.
+ * call writes the row before the transaction ends. The options of that
+ * `transaction` have it too: one that will write what it reads. `Symbol.for`,
+ * as `@afora/drizzle` names it too.
  */
 export const HeldRow: unique symbol = Symbol.for(
 	"afora.repository.heldRow",

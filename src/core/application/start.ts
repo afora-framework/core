@@ -203,12 +203,12 @@ export function deferredProvider(
 				>
 			)[method]?.(...args);
 	}
-	proxy.transaction = (run: (provider: IRepositoryProvider) => unknown) =>
+	proxy.transaction = (...args: unknown[]) =>
 		(
-			real("transaction").transaction as NonNullable<
-				IRepositoryProvider["transaction"]
-			>
-		)(run as never);
+			real("transaction") as unknown as {
+				transaction(...args: unknown[]): unknown;
+			}
+		).transaction(...args);
 	// Optional: nothing to apply when the provider made on start has none.
 	proxy.migrate = async (
 		...args: Parameters<NonNullable<IRepositoryProvider["migrate"]>>
