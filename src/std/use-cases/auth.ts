@@ -460,6 +460,27 @@ const useSession = async (
 };
 
 /**
+ * The function of a `run` step of `refresh` that ends the session of a
+ * refresh token used again for an account that was deleted: `found`, which
+ * is not `live`. The refusal is that of any deleted account.
+ */
+const endReusedSession = async (
+	found: unknown,
+	live: unknown,
+	caller: RefreshCaller,
+	{ dependencies }: RunOptions,
+): Promise<void> => {
+	if (!found || live) return;
+	const claims = sessionClaimsOf(caller);
+	if (!claims) return;
+	const repository = dependencies.sessions as SessionsRepository;
+	const session = await repository.findById(claims.sid);
+	if (isSessionOf(session, caller) && session.generation !== claims.gen) {
+		await endSession(repository, claims.sid);
+	}
+};
+
+/**
  * The function of a `run` step of `logout` that ends the session of a
  * refresh token: verified as the logins and refreshes of `sessions` sign
  * them, for the entity of `entity`. A token that does not verify, or names
@@ -1131,6 +1152,15 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 					as: "found",
 				},
 				{ run: "liveAccount", fn: liveOf, args: ["$found"], as: "item" },
+				...(sessions
+					? [
+							{
+								run: "endReusedSession",
+								fn: endReusedSession,
+								args: ["$found", "$item", "$caller"],
+							},
+						]
+					: []),
 				{ ensure: "exists", value: "$item", error: invalid },
 				...(version ? versionSteps(version, invalid) : []),
 				// After every other check: a refusal before it leaves the
