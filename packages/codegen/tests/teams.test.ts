@@ -155,7 +155,14 @@ const invited = (change: (copy: Any) => void = () => {}): Any => {
 	spec.repositories.Workspaces.actions.push("findMany");
 	spec.repositories.Invitations = {
 		entity: "Invitation",
-		actions: ["findById", "findMany", "create", "update", "delete"],
+		actions: [
+			"findById",
+			"findMany",
+			"findCursor",
+			"create",
+			"update",
+			"delete",
+		],
 	};
 	spec.repositories.TeamInvitations = {
 		entity: "Invitation",
@@ -575,6 +582,91 @@ describe("the keys of a team, and auth.team", () => {
 		...access,
 		scopes,
 		tenant: { context: "workspaceId" },
+	});
+
+	test("the message names keys of the team and of who invites (#643)", () => {
+		const saying = (subject: string, text = "{link}") =>
+			validateSpec(
+				invited((c) => {
+					Object.assign(c.useCases.SendInvite.options, { subject, text });
+				}),
+				{},
+				{ stages },
+			).map(({ path, message }) => [path.at(-1), message]);
+		expect(saying("{inviter.email} invites you to {team.title}")).toEqual([]);
+		for (const [subject, why] of [
+			["{link}", "secret"],
+			["{team.name}", "not a key"],
+			["{inviter.provenEmail}", "sensitive"],
+			["{tenant.title}", "none of"],
+		] as const) {
+			const [[key, message] = []] = saying(subject);
+			expect(key).toBe("subject");
+			expect(message).toContain(why);
+		}
+	});
+
+	test("SEC-93: teamInvitations needs its invitations in pages", () => {
+		const without = invited((c) => {
+			c.repositories.Invitations.actions =
+				c.repositories.Invitations.actions.filter(
+					(action: string) => action !== "findCursor",
+				);
+		});
+		expect(
+			validateSpec(without, {}, { stages }).some(({ message }) =>
+				message.includes('needs the action "findCursor"'),
+			),
+		).toBe(true);
+		const derived = invited((c) => {
+			delete c.repositories.Invitations.actions;
+		});
+		expect(codes(derived)).toEqual([]);
+	});
+
+	test("SEC-91: restore is refused over the keys of a team", () => {
+		const spec = keyed();
+		const [name, repository] = Object.entries<Any>(spec.repositories).find(
+			([, { entity }]) => spec.entities[entity].plugins?.includes("apiKey"),
+		) as [string, Any];
+		spec.repositories.OldKeys = {
+			...repository,
+			deletion: "soft",
+			actions: ["restore", "exists"],
+		};
+		expect(name).toBeDefined();
+		spec.useCases.Back = { generic: "restore", repository: "OldKeys" };
+		expect(
+			validateSpec(spec).some(
+				({ path, message }) =>
+					path[1] === "Back" && message.includes("never works again"),
+			),
+		).toBe(true);
+	});
+
+	test("SEC-95: a relation to a member names the repository of one team", () => {
+		const over = (relation: string) => {
+			const spec = structuredClone(site) as Any;
+			spec.entities.Task = {
+				fields: { workspaceId: "string", about: "Member" },
+			};
+			spec.repositories.Members.actions.push("findById");
+			spec.repositories.OneTeam = {
+				entity: "Member",
+				actions: ["findById"],
+				scope: { key: "teamId", context: "workspaceId" },
+			};
+			spec.repositories.Tasks = {
+				entity: "Task",
+				actions: ["create"],
+				relations: [relation],
+				scope: { key: "workspaceId", context: "workspaceId" },
+			};
+			spec.useCases.MakeTask = { generic: "create", repository: "Tasks" };
+			return validateSpec(spec).map(({ message }) => message);
+		};
+		expect(over("OneTeam")).toEqual([]);
+		expect(over("Members").join()).toContain("gives the rows of every team");
 	});
 
 	test("a scope that no role has is warned of, with the nearest (#643)", () => {

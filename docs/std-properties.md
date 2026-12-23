@@ -1,6 +1,6 @@
 # Standard properties and plugins
 
-`@afora/core` ships the properties most domains need, and five record plugins built on them. A blueprint picks a property from its context (`ctx.email`), and the same class is exported for use on its own (`Email`). How a property works, and how to write one, is in [Properties](properties.md); how a plugin works is in [Records](records.md#plugins).
+`@afora/core` ships the properties most domains need, and the record plugins built on them. A blueprint picks a property from its context (`ctx.email`), and the same class is exported for use on its own (`Email`). How a property works, and how to write one, is in [Properties](properties.md); how a plugin works is in [Records](records.md#plugins).
 
 ```ts
 import { blueprintOf, Email, entityOf } from "@afora/core";
@@ -288,7 +288,7 @@ A field of one of a few values is `{ "enum": [...] }`, typed as their union: nev
 
 ## Record plugins
 
-A record plugin adds keys and behavior to a record or an entity. The five standard ones are exported (`Publishable`, `Archivable`, `Taggable`, `Ownable`, `Authenticatable`) and gathered in `StdRecordPlugins`, the catalog `recordOf` and `entityOf` pick from when `options.plugins` is a function:
+A record plugin adds keys and behavior to a record or an entity. The standard ones, such as `Publishable` and `Ownable`, are exported and gathered in `StdRecordPlugins`, the catalog `recordOf` and `entityOf` pick from when `options.plugins` is a function:
 
 ```ts
 import { blueprintOf, entityOf, Publishable, Taggable } from "@afora/core";

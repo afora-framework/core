@@ -89,7 +89,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | Page                                                 | What it covers                                                                                             |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | [Properties](properties.md)                          | `propertyOf`, `Property.with`, the `preHandle -> validation -> afterHandle` pipeline, enums, unions, JSON. |
-| [Standard properties and plugins](std-properties.md) | Every standard property (`Id`, `Email`, `Password`, dates...) and the five record plugins.                 |
+| [Standard properties and plugins](std-properties.md) | Every standard property (`Id`, `Email`, `Password`, dates...) and the record plugins.                      |
 | [Blueprints](blueprints.md)                          | Object shapes, `listOf`, `optionalOf`, `variantOf`, `join`, plugins that extend the context.               |
 | [Records](records.md)                                | `recordOf`, `sensitive`, `unique`, `change`, record plugins, experimental slicing.                         |
 | [Entities](entities.md)                              | Identity, timestamps, `destroy()`, domain events.                                                          |

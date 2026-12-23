@@ -690,7 +690,7 @@ function checkGenericUseCase(
 	checkEmailLink(spec, entity, repository, scope, invalid);
 	checkApiKey(spec, entity, repository, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
-	checkOverMembers(spec, entity, repository, invalid);
+	checkOverMembers(spec, entity, repository, scope, invalid);
 	checkInvitation(spec, entity, repository, scope, invalid);
 	checkTeamUseCase(spec, scope, invalid, (at, message) =>
 		issues.push(issue([...path, "access", ...at], "invalid_access", message)),

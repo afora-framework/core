@@ -95,7 +95,9 @@ export interface HttpOptions extends RouteOptions {
 	 * operation with `access.tenant`, the caller holds the scopes of their role
 	 * in the tenant of the call, as it is stored now, and none in a tenant they
 	 * are not in; `jwt.tenants` does not go with it. An API key keeps its own.
-	 * It costs one read of one row per call of such an operation. Experimental.
+	 * A deleted
+	 * team gives none. It costs two reads of one row, sent together, per call of
+	 * such an operation. Experimental.
 	 */
 	readonly auth?: {
 		readonly jwt?: DescribedJwtOptions & {

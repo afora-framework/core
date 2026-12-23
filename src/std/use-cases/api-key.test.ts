@@ -1278,7 +1278,7 @@ describe("apiKeysOf", () => {
 			) {} as unknown as typeof TeamKey,
 			"spaceId",
 		);
-		await New.migrate({ mode: "apply" });
+		await New.migrate({ mode: "apply", destructive: true });
 		const repository = New.repositories.All;
 		expect(
 			await apiKeysOf({ repository, tenant: "spaceId" }).verify(key),

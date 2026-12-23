@@ -26,7 +26,7 @@ export const Documents = repositoryOf({
 
 export const Invitations = repositoryOf({
 	entity: Invitation,
-	actions: ["findById", "create", "update", "delete", "findMany"],
+	actions: ["findById", "create", "update", "delete", "findMany", "findCursor"],
 });
 
 export const Members = repositoryOf({

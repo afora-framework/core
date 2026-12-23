@@ -15,6 +15,7 @@ const REVOKE_WAIT = 10;
 export interface Key {
 	readonly id: unknown;
 	readonly isRevoked: boolean;
+	readonly isDeleted: boolean;
 	readonly scopes: readonly string[];
 	revoke(): unknown;
 }
@@ -99,7 +100,12 @@ export async function revokeKeysOf(
 ): Promise<void> {
 	const made = { createdBy: { in: [...new Set(makers)] } };
 	for (const key of await repository.findMany({ where: made })) {
-		if (key.isRevoked || key.scopes.every((item) => kept.includes(item))) {
+		// One that is deleted works no more, and cannot be changed.
+		if (
+			key.isDeleted ||
+			key.isRevoked ||
+			key.scopes.every((item) => kept.includes(item))
+		) {
 			continue;
 		}
 		try {
@@ -111,7 +117,7 @@ export async function revokeKeysOf(
 						where: { ...made, id: key.id },
 						limit: 1,
 					});
-					return now;
+					return now?.isDeleted ? undefined : now;
 				}),
 			);
 		} catch (error) {

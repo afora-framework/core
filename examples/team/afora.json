@@ -311,7 +311,9 @@
 			"options": {
 				"team": "Crew",
 				"mail": "mail",
-				"url": "https://docs.example/join"
+				"url": "https://docs.example/join",
+				"subject": "{inviter.email} invites you to {team.title}",
+				"text": "{inviter.email} invites you to the workspace {team.title}, as {role}.\n\nOpen this link to accept:\n\n{link}\n\nIt works once. If you did not expect it, ignore this message."
 			}
 		},
 		"MyInvitations": {
