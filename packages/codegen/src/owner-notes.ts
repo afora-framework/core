@@ -250,7 +250,9 @@ function reachedBySteps(
 				typeof step.patch === "string"
 					? `"${key}": ${typeof given === "string" ? caller : "the caller"} to the "where" of its patch`
 					: reached.writes
-						? `a find${typeof step.restore === "string" ? ' with "withDeleted": true' : ""} and an ensure before the write that compare its "${key}" with ${caller}`
+						? typeof step.restore === "string"
+							? `a findMany with "where": { "id": ${JSON.stringify(step.value)} } and "withDeleted": true, since the row is deleted, and an ensure before the write that compare the "${key}" of its first item with ${caller}`
+							: `a find and an ensure before the write that compare its "${key}" with ${caller}`
 						: `an ensure that compares "$${String(step.as ?? "found")}${step.include === undefined ? "" : ".entity"}.${key}" with ${caller}`,
 		};
 	}

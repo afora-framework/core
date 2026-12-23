@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import type { ResolvedSpec, Spec } from "../src";
-import { checkSpec, specWarnings } from "../src";
+import { checkSpec, generate, specWarnings } from "../src";
+import { makeProject, removeProject } from "./project";
 
 // biome-ignore lint/suspicious/noExplicitAny: a spec the tests change
 type Draft = Record<string, any>;
@@ -345,7 +347,9 @@ describe("owner_not_declared", () => {
 				),
 			).toEqual([
 				expect.stringContaining(
-					`Add a find${kind === "restore" ? ' with "withDeleted": true' : ""} and an ensure before the write that compare its "ownerId" with the caller`,
+					kind === "restore"
+						? 'Add a findMany with "where": { "id": "$input.id" } and "withDeleted": true, since the row is deleted, and an ensure before the write that compare the "ownerId" of its first item with the caller'
+						: 'Add a find and an ensure before the write that compare its "ownerId" with the caller',
 				),
 			]);
 			// An id the input does not give.
@@ -357,6 +361,52 @@ describe("owner_not_declared", () => {
 				expect(act([own, write], {}, soft)).toEqual([]);
 				expect(act([write], {}, soft)).toEqual(NOTED);
 			}
+		}
+	});
+
+	test("the steps the note of a restore asks for let only the owner restore (#271)", async () => {
+		const useCase = finding();
+		useCase.response = { fields: {} };
+		useCase.implementation.steps = [
+			{
+				find: "docs.findMany",
+				args: [{ where: { id: "$input.id" }, withDeleted: true }],
+				as: "docs",
+			},
+			{
+				ensure: "equals",
+				value: "$docs.0.ownerId",
+				other: "$context.userId",
+				...ERROR,
+			},
+			{ restore: "docs", value: "$input.id" },
+			{ return: {} },
+		];
+		const spec = acting(useCase, (draft) => {
+			draft.output = { dir: "src/domain" };
+			draft.outputs = undefined;
+			draft.repositories.Docs.deletion = "soft";
+			draft.repositories.Docs.actions.push("restore", "findMany");
+			draft.commands.Documents.context = CONTEXT;
+		});
+		const written = JSON.parse(JSON.stringify(spec));
+		const served = { ...written, outputs: base.outputs };
+		expect(paths(served)).toEqual([]);
+		const dir = await makeProject(generate(written));
+		try {
+			const { App } = await import(join(dir, "src/domain/index.ts"));
+			const { Docs } = App.repositories;
+			const doc = await Docs.create({ title: "A", ownerId: "owner" });
+			await Docs.delete(doc);
+			const restore = (id: string, userId: string) =>
+				App.commands.Documents.run("act", { id }, { context: { userId } });
+			await expect(restore(doc.id, "other")).rejects.toThrow();
+			await expect(restore("none", "owner")).rejects.toThrow();
+			expect(await Docs.findById(doc.id)).toBeUndefined();
+			await restore(doc.id, "owner");
+			expect(await Docs.findById(doc.id)).toBeDefined();
+		} finally {
+			await removeProject(dir);
 		}
 	});
 
