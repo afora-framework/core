@@ -8,6 +8,7 @@
 - `login` and `refresh` count an account that was softly deleted as absent, also when the repository they are given does not declare `deletion: "soft"` (SEC-107).
 - Over HTTP, an operation with an `access` answers 401 to a caller nobody knows before it reads the body: one that was not valid JSON, or not a valid form, was a 400, 413 or 415. On Fastify the framework reads the body first, and its own 413, 415 and 400 still come before. An operation whose `invoke` a transform wraps or replaces is checked by that `invoke`, after the body is read (SEC-108).
 - An `offset` of the standard `list` above `Number.MAX_SAFE_INTEGER` is a 400, no longer a 500. The input, and so the OpenAPI document, says that maximum.
+- `@afora/fastify` and `@afora/express` answer a request the framework cannot read with a problem of its own status, no longer a 500: a body over the limit (413), a `content-type` that is not one (415) or a wrong `content-length` (400) on Fastify, and a path that is not valid percent-encoded text (400) on Express.
 
 ## 27.1.0-rc.2 — 2026-12-22
 

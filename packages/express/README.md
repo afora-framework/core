@@ -110,7 +110,7 @@ The requests are handled by the route table of the core (`compileRoutes` of `@af
 - **Access.** An operation whose use case declares an [`access`](../../docs/auth.md) asks the `authenticator` hook (or `auth`) who calls, and answers a 401 or a 403 problem before the input is validated. With neither, such an operation always answers 401.
 - **Success.** The status of the route (`200` by default) with the response as JSON; records go through `toJSON`, so sensitive values are masked. A `204` has no body. The keys a route sends with `setCookie` leave the body and become `set-cookie` headers.
 - **Errors.** `application/problem+json`, with the status of `statusOf`: the `statuses` of the output first, then 400, 401, 403, 404, 409, 422 for a declared error, else 500. The detail of a 5xx is `"Internal error."` unless `debug` is on or the output declares the exception (its name in `statuses`, or one of the use case `errors`).
-- **Unknown routes** are a 404 problem and anything thrown outside an operation is a problem too, unless you gave the `app`.
+- **Unknown routes** are a 404 problem and anything thrown outside an operation is a problem too, unless you gave the `app`. A path that is not valid percent-encoded text is a 400 `InvalidRequestPath`. Any other error, those of your middlewares included, is a 500, whatever its `status`.
 - **The body.** The body is read from the request as text and parsed by the route table, so the sink needs no `express.json()`. Behind one (on an `app` of yours), the body it parsed is used.
 
 ## Middlewares and your own app
