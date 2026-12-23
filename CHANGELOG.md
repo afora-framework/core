@@ -114,6 +114,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 - An entity with the record plugin `emailLink` cannot list `email` in `change` (`InvalidRecordDeclaration`) (#560).
 - An application refuses an entity that has a name another one lists in `previousNames`, whose rows `app.migrate` would move to the other (`InvalidApplicationDeclaration`) (#642).
 - `auth.check` also reads `deletedAt` of the entity (SEC-89).
+- An `offset` of the standard `list` above `Number.MAX_SAFE_INTEGER` is a 400, no longer a 500. The input, and so the OpenAPI document, says that maximum.
 - Over HTTP, an operation with an `access` answers 401 to a caller nobody knows before it reads the body, whatever the body is: one that was not valid JSON, or not a valid form, was a 400, 413 or 415 (SEC-108).
 - `login`, `refresh`, `emailLinkSend` and `emailLinkFinish` count an account that was softly deleted as absent, also when the repository they are given does not declare `deletion: "soft"`; `emailLinkFinish` makes no other account for its email (SEC-107).
 - `@afora/drizzle`: a repository with a `scope` over a key of any id, such as the `ownerId` of `ownable`, found no row of its tenant, since that key is stored as JSON. It now reads and writes them (#643).

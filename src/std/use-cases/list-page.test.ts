@@ -32,6 +32,20 @@ describe("the page of list", () => {
 		}
 	});
 
+	test("refuses an offset no query takes as invalid input", async () => {
+		const max = Number.MAX_SAFE_INTEGER;
+		for (const offset of [max + 1, 1e300]) {
+			const failure = await lessons()
+				.run("lessons", { offset })
+				.catch((error: unknown) => error);
+			expect(failure).toMatchObject({ name: "InvalidUseCaseInput" });
+		}
+		expect(await lessons().run("lessons", { offset: max })).toMatchObject({
+			items: [],
+			offset: max,
+		});
+	});
+
 	test("takes the first values that are valid", async () => {
 		expect(
 			await lessons().run("lessons", { limit: 1, offset: 0 }),
