@@ -10,6 +10,7 @@ import {
 import { providerOf } from "./provider";
 import { matchesQuery, nowOf, sameValue, selectRows } from "./query";
 import { sequenceCounterOf, sequenceNumberOf } from "./sequence";
+import { ExpectedRow, expectedRowOf, sameStored } from "./stored-row";
 import type {
 	AnyRepositoryEntity,
 	IRepositoryProvider,
@@ -229,6 +230,7 @@ function scopeOf(initial: Store, root: boolean, counters: Counters) {
 			sequences: true,
 			// Transactions run one at a time: what one read, no other changes.
 			locks: true,
+			[ExpectedRow]: true,
 		}),
 		findOne: (context, query = {}) =>
 			whenIdle(() => {
@@ -302,12 +304,18 @@ function scopeOf(initial: Store, root: boolean, counters: Counters) {
 				// A row stored before the entity was versioned holds no version:
 				// it reads back as version 1, so 1 matches it.
 				const current = stored.version ?? 1;
-				if (expected !== undefined && current !== expected) {
+				const row = expectedRowOf(options);
+				if (
+					(expected !== undefined && current !== expected) ||
+					(row !== undefined && !sameStored(stored, row))
+				) {
 					throw new RepositoryConcurrencyConflict({
 						source: context.name,
 						details: {
 							id: idOf(data),
-							expected,
+							expected:
+								expected ??
+								(typeof row?.version === "number" ? row.version : 1),
 							...(typeof stored.version === "number"
 								? { actual: stored.version }
 								: {}),

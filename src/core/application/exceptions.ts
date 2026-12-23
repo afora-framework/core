@@ -148,7 +148,8 @@ export const SchemaLockMismatch = exceptionOf({
 
 /**
  * `app.migrate` got invalid options, or names an entity without a
- * repository; `source` is the application name.
+ * repository; `source` is the application name. Or a row kept changing each
+ * time it was about to be rewritten; `source` is then the repository name.
  */
 export const InvalidSchemaMigration = exceptionOf({
 	layer: ExceptionLayers.Application,

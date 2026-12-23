@@ -316,11 +316,28 @@ function heldMarkers(
 const sameKey = (a: ItemKey | undefined, b: ItemKey | undefined): boolean =>
 	a?.pk === b?.pk && a?.sk === b?.sk;
 
-/** A value the stored data must still hold; with `true`, or lack. */
-type Equal = readonly [key: string, value: unknown, orAbsent?: boolean];
+/**
+ * A value the stored data must still hold; with `true`, or lack. Without a
+ * key, the whole of the data.
+ */
+type Equal = readonly [
+	key: string | undefined,
+	value: unknown,
+	orAbsent?: boolean,
+];
+
+/**
+ * The key of `app.migrate` for a write that expects the row it read, as
+ * `@afora/core` names it: in `capabilities`, and in the options of `update`.
+ */
+const EXPECTED_ROW: unique symbol = Symbol.for(
+	"afora.repository.expectedRow",
+) as never;
 
 /** The condition that the stored row is of the tenant of the call, when it has one. */
-const tenantEqual = ({ scope }: RepositoryContext): readonly Equal[] =>
+const tenantEqual = ({
+	scope,
+}: RepositoryContext): readonly (readonly [string, unknown])[] =>
 	scope?.value === undefined ? [] : [[scope.key, scope.value]];
 
 /** Throws `TenantMismatch` when `data`, a stored row, is of another tenant than the call. */
@@ -417,8 +434,12 @@ function unchanged(
 	if (m !== undefined) values[":m"] = m;
 	equal.forEach(([key, value, orAbsent], index) => {
 		names["#data"] = "data";
-		names[`#e${index}`] = key;
 		values[`:e${index}`] = value;
+		if (key === undefined) {
+			parts.push(`#data = :e${index}`);
+			return;
+		}
+		names[`#e${index}`] = key;
 		// `orAbsent`: a key the item never stored counts as the value.
 		parts.push(
 			orAbsent === true
@@ -2038,6 +2059,7 @@ export function dynamoDbProvider(
 			scopes: true,
 			sequences: true,
 			indexes: gsis !== false,
+			[EXPECTED_ROW]: true,
 		}),
 
 		findOne: logged("findOne", async (context, given: ProviderQuery = {}) => {
@@ -2103,11 +2125,14 @@ export function dynamoDbProvider(
 			async (
 				context,
 				data: RepositoryData,
-				options: { readonly expectedVersion?: number } = {},
+				options: {
+					readonly expectedVersion?: number;
+					readonly [EXPECTED_ROW]?: RepositoryData;
+				} = {},
 			) => {
 				const value = storable(data) as Record<string, unknown>;
 				const id = idOf(context, value);
-				const expected = options.expectedVersion;
+				const { expectedVersion: expected, [EXPECTED_ROW]: row } = options;
 				await assertMoved(context);
 				for (let attempt = 1; attempt <= attempts; attempt++) {
 					const previous = await getItem(context, id);
@@ -2136,8 +2161,18 @@ export function dynamoDbProvider(
 						...(expected === undefined
 							? []
 							: [["version", expected, expected === 1] as const]),
+						...(row === undefined ? [] : [[undefined, row] as const]),
 					];
 					if (await replace(context, previous, value, equal)) return;
+					if (row !== undefined) {
+						throw new RepositoryConcurrencyConflict({
+							source: context.name,
+							details: {
+								id,
+								expected: typeof row.version === "number" ? row.version : 1,
+							},
+						});
+					}
 				}
 				exhausted(context, "update");
 			},
