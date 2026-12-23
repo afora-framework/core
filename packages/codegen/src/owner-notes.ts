@@ -171,6 +171,12 @@ function byIdOf(
 	if (typeof step.patch === "string") {
 		return { repository: step.patch, id: step.id, writes: true };
 	}
+	for (const kind of ["delete", "restore"]) {
+		const repository = step[kind];
+		if (typeof repository === "string") {
+			return { repository, id: step.value, writes: true };
+		}
+	}
 	if (typeof step.find !== "string") return undefined;
 	const [repository = "", action] = step.find.split(".");
 	const [id] = Array.isArray(step.args) ? step.args : [];
@@ -244,7 +250,7 @@ function reachedBySteps(
 				typeof step.patch === "string"
 					? `"${key}": ${typeof given === "string" ? caller : "the caller"} to the "where" of its patch`
 					: reached.writes
-						? `a find and an ensure before the write that compare its "${key}" with ${caller}`
+						? `a find${typeof step.restore === "string" ? ' with "withDeleted": true' : ""} and an ensure before the write that compare its "${key}" with ${caller}`
 						: `an ensure that compares "$${String(step.as ?? "found")}${step.include === undefined ? "" : ".entity"}.${key}" with ${caller}`,
 		};
 	}

@@ -322,6 +322,44 @@ describe("owner_not_declared", () => {
 		expect(told("$context.userId")).toEqual([]);
 	});
 
+	test("a delete and a restore by an id of the input have a note, unless the owner was compared (#271)", () => {
+		const soft = (spec: Draft) => {
+			spec.repositories.Docs.deletion = "soft";
+			spec.repositories.Docs.actions.push("restore");
+		};
+		const only = (step: Draft) => ({
+			...finding(),
+			response: { fields: {} },
+			implementation: { steps: [step, { return: {} }] },
+		});
+		const own = {
+			ensure: "equals",
+			value: "$doc.ownerId",
+			other: "$context.userId",
+			...ERROR,
+		};
+		for (const kind of ["delete", "restore"]) {
+			expect(
+				notes(acting(only({ [kind]: "docs", value: "$input.id" }), soft)).map(
+					({ message }) => message,
+				),
+			).toEqual([
+				expect.stringContaining(
+					`Add a find${kind === "restore" ? ' with "withDeleted": true' : ""} and an ensure before the write that compare its "ownerId" with the caller`,
+				),
+			]);
+			// An id the input does not give.
+			expect(
+				paths(acting(only({ [kind]: "docs", value: "$context.userId" }), soft)),
+			).toEqual([]);
+			for (const value of ["$input.id", "$doc", "$doc.id"]) {
+				const write = { [kind]: "docs", value };
+				expect(act([own, write], {}, soft)).toEqual([]);
+				expect(act([write], {}, soft)).toEqual(NOTED);
+			}
+		}
+	});
+
 	test("a patch by an id of the input has a note, unless its where asks for the caller (#608)", () => {
 		const told = (where: Draft, id = "$input.id") =>
 			notes(
