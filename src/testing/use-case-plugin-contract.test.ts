@@ -151,7 +151,14 @@ const inTeam = {
 		}),
 		invitations: repositoryOf({
 			entity: SpaceInvitation,
-			actions: ["findById", "findMany", "create", "update", "delete"],
+			actions: [
+				"findById",
+				"findMany",
+				"findCursor",
+				"create",
+				"update",
+				"delete",
+			],
 			provider: inMemoryProvider(),
 		}),
 		verified: "verifiedEmail",
