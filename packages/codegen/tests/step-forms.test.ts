@@ -1132,6 +1132,28 @@ describe("increment in afora.json", () => {
 			'increment.by cannot add 5 to "cost": Expected a multiple of 2.',
 			'increment.by cannot add 6 to "used": Expected a multiple of 12.',
 		]);
+		const [step] = (
+			spec as unknown as {
+				useCases: { Publish: { implementation: { steps: { by: object }[] } } };
+			}
+		).useCases.Publish.implementation.steps;
+		(step as { by: object }).by = { used: 12, cost: 0.5 };
+		expect(
+			validateSpec(spec as unknown as Spec).map(({ message }) => message),
+		).toEqual([
+			'increment.by cannot add 0.5 to "cost": Expected a multiple of 2.',
+		]);
+		// The difference of two decimals is rarely an exact multiple.
+		spec.entities.Counter = {
+			fields: {
+				metric: "text",
+				used: "integer",
+				cost: { type: "number", with: { multipleOf: 0.01 } },
+			},
+			change: ["used", "cost"],
+		};
+		(step as { by: object }).by = { used: 1, cost: 1.01 - 1 };
+		expect(validateSpec(spec as unknown as Spec)).toEqual([]);
 	});
 
 	test("it creates no entity whose id or sequence only create gives (#605)", () => {

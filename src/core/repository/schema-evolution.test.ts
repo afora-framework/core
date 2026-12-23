@@ -505,6 +505,87 @@ describe("app.migrate", () => {
 		expect(await provider.count(current)).toBe(3);
 	});
 
+	describe("a previous name that is another entity of the application (#642)", () => {
+		const blueprint = blueprintOf((ctx) => ({ title: ctx.text }));
+		const User = entityOf(blueprint, { name: "User" });
+		const Member = entityOf(blueprint, {
+			name: "Member",
+			previousNames: ["User"],
+		});
+		const actions = ["create", "findMany"] as const;
+
+		test("app.migrate refuses to move its rows, before any write", async () => {
+			const provider = inMemoryProvider();
+			const base = applicationOf({
+				name: "base",
+				entities: { User },
+				repositories: { Users: repositoryOf({ entity: User, actions }) },
+				provider,
+			});
+			const app = applicationOf({
+				name: "app",
+				extends: [base],
+				entities: { Member },
+				repositories: { Members: repositoryOf({ entity: Member, actions }) },
+			});
+			await app.start({ register: false });
+			await app.repositories.Users.create({ title: "a" });
+			for (const destructive of [false, true]) {
+				const error = await app
+					.migrate({ mode: "apply", destructive })
+					.catch((caught) => caught);
+				expect(error).toBeInstanceOf(InvalidSchemaMigration);
+				expect(error.message).toBe(
+					'"User" is an entity of the application and a previous name of "Member", stored through the same provider: its rows would move to "Member". In a rename, remove "User" from the application, migrate, then remove the name from previousNames; if they are two entities, remove the name from previousNames.',
+				);
+			}
+			expect(await app.repositories.Users.findMany()).toHaveLength(1);
+			expect(await app.repositories.Members.findMany()).toHaveLength(0);
+			// A check writes nothing, and says so.
+			const check = await app.migrate({ mode: "check" });
+			expect(check.entities.Member?.movedFromPreviousNames).toBe(1);
+			expect(check.entities.Member?.notes).toEqual([
+				expect.stringContaining('its rows would move to "Member"'),
+			]);
+			// Nor does the migration of another entity move them.
+			await app.migrate({ mode: "apply", entities: ["User"] });
+			await app.stop();
+		});
+
+		test("app.migrate runs when they are not in the same store", async () => {
+			const Stores = providersOf({
+				main: inMemoryProvider(),
+				other: inMemoryProvider(),
+			});
+			const Members = repositoryOf({
+				entity: Member,
+				actions,
+				provider: Stores.other,
+			});
+			const app = applicationOf({
+				name: "two",
+				entities: { User, Member },
+				repositories: {
+					Users: repositoryOf({ entity: User, actions, provider: Stores.main }),
+					Members,
+				},
+				providers: Stores,
+			});
+			await app.repositories.Users.create({ title: "a" });
+			const report = await app.migrate({ mode: "apply", destructive: true });
+			expect(report.entities.Member?.movedFromPreviousNames).toBe(0);
+			expect(await app.repositories.Users.findMany()).toHaveLength(1);
+			// Without a repository, no row is stored under the name.
+			const bare = applicationOf({
+				name: "bare",
+				entities: { User, Member },
+				repositories: { Members },
+				providers: Stores,
+			});
+			await bare.migrate({ mode: "apply", destructive: true });
+		});
+	});
+
 	test("finds the rows already moved with one query per page", async () => {
 		const { provider, ids } = await seeded();
 		class Article extends entityOf(

@@ -1,4 +1,3 @@
-import { Guard } from "typebox/guard";
 import { numericPluginChangeKeys } from "./catalog";
 import { fieldsOfDecl, rootOf } from "./graph";
 import type { Field } from "./model";
@@ -77,7 +76,7 @@ export const numericChangeKeysOf = (decl: Decl, scope: Scope): string[] => [
 function deltaIssueOf(number: NumberKey, delta: number): string | undefined {
 	if (number.integer && !Number.isInteger(delta)) return "Expected an integer.";
 	const missed = number.multiples.find(
-		(multiple) => !Guard.IsMultipleOf(delta, multiple),
+		(multiple) => Number.isInteger(multiple) && delta % multiple !== 0,
 	);
 	return missed === undefined ? undefined : `Expected a multiple of ${missed}.`;
 }

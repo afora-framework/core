@@ -1,5 +1,7 @@
 import { currentTime } from "../clock";
-import { EntityUniqueKeys } from "../entity/abstract-entity";
+import { EntitySettings, EntityUniqueKeys } from "../entity/abstract-entity";
+import type { EntityStorageSettings } from "../entity/types/entity.interface";
+import { recordNameOf } from "../record/name";
 import { grantsLeftUnder, migrateRepository } from "../repository/migrate";
 import {
 	contextOf,
@@ -109,6 +111,18 @@ export async function migrateApplication(
 		targets.push([name, state as RepositoryState]);
 	}
 
+	// The rows of another entity are not a previous name's to move.
+	const states = source.repositories.flatMap(
+		(repository) => findState(repository) ?? [],
+	);
+	const taken = new Map<string, string>();
+	for (const [name, state] of targets) {
+		const problem = previousNameProblemOf(state, states);
+		if (problem === undefined) continue;
+		if (mode === "apply") fail(problem);
+		taken.set(name, problem);
+	}
+
 	// What is moved and left behind comes back.
 	const reasonOf = (name: string, previous: string): string =>
 		`"${name}" has rows under its previous name "${previous}", and each says what someone may do: moved without destructive, they stay there too, and one deleted later comes back with the next migration. Pass destructive: true, which removes them from "${previous}" once they are moved.`;
@@ -167,11 +181,13 @@ export async function migrateApplication(
 				}),
 			);
 		}
-		const note = staying.get(name);
+		const notes = [taken.get(name), staying.get(name)].flatMap(
+			(note) => note ?? [],
+		);
 		entities[name] =
-			note === undefined
+			notes.length === 0
 				? report
-				: { ...report, notes: [...(report.notes ?? []), note] };
+				: { ...report, notes: [...(report.notes ?? []), ...notes] };
 	}
 	return { mode, destructive, entities };
 }
@@ -186,6 +202,33 @@ const relatedOf = (state: RepositoryState): RelatedRepository =>
 			? {}
 			: { scope: Object.freeze({ key: state.scope.key }) }),
 	});
+
+/**
+ * Why the rows under the previous names of the entity of `target` cannot be
+ * moved, if they cannot: one of `states` stores a live entity under that
+ * name through the same provider, so they are the rows of that entity.
+ */
+function previousNameProblemOf(
+	target: RepositoryState,
+	states: readonly RepositoryState[],
+): string | undefined {
+	const { [EntitySettings]: settings } = target.entity as {
+		readonly [EntitySettings]?: EntityStorageSettings;
+	};
+	const name = recordNameOf(target.entity);
+	const taken = settings?.previousNames.find(
+		(previous) =>
+			previous !== name &&
+			states.some(
+				(state) =>
+					state.provider === target.provider &&
+					recordNameOf(state.entity) === previous,
+			),
+	);
+	return taken === undefined
+		? undefined
+		: `"${taken}" is an entity of the application and a previous name of "${name}", stored through the same provider: its rows would move to "${name}". In a rename, remove "${taken}" from the application, migrate, then remove the name from previousNames; if they are two entities, remove the name from previousNames.`;
+}
 
 /** The journal of `provider`, when it has one. */
 function journalOf(

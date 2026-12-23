@@ -6,6 +6,7 @@
 
 import { genericUseCase } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
+import { previousNamesInUse } from "./entity-schema";
 import { comparedReadOf } from "./expression";
 import { loginsWithoutRefresh } from "./generic-token";
 import { everyStepOf, isStepOf, listsOf } from "./nested-steps";
@@ -420,6 +421,7 @@ export function warningsOf(
 		if (isObject(input)) {
 			const scope = scopeOf(input, extended, []);
 			warnings.push(
+				...previousNamesInUse(input, scope),
 				...loginsWithoutRefresh(scope),
 				...unreadableTokenChecks(scope),
 				...teamAuthWarnings(scope),

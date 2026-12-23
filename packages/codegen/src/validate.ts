@@ -11,7 +11,7 @@ import { checkDelivery } from "./delivery";
 import { whyNoActions } from "./derive";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
-import { checkEntitySchema, checkPreviousNames } from "./entity-schema";
+import { checkEntitySchema } from "./entity-schema";
 import {
 	entitiesIn,
 	fieldsOfDecl,
@@ -917,7 +917,6 @@ function checkRecord(
 
 	if (owner === "entity") {
 		checkEntitySchema(decl.name, decl.spec, path, issues);
-		checkPreviousNames(decl, path, scope, issues);
 		if (fields) checkEntitySequences(decl, fields, path, scope, issues);
 	}
 	if (fields) checkRecordDerive(decl, fields, path, scope, issues);
