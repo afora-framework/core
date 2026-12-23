@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of an integer `multipleOf` (`InvalidRepositoryIncrement`, answered with 400). It was stored, and the row could no longer be read.
 - `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
 
 ## 27.1.0-rc.2 — 2026-12-22
