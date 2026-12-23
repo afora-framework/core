@@ -736,4 +736,151 @@ describe("SEC-104: a view of records nested many times over", () => {
 			["invalid_view", "views.Shown.fields.labelled.args.0"],
 		]);
 	});
+
+	test("the keys a record lists as sensitive, and long lists of values, count too", () => {
+		const levels = 11;
+		const wide = (last: Record<string, unknown>, keys: string[]) =>
+			Object.fromEntries(
+				Object.entries(nested(levels, last)).map(([name, { fields }]) => [
+					name,
+					{
+						fields: {
+							...fields,
+							...Object.fromEntries(keys.map((key) => [key, "string"])),
+						},
+						...(keys.length > 0 ? { sensitive: keys } : {}),
+					},
+				]),
+			);
+		const secrets = Array.from({ length: 50 }, (_, key) => `secret${key}`);
+		const values = Array.from({ length: 3_000 }, (_, value) => `v${value}`);
+		for (const records of [
+			wide({ z: "string" }, secrets),
+			wide({ z: { enum: values } }, []),
+			wide({ z: { file: { types: values.map((v) => `image/${v}`) } } }, []),
+		]) {
+			expect(issuesOf(spec({ records }, { all: "$" }))).toEqual([
+				["invalid_view", "views.Shown.fields.all"],
+			]);
+		}
+	});
+
+	/** Views named by `prefix` that each write out some 6,000 fields, within what one may give. */
+	const largeViews = (prefix: string, count: number) =>
+		Object.fromEntries(
+			Array.from({ length: count }, (_, index) => [
+				`${prefix}${index}`,
+				{ of: "Level0", fields: { all: "$" } },
+			]),
+		);
+	const small = { of: "Alone", fields: { a: "$.a" } };
+	const alone = { Alone: { fields: { a: "string" } } };
+
+	test("the total of the views of a spec is told once, as the total", () => {
+		const base = spec({ records: { ...nested(12), ...alone } }, {});
+		const views = { ...largeViews("Large", 20), Small: small };
+		const issues = validateSpec({ ...base, views });
+		expect(issues.map(({ code, path }) => [code, path[0]])).toEqual([
+			["invalid_view", "views"],
+		]);
+		expect(issues[0]?.message).toContain(
+			"The views of this spec give more than 100,000 fields in all",
+		);
+		expect(issues[0]?.message).toContain('"Large0"');
+	});
+
+	test("a view refused on its own puts no blame on the others", () => {
+		const base = spec({ records: { ...nested(40), ...alone } }, {});
+		const views = { ...largeViews("Large", 12), Small: small };
+		const issues = validateSpec({ ...base, views });
+		expect(issues.length).toBeGreaterThan(0);
+		for (const { path, message } of issues) {
+			expect(String(path[1])).toStartWith("Large");
+			expect(message).not.toContain("in all");
+		}
+	});
+
+	test("the views of the specs it extends do not count as its own", () => {
+		const parent = (prefix: string) => {
+			const records = JSON.parse(
+				JSON.stringify(nested(12)).replaceAll("Level", `${prefix}Level`),
+			);
+			const views = JSON.parse(
+				JSON.stringify(largeViews(prefix, 10)).replaceAll(
+					"Level0",
+					`${prefix}Level0`,
+				),
+			);
+			const declared = {
+				...spec({ records }, {}),
+				name: prefix.toLowerCase(),
+				output: { dir: `src/${prefix}` },
+				views,
+				useCases: undefined,
+			};
+			return {
+				spec: JSON.parse(JSON.stringify(declared)),
+				extends: {},
+				outputDir: `/x/${prefix}`,
+			};
+		};
+		const app = {
+			...spec({ records: alone }, {}),
+			extends: ["../first", "../second"],
+			views: { Small: small },
+		};
+		expect(
+			validateSpec(app, {
+				"../first": parent("First"),
+				"../second": parent("Second"),
+			} as unknown as Parameters<typeof validateSpec>[1]),
+		).toEqual([]);
+	});
+
+	test("a use case that answers with a refused view is told nothing else", () => {
+		const base = spec({ records: nested(40) }, { first: "$.a", title: "$.b" });
+		const answered = {
+			...base,
+			useCases: {
+				Show: {
+					input: { fields: { value: "Level0" } },
+					response: "Shown",
+					implementation: {
+						steps: [
+							{ return: { first: "$input.value.a", title: "$input.value.b" } },
+						],
+					},
+				},
+			},
+		};
+		expect(issuesOf(answered)).toEqual([
+			["invalid_view", "views.Shown.fields.first"],
+		]);
+	});
+
+	test("the sensitive value of the input of a job is found in little time", () => {
+		const job = (last: string) => {
+			const base = spec({ records: nested(40, { a: last }) }, {});
+			return {
+				...base,
+				provider: "inMemory",
+				views: undefined,
+				useCases: {
+					Ping: {
+						input: { fields: { value: "Level0" } },
+						response: { fields: {} },
+						implementation: { steps: [{ return: {} }] },
+					},
+				},
+				delivery: {},
+				jobs: { Later: { run: "Ping" } },
+			};
+		};
+		const read = (last: string) =>
+			validateSpec(JSON.parse(JSON.stringify(job(last))));
+		const started = performance.now();
+		expect(read("string")).toEqual([]);
+		expect(JSON.stringify(read("password"))).toContain("a.a.a.a");
+		expect(performance.now() - started).toBeLessThan(3_000);
+	});
 });
