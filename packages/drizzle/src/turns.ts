@@ -9,6 +9,12 @@ export interface Turns {
 	alone<Result>(work: () => Promise<Result> | Result): Promise<Result>;
 }
 
+/** Runs `work` in a turn of the connection, or of the transaction its caller is in. */
+export type Turn = <Result>(
+	kind: keyof Turns,
+	work: () => Promise<Result>,
+) => Promise<Result>;
+
 /**
  * The turns of a scope. A transaction, or a savepoint, undoes every statement
  * its connection got since it began, whoever sent it, so nothing else of the
@@ -47,4 +53,16 @@ export function turnsOf(): Turns {
 			}
 		},
 	};
+}
+
+const shared = new WeakMap<object, Turns>();
+
+/** The turns of the connection `client`, the same for whoever asks. */
+export function turnsOfClient(client: object): Turns {
+	let turns = shared.get(client);
+	if (turns === undefined) {
+		turns = turnsOf();
+		shared.set(client, turns);
+	}
+	return turns;
 }

@@ -16,6 +16,8 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The placeholders in the `subject` and `text` of `teamInviteSend` are checked by name (#643).
 - `keys` of a team, the option `team` of `apiKeyCreate` and `auth.team` of a sink are checked, generated and extracted. The warning `team_without_keys` tells an output that takes the API keys of a team that does not end them, and `team_without_authentication` one with `auth.team` and no `auth.jwt` (#643).
 - The note `owner_not_declared` does not count a check of a key that an earlier step set.
+- An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the generated code parses.
+- The `limit` of a list written as steps from an HTTP contract may be 0, as in the standard `list`.
 - The note `owner_not_declared` does not count a check of a key that a stored `build`, or a use case called before it, set (SEC-102). Use cases that call each other are read once for each way they are called.
 - The action `patch` and the step `patch` are validated, generated and extracted back. An action an entity cannot have is `patch_unavailable`, and a key of `set` that is not a change key is `invalid_change_key` (#608).
 - The `change` step with `from`, `keys`, `clear` and `trim`, and `clear` in the one with `key` and `value`, are validated, generated and extracted back (#357).

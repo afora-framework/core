@@ -36,6 +36,7 @@ import { DateTime } from "../properties/time";
 import { attemptsContextOf, attemptsOf } from "./attempts";
 import {
 	isNotFound,
+	liveOf,
 	type RunOptions,
 	recordVerifier,
 	refuseIdempotent,
@@ -471,7 +472,7 @@ export const emailLinkSend = useCasePluginOf<
 			// A job that ran late, or that was tried until now: the cookie is gone.
 			if (timeOf(expiresAt) <= currentTime()) return;
 			const accounts = dependencies.repository as AccountsRepository;
-			const account = await accounts.findByEmail(email);
+			const account = liveOf(await accounts.findByEmail(email));
 			if (account ? !opensFor(account, email, verified) : !signUp) return;
 			const repository = dependencies.links as LinksRepository;
 			const url = page();
@@ -635,9 +636,13 @@ export const emailLinkFinish = useCasePluginOf<
 			{ dependencies }: RunOptions,
 		): Promise<Row | undefined> => {
 			const repository = dependencies.repository as AccountsRepository;
-			const account = await repository.findByEmail(email);
-			if (account) {
-				return opensFor(account, email, verified) ? account : undefined;
+			const found = await repository.findByEmail(email);
+			if (found) {
+				// One that was deleted still holds the email: none is made for it.
+				const account = liveOf(found);
+				return account && opensFor(account, email, verified)
+					? account
+					: undefined;
 			}
 			if (!values) return undefined;
 			try {

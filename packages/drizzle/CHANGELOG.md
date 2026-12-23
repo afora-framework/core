@@ -2,7 +2,7 @@
 
 ## 27.2.0-beta.4 — 2026-12-22
 
-- Postgres: a number out of the range of a `smallint`, `integer` or serial column, in the `where` or the id of a read, finds no row. The query failed before.
+- Postgres: a number out of the range of a `smallint`, `integer`, `bigint` or serial column, in a `where` or as the id of a read, an `update`, an `increment`, a `patch` or a `remove`, finds no row, and one in a cursor (`after`) has every row on one side. The query failed before.
 - Postgres: a text in a JSON column that is JSON by itself (`"7"`, `"1e3"`, `"true"`), such as an `OwnerId` or a `ctx.json`, is read as that text. It came back as the number, the boolean or nothing, except on Bun SQL.
 - A repository whose `scope` key is a JSON column (an `OwnerId`) finds the rows of its tenant, on Postgres and SQLite.
 - Operations of a transaction wait for a transaction nested in it to end, and so do the others nested there, so a rollback undoes only what the nested one wrote. What the work of the nested one asks of the scope around it runs in the nested one.
@@ -14,8 +14,14 @@
 - A transaction takes its connection at its first query on asynchronous drivers, and one without a query sends no `BEGIN`. A nested one makes its savepoint at its own first query. `transactions: "eager"` begins before anything runs, as before. Synchronous SQLite does not change (#604).
 - An operation that the work of a transaction started and did not wait for now ends before the commit or the rollback. Once the connection of a transaction is lost, its next operations fail with the same error and send nothing (#604).
 - A nested transaction that is still open when the one around it ends is rejected with "The transaction has ended", and rolls back before the commit or the rollback of that one, on asynchronous drivers (#604).
-- `capabilities.locks` is `true` on Postgres, where a read with `lock: true` is `FOR UPDATE`, and on synchronous SQLite, where it is the plain read. It is `false` on asynchronous SQLite drivers (#606).
+- `capabilities.locks` is `true` on Postgres, where a read with `lock: true` is `FOR UPDATE`, and on synchronous SQLite, where it is the plain read. It is `false` on asynchronous SQLite drivers and on those that run no transaction (`neon-http`, `xata-http`, `pg-proxy`, `durable-sqlite`, `prisma/pg`) (#606).
 - A deadlock on Postgres is thrown as `RepositoryDeadlock` of `@afora/core` (#606).
+- Synchronous SQLite: two providers over one client take turns together, so what one writes stays out of a transaction of the other. What the work of a transaction asks of the other provider runs in that transaction. `migrate` and the journal take turns as well, so an open transaction that is undone leaves what they wrote, and a journal undone with its transaction is made again.
+- The backfill of `app.migrate` rewrites each row in a transaction that holds it (`FOR NO KEY UPDATE` on Postgres) and compares it with the row that was read, on Postgres and synchronous SQLite. On SQLite that transaction begins with `BEGIN IMMEDIATE`, so beside another process that writes the file it waits up to `busy_timeout`. An asynchronous SQLite driver, or one that runs no transaction, has no locks and rewrites as before: make the entity `versioned`, or stop the writes meanwhile ([what stays unseen](../../docs/schema-evolution.md#while-the-application-writes)).
+- `migrate`, `createTables` and the journal work on `sqlite-proxy`, whose rows are arrays: a table that exists is found with its columns and indexes, and a plan is applied once.
+- SQLite: a `numeric` column with `mode: "bigint"` is read with all its digits, and a read by id costs less.
+- A query over a table that lacks a column says to add it first, also in `app.migrate({ mode: "check" })`, which on SQLite could report rows as up to date before 27.2.0-beta.3.
+- An `increment` with `create` on an entity that expires works with a `casing`.
 
 ## 27.2.0-beta.3 — 2026-12-22
 

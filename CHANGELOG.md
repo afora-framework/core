@@ -56,7 +56,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 
 ### A row held until the transaction ends
 
-- `findById` and `findBy<Key>` take `{ lock: true }`, and so does a `find` step: the row is held until the transaction of the command ends, and other calls that lock it wait. A use case that counts and then writes keeps a limit on Postgres by locking the row the limit belongs to, with no unique key and no code. `@afora/drizzle` reads `FOR UPDATE` on Postgres; in memory and on synchronous SQLite, where transactions run one at a time, it is the plain read. It needs `transaction: true`, and a provider with the new `capabilities.locks`: DynamoDB and asynchronous SQLite drivers refuse it. See [Lock a row](docs/repositories.md#lock-a-row) (#606).
+- `findById` and `findBy<Key>` take `{ lock: true }`, and so does a `find` step: the row is held until the transaction of the command ends, and other calls that lock it wait. A use case that counts and then writes keeps a limit on Postgres by locking the row the limit belongs to, with no unique key and no code. `@afora/drizzle` reads `FOR UPDATE` on Postgres; in memory and on synchronous SQLite, where transactions run one at a time, it is the plain read. It needs `transaction: true`, and a provider with the new `capabilities.locks`: DynamoDB, asynchronous SQLite drivers and drivers that run no transaction refuse it. See [Lock a row](docs/repositories.md#lock-a-row) (#606).
 - `afora.json` takes `"lock": true` on a `find` step. The new issues are `invalid_lock` and `lock_without_transaction`, a derived command that holds a lock gets `"transaction": true`, and `read_then_write_without_transaction` names the lock (#606).
 - An override of `findBy<Key>` that leaves the options out no longer goes unnoticed: a lock it dropped throws `InvalidRepositoryQuery`. The example of an override in the documentation reads through `this`, which has the transaction of the call (#606).
 - `providerContract` checks, over a provider with `capabilities.locks`, that concurrent transactions which lock one row keep a limit (#606).
@@ -114,6 +114,13 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 - `init` replaces the block of a file that names a marker within a line, in your own text: a marker counts when it is alone on its line. A block with another marker inside it is refused.
 - `@afora/payments`: `stripe` takes a secret key with white space at its end, such as the line break of the file it was read from, and `apiPix` an access token of that kind, as `fetch` and 27.1 do. A line break inside is still refused, and the error does not hold the secret (SEC-75).
 - `init` writes a file in place where its directory takes no new file, or where it cannot be renamed over, and the file it writes beside one that is there never has a more open mode.
+- `@afora/drizzle` on Postgres: an id, a `where` value or a cursor beyond the range of its integer column, 64-bit ones included, is compared as a number no row holds: it finds none, in reads and as the id of `update`, `delete`, `increment` and `patch`. The query failed, with a 500. A value being written is still refused by the database.
+- `@afora/drizzle`: on synchronous SQLite, two providers over one client share its transactions: a write through one stays out of a transaction of the other. The DDL of `app.migrate` and its journal wait for an open transaction too.
+- In memory, a nested transaction that nobody waited for rejects with "The transaction has ended" when the one around it ends first, as on SQLite and Postgres. It resolved, and what it wrote was lost.
+- `app.migrate({ mode: "apply" })` rewrites a row only while it is still the row it read: one written in between is read again and brought up, and one deleted for good is skipped instead of ending the run. On a provider without row locks (libsql, a driver that runs no transaction, a provider of yours) this holds for `versioned` entities only, but for the first `increment` of a row stored without a version: see [While the application writes](docs/schema-evolution.md#while-the-application-writes).
+- For a `versioned` entity, `app.migrate` now gives an expected version of 1 for a row stored without one. A custom provider with `capabilities.versioning` must take a missing version as 1, as `providerContract` asks; one that does not ends the run with `InvalidSchemaMigration`.
+- `@afora/drizzle` on SQLite: a `numeric` column with `mode: "bigint"` is read with all its digits, `app.migrate` works on `sqlite-proxy`, and a query over a table that lacks a column says to add it first. An `increment` with `create` on an entity that expires works with a `casing`.
+- The guides say which lock `app.migrate` takes: that of the version in production, not the one just written ([From commit to production](docs/schema-evolution.md#from-commit-to-production)).
 - `check` refuses, with `invalid_args`, an option other than `lock` in the `args` of a `find` by `findById` or `findBy<Key>`, such as `withDeleted`: the repository refused it on every call. Read a deleted row with `findMany` and a `where`.
 - A `return` in `afora.json` that holds `{ "literal": { "view", "of" } }` is generated as the data it is, not as the view (#354).
 - The views of a spec are checked in bounded time. One that gives more than 10,000 fields, with those of the records and blueprints in it, or more than 64 levels, is `invalid_view` at its field, and so is the first that takes the views the spec declares past 100,000 fields in all. An enum, the types of a file and the currencies of an amount count one field more for each 100 values. Give the paths of what it shows, or a nested view (SEC-104).
@@ -128,6 +135,11 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 - An entity with the record plugin `emailLink` cannot list `email` in `change` (`InvalidRecordDeclaration`) (#560).
 - An application refuses an entity that has a name another one lists in `previousNames`, whose rows `app.migrate` would move to the other (`InvalidApplicationDeclaration`) (#642).
 - `auth.check` also reads `deletedAt` of the entity (SEC-89).
+- An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the code `@afora/codegen` generates parses.
+- `@afora/fastify` and `@afora/express` answer a request the framework cannot read with a problem of its own status, no longer a 500: a body over the limit (413), a `content-type` that is not one (415) or a wrong `content-length` (400) on Fastify, and a path that is not valid percent-encoded text (400) on Express.
+- An `offset` of the standard `list` above `Number.MAX_SAFE_INTEGER` is a 400, no longer a 500. The input, and so the OpenAPI document, says that maximum.
+- Over HTTP, an operation with an `access` asks who calls before it reads the body, and answers 401 to a caller nobody knows: a body that was not valid JSON, or not a valid form, was a 400, 413 or 415. Scopes, the tenant and the owner are still checked after the body is read. Four cases read the body first: Fastify, whose own 413, 415 and 400 still come before; Elysia, for a body that is not `multipart/form-data`; a route of `webhooks`, whose signature covers the bytes; and an operation whose `invoke` a transform wraps or replaces (SEC-108).
+- `login`, `refresh`, `emailLinkSend` and `emailLinkFinish` count an account that was softly deleted as absent, also when the repository they are given does not declare `deletion: "soft"`; `emailLinkFinish` makes no other account for its email (SEC-107).
 - `teamRole` gives a member the new role while other calls write the same member: it holds the row when the repository of the members has `findById`, and tries more times when it does not (SEC-100).
 - The OpenAPI document lists the 403 of an operation whose `limits` count per a key of the input or of the context, for public operations too: a blank value is refused with it (#276).
 - `@afora/drizzle`: a repository with a `scope` over a key of any id, such as the `ownerId` of `ownable`, found no row of its tenant, since that key is stored as JSON. It now reads and writes them (#643).
@@ -135,6 +147,9 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 - Under `strictSteps`, `{ and: [{ exists: "$found" }, { eq: [...] }] }` says that `$found` is there, as an `and` of only `exists` did. So do `ensure: "exists"` for a path (`"$input.nick"`), an `exists` of an item of a list (`"$found.0"`) and a `cases` whose `absent` returns, for the steps after (#295).
 - A standard use case keeps on its input what the entity declares `sensitive`: a job, a schedule, `limits` and `idempotent` refuse such a key as they do in a use case written by hand, and the password or the token that `login`, `changePassword`, `refresh` and `logout` take. The keys an input has of its own, as the `limit` of `list` or the `email` of `teamInvite`, are not the entity's. An `idempotent` `create` that takes a sensitive key now throws `InvalidUseCaseDeclaration` (SEC-96).
 - A view masks what its source declares sensitive, and gives none of it to a function, also when the record that declares it comes after the view, and when its source is or holds another view. What `join` or `sliceOf` makes from a view keeps the fields the view had at that moment. An output checks the keys of `limits` again, for the same reason (SEC-97).
+- `register` also refuses the keys that the `token.scopesFrom`, `token.claims` or `token.versionFrom` of a `login` or `refresh` reads when the two are given different classes of one entity: one that extends the other, or two that extend the same one, with the same `name`. It throws `UseCaseUnavailable` when the second of them is declared, as for one class (SEC-110).
+- The same classes count as one entity in what else a use case remembers of it: `register` and `create` refuse the key that `verified` of an email link names; the tenant that the API keys of an entity belong to is asked for; two classes that extend the same one cannot be the members, or the invitations, of two teams; and `logout` with `sessions` ends a session that a `login` over another of them opened, where it threw `UseCaseUnavailable` (SEC-110).
+- The standard `list` takes a `limit` of 0 again, for an empty page with its `total`. The steps `@afora/codegen` writes for a list from an HTTP contract take it too.
 
 ## 27.2.0-beta.3 — 2026-12-22
 
@@ -146,7 +161,7 @@ The third beta of 27.2. Steps can decide: a condition made of several, a step th
 - **A job does not take its context from a key that is now optional.** One that runs a standard `create` or `register`, and whose `context` takes `"$input.<key>"` from such a key, is refused when the application is declared: the context needs a key that is always there (#554).
 - **`afora.json` no longer takes a `default` for a given value** in the `context` of a job, and in the input of a schedule or of an `enqueue` step whose use case is written in the spec. Such a required key is `missing_job_context`, `missing_schedule_input` or `invalid_step` when nothing gives it, as the call would fail without it (#554).
 - **A standard `refresh` whose `token` has no `refresh` is refused when the spec is validated,** with `invalid_generic_option` at `useCases.<Name>.options.token`. Before, only the type check of the generated code told it (#553).
-- **The standard `list` refuses a `limit` under 1 and an `offset` under 0 as invalid input.** The answer is a 400, where it was a 500, and OpenAPI gives the `minimum` of both.
+- **The standard `list` refuses a `limit` and an `offset` under 0 as invalid input.** The answer is a 400, where it was a 500, and OpenAPI gives the `minimum` of both.
 - **With a `trace`, some spans have another parent.** The span of a command that an output runs is a child of the span of the output, and a repository call made by a step is a child of the step. The use case of a job and the command of a subscription are children of the span of their delivery, where each started a trace of its own. The spans that existed keep their names and attributes. A use case gets each service as a view that starts the spans and calls the real one (#490).
 - **The ids of a use case have bounds.** `useCaseIdsOf` of `@afora/codegen`, and the `ids` of `afora_project`, read at most 1,000 paths and 20,000 fields and variants per side, and 64 types one inside another. An answer that reached one has `truncated: true` (#525).
 - **The subprocesses of the MCP server do not install packages.** Bun no longer installs one that is missing: it is an error (#468).
@@ -230,15 +245,41 @@ All of it is experimental. Each form runs on the interpreter and on the step eng
 
 - `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). The `applied` of a `MigrationJournal` is also given the `context` of the repository; one that takes two arguments works as before. See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).
 - `@afora/drizzle`: `migrate` follows the `casing` of the database, gives every unique key its index, tells indexes of the same name apart by their table and columns, fills an added column with its `sql` default, never drops a column another key uses, and keeps one journal per Postgres schema. From the first change of an entity on, `app.migrate` needs the `lock` of the shape the tables have: without it, a table that lacks a column is refused, where it was reported as up to date, and on SQLite a read of such a table is an error. See its [CHANGELOG](packages/drizzle/CHANGELOG.md).
-- **To repair:** a database whose Drizzle instance has a `casing`, and that `app.migrate` changed with `@afora/drizzle` 27.1.0-rc.1 or earlier, or 27.2.0-beta.1 or beta.2, may have a column or a unique index under the name of the key instead of that of the column. On SQLite such an index lets the table take one row only. The journal has the plan as applied, so `app.migrate` does not make the change again. For a key `taxId` of `user` that became unique, and a key `nickName` that was added, with `snake_case`:
+- **To repair:** a database that `app.migrate` changed through `@afora/drizzle` 27.1.0-rc.2 or earlier, or 27.2.0-beta.1 or beta.2, with `migrations: "apply"` or a file it wrote. The journal has the plan as applied, so `app.migrate` does not make the change again. Look first at what the table has (`PRAGMA table_info("user")` and `PRAGMA index_list("user")` on SQLite, `\d "user"` in `psql`), and run only the lines that apply: most databases need none.
+
+  When the Drizzle instance has a `casing`, a column or a unique index may be under the name of the key instead of that of the column. On SQLite such an index lets the table take one row only. On Postgres there is no such index: a plan with a unique key failed and was undone whole, its columns included. For a key `taxId` of `user` that became unique, with `snake_case`:
 
   ```sql
   DROP INDEX IF EXISTS "user_taxId_unique";
   CREATE UNIQUE INDEX IF NOT EXISTS "user_tax_id_unique" ON "user" ("tax_id");
+  ```
+
+  For a key `nickName` that was added:
+
+  ```sql
   ALTER TABLE "user" RENAME COLUMN "nickName" TO "nick_name";
   ```
 
-  Without the wrong column or index (`PRAGMA table_info("user")` and `PRAGMA index_list("user")` list them), there is nothing to repair.
+  With or without a `casing`, the rows stored before a column with a default was added may hold that default in the wrong form. An `sql` default is a text that starts with `{"decoder"`. For a column `region` whose default is `'eu'`:
+
+  ```sql
+  UPDATE "user" SET "region" = 'eu' WHERE "region" LIKE '{"decoder"%';
+  ```
+
+  On SQLite alone, a `Date` in an `integer` column is an ISO text. For a column `since` with `mode: "timestamp"`, and one `seen_at` with `mode: "timestamp_ms"`:
+
+  ```sql
+  UPDATE "user" SET "since" = CAST(strftime('%s', "since") AS INTEGER) WHERE typeof("since") = 'text';
+  UPDATE "user" SET "seen_at" = CAST(round((julianday("seen_at") - 2440587.5) * 86400000) AS INTEGER) WHERE typeof("seen_at") = 'text';
+  ```
+
+  And a string default of a JSON column is stored without its quotes. For a column `theme`:
+
+  ```sql
+  UPDATE "user" SET "theme" = json_quote("theme") WHERE NOT json_valid("theme");
+  ```
+
+  A default such as `"7"` or `"true"` is valid JSON without them, and is read as a number or a boolean: set it by hand.
 - The report of `app.migrate` has `notes` for an entity when the provider left something of the plan undone, such as a removed key whose column it did not find. A provider gives them from `migrate`, as `{ notes }`; one that returns nothing, or `{ deferred: true }`, works as before.
 
 ### Types

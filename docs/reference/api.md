@@ -1669,7 +1669,9 @@ A query contains unsupported keys, ordering or pagination.
 *const* · tier: stable · `import { InvalidSchemaMigration } from "@afora/core"`
 
 `app.migrate` got invalid options, or names an entity without a
-repository; `source` is the application name.
+repository; `source` is the application name. Or a row kept changing each
+time it was about to be rewritten; `source` is then the repository name, the
+rows before it are done, and the fix is to run `app.migrate` again.
 
 ### InvalidSequence
 
@@ -6653,7 +6655,7 @@ only reads, coerces and runs:
   `context.variables` (as is); a missing one leaves the key out.
 - An operation with an `access` other than `public` asks
   `settings.authenticator` who calls; without one, or without credentials,
-  it is a 401.
+  it is a 401, before the body is read.
 - The header `Idempotency-Key` of an `idempotent` operation is the key of
   the call: a repeat gets the stored answer.
 - `If-Match` of a `versioned` operation is the `version` of its input, and

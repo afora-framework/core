@@ -1260,3 +1260,152 @@ describe("SEC-57: problems of errors holding a query", () => {
 		});
 	});
 });
+
+describe("SEC-108: who calls is asked before the input is read", () => {
+	const Done = blueprintOf((ctx) => ({ done: ctx.boolean }));
+	const access = { scopes: ["admin"] };
+	class Rename extends useCaseOf({
+		name: "Rename",
+		blueprint: blueprintOf((ctx) => ({ title: ctx.text })),
+		response: Done,
+		access,
+	}) {
+		override async execute() {
+			return { done: true };
+		}
+	}
+	class Upload extends useCaseOf({
+		name: "Upload",
+		blueprint: blueprintOf((ctx) => ({ avatar: ctx.file })),
+		response: Done,
+		access,
+	}) {
+		override async execute() {
+			return { done: true };
+		}
+	}
+	class Open extends useCaseOf({
+		name: "Open",
+		blueprint: blueprintOf((ctx) => ({ title: ctx.text })),
+		response: Done,
+		access: { public: true },
+	}) {
+		override async execute() {
+			return { done: true };
+		}
+	}
+	const Files = commandOf({
+		name: "Files",
+		useCases: { rename: Rename, upload: Upload, open: Open },
+	});
+	const admin: Principal = { subject: "ana", scopes: ["admin"] };
+
+	/** Calls an operation, telling whether its body was read. */
+	async function send(
+		name: string,
+		type: string,
+		body: string,
+		given: {
+			readonly principal?: Principal | null;
+			readonly pipe?: ReturnType<ReturnType<typeof transformOf>>[];
+		} = {},
+	) {
+		const output = outputOf({
+			name: "Api",
+			commands: [Files],
+			pipe: given.pipe ?? [],
+		});
+		const table = compileRoutes(
+			output.operations,
+			{},
+			{ output: { name: "Api", statuses: {} } },
+			{
+				source: "test",
+				...(given.principal === undefined
+					? {}
+					: { authenticator: () => given.principal as Principal | null }),
+			},
+		);
+		const route = table.routes.find(
+			({ operation }) => operation.id === `Files.${name}`,
+		);
+		if (!route) throw new Error(name);
+		let read = false;
+		const { status, body: sent } = await route.handle({
+			param: () => undefined,
+			query: () => ({}),
+			header: (header) => (header === "content-type" ? type : undefined),
+			text: () => {
+				read = true;
+				return body;
+			},
+			form: () => {
+				read = true;
+				return new Response(body, {
+					headers: { "content-type": type },
+				}).formData();
+			},
+		});
+		return { status, title: JSON.parse(sent ?? "null").title, read };
+	}
+
+	const json = "application/json";
+	const form = "multipart/form-data; boundary=b";
+	const bodies = [
+		["rename", json, "{"],
+		["rename", json, '{"title":"a"}'],
+		["rename", "text/plain", "a"],
+		["upload", form, "not a form"],
+		[
+			"upload",
+			form,
+			'--b\r\ncontent-disposition: form-data; name="other"; filename="a.png"\r\ncontent-type: image/png\r\n\r\nno\r\n--b--\r\n',
+		],
+	] as const;
+
+	test("SEC-108: an anonymous caller gets the same 401 for any body, which is not read", async () => {
+		for (const [name, type, body] of bodies) {
+			for (const principal of [undefined, null]) {
+				expect(
+					await send(name, type, body, {
+						...(principal === undefined ? {} : { principal }),
+					}),
+				).toEqual({ status: 401, title: "Unauthenticated", read: false });
+			}
+		}
+	});
+
+	test("SEC-108: a known caller, and a public operation, are told what is wrong", async () => {
+		const known = { principal: admin };
+		expect((await send("rename", json, "{", known)).status).toBe(400);
+		expect((await send("rename", "text/plain", "a", known)).status).toBe(415);
+		expect((await send("upload", form, "not a form", known)).status).toBe(400);
+		expect((await send("rename", json, '{"title":"a"}', known)).status).toBe(
+			200,
+		);
+		expect((await send("open", json, "{")).status).toBe(400);
+	});
+
+	test("SEC-108: an invoke a transform replaced decides by itself", async () => {
+		const own = transformOf({
+			name: "own",
+			apply: (operation) => ({
+				...operation,
+				invoke: async () => ({ done: true }),
+			}),
+		});
+		expect(
+			(await send("rename", json, '{"title":"a"}', { pipe: [own()] })).status,
+		).toBe(200);
+	});
+
+	test("SEC-108: an access a transform writes on a public operation is not enforced", async () => {
+		const closed = transformOf({
+			name: "closed",
+			apply: (operation) => ({ ...operation, access }),
+		});
+		expect(
+			(await send("open", json, '{"title":"a"}', { pipe: [closed()] })).status,
+		).toBe(200);
+	});
+});
