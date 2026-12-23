@@ -6198,7 +6198,7 @@ only reads, coerces and runs:
   `context.variables` (as is); a missing one leaves the key out.
 - An operation with an `access` other than `public` asks
   `settings.authenticator` who calls; without one, or without credentials,
-  it is a 401.
+  it is a 401, before the body is read.
 - Success is the route status with the response as JSON (sensitive values
   masked by `toJSON`), or no body for `204`, plus the `responses` headers.
   A use case that returns `withStatus(status, body)` sends the body with

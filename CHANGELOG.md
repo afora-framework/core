@@ -6,6 +6,7 @@
 
 - `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
 - `login` and `refresh` count an account that was softly deleted as absent, also when the repository they are given does not declare `deletion: "soft"` (SEC-107).
+- Over HTTP, an operation with an `access` answers 401 to a caller nobody knows before it reads the body: one that was not valid JSON, or not a valid form, was a 400, 413 or 415. On Fastify the framework reads the body first, and its own 413, 415 and 400 still come before. An operation whose `invoke` a transform wraps or replaces is checked by that `invoke`, after the body is read (SEC-108).
 
 ## 27.1.0-rc.2 — 2026-12-22
 
