@@ -165,6 +165,7 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 			},
 		});
 	}
+	const mode = /^[rs]k_(live|test)_/.exec(options.secretKey)?.[1];
 	const base = withoutTrailingSlashes(
 		options.apiBase ?? "https://api.stripe.com",
 	);
@@ -425,16 +426,30 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 				: {
 						async verifyWebhook(webhook) {
 							await verifiedOrThrow(NAME, scheme, secrets, webhook);
-							return eventsOf(jsonBodyOf(NAME, webhook));
+							return eventsOf(jsonBodyOf(NAME, webhook), mode);
 						},
 					}),
 		},
 	});
 }
 
-/** The normalized events of a Stripe event; one the contract has no type for gives none. */
-function eventsOf(body: unknown): readonly PaymentEvent[] {
+/**
+ * The normalized events of a Stripe event; one the contract has no type for
+ * gives none, and so does one of the other mode than the key (`mode`, when
+ * the key says it): an endpoint can receive the events of both.
+ */
+function eventsOf(
+	body: unknown,
+	mode: string | undefined,
+): readonly PaymentEvent[] {
 	const event = objectOf(body);
+	if (
+		mode !== undefined &&
+		typeof event.livemode === "boolean" &&
+		event.livemode !== (mode === "live")
+	) {
+		return [];
+	}
 	const object = objectOf(objectOf(event.data).object);
 	const id = String(event.id ?? "");
 	const reference =
