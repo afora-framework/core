@@ -522,17 +522,43 @@ function migrationOf(input: MigrationInput): Migration {
 					: [
 							`For ${named(unlocked)}, use a migration of your own: the lock does not record ${unlocked.length === 1 ? "it" : "them"}, as ${unlocked.length === 1 ? "it is no key" : "they are no keys"} of the blueprint (the version or the expiry of the entity, for instance).`,
 						]),
+				`When another entity over the same table adds ${lacking.length === 1 ? "it" : "them"}, migrate that one first, with entities: ["<its name>"].`,
 			].join(" "),
 		);
 	return { statements, notes, undone, created: uniques.created };
 }
 
-/** The rows of a query, whatever the driver gives. */
-function rowsOf(result: unknown): Record<string, unknown>[] {
-	if (Array.isArray(result)) return result;
-	const rows = (result as { rows?: unknown } | undefined)?.rows;
-	return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
+/**
+ * The rows of a query, whatever the driver gives. Some give a row as an array
+ * (`sqlite-proxy`): `names` has the columns of the query, in their order.
+ */
+function rowsOf(
+	result: unknown,
+	names: readonly string[],
+): Record<string, unknown>[] {
+	const rows = Array.isArray(result)
+		? result
+		: (result as { rows?: unknown } | undefined)?.rows;
+	if (!Array.isArray(rows)) return [];
+	return rows.map((row) =>
+		Array.isArray(row)
+			? Object.fromEntries(names.map((name, index) => [name, row[index]]))
+			: row,
+	);
 }
+
+/** The columns of the pragmas of SQLite that are read. */
+const TABLE_XINFO = [
+	"cid",
+	"name",
+	"type",
+	"notnull",
+	"dflt_value",
+	"pk",
+	"hidden",
+];
+const INDEX_LIST = ["seq", "name", "unique", "origin", "partial"];
+const INDEX_INFO = ["seqno", "cid", "name"];
 
 /**
  * The SQL names of the columns `table` has in the database: on Postgres in
@@ -549,12 +575,14 @@ async function existingColumns(
 		const result = await db.execute(
 			sql`SELECT column_name FROM information_schema.columns WHERE table_schema = ${schema ?? sql`current_schema()`} AND table_name = ${storedNameOf(table, postgres)}`,
 		);
-		return rowsOf(result).map((row) => String(row.column_name));
+		return rowsOf(result, ["column_name"]).map((row) =>
+			String(row.column_name),
+		);
 	}
 	// `table_info` leaves out the generated columns, which `hidden` has as 2 and
 	// 3; 1 is a hidden column of a virtual table.
 	const result = await db.all(sql.raw(`PRAGMA table_xinfo(${quote(table)})`));
-	return rowsOf(result)
+	return rowsOf(result, TABLE_XINFO)
 		.filter((row) => Number(row.hidden) !== 1)
 		.map((row) => String(row.name));
 }
@@ -570,7 +598,7 @@ async function namesTaken(
 				sql`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema()`,
 			)
 		: await db.all(sql`SELECT name FROM sqlite_master`);
-	return rowsOf(found).map((row) => String(row.name));
+	return rowsOf(found, ["name"]).map((row) => String(row.name));
 }
 
 /** The indexes of `table` in the database, on Postgres in the current schema. */
@@ -580,12 +608,13 @@ async function existingIndexes(
 	table: string,
 	postgres: boolean,
 ): Promise<TableIndex[]> {
-	const rows = async (query: SQL) =>
-		rowsOf(postgres ? await db.execute(query) : await db.all(query));
+	const rows = async (query: SQL, names: readonly string[]) =>
+		rowsOf(postgres ? await db.execute(query) : await db.all(query), names);
 	if (postgres) {
 		// One row per column: the drivers agree on text, and not on arrays.
 		const found = await rows(
 			sql`SELECT i.relname AS name, x.indisunique AND x.indisvalid AS "isUnique", x.indpred IS NOT NULL AS "isPartial", COALESCE(o.contype::text, '') AS type, a.attname AS "column" FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace LEFT JOIN pg_constraint o ON o.conindid = x.indexrelid AND o.contype IN ('p', 'u') CROSS JOIN LATERAL unnest(x.indkey::int2[]) WITH ORDINALITY AS k(number, position) LEFT JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = k.number AND k.number > 0 WHERE n.nspname = current_schema() AND t.relname = ${storedNameOf(table, postgres)} AND k.position <= x.indnkeyatts ORDER BY i.relname, k.position`,
+			["name", "isUnique", "isPartial", "type", "column"],
 		);
 		const indexes = new Map<
 			string,
@@ -611,9 +640,15 @@ async function existingIndexes(
 		return [...indexes.values()];
 	}
 	const indexes: TableIndex[] = [];
-	for (const row of await rows(sql.raw(`PRAGMA index_list(${quote(table)})`))) {
+	for (const row of await rows(
+		sql.raw(`PRAGMA index_list(${quote(table)})`),
+		INDEX_LIST,
+	)) {
 		const name = String(row.name);
-		const columns = await rows(sql.raw(`PRAGMA index_info(${quote(name)})`));
+		const columns = await rows(
+			sql.raw(`PRAGMA index_info(${quote(name)})`),
+			INDEX_INFO,
+		);
 		indexes.push({
 			name,
 			unique: Number(row.unique) === 1,
@@ -656,6 +691,7 @@ async function elsewhereOf(
 		await db.execute(
 			sql`SELECT n.nspname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass(${quote(name)}) AND n.nspname IS DISTINCT FROM current_schema()`,
 		),
+		["name"],
 	);
 	return found === undefined ? undefined : String(found.name);
 }
@@ -822,11 +858,12 @@ function journalOf(
 		shielded(JOURNAL_TABLE, "journal", () =>
 			postgres ? db.execute(query) : db.run(query),
 		);
-	const rows = async (query: ReturnType<typeof sql>) =>
+	const rows = async (query: ReturnType<typeof sql>, name: string) =>
 		rowsOf(
 			await shielded(JOURNAL_TABLE, "journal", () =>
 				postgres ? db.execute(query) : db.all(query),
 			),
+			[name],
 		);
 	/** The journals there are by now, by their qualified name. */
 	const ready = new Map<string, Promise<unknown>>();
@@ -837,7 +874,7 @@ function journalOf(
 	 */
 	const journal = async (): Promise<string> => {
 		const [current] = postgres
-			? await rows(sql`SELECT current_schema() AS name`)
+			? await rows(sql`SELECT current_schema() AS name`, "name")
 			: [];
 		const table =
 			current?.name == null
@@ -882,6 +919,7 @@ function journalOf(
 	const latestOf = async (table: string, entity: string): Promise<unknown> => {
 		const found = await rows(
 			sql`SELECT ${column("checksum")} AS checksum FROM ${sql.raw(table)} WHERE ${column("entity")} = ${entity} ORDER BY ${column("position")} DESC LIMIT 1`,
+			"checksum",
 		);
 		return (found[0] as { checksum?: unknown } | undefined)?.checksum;
 	};

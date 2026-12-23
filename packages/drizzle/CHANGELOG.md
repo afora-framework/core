@@ -16,6 +16,10 @@
 - A nested transaction that is still open when the one around it ends is rejected with "The transaction has ended", and rolls back before the commit or the rollback of that one, on asynchronous drivers (#604).
 - `capabilities.locks` is `true` on Postgres, where a read with `lock: true` is `FOR UPDATE`, and on synchronous SQLite, where it is the plain read. It is `false` on asynchronous SQLite drivers (#606).
 - A deadlock on Postgres is thrown as `RepositoryDeadlock` of `@afora/core` (#606).
+- `migrate`, `createTables` and the journal work on `sqlite-proxy`, whose rows are arrays: a table that exists is found with its columns and indexes, and a plan is applied once.
+- SQLite: a `numeric` column with `mode: "bigint"` is read with all its digits, and a read by id costs less.
+- A query over a table that lacks a column says to add it first, also in `app.migrate({ mode: "check" })`, which on SQLite could report rows as up to date before 27.2.0-beta.3.
+- An `increment` with `create` on an entity that expires works with a `casing`.
 
 ## 27.2.0-beta.3 — 2026-12-22
 
