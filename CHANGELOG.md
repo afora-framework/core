@@ -109,7 +109,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 
 ### Fixed
 
-- The tools of the MCP server that write write nothing for a call that the client cancelled, or gave up on, while it waited for its turn. The type check of `afora_generate` and the run of `afora_probe` no longer hold the calls after them, and a `dryRun` does not wait. A type check of files that another call changed meanwhile says so (`ran: false`).
+- The tools of the MCP server that write write nothing for a call that the client cancelled, or gave up on, while it waited for its turn. The type check of `afora_generate` and the run of `afora_probe` no longer hold the calls after them, and a `dryRun` does not wait. A type check of files that changed meanwhile keeps its diagnostics and says so in a `note`.
 - A type check, an import of the application or a probe of the MCP server that times out ends then, also when a process it started is still running.
 - `init` replaces the block of a file that names a marker within a line, in your own text: a marker counts when it is alone on its line. A block with another marker inside it is refused.
 - `@afora/payments`: `stripe` takes a secret key with white space at its end, such as the line break of the file it was read from, and `apiPix` an access token of that kind, as `fetch` and 27.1 do. A line break inside is still refused, and the error does not hold the secret (SEC-75).
