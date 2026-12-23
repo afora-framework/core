@@ -1,6 +1,6 @@
 {
 	"name": "@afora/hono",
-	"version": "27.1.0-rc.2",
+	"version": "27.1.0-rc.3",
 	"description": "A Hono sink for afora outputs: one route per operation, problem+json errors, sensitive data masked and an optional OpenAPI document.",
 	"keywords": [
 		"afora",
@@ -65,7 +65,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-rc.2",
+		"@afora/core": ">=27.1.0-rc.3",
 		"hono": "^4.13.14 || ^5.0.3",
 		"typebox": "^1"
 	}

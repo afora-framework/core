@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-rc.3 — 2026-12-23
 
 - Operations of a transaction wait for a transaction nested in it to end, and so do the others nested there, so a rollback undoes only what the nested one wrote. What the work of the nested one asks of the scope around it runs in the nested one.
 - Synchronous SQLite: `BEGIN` waits for the operations running outside of the transaction, which so stay out of it.

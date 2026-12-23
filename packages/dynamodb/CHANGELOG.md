@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-rc.3 — 2026-12-23
 
 ### Fixed
 
