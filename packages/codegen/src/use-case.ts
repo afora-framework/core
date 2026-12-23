@@ -16,7 +16,11 @@ import { fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
 import { checkInclude } from "./include";
 import { checkIncrement } from "./increment";
-import { checkDerivedTokenKeys, makesEntity } from "./input-keys";
+import {
+	checkDerivedTokenKeys,
+	makesEntity,
+	sensitiveInputOf,
+} from "./input-keys";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
@@ -603,8 +607,9 @@ function checkGenericUseCase(
 		checkAccess(spec.access, [...path, "access"], {}, issues);
 		checkTenantAccess(decl, scope, issues);
 	}
-	checkIdempotent(spec, path, scope, [], issues);
-	checkLimits(spec, path, scope, {}, issues);
+	const sensitive = sensitiveInputOf(spec, scope);
+	checkIdempotent(spec, path, scope, [], issues, [...sensitive.values()][0]);
+	checkLimits(spec, path, scope, { sensitive }, issues);
 	const names = catalog().useCases.map((useCase) => useCase.name);
 	const info =
 		typeof spec.generic === "string" ? genericUseCase(spec.generic) : undefined;

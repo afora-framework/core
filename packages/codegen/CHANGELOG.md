@@ -42,6 +42,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `validateSpec`, `generate` and `deriveSpec` read the views of a spec in bounded time, and a view too large to check is `invalid_view` at its field. The check that a job keeps nothing sensitive reads each type once (SEC-104).
 - `{ "literal": { "view", "of" } }` in a `return` is generated as data, not as the class of a view (#354).
 - A second value in the `args` of a `find` by `findById` or `findBy<Key>` that is no option of it, such as `{ "withDeleted": true }`, is `invalid_args`.
+- `check` tells a sensitive key that a standard use case takes where the core refuses it: in the input of a job (`sensitive_job_input`), in `limits` (`invalid_limits`) and with `idempotent` (`invalid_idempotent`) (SEC-96). It finds the same keys as the core in the input of every one of them.
 
 ## 27.2.0-beta.3 — 2026-12-22
 

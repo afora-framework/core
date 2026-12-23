@@ -1549,7 +1549,7 @@ A `{name}` segment of a route path is a scalar key of the input, read from the p
 
 `idempotency` generates the repository `IdempotencyKeys` and registers it with the entity `IdempotencyKey`, so no declaration may take either name (`name_collision`), and a catalog provider that makes tables gets one for it. `provider` is a key of `providers`; `"idempotency": {}` uses the provider of the application. For a command with `"transaction": true` it has to be the provider of its repositories (`invalid_idempotency`). `retention` goes from one minute to 100 years, one day by default. A spec inherits the `idempotency` of one it extends, and has only one (`idempotency_conflict`). Extraction gives both keys back.
 
-A use case that reads with `get`, sets cookies, takes a sensitive value or gives tokens cannot be idempotent (`invalid_idempotent`). A sensitive value inside a record or a nested blueprint is found when the use case is declared, not by the validator.
+A use case that reads with `get`, sets cookies, takes a sensitive value or gives tokens cannot be idempotent (`invalid_idempotent`). For a use case written in the spec, a sensitive value inside a record or a nested blueprint is found when the use case is declared, not by the validator.
 
 ### Limits of a use case
 
@@ -1574,7 +1574,7 @@ A use case that reads with `get`, sets cookies, takes a sensitive value or gives
 }
 ```
 
-For a use case written in the spec, the keys of `per` are checked against its input and the context of the commands that have it, or its own; for a standard one, only the shape is, and the generated code checks the rest when it loads (`invalid_limits`). Where the counts live is not in the file: it is `configure({ counter })`.
+For a use case written in the spec, the keys of `per` are checked against its input and the context of the commands that have it, or its own; for a standard one, the shape is, and that no key is sensitive, and the generated code checks the rest when it loads (`invalid_limits`). Where the counts live is not in the file: it is `configure({ counter })`.
 
 ## Catalogs: providers, stages, event policies and services
 

@@ -258,7 +258,7 @@ import type {
 	ScheduleCollection,
 	ScheduleHandles,
 } from "./types/schedules.interface";
-import { unregisteredInView, viewDescriptionOf } from "./views";
+import { blueprintKeyOf, unregisteredInView, viewDescriptionOf } from "./views";
 
 const KEYS = [
 	"properties",
@@ -672,7 +672,7 @@ function keyOf(collection: ApplicationCollectionKey, value: unknown): object {
 		case "properties":
 			return fieldOf(value as BlueprintField) as object;
 		case "blueprints":
-			return (value as AnyBlueprint).properties;
+			return blueprintKeyOf(value as AnyBlueprint);
 		case "repositories":
 			return (inspectRepository(value) as RepositoryInspection).state;
 		default:
@@ -1162,7 +1162,7 @@ function validateUseCases(
 				});
 			}
 			for (const view of viewsIn(step.return)) {
-				if (blueprints.has(view.properties)) continue;
+				if (blueprints.has(blueprintKeyOf(view))) continue;
 				throw new UnregisteredApplicationReference({
 					source,
 					details: { holder, reference: "a view, in blueprints" },
@@ -1289,7 +1289,7 @@ function fieldDescriptionOf(field: unknown, scope: Scope): FieldDescription {
 		};
 	}
 	if (isBlueprint(field)) {
-		const ref = scope.blueprints.get(field.properties);
+		const ref = scope.blueprints.get(blueprintKeyOf(field));
 		return ref === undefined
 			? {
 					kind: "blueprint",
@@ -1530,7 +1530,8 @@ function describeRegistry(
 								scope,
 							),
 						returns: (field) => fieldDescriptionOf(field, scope),
-						view: (view) => scope.blueprints.get(view.properties) as string,
+						view: (view) =>
+							scope.blueprints.get(blueprintKeyOf(view)) as string,
 					}),
 				} as const);
 	};
@@ -1601,7 +1602,7 @@ function describeRegistry(
 			const ref =
 				blueprint === undefined
 					? undefined
-					: scope.blueprints.get(blueprint.properties);
+					: scope.blueprints.get(blueprintKeyOf(blueprint));
 			if (ref !== undefined) refs[key] = ref;
 		}
 		return Object.keys(refs).length === 0 ? {} : { refs };
