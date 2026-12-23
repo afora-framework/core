@@ -441,6 +441,10 @@ const GENERIC_IDS: Readonly<
 	apiKeyCreate: MAKES,
 	apiKeyRevoke: BY_ID,
 	teamCreate: MAKES,
+	teamInvite: NO_IDS,
+	teamInviteSend: NO_IDS,
+	teamInvitations: NO_IDS,
+	teamJoin: NO_IDS,
 	teamRole: NO_IDS,
 	teamRemove: NO_IDS,
 };
@@ -523,6 +527,10 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"relations",
 		...GENERIC_HOOKS,
 	],
+	teamInvite: ["team", "as", "job", "expiresIn", ...GENERIC_HOOKS],
+	teamInviteSend: ["team", "mail", "url", "from", "subject", "text"],
+	teamInvitations: ["team", "show"],
+	teamJoin: ["team", "as", ...GENERIC_HOOKS],
 	teamRole: ["team", "as", ...GENERIC_HOOKS],
 	teamRemove: ["team", "as", ...GENERIC_HOOKS],
 };
@@ -593,8 +601,9 @@ export function scalarPluginKeys(name: string): readonly string[] {
 		}
 	).blueprint;
 	return Object.keys(properties).filter((key) => {
-		// What a member is told by comes from its other keys, and is no tenant.
+		// What a member or an invitation is told by comes from its other keys, and is no tenant.
 		if (name === "teamMember" && key === "membership") return false;
+		if (name === "teamInvitation" && key === "invitation") return false;
 		const property = properties[key] as RuntimeProperty | undefined;
 		if (typeof property?.type?.schema?.type?.Type !== "function") return false;
 		if (property.type.optional === true) return false;

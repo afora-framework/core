@@ -24,6 +24,7 @@ import { enumOf } from "../properties/enum";
 import { OwnerId } from "../properties/identity";
 import type { RunOptions } from "./auth";
 import { createCompilation } from "./crud";
+import { endInvitations } from "./invitations";
 import { type KeysRepository, revokeKeysOf } from "./revoke-keys";
 import {
 	asOf,
@@ -43,10 +44,10 @@ import type { TeamCreateMaker, TeamRemoveMaker, TeamRoleMaker } from "./types";
 /** How many times a member is written again when another write came first. */
 const WRITE_TRIES = 5;
 
-type Id = string | number;
+export type Id = string | number;
 
 /** A member of a team, as the steps read and change it. */
-interface Member {
+export interface Member {
 	readonly id: Id;
 	readonly teamId: Id;
 	readonly memberId: Id;
@@ -76,7 +77,7 @@ const is = (error: unknown, Class: Parameters<Exception["is"]>[0]): boolean =>
 	error instanceof Exception && error.is(Class);
 
 /** What the use cases of `team` check and read, for the use case `source`. */
-function rulesOf(team: AnyTeam, source: string) {
+export function rulesOf(team: AnyTeam, source: string) {
 	const { owner, manage } = team;
 	const membersOf = ({ dependencies }: RunOptions) =>
 		dependencies.members as MembersRepository;
@@ -100,6 +101,14 @@ function rulesOf(team: AnyTeam, source: string) {
 		run: RunOptions,
 	): Promise<Member | undefined> => findMember(membersOf(run), teamId, account);
 
+	/** What the role of `member` lets them do. */
+	const asCaller = (member: Member, id: Id): Caller => ({
+		id,
+		member,
+		held: scopesOfRole(team, member.role),
+		owns: member.role === owner,
+	});
+
 	/** The caller as a member of the team, as it is stored now; a stranger and a team that is not there are told alike. */
 	const callerOf = async (
 		teamId: Id,
@@ -108,12 +117,7 @@ function rulesOf(team: AnyTeam, source: string) {
 	): Promise<Caller> => {
 		const id = accountOf(subject);
 		const member = (await memberOf(teamId, id, run)) ?? forbidden("tenant");
-		return {
-			id,
-			member,
-			held: scopesOfRole(team, member.role),
-			owns: member.role === owner,
-		};
+		return asCaller(member, id);
 	};
 
 	/** Refuses a caller whose role does not manage the members. */
@@ -121,16 +125,37 @@ function rulesOf(team: AnyTeam, source: string) {
 		if (!held.includes(manage)) forbidden("scope", [manage]);
 	};
 
-	/** Refuses a caller who may not give, change or take away `role`: one of an owner, or with a scope they lack. */
-	const mustHold = ({ held, owns }: Caller, role: string): void => {
-		if (owns) return;
+	/** Why a caller may not give, change or take away `role`: it is that of an owner, or has a scope they lack. */
+	const lackOf = (
+		{ held, owns }: Caller,
+		role: string,
+	):
+		| {
+				readonly reason: "owner" | "scope";
+				readonly scopes?: readonly string[];
+		  }
+		| undefined => {
+		if (owns) return undefined;
 		if (role === owner || !Object.hasOwn(team.roles, role)) {
-			forbidden("owner");
+			return { reason: "owner" };
 		}
-		const lacking = scopesOfRole(team, role).filter(
+		const scopes = scopesOfRole(team, role).filter(
 			(scope) => !held.includes(scope),
 		);
-		if (lacking.length > 0) forbidden("scope", lacking);
+		return scopes.length > 0 ? { reason: "scope", scopes } : undefined;
+	};
+
+	/** Refuses a caller who may not give, change or take away `role`. */
+	const mustHold = (caller: Caller, role: string): void => {
+		const lack = lackOf(caller, role);
+		if (lack !== undefined) forbidden(lack.reason, lack.scopes);
+	};
+
+	/** Whether `member`, who invited someone, may still give them `role`. */
+	const mayInvite = (member: Member | undefined, role: string): boolean => {
+		if (member === undefined || !Object.hasOwn(team.roles, role)) return false;
+		const caller = asCaller(member, member.memberId);
+		return caller.held.includes(manage) && lackOf(caller, role) === undefined;
 	};
 
 	/** Refuses to take the role of `member` when they are the only owner: right only while the row of the team is held. */
@@ -168,13 +193,17 @@ function rulesOf(team: AnyTeam, source: string) {
 		membersOf,
 		mustManage,
 		mustHold,
+		mayInvite,
 		mustNotBeLastOwner,
 		forbidden,
 	};
 }
 
 /** The option `team`, checked: a team of the repository the use case is made for. */
-function teamOption(target: UseCaseTargetInfo, options: Options): AnyTeam {
+export function teamOption(
+	target: UseCaseTargetInfo,
+	options: Options,
+): AnyTeam {
 	const { team } = options;
 	if (!isTeam(team)) {
 		return target.unavailable(
@@ -195,7 +224,7 @@ function teamOption(target: UseCaseTargetInfo, options: Options): AnyTeam {
  * is asked for, since a key the request may set would let anyone name the
  * caller.
  */
-function callerKeyOf(
+export function callerKeyOf(
 	target: UseCaseTargetInfo,
 	options: Options,
 	team: AnyTeam,
@@ -226,7 +255,7 @@ function callerKeyOf(
 }
 
 /** The dependencies every use case of a team has, less the repository of the tenant. */
-const dependenciesOf = (team: AnyTeam) => ({
+export const dependenciesOf = (team: AnyTeam) => ({
 	members: team.members,
 	accounts: team.accounts,
 });
@@ -237,7 +266,7 @@ const dependenciesOf = (team: AnyTeam) => ({
  * after, since another call may have changed them while this one waited:
  * `$caller` is the second.
  */
-function enterSteps(
+export function enterSteps(
 	rules: ReturnType<typeof rulesOf>,
 	team: AnyTeam,
 	callerKey: string,
@@ -350,6 +379,9 @@ function memberCompilation(
 				repository: target.repository,
 				...dependenciesOf(team),
 				...(team.keys === undefined ? {} : { keys: team.keys }),
+				...(team.invitations === undefined
+					? {}
+					: { invitations: team.invitations }),
 			},
 			hooks,
 		),
@@ -384,7 +416,8 @@ function memberCompilation(
 	};
 }
 
-const memberEntity = (team: AnyTeam) => useCaseTargetOf(team.members).entity;
+export const memberEntity = (team: AnyTeam) =>
+	useCaseTargetOf(team.members).entity;
 
 /** The field of the id of an account. */
 const accountField = (team: AnyTeam): BlueprintField =>
@@ -548,7 +581,7 @@ export const teamRemove = useCasePluginOf<"teamRemove", TeamRemoveMaker>(
 					}
 					await rules.mustNotBeLastOwner(member, run);
 				},
-				(rules) => async (member, _input, run) => {
+				(rules, team) => async (member, _input, run) => {
 					// `before` may have changed who else is an owner, or this member.
 					const current = await rules.memberOf(
 						member.teamId,
@@ -560,6 +593,7 @@ export const teamRemove = useCasePluginOf<"teamRemove", TeamRemoveMaker>(
 					}
 					// Also those of a member that `before` deleted.
 					await rules.endKeys(member, [], run);
+					await endInvitations(team, member, run);
 					if (current === undefined) return member;
 					try {
 						return await rules.membersOf(run).delete(current);

@@ -243,7 +243,8 @@ export const warningsOfComplete = (complete: CompleteSpec): SpecIssue[] =>
  * `auth.check` whose repository has no `findById` or is not declared;
  * `team_without_keys`, an output that takes the API keys and the members of a
  * team that does not end the keys of who leaves; `team_without_authentication`,
- * an `auth.team` with no `auth.jwt`;
+ * an `auth.team` with no `auth.jwt`; `team_invite_without_limits`, a
+ * `teamInvite` with no `limits`;
  * `holds_without_caller`, one whose steps ask for a scope of the caller
  * while its access is absent or public; `unknown_handled_exception`, a name
  * in the `on` of the `catch` of a `try` that no known exception has; and

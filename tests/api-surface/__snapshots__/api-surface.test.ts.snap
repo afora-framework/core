@@ -39,7 +39,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type AnySink<Result> = SinkStage<Result, any>;",
   ],
   "(internal) AnyTeam": [
-    "export type AnyTeam = Team<any, any, any, any, any>;",
+    "export type AnyTeam = Team<any, any, any, any, any, any, any>;",
   ],
   "(internal) AnyTransform": [
     "type AnyTransform = TransformStage<any>;",
@@ -543,6 +543,12 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) InstanceOf": [
     "type InstanceOf<Class> = Class extends AnyRecordClass ? InstanceType<Class> : never;",
+  ],
+  "(internal) InvitationHooks": [
+    "interface InvitationHooks<Input, Before, After, Dependencies extends UseCaseCollection> { readonly dependencies?: Dependencies; readonly before?: (args: { readonly input: Input; readonly dependencies: DependencyFunctions<Dependencies>; readonly context: unknown; } & Before) => unknown; readonly after?: (args: { readonly input: Input; readonly entity: After; readonly dependencies: DependencyFunctions<Dependencies>; readonly context: unknown; }) => unknown; readonly throws?: readonly AnyExceptionClass[]; }",
+  ],
+  "(internal) InvitationsOf": [
+    "type InvitationsOf<Declared> = Declared extends { readonly invitations?: infer Invitations; } ? Extract<Invitations, AnyRepository> : never;",
   ],
   "(internal) InvokeStep": [
     "type InvokeStep<Step, Record, Scope> = [ Record ] extends [ never ] ? ValueStep<Step, "invoke", object, unknown, Scope> : [ Step ] extends [ { readonly method: infer Method; } ] ? Method extends keyof Record ? CallStep<Step, Record[Method], Scope> : [ { readonly [Key in keyof Step]: Key extends "method" ? StepInvokeMethod<Record> : Step[Key]; }, unknown ] : [ Step, unknown ];",
@@ -1250,7 +1256,7 @@ exports[`exports of the package and their declarations 1`] = `
     "Taken: unique symbol",
   ],
   "(internal) Team": [
-    "export interface Team<Teams extends AnyRepository = AnyRepository, Members extends AnyRepository = AnyRepository, Accounts extends AnyRepository = AnyRepository, Roles extends TeamRoles = TeamRoles, Context extends string = string> extends Readonly<TeamSettings<Teams, Members, Accounts, Roles, Context>> { readonly [Kind]: "team"; }",
+    "export interface Team<Teams extends AnyRepository = AnyRepository, Members extends AnyRepository = AnyRepository, Accounts extends AnyRepository = AnyRepository, Roles extends TeamRoles = TeamRoles, Context extends string = string, Invitations extends AnyRepository | undefined = AnyRepository | undefined, Verified extends string | undefined = string | undefined> extends Readonly<TeamSettings<Teams, Members, Accounts, Roles, Context, Invitations, Verified>> { readonly [Kind]: "team"; }",
   ],
   "(internal) TeamAt": [
     "type TeamAt<Options> = Options extends { readonly team: infer Declared; } ? Declared : never;",
@@ -1262,10 +1268,28 @@ exports[`exports of the package and their declarations 1`] = `
     "export type TeamCreateMaker = <Repository extends AnyRepository, const Options extends TeamOptions<Repository> & Omit<StdCreateOptions<Repository>, "owner" | "access"> & StdComputedOption<Repository>, const Omitted extends KeyOf<Repository> = never, const Values = None, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "create" | "findById">, options: Options & Hookable<Repository, CreateInput<Repository, Shape<Omitted, Values, undefined>, never>, Omitted, Values, undefined, Dependencies, false, true>) => StepsUseCaseConstructor<CreateInput<Repository, Options>, EntityResponse<Repository, Options>, { readonly repository: Repository; } & Dependencies, { readonly [Key in CallerKey<Options>]: typeof OwnerId; }>;",
   ],
   "(internal) TeamDescription": [
-    "export interface TeamDescription { readonly from: string; readonly keys?: string; readonly teams: string; readonly members: string; readonly accounts: string; readonly context: string; readonly roles: TeamRoles; readonly owner: string; readonly manage: string; }",
+    "export interface TeamDescription { readonly from: string; readonly keys?: string; readonly invitations?: string; readonly verified?: string; readonly teams: string; readonly members: string; readonly accounts: string; readonly context: string; readonly roles: TeamRoles; readonly owner: string; readonly manage: string; }",
   ],
   "(internal) TeamHooks": [
     "interface TeamHooks<Declared, Input, Dependencies extends UseCaseCollection> { readonly dependencies?: Dependencies; readonly before?: (args: { readonly input: Input; readonly entity: EntityInstanceOf<EntityOf<MembersOf<Declared>>>; readonly dependencies: DependencyFunctions<Dependencies>; readonly context: unknown; }) => unknown; readonly after?: (args: { readonly input: Input; readonly entity: EntityInstanceOf<EntityOf<MembersOf<Declared>>>; readonly dependencies: DependencyFunctions<Dependencies>; readonly context: unknown; }) => unknown; readonly throws?: readonly AnyExceptionClass[]; }",
+  ],
+  "(internal) TeamInvitationRecord": [
+    "export declare class TeamInvitationRecord extends TeamInvitationRecord_base { seal(digest: string): this; }",
+  ],
+  "(internal) TeamInvitationRecord_base": [
+    "TeamInvitationRecord_base: import("../index.js").RecordConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ teamId: typeof OwnerId; email: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; role: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; invitedBy: typeof OwnerId; expiresAt: import("../index.js").CallableProperty<typeof import("../index.js").DateTime>; digest: import("../index.js").CallableProperty<Omit<import("../index.js").PropertyClass<import("typebox").TString, string>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }>; invitation: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; }>, [ ], "invitation", unknown, never, "digest", "invitation">",
+  ],
+  "(internal) TeamInvitationsMaker": [
+    "export type TeamInvitationsMaker = <Repository extends AnyRepository, const Options extends Omit<TeamOptions<Repository>, "as"> & StdNoHookOptions, const Shown extends KeyOf<Repository> = never>(repository: Repository & UseCaseTarget<Repository, "findById">, options: Options & { readonly show?: readonly Shown[]; }) => StepsUseCaseConstructor<Record<never, never>, { readonly items: IBlueprintList<IBlueprint<{ readonly id: IdField<InvitationsOf<TeamAt<Options>>>; readonly teamId: IdField<Repository>; readonly role: typeof StringProperty; readonly expiresAt: typeof DateTime; } & ([ Shown ] extends [ never ] ? unknown : { readonly team: IBlueprint<{ readonly [Key in Shown]: FieldAt<Props<Repository>, Key>; }>; })>>; }, { readonly repository: Repository; }, { readonly [Key in CallerKey<Options>]: typeof OwnerId; }>;",
+  ],
+  "(internal) TeamInviteMaker": [
+    "export type TeamInviteMaker = <Repository extends AnyRepository, const Options extends TeamOptions<Repository> & { readonly job: string; readonly expiresIn?: number; }, const Declared, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById">, options: Options & { readonly team: Declared; } & NoInfer<InvitationHooks<{ readonly email: string; readonly role: RoleOf<Declared>; }, unknown, EntityInstanceOf<EntityOf<InvitationsOf<Declared>>>, Dependencies>> & { readonly dependencies?: Dependencies; }) => StepsUseCaseConstructor<{ readonly email: typeof Email; readonly role: EnumClass<RoleOf<TeamAt<Options>>[]>; }, EntityResponse<InvitationsOf<TeamAt<Options>>, Options>, { readonly repository: Repository; } & Dependencies, TeamContext<Repository, Options>>;",
+  ],
+  "(internal) TeamInviteSendMaker": [
+    "export type TeamInviteSendMaker = <Repository extends AnyRepository, const Declared extends TeamOptions<Repository>["team"]>(repository: Repository & UseCaseTarget<Repository, "findById">, options: Omit<StdUseCaseOptions, "route"> & { readonly team: Declared; readonly mail: ServiceDeclaration<EmailLinkMailer>; readonly url: string | { readonly env: string; }; readonly from?: string; readonly subject?: string; readonly text?: string; readonly route?: never; } & StdNoHookOptions) => StepsUseCaseConstructor<{ readonly invitationId: IdField<InvitationsOf<Declared>>; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }>;",
+  ],
+  "(internal) TeamJoinMaker": [
+    "export type TeamJoinMaker = <Repository extends AnyRepository, const Options extends TeamOptions<Repository>, const Declared, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById">, options: Options & { readonly team: Declared; } & NoInfer<InvitationHooks<{ readonly token?: string; readonly id?: string | number; }, { readonly entity: EntityInstanceOf<EntityOf<InvitationsOf<Declared>>>; }, EntityInstanceOf<EntityOf<MembersOf<Declared>>>, Dependencies>> & { readonly dependencies?: Dependencies; }) => StepsUseCaseConstructor<TeamAt<Options> extends { readonly verified?: infer Verified; } ? [ Extract<Verified, string> ] extends [ never ] ? { readonly token: typeof StringProperty; } : { readonly token: OptionalProperty<typeof StringProperty>; readonly id: OptionalProperty<IdField<InvitationsOf<TeamAt<Options>>> & AnyPropertyConstructor>; } : never, EntityResponse<MembersOf<TeamAt<Options>>, Options>, { readonly repository: Repository; } & Dependencies, { readonly [Key in CallerKey<Options>]: typeof OwnerId; }>;",
   ],
   "(internal) TeamMemberRecord": [
     "export declare class TeamMemberRecord extends TeamMemberRecord_base { assignRole(role: string): this; }",
@@ -1274,7 +1298,7 @@ exports[`exports of the package and their declarations 1`] = `
     "TeamMemberRecord_base: import("../index.js").RecordConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ teamId: typeof OwnerId; memberId: typeof OwnerId; role: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; membership: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; }>, [ ], "membership", unknown, never, never, "membership">",
   ],
   "(internal) TeamOptions": [
-    "interface TeamOptions<Repository extends AnyRepository> extends StdUseCaseOptions { readonly team: Team<Repository, any, any, any, any>; readonly access: Exclude<AccessDeclaration, { readonly public: true; }> & { readonly context: { readonly [contextKey: string]: string; }; }; readonly as?: string; }",
+    "interface TeamOptions<Repository extends AnyRepository> extends StdUseCaseOptions { readonly team: Team<Repository, any, any, any, any, any, any>; readonly access: Exclude<AccessDeclaration, { readonly public: true; }> & { readonly context: { readonly [contextKey: string]: string; }; }; readonly as?: string; }",
   ],
   "(internal) TeamRemoveMaker": [
     "export type TeamRemoveMaker = <Repository extends AnyRepository, const Options extends TeamOptions<Repository>, const Declared, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById">, options: Options & { readonly team: Declared; } & NoInfer<TeamHooks<Declared, { readonly memberId: string | number; }, Dependencies>> & { readonly dependencies?: Dependencies; }) => StepsUseCaseConstructor<{ readonly memberId: IdField<AccountsOf<TeamAt<Options>>>; }, EntityResponse<MembersOf<TeamAt<Options>>, Options>, { readonly repository: Repository; } & Dependencies, TeamContext<Repository, Options>>;",
@@ -1286,7 +1310,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type TeamRoles = Readonly<Record<string, readonly string[]>>;",
   ],
   "(internal) TeamSettings": [
-    "export interface TeamSettings<Teams extends AnyRepository = AnyRepository, Members extends AnyRepository = AnyRepository, Accounts extends AnyRepository = AnyRepository, Roles extends TeamRoles = TeamRoles, Context extends string = string> { readonly name: string; readonly teams: Teams; readonly members: Members; readonly accounts: Accounts; readonly context: Context; readonly roles: Roles; readonly owner: keyof Roles & string; readonly manage: string; readonly keys?: AnyRepository; }",
+    "export interface TeamSettings<Teams extends AnyRepository = AnyRepository, Members extends AnyRepository = AnyRepository, Accounts extends AnyRepository = AnyRepository, Roles extends TeamRoles = TeamRoles, Context extends string = string, Invitations extends AnyRepository | undefined = AnyRepository | undefined, Verified extends string | undefined = string | undefined> { readonly name: string; readonly teams: Teams; readonly members: Members; readonly accounts: Accounts; readonly context: Context; readonly roles: Roles; readonly owner: keyof Roles & string; readonly manage: string; readonly keys?: AnyRepository; readonly invitations?: Invitations; readonly verified?: Verified; }",
   ],
   "(internal) TextKey_base": [
     "TextKey_base: import("../../index.js").PropertyClass<Type.TString, string>",
@@ -2805,13 +2829,13 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface StdOwnerOption<Repository> { readonly owner?: { readonly key?: KeyOf<Repository>; readonly context: string; }; }",
   ],
   "StdRecordPlugins": [
-    "StdRecordPlugins: import("../index.js").IRecordPluginCatalog<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof ApiKeyRecord, "apiKey"> ]>>",
+    "StdRecordPlugins: import("../index.js").IRecordPluginCatalog<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof TeamInvitationRecord, "teamInvitation">, import("../index.js").IRecordPlugin<typeof ApiKeyRecord, "apiKey"> ]>>",
   ],
   "StdStages": [
     "StdStages: import("../index.js").IStageCatalog<Readonly<Record<string, import("../index.js").StageFactory>>>",
   ],
   "StdUseCaseContext": [
-    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly apiKeyCreate: ApiKeyCreateMaker; readonly apiKeyRevoke: ApiKeyRevokeMaker; readonly teamCreate: TeamCreateMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; }",
+    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly apiKeyCreate: ApiKeyCreateMaker; readonly apiKeyRevoke: ApiKeyRevokeMaker; readonly teamCreate: TeamCreateMaker; readonly teamInvite: TeamInviteMaker; readonly teamInviteSend: TeamInviteSendMaker; readonly teamInvitations: TeamInvitationsMaker; readonly teamJoin: TeamJoinMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; }",
   ],
   "StdUseCaseErrors": [
     "export interface StdUseCaseErrors { readonly notFound?: AnyExceptionClass; readonly conflict?: AnyExceptionClass; readonly invalid?: AnyExceptionClass; readonly owner?: AnyExceptionClass; }",
@@ -3164,7 +3188,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function entityBuilderOf<Identity extends IEntityIdentity, const Catalogs extends readonly IRecordPluginCatalog[] = [ ]>(settings: EntityBuilderSettings<Identity, Catalogs>): EntityBuilder<Identity, RecordPluginContext<Catalogs>>;",
   ],
   "entityOf": [
-    "entityOf: import("../index.js").EntityBuilder<import("../core/property/types/property-options.interface.js").StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>, Omit<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ApiKeyRecord, "apiKey"> ]>, never> & Record<never, never>>",
+    "entityOf: import("../index.js").EntityBuilder<import("../core/property/types/property-options.interface.js").StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>, Omit<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamInvitationRecord, "teamInvitation">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ApiKeyRecord, "apiKey"> ]>, never> & Record<never, never>>",
   ],
   "enumOf": [
     "export declare function enumOf<const Values extends TEnumValue[], Optional extends boolean = false, const Default extends Values[number] | undefined = Values[number] | undefined>(values: readonly [ ...Values ], { name, optional, default: given, }?: { name?: string; optional?: Optional; default?: Default; }): EnumClass<Values, Optional> & InputDefaultMark<Default>;",
@@ -3332,7 +3356,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function recordNameOf(Class: object): string;",
   ],
   "recordOf": [
-    "recordOf: import("../index.js").RecordBuilder<Omit<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ApiKeyRecord, "apiKey"> ]>, never> & Record<never, never>>",
+    "recordOf: import("../index.js").RecordBuilder<Omit<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamInvitationRecord, "teamInvitation">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ApiKeyRecord, "apiKey"> ]>, never> & Record<never, never>>",
   ],
   "recordPluginCatalogOf": [
     "export declare function recordPluginCatalogOf<const Plugins extends readonly AnyRecordPlugin[]>(...plugins: Plugins): IRecordPluginCatalog<RecordPluginsByName<Plugins>>;",
@@ -4834,7 +4858,7 @@ exports[`adapters entry (contract) 1`] = `
     "interface SuccessResult<Output> { readonly value: Output; readonly issues?: undefined; }",
   ],
   "(internal) TeamDescription": [
-    "export interface TeamDescription { readonly from: string; readonly keys?: string; readonly teams: string; readonly members: string; readonly accounts: string; readonly context: string; readonly roles: TeamRoles; readonly owner: string; readonly manage: string; }",
+    "export interface TeamDescription { readonly from: string; readonly keys?: string; readonly invitations?: string; readonly verified?: string; readonly teams: string; readonly members: string; readonly accounts: string; readonly context: string; readonly roles: TeamRoles; readonly owner: string; readonly manage: string; }",
   ],
   "(internal) TeamRoles": [
     "export type TeamRoles = Readonly<Record<string, readonly string[]>>;",
@@ -5322,7 +5346,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type AnyService = ServiceDeclaration<unknown>;",
   ],
   "(internal) AnyTeam": [
-    "export type AnyTeam = Team<any, any, any, any, any>;",
+    "export type AnyTeam = Team<any, any, any, any, any, any, any>;",
   ],
   "(internal) AnyUseCaseClass": [
     "export interface AnyUseCaseClass { readonly [Kind]: "use-case"; readonly useCaseName: string; readonly blueprint: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly dependencies: UseCaseCollection; readonly context: AnyBlueprint | undefined; readonly description: string | undefined; readonly tags: readonly string[]; readonly deprecated: boolean; readonly errors: readonly AnyExceptionClass[]; readonly route: RouteDeclaration | undefined; readonly access: AccessDeclaration | undefined; readonly idempotent: boolean; new (input: any, ...options: any[]): { execute(): Promise<unknown>; pullEvents(): EntityEvent[]; }; }",
@@ -6533,10 +6557,13 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface SubscriptionSettings { readonly on: string; readonly run: string; readonly input?: Readonly<Record<string, unknown>>; readonly context?: Readonly<Record<string, unknown>>; readonly queue?: string; }",
   ],
   "Team": [
-    "export interface Team<Teams extends AnyRepository = AnyRepository, Members extends AnyRepository = AnyRepository, Accounts extends AnyRepository = AnyRepository, Roles extends TeamRoles = TeamRoles, Context extends string = string> extends Readonly<TeamSettings<Teams, Members, Accounts, Roles, Context>> { readonly [Kind]: "team"; }",
+    "export interface Team<Teams extends AnyRepository = AnyRepository, Members extends AnyRepository = AnyRepository, Accounts extends AnyRepository = AnyRepository, Roles extends TeamRoles = TeamRoles, Context extends string = string, Invitations extends AnyRepository | undefined = AnyRepository | undefined, Verified extends string | undefined = string | undefined> extends Readonly<TeamSettings<Teams, Members, Accounts, Roles, Context, Invitations, Verified>> { readonly [Kind]: "team"; }",
   ],
   "TeamDescription": [
-    "export interface TeamDescription { readonly from: string; readonly keys?: string; readonly teams: string; readonly members: string; readonly accounts: string; readonly context: string; readonly roles: TeamRoles; readonly owner: string; readonly manage: string; }",
+    "export interface TeamDescription { readonly from: string; readonly keys?: string; readonly invitations?: string; readonly verified?: string; readonly teams: string; readonly members: string; readonly accounts: string; readonly context: string; readonly roles: TeamRoles; readonly owner: string; readonly manage: string; }",
+  ],
+  "TeamInviteNotSent": [
+    "TeamInviteNotSent: import("../../index.js").DeclaredExceptionClass<{ readonly failure: string; }>",
   ],
   "TeamNeedsOwner": [
     "TeamNeedsOwner: import("../../index.js").DeclaredExceptionClass<undefined>",
@@ -6545,7 +6572,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type TeamRoles = Readonly<Record<string, readonly string[]>>;",
   ],
   "TeamSettings": [
-    "export interface TeamSettings<Teams extends AnyRepository = AnyRepository, Members extends AnyRepository = AnyRepository, Accounts extends AnyRepository = AnyRepository, Roles extends TeamRoles = TeamRoles, Context extends string = string> { readonly name: string; readonly teams: Teams; readonly members: Members; readonly accounts: Accounts; readonly context: Context; readonly roles: Roles; readonly owner: keyof Roles & string; readonly manage: string; readonly keys?: AnyRepository; }",
+    "export interface TeamSettings<Teams extends AnyRepository = AnyRepository, Members extends AnyRepository = AnyRepository, Accounts extends AnyRepository = AnyRepository, Roles extends TeamRoles = TeamRoles, Context extends string = string, Invitations extends AnyRepository | undefined = AnyRepository | undefined, Verified extends string | undefined = string | undefined> { readonly name: string; readonly teams: Teams; readonly members: Members; readonly accounts: Accounts; readonly context: Context; readonly roles: Roles; readonly owner: keyof Roles & string; readonly manage: string; readonly keys?: AnyRepository; readonly invitations?: Invitations; readonly verified?: Verified; }",
   ],
   "TracedDelivery": [
     "export declare class TracedDelivery extends TracedDelivery_base { }",
@@ -6608,7 +6635,7 @@ exports[`experimental entry (not contract) 1`] = `
     "sliceValue: { <Value, const Selector extends AnyBlueprint | AnyRecordClass>(value: Value, selector: Selector): SlicedValue<Value, MaskOf<Selector>>; <Value, const Selector extends ValueMask>(value: Value, selector: Selector): SlicedValue<Value, Selector>; }",
   ],
   "teamOf": [
-    "export declare function teamOf<const Teams extends AnyRepository, const Members extends AnyRepository, const Accounts extends AnyRepository, const Roles extends TeamRoles, const Context extends string>(settings: TeamSettings<Teams, Members, Accounts, Roles, Context>): Team<Teams, Members, Accounts, Roles, Context>;",
+    "export declare function teamOf<const Teams extends AnyRepository, const Members extends AnyRepository, const Accounts extends AnyRepository, const Roles extends TeamRoles, const Context extends string, const Invitations extends AnyRepository | undefined = undefined, const Verified extends string | undefined = undefined>(settings: TeamSettings<Teams, Members, Accounts, Roles, Context, Invitations, Verified>): Team<Teams, Members, Accounts, Roles, Context, Invitations, Verified>;",
   ],
   "tracedDeliveriesOf": [
     "export declare function tracedDeliveriesOf(settings?: { readonly provider?: IRepositoryProvider; }): import("../core/repository/types/repository.interface.js").RepositoryOf<typeof TracedDelivery, readonly [ "findById", "findByKey", "findMany", "count", "explain", "create", "update", "delete" ], Readonly<Record<never, never>>>;",
@@ -8283,7 +8310,7 @@ exports[`testing entry (contract) 1`] = `
     "interface SuccessResult<Output> { readonly value: Output; readonly issues?: undefined; }",
   ],
   "(internal) TeamDescription": [
-    "export interface TeamDescription { readonly from: string; readonly keys?: string; readonly teams: string; readonly members: string; readonly accounts: string; readonly context: string; readonly roles: TeamRoles; readonly owner: string; readonly manage: string; }",
+    "export interface TeamDescription { readonly from: string; readonly keys?: string; readonly invitations?: string; readonly verified?: string; readonly teams: string; readonly members: string; readonly accounts: string; readonly context: string; readonly roles: TeamRoles; readonly owner: string; readonly manage: string; }",
   ],
   "(internal) TeamRoles": [
     "export type TeamRoles = Readonly<Record<string, readonly string[]>>;",
@@ -10689,7 +10716,7 @@ exports[`afora.json schema 1`] = `
               "type": "object",
             },
             "plugins": {
-              "description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session, emailLink, apiKey.",
+              "description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session, emailLink, apiKey, teamMember, teamInvitation.",
               "items": {
                 "type": "string",
               },
@@ -11980,7 +12007,7 @@ exports[`afora.json schema 1`] = `
               "type": "object",
             },
             "plugins": {
-              "description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session, emailLink, apiKey.",
+              "description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session, emailLink, apiKey, teamMember, teamInvitation.",
               "items": {
                 "type": "string",
               },
@@ -12486,7 +12513,7 @@ exports[`afora.json schema 1`] = `
     },
     "teams": {
       "additionalProperties": false,
-      "description": "Who is in a tenant and with which role, by PascalCase name: the option "team" of teamCreate, teamRole and teamRemove. Experimental; docs/teams.md.",
+      "description": "Who is in a tenant and with which role, by PascalCase name: the option "team" of team* and apiKeyCreate. Experimental; docs/teams.md.",
       "patternProperties": {
         "^[A-Z][A-Za-z0-9]*$": {
           "additionalProperties": false,
@@ -12497,6 +12524,10 @@ exports[`afora.json schema 1`] = `
             },
             "context": {
               "description": "The context key that says the team of a call.",
+              "type": "string",
+            },
+            "invitations": {
+              "description": "The repository of the invitations: an entity with the plugin "teamInvitation", versioned, without a scope.",
               "type": "string",
             },
             "keys": {
@@ -12529,6 +12560,10 @@ exports[`afora.json schema 1`] = `
             },
             "teams": {
               "description": "The repository of the tenant. None of the three has a scope.",
+              "type": "string",
+            },
+            "verified": {
+              "description": "The key of the accounts that holds their proven email, to list and accept invitations without the link.",
               "type": "string",
             },
           },
@@ -13157,7 +13192,7 @@ exports[`afora.json schema 1`] = `
                   "type": "string",
                 },
                 "generic": {
-                  "description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, emailLinkStart, emailLinkSend, emailLinkFinish, apiKeyCreate, apiKeyRevoke, teamCreate, teamRole or teamRemove.",
+                  "description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, emailLinkStart, emailLinkSend, emailLinkFinish, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove.",
                   "type": "string",
                 },
                 "idempotent": {
@@ -13212,7 +13247,7 @@ exports[`afora.json schema 1`] = `
                   "type": "array",
                 },
                 "options": {
-                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); "attempts" for login and emailLinkStart ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); those of emailLink* and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
+                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); "attempts" for login and emailLinkStart ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); those of emailLink* and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
                   "patternProperties": {
                     "^[A-Za-z_$][A-Za-z0-9_$]*$": {},
                   },

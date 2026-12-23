@@ -1,5 +1,12 @@
-import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interface";
+import { fieldOf } from "../../core/blueprint/callable";
+import { isProperty } from "../../core/property/is-property";
+import { hasPlugin } from "../../core/record/plugin";
+import type {
+	UseCaseFieldPlan,
+	UseCaseTargetInfo,
+} from "../../core/use-case/types/plugin.interface";
 import { derivedNote } from "./derived";
+import type { Options } from "./shared";
 
 /**
  * By entity, the key that holds its proven email (the option `verified` of
@@ -36,4 +43,62 @@ export function noVerifiedInInput(
 	const recorded = own.get(target.entity) ?? new Map<string, string>();
 	own.set(target.entity, recorded);
 	for (const item of keys) if (!recorded.has(item)) recorded.set(item, by);
+}
+
+/** The property of the field of `plan`, by name. */
+export function propertyNameOf(plan: UseCaseFieldPlan): string | undefined {
+	const property = fieldOf(plan.field);
+	return isProperty(property) ? property.type.name : undefined;
+}
+
+/** Whether the entity keeps a password, which someone else may have chosen. */
+export const holdsPassword = (target: UseCaseTargetInfo): boolean =>
+	hasPlugin(target.entity, "authenticatable") ||
+	target.fields.some((plan) =>
+		["password", "plainPassword"].includes(propertyNameOf(plan) ?? ""),
+	);
+
+/**
+ * The option `verified`, checked: the key that holds the email the owner of
+ * the account proved to have. It is needed when an account may be in the
+ * name of an email its owner does not have: one that keeps a password, made
+ * by a register anyone may call, or one whose email may change.
+ */
+export function verifiedOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+	by: string,
+): string | undefined {
+	const { verified } = options;
+	if (verified === undefined) {
+		if (holdsPassword(target)) {
+			return target.unavailable(
+				'its entity keeps a password, and whoever registered it may not have the email: name in the option verified the key that holds the proven email (verified: "verifiedEmail")',
+			);
+		}
+		if (target.changeKeys.includes("email")) {
+			return target.unavailable(
+				'the email of its entity may change to one its owner does not have: name in the option verified the key that holds the proven email (verified: "verifiedEmail")',
+			);
+		}
+		return undefined;
+	}
+	if (typeof verified !== "string") {
+		return target.unavailable(
+			"the option verified must name a key of the entity",
+		);
+	}
+	const plan = target.field(verified);
+	if (
+		verified === "email" ||
+		!plan.optional ||
+		!plan.sensitive ||
+		propertyNameOf(plan) !== "email"
+	) {
+		return target.unavailable(
+			`verified "${verified}" must be an optional key of the email property, sensitive (sensitive: ["${verified}"]), so that update never takes it as input: it holds the email that was proven, not a yes or no`,
+		);
+	}
+	noVerifiedInInput(target, "verified", [verified], by);
+	return verified;
 }

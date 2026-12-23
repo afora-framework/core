@@ -174,6 +174,7 @@ import {
 } from "./idempotency";
 import {
 	type ApplicationJobs,
+	checkTeamJobs,
 	jobRunnerOf,
 	jobsDescriptionOf,
 	jobsOf,
@@ -2276,6 +2277,12 @@ export function applicationOf<
 		extended,
 		useCases: registry.useCases.values(),
 		commands: registry.commands.values(),
+	});
+	checkTeamJobs(registry.useCases.values(), jobs.jobs, (reason) => {
+		throw new InvalidApplicationDeclaration({
+			source: name,
+			details: { reason },
+		});
 	});
 	const schedules = schedulesOf({
 		source: name,

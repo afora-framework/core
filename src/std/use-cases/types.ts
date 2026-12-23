@@ -1349,7 +1349,7 @@ interface TeamOptions<Repository extends AnyRepository>
 	extends StdUseCaseOptions {
 	/** The team, declared by `teamOf` over the repository the use case is made for. */
 	// biome-ignore lint/suspicious/noExplicitAny: a team of any members and roles over the repository
-	readonly team: Team<Repository, any, any, any, any>;
+	readonly team: Team<Repository, any, any, any, any, any, any>;
 	/** Who calls: it fills one context key with `"subject"`, whose role is then read from the store. */
 	readonly access: Exclude<AccessDeclaration, { readonly public: true }> & {
 		readonly context: { readonly [contextKey: string]: string };
@@ -1418,6 +1418,170 @@ interface TeamHooks<Declared, Input, Dependencies extends UseCaseCollection> {
 	/** Exceptions (made by `exceptionOf`) the hooks may throw. */
 	readonly throws?: readonly AnyExceptionClass[];
 }
+
+type InvitationsOf<Declared> = Declared extends {
+	readonly invitations?: infer Invitations;
+}
+	? Extract<Invitations, AnyRepository>
+	: never;
+
+/** The hooks of the use cases of an invitation, which run while the row of the team is held. */
+interface InvitationHooks<
+	Input,
+	Before,
+	After,
+	Dependencies extends UseCaseCollection,
+> {
+	/** Repositories, use cases or environments the hooks use, by name. */
+	readonly dependencies?: Dependencies;
+	/** Runs once the caller may do it, before the write; what it gives back is not read. */
+	readonly before?: (
+		args: {
+			readonly input: Input;
+			readonly dependencies: DependencyFunctions<Dependencies>;
+			readonly context: unknown;
+		} & Before,
+	) => unknown;
+	/** Runs after the write, in the same transaction, with what was written. */
+	readonly after?: (args: {
+		readonly input: Input;
+		readonly entity: After;
+		readonly dependencies: DependencyFunctions<Dependencies>;
+		readonly context: unknown;
+	}) => unknown;
+	/** Exceptions (made by `exceptionOf`) the hooks may throw. */
+	readonly throws?: readonly AnyExceptionClass[];
+}
+
+/** `teamInvite`: invites an email to the team of the call, with a role. Experimental. */
+export type TeamInviteMaker = <
+	Repository extends AnyRepository,
+	const Options extends TeamOptions<Repository> & {
+		/** The name of the job of the application that runs `teamInviteSend`. */
+		readonly job: string;
+		/**
+		 * The life of the invitation, in seconds, from an hour to 30 days.
+		 *
+		 * @default 604800
+		 */
+		readonly expiresIn?: number;
+	},
+	const Declared,
+	const Dependencies extends UseCaseCollection = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options & { readonly team: Declared } & NoInfer<
+			InvitationHooks<
+				{ readonly email: string; readonly role: RoleOf<Declared> },
+				unknown,
+				EntityInstanceOf<EntityOf<InvitationsOf<Declared>>>,
+				Dependencies
+			>
+		> & { readonly dependencies?: Dependencies },
+) => StepsUseCaseConstructor<
+	{
+		readonly email: typeof Email;
+		readonly role: EnumClass<RoleOf<TeamAt<Options>>[]>;
+	},
+	EntityResponse<InvitationsOf<TeamAt<Options>>, Options>,
+	{ readonly repository: Repository } & Dependencies,
+	TeamContext<Repository, Options>
+>;
+
+/** `teamInviteSend`: the run of the job of `teamInvite`, which makes the link and sends it. Experimental. */
+export type TeamInviteSendMaker = <
+	Repository extends AnyRepository,
+	const Declared extends TeamOptions<Repository>["team"],
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Omit<StdUseCaseOptions, "route"> & {
+		/** The team, with `invitations`. */
+		readonly team: Declared;
+		/** The mail service, as `Mail` of `@afora/mail`. */
+		readonly mail: ServiceDeclaration<EmailLinkMailer>;
+		/** The page the link opens, which gets the token after `#token=`: an absolute URL, or the variable that holds it. */
+		readonly url: string | { readonly env: string };
+		readonly from?: string;
+		readonly subject?: string;
+		/** The text of the message, with `{link}` where the link goes. */
+		readonly text?: string;
+		readonly route?: never;
+	} & StdNoHookOptions,
+) => StepsUseCaseConstructor<
+	{ readonly invitationId: IdField<InvitationsOf<Declared>> },
+	{ readonly done: typeof BooleanProperty },
+	{ readonly repository: Repository }
+>;
+
+/** `teamInvitations`: the open invitations of the caller, whose email is proven. Experimental. */
+export type TeamInvitationsMaker = <
+	Repository extends AnyRepository,
+	const Options extends Omit<TeamOptions<Repository>, "as"> & StdNoHookOptions,
+	const Shown extends KeyOf<Repository> = never,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options & {
+		/** The keys of the team that who is invited sees, as its name, under `team`. The repository then needs `findMany`. */
+		readonly show?: readonly Shown[];
+	},
+) => StepsUseCaseConstructor<
+	Record<never, never>,
+	{
+		readonly items: IBlueprintList<
+			IBlueprint<
+				{
+					readonly id: IdField<InvitationsOf<TeamAt<Options>>>;
+					readonly teamId: IdField<Repository>;
+					readonly role: typeof StringProperty;
+					readonly expiresAt: typeof DateTime;
+				} & ([Shown] extends [never]
+					? unknown
+					: {
+							readonly team: IBlueprint<{
+								readonly [Key in Shown]: FieldAt<Props<Repository>, Key>;
+							}>;
+						})
+			>
+		>;
+	},
+	{ readonly repository: Repository },
+	{ readonly [Key in CallerKey<Options>]: typeof OwnerId }
+>;
+
+/** `teamJoin`: accepts an invitation, with the token of its link or, for a proven email, its id. Experimental. */
+export type TeamJoinMaker = <
+	Repository extends AnyRepository,
+	const Options extends TeamOptions<Repository>,
+	const Declared,
+	const Dependencies extends UseCaseCollection = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options & { readonly team: Declared } & NoInfer<
+			InvitationHooks<
+				{ readonly token?: string; readonly id?: string | number },
+				{
+					/** The invitation, with its team and role. */
+					readonly entity: EntityInstanceOf<EntityOf<InvitationsOf<Declared>>>;
+				},
+				EntityInstanceOf<EntityOf<MembersOf<Declared>>>,
+				Dependencies
+			>
+		> & { readonly dependencies?: Dependencies },
+) => StepsUseCaseConstructor<
+	TeamAt<Options> extends { readonly verified?: infer Verified }
+		? [Extract<Verified, string>] extends [never]
+			? { readonly token: typeof StringProperty }
+			: {
+					readonly token: OptionalProperty<typeof StringProperty>;
+					readonly id: OptionalProperty<
+						IdField<InvitationsOf<TeamAt<Options>>> & AnyPropertyConstructor
+					>;
+				}
+		: never,
+	EntityResponse<MembersOf<TeamAt<Options>>, Options>,
+	{ readonly repository: Repository } & Dependencies,
+	{ readonly [Key in CallerKey<Options>]: typeof OwnerId }
+>;
 
 /** `teamCreate`: makes a team and its first owner, who calls. Experimental. */
 export type TeamCreateMaker = <
@@ -1519,6 +1683,10 @@ export interface StdUseCaseContext {
 	readonly apiKeyCreate: ApiKeyCreateMaker;
 	readonly apiKeyRevoke: ApiKeyRevokeMaker;
 	readonly teamCreate: TeamCreateMaker;
+	readonly teamInvite: TeamInviteMaker;
+	readonly teamInviteSend: TeamInviteSendMaker;
+	readonly teamInvitations: TeamInvitationsMaker;
+	readonly teamJoin: TeamJoinMaker;
 	readonly teamRole: TeamRoleMaker;
 	readonly teamRemove: TeamRemoveMaker;
 }

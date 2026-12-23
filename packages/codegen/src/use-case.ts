@@ -56,6 +56,7 @@ import {
 } from "./step-types";
 import { suggestionOf } from "./suggest";
 import { checkOverMembers, checkTeamUseCase } from "./team";
+import { checkInvitation } from "./team-invitations";
 import { checkTry } from "./try";
 
 type Path = readonly (string | number)[];
@@ -690,6 +691,7 @@ function checkGenericUseCase(
 	checkApiKey(spec, entity, repository, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, invalid);
+	checkInvitation(spec, entity, repository, scope, invalid);
 	checkTeamUseCase(spec, scope, invalid, (at, message) =>
 		issues.push(issue([...path, "access", ...at], "invalid_access", message)),
 	);

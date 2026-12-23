@@ -52,9 +52,11 @@ export function lockOf(
 	if (decl?.kind !== "useCase" || seen.has(name)) return undefined;
 	seen.add(name);
 	const { generic, implementation, dependencies, options } = decl.spec;
-	// Every use case of a team holds the row of the team.
+	// The use cases of a team hold its row, but for the two that change nobody.
 	if (isOfTeam(generic)) {
-		return { useCase: decl.name, find: "repository.findById" };
+		return ["teamInviteSend", "teamInvitations"].includes(generic)
+			? undefined
+			: { useCase: decl.name, find: "repository.findById" };
 	}
 	if (namesTeam(generic) && isObject(options) && options.team !== undefined) {
 		return { useCase: decl.name, find: "teams.findById" };

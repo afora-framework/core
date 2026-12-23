@@ -1159,6 +1159,10 @@ describe("guarantees", () => {
 		expect(guaranteesOf(crew({ keys: "Keys" }), crew({})).lost).toEqual([
 			"team: Crew ends the keys of who leaves it, in Keys",
 		]);
+		const listed = crew({ invitations: "Invitations", verified: "proven" });
+		expect(guaranteesOf(listed, crew({})).lost).toEqual([
+			"team: Crew shows invitations to an email proven in proven",
+		]);
 	});
 
 	test("the tenant, the versions and the parents a repository keeps are guarantees (#468)", () => {

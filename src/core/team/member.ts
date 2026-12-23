@@ -3,6 +3,7 @@ import { isIdValue } from "../entity/id";
 import { coerceTextValues } from "../output/coerce";
 import { parseField } from "../parse/parse";
 import { inspectRepository } from "../repository/state";
+import type { AnyRepository } from "../repository/types/repository.interface";
 import { membershipOf } from "./registry";
 import type { AnyTeam } from "./types/team.interface";
 
@@ -16,24 +17,24 @@ export interface StoredMember {
 }
 
 /**
- * The id of the account `subject` names, as the accounts of `team` store it.
- * `undefined` for what cannot be one, such as the `apiKey:<Entity>:<id>` of a key where
- * ids are numbers.
+ * `value` as an id of the entity of `repository`, given as text by a token or
+ * a link. `undefined` for what cannot be one, such as the `apiKey:<Entity>:<id>` of a
+ * key where ids are numbers.
  */
-export function accountIdOf(
-	team: AnyTeam,
-	subject: unknown,
+export function idIn(
+	repository: AnyRepository,
+	value: unknown,
 	source: string,
 ): Id | undefined {
 	const { blueprint } = (
-		inspectRepository(team.accounts) as NonNullable<
+		inspectRepository(repository) as NonNullable<
 			ReturnType<typeof inspectRepository>
 		>
 	).entity;
 	const given =
-		typeof subject === "string"
-			? coerceTextValues(blueprint, { id: subject }).id
-			: subject;
+		typeof value === "string"
+			? coerceTextValues(blueprint, { id: value }).id
+			: value;
 	const parsed = parseField(
 		blueprint.properties.id as BlueprintField,
 		given,
@@ -44,6 +45,13 @@ export function accountIdOf(
 		? parsed.value
 		: undefined;
 }
+
+/** The id of the account `subject` names, as the accounts of `team` store it. */
+export const accountIdOf = (
+	team: AnyTeam,
+	subject: unknown,
+	source: string,
+): Id | undefined => idIn(team.accounts, subject, source);
 
 /**
  * The member `account` is of the team `teamId`, in one read of one row. It

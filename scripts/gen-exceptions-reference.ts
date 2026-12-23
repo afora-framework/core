@@ -197,6 +197,8 @@ const HANDLING: Record<string, string> = {
 	EmailLinkNotSent:
 		"The job tries again until the link would have expired. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
 	InvalidTeamDeclaration: `${DECLARATION} The message says which setting, and what it needs.`,
+	TeamInviteNotSent:
+		"The job tries again, as its `retry` says, and each message has a new link. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
 	TeamNeedsOwner:
 		"An output answers 409. Give the role that owns to another member with `teamRole`, then repeat the call.",
 	UseCaseEntityNotFound:

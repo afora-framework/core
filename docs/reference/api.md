@@ -3276,7 +3276,9 @@ with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
 email; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
-`teamCreate`, `teamRole` and `teamRemove` for the members of a team.
+`teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
+`teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin` for who is
+invited to one.
 `StdUseCases.context` is that `ctx`.
 
 ### StepArgs
@@ -7022,7 +7024,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 115 exports.
+Tier: experimental (may change in any release). 116 exports.
 
 ### ApiKeys
 
@@ -7615,6 +7617,14 @@ A team declared by `teamOf`: its repositories, its roles and who owns.
 
 A team as `describe` gives it: its repositories by name.
 
+### TeamInviteNotSent
+
+*const* · tier: experimental · `import { TeamInviteNotSent } from "@afora/core/experimental"`
+
+The mail service failed to send an invitation (`teamInviteSend`), and the
+job tries again. As in `EmailLinkNotSent`, `details.failure` is the name of
+its error and never its message, which may quote the link.
+
 ### TeamNeedsOwner
 
 *const* · tier: experimental · `import { TeamNeedsOwner } from "@afora/core/experimental"`
@@ -7853,8 +7863,8 @@ record class, as for `sliceOf`.
 
 *function* · tier: experimental · `import { teamOf } from "@afora/core/experimental"`
 
-Declares a team, for the option `team` of `teamCreate`, `teamRole` and
-`teamRemove` and for `auth.team` of an output: the repositories of the
+Declares a team, for the option `team` of the standard use cases of a team
+and of `apiKeyCreate`, and for `auth.team` of an output: the repositories of the
 tenant, of its members and of the accounts, the scopes of each role, which
 one owns and the scope that manages. Experimental.
 

@@ -37,7 +37,7 @@ export function pagesWithCards(): Found[] {
  * do not declare themselves (a user who can sign in, posts with an author,
  * events with tickets, a repository for each, a command or two).
  */
-export const BASE = {
+const BASE = {
 	version: 1,
 	name: "blog",
 	provider: "inMemory",
@@ -151,6 +151,17 @@ export function specOf(over: readonly unknown[], base: unknown = BASE): Spec {
 		}
 	}
 	return spec as unknown as Spec;
+}
+
+/** The cards that go over another one, as their rule says: its fragment comes first. */
+const OVER: Readonly<Record<string, string>> = {
+	"team-invitations": "team-members",
+};
+
+/** The spec the fragment of the card `id` is merged over. */
+export function baseOf(id: string, found: readonly Found[]): unknown {
+	const under = found.find(({ card }) => card.id === OVER[id]);
+	return under === undefined ? BASE : merge(BASE, under.card.fragment);
 }
 
 export const issuesOf = (fragment: unknown, base: unknown = BASE) =>

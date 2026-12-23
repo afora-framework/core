@@ -87,6 +87,9 @@ function refuseTeamRows(
 	options: Options,
 	verb: string,
 ): void {
+	if (hasPlugin(target.entity, "teamInvitation")) {
+		refuseInvitationRows(target, verb);
+	}
 	if (!hasPlugin(target.entity, "teamMember")) return;
 	if (AROUND_TEAM.includes(verb)) {
 		target.unavailable(
@@ -99,6 +102,20 @@ function refuseTeamRows(
 	target.unavailable(
 		'its entity has the teamMember plugin, and this repository gives the members of every team: use one with scope: { key: "teamId", context }, or owner: { key: "memberId", context } for the memberships of the caller',
 	);
+}
+
+/** An invitation is made by `teamInvite`, and read or revoked inside one team. */
+function refuseInvitationRows(target: UseCaseTargetInfo, verb: string): void {
+	if (AROUND_TEAM.includes(verb) && verb !== "Delete") {
+		target.unavailable(
+			"its entity has the teamInvitation plugin: teamInvite makes an invitation, and checks the role its caller may give",
+		);
+	}
+	if (target.scope?.key !== "teamId") {
+		target.unavailable(
+			'its entity has the teamInvitation plugin, and this repository gives the invitations of every team: use one with scope: { key: "teamId", context }, or teamInvitations for those of the caller',
+		);
+	}
 }
 
 /** The name, description, tags, `deprecated`, route, access, `idempotent` and `limits` of the use case. */

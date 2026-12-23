@@ -1292,7 +1292,7 @@ function genericUseCaseDoc(
 /** A team: `teamOf`, over its repositories. */
 function teamDoc(
 	name: string,
-	{ teams, members, accounts, keys, ...settings }: TeamSpec,
+	{ teams, members, accounts, keys, invitations, ...settings }: TeamSpec,
 	e: Emitter,
 	providers: Providers,
 ): Doc {
@@ -1314,6 +1314,9 @@ function teamDoc(
 					...(keys === undefined
 						? []
 						: [["keys", e.ref(keys)] as [string, Doc]]),
+					...(invitations === undefined
+						? []
+						: [["invitations", e.ref(invitations)] as [string, Doc]]),
 				],
 				true,
 			),

@@ -255,6 +255,10 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 	) {
 		own("create", [...path, "options", "create"]);
 	}
+	// Its `show` reads the teams of the invitations.
+	if (info.name === "teamInvitations" && stringsOf(options.show).length > 0) {
+		own("findMany", [...path, "options", "show"]);
+	}
 	// `before` and `after` are code, called with the dependencies of the options.
 	uses.hide(namesIn(options.dependencies), path);
 }

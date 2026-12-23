@@ -250,8 +250,12 @@ const OWNERLESS = new Set([
 	"emailLinkStart",
 	"emailLinkSend",
 	"emailLinkFinish",
-	// Who calls is read in the members of the team.
+	// Who calls is read in the members of the team, or in the accounts.
 	"teamCreate",
+	"teamInvite",
+	"teamInviteSend",
+	"teamInvitations",
+	"teamJoin",
 	"teamRole",
 	"teamRemove",
 ]);

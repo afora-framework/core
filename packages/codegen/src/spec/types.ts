@@ -941,10 +941,14 @@ export interface TeamSpec {
 	readonly roles: Readonly<Record<string, readonly string[]>>;
 	/** The role that owns, which holds every scope of the others. */
 	readonly owner: string;
-	/** The scope that manages the members. */
+	/** The scope that manages the members and invites. */
 	readonly manage: string;
 	/** The scoped repository of the API keys that end with who made them. */
 	readonly keys?: string;
+	/** The repository of the invitations, of an entity with the plugin `teamInvitation`, without a `scope`. */
+	readonly invitations?: string;
+	/** The key of the accounts that holds their proven email. */
+	readonly verified?: string;
 }
 
 /** The operation that runs when an event is published. */
@@ -1097,7 +1101,7 @@ export interface Spec {
 	readonly queues?: Readonly<Record<string, QueueSpec>>;
 	readonly jobs?: Readonly<Record<string, JobSpec>>;
 	readonly schedules?: Readonly<Record<string, ScheduleSpec>>;
-	/** The teams that `teamCreate`, `teamRole` and `teamRemove` name, by PascalCase name. */
+	/** The teams that the standard use cases `team*` name, by PascalCase name. */
 	readonly teams?: Readonly<Record<string, TeamSpec>>;
 	/** The operations that run when an event is raised (`applicationOf({ subscriptions })`), by name; they need `delivery`. */
 	readonly subscriptions?: Readonly<Record<string, SubscriptionSpec>>;

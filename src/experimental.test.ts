@@ -93,6 +93,7 @@ describe("@afora/core/experimental", () => {
 			"InvalidDeliveryRequest",
 			"InvalidIdempotencyKey",
 			"InvalidTeamDeclaration",
+			"TeamInviteNotSent",
 			"TeamNeedsOwner",
 			"TracedDelivery",
 			"apiKeysOf",

@@ -4,6 +4,7 @@ import { recordPlugin } from "./catalog";
 const KEEPING: ReadonlySet<string> = new Set([
 	"apiKey",
 	"emailLink",
+	"teamInvitation",
 	"teamMember",
 ]);
 

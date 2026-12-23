@@ -243,6 +243,46 @@ const TeamMember = keepPluginKeys(
 );
 
 /**
+ * An invitation of an email to a team, with the role it gives: at most one in
+ * each team (`invitation`, derived). `digest` is that of the secret of its
+ * link, set by `seal` when it is sent. No key has `change`, so no input takes
+ * one. The entity of the repository given as `invitations` to `teamOf` has it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class TeamInvitationRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		teamId: OwnerId,
+		email: ctx.email,
+		role: ctx.string,
+		invitedBy: OwnerId,
+		expiresAt: ctx.dateTime,
+		digest: ctx.optional.string,
+		invitation: ctx.string,
+	})),
+	{
+		unique: ["invitation"],
+		sensitive: ["digest"],
+		derive: {
+			invitation: ({ teamId, email }) => membershipOf(teamId, email),
+		},
+	},
+) {
+	/** Sets what is stored of the secret of its link, in place of the one before. */
+	seal(digest: string): this {
+		return this.set("digest", digest);
+	}
+}
+
+/** An invitation of an email to a team, for `teamOf`. */
+const TeamInvitation = keepPluginKeys(
+	recordPluginOf("teamInvitation", TeamInvitationRecord, {
+		description:
+			"An invitation of an email to a team: for the invitations of teamOf.",
+	}),
+);
+
+/**
  * An API key: the `digest` of its secret, never the key itself; `prefix`,
  * the start of the key, which tells it from another; its `scopes`; the
  * subject of who made it (`createdBy`); and when it expires and was revoked.
@@ -294,5 +334,6 @@ export const StdRecordPlugins = recordPluginCatalogOf(
 	Session,
 	EmailLink,
 	TeamMember,
+	TeamInvitation,
 	ApiKey,
 );

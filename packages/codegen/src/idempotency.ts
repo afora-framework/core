@@ -29,6 +29,8 @@ const CREDENTIALS: ReadonlySet<unknown> = new Set([
 	"emailLinkSend",
 	"emailLinkFinish",
 	"apiKeyCreate",
+	"teamInviteSend",
+	"teamJoin",
 ]);
 
 /** The labels of the extended specs that declare `idempotency`, at any depth, each once. */

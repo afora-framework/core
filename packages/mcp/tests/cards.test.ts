@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { CARD_KINDS, type Card, cardsOf } from "../src/cards";
 import { pagesOfNav } from "../src/docs";
 import {
-	BASE,
+	baseOf,
 	isObject,
 	issuesOf,
 	merge,
@@ -16,7 +16,7 @@ import {
 const tokensOf = (text: string) => Math.ceil(text.length / 4);
 const BUDGET = 300;
 /** The cards the pages carry: a card added or dropped changes this on purpose. */
-const CARD_COUNT = 30;
+const CARD_COUNT = 31;
 
 /** What a reader does: the names of `names` replaced, in the fragment and in the spec it is merged over. */
 function renamed(card: Card): { base: unknown; fragment: unknown } {
@@ -43,7 +43,7 @@ function renamed(card: Card): { base: unknown; fragment: unknown } {
 		}
 		return value;
 	};
-	return { base: walk(BASE), fragment: walk(card.fragment) };
+	return { base: walk(baseOf(card.id, found)), fragment: walk(card.fragment) };
 }
 
 const found = pagesWithCards();
@@ -201,10 +201,11 @@ describe("cards (#465)", () => {
 		} as const;
 		expect(Object.values(collections).sort()).toEqual([...CARD_KINDS].sort());
 		const kinds = new Map<string, string>();
-		const spec = (over: unknown) =>
-			merge(BASE, over) as Record<string, unknown>;
 		for (const { card } of found) {
-			const merged = spec(card.fragment);
+			const merged = merge(baseOf(card.id, found), card.fragment) as Record<
+				string,
+				unknown
+			>;
 			kinds.clear();
 			for (const [key, kind] of Object.entries(collections)) {
 				const declared = merged[key];
@@ -249,7 +250,10 @@ describe("cards (#465)", () => {
 	test("every fragment, merged over the base spec, is a valid spec (#465)", () => {
 		expect(issuesOf({})).toEqual([]);
 		const stale = found
-			.map(({ card }) => ({ id: card.id, issues: issuesOf(card.fragment) }))
+			.map(({ card }) => ({
+				id: card.id,
+				issues: issuesOf(card.fragment, baseOf(card.id, found)),
+			}))
 			.filter(({ issues }) => issues.length > 0);
 		expect(stale).toEqual([]);
 	});

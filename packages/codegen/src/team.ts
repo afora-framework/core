@@ -4,6 +4,7 @@
  * `teamMember` refuses. The rules are those the core holds at declaration,
  * told before anything is generated.
  */
+import { isProvenEmail, provenEmailMessage } from "./email-link";
 import { fieldsOfDecl } from "./graph";
 import { specsOf } from "./jobs";
 import { deriveOf } from "./record-derive";
@@ -25,7 +26,17 @@ export interface TeamDecl {
 }
 
 /** The standard use cases of a team, which name it in the option `team`. */
-const OF_TEAM = ["teamCreate", "teamRole", "teamRemove"];
+const OF_TEAM = [
+	"teamCreate",
+	"teamInvite",
+	"teamInviteSend",
+	"teamInvitations",
+	"teamJoin",
+	"teamRole",
+	"teamRemove",
+];
+/** Those that need the invitations of the team. */
+const OF_INVITATION = OF_TEAM.slice(1, 5);
 /** Whether the standard use case `name` takes the option `team`. */
 export const namesTeam = (name: unknown): boolean =>
 	isOfTeam(name) || name === "apiKeyCreate";
@@ -48,8 +59,10 @@ const TEAM_KEYS = [
 	"owner",
 	"manage",
 	"keys",
+	"invitations",
+	"verified",
 ];
-const REQUIRED = quoted(TEAM_KEYS.slice(0, -1));
+const REQUIRED = quoted(TEAM_KEYS.slice(0, 7));
 
 /** What each repository of a team must declare. */
 export const TEAM_ACTIONS = {
@@ -57,6 +70,7 @@ export const TEAM_ACTIONS = {
 	members: ["findMany", "count", "create", "update", "delete"],
 	accounts: ["findById"],
 	keys: ["findMany", "update"],
+	invitations: ["findById", "findMany", "create", "update", "delete"],
 } as const;
 type TeamRepository = keyof typeof TEAM_ACTIONS;
 
@@ -100,7 +114,7 @@ export function teamsInScope(
 	return new Map(teamDeclsOf(spec, extended).map((team) => [team.name, team]));
 }
 
-const stringsOf = (value: unknown): string[] =>
+export const stringsOf = (value: unknown): string[] =>
 	Array.isArray(value)
 		? value.filter((item): item is string => typeof item === "string")
 		: [];
@@ -136,6 +150,8 @@ export function checkTeams(
 	const known = new Map<string, TeamDecl>();
 	/** By entity of members, the team it has. */
 	const members = new Map<string, string>();
+	/** By entity of invitations, the team they are to. */
+	const invited = new Map<string, string>();
 	/** By entity of API keys, the team that ends them. */
 	const keys = new Map<string, string>();
 	for (const team of teamDeclsOf(spec, scope.extended)) {
@@ -177,6 +193,20 @@ export function checkTeams(
 				);
 			}
 		}
+		const invitation = entityOf(team.spec.invitations, scope)?.name;
+		if (invitation !== undefined) {
+			const first = invited.get(invitation);
+			if (first === undefined) invited.set(invitation, team.name);
+			else {
+				issues.push(
+					issue(
+						own ? [...path, "invitations"] : path,
+						"invalid_team",
+						`"${invitation}", the entity of the invitations of "${team.name}", already has the team "${first}": give each team an entity of its own.`,
+					),
+				);
+			}
+		}
 		const entity = entityOf(team.spec.members, scope)?.name;
 		if (entity === undefined) continue;
 		const first = members.get(entity);
@@ -210,7 +240,7 @@ const freeMakersOf = (
 	);
 
 /** The entity of the repository `name`, when both are declared. */
-function entityOf(name: unknown, scope: Scope): Decl | undefined {
+export function entityOf(name: unknown, scope: Scope): Decl | undefined {
 	const repository =
 		typeof name === "string" ? scope.decls.get(name) : undefined;
 	if (repository?.kind !== "repository") return undefined;
@@ -260,13 +290,21 @@ function checkTeam(
 		);
 	}
 	for (const key of Object.keys(TEAM_ACTIONS) as TeamRepository[]) {
-		if (key === "keys" && team.keys === undefined) continue;
+		if ((key === "keys" || key === "invitations") && team[key] === undefined) {
+			continue;
+		}
 		checkRepository(key, team[key], scope, path, issues);
 	}
 	const entity = entityOf(team.members, scope);
 	if (entity !== undefined) {
-		checkMembers(entity, scope.decls.get(String(team.members)) as Decl, report);
+		checkRows(
+			MEMBERS,
+			entity,
+			scope.decls.get(String(team.members)) as Decl,
+			report,
+		);
 	}
+	checkInvitations(team, scope, report);
 	if (typeof team.context !== "string" || !isIdentifier(team.context)) {
 		report(
 			["context"],
@@ -370,29 +408,83 @@ function checkRepository(
 	}
 }
 
-/** What the core asks of the entity of the members and of its repository. */
-function checkMembers(entity: Decl, repository: Decl, report: Report): void {
+/** What the rows of a repository of a team are, as `checkRows` tells of them. */
+interface Rows {
+	readonly key: "members" | "invitations";
+	readonly plugin: string;
+	readonly one: string;
+	readonly soft: string;
+	readonly expires: string;
+	readonly versioned: string;
+}
+const MEMBERS: Rows = {
+	key: "members",
+	plugin: "teamMember",
+	one: "a new member",
+	soft: "who left would keep the place of who comes back",
+	expires: "an owner no read gives would leave a team without one",
+	versioned:
+		"a write of what was read before a change of role never brings the old one back",
+};
+const INVITATIONS: Rows = {
+	key: "invitations",
+	plugin: "teamInvitation",
+	one: "a new invitation",
+	soft: "one that was revoked would keep the place of the next",
+	expires: "one that no read gives would keep the place of the next",
+	versioned: "of two links sent for one invitation, the last one works",
+};
+
+/** What the core asks of the invitations of a team, and of the key of the proven email. */
+function checkInvitations(team: Json, scope: Scope, report: Report): void {
+	const { invitations, verified } = team;
+	const entity = entityOf(invitations, scope);
+	if (entity !== undefined) {
+		checkRows(
+			INVITATIONS,
+			entity,
+			scope.decls.get(String(invitations)) as Decl,
+			report,
+		);
+	}
+	if (verified === undefined) return;
+	const accounts = entityOf(team.accounts, scope);
+	if (invitations === undefined) {
+		report(
+			["verified"],
+			'"verified" says who sees and accepts an invitation, and the team has no "invitations".',
+		);
+	} else if (accounts !== undefined && !isProvenEmail(verified, accounts)) {
+		report(["verified"], provenEmailMessage(accounts));
+	}
+}
+
+/** What the core asks of the entity of the members, or of the invitations, and of its repository. */
+function checkRows(
+	rows: Rows,
+	entity: Decl,
+	repository: Decl,
+	report: Report,
+): void {
 	const { name, spec } = entity;
-	const refuse = (message: string) => report(["members"], message);
-	if (!stringsOf(spec.plugins).includes("teamMember")) {
+	const refuse = (message: string) => report([rows.key], message);
+	if (!stringsOf(spec.plugins).includes(rows.plugin)) {
 		refuse(
-			`"${name}", the entity of the members, needs the plugin "teamMember".`,
+			`"${name}", the entity of the ${rows.key}, needs the plugin "${rows.plugin}".`,
 		);
 		return;
 	}
 	if (repository.spec.deletion === "soft") {
 		refuse(
-			`"${repository.name}" deletes softly, and who left would keep the place of who comes back: use a hard deletion.`,
+			`"${repository.name}" deletes softly, and ${rows.soft}: use a hard deletion.`,
 		);
 	}
 	if (spec.expires !== undefined) {
-		refuse(
-			`"${name}" declares "expires", and an owner no read gives would leave a team without one.`,
-		);
+		refuse(`"${name}" declares "expires", and ${rows.expires}.`);
 	}
 	if (spec.versioned !== true) {
 		refuse(
-			`"${name}" must be versioned ("versioned": true), so that a write of what was read before a change of role never brings the old one back.`,
+			`"${name}" must be versioned ("versioned": true), so that ${rows.versioned}.`,
 		);
 	}
 	const derived = deriveOf(spec);
@@ -408,12 +500,12 @@ function checkMembers(entity: Decl, repository: Decl, report: Report): void {
 		.map(([key]) => key);
 	if (extra.length > 0) {
 		refuse(
-			`"${name}" requires ${quoted(extra)}, which nothing gives a new member: make it optional.`,
+			`"${name}" requires ${quoted(extra)}, which nothing gives ${rows.one}: make it optional.`,
 		);
 	}
 	if (spec.id === "key") {
 		refuse(
-			`"${name}" has the "id" "key", which nothing gives a new member: use "uuid" or "serial".`,
+			`"${name}" has the "id" "key", which nothing gives ${rows.one}: use "uuid" or "serial".`,
 		);
 	}
 }
@@ -468,7 +560,7 @@ function checkRoles({ roles, owner, manage }: Json, report: Report): void {
 	}
 }
 
-/** What the use cases of a team name themselves, besides `repository` and the `keys` of a team with them. */
+/** What the use cases of a team name themselves, besides `repository` and the `keys` and `invitations` of a team with them. */
 const OWN_DEPENDENCIES = ["members", "accounts"];
 
 type Invalid = (key: string | undefined, message: string) => void;
@@ -515,6 +607,16 @@ export function checkTeamUseCase(
 	}
 	if (!isObject(team.spec)) return;
 	const { teams, keys, context } = team.spec;
+	if (
+		OF_INVITATION.includes(String(generic)) &&
+		team.spec.invitations === undefined
+	) {
+		invalid(
+			"team",
+			`The team "${team.name}" has no "invitations": name their repository there.`,
+		);
+		return;
+	}
 	if (ofKeys) {
 		if (keys !== spec.repository) {
 			invalid(
@@ -530,9 +632,15 @@ export function checkTeamUseCase(
 	}
 	const hooked = isObject(options.dependencies) ? options.dependencies : {};
 	const own =
-		keys !== undefined && generic !== "teamCreate"
-			? [...OWN_DEPENDENCIES, "keys"]
-			: OWN_DEPENDENCIES;
+		generic === "teamCreate"
+			? OWN_DEPENDENCIES
+			: [
+					...OWN_DEPENDENCIES,
+					...(OF_INVITATION.includes(String(generic)) || keys === undefined
+						? []
+						: ["keys"]),
+					...(team.spec.invitations === undefined ? [] : ["invitations"]),
+				];
 	for (const name of own) {
 		if (Object.hasOwn(hooked, name)) {
 			invalid(
@@ -541,6 +649,8 @@ export function checkTeamUseCase(
 			);
 		}
 	}
+	// The run of a job: nobody calls it.
+	if (generic === "teamInviteSend") return;
 	const access = isObject(spec.access) ? spec.access : {};
 	const callers = Object.entries(
 		isObject(access.context) ? access.context : {},
@@ -557,7 +667,14 @@ export function checkTeamUseCase(
 		);
 	}
 	const { tenant } = access;
-	if (isObject(tenant) && tenant.context !== context) {
+	if (generic === "teamJoin" || generic === "teamInvitations") {
+		if (tenant !== undefined) {
+			invalidAccess(
+				["tenant"],
+				`"${generic}" is of who is not in the team yet, and "tenant" asks for a scope there: leave it out.`,
+			);
+		}
+	} else if (isObject(tenant) && tenant.context !== context) {
 		invalidAccess(
 			["tenant", "context"],
 			`"tenant" reads the tenant from "${String(tenant.context)}", and the team "${team.name}" from "${String(context)}": name that key.`,
@@ -565,7 +682,7 @@ export function checkTeamUseCase(
 	}
 }
 
-/** Checks a standard use case over the members of a team. */
+/** Checks a standard use case over the members or the invitations of a team. */
 export function checkOverMembers(
 	spec: Json,
 	entity: Decl | undefined,
@@ -574,6 +691,20 @@ export function checkOverMembers(
 ): void {
 	const generic = String(spec.generic);
 	const plugins = entity?.kind === "entity" ? entity.spec.plugins : undefined;
+	if (stringsOf(plugins).includes("teamInvitation")) {
+		const held = repository?.spec.scope;
+		if (AROUND_TEAM.includes(generic) && generic !== "delete") {
+			invalid(
+				undefined,
+				`"${entity?.name}" has the plugin "teamInvitation": "teamInvite" makes an invitation, and checks the role its caller may give.`,
+			);
+		} else if (!isObject(held) || held.key !== "teamId") {
+			invalid(
+				undefined,
+				`"${repository?.name}" gives the invitations of every team: use a repository with "scope": { "key": "teamId", "context": "..." }, or "teamInvitations" for those of the caller.`,
+			);
+		}
+	}
 	if (!Array.isArray(plugins) || !plugins.includes("teamMember")) return;
 	if (AROUND_TEAM.includes(generic)) {
 		invalid(
@@ -601,12 +732,18 @@ export function repositoriesOfTeam(spec: Json, scope: Scope): string[] {
 			? scope.teams.get(name)?.spec
 			: undefined;
 	if (!isObject(team)) return [];
-	const { teams, members, accounts, keys } = team;
+	const { teams, members, accounts, keys, invitations } = team;
+	const changes = generic === "teamRole" || generic === "teamRemove";
 	return stringsOf([
-		members,
-		accounts,
+		...(generic === "teamInviteSend" ? [] : [accounts]),
+		...(generic === "teamInviteSend" || generic === "teamInvitations"
+			? []
+			: [members]),
 		...(generic === "apiKeyCreate" ? [teams] : []),
-		...(generic === "teamRole" || generic === "teamRemove" ? [keys] : []),
+		...(changes ? [keys] : []),
+		...(changes || OF_INVITATION.includes(String(generic))
+			? [invitations]
+			: []),
 	]);
 }
 
