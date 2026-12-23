@@ -288,8 +288,9 @@ describe("increment", () => {
 				dozens: ctx.integer.with({ multipleOf: 12 }),
 				price: ctx.number.with({ multipleOf: 0.1 }),
 				weight: ctx.number,
+				packed: ctx.number.with({ multipleOf: 5 }),
 			})),
-			{ change: ["units", "dozens", "price", "weight"] },
+			{ change: ["units", "dozens", "price", "weight", "packed"] },
 		) {}
 		const Packs = repositoryOf({
 			entity: Pack,
@@ -301,11 +302,12 @@ describe("increment", () => {
 			dozens: 12,
 			price: 0.1,
 			weight: 1,
+			packed: 5,
 		});
 		for (const [deltas, message] of [
 			[{ units: 0.5 }, "Expected an integer."],
 			[{ units: 1, dozens: 6 }, "Expected a multiple of 12."],
-			[{ price: 0.25 }, "Expected a multiple of 0.1."],
+			[{ packed: 2.5 }, "Expected a multiple of 5."],
 		] as const) {
 			const error = await Packs.increment(id, deltas).catch((caught) => caught);
 			expect(error).toBeInstanceOf(InvalidRepositoryIncrement);
@@ -322,6 +324,28 @@ describe("increment", () => {
 		});
 		expect([next.units, next.dozens, next.weight]).toEqual([0, 36, 1.5]);
 		expect((await Packs.findById(id))?.price).toBeCloseTo(0.3);
+	});
+
+	test("the difference of two decimals a key holds is added (#605)", async () => {
+		for (const [step, from, to] of [
+			[0.01, 1, 1.01],
+			[0.1, 1, 1.1],
+		] as const) {
+			class Price extends entityOf(
+				blueprintOf((ctx) => ({
+					value: ctx.number.with({ multipleOf: step }),
+				})),
+				{ name: "Price", change: ["value"] },
+			) {}
+			const Prices = repositoryOf({
+				entity: Price,
+				provider: inMemoryProvider(),
+				actions: ["create", "increment", "findById"],
+			});
+			const { id } = await Prices.create({ value: from });
+			await Prices.increment(id, { value: to - from });
+			expect((await Prices.findById(id))?.value).toBeCloseTo(to);
+		}
 	});
 
 	test("only numeric keys of the change list, at type level and at runtime", async () => {

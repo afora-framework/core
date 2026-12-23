@@ -242,9 +242,10 @@ export function applicationLogger(application: string) {
 		set(settings: Required<LogSettings> | undefined) {
 			current = settings;
 		},
-		async flush() {
+		/** Flushes the providers of `settings`, which may no longer be the ones set. */
+		async flush(settings: Required<LogSettings> | undefined) {
 			await Promise.all(
-				(current?.providers ?? []).map((provider) =>
+				(settings?.providers ?? []).map((provider) =>
 					Promise.resolve()
 						.then(() => provider.flush?.())
 						.catch(() => {}),

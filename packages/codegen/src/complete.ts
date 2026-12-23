@@ -239,7 +239,9 @@ export const warningsOfComplete = (complete: CompleteSpec): SpecIssue[] =>
  * The warnings of `input`, never throwing. The rules: `tenant_from_header`,
  * an operation whose tenant the client chooses by a header;
  * `login_without_refresh_token`, a `login` whose `token` has no `refresh`
- * beside a `refresh` of the same entity; `auth_check_without_find_by_id`, an
+ * beside a `refresh` of the same entity; `previous_name_in_use`, an entity
+ * with a name another one of its provider lists in `previousNames`;
+ * `auth_check_without_find_by_id`, an
  * `auth.check` whose repository has no `findById` or is not declared;
  * `team_without_keys`, an output that takes the API keys and the members of a
  * team that does not end the keys of who leaves; `team_without_authentication`,

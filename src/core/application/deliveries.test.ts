@@ -395,6 +395,31 @@ describe("app.stop()", () => {
 		expect([App.started, open.size]).toEqual([false, 0]);
 	});
 
+	test("while a provider closes nothing is delivered, until a start ends (#484)", async () => {
+		const closing = Promise.withResolvers<void>();
+		let made = 0;
+		const { App } = shop({
+			provider: providerFrom([], () => {
+				const first = ++made === 1;
+				return {
+					...inMemoryProvider(),
+					close: () => (first ? closing.promise : undefined),
+				};
+			}),
+		});
+		await App.start({ register: false });
+		const stopping = App.stop();
+		await Bun.sleep(1);
+		expect(() => App.deliveries.start()).toThrow("The application is stopping");
+		await App.start({ register: false });
+		await App.commands.Shop.run("place", { item: "tea" });
+		expect((await App.deliveries.drain()).done).toBe(1);
+		closing.resolve();
+		await stopping;
+		expect(App.started).toBe(true);
+		await App.stop();
+	});
+
 	test("starting the application starts no worker (#484)", async () => {
 		const { App, calls } = shop();
 		await App.start({ register: false });

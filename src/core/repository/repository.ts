@@ -1,4 +1,3 @@
-import { Guard } from "typebox/guard";
 import { fieldOf } from "../blueprint/callable";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
@@ -1251,7 +1250,9 @@ export function incrementSchemaOf(
 /**
  * Why `delta` cannot be added to a key of `schema`, if it cannot: the sum
  * would be a value the entity refuses, in a row no read could give back. A
- * minimum or a maximum depends on what is stored, which is not known here.
+ * minimum or a maximum depends on what is stored, which is not known here. A
+ * fractional `multipleOf` is not checked: the difference of two decimals the
+ * key holds, as 1.01 - 1, is rarely an exact multiple.
  */
 export function deltaIssueOf(
 	{ type, multipleOf }: NumberSchema,
@@ -1260,7 +1261,7 @@ export function deltaIssueOf(
 	if (type === "integer" && !Number.isInteger(delta)) {
 		return "Expected an integer.";
 	}
-	return multipleOf !== undefined && !Guard.IsMultipleOf(delta, multipleOf)
+	return Number.isInteger(multipleOf) && delta % (multipleOf as number) !== 0
 		? `Expected a multiple of ${multipleOf}.`
 		: undefined;
 }
