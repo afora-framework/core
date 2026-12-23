@@ -1668,8 +1668,9 @@ A query contains unsupported keys, ordering or pagination.
 
 *const* · tier: stable · `import { InvalidSchemaMigration } from "@afora/core"`
 
-`app.migrate` got invalid options, or names an entity without a
-repository; `source` is the application name.
+`app.migrate` got invalid options, names an entity without a repository,
+or would move the rows of another entity of the application (a name in
+`previousNames`); `source` is the application name.
 
 ### InvalidSequence
 

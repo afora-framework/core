@@ -160,7 +160,7 @@ export interface EntityMigrationReport {
 	/**
 	 * What of the plan the provider left undone, one sentence each (a removed
 	 * key whose column it did not find, for instance), and in `check` why
-	 * `apply` would refuse without `destructive`. Absent when nothing was.
+	 * `apply` would refuse. Absent when nothing was.
 	 */
 	readonly notes?: readonly string[];
 	/**
