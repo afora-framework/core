@@ -61,6 +61,11 @@
 - A `limit` or an `offset` of the standard `list` under 0 is a 400, no longer a 500. The input, and so the OpenAPI document, says the `minimum` of both.
 - An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the code `@afora/codegen` generates parses.
 - `register` also refuses the keys that the `token.scopesFrom`, `token.claims` or `token.versionFrom` of a `login` or `refresh` reads when the two are given different classes of one entity: one that extends the other, or two that extend the same one, with the same `name`. It throws `UseCaseUnavailable` when the second of them is declared, as for one class (SEC-110).
+- `@afora/mcp`: the tools that write (`afora_spec_write`, `afora_spec_upsert`, `afora_spec_remove`, `afora_generate`) take turns on a project, so calls sent in parallel each keep what the others wrote. A call that finds its spec file changed on disk since it read it writes nothing and says so, and so does one that the client cancelled or gave up on while it waited. The type check of `afora_generate` holds nobody, and a `dryRun` does not wait.
+- `@afora/mcp`: a type check or an import of the application that times out ends then, also when a process it started is still running.
+- `@afora/mcp`: `afora_spec_remove` answers that there is no such declaration for a name every object has, such as `toString`, instead of saying it was removed.
+- `afora init` and `afora-codegen init` refuse a file whose `afora:begin` and `afora:end` markers are not exactly one pair, in order, and write nothing. Before, with a marker given twice, the text between them was replaced.
+- `afora init` and `afora-codegen init` write each file beside the old one and rename it over it, keeping its mode, so a run that stops midway leaves no file cut short.
 
 ## 27.1.0-rc.2 — 2026-12-22
 
