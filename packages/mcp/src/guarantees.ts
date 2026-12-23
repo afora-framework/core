@@ -10,6 +10,7 @@ import {
 	type Spec,
 } from "@afora/codegen";
 import { lockLines } from "./held-rows";
+import { type Reach, reachBeyond, reachesOf, scopeLines } from "./reach";
 import { isObject, keysWith, objects, strings, withInherited } from "./receipt";
 import { createIn } from "./step-kind";
 
@@ -271,11 +272,22 @@ function loadedBy(step: Json): { read: unknown; told: string } | undefined {
 /** Gives a declaration of the spec, a repository or a use case, by its name. */
 type Declared = Parameters<typeof changedKeysOf>[1];
 
+/** What a use case asks of its caller, for the ones that call it. */
+interface Asked {
+	/** The exceptions it refuses a caller with, when they are known. */
+	readonly errors: readonly string[] | undefined;
+	/** The keys it compares with the caller, and the entities it finds them in. */
+	readonly keys: ReadonlySet<string>;
+	readonly entities: ReadonlySet<string>;
+}
+
 /** What the steps of a use case are read with. */
 interface Reading {
 	/** The exceptions that answer a 409. */
 	readonly conflicts: ReadonlySet<string>;
 	readonly declared: Declared;
+	/** What the use case with the name asks of its caller; `undefined` when nothing. */
+	readonly asked: (name: string) => Asked | undefined;
 }
 
 /** The keys a condition at `path` of a step is on: `ownerId` for `0.where.ownerId`, or for `findByOwnerId`. */
@@ -292,20 +304,26 @@ function conditionOf(step: Json, path: string): string[] {
 		: [`${key.slice(0, 1).toLowerCase()}${key.slice(1)}`];
 }
 
+/** Whether a line says something of who calls. */
+const ofCaller = (line: string): boolean => /^(owner|access): /.test(line);
+
 /**
  * What the steps of the use case `name` check: who calls, and what is a 409
  * (`conflicts` has the exceptions that are one). A line has what is compared
  * and what it runs under, so that a check of something else, or one that is
  * skipped more often, is another line. A name loaded by the caller (`me`, of
- * `findById($context.userId)`) counts as the caller.
+ * `findById($context.userId)`) counts as the caller. `asked` is what it asks
+ * of its caller, for a use case that calls it.
  */
 function stepsRead(
 	name: string,
 	useCase: Json,
-	{ conflicts, declared }: Reading,
-): { readonly lines: string[] } {
-	const { implementation } = useCase;
+	{ conflicts, declared, asked }: Reading,
+): { readonly lines: string[]; readonly asked: Asked } {
+	const { implementation, dependencies } = useCase;
 	const lines: Line[] = [];
+	const keys = new Set<string>();
+	const entities = new Set<string>();
 	const changed = changedKeysOf(useCase, declared);
 	const after = (set: readonly ChangedKey[]): string => {
 		const told = set.map(({ key, value: given, under }) =>
@@ -321,6 +339,7 @@ function stepsRead(
 		if (verb !== "find" && verb !== "patch") return "";
 		const [repository = ""] = String(step[verb]).split(".");
 		const picked = conditionOf(step, path);
+		for (const key of picked) keys.add(key);
 		return after(changed.picked(step, repository, picked));
 	};
 	let callers = new Set(["context"]);
@@ -348,6 +367,10 @@ function stepsRead(
 			const under = [...runs, ...ended];
 			const ensured = ensuredErrorOf(step);
 			let thrown = ensured === undefined ? undefined : [ensured];
+			for (const reached of [step.find, step.patch]) {
+				if (typeof reached !== "string") continue;
+				entities.add(changed.entityOf(reached.split(".")[0] ?? ""));
+			}
 			/** `compared` has the values whose sources the line tells. */
 			const tell = (line: string, compared?: unknown) => {
 				const known = sourcesOf(compared);
@@ -371,6 +394,9 @@ function stepsRead(
 				const error = isObject(step.error) ? step.error.core : step.error;
 				if (step.ensure === "holds") tell(`access: ${name} ${check}`);
 				else if (readsCaller(compared)) {
+					for (const path of pathsIn(compared)) {
+						for (const key of path.split(".").slice(1)) keys.add(key);
+					}
 					tell(`owner: ${name} ${check}`, compared);
 				}
 				if (typeof error === "string" && conflicts.has(error)) {
@@ -387,6 +413,29 @@ function stepsRead(
 				}
 			}
 			if (step.ensure === undefined) thrown = undefined;
+			if (typeof step.call === "string" && isObject(dependencies)) {
+				const called = String(dependencies[step.call]);
+				const asks = asked(called);
+				if (asks !== undefined) {
+					const caught = isObject(step.catch) ? step.catch : {};
+					thrown = asks.errors?.map((error) => {
+						const to = Object.hasOwn(caught, error) ? caught[error] : error;
+						return String(isObject(to) ? to.core : to);
+					});
+					const set = changed
+						.written(step)
+						.filter(
+							({ to, at }) =>
+								asks.entities.has(to) && at.some((key) => asks.keys.has(key)),
+						);
+					tell(
+						`owner: ${name} calls ${called}, which reads its caller${after(set)}`,
+					);
+					thrown = undefined;
+					for (const key of asks.keys) keys.add(key);
+					for (const entity of asks.entities) entities.add(entity);
+				}
+			}
 			for (const [verb, value] of [
 				["find", step.args],
 				["call", step.input],
@@ -468,10 +517,18 @@ function stepsRead(
 		lines.splice(start, lines.length, ...linesOfCases(lists, runs.length));
 	};
 	visit(isObject(implementation) ? implementation.steps : [], []);
+	const errors = lines.flatMap(({ line, errors, ends }) =>
+		ofCaller(line) && !ends ? (errors ?? []) : [],
+	);
 	return {
 		lines: lines.map(({ line, under }) =>
 			under.length > 0 ? `${line} (${under.join("; ")})` : line,
 		),
+		asked: {
+			errors: errors.length > 0 ? [...new Set(errors)] : undefined,
+			keys,
+			entities,
+		},
 	};
 }
 
@@ -778,7 +835,7 @@ function caughtIn(
  */
 function throwsOf(
 	spec: Json,
-	{ conflicts, declared }: Reading,
+	{ conflicts, declared }: Omit<Reading, "asked">,
 ): Throws {
 	const properties = isObject(spec.properties) ? spec.properties : {};
 	const unique = new Set<unknown>();
@@ -967,6 +1024,12 @@ interface Held {
 	readonly caught: ReadonlyMap<string, Caught>;
 	/** The exceptions that answer a 409. */
 	readonly conflicts: ReadonlySet<string>;
+	/** What each use case and each team reaches. */
+	readonly reaches: ReadonlyMap<string, Reach>;
+	/** The use case each operation of a command runs. */
+	readonly operations: ReadonlyMap<string, string>;
+	/** What a use case holds its caller to, the same for two that ask the same. */
+	readonly heldTo: (useCase: string) => readonly string[];
 }
 
 const NOTHING: Held = {
@@ -975,6 +1038,9 @@ const NOTHING: Held = {
 	limits: new Map(),
 	caught: new Map(),
 	conflicts: new Set(),
+	reaches: new Map(),
+	operations: new Map(),
+	heldTo: () => [],
 };
 
 /** Every guarantee of a complete spec. */
@@ -987,11 +1053,36 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 	const repositories = new Map(objects(spec.repositories));
 	const declaration: Declared = (name) =>
 		repositories.get(name) ?? byName.get(name);
+	const known = new Map<string, Asked | undefined>();
 	const reading: Reading = {
 		conflicts: conflicts.names,
 		declared: declaration,
+		asked: (name) => {
+			const useCase = byName.get(name);
+			if (useCase === undefined || known.has(name)) return known.get(name);
+			// One that calls itself, which no valid spec has, asks nothing more.
+			known.set(name, undefined);
+			const { options, repository } = useCase;
+			const owner = isObject(options) ? options.owner : undefined;
+			const { lines, asked } = stepsRead(name, useCase, reading);
+			const found = isObject(owner)
+				? {
+						errors: undefined,
+						keys: new Set([String(owner.key ?? "ownerId")]),
+						entities: new Set([
+							String(declaration(String(repository))?.entity),
+						]),
+					}
+				: lines.some(ofCaller)
+					? asked
+					: undefined;
+			known.set(name, found);
+			return found;
+		},
 	};
 	const throws = throwsOf(spec, reading);
+	const kept = keptFromCaller(spec);
+	const reaches = reachesOf(spec, useCases);
 	const declared = new Set([
 		...useCases.flatMap(([name, useCase]) => [
 			...accessLines(name, useCase.access),
@@ -999,7 +1090,7 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 			...signInLines(name, useCase),
 			...(useCase.idempotent === true ? [`idempotent: ${name}`] : []),
 		]),
-		...[...keptFromCaller(spec)].flatMap(([name, keys]) =>
+		...[...kept].flatMap(([name, keys]) =>
 			keys.map((key) => `access: ${name} keeps ${key} from its caller`),
 		),
 		...objects(spec.outputs).flatMap(([name, output]) =>
@@ -1053,6 +1144,31 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 			),
 		),
 		conflicts: conflicts.names,
+		reaches,
+		operations: new Map(
+			objects(spec.commands).flatMap(([command, { useCases }]) =>
+				Object.entries(isObject(useCases) ? useCases : {}).map(
+					([operation, named]): [string, string] => {
+						const id = `${command}.${operation}`;
+						return [id, typeof named === "string" ? named : id];
+					},
+				),
+			),
+		),
+		heldTo: (name) => {
+			const useCase = byName.get(name);
+			if (useCase === undefined) return [];
+			const it = "it";
+			return [
+				...accessLines(it, useCase.access),
+				...ownerLines(it, useCase),
+				...signInLines(it, useCase),
+				...stepsRead(it, useCase, reading).lines,
+				...(kept.get(name) ?? []).map((key) => `access: it keeps ${key}`),
+			]
+				.filter(ofCaller)
+				.concat(scopeLines(reaches.get(name)));
+		},
 	};
 }
 
@@ -1099,6 +1215,21 @@ const limitsBeyond = (held: Held, other: Held, any: boolean): string[] =>
 		return differs ? [`${what}, ${max} in ${seconds} s`] : [];
 	});
 
+/**
+ * The operations that run another use case in `other`, one that holds its
+ * caller to less. One whose use case is gone, or changed, has the lines of it.
+ */
+const operationsBeyond = (held: Held, other: Held): string[] =>
+	[...held.operations].flatMap(([operation, name]) => {
+		const theirs = other.operations.get(operation);
+		return theirs === undefined ||
+			theirs === name ||
+			!other.reaches.has(name) ||
+			beyond(held.heldTo(name), other.heldTo(theirs)).length === 0
+			? []
+			: [`access: ${operation} runs ${name}`];
+	});
+
 /** The 409s that `after` catches as an exception that is not one, in a step that answered them in `before`. */
 const caughtAway = (before: Held, after: Held): string[] =>
 	[...before.conflicts].flatMap((conflict) =>
@@ -1130,12 +1261,16 @@ export function guaranteesOf(
 			...livesBeyond(old, now, false),
 			...limitsBeyond(old, now, false),
 			...caughtAway(old, now),
+			...reachBeyond(old.reaches, now.reaches),
+			...operationsBeyond(old, now),
 		],
 		added: [
 			...beyond(now.lines, old.lines),
 			...livesBeyond(now, old, true),
 			...limitsBeyond(now, old, true),
 			...caughtAway(now, old),
+			...reachBeyond(now.reaches, old.reaches),
+			...operationsBeyond(now, old),
 		],
 	};
 }
