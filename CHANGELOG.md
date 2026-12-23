@@ -109,6 +109,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 
 ### Fixed
 
+- `@afora/drizzle` on Postgres: an id or a `where` value beyond the range of its integer column finds no row in every operation, 64-bit columns included. `patch` and `increment` answered 500.
 - `@afora/drizzle`: on synchronous SQLite, two providers over one client share its transactions: a write through one stays out of a transaction of the other.
 - In memory, a nested transaction that nobody waited for rejects with "The transaction has ended" when the one around it ends first, as on SQLite and Postgres. It resolved, and what it wrote was lost.
 - `app.migrate({ mode: "apply" })` rewrites a row only while it is still the row it read: one written in between is read again and brought up, and one deleted for good is skipped instead of ending the run. On a provider without row locks (libsql, a provider of yours) this holds for `versioned` entities only: see [While the application writes](docs/schema-evolution.md#while-the-application-writes).

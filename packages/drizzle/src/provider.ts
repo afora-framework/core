@@ -493,15 +493,27 @@ const INTEGER_BITS: Readonly<Record<string, number>> = {
 	PgSmallSerial: 16,
 	PgInteger: 32,
 	PgSerial: 32,
+	PgBigInt53: 64,
+	PgBigInt64: 64,
+	PgBigSerial53: 64,
+	PgBigSerial64: 64,
 };
 
 /** Whether a row can hold `value` in `column`: not a number out of the range of its integer type. */
 function canHold(column: Column, value: unknown): boolean {
 	const bits = INTEGER_BITS[column.columnType];
-	if (bits === undefined || typeof value !== "number") return true;
+	if (
+		bits === undefined ||
+		(typeof value !== "number" && typeof value !== "bigint")
+	)
+		return true;
 	const limit = 2 ** (bits - 1);
 	return value >= -limit && value < limit;
 }
+
+/** The row of `id`: none when the column cannot hold it. */
+const isRow = (column: Column, id: string | number): SQL =>
+	canHold(column, id) ? eq(column, id) : sql`1 = 0`;
 
 function conditionOf(column: Column, condition: unknown): SQL {
 	// A missing value (`undefined` or `null`), also inside `in`, matches no row,
@@ -517,14 +529,18 @@ function conditionOf(column: Column, condition: unknown): SQL {
 }
 
 /**
- * Whether `value` is of the type the column holds. A SQL engine may coerce
+ * Whether `value` is of the type the column holds, in its range. A SQL engine may coerce
  * (`"1"` equals the integer 1), so the tenant of a call is compared as
  * itself or not at all.
  */
 function fits(column: Column, value: unknown): boolean {
 	if (column.dataType === "string") return typeof value === "string";
 	if (column.dataType === "number" || column.dataType === "bigint")
-		return typeof value === "number" && Number.isFinite(value);
+		return (
+			typeof value === "number" &&
+			Number.isFinite(value) &&
+			canHold(column, value)
+		);
 	return true;
 }
 
@@ -1195,7 +1211,7 @@ function providerOver(
 				const [existing] = (await exec
 					.select({ id, ...(tenant ? { tenant: tenant.selected } : {}) })
 					.from(mapping.table)
-					.where(eq(id, data.id as string))
+					.where(isRow(id, data.id as string))
 					.limit(1)) as { tenant?: unknown }[];
 				if (!existing) throw notFound(context, data.id as string);
 				if (tenant?.refuses(existing.tenant))
@@ -1209,7 +1225,7 @@ function providerOver(
 								.set(row)
 								.where(
 									and(
-										eq(id, data.id as string),
+										isRow(id, data.id as string),
 										tenant?.guard,
 										// A row stored before the entity was versioned has no
 										// version (null): it reads back as version 1.
@@ -1233,7 +1249,7 @@ function providerOver(
 						...(tenant ? { tenant: tenant.selected } : {}),
 					})
 					.from(mapping.table)
-					.where(eq(id, data.id as string))
+					.where(isRow(id, data.id as string))
 					.limit(1)) as { version?: unknown; tenant?: unknown }[];
 				if (!stored) throw notFound(context, data.id as string);
 				if (tenant?.refuses(stored.tenant))
@@ -1268,7 +1284,7 @@ function providerOver(
 					const [stored] = (await exec
 						.select({ tenant: tenant.selected })
 						.from(mapping.table)
-						.where(eq(idColumn, id))
+						.where(isRow(idColumn, id))
 						.limit(1)) as { tenant?: unknown }[];
 					if (stored && tenant.refuses(stored.tenant))
 						throw tenant.mismatch(id);
@@ -1299,7 +1315,7 @@ function providerOver(
 						exec
 							.update(mapping.table)
 							.set(changes)
-							.where(and(eq(idColumn, id), alive, fresh, tenant?.guard))
+							.where(and(isRow(idColumn, id), alive, fresh, tenant?.guard))
 							.returning(mapping.selection),
 					)) as Record<string, unknown>[];
 					if (!updated) {
@@ -1345,7 +1361,7 @@ function providerOver(
 				const changes = patchChangesOf(table, set, options);
 				// One condition, in the statement that writes: nothing is read first.
 				const matches = and(
-					eq(idColumn, id),
+					isRow(idColumn, id),
 					whereOf(mapping, context, { where: options.where, now: options.now }),
 					...absentConditionsOf(table, options),
 					scope?.value === undefined
@@ -1384,7 +1400,7 @@ function providerOver(
 					const [before] = (await exec
 						.select({ tenant: tenant.selected })
 						.from(mapping.table)
-						.where(eq(column, id))
+						.where(isRow(column, id))
 						.limit(1)) as { tenant?: unknown }[];
 					if (before && tenant.refuses(before.tenant))
 						throw tenant.mismatch(id);
@@ -1393,7 +1409,7 @@ function providerOver(
 					.delete(mapping.table)
 					.where(
 						and(
-							eq(column, id),
+							isRow(column, id),
 							tenant?.guard,
 							// A row stored before the entity was versioned has no
 							// version (null): it reads back as version 1.
@@ -1413,7 +1429,7 @@ function providerOver(
 							...(tenant ? { tenant: tenant.selected } : {}),
 						})
 						.from(mapping.table)
-						.where(eq(column, id))
+						.where(isRow(column, id))
 						.limit(1)) as { version?: unknown; tenant?: unknown }[];
 					if (stored && tenant?.refuses(stored.tenant))
 						throw tenant.mismatch(id);
