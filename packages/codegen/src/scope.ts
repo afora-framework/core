@@ -24,6 +24,8 @@ export interface Decl {
 	readonly view?: Record<string, unknown>;
 	/** The fields of what a view gives, parsed, with what `spec` cannot say (a key that is masked). */
 	readonly viewFields?: Readonly<Record<string, Field>>;
+	/** The field at which a view gives more than can be checked; it then has no `viewFields`. */
+	readonly tooLargeAt?: string;
 	/** The label of the spec that declares it. */
 	readonly origin: string;
 	/** For an inherited declaration: the reference of the extended spec it comes through. */

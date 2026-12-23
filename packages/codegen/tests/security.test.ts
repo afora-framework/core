@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import {
 	confinePath,
+	deriveSpec,
 	generate,
 	loadSpec,
 	projectBoundaryIssues,
@@ -641,5 +642,98 @@ describe("SEC-72: the tenant the caller is checked in is the one the repositorie
 	test("SEC-72: the same key, or no scoped repository, is valid", () => {
 		expect(accessIssues(specOf("workspace", { notes: "Notes" }))).toEqual([]);
 		expect(accessIssues(specOf("projectId", {}))).toEqual([]);
+	});
+});
+
+describe("SEC-104: a view of records nested many times over", () => {
+	/** `levels` declarations, each with two fields of the next one; `last` holds the fields of the last. */
+	const nested = (
+		levels: number,
+		last: Record<string, unknown> = { a: "string" },
+	) =>
+		Object.fromEntries(
+			Array.from({ length: levels }, (_, level) => [
+				`Level${level}`,
+				{
+					fields:
+						level === levels - 1
+							? last
+							: { a: `Level${level + 1}`, b: `Level${level + 1}` },
+				},
+			]),
+		);
+	const spec = (
+		declared: Record<string, unknown>,
+		fields: Record<string, unknown>,
+	) =>
+		({
+			version: 1,
+			name: "nested",
+			output: { dir: "src/domain" },
+			...declared,
+			views: { Shown: { of: "Level0", fields } },
+			useCases: {
+				Ping: {
+					input: { fields: {} },
+					response: { fields: { ok: "boolean" } },
+					implementation: { steps: [{ return: { ok: true } }] },
+				},
+			},
+		}) as unknown as Parameters<typeof generate>[0];
+	const issuesOf = (value: unknown) =>
+		validateSpec(value).map(({ code, path }) => [code, path.join(".")]);
+	/** Gives the source to a function, which reads no field of the view. */
+	const labelled = {
+		run: "label",
+		fn: { import: "../label.ts#label" },
+		args: ["$"],
+		params: { fields: { source: "json" } },
+		returns: "string",
+	};
+
+	test("one too large to write out is refused at its field, in little time", () => {
+		for (const declared of [
+			{ records: nested(40) },
+			// The last one is masked, so no blueprint is what its JSON is.
+			{ blueprints: nested(40, { a: "password" }) },
+		]) {
+			const large = spec(declared, { first: "$.a.a", all: "$.a" });
+			const started = performance.now();
+			const issues = validateSpec(large);
+			expect(issues.map(({ code, path }) => [code, path.join(".")])).toEqual([
+				["invalid_view", "views.Shown.fields.first"],
+			]);
+			expect(issues[0]?.message).toContain("is too large to check");
+			expect(() => generate(large)).toThrow("too large to check");
+			deriveSpec(large);
+			expect(performance.now() - started).toBeLessThan(3_000);
+		}
+	});
+
+	test("one within the bounds is as it was", () => {
+		expect(
+			issuesOf(spec({ records: nested(9) }, { all: "$", first: "$.a.a" })),
+		).toEqual([]);
+	});
+
+	test("what is sensitive is found at any depth and never given to a function", () => {
+		for (const levels of [3, 40, 500]) {
+			const of = (last: string) =>
+				issuesOf(spec({ records: nested(levels, { a: last }) }, { labelled }));
+			expect(of("string")).toEqual([]);
+			expect(of("password")).toEqual([
+				["invalid_view", "views.Shown.fields.labelled.args.0"],
+			]);
+		}
+	});
+
+	test("one past the bounds gives no field a sensitive value could pass by", () => {
+		const large = spec(
+			{ records: nested(40, { a: "password" }) },
+			{ all: "$.a", labelled },
+		);
+		expect(issuesOf(large)).toEqual([
+			["invalid_view", "views.Shown.fields.labelled.args.0"],
+		]);
 	});
 });
