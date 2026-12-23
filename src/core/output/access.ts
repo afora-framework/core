@@ -12,6 +12,21 @@ import { coerceTextValues } from "./coerce";
 import { Forbidden, InvalidOutputStage, Unauthenticated } from "./exceptions";
 import type { OperationCallOptions } from "./types/output.interface";
 
+/** The `invoke` of the operations whose use case asks who calls, as the output made them. */
+export const guardedInvoke = new WeakSet<object>();
+
+/** Whether an authenticator gave a caller. */
+export function isPrincipal(
+	principal: Principal | null | undefined,
+): principal is Principal {
+	return (
+		principal !== undefined &&
+		principal !== null &&
+		typeof principal.subject === "string" &&
+		Array.isArray(principal.scopes)
+	);
+}
+
 /** What `command.run` takes: the call options without the caller. */
 type RunOptions = { readonly context?: unknown } | undefined;
 
@@ -119,12 +134,7 @@ export function accessGuardOf(
 	}
 	return (value, options) => {
 		const principal = options?.principal;
-		if (
-			principal === undefined ||
-			principal === null ||
-			typeof principal.subject !== "string" ||
-			!Array.isArray(principal.scopes)
-		) {
+		if (!isPrincipal(principal)) {
 			throw new Unauthenticated({ source: id });
 		}
 		if (scopes.length > 0) {

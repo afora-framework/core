@@ -1,11 +1,12 @@
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { Kind } from "../symbols/kind";
+import { isPublicAccess } from "../use-case/access";
 import { respondedWith } from "../use-case/response";
 import { type CallOrigin, OriginKey, StatusKey } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
 import type { AnyUseCaseClass } from "../use-case/use-case";
-import { accessGuardOf } from "./access";
+import { accessGuardOf, guardedInvoke } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
 import { isStage } from "./stage";
 import type {
@@ -160,7 +161,7 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			UseCase.access === undefined
 				? undefined
 				: accessGuardOf(id, UseCase.access, context, UseCase.blueprint);
-		return Object.freeze({
+		const described = Object.freeze({
 			kind: "operation" as const,
 			version: 1 as const,
 			id,
@@ -193,6 +194,10 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 								: withOrigin({ context: options.context }, options),
 						),
 		});
+		if (UseCase.access !== undefined && !isPublicAccess(UseCase.access)) {
+			guardedInvoke.add(described.invoke);
+		}
+		return described;
 	});
 }
 

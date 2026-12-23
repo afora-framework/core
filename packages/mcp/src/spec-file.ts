@@ -34,6 +34,7 @@ import {
 	validateSpec,
 } from "@afora/codegen";
 import { ToolError } from "./extract";
+import { checkCancelled } from "./turns";
 
 const SPEC_FILE = "afora.json";
 
@@ -52,6 +53,16 @@ export interface Project {
 	readonly services?: readonly ServiceCatalogEntry[];
 	/** Whether the `"afora"` fields of the packages of the project are read, on each call (unless `false`). */
 	readonly discover?: boolean;
+	/**
+	 * In a call that writes: the text of each spec file as it was first read,
+	 * by its path, `undefined` when there was none. `writeSpec` refuses a file
+	 * that is no longer so.
+	 */
+	readonly read?: Map<string, string | undefined>;
+	/** Aborted when the client cancelled the call, or gave up on it. */
+	readonly signal?: AbortSignal;
+	/** In a call that writes: lets the next one start, once this one writes nothing more. */
+	readonly leaveTurn?: () => void;
 }
 
 /** The catalogs of the project: those its packages declare, read now, and those given by flag. */
@@ -298,7 +309,15 @@ export async function readSpec(
 	project: Project,
 	file: SpecFile = rootSpecFile(project),
 ): Promise<Spec | undefined> {
-	if (!existsSync(file.absolute)) return undefined;
+	const seen = (found: string | undefined) => {
+		if (project.read && !project.read.has(file.path)) {
+			project.read.set(file.path, found);
+		}
+	};
+	if (!existsSync(file.absolute)) {
+		seen(undefined);
+		return undefined;
+	}
 	const confined = await confinePath(project.root, file.path);
 	if (!confined.ok) {
 		throw new ToolError(`${file.path} is ${confined.reason}.`);
@@ -309,6 +328,7 @@ export async function readSpec(
 	} catch {
 		throw new ToolError(`${file.path} cannot be read.`);
 	}
+	seen(text);
 	try {
 		return JSON.parse(text) as Spec;
 	} catch {
@@ -366,7 +386,11 @@ export async function remoteDocumentsOf(
 	);
 }
 
-/** Writes the spec, tab-indented with its keys in a stable order. Confined to the project. */
+/**
+ * Writes the spec, tab-indented with its keys in a stable order. Confined to
+ * the project. Refused when the file is not the one the call read: an editor
+ * or another process changed it, and the write would undo that.
+ */
 export async function writeSpec(
 	project: Project,
 	spec: Spec,
@@ -378,7 +402,19 @@ export async function writeSpec(
 			`${file.path} is ${confined.reason}; it was not written.`,
 		);
 	}
+	checkCancelled(project);
 	await mkdir(dirname(confined.absolute), { recursive: true });
+	if (project.read?.has(file.path)) {
+		const now = existsSync(confined.absolute)
+			? await readFile(confined.absolute, "utf8").catch(() => undefined)
+			: undefined;
+		if (now !== project.read.get(file.path)) {
+			throw new ToolError(
+				`${file.path} changed on disk during this call, so nothing was written. Read it again (afora_spec_read) and retry.`,
+			);
+		}
+	}
+	checkCancelled(project);
 	await writeFile(
 		confined.absolute,
 		`${JSON.stringify(ordered(spec), null, "\t")}\n`,

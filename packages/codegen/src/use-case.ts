@@ -551,6 +551,16 @@ function checkGenericUseCase(
 		invalid(undefined, '"options" must be an object.');
 		return;
 	}
+	// It always answers a new refresh token.
+	if (
+		info?.name === "refresh" &&
+		!(isObject(options?.token) && isObject(options.token.refresh))
+	) {
+		invalid(
+			"token",
+			'"refresh" needs "token.refresh", the life of the refresh token it answers: "token": { "secret": { "env": "JWT_SECRET" }, "refresh": { "expiresIn": 604800 } }, the same token its "login" has.',
+		);
+	}
 	if (info?.name === "update" && entity?.kind === "entity") {
 		const owner = options?.owner;
 		const ownerKey = isObject(owner)
