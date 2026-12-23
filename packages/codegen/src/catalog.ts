@@ -602,8 +602,7 @@ export function scalarPluginKeys(name: string): readonly string[] {
 	).blueprint;
 	return Object.keys(properties).filter((key) => {
 		// What a member or an invitation is told by comes from its other keys, and is no tenant.
-		if (name === "teamMember" && key === "membership") return false;
-		if (name === "teamInvitation" && key === "invitation") return false;
+		if (derivedPluginKeys(name).includes(key)) return false;
 		const property = properties[key] as RuntimeProperty | undefined;
 		if (typeof property?.type?.schema?.type?.Type !== "function") return false;
 		if (property.type.optional === true) return false;
@@ -617,6 +616,16 @@ export function scalarPluginKeys(name: string): readonly string[] {
 		);
 	});
 }
+
+/** The keys each Std record plugin fills from the others when they are left out, as the core has it. */
+const DERIVED: Readonly<Record<string, readonly string[]>> = {
+	teamInvitation: ["invitation"],
+	teamMember: ["membership"],
+};
+
+/** The keys the Std record plugin `name` derives (the `membership` of `teamMember`), which an input may leave out. */
+export const derivedPluginKeys = (name: string): readonly string[] =>
+	Object.hasOwn(DERIVED, name) ? (DERIVED[name] ?? []) : [];
 
 /** The keys the Std record plugin `name` adds that a value may lack (the `publishedAt` of `publishable`). */
 export function optionalPluginKeys(name: string): readonly string[] {

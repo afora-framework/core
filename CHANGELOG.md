@@ -103,6 +103,8 @@
 
 ### Fixed
 
+- **Under `strictSteps`, the id of another entity is taken where a step looks up or parses a text or a number.** `{ find: "teams.findById", args: ["$invite.teamId"] }` did not compile, since an `OwnerId` is `string | number`; it runs, and an id of another strategy finds nothing. The same holds for any reference of the type `string | number`. The `args` of `run`, `invoke` and `service` must fit as before (#610).
+- `check` lets a `create` or a `build` leave out what the plugins `teamMember` and `teamInvitation` derive (`membership`, `invitation`), and refuses the id of another entity where TypeScript does: for a boolean, an enum, an entity, or inside an object given whole (#610).
 - An entity with the record plugin `emailLink` cannot list `email` in `change` (`InvalidRecordDeclaration`) (#560).
 - An application refuses an entity that has a name another one lists in `previousNames`, whose rows `app.migrate` would move to the other (`InvalidApplicationDeclaration`) (#642).
 - `auth.check` also reads `deletedAt` of the entity (SEC-89).

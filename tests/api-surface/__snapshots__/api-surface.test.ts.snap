@@ -179,6 +179,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) CheckMapping": [
     "type CheckMapping<Value, Expected, Scope> = unknown extends Expected ? { readonly [Key in keyof Value]: StepValueCheck<Value[Key], unknown, Scope>; } : [ Exclude<RequiredKeys<Expected>, keyof Value> ] extends [ never ] ? CheckKeys<Value, Expected, Scope> : CheckKeys<Value, Expected, Scope> & { readonly [Key in Exclude<RequiredKeys<Expected>, keyof Value>]: ExpectedAt<Expected, Key>; };",
   ],
+  "(internal) CheckMissing": [
+    "type CheckMissing<Reference, Type, Taken, Expected, Scope> = [ NonNullable<Type> ] extends [ Taken ] ? Suggested<Expected, Scope> | \`\${Reference & string} may be undefined: ensure it exists first\` : Suggested<Expected, Scope>;",
+  ],
   "(internal) CheckNames": [
     "type CheckNames<Names, Allowed> = { readonly [Index in keyof Names]: Names[Index] extends Allowed ? Names[Index] : Allowed; };",
   ],
@@ -189,7 +192,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type CheckOperands<Operands, Expected, Scope> = { readonly [Index in keyof Operands]: CheckOperand<Operands[Index], Expected, Scope>; };",
   ],
   "(internal) CheckReference": [
-    "type CheckReference<Reference, Expected, Scope> = [ StepReferenceType<Scope, Reference> ] extends [ infer Type ] ? [ Type ] extends [ never ] ? Suggested<Expected, Scope> : [ Type ] extends [ Expected ] ? Reference : [ NonNullable<Type> ] extends [ Expected ] ? Suggested<Expected, Scope> | \`\${Reference & string} may be undefined: ensure it exists first\` : Suggested<Expected, Scope> : never;",
+    "type CheckReference<Reference, Expected, Scope> = [ StepReferenceType<Scope, Reference> ] extends [ infer Type ] ? [ Type ] extends [ never ] ? Suggested<Expected, Scope> : [ Type ] extends [ Expected ] ? Reference : [ string | number ] extends [ Type ] ? [ Scope ] extends [ { readonly [Exact]: true; } ] ? CheckMissing<Reference, Type, Expected, Expected, Scope> : [ Type ] extends [ OrOwnerId<Expected> ] ? Reference : CheckMissing<Reference, Type, OrOwnerId<Expected>, Expected, Scope> : CheckMissing<Reference, Type, Expected, Expected, Scope> : never;",
   ],
   "(internal) CheckStep": [
     "type CheckStep<Step, Dependencies, Scope, Response> = [ Step ] extends [ { readonly when: infer Condition; } ] ? CheckKind<Step, Dependencies, Scope & Existing<Condition, Scope>, Response> extends [ infer Checked, infer Result ] ? [ { readonly [Key in keyof Checked]: Key extends "when" ? CheckExpression<Condition, Scope> : Checked[Key]; }, Result | undefined ] : never : CheckKind<Step, Dependencies, Scope, Response>;",
@@ -408,6 +411,12 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) EventPolicyDescription": [
     "export interface EventPolicyDescription { readonly kind: "policy"; readonly name: string; readonly options: EventPolicyOptions; }",
   ],
+  "(internal) Exact": [
+    "Exact: unique symbol",
+  ],
+  "(internal) Exactly": [
+    "type Exactly<Scope> = Scope & { readonly [Exact]: true; };",
+  ],
   "(internal) ExceptionDescription": [
     "export interface ExceptionDescription { readonly from: string; readonly layer: ExceptionLayers; readonly message?: string; }",
   ],
@@ -551,7 +560,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type InvitationsOf<Declared> = Declared extends { readonly invitations?: infer Invitations; } ? Extract<Invitations, AnyRepository> : never;",
   ],
   "(internal) InvokeStep": [
-    "type InvokeStep<Step, Record, Scope> = [ Record ] extends [ never ] ? ValueStep<Step, "invoke", object, unknown, Scope> : [ Step ] extends [ { readonly method: infer Method; } ] ? Method extends keyof Record ? CallStep<Step, Record[Method], Scope> : [ { readonly [Key in keyof Step]: Key extends "method" ? StepInvokeMethod<Record> : Step[Key]; }, unknown ] : [ Step, unknown ];",
+    "type InvokeStep<Step, Record, Scope> = [ Record ] extends [ never ] ? ValueStep<Step, "invoke", object, unknown, Scope> : [ Step ] extends [ { readonly method: infer Method; } ] ? Method extends keyof Record ? CallStep<Step, Record[Method], Exactly<Scope>> : [ { readonly [Key in keyof Step]: Key extends "method" ? StepInvokeMethod<Record> : Step[Key]; }, unknown ] : [ Step, unknown ];",
   ],
   "(internal) IsOptional": [
     "type IsOptional<Field> = Field extends { readonly type: IPropertyType<infer SchemaType, any>; } ? SchemaType extends TOptional<TSchema> ? true : false : Field extends { readonly optional: true; } ? true : false;",
@@ -739,6 +748,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) OrCleared": [
     "type OrCleared<Step, Type> = [ Step ] extends [ { readonly clear: string; } ] ? Type | null : Type;",
+  ],
+  "(internal) OrOwnerId": [
+    "type OrOwnerId<Expected> = [ string ] extends [ Expected ] ? Expected | number : [ number ] extends [ Expected ] ? Expected | string : Expected;",
   ],
   "(internal) Ordered": [
     "type Ordered = string | number | null | undefined;",
@@ -1049,7 +1061,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type RunExtra = { readonly context: any; readonly dependencies: any; };",
   ],
   "(internal) RunStep": [
-    "type RunStep<Step, Run, Scope> = number extends CountOfArgs<Step> ? CallStep<Step, Run, Scope> : [ ParameterAt<ParametersOf<Run>, \`\${CountOfArgs<Step>}\`> ] extends [ infer After ] ? [ After ] extends [ undefined ] ? CallStep<Step, Run, Scope> : [ RunExtra ] extends [ After ] ? CallStep<Step, Run, Scope> : [ Omit<Step, "fn"> & { readonly fn: "the parameter after the args gets { context, dependencies }, which it does not take: give its arg, or wrap the function"; }, ResultOf<Run> ] : never;",
+    "type RunStep<Step, Run, Scope> = number extends CountOfArgs<Step> ? CallStep<Step, Run, Exactly<Scope>> : [ ParameterAt<ParametersOf<Run>, \`\${CountOfArgs<Step>}\`> ] extends [ infer After ] ? [ After ] extends [ undefined ] ? CallStep<Step, Run, Exactly<Scope>> : [ RunExtra ] extends [ After ] ? CallStep<Step, Run, Exactly<Scope>> : [ Omit<Step, "fn"> & { readonly fn: "the parameter after the args gets { context, dependencies }, which it does not take: give its arg, or wrap the function"; }, ResultOf<Run> ] : never;",
   ],
   "(internal) Scalar": [
     "type Scalar = string | number | boolean | bigint | null | undefined | Date;",
@@ -1148,7 +1160,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ServiceOptions = { readonly [key: string]: JsonValue; };",
   ],
   "(internal) ServiceStep": [
-    "type ServiceStep<Step, Method, Scope> = number extends CountOfArgs<Step> ? CallStep<Step, Method, Scope> : [ CountOfArgs<Step> ] extends [ ParametersOf<Method>["length"] ] ? CallStep<Step, Method, Scope> : [ Omit<Step, "args"> & { readonly args: ParametersOf<Method>; }, ResultOf<Method> ];",
+    "type ServiceStep<Step, Method, Scope> = number extends CountOfArgs<Step> ? CallStep<Step, Method, Exactly<Scope>> : [ CountOfArgs<Step> ] extends [ ParametersOf<Method>["length"] ] ? CallStep<Step, Method, Exactly<Scope>> : [ Omit<Step, "args"> & { readonly args: ParametersOf<Method>; }, ResultOf<Method> ];",
   ],
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",

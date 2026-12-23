@@ -231,7 +231,7 @@ function checkFit(
 		fail("type_mismatch", `${what} does not fit here: ${reason}.`, path);
 	const taken = expected.types.map(nameOfType).join(" or ");
 	const fits = (type: StepType, what: string, path = at): void => {
-		const reason = misfitOf(type, expected, scope);
+		const reason = misfitOf(type, { ...expected, reference: true }, scope);
 		if (reason !== undefined) wrong(what, reason, path);
 	};
 	if (typeof value === "string" && value.startsWith("$")) {
@@ -366,7 +366,7 @@ function checkWhere(
 	for (const [key, value] of Object.entries(where)) {
 		const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
 		if (field === undefined) continue;
-		const types = queryTypesOf(field, scope);
+		const types = queryTypesOf(fieldOf(entity, key), scope);
 		const among =
 			isObject(value) && Object.keys(value).join() === "in"
 				? value.in
