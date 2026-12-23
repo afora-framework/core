@@ -13,6 +13,7 @@ import {
 	repositoryOf,
 	StdUseCases,
 	serviceOf,
+	Url,
 } from "../../index";
 
 // #643: who is invited to a team, by whom, and who may accept. Each way to get
@@ -44,7 +45,12 @@ const AlreadyInvited = exceptionOf({
 /** The declarations, of entities of their own: each has one team. */
 function declare({ verified = true }: { readonly verified?: boolean } = {}) {
 	class Workspace extends entityOf(
-		blueprintOf((ctx) => ({ title: ctx.string, plan: ctx.string })),
+		blueprintOf((ctx) => ({
+			title: ctx.string,
+			plan: ctx.string,
+			site: ctx.optional.url,
+			page: ctx.optionalOf(Url.with({ hosts: "public" })),
+		})),
 		{ name: "Workspace", sensitive: ["plan"] },
 	) {}
 	class Person extends entityOf(
@@ -423,9 +429,9 @@ describe("the message of an invitation (#643)", () => {
 	test("a value is one line, and never a link nor a placeholder (#643)", async () => {
 		for (const [title, shown] of [
 			["A\r\nBcc: eve@evil.com", "A Bcc: eve at evil. com"],
-			["see https://evil.com/x", "see https evil. com x"],
-			["evil\u200b.com \u202egnp", "evil . com gnp"],
-			["evil。com／x", "evil。 com x"],
+			["see https://evil.com/x", "see https evil. com/x"],
+			["evil\u200b.com \u202egnp", "evil. com gnp"],
+			["evil。com／x", "evil。 com／x"],
 			["{link} {inviter.email} $& $1", "{link} {inviter. email} $& $1"],
 			["x".repeat(500), `${"x".repeat(99)}…`],
 		] as const) {
@@ -452,6 +458,8 @@ describe("the message of an invitation (#643)", () => {
 			"{team}",
 			"{team.name}",
 			"{team.plan}",
+			"{team.site}",
+			"{team.page}",
 			"{inviter.provenEmail}",
 			"{sender.email}",
 		]) {

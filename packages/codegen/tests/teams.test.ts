@@ -588,6 +588,14 @@ describe("the keys of a team, and auth.team", () => {
 		const saying = (subject: string, text = "{link}") =>
 			validateSpec(
 				invited((c) => {
+					c.properties = { ...c.properties, Site: { base: "url" } };
+					const [tenant] = Object.keys(c.entities).filter(
+						(name) => c.repositories.Workspaces.entity === name,
+					);
+					Object.assign(c.entities[tenant as string].fields, {
+						page: "url?",
+						site: "Site?",
+					});
 					Object.assign(c.useCases.SendInvite.options, { subject, text });
 				}),
 				{},
@@ -598,6 +606,8 @@ describe("the keys of a team, and auth.team", () => {
 			["{link}", "secret"],
 			["{team.name}", "not a key"],
 			["{inviter.provenEmail}", "sensitive"],
+			["{team.page}", "a URL"],
+			["{team.site}", "a URL"],
 			["{tenant.title}", "none of"],
 		] as const) {
 			const [[key, message] = []] = saying(subject);

@@ -10,7 +10,7 @@ import {
 	checkMessage,
 	refuseRoute,
 } from "./email-link";
-import { fieldsOfDecl } from "./graph";
+import { fieldsOfDecl, rootOf } from "./graph";
 import { PLACEHOLDER } from "./invite-message";
 import type { Field } from "./model";
 import type { Decl, Scope } from "./scope";
@@ -146,6 +146,14 @@ function wrongWith(
 		: undefined;
 }
 
+/** Whether `key` holds a URL, of `url` or of a property declared over it. */
+function holdsUrl(key: string, entity: Decl, scope: Scope): boolean {
+	const field = fieldsOfDecl(entity)?.[key];
+	if (field?.kind !== "type") return false;
+	const root = rootOf(field.type, scope);
+	return root?.kind === "std" && root.info.name === "url";
+}
+
 /** The placeholders of the message, each a key the team or its accounts have. */
 function checkPlaceholders(
 	options: Json,
@@ -180,6 +188,11 @@ function checkPlaceholders(
 				invalid(
 					option,
 					`${all} is read by who is invited: name a key that holds a value and is not in "sensitive".`,
+				);
+			} else if (entity !== undefined && holdsUrl(key, entity, scope)) {
+				invalid(
+					option,
+					`${all} is a URL, which a message shows broken so that no value becomes a link: leave it out.`,
 				);
 			}
 		}
