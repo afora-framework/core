@@ -4,6 +4,7 @@
 
 - Operations of a transaction wait for a transaction nested in it to end, and so do the others nested there, so a rollback undoes only what the nested one wrote. What the work of the nested one asks of the scope around it runs in the nested one.
 - Synchronous SQLite: `BEGIN` waits for the operations running outside of the transaction, which so stay out of it.
+- Synchronous SQLite: two providers over one client take turns together, so what one writes stays out of a transaction of the other. What the work of a transaction asks of the other provider runs in that transaction. `migrate` and the journal take turns as well, so an open transaction that is undone leaves what they wrote, and a journal undone with its transaction is made again.
 - When a transaction ends, a nested one still open is rejected with "The transaction has ended" and rolled back, and the operations nobody waited for end first.
 - Postgres: a transaction that a failed statement aborted rejects with the error of that statement, also with a driver that does not report it at the commit (`pg`).
 - The backfill of `app.migrate` rewrites each row in a transaction that holds it (`FOR UPDATE` on Postgres) and compares it with the row that was read, on Postgres and synchronous SQLite. An asynchronous SQLite driver, and one that runs no transaction (`neon-http`, `xata-http`, `pg-proxy`, `durable-sqlite`), rewrites as before: make the entity `versioned`, or stop the writes meanwhile ([what stays unseen](../../docs/schema-evolution.md#while-the-application-writes)).

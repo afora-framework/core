@@ -8,6 +8,7 @@ import {
 	tableOf,
 	versionPropertyOf,
 } from "./provider";
+import type { Turn } from "./turns";
 
 /**
  * The part of a `SchemaPlan` of `@afora/core` the provider reads, written out
@@ -366,6 +367,7 @@ const JOURNAL_COLUMNS = {
 export function journalOf(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
+	turn: Turn,
 ): MigrationJournal {
 	const postgres = typeof db.all !== "function";
 	const table = quote(JOURNAL_TABLE);
@@ -402,23 +404,39 @@ export function journalOf(
 	};
 	/** The checksum of the last plan recorded for `entity`. */
 	const latestOf = async (entity: string): Promise<unknown> => {
-		await ensure();
 		const found = await rows(
 			sql`SELECT ${column("checksum")} AS checksum FROM ${sql.raw(table)} WHERE ${column("entity")} = ${entity} ORDER BY ${column("position")} DESC LIMIT 1`,
 		);
 		return (found[0] as { checksum?: unknown } | undefined)?.checksum;
 	};
+	/**
+	 * Runs `work` on the journal, in a turn. A journal made before may be gone,
+	 * with the transaction it was made in: when `work` fails, it is made again.
+	 */
+	const using = <Result>(work: () => Promise<Result>) =>
+		turn("share", async () => {
+			const known = ready !== undefined;
+			try {
+				await ensure();
+				return await work();
+			} catch (error) {
+				ready = undefined;
+				if (!known) throw error;
+				await ensure();
+				return work();
+			}
+		});
 	return Object.freeze({
-		async applied(entity: string, checksum: string) {
-			return (await latestOf(entity)) === checksum;
-		},
-		async record(entry: MigrationJournalEntry) {
-			if ((await latestOf(entry.entity)) === entry.checksum) return;
-			// The last of its entity, also when it was recorded before another.
-			await run(
-				sql`INSERT INTO ${sql.raw(table)} (${column("entity")}, ${column("checksum")}, ${column("plan")}, ${column("appliedAt")}, ${column("position")}) VALUES (${entry.entity}, ${entry.checksum}, ${JSON.stringify(entry.plan)}, ${entry.appliedAt}, (SELECT COALESCE(MAX(${column("position")}), 0) + 1 FROM ${sql.raw(table)} WHERE ${column("entity")} = ${entry.entity})) ON CONFLICT (${column("entity")}, ${column("checksum")}) DO UPDATE SET ${column("plan")} = excluded.${column("plan")}, ${column("appliedAt")} = excluded.${column("appliedAt")}, ${column("position")} = excluded.${column("position")}`,
-			);
-		},
+		applied: (entity: string, checksum: string) =>
+			using(async () => (await latestOf(entity)) === checksum),
+		record: (entry: MigrationJournalEntry) =>
+			using(async () => {
+				if ((await latestOf(entry.entity)) === entry.checksum) return;
+				// The last of its entity, also when it was recorded before another.
+				await run(
+					sql`INSERT INTO ${sql.raw(table)} (${column("entity")}, ${column("checksum")}, ${column("plan")}, ${column("appliedAt")}, ${column("position")}) VALUES (${entry.entity}, ${entry.checksum}, ${JSON.stringify(entry.plan)}, ${entry.appliedAt}, (SELECT COALESCE(MAX(${column("position")}), 0) + 1 FROM ${sql.raw(table)} WHERE ${column("entity")} = ${entry.entity})) ON CONFLICT (${column("entity")}, ${column("checksum")}) DO UPDATE SET ${column("plan")} = excluded.${column("plan")}, ${column("appliedAt")} = excluded.${column("appliedAt")}, ${column("position")} = excluded.${column("position")}`,
+				);
+			}),
 	});
 }
 
@@ -433,19 +451,24 @@ const BREAKPOINT = "\n--> statement-breakpoint\n";
  * One `app.migrate` calls `migrate` once per entity, so the file gathers the
  * plans of distinct entities, and a plan for an entity the run has seen
  * already is the next run: it starts the file over instead of adding to it.
+ * It works in a `turn`, on a database that has a single connection.
  */
 export function migrateOf(
 	settings: Settings,
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
 	migrations: NonNullable<DrizzleProviderOptions["migrations"]>,
+	turn: Turn,
 ): (
 	context: RepositoryContext,
 	plan: MigrationPlan,
 ) => Promise<MigrationResult> {
 	let run = new Set<string>();
 	let written = false;
-	return async (context, plan) => {
+	const migrate = async (
+		context: RepositoryContext,
+		plan: MigrationPlan,
+	): Promise<MigrationResult> => {
 		if (run.has(plan.entity)) {
 			run = new Set();
 			written = false;
@@ -500,4 +523,5 @@ export function migrateOf(
 		written = true;
 		return { deferred: true };
 	};
+	return (context, plan) => turn("alone", () => migrate(context, plan));
 }
