@@ -567,6 +567,82 @@ describe("the keys of a team, and auth.team", () => {
 		expect(codes(spec)).toEqual([]);
 	});
 
+	const warned = (spec: Any) =>
+		specWarnings(spec, {}, { stages }).map(
+			({ code, path }) => `${code}@${path.join(".")}`,
+		);
+	const inTeam = (scopes: string[]) => ({
+		...access,
+		scopes,
+		tenant: { context: "workspaceId" },
+	});
+
+	test("a scope that no role has is warned of, with the nearest (#643)", () => {
+		const spec = served((c) => {
+			const [key] = Object.entries<Any>(c.useCases).find(
+				([, { generic }]) => generic === "apiKeyCreate",
+			) as [string, Any];
+			c.useCases[key].options.scopes = ["entries:raed"];
+			c.useCases[key].access = inTeam(["crew:mange", "platform"]);
+		});
+		const found = specWarnings(spec, {}, { stages }).filter(
+			({ code }) => code === "team_scope_without_role",
+		);
+		expect(found.map(({ path }) => path.slice(2).join("."))).toEqual([
+			"access.scopes.0",
+			"access.scopes.1",
+			"options.scopes.0",
+		]);
+		expect(found[0]?.message).toContain('Did you mean "crew:manage"?');
+		expect(found[1]?.message).not.toContain("Did you mean");
+		expect(found[2]?.message).toContain('Did you mean "entries:read"?');
+	});
+
+	test("a sink that gives no member their scopes is warned of (#643)", () => {
+		const asking = (change: (auth: Any) => void) =>
+			served((c) => {
+				const [key] = Object.entries<Any>(c.useCases).find(
+					([, { generic }]) => generic === "apiKeyCreate",
+				) as [string, Any];
+				c.useCases[key].access = inTeam(["crew:manage"]);
+				change(c.outputs.Api.pipe[0].options.auth);
+			});
+		const code = "team_roles_not_read@outputs.Api.pipe.0.options.auth";
+		expect(warned(asking(() => {}))).not.toContain(code);
+		expect(warned(asking((auth) => delete auth.team))).toContain(code);
+		expect(
+			warned(
+				asking((auth) => {
+					delete auth.team;
+					auth.jwt.tenants = "teams";
+				}),
+			),
+		).not.toContain(code);
+	});
+
+	test("a header may name the team where the use case reads the member (#643)", () => {
+		const spec = invited((c) => {
+			c.outputs = {
+				Api: {
+					commands: ["Crews"],
+					pipe: [
+						{
+							sink: "hono",
+							options: {
+								auth: structuredClone(auth),
+								context: { headers: { workspaceId: "x-workspace" } },
+							},
+						},
+					],
+				},
+			};
+		});
+		// `delete` over the invitations of the team checks nobody by itself.
+		expect(
+			warned(spec).filter((item) => item.startsWith("tenant_from_header")),
+		).toEqual(["tenant_from_header@commands.Crews.useCases.revoke"]);
+	});
+
 	test("the actions they need are derived (#643)", () => {
 		const { spec } = deriveSpec(
 			served((c) => {
@@ -970,6 +1046,52 @@ export const mail = () => ({
 		),
 	).toEqual(canonical(whole));
 }, 180_000);
+
+test("the members are read with their emails, and without the internal key (#643)", async () => {
+	const page = await Bun.file(
+		join(import.meta.dir, "../../../docs/teams.md"),
+	).text();
+	const [, block] = page
+		.slice(page.indexOf("**The names of the members.**"))
+		.split(/```(?:json afora:partial)?\n/) as [string, string];
+	const shown = JSON.parse(block);
+	const spec = invited((c) => {
+		c.repositories.Users = { entity: "Person" };
+		c.repositories.TeamMembers = {
+			entity: "Member",
+			scope: { key: "teamId", context: "workspaceId" },
+		};
+		c.views = JSON.parse(
+			JSON.stringify(shown.views).replaceAll('"User"', '"Person"'),
+		);
+		Object.assign(c.useCases, shown.useCases);
+		c.commands.Rosters = { useCases: { list: "ListPeople" } };
+	});
+	const dir = await makeProject(generate(spec), {
+		"src/domain/mail.ts":
+			"export const mail = () => ({ send: async () => undefined });\n",
+	});
+	projects.push(dir);
+	const { App } = (await import(join(dir, "src/domain/index.ts"))) as Any;
+	const { People, Members } = App.repositories;
+	const ana = await People.create({ email: "ana@example.com" });
+	const bia = await People.create({ email: "bia@example.com" });
+	const { item } = await App.commands.Crews.run(
+		"open",
+		{ title: "Docs" },
+		{ context: { userId: ana.id } },
+	);
+	await Members.create({ teamId: "other", memberId: bia.id, role: "reader" });
+	const found = await App.commands.Rosters.run(
+		"list",
+		{},
+		{ context: { workspaceId: item.id } },
+	);
+	expect(JSON.parse(JSON.stringify(found))).toEqual({
+		members: [{ memberId: ana.id, role: "boss" }],
+		accounts: [{ id: ana.id, email: "ana@example.com" }],
+	});
+}, 60_000);
 
 test("a spec without teams keeps a module named teams of its own (#643)", () => {
 	const spec = {

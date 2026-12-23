@@ -134,7 +134,7 @@ The record plugin `teamMember` gives the entity of members four keys: `teamId`, 
 
 ## The use cases
 
-The first argument is the repository given as `teams`, and `team` and `access` are required.
+The first argument is the repository given as `teams`, and `team` and `access` are required. `as` names the key of the response, `item` by default.
 
 | Use case     | Input                                | Response              | What it does                                                 |
 | ------------ | ------------------------------------ | --------------------- | ------------------------------------------------------------ |
@@ -220,13 +220,13 @@ ctx.apiKeyCreate(WorkspaceKeys, {
 - **`teamRole` revokes those with a scope the new role lacks,** which the member could not make now. The others stay.
 - **`apiKeyCreate` reads the role while the team is held,** and gives only scopes of that role. A key asked for during a removal is made before it, and revoked by it, or refused. So the command needs `transaction: true`.
 - **An `apiKeyCreate` over the same entity that names no team is refused,** whichever is declared first.
-- The repository has a `scope` with the `context` of the team, `findMany` and `update`, and its entity is versioned.
+- The repository has a `scope` with the `context` of the team, `findMany` and `update`, and its entity is versioned. With `findById` too, a key that another call is writing is revoked with its row held.
 
 - **Its entity is of one team,** and the key of its `scope` holds the same type as the id of a team.
 - **A member deleted by hand keeps their keys:** only `teamRemove` revokes them.
 - **Taking a scope from a role in the declaration** changes no key already made with it: revoke those yourself.
 
-An output of an `afora.json` with `auth.apiKey` and `auth.team`, whose team has no `keys`, gets the warning `team_without_keys`. One with `auth.team` and no `auth.jwt` gets `team_without_authentication`.
+An output of an `afora.json` with `auth.apiKey` and `auth.team`, whose team has no `keys`, gets the warning `team_without_keys`. One that reads tokens and serves operations with `access.tenant` in a team, and has neither `auth.team` nor `auth.jwt.tenants`, gets `team_roles_not_read`: every member would get a 403. A scope that no role has, asked for in a team or listed in its `apiKeyCreate`, gets `team_scope_without_role`. One with `auth.team` and no `auth.jwt` gets `team_without_authentication`.
 
 ## Reading the members
 
@@ -251,6 +251,65 @@ const People = commandOf({
 ```
 
 For the teams of the caller, use `list` over a repository without a scope, with `owner: { key: "memberId", context: "userId" }`. `update` works in the same two ways, for the keys of your own.
+
+A list gives the whole entity, so an answer also has `membership`, or `invitation` in a list of invitations: the internal key that keeps one of each, made from the others. It holds no secret. Leave it out with a view, as below.
+
+**The names of the members.** `memberId` is an id, and neither `list` nor `include` follows it to the account. Read the accounts beside the members, and let the page match them by id:
+
+```json afora:partial
+{
+	"views": {
+		"MemberView": {
+			"of": "Member",
+			"fields": { "memberId": "$.memberId", "role": "$.role" }
+		},
+		"PersonView": {
+			"of": "User",
+			"fields": { "id": "$.id", "email": "$.email" }
+		}
+	},
+	"useCases": {
+		"ListPeople": {
+			"input": { "fields": {} },
+			"response": {
+				"fields": { "members": "MemberView[]", "accounts": "PersonView[]" }
+			},
+			"context": { "fields": { "workspaceId": "string" } },
+			"dependencies": { "members": "TeamMembers", "accounts": "Users" },
+			"access": {
+				"scopes": ["entries:read"],
+				"tenant": { "context": "workspaceId" }
+			},
+			"implementation": {
+				"steps": [
+					{ "find": "members.findMany", "args": [{ "limit": 100 }], "as": "members" },
+					{
+						"each": "$members",
+						"item": "member",
+						"steps": [
+							{
+								"find": "accounts.findById",
+								"args": ["$member.memberId"],
+								"as": "account"
+							}
+						],
+						"collect": "$account",
+						"as": "found"
+					},
+					{
+						"return": {
+							"members": { "view": "MemberView", "of": "$members" },
+							"accounts": { "view": "PersonView", "of": "$found" }
+						}
+					}
+				]
+			}
+		}
+	}
+}
+```
+
+That is one read by id for each member. For large teams, collect the ids in a `run` and read them at once with `{ "id": { "in": "$ids" } }`.
 
 With `@afora/drizzle` both repositories use one table, derived with `scope: "teamId"`.
 
@@ -373,7 +432,7 @@ The application gives the `mail` service, a [`delivery`](jobs.md) and the job: `
 - **`teamInvitations`** takes `show`: the keys of the tenant to give in `team`, none sensitive.
 - **`teamJoin`** takes `as`, `errors` (`{ notFound }`) and the hooks. `before` gets the invitation as `entity`, and what it throws leaves it open.
 
-**The page of the link.** The token comes after the `#` of the address, which no server receives. The page reads it, asks the person to sign in and then to accept, and sends `{ token }` in the body of a post. A `teamJoin` with another method, or with its input in the URL, is refused: mail scanners open links too.
+**The page of the link.** The link is `<url>#token=<token>`: what comes after the `#` is sent to no server. The page reads it, asks the person to sign in and then to accept, and sends `{ token }` in the body of a post. A `teamJoin` with another method, or with its input in the URL, is refused: mail scanners open links too.
 
 **Who may accept.** The account must have the email that was invited, and the link, or an email that was proven. Signing up with the email of someone else gives neither. Every refusal is one 404: a link that was used, revoked, replaced or has expired, or that is of another email. A second click on "accept" is a 404 too, so let the page read whether the person is already in.
 
@@ -418,8 +477,9 @@ A revocation and an acceptance at once give one of the two: the member, with a 4
 
 `teams` declares each team by a PascalCase name, with the settings of `teamOf` and its repositories by name. The option `team` of a use case names one, of this spec or of one it extends:
 
-<!-- card: team-members | keywords: team, teams, member, members, membership, role, roles, owner, manage, workspace, organization, collaborators, leave, remove member, teamCreate, teamRole, teamRemove, last owner | names: Workspace=entity, Workspaces=repository, Member=entity, Members=repository, Users=repository, CreateWorkspace=useCase, GiveRole=useCase, RemoveMember=useCase -->
-A team always has an owner, and nobody gives a role with a scope they lack. `memberId` is the id of the account; `access.context` says who calls, and the sink gives `workspaceId`.
+<!-- card: team-members | keywords: team, teams, member, members, membership, role, roles, owner, manage, workspace, organization, collaborators, leave, remove member, auth.team, x-workspace, list members, header, teamCreate, teamRole, teamRemove, last owner | names: Workspace=entity, Workspaces=repository, Member=entity, Members=repository, Users=repository, CreateWorkspace=useCase, GiveRole=useCase, Api=output -->
+An owner always stays, and nobody gives a scope they lack. Declare `teamRemove` as `teamRole`; `memberId` is the account id.
+The `access.tenant` of any use case then reads the role. List members with `list` over a repository scoped by `teamId`.
 
 ```json afora:partial
 {
@@ -461,12 +521,22 @@ A team always has an owner, and nobody gives a role with a scope they lack. `mem
 			"repository": "Workspaces",
 			"options": { "team": "Crew" },
 			"access": { "context": { "userId": "subject" } }
-		},
-		"RemoveMember": {
-			"generic": "teamRemove",
-			"repository": "Workspaces",
-			"options": { "team": "Crew" },
-			"access": { "context": { "userId": "subject" } }
+		}
+	},
+	"outputs": {
+		"Api": {
+			"pipe": [
+				{
+					"sink": "hono",
+					"options": {
+						"auth": {
+							"jwt": { "secret": { "env": "JWT_SECRET" } },
+							"team": { "repository": "Members" }
+						},
+						"context": { "headers": { "workspaceId": "x-workspace" } }
+					}
+				}
+			]
 		}
 	}
 }

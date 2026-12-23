@@ -16,6 +16,11 @@ import type { ResolvedSpec, SpecIssue } from "./spec/types";
 import { undeclaredEventsOf } from "./subscriptions";
 import { teamAuthWarnings } from "./team";
 import { invitesWithoutLimits } from "./team-invitations";
+import {
+	checkedByTeam,
+	rolesNotRead,
+	scopesWithoutRole,
+} from "./team-warnings";
 import { unknownHandledOf } from "./try";
 
 type Json = Record<string, unknown>;
@@ -332,7 +337,8 @@ function tenantsFromHeaders(
 				const { access } = useCase.spec;
 				const filled =
 					isObject(access) && isObject(access.context) ? access.context : {};
-				const checked = checkedTenantOf(access);
+				const checked =
+					checkedTenantOf(access) ?? checkedByTeam(useCase.spec, scope);
 				const key = [...tenantContextsOf(useCase, scope)].find(
 					(found) =>
 						headers.has(found) &&
@@ -418,6 +424,8 @@ export function warningsOf(
 				...unreadableTokenChecks(scope),
 				...teamAuthWarnings(scope),
 				...invitesWithoutLimits(scope),
+				...scopesWithoutRole(scope),
+				...rolesNotRead(scope),
 				...unknownHandledOf(scope),
 			);
 		}
