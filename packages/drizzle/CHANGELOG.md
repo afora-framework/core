@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.4 — 2026-12-22
 
 - Postgres: a number out of the range of a `smallint`, `integer` or serial column, in the `where` or the id of a read, finds no row. The query failed before.
 - Postgres: a text in a JSON column that is JSON by itself (`"7"`, `"1e3"`, `"true"`), such as an `OwnerId` or a `ctx.json`, is read as that text. It came back as the number, the boolean or nothing, except on Bun SQL.
