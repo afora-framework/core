@@ -696,7 +696,7 @@ describe("the line of the tools that write", () => {
 		expect(existsSync(join(dir, "src/domain"))).toBe(false);
 	});
 
-	test("the type check of a generation holds no write, and one of files that changed is not told", async () => {
+	test("the type check of a generation holds no write, and says when another call changed its files", async () => {
 		// The type check ends once the file "go" is there.
 		const { dir, client } = await open(
 			`const fs = require("node:fs"); fs.writeFileSync("checking", ""); const wait = () => fs.existsSync("go") ? 0 : setTimeout(wait, 10); wait();`,
@@ -712,13 +712,30 @@ describe("the line of the tools that write", () => {
 		await writeFile(join(dir, "go"), "");
 		const { data } = await generation;
 		expect(data.generated).toBe(true);
-		expect(data.typecheck).toEqual({
-			ran: false,
-			reason: expect.stringContaining("changed during the type check"),
+		expect(data.typecheck).toMatchObject({
+			ran: true,
+			note: expect.stringMatching(/^Another call .* call afora_generate again/),
 		});
 		// Unchanged files are checked as before.
 		const { data: again } = await client.call("afora_generate");
 		expect(again.typecheck.ran).toBe(true);
+		expect(again.typecheck).not.toHaveProperty("note");
+	}, 20_000);
+
+	test("a type check during which a formatter rewrites the files keeps its diagnostics", async () => {
+		const { client } = await open(
+			`const fs = require("node:fs"); const file = "src/domain/entities.ts"; fs.appendFileSync(file, "\\n"); console.log(file + "(1,1): error TS2304: Cannot find name 'Missing'."); process.exitCode = 2;`,
+		);
+		for (let run = 0; run < 2; run++) {
+			const { data } = await client.call("afora_generate");
+			expect(data.typecheck).toMatchObject({
+				ran: true,
+				ok: false,
+				diagnostics: [{ file: "src/domain/entities.ts", code: "TS2304" }],
+			});
+			expect(data.typecheck.note).toContain("changed during the type check");
+			expect(data.typecheck.note).not.toContain("again");
+		}
 	}, 20_000);
 
 	test("a dry run takes no turn", async () => {

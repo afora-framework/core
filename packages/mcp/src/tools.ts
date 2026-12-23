@@ -290,26 +290,34 @@ function catalogPart(
 		: { section, name, entries: found.map(({ entry }) => entry), ...notes };
 }
 
+/** How many generations wrote files in each project, to tell the change of another call from one of a formatter. */
+const generations = new Map<string, number>();
+const generationsIn = (root: string) => generations.get(root) ?? 0;
+
 /**
  * The type check of `files`, just generated. It is out of the turn of the
- * call, so another one may write them meanwhile: then it is of neither.
+ * call, so they may change meanwhile: the diagnostics stay, with a `note`.
  */
 async function typecheckOf(
 	root: string,
 	files: ReturnType<typeof generate>,
-): Promise<TypecheckResult> {
+): Promise<TypecheckResult & { readonly note?: string }> {
+	const before = generationsIn(root);
 	const result = await typecheck(
 		root,
 		files.map((file) => file.path),
 	);
+	if (!result.ran) return result;
 	for (const { path, contents } of files) {
 		const now = await readFile(join(root, path), "utf8").catch(() => undefined);
-		if (now !== contents) {
-			return {
-				ran: false,
-				reason: `${path} changed during the type check; call afora_generate again.`,
-			};
-		}
+		if (now === contents) continue;
+		return {
+			...result,
+			note:
+				generationsIn(root) === before
+					? `${path} changed during the type check, not by this server (a formatter, an editor): the diagnostics may be of its text before or after that.`
+					: `Another call generated ${path} during the type check: call afora_generate again to check what is there now.`,
+		};
 	}
 	return result;
 }
@@ -388,6 +396,9 @@ async function generateSpecFile(project: Project, args: Json) {
 			refused: result.refused,
 			hint: "Nothing was written. These files exist and are not generated ones (no banner), or are outside the project. Change output.dir or move them.",
 		};
+	}
+	if (result.written.length + result.removed.length > 0) {
+		generations.set(project.root, generationsIn(project.root) + 1);
 	}
 	// Nothing more is written: the next call need not wait for tsc.
 	project.leaveTurn?.();
