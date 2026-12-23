@@ -70,6 +70,10 @@
 - `@afora/payments`: `stripe` refuses a secret key that a header does not take, with `InvalidPaymentDeclaration`, when it is made, and `apiPix` an access token of that kind when it receives it. Neither error holds the secret (SEC-75). White space at the end of either is left out, as before.
 - `@afora/payments`: a Stripe subscription that is `incomplete_expired` is `cancelled`, no longer `incomplete`: it is final.
 
+### Changed
+
+- **Change of behavior:** the `generation` of the record plugin `session` is sensitive. The standard `update` over the sessions no longer takes it as input, and responses mask it (`"********"`), where they gave the number. An `update` over an entity with no other change key, and a `list` whose `where` names it, are refused when they are declared (`UseCaseUnavailable`). In TypeScript, `generation` is among the sensitive keys of `SessionRecord`. `login`, `refresh` and `logout` with `sessions`, and `session.generation` in your own code, are as they were (SEC-109).
+
 ## 27.1.0-rc.2 — 2026-12-22
 
 The second release candidate of 27.1. It fixes the two bugs found in the agent-built evaluation of 27.1.0-rc.1 (#458).
