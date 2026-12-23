@@ -5,6 +5,7 @@
 ### Fixed
 
 - `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction (#524). Once the increment is applied only the index write is repeated, from a fresh read of the row; if it still fails, `increment` resolves with the incremented value and warns (`dynamodb.indexes`) that `app.migrate` repairs the index keys.
+- The backfill of `app.migrate` writes an item only while it is still the one that was read, in the condition of the write. Numbers are compared with every digit stored, of which an `increment` with decimals may leave more than JavaScript reads.
 
 ## 27.1.0-rc.2 — 2026-12-22
 

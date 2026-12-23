@@ -6,6 +6,7 @@
 - Synchronous SQLite: `BEGIN` waits for the operations running outside of the transaction, which so stay out of it.
 - When a transaction ends, a nested one still open is rejected with "The transaction has ended" and rolled back, and the operations nobody waited for end first.
 - Postgres: a transaction that a failed statement aborted rejects with the error of that statement, also with a driver that does not report it at the commit (`pg`).
+- The backfill of `app.migrate` rewrites each row in a transaction that holds it (`FOR UPDATE` on Postgres) and compares it with the row that was read, on Postgres and synchronous SQLite. An asynchronous SQLite driver, and one that runs no transaction (`neon-http`, `xata-http`, `pg-proxy`, `durable-sqlite`), rewrites as before: make the entity `versioned`, or stop the writes meanwhile ([what stays unseen](../../docs/schema-evolution.md#while-the-application-writes)).
 
 ## 27.1.0-rc.2 — 2026-12-22
 

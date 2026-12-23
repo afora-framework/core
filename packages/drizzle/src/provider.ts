@@ -15,6 +15,7 @@ import type {
 import {
 	and,
 	type Column,
+	entityKind,
 	eq,
 	getTableColumns,
 	gt,
@@ -113,6 +114,31 @@ function badQuery(reason: string): never {
 }
 
 /**
+ * The key of `app.migrate` for a row that stays as it was read until the
+ * transaction ends, as `@afora/core` names it: in `capabilities`, and in the
+ * query of a `findOne`.
+ */
+const HELD_ROW: unique symbol = Symbol.for("afora.repository.heldRow") as never;
+
+/** The sessions of Drizzle over a driver that runs no transaction. */
+const WITHOUT_TRANSACTIONS = new Set<unknown>([
+	"NeonHttpSession",
+	"PgRemoteSession",
+	"SQLiteDOSession",
+	"XataHttpSession",
+]);
+
+/**
+ * Whether a transaction of `exec` holds a row it read: by `FOR UPDATE` on
+ * Postgres, and on synchronous SQLite as nothing else runs meanwhile.
+ */
+function holdsRows(exec: Executor): boolean {
+	if (exec.resultKind === "async") return false;
+	const session = exec.session?.constructor;
+	return !WITHOUT_TRANSACTIONS.has(session?.[entityKind]);
+}
+
+/**
  * A query with the `after` of `findCursor`, the declared `index` that serves
  * it, and the `now` and `withExpired` of an entity that expires, on any
  * version of `@afora/core`. The index changes nothing: the database picks its
@@ -123,6 +149,7 @@ type KeysetQuery = RepositoryQuery & {
 	readonly index?: string;
 	readonly now?: string;
 	readonly withExpired?: boolean;
+	readonly [HELD_ROW]?: boolean;
 };
 
 /** The key holding the expiry of the entities of `context`, on any version of `@afora/core`. */
@@ -483,6 +510,9 @@ function providerOver(
 		if (limit !== undefined || query.offset)
 			builder = builder.limit(limit ?? NO_LIMIT);
 		if (query.offset) builder = builder.offset(query.offset);
+		// Synchronous SQLite has one connection, which the transaction holds.
+		if (query[HELD_ROW] === true && mapping.postgres)
+			builder = builder.for("update");
 		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 
@@ -586,6 +616,7 @@ function providerOver(
 			atomic: true,
 			expiry: true,
 			generatedIds: true,
+			[HELD_ROW]: holdsRows(exec),
 		}),
 		findOne: (context, query = {}) =>
 			guarded(
