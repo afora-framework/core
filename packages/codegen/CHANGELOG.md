@@ -39,6 +39,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - An entity that has a name another one lists in `previousNames` is `invalid_option` (#642).
 - An entity with the plugin `apiKey` is refused in `register` and `teamCreate` as in `create` (`invalid_generic_option`, SEC-86), and so are the keys of the plugin in `change` (`plugin_conflict`) and a `tenant` of `auth.apiKey` that is in `change` (`invalid_stage_options`, SEC-88).
 - The standard use cases `apiKeyCreate` and `apiKeyRevoke`, the record plugin `apiKey` and `auth.apiKey` of a sink, all experimental, are validated (`invalid_generic_option`, `invalid_stage_options`), generated and extracted back, and `auth.apiKey` gives its repository `findById` (#642). The `auth` of `hono`, `fastify`, `express` and `elysia` is checked as the sink does when the output is built.
+- `check` tells a sensitive key that a standard use case takes where the core refuses it: in the input of a job (`sensitive_job_input`), in `limits` (`invalid_limits`) and with `idempotent` (`invalid_idempotent`) (SEC-96).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

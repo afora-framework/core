@@ -8,6 +8,7 @@ import {
 } from "../../core/entity/abstract-entity";
 import { Exception } from "../../core/exception/exception";
 import { derivedSourcesOf } from "../../core/record/derived-keys";
+import { storedInputOf } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import {
 	RepositoryConcurrencyConflict,
@@ -530,12 +531,16 @@ export const emailLinkSend = useCasePluginOf<
 
 		return {
 			...meta,
-			blueprint: fields(() => ({
-				email: Email,
-				browser: StringProperty,
-				requestedAt: DateTime,
-				expiresAt: DateTime,
-			})),
+			// The payload of its job: the email, which the job cannot do without,
+			// and the digest of the cookie.
+			blueprint: storedInputOf(
+				fields(() => ({
+					email: Email,
+					browser: StringProperty,
+					requestedAt: DateTime,
+					expiresAt: DateTime,
+				})),
+			),
 			response: fields(() => ({ done: BooleanProperty })),
 			dependencies: {
 				repository: target.repository,

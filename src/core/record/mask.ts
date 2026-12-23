@@ -42,15 +42,65 @@ export function markSensitiveKeys(
  * @internal
  */
 export function sensitiveKeysOf(blueprint: object): readonly string[] {
-	const own = sensitiveByBlueprint.get(blueprint) ?? [];
+	return notedKeysOf(sensitiveByBlueprint, blueprint);
+}
+
+/** The keys `notes` has of `blueprint` and, of those it still has, of its sources. */
+function notedKeysOf(
+	notes: WeakMap<object, readonly string[]>,
+	blueprint: object,
+): readonly string[] {
+	const own = notes.get(blueprint) ?? [];
 	const sources = blueprintSourcesOf(blueprint);
 	if (sources.length === 0) return own;
 	const properties =
 		(blueprint as { readonly properties?: object }).properties ?? {};
 	const inherited = sources
-		.flatMap(sensitiveKeysOf)
+		.flatMap((source) => notedKeysOf(notes, source))
 		.filter((key) => Object.hasOwn(properties, key));
 	return inherited.length === 0 ? own : [...new Set([...own, ...inherited])];
+}
+
+/** The secret keys of the input of each standard use case, by its blueprint. */
+const secretByInput = new WeakMap<object, readonly string[]>();
+
+/** The inputs of use cases that only a job runs, whose payload is stored on purpose. */
+const storedInputs = new WeakSet<object>();
+
+/**
+ * Notes that `keys` of `blueprint`, the input of a use case, are secret, and
+ * gives `blueprint`: none is stored by a job, a limit or an idempotent call.
+ * It is told apart from what a record declares `sensitive`: an input is not
+ * masked, nor described otherwise, for it.
+ * @internal
+ */
+export function withSecretKeys<Blueprint extends object>(
+	blueprint: Blueprint,
+	keys: readonly string[],
+): Blueprint {
+	if (keys.length > 0 && !storedInputs.has(blueprint)) {
+		const known = secretByInput.get(blueprint) ?? [];
+		secretByInput.set(blueprint, [...new Set([...known, ...keys])]);
+	}
+	return blueprint;
+}
+
+/**
+ * Notes that `blueprint` is the input of a use case that only the job of
+ * another runs, which chose what is stored, and gives it: no key of it is
+ * secret for what the entity declares.
+ * @internal
+ */
+export function storedInputOf<Blueprint extends object>(
+	blueprint: Blueprint,
+): Blueprint {
+	storedInputs.add(blueprint);
+	return blueprint;
+}
+
+/** The keys `withSecretKeys` noted of `blueprint`, or of what it was derived from. @internal */
+export function secretKeysOf(blueprint: object): readonly string[] {
+	return notedKeysOf(secretByInput, blueprint);
 }
 
 /**

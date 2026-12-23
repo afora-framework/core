@@ -10,6 +10,7 @@ import {
 } from "./delivery";
 import { enqueuesLink } from "./email-link";
 import { fieldsOfDecl, flagOf } from "./graph";
+import { sensitiveInputOf } from "./input-keys";
 import { type Field, parseFields } from "./model";
 import { everyStepOf } from "./nested-steps";
 import { lockOf } from "./read-lock";
@@ -499,7 +500,10 @@ function checkJob(
 	const fields = isGeneric(useCase.spec)
 		? undefined
 		: fieldsOfRef(useCase.spec.input, scope);
-	const secret = fields && sensitivePathIn(fields, scope);
+	const secret =
+		fields === undefined
+			? [...sensitiveInputOf(useCase.spec, scope).values()][0]
+			: sensitivePathIn(fields, scope);
 	if (secret !== undefined) {
 		report(
 			["run"],

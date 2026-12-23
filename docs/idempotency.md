@@ -131,7 +131,7 @@ Old rows are free for a new call but stay in the table. Delete those whose `kept
 
 ## What cannot be idempotent
 
-The answer and a digest of the input are stored, so some operations are refused when they are declared (`InvalidUseCaseDeclaration`, or `UseCaseUnavailable` for a standard use case):
+The answer and a digest of the input are stored, so some operations are refused when they are declared (`InvalidUseCaseDeclaration`, or `UseCaseUnavailable` for a standard use case that gives tokens):
 
 - one whose input or context has a sensitive value, at any depth;
 - one that gives tokens: the standard `register`, `login`, `changePassword`, `refresh` and `logout`, those of the [link sent by email](auth.md#a-link-sent-by-email), and any route with `setCookie`;

@@ -6,9 +6,12 @@
 import { keysOfApiKey } from "./api-key";
 import { identityKeysOf } from "./catalog";
 import { fieldsOfDecl } from "./graph";
+import { sensitivePathIn } from "./jobs";
+import type { Field } from "./model";
 import { deriveOf } from "./record-derive";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
+import { changeKeysOf, sensitiveKeysOf } from "./use-case";
 
 type Json = Record<string, unknown>;
 
@@ -36,6 +39,102 @@ export function keptOut(spec: Json): string[] {
 	];
 }
 
+/** The keys of `entity` that `spec`, which makes one, sets itself, and all those its input does not take. */
+function notInInput(
+	spec: Json,
+	entity: Decl,
+	scope: Scope,
+): { readonly set: ReadonlySet<unknown>; readonly out: ReadonlySet<unknown> } {
+	const { omit, computed, values, owner } = optionsOf(spec);
+	const held = scope.decls.get(String(spec.repository))?.spec.scope;
+	const set = new Set<unknown>([
+		...keysOfApiKey(spec),
+		...stringsOf(computed),
+		...(isObject(values) ? Object.keys(values) : []),
+		...(isObject(owner) ? [owner.key ?? "ownerId"] : []),
+		...(isObject(held) ? [held.key] : []),
+	]);
+	return {
+		set,
+		out: new Set<unknown>([
+			...set,
+			...stringsOf(omit),
+			...identityKeysOf(entity.spec),
+		]),
+	};
+}
+
+/** Whether `field` holds an entity, or a list of them. */
+const holdsEntity = (field: Field, scope: Scope): boolean =>
+	field.kind === "type" && scope.decls.get(field.type)?.kind === "entity";
+
+/** Whether an input takes `field`: neither a list of entities nor one that may be absent is loaded. */
+const isTaken = (field: Field, scope: Scope): boolean =>
+	field.kind !== "sequence" &&
+	!(
+		holdsEntity(field, scope) &&
+		(field.list !== undefined || field.optional === true)
+	);
+
+/** The secrets the input of a standard use case takes besides keys of the entity. */
+const OWN_SECRETS: Readonly<Record<string, readonly string[]>> = {
+	login: ["password"],
+	changePassword: ["currentPassword", "password"],
+	refresh: ["refreshToken"],
+	emailLinkFinish: ["token"],
+	teamJoin: ["token"],
+};
+
+/**
+ * The sensitive keys the input of `spec`, a standard use case, takes, each
+ * with the path of what is sensitive in it. The core holds the same when the
+ * use case is declared.
+ */
+export function sensitiveInputOf(
+	spec: Json,
+	scope: Scope,
+): ReadonlyMap<string, string> {
+	const generic = String(spec.generic);
+	const found = new Map<string, string>();
+	const add = (key: string, path = key) => found.set(key, path);
+	const options = optionsOf(spec);
+	for (const key of OWN_SECRETS[generic] ?? []) add(key);
+	if (generic === "logout" && options.sessions !== undefined) {
+		add("refreshToken");
+	}
+	const repository = scope.decls.get(String(spec.repository));
+	const entity = scope.decls.get(String(repository?.spec.entity));
+	if (entity?.kind !== "entity") return found;
+	const sensitive = sensitiveKeysOf(entity, scope);
+	if (["login", "emailLinkStart"].includes(generic) && sensitive.has("email")) {
+		add("email");
+	}
+	const makes = makesEntity(spec);
+	if (!makes && generic !== "update") return found;
+	const { out } = notInInput(spec, entity, scope);
+	const fields = fieldsOfDecl(entity) ?? {};
+	const changes = new Set(changeKeysOf(entity));
+	for (const key of new Set([...Object.keys(fields), ...sensitive])) {
+		// `update` takes the change keys, and none that is sensitive itself.
+		if (out.has(key) || (!makes && (!changes.has(key) || sensitive.has(key)))) {
+			continue;
+		}
+		const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
+		if (field === undefined) add(key);
+		else if (!isTaken(field, scope)) continue;
+		else if (holdsEntity(field, scope)) {
+			// It is given by its id.
+			if (sensitive.has(key)) add(`${key}Id`);
+		} else {
+			const path = sensitive.has(key)
+				? key
+				: sensitivePathIn({ [key]: field }, scope);
+			if (path !== undefined) add(key, path);
+		}
+	}
+	return found;
+}
+
 /**
  * The keys that `entity` derives from what the input of `spec`, a `create` or
  * a `register`, gives: leaving one out of the input does not keep the caller
@@ -50,30 +149,10 @@ export function derivedFromInput(
 	const derive = Object.entries(deriveOf(entity.spec));
 	if (derive.length === 0) return reached;
 	const fields = fieldsOfDecl(entity) ?? {};
-	const { omit, computed, values, owner } = optionsOf(spec);
-	const held = scope.decls.get(String(spec.repository))?.spec.scope;
-	const set = new Set<unknown>([
-		...keysOfApiKey(spec),
-		...stringsOf(computed),
-		...(isObject(values) ? Object.keys(values) : []),
-		...(isObject(owner) ? [owner.key ?? "ownerId"] : []),
-		...(isObject(held) ? [held.key] : []),
-	]);
-	const out = new Set<unknown>([
-		...set,
-		...stringsOf(omit),
-		...identityKeysOf(entity.spec),
-	]);
+	const { set, out } = notInInput(spec, entity, scope);
 	const taken = new Set(
 		Object.entries(fields)
-			.filter(([key, field]) => {
-				if (out.has(key) || field.kind === "sequence") return false;
-				// Neither a list of entities nor one that may be absent is loaded.
-				const entities =
-					field.kind === "type" &&
-					scope.decls.get(field.type)?.kind === "entity";
-				return !(entities && (field.list !== undefined || field.optional));
-			})
+			.filter(([key, field]) => !out.has(key) && isTaken(field, scope))
 			.map(([key]) => key),
 	);
 	for (let found = true; found; ) {
