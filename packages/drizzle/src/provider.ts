@@ -333,19 +333,53 @@ const isIn = (condition: unknown): condition is { in: readonly unknown[] } =>
 
 /** The position of `value` on `column` in an order: a missing value ties with a missing one. */
 function equality(column: Column, value: unknown): SQL {
-	return isMissing(value)
-		? isNull(column)
-		: eq(column, toColumn(column, value));
+	if (isMissing(value)) return isNull(column);
+	return canHold(column, value)
+		? eq(column, toColumn(column, value))
+		: sql`1 = 0`;
 }
 
+/**
+ * The bits of the integer columns of Postgres, which refuses a query with a
+ * number out of their range. By the kind of column: a custom one over an
+ * integer may store another number than the one it is given.
+ */
+const INTEGER_BITS: Readonly<Record<string, number>> = {
+	PgSmallInt: 16,
+	PgSmallSerial: 16,
+	PgInteger: 32,
+	PgSerial: 32,
+	PgBigInt53: 64,
+	PgBigInt64: 64,
+	PgBigSerial53: 64,
+	PgBigSerial64: 64,
+};
+
+/** Whether a row can hold `value` in `column`: not a number out of the range of its integer type. */
+function canHold(column: Column, value: unknown): boolean {
+	const bits = INTEGER_BITS[column.columnType];
+	if (
+		bits === undefined ||
+		(typeof value !== "number" && typeof value !== "bigint")
+	)
+		return true;
+	const limit = 2 ** (bits - 1);
+	return value >= -limit && value < limit;
+}
+
+/** The row of `id`: none when the column cannot hold it. */
+const isRow = (column: Column, id: string | number): SQL =>
+	canHold(column, id) ? eq(column, id) : sql`1 = 0`;
+
 function conditionOf(column: Column, condition: unknown): SQL {
-	// A missing value (`undefined` or `null`), also inside `in`, matches no row.
+	// A missing value (`undefined` or `null`), also inside `in`, matches no row,
+	// and neither does one the column cannot hold.
 	if (!isIn(condition))
-		return isMissing(condition)
+		return isMissing(condition) || !canHold(column, condition)
 			? sql`1 = 0`
 			: eq(column, toColumn(column, condition));
 	const present = condition.in
-		.filter((value) => !isMissing(value))
+		.filter((value) => !isMissing(value) && canHold(column, value))
 		.map((value) => toColumn(column, value));
 	return present.length > 0 ? inArray(column, present) : sql`1 = 0`;
 }
@@ -401,13 +435,22 @@ function orderOf(mapping: Mapping, query: RepositoryQuery): SQL[] {
 	return order;
 }
 
-/** `column` compared with a value by `operator`, strings by code point as in `orderOf`. */
+/**
+ * `column` compared with a value by `operator`, strings by code point as in
+ * `orderOf`. Every value it holds is on one side of a number out of its range.
+ */
 function compare(
 	mapping: Mapping,
 	column: Column,
 	operator: ">" | "<",
 	value: unknown,
 ): SQL {
+	if (!canHold(column, value)) {
+		const beyond = value as number | bigint;
+		return (operator === "<" ? beyond > 0 : beyond < 0)
+			? isNotNull(column)
+			: sql`1 = 0`;
+	}
 	const bound = sql.param(toColumn(column, value), column);
 	return operator === ">"
 		? sql`${collate(mapping, column)} > ${bound}`
@@ -677,7 +720,7 @@ function providerOver(
 				const [existing] = await exec
 					.select({ id })
 					.from(mapping.table)
-					.where(eq(id, data.id as string))
+					.where(isRow(id, data.id as string))
 					.limit(1);
 				if (!existing) throw notFound(context, data.id as string);
 				await assertUnique(context, mapping, data, true);
@@ -687,7 +730,7 @@ function providerOver(
 						.set(row)
 						.where(
 							and(
-								eq(id, data.id as string),
+								isRow(id, data.id as string),
 								// A row stored before the entity was versioned has no
 								// version (null): it reads back as version 1.
 								version === undefined
@@ -704,7 +747,7 @@ function providerOver(
 				const [stored] = await exec
 					.select({ version })
 					.from(mapping.table)
-					.where(eq(id, data.id as string))
+					.where(isRow(id, data.id as string))
 					.limit(1);
 				if (!stored) throw notFound(context, data.id as string);
 				throw new RepositoryConcurrencyConflict({
@@ -747,7 +790,7 @@ function providerOver(
 						exec
 							.update(mapping.table)
 							.set(changes)
-							.where(and(eq(idColumn, id), alive, fresh))
+							.where(and(isRow(idColumn, id), alive, fresh))
 							.returning(mapping.columns),
 					)) as Record<string, unknown>[];
 					if (!updated) throw notFound(context, id);
@@ -784,7 +827,7 @@ function providerOver(
 				const column = columnOf(mapping, "id");
 				const removed = await exec
 					.delete(mapping.table)
-					.where(eq(column, id))
+					.where(isRow(column, id))
 					.returning({ id: column });
 				if (removed.length === 0) throw notFound(context, id);
 			}),

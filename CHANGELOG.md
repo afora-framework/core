@@ -9,6 +9,7 @@
 - `@afora/drizzle`: a transaction that Postgres aborted always rejects, also when the work caught the error of the failed statement and the driver (`pg`) does not report it at the commit.
 - `@afora/drizzle`: on synchronous SQLite, two providers over one client share its transactions: a write through one stays out of a transaction of the other. The DDL of `app.migrate` and its journal wait for an open transaction too.
 - In memory, a nested transaction that nobody waited for rejects with "The transaction has ended" when the one around it ends first, as on SQLite and Postgres. It resolved, and what it wrote was lost.
+- `@afora/drizzle` on Postgres: an id, a `where` value or a cursor beyond the range of its integer column, 64-bit ones included, is compared as a number no row holds: it finds none, in reads and as the id of `update`, `delete` and `increment`. The query failed, with a 500. A value being written is still refused by the database.
 - `app.migrate({ mode: "apply" })` rewrites a row only while it is still the row it read: one written in between is read again and brought up, and one deleted for good is skipped instead of ending the run. On a provider that cannot compare or hold a row (libsql, a driver without transactions, a provider of yours) this holds for `versioned` entities only, but for the first `increment` of a row stored without a version: see [While the application writes](docs/schema-evolution.md#while-the-application-writes).
 
 ## 27.1.0-rc.2 — 2026-12-22
