@@ -1,4 +1,5 @@
 import {
+	type ChangedKey,
 	changedBy,
 	changedKeysOf,
 	ensuredErrorOf,
@@ -110,8 +111,8 @@ const VALUES: ReadonlySet<string> = new Set([
 interface Line {
 	readonly line: string;
 	readonly under: readonly string[];
-	/** The exception the step throws when it does not hold, when it is known. */
-	readonly error?: string | undefined;
+	/** The exceptions the step throws when it does not hold, when they are known. */
+	readonly errors?: readonly string[] | undefined;
 	/** Whether a `try` around it ends the use case when it does not hold. */
 	readonly ends?: true;
 }
@@ -131,9 +132,13 @@ const linesOfTry = (
 ): readonly Line[] =>
 	lines.map((line) => {
 		if (line.ends) return line;
-		const outcome = outcomeOfTry(step, line.error);
-		if (outcome === "returns") return { ...line, ends: true };
-		return outcome === "passes"
+		const outcomes = (line.errors ?? [undefined]).map((error) =>
+			outcomeOfTry(step, error),
+		);
+		if (outcomes.every((outcome) => outcome === "returns")) {
+			return { ...line, ends: true };
+		}
+		return !outcomes.includes("goes on")
 			? line
 			: {
 					...line,
@@ -262,6 +267,30 @@ function loadedBy(step: Json): { read: unknown; told: string } | undefined {
 			};
 }
 
+/** Gives a declaration of the spec, a repository or a use case, by its name. */
+type Declared = Parameters<typeof changedKeysOf>[1];
+
+/** What the steps of a use case are read with. */
+interface Reading {
+	/** The exceptions that answer a 409. */
+	readonly conflicts: ReadonlySet<string>;
+	readonly declared: Declared;
+}
+
+/** The keys a condition at `path` of a step is on: `ownerId` for `0.where.ownerId`, or for `findByOwnerId`. */
+function conditionOf(step: Json, path: string): string[] {
+	const parts = path.split(".");
+	const where = parts.indexOf("where");
+	if (where >= 0) return parts.slice(where + 1);
+	const key = /\.find(?:Many|Page|Cursor)?By([A-Z]\w*)$/.exec(
+		String(step.find),
+	)?.[1];
+	// The row an id finds is the same whatever was written to it.
+	return key === undefined || key === "Id"
+		? []
+		: [`${key.slice(0, 1).toLowerCase()}${key.slice(1)}`];
+}
+
 /**
  * What the steps of the use case `name` check: who calls, and what is a 409
  * (`conflicts` has the exceptions that are one). A line has what is compared
@@ -269,27 +298,29 @@ function loadedBy(step: Json): { read: unknown; told: string } | undefined {
  * skipped more often, is another line. A name loaded by the caller (`me`, of
  * `findById($context.userId)`) counts as the caller.
  */
-function stepLines(
+function stepsRead(
 	name: string,
-	{ implementation, dependencies }: Json,
-	conflicts: ReadonlySet<string>,
-	repositories: unknown,
-): string[] {
+	useCase: Json,
+	{ conflicts, declared }: Reading,
+): { readonly lines: string[] } {
+	const { implementation } = useCase;
 	const lines: Line[] = [];
-	const changed = changedKeysOf(implementation, (dependency) => {
-		const named = isObject(dependencies) ? dependencies[dependency] : undefined;
-		const repository = isObject(repositories)
-			? repositories[String(named)]
-			: undefined;
-		return isObject(repository) ? repository.entity : named;
-	});
-	/** The keys in `value` that a step before `step` set, and to what: comparing them no longer says what the row held. */
-	const setBefore = (step: Json, value: unknown): string => {
-		const keys = pathsIn(value).flatMap((path) => changed(step, path));
-		const told = keys.map(({ key, value: given, under }) =>
+	const changed = changedKeysOf(useCase, declared);
+	const after = (set: readonly ChangedKey[]): string => {
+		const told = set.map(({ key, value: given, under }) =>
 			[`${key} = ${text(given)}`, ...under].join(" "),
 		);
 		return told.length === 0 ? "" : `, after ${[...new Set(told)].join(", ")}`;
+	};
+	/** The keys in `value` that a step before `step` set, and to what: comparing them no longer says what the row held. */
+	const setBefore = (step: Json, value: unknown): string =>
+		after(pathsIn(value).flatMap((path) => changed(step, path)));
+	/** The same of the keys a condition of `step` picks rows by. */
+	const pickedAfter = (step: Json, verb: string, path: string): string => {
+		if (verb !== "find" && verb !== "patch") return "";
+		const [repository = ""] = String(step[verb]).split(".");
+		const picked = conditionOf(step, path);
+		return after(changed.picked(step, repository, picked));
 	};
 	let callers = new Set(["context"]);
 	/** What each name was loaded by, after what loaded the names it was given. */
@@ -314,14 +345,15 @@ function stepLines(
 					? within
 					: [...within, `when ${said(step.when)}`];
 			const under = [...runs, ...ended];
-			let thrown = ensuredErrorOf(step);
+			const ensured = ensuredErrorOf(step);
+			let thrown = ensured === undefined ? undefined : [ensured];
 			/** `compared` has the values whose sources the line tells. */
 			const tell = (line: string, compared?: unknown) => {
 				const known = sourcesOf(compared);
 				lines.push({
 					line: known.length > 0 ? `${line}, with ${known.join(", ")}` : line,
 					under,
-					error: thrown,
+					errors: thrown,
 				});
 			};
 			const caller = (value: unknown) =>
@@ -349,7 +381,7 @@ function stepLines(
 			)) {
 				const error = isObject(to) ? to.core : to;
 				if (typeof error === "string" && conflicts.has(error)) {
-					thrown = error;
+					thrown = [error];
 					tell(`409: ${name} catches ${caught}, ${error}`);
 				}
 			}
@@ -368,7 +400,7 @@ function stepLines(
 				if (step[verb] === undefined) continue;
 				for (const [path, leaf] of caller(value)) {
 					tell(
-						`owner: ${name} ${plural(verb)} ${step[verb]} with ${path === "" ? "" : `${path} = `}${text(leaf)}`,
+						`owner: ${name} ${plural(verb)} ${step[verb]} with ${path === "" ? "" : `${path} = `}${text(leaf)}${pickedAfter(step, verb, path)}`,
 					);
 				}
 			}
@@ -435,9 +467,11 @@ function stepLines(
 		lines.splice(start, lines.length, ...linesOfCases(lists, runs.length));
 	};
 	visit(isObject(implementation) ? implementation.steps : [], []);
-	return lines.map(({ line, under }) =>
-		under.length > 0 ? `${line} (${under.join("; ")})` : line,
-	);
+	return {
+		lines: lines.map(({ line, under }) =>
+			under.length > 0 ? `${line} (${under.join("; ")})` : line,
+		),
+	};
 }
 
 /** Who may call the use case `name`, as its `access` says. */
@@ -772,6 +806,14 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 	const properties = isObject(spec.properties) ? spec.properties : {};
 	const useCases = useCasesOf(spec);
 	const conflicts = conflictLines(spec);
+	const byName = new Map(useCases);
+	const repositories = new Map(objects(spec.repositories));
+	const declaration: Declared = (name) =>
+		repositories.get(name) ?? byName.get(name);
+	const reading: Reading = {
+		conflicts: conflicts.names,
+		declared: declaration,
+	};
 	const declared = new Set([
 		...useCases.flatMap(([name, useCase]) => [
 			...accessLines(name, useCase.access),
@@ -814,8 +856,8 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 		// The same check made twice is two lines, and so are two rows held.
 		lines: [
 			...declared,
-			...useCases.flatMap(([name, useCase]) =>
-				stepLines(name, useCase, conflicts.names, spec.repositories),
+			...useCases.flatMap(
+				([name, useCase]) => stepsRead(name, useCase, reading).lines,
 			),
 			...useCases.flatMap(([name, useCase]) =>
 				lockLines(name, useCase.implementation),

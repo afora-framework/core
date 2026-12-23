@@ -1,4 +1,4 @@
-import { changedKeysOf } from "./changed-keys";
+import { changedKeysOf, type WrittenKey } from "./changed-keys";
 import { ensuredErrorOf, everyStepOf, outcomeOfTry } from "./nested-steps";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -126,13 +126,15 @@ function checksOf(step: Json): { value: unknown; equal: boolean }[] {
  * given, so a membership found by the row and the caller counts once it is
  * checked; one that nothing checks does not, nor does a caller or a tenant on
  * its own. What an `equals` holds equal to the row is as the row. A key an
- * earlier step set is no longer what the row held, so nothing it is in counts.
+ * earlier step set is no longer what the row held, so nothing it is in counts;
+ * `written` has those set before the use case is called.
  */
 export function comparesCaller(
 	useCase: Decl,
 	scope: Scope,
 	{ row, key, at, callerKey, callerInputs }: Checked,
 	seen: ReadonlySet<string> = new Set(),
+	written: readonly WrittenKey[] = [],
 ): boolean {
 	if (seen.has(useCase.name)) return false;
 	const { spec } = useCase;
@@ -145,17 +147,24 @@ export function comparesCaller(
 		.map(({ step }) => step);
 	const ofRow = new Set(row);
 	const ofCaller = new Set([...callerInputs].map((name) => `$input.${name}`));
-	const changed = changedKeysOf(spec.implementation, (dependency) => {
-		const held = scope.decls.get(String(dependencies[dependency]));
-		return held?.spec.entity;
-	});
+	const changed = changedKeysOf(
+		spec,
+		(name) => scope.decls.get(name)?.spec,
+		written,
+	);
 	/** The references of `step` in `value` that still hold what was found. */
 	const readBy = (step: Json, value: unknown) =>
-		referencesOf(value).filter((reference) => {
+		referencesOf(value).flatMap((reference) => {
 			const set = changed(step, reference);
-			return reference.includes(".")
-				? set.length === 0
-				: !set.some(({ at }) => at.at(-1) === key);
+			const others = set.filter(({ built }) => !built);
+			if (!reference.includes(".")) {
+				return others.some(({ at }) => at.at(-1) === key) ? [] : [reference];
+			}
+			if (others.length > 0) return [];
+			// A key of a built value holds what the build was given.
+			return set.length === 0
+				? [reference]
+				: set.flatMap((change) => referencesOf(change.value));
 		});
 	const isRow = (reference: string) =>
 		ofRow.has(rootOf(reference)) ||
@@ -251,6 +260,7 @@ export function comparesCaller(
 					callerInputs: new Set(inputs(isCaller)),
 				},
 				within,
+				changed.written(step),
 			);
 		})
 	);

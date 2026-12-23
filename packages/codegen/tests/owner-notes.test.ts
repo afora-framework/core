@@ -162,6 +162,62 @@ describe("owner_not_declared", () => {
 		}
 	});
 
+	test("SEC-102: nor does one of an owner a build or a called use case set", () => {
+		const own = (value: string, other = "$context.userId") => ({
+			ensure: "equals",
+			value,
+			other,
+			...ERROR,
+		});
+		const again = { find: "docs.findById", args: ["$input.id"], as: "again" };
+		const values = { id: "$input.id", title: "$doc.title" };
+		const build = (ownerId: string) => ({
+			build: "Doc",
+			values: { ...values, ownerId },
+			as: "made",
+		});
+		const update = { update: "docs", value: "$made" };
+		const patch = (id: string) => ({
+			patch: "docs",
+			id,
+			set: { ownerId: "$context.userId" },
+		});
+		const change = (spec: Draft) => {
+			spec.entities.Doc.change = ["title", "ownerId"];
+			spec.repositories.Docs.actions.push("patch");
+			const called = (steps: unknown[]) => ({
+				...finding(),
+				access: undefined,
+				implementation: { steps: [...steps, { return: { title: "x" } }] },
+			});
+			spec.useCases.Take = called([patch("$input.id")]);
+			spec.useCases.Safe = called([again, own("$again.ownerId")]);
+			Object.assign(spec.useCases.Act.dependencies, {
+				take: "Take",
+				safe: "Safe",
+			});
+			for (const name of ["Take", "Safe"]) delete spec.useCases[name].access;
+		};
+		const call = (name: string) => ({ call: name, input: { id: "$input.id" } });
+		for (const steps of [
+			[build("$context.userId"), update, again, own("$again.ownerId")],
+			[call("take"), again, own("$again.ownerId")],
+			[build("$context.userId"), own("$made.ownerId")],
+			[patch("$input.id"), call("safe")],
+			[call("take"), call("safe")],
+		]) {
+			expect(act(steps, {}, change)).toEqual(NOTED);
+		}
+		for (const steps of [
+			[build("$doc.ownerId"), own("$made.ownerId")],
+			[build("$context.userId"), own("$doc.ownerId", "$made.ownerId")],
+			[call("safe")],
+			[own("$doc.ownerId"), call("take")],
+		]) {
+			expect(act(steps, {}, change)).toEqual([]);
+		}
+	});
+
 	test("access.owner silences steps only when they use its input with the row (#271)", () => {
 		const owned = {
 			input: { fields: { id: "id", userId: "string" } },

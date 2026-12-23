@@ -2,7 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { AGENT_STEPS, type Spec, validateSpec } from "@afora/codegen";
+import {
+	AGENT_STEPS,
+	type Spec,
+	validateSpec,
+} from "@afora/codegen";
 import { guaranteesOf } from "../src/guarantees";
 import { type Connected, connect, makeProject, removeProject } from "./project";
 
@@ -797,6 +801,156 @@ describe("guarantees", () => {
 			] as [object[], object[]][]) {
 				expect(lost(steps(...before), steps(...after))).toEqual([]);
 			}
+		});
+	});
+
+	/** What a whole spec loses, and gains, when `before` becomes `after`. */
+	const between = (before: object, after: object) => {
+		const of = (spec: object) => ({
+			spec: { version: 1, ...spec } as unknown as Spec,
+			extended: {},
+		});
+		return guaranteesOf(of(before), of(after));
+	};
+	const MINE = {
+		ensure: "equals",
+		value: "$row.ownerId",
+		other: "$context.userId",
+		error: "NotFound",
+	};
+	const ROW = { find: "rows.findById", args: ["$input.id"], as: "row" };
+
+	describe("SEC-102: a check of a key set by a build, a call, or picked by a condition", () => {
+		const CALLER = { ownerId: "$context.userId" };
+		const patch = { patch: "rows", id: "$input.id", set: CALLER };
+		const built = (values: object = CALLER) => [
+			{ build: "Row", values: { id: "$input.id", ...values }, as: "new" },
+			{ update: "rows", value: "$new" },
+		];
+		const edit = (list: unknown[]) => ({
+			repositories: { Rows: { entity: "Row" }, Notes: { entity: "Note" } },
+			useCases: {
+				Edit: {
+					dependencies: {
+						rows: "Rows",
+						notes: "Notes",
+						take: "Take",
+						again: "Again",
+						rename: "Rename",
+						save: "Save",
+						safe: "Safe",
+						get: "Get",
+					},
+					implementation: { steps: list },
+				},
+				Take: {
+					dependencies: { rows: "Rows" },
+					implementation: { steps: [patch] },
+				},
+				Again: {
+					dependencies: { take: "Take" },
+					implementation: { steps: [{ call: "take", input: {} }] },
+				},
+				Rename: {
+					dependencies: { rows: "Rows" },
+					implementation: { steps: [{ ...patch, set: { title: "$input.t" } }] },
+				},
+				Save: { generic: "update", repository: "Rows" },
+				Safe: {
+					dependencies: { rows: "Rows" },
+					implementation: { steps: [ROW, MINE] },
+				},
+				Get: {
+					dependencies: { rows: "Rows" },
+					implementation: { steps: [ROW, { return: "$row" }] },
+				},
+			},
+		});
+		const lost = (before: unknown[], after: unknown[]) =>
+			between(edit(before), edit(after)).lost;
+		const call = (name: string, input: object = { id: "$input.id" }) => ({
+			call: name,
+			input,
+		});
+		const where = { id: "$input.id", ...CALLER };
+		const many = { find: "rows.findMany", args: [{ where }], as: "all" };
+		const count = { find: "rows.count", args: [{ where }], as: "all" };
+		const own = [ROW, MINE];
+		const got = [{ ...call("get"), as: "row" }, MINE];
+
+		test.each<[string, unknown[], unknown[]]>([
+			["a build that is stored", built(), own],
+			["a call", [call("take")], own],
+			["a call of a call", [call("again")], own],
+			["a standard update", [call("save", where)], own],
+			["a patch, in a row a call gives", [patch], got],
+			["a patch, picked by a find", [patch], [many]],
+			["a patch, picked by a count", [patch], [count]],
+			[
+				"a patch, picked by a key in the name of a find",
+				[patch],
+				[{ find: "rows.findByOwnerId", args: ["$context.userId"] }],
+			],
+			[
+				"a patch, picked by a patch",
+				[patch],
+				[{ ...patch, set: { title: "$input.t" }, where: CALLER }],
+			],
+			["a build, picked by a find", built(), [many]],
+			["a call, picked by a find", [call("take")], [many]],
+		])("%s", (_, set, check) => {
+			expect(lost(check, [...set, ...check])).toContainEqual(
+				expect.stringMatching(/^owner: Edit /),
+			);
+			expect(lost([...set, ...check], [...set, ...check])).toEqual([]);
+		});
+
+		test("a build compared before it is stored tells what it was given", () => {
+			const made = (ownerId: string) => [
+				{ build: "Row", values: { ownerId }, as: "row" },
+				MINE,
+			];
+			expect(lost(made("$input.ownerId"), made("$input.other"))).toEqual([
+				expect.stringContaining("after Row.ownerId = $input.ownerId"),
+			]);
+		});
+
+		test("a step that sets another key, or another entity, loses nothing", () => {
+			for (const set of [
+				[call("rename")],
+				[call("get")],
+				[call("save", { id: "$input.id", title: "$input.t" })],
+				built({ title: "$input.t" }),
+				[{ ...patch, patch: "notes" }],
+				[{ build: "Row", values: CALLER, as: "new" }],
+				[
+					{ build: "Row", values: CALLER, as: "new" },
+					{ create: "rows", value: "$new" },
+				],
+			]) {
+				for (const check of [own, got, [many], [call("safe")]]) {
+					expect(lost(check, [...set, ...check])).toEqual([]);
+				}
+			}
+			expect(lost([many], [many, patch])).toEqual([]);
+		});
+
+		test("use cases that call each other many times are read once each", () => {
+			const useCases: Record<string, object> = {
+				Last: { implementation: { steps: [patch, ROW, MINE] } },
+			};
+			for (let level = 0; level < 60; level++) {
+				useCases[`Level${level}`] = {
+					dependencies: { next: level === 0 ? "Last" : `Level${level - 1}` },
+					implementation: {
+						steps: [1, 2, 3].map((when) => ({ ...call("next"), when })),
+					},
+				};
+			}
+			expect(between({ useCases }, { useCases })).toEqual({
+				lost: [],
+				added: [],
+			});
 		});
 	});
 
