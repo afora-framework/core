@@ -39,7 +39,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 
 - A read takes `include`, which loads with each entity the children of a repository whose `parents` name the one read, or their number: `Projects.findById(id, { include: { languages: { repository: Languages, limit: 20 }, versions: { repository: Versions, count: true } } })` gives `{ entity, languages, versions }`. Each include is one query, whatever the number of parents, and `limit` is per parent. Experimental. See [Include](docs/repositories.md#include) (#355).
 - `ProviderQuery` has `group`, and `ProviderCapabilities` has `groups`: a provider that sets it reads the children of many parents in one query. The in-memory provider and `@afora/drizzle` do. `providerContract` has the cases (#355).
-- `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of its `multipleOf`. It was stored, and the row could no longer be read. The error is `InvalidRepositoryIncrement`, answered with 400 (#605).
+- `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of an integer `multipleOf`. It was stored, and the row could no longer be read. The error is `InvalidRepositoryIncrement`, answered with 400 (#605).
 
 ### Views
 

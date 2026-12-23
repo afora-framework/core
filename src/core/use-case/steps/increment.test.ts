@@ -122,6 +122,35 @@ describe.each(RUNNERS)("increment, on %s", (_, { stepsCase }) => {
 		).toBe("NoCounter");
 	});
 
+	test("the difference of two decimals is added, written in the step or not (#605)", async () => {
+		const Price = entityOf(
+			blueprintOf((ctx) => ({
+				value: ctx.number.with({ multipleOf: 0.01 }),
+			})),
+			{ name: "Price", change: ["value"] },
+		);
+		const Prices = repositoryOf({
+			entity: Price,
+			provider: inMemoryProvider(),
+			actions: ["create", "increment", "findById"],
+		});
+		const { id } = await Prices.create({ value: 1 });
+		for (const value of [1.01 - 1, "$input.n"]) {
+			const Raise = useCaseOf({
+				name: "Raise",
+				blueprint: blueprintOf((ctx) => ({ n: ctx.number })),
+				response: blueprintOf((ctx) => ({ value: ctx.number })),
+				dependencies: { prices: Prices },
+				steps: [
+					{ increment: "prices", id: String(id), by: { value }, as: "price" },
+					{ return: { value: "$price.value" } },
+				],
+			});
+			await new Raise({ n: 1.01 - 1 }).execute();
+		}
+		expect((await Prices.findById(id))?.value).toBeCloseTo(1.02);
+	});
+
 	test("a reference that gives a fraction to an integer writes nothing (#605)", async () => {
 		const Counters = countersOf();
 		const Case = counting(Counters, {
