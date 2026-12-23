@@ -34,7 +34,7 @@ const RESERVED_REMOTE_NAMES = new Set([
  * The reserved words of JavaScript and TypeScript, in any mode, and the
  * globals a module must not shadow: a remote is a \`const\` of its name.
  */
-const RESERVED_WORDS = new Set(
+export const RESERVED_WORDS = new Set(
 	(
 		"break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with " +
 		"yield let static implements interface package private protected public await async of " +

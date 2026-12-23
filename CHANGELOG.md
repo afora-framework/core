@@ -114,6 +114,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 - An entity with the record plugin `emailLink` cannot list `email` in `change` (`InvalidRecordDeclaration`) (#560).
 - An application refuses an entity that has a name another one lists in `previousNames`, whose rows `app.migrate` would move to the other (`InvalidApplicationDeclaration`) (#642).
 - `auth.check` also reads `deletedAt` of the entity (SEC-89).
+- An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the code `@afora/codegen` generates parses.
 - `@afora/fastify` and `@afora/express` answer a request the framework cannot read with a problem of its own status, no longer a 500: a body over the limit (413), a `content-type` that is not one (415) or a wrong `content-length` (400) on Fastify, and a path that is not valid percent-encoded text (400) on Express.
 - An `offset` of the standard `list` above `Number.MAX_SAFE_INTEGER` is a 400, no longer a 500. The input, and so the OpenAPI document, says that maximum.
 - Over HTTP, an operation with an `access` answers 401 to a caller nobody knows before it reads the body, whatever the body is: one that was not valid JSON, or not a valid form, was a 400, 413 or 415 (SEC-108).
