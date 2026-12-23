@@ -13,7 +13,7 @@ import { Unauthenticated } from "../../core/output/exceptions";
 import { outputValueOf } from "../../core/output/problem";
 import { isProperty } from "../../core/property/is-property";
 import { ownInputOf, withSecretKeys } from "../../core/record/mask";
-import { recordNameOf } from "../../core/record/name";
+import { recordedClassOf } from "../../core/record/name";
 import { hasPlugin } from "../../core/record/plugin";
 import { RepositoryEntityNotFound } from "../../core/repository/exceptions";
 import { isRepository } from "../../core/repository/repository";
@@ -90,25 +90,6 @@ const inputKeys = new WeakMap<object, Map<string, string>>();
  */
 const versionKeys = new WeakMap<object, Map<string, string>>();
 const versionInput = new WeakMap<object, Map<string, string>>();
-
-/**
- * The class the keys of `entity` are recorded by: the one furthest up its
- * chain, up to the class `entityOf` made, that has its name. Classes of one
- * name are stored in one place, so an account `register` made over one of
- * them signs in over another; a subclass with a name of its own has rows of
- * its own.
- */
-function recordedClassOf(entity: object): object {
-	const name = recordNameOf(entity);
-	let found = entity;
-	let current: unknown = entity;
-	while (typeof current === "function") {
-		if (recordNameOf(current) === name) found = current;
-		if (Object.hasOwn(current, "blueprint")) break;
-		current = Object.getPrototypeOf(current);
-	}
-	return found;
-}
 
 /** Records `keys` in `own` for `by`, and the first of `keys` that `other` holds, with its owner. */
 function crossed(
@@ -456,7 +437,7 @@ const closeSessionOf =
 	(sessions: AnyRepository, target: UseCaseTargetInfo) =>
 	async (refreshToken: unknown, { dependencies }: RunOptions) => {
 		const verifiers = (sessionVerifiers.get(sessions) ?? []).filter(
-			(verifier) => verifier.entity === target.entity,
+			(verifier) => verifier.entity === recordedClassOf(target.entity),
 		);
 		// Without them no token could verify: refused rather than a logout
 		// that answers as if it ended the session.
@@ -721,7 +702,7 @@ export function recordVerifier(
 ): void {
 	if (sessions === undefined) return;
 	const known = sessionVerifiers.get(sessions) ?? [];
-	known.push({ entity: target.entity, verify });
+	known.push({ entity: recordedClassOf(target.entity), verify });
 	sessionVerifiers.set(sessions, known);
 }
 
