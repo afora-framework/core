@@ -1,0 +1,523 @@
+{
+	"$schema": "../../packages/codegen/afora.schema.json",
+	"version": 1,
+	"name": "team",
+	"output": {
+		"dir": "src/domain"
+	},
+	"provider": "inMemory",
+	"delivery": {},
+	"services": {
+		"mail": {
+			"import": "../mail.ts#mail"
+		}
+	},
+	"teams": {
+		"Crew": {
+			"teams": "Workspaces",
+			"members": "Members",
+			"accounts": "Accounts",
+			"invitations": "Invitations",
+			"verified": "provenEmail",
+			"keys": "Keys",
+			"context": "workspaceId",
+			"roles": {
+				"owner": [
+					"workspace:member",
+					"documents:read",
+					"documents:write",
+					"keys:manage",
+					"members:manage"
+				],
+				"editor": [
+					"workspace:member",
+					"documents:read",
+					"documents:write",
+					"keys:manage"
+				],
+				"reader": ["workspace:member", "documents:read"]
+			},
+			"owner": "owner",
+			"manage": "members:manage"
+		}
+	},
+	"entities": {
+		"Account": {
+			"fields": {
+				"email": "email",
+				"provenEmail": "email?"
+			},
+			"unique": ["email"],
+			"change": ["provenEmail"],
+			"sensitive": ["provenEmail"]
+		},
+		"SignInLink": {
+			"fields": {},
+			"plugins": ["emailLink"],
+			"versioned": true
+		},
+		"Workspace": {
+			"fields": {
+				"title": "text"
+			}
+		},
+		"Member": {
+			"fields": {},
+			"plugins": ["teamMember"],
+			"versioned": true
+		},
+		"Invitation": {
+			"fields": {},
+			"plugins": ["teamInvitation"],
+			"versioned": true
+		},
+		"ProgramKey": {
+			"fields": {
+				"teamId": "id",
+				"name": "text"
+			},
+			"plugins": ["apiKey"],
+			"versioned": true
+		},
+		"Document": {
+			"fields": {
+				"teamId": "id",
+				"title": "text",
+				"body": "text"
+			}
+		}
+	},
+	"repositories": {
+		"Accounts": {
+			"entity": "Account"
+		},
+		"Links": {
+			"entity": "SignInLink"
+		},
+		"Workspaces": {
+			"entity": "Workspace"
+		},
+		"Members": {
+			"entity": "Member"
+		},
+		"Roster": {
+			"entity": "Member",
+			"scope": {
+				"key": "teamId",
+				"context": "workspaceId"
+			}
+		},
+		"Invitations": {
+			"entity": "Invitation"
+		},
+		"OpenInvitations": {
+			"entity": "Invitation",
+			"scope": {
+				"key": "teamId",
+				"context": "workspaceId"
+			}
+		},
+		"Keys": {
+			"entity": "ProgramKey",
+			"scope": {
+				"key": "teamId",
+				"context": "workspaceId"
+			}
+		},
+		"AllKeys": {
+			"entity": "ProgramKey"
+		},
+		"Documents": {
+			"entity": "Document",
+			"scope": {
+				"key": "teamId",
+				"context": "workspaceId"
+			}
+		}
+	},
+	"exceptions": {
+		"DocumentNotFound": {
+			"layer": "use-case",
+			"message": "Document not found.",
+			"status": 404
+		}
+	},
+	"jobs": {
+		"sendSignInLink": {
+			"run": "SendSignInLink"
+		},
+		"sendInvitation": {
+			"run": "SendInvitation"
+		}
+	},
+	"useCases": {
+		"StartSignIn": {
+			"generic": "emailLinkStart",
+			"repository": "Accounts",
+			"options": {
+				"job": "sendSignInLink",
+				"attempts": {
+					"max": 5,
+					"window": {
+						"minutes": 15
+					},
+					"by": ["email"]
+				}
+			},
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "post",
+				"path": "/sign-in",
+				"status": 202
+			}
+		},
+		"SendSignInLink": {
+			"generic": "emailLinkSend",
+			"repository": "Accounts",
+			"options": {
+				"links": "Links",
+				"mail": "mail",
+				"url": "https://docs.example/sign-in",
+				"verified": "provenEmail",
+				"signUp": true
+			}
+		},
+		"FinishSignIn": {
+			"generic": "emailLinkFinish",
+			"repository": "Accounts",
+			"options": {
+				"links": "Links",
+				"verified": "provenEmail",
+				"create": true,
+				"token": {
+					"secret": {
+						"env": "JWT_SECRET"
+					}
+				}
+			},
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "post",
+				"path": "/sign-in/finish"
+			}
+		},
+		"CreateWorkspace": {
+			"generic": "teamCreate",
+			"repository": "Workspaces",
+			"options": {
+				"team": "Crew"
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/workspaces",
+				"status": 201
+			}
+		},
+		"Invite": {
+			"generic": "teamInvite",
+			"repository": "Workspaces",
+			"options": {
+				"team": "Crew",
+				"job": "sendInvitation"
+			},
+			"access": {
+				"scopes": ["members:manage"],
+				"tenant": {
+					"context": "workspaceId"
+				},
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"limits": [
+				{
+					"max": 20,
+					"per": "subject",
+					"window": {
+						"hours": 1
+					}
+				}
+			],
+			"route": {
+				"method": "post",
+				"path": "/invitations",
+				"status": 201
+			}
+		},
+		"SendInvitation": {
+			"generic": "teamInviteSend",
+			"repository": "Workspaces",
+			"options": {
+				"team": "Crew",
+				"mail": "mail",
+				"url": "https://docs.example/join"
+			}
+		},
+		"MyInvitations": {
+			"generic": "teamInvitations",
+			"repository": "Workspaces",
+			"options": {
+				"team": "Crew",
+				"show": ["title"]
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "get",
+				"path": "/my-invitations"
+			}
+		},
+		"Join": {
+			"generic": "teamJoin",
+			"repository": "Workspaces",
+			"options": {
+				"team": "Crew"
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/join"
+			}
+		},
+		"ChangeRole": {
+			"generic": "teamRole",
+			"repository": "Workspaces",
+			"options": {
+				"team": "Crew"
+			},
+			"access": {
+				"scopes": ["members:manage"],
+				"tenant": {
+					"context": "workspaceId"
+				},
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/members/role"
+			}
+		},
+		"RemoveMember": {
+			"generic": "teamRemove",
+			"repository": "Workspaces",
+			"options": {
+				"team": "Crew"
+			},
+			"access": {
+				"scopes": ["workspace:member"],
+				"tenant": {
+					"context": "workspaceId"
+				},
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/members/removal"
+			}
+		},
+		"ListMembers": {
+			"generic": "list",
+			"repository": "Roster",
+			"access": {
+				"scopes": ["documents:read"],
+				"tenant": {
+					"context": "workspaceId"
+				}
+			},
+			"route": {
+				"method": "get",
+				"path": "/members"
+			}
+		},
+		"ListInvitations": {
+			"generic": "list",
+			"repository": "OpenInvitations",
+			"access": {
+				"scopes": ["members:manage"],
+				"tenant": {
+					"context": "workspaceId"
+				}
+			},
+			"route": {
+				"method": "get",
+				"path": "/invitations"
+			}
+		},
+		"RevokeInvitation": {
+			"generic": "delete",
+			"repository": "OpenInvitations",
+			"access": {
+				"scopes": ["members:manage"],
+				"tenant": {
+					"context": "workspaceId"
+				}
+			},
+			"route": {
+				"method": "delete",
+				"path": "/invitations/{id}"
+			}
+		},
+		"CreateKey": {
+			"generic": "apiKeyCreate",
+			"repository": "Keys",
+			"options": {
+				"team": "Crew",
+				"scopes": ["documents:read", "documents:write"],
+				"prefix": "docs",
+				"maxLife": {
+					"days": 90
+				}
+			},
+			"access": {
+				"scopes": ["keys:manage"],
+				"tenant": {
+					"context": "workspaceId"
+				},
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/keys",
+				"status": 201
+			}
+		},
+		"ListKeys": {
+			"generic": "list",
+			"repository": "Keys",
+			"access": {
+				"scopes": ["keys:manage"],
+				"tenant": {
+					"context": "workspaceId"
+				}
+			},
+			"route": {
+				"method": "get",
+				"path": "/keys"
+			}
+		},
+		"RevokeKey": {
+			"generic": "apiKeyRevoke",
+			"repository": "Keys",
+			"access": {
+				"scopes": ["keys:manage"],
+				"tenant": {
+					"context": "workspaceId"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/keys/{id}/revoke"
+			}
+		},
+		"WriteDocument": {
+			"generic": "create",
+			"repository": "Documents",
+			"access": {
+				"scopes": ["documents:write"],
+				"tenant": {
+					"context": "workspaceId"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/documents",
+				"status": 201
+			}
+		},
+		"ListDocuments": {
+			"generic": "list",
+			"repository": "Documents",
+			"access": {
+				"scopes": ["documents:read"],
+				"tenant": {
+					"context": "workspaceId"
+				}
+			},
+			"route": {
+				"method": "get",
+				"path": "/documents"
+			}
+		},
+		"DeleteDocument": {
+			"generic": "delete",
+			"repository": "Documents",
+			"options": {
+				"errors": {
+					"notFound": "DocumentNotFound"
+				}
+			},
+			"access": {
+				"scopes": ["documents:write"],
+				"tenant": {
+					"context": "workspaceId"
+				}
+			},
+			"route": {
+				"method": "delete",
+				"path": "/documents/{id}"
+			}
+		}
+	},
+	"outputs": {
+		"Api": {
+			"access": {
+				"required": true
+			},
+			"pipe": [
+				{
+					"sink": "hono",
+					"options": {
+						"auth": {
+							"jwt": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							},
+							"apiKey": {
+								"repository": "AllKeys",
+								"tenant": "teamId"
+							},
+							"team": {
+								"repository": "Members"
+							}
+						},
+						"context": {
+							"headers": {
+								"workspaceId": "x-workspace"
+							}
+						},
+						"docs": {
+							"path": "/openapi.json",
+							"info": {
+								"title": "Shared documents",
+								"version": "1.0.0"
+							}
+						}
+					}
+				}
+			]
+		}
+	}
+}
