@@ -1063,6 +1063,7 @@ class StrictRegister extends useCaseOf({
 
 - every reference must name a value in scope, at any depth (`$input.address.zip`, `$existing.email`, `$env.mail.FROM`); a name bound by a later step is an error;
 - the `args` of `find`, `invoke` and `run` must fit the parameters of the repository method, the record method and the function (for `run`, a parameter of the function after the `args` must take the `{ context, dependencies }` the interpreter adds); the `values` of `build` the input of the record class, keys included (a missing key or one it does not declare is an error); the `value` of `change` the change key, and of `create`, `update`, `delete` and `restore` the repository method; the `id`, `by` and `create` of `increment`, and the `id`, `set` and `where` of `patch`, that method too; the `input` of `call` the input of the use case;
+- the id of another entity that a plugin holds (an `OwnerId`, such as the `ownerId` of `ownable`: `string | number`) is taken where a text or a number is, since the step parses it or looks it up: `{ find: "users.findById", args: ["$doc.ownerId"] }`. The `args` of `run`, `invoke` and `service` must fit as they are;
 - `invoke.method` must be a public method of the record, and `change.key` one of its change keys;
 - the `return` must fit what the response blueprint takes, keys included (a missing key, a value of another type, or a result that may be `undefined` is an error);
 - the values of `ensure` and `details` are checked as references only, but for the `value` of `holds`, which must be a text;
