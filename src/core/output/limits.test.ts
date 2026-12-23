@@ -471,6 +471,33 @@ describe("limits of a use case (#276)", () => {
 		expect(document).toContain('"Retry-After"');
 	});
 
+	test("the document lists the 403 of a blank value, for a public operation too (#276)", () => {
+		const statuses = (per: UseCaseLimit["per"], access: object) => {
+			const { App } = build([{ max: 1, per, window: DAY }], { access });
+			const document = App.outputs.Api.pipe(
+				openapi({ info: { title: "x", version: "1" } }),
+			);
+			const [path] = Object.values(document.paths) as {
+				post: { responses: object };
+			}[];
+			return Object.keys(path?.post.responses ?? {});
+		};
+		const open = { public: true };
+		for (const [per, access, listed] of [
+			["input.eventId", open, true],
+			["context.address", open, true],
+			["context.address", known, true],
+			[["subject", "input.email"], known, true],
+			["claims.org", known, true],
+			["subject", known, false],
+		] as const) {
+			expect([per, statuses(per, access).includes("403")]).toEqual([
+				per,
+				listed,
+			]);
+		}
+	});
+
 	test("the operation and describe say it, the errors of the use case stay as declared (#276)", () => {
 		const limits = [{ max: 1, per: "subject", window: DAY }] as const;
 		const { App, Buy, operation } = build(limits);
