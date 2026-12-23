@@ -14,9 +14,12 @@ import {
 	ListKeys,
 	ListMembers,
 	MyInvitations,
+	MyWorkspaces,
+	RefreshSignIn,
 	RemoveMember,
 	RevokeInvitation,
 	RevokeKey,
+	SignOut,
 	StartSignIn,
 	WriteDocument,
 } from "./use-cases";
@@ -37,12 +40,17 @@ export const ProgramKeyCommands = commandOf({
 
 export const MemberCommands = commandOf({
 	name: "MemberCommands",
-	useCases: { listMembers: ListMembers },
+	useCases: { listMembers: ListMembers, myWorkspaces: MyWorkspaces },
 });
 
 export const AccountCommands = commandOf({
 	name: "AccountCommands",
-	useCases: { finishSignIn: FinishSignIn, startSignIn: StartSignIn },
+	useCases: {
+		finishSignIn: FinishSignIn,
+		refreshSignIn: RefreshSignIn,
+		signOut: SignOut,
+		startSignIn: StartSignIn,
+	},
 });
 
 export const WorkspaceCommands = commandOf({

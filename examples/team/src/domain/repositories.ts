@@ -8,6 +8,7 @@ import {
 	Invitation,
 	Member,
 	ProgramKey,
+	Session,
 	SignInLink,
 	Workspace,
 } from "./entities";
@@ -30,7 +31,7 @@ export const Invitations = repositoryOf({
 
 export const Members = repositoryOf({
 	entity: Member,
-	actions: ["create", "update", "delete", "count", "findMany"],
+	actions: ["create", "update", "delete", "count", "findMany", "findPage"],
 });
 
 export const OpenInvitations = repositoryOf({
@@ -54,6 +55,11 @@ export const Roster = repositoryOf({
 	entity: Member,
 	actions: ["findPage"],
 	scope: { key: "teamId", context: "workspaceId" },
+});
+
+export const Sessions = repositoryOf({
+	entity: Session,
+	actions: ["findById", "create", "delete", "increment"],
 });
 
 export const Links = repositoryOf({

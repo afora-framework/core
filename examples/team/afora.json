@@ -56,6 +56,15 @@
 			"plugins": ["emailLink"],
 			"versioned": true
 		},
+		"Session": {
+			"fields": {},
+			"plugins": ["session"],
+			"expires": {
+				"after": {
+					"days": 30
+				}
+			}
+		},
 		"Workspace": {
 			"fields": {
 				"title": "text"
@@ -93,6 +102,9 @@
 		},
 		"Links": {
 			"entity": "SignInLink"
+		},
+		"Sessions": {
+			"entity": "Session"
 		},
 		"Workspaces": {
 			"entity": "Workspace"
@@ -161,7 +173,7 @@
 					"window": {
 						"minutes": 15
 					},
-					"by": ["email"]
+					"by": ["email", "context.address"]
 				}
 			},
 			"access": {
@@ -194,8 +206,12 @@
 				"token": {
 					"secret": {
 						"env": "JWT_SECRET"
+					},
+					"refresh": {
+						"expiresIn": 2592000
 					}
-				}
+				},
+				"sessions": "Sessions"
 			},
 			"access": {
 				"public": true
@@ -203,6 +219,42 @@
 			"route": {
 				"method": "post",
 				"path": "/sign-in/finish"
+			}
+		},
+		"RefreshSignIn": {
+			"generic": "refresh",
+			"repository": "Accounts",
+			"options": {
+				"token": {
+					"secret": {
+						"env": "JWT_SECRET"
+					},
+					"refresh": {
+						"expiresIn": 2592000
+					}
+				},
+				"sessions": "Sessions"
+			},
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "post",
+				"path": "/sign-in/refresh"
+			}
+		},
+		"SignOut": {
+			"generic": "logout",
+			"repository": "Accounts",
+			"options": {
+				"sessions": "Sessions"
+			},
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "post",
+				"path": "/sign-out"
 			}
 		},
 		"CreateWorkspace": {
@@ -302,10 +354,6 @@
 				"team": "Crew"
 			},
 			"access": {
-				"scopes": ["members:manage"],
-				"tenant": {
-					"context": "workspaceId"
-				},
 				"context": {
 					"userId": "subject"
 				}
@@ -322,10 +370,6 @@
 				"team": "Crew"
 			},
 			"access": {
-				"scopes": ["workspace:member"],
-				"tenant": {
-					"context": "workspaceId"
-				},
 				"context": {
 					"userId": "subject"
 				}
@@ -339,7 +383,7 @@
 			"generic": "list",
 			"repository": "Roster",
 			"access": {
-				"scopes": ["documents:read"],
+				"scopes": ["workspace:member"],
 				"tenant": {
 					"context": "workspaceId"
 				}
@@ -347,6 +391,25 @@
 			"route": {
 				"method": "get",
 				"path": "/members"
+			}
+		},
+		"MyWorkspaces": {
+			"generic": "list",
+			"repository": "Members",
+			"options": {
+				"owner": {
+					"key": "memberId",
+					"context": "userId"
+				}
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"route": {
+				"method": "get",
+				"path": "/my-workspaces"
 			}
 		},
 		"ListInvitations": {
@@ -505,7 +568,8 @@
 						},
 						"context": {
 							"headers": {
-								"workspaceId": "x-workspace"
+								"workspaceId": "x-workspace",
+								"address": "x-real-ip"
 							}
 						},
 						"docs": {

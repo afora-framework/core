@@ -8,8 +8,10 @@ import {
 	Documents,
 	Keys,
 	Links,
+	Members,
 	OpenInvitations,
 	Roster,
+	Sessions,
 	Workspaces,
 } from "./repositories";
 import { Crew } from "./teams";
@@ -25,6 +27,13 @@ export const ListDocuments = StdUseCases.context.list(Documents, {
 	name: "ListDocuments",
 	route: { method: "get", path: "/documents" },
 	access: { scopes: ["documents:read"], tenant: { context: "workspaceId" } },
+});
+
+export const MyWorkspaces = StdUseCases.context.list(Members, {
+	name: "MyWorkspaces",
+	owner: { key: "memberId", context: "userId" },
+	route: { method: "get", path: "/my-workspaces" },
+	access: { context: { userId: "subject" } },
 });
 
 export const ListInvitations = StdUseCases.context.list(OpenInvitations, {
@@ -68,7 +77,15 @@ export const RevokeKey = StdUseCases.context.apiKeyRevoke(Keys, {
 export const ListMembers = StdUseCases.context.list(Roster, {
 	name: "ListMembers",
 	route: { method: "get", path: "/members" },
-	access: { scopes: ["documents:read"], tenant: { context: "workspaceId" } },
+	access: { scopes: ["workspace:member"], tenant: { context: "workspaceId" } },
+});
+
+export const RefreshSignIn = StdUseCases.context.refresh(Accounts, {
+	name: "RefreshSignIn",
+	token: { secret: { env: "JWT_SECRET" }, refresh: { expiresIn: 2592000 } },
+	sessions: Sessions,
+	route: { method: "post", path: "/sign-in/refresh" },
+	access: { public: true },
 });
 
 export const FinishSignIn = StdUseCases.context.emailLinkFinish(Accounts, {
@@ -76,7 +93,8 @@ export const FinishSignIn = StdUseCases.context.emailLinkFinish(Accounts, {
 	links: Links,
 	verified: "provenEmail",
 	create: true,
-	token: { secret: { env: "JWT_SECRET" } },
+	token: { secret: { env: "JWT_SECRET" }, refresh: { expiresIn: 2592000 } },
+	sessions: Sessions,
 	route: { method: "post", path: "/sign-in/finish" },
 	access: { public: true },
 });
@@ -90,10 +108,21 @@ export const SendSignInLink = StdUseCases.context.emailLinkSend(Accounts, {
 	signUp: true,
 });
 
+export const SignOut = StdUseCases.context.logout(Accounts, {
+	name: "SignOut",
+	sessions: Sessions,
+	route: { method: "post", path: "/sign-out" },
+	access: { public: true },
+});
+
 export const StartSignIn = StdUseCases.context.emailLinkStart(Accounts, {
 	name: "StartSignIn",
 	job: "sendSignInLink",
-	attempts: { max: 5, window: { minutes: 15 }, by: ["email"] },
+	attempts: {
+		max: 5,
+		window: { minutes: 15 },
+		by: ["email", "context.address"],
+	},
 	route: { method: "post", path: "/sign-in", status: 202 },
 	access: { public: true },
 });
@@ -102,11 +131,7 @@ export const ChangeRole = StdUseCases.context.teamRole(Workspaces, {
 	name: "ChangeRole",
 	team: Crew,
 	route: { method: "post", path: "/members/role" },
-	access: {
-		scopes: ["members:manage"],
-		context: { userId: "subject" },
-		tenant: { context: "workspaceId" },
-	},
+	access: { context: { userId: "subject" } },
 });
 
 export const CreateWorkspace = StdUseCases.context.teamCreate(Workspaces, {
@@ -148,11 +173,7 @@ export const RemoveMember = StdUseCases.context.teamRemove(Workspaces, {
 	name: "RemoveMember",
 	team: Crew,
 	route: { method: "post", path: "/members/removal" },
-	access: {
-		scopes: ["workspace:member"],
-		context: { userId: "subject" },
-		tenant: { context: "workspaceId" },
-	},
+	access: { context: { userId: "subject" } },
 });
 
 export const SendInvitation = StdUseCases.context.teamInviteSend(Workspaces, {

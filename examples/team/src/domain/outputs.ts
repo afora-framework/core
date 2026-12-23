@@ -30,7 +30,9 @@ export const Api = outputOf({
 				apiKey: { repository: "AllKeys", tenant: "teamId" },
 				team: { repository: "Members" },
 			},
-			context: { headers: { workspaceId: "x-workspace" } },
+			context: {
+				headers: { workspaceId: "x-workspace", address: "x-real-ip" },
+			},
 			docs: {
 				path: "/openapi.json",
 				info: { title: "Shared documents", version: "1.0.0" },

@@ -54,6 +54,15 @@ export class ProgramKey extends entityOf(
 	},
 ) {}
 
+export class Session extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "Session",
+		plugins: (ctx) => [ctx.session],
+		expires: { after: { days: 30 } },
+	},
+) {}
+
 export class SignInLink extends entityOf(
 	blueprintOf(() => ({})),
 	{
