@@ -13,6 +13,7 @@ import { canonicalField } from "./normalize";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import { type CollectionKey, KIND_OF, type SpecIssue } from "./spec/types";
+import { isLiteralEscape } from "./use-case";
 
 type Json = Record<string, unknown>;
 type Path = readonly (string | number)[];
@@ -140,21 +141,32 @@ export function instanceFieldsOf(decl: Decl): Fields {
 const declOfField = (field: Field, scope: Decls): Decl | undefined =>
 	field.kind === "type" ? scope.decls.get(field.type) : undefined;
 
-/** The fields below `field`, when it is an object, and the keys of it that are sensitive. */
-function insideOf(
-	field: Field,
-	scope: Decls,
-):
-	| { readonly fields: Fields; readonly sensitive: ReadonlySet<string> }
-	| undefined {
+/** The fields of an object, and the keys of it that are sensitive. */
+interface Inside {
+	readonly fields: Fields;
+	readonly sensitive: ReadonlySet<string>;
+}
+
+/** What is inside each declaration, read once however often it is named. */
+const insides = new WeakMap<Decl, Inside>();
+
+/** What is below `field`, when it is an object. */
+function insideOf(field: Field, scope: Decls): Inside | undefined {
 	if (field.kind === "inline") {
 		return { fields: field.fields, sensitive: new Set() };
 	}
 	const decl = declOfField(field, scope);
-	if (decl?.kind === "record" || decl?.kind === "entity") {
+	if (decl === undefined) return undefined;
+	const known = insides.get(decl) ?? insideOfDecl(decl);
+	if (known !== undefined) insides.set(decl, known);
+	return known;
+}
+
+function insideOfDecl(decl: Decl): Inside | undefined {
+	if (decl.kind === "record" || decl.kind === "entity") {
 		return { fields: instanceFieldsOf(decl), sensitive: sensitiveKeysOf(decl) };
 	}
-	return decl?.kind === "blueprint"
+	return decl.kind === "blueprint"
 		? {
 				fields: decl.viewFields ?? fieldsOfDecl(decl) ?? {},
 				sensitive: new Set(),
@@ -298,8 +310,87 @@ const maskOf = (field: Field, scope: Decls): Field =>
 		masked: true,
 	}) as Field;
 
+/**
+ * The bounds of what views give, written out: the fields of one, those of all
+ * the views a spec declares, and how deep they go. Records and blueprints
+ * that name each other twice at each level double what a view gives with
+ * every level, so a short spec may ask for more than can be held.
+ */
+const MAX_FIELDS = 10_000;
+const MAX_FIELDS_OF_ALL = 100_000;
+const MAX_DEPTH = 64;
+
+/** What a view gives is past a bound: its own, or that of all the views. */
+class TooLarge extends Error {
+	constructor(readonly ofAll: boolean) {
+		super();
+	}
+}
+
+/** Why a view gives more than can be checked. */
+export interface TooLargeView {
+	/** The key of its field at which it went past the bound. */
+	readonly at: string;
+	/** Which bound: its own, that of all the views, or one another view tells. */
+	readonly bound: "own" | "all" | "told";
+	/** The view that gives the most, for the bound of all. */
+	readonly largest?: string;
+}
+
+/** What the views one spec declares have given so far. */
+interface Written {
+	fields: number;
+	largest: { readonly name: string; readonly fields: number };
+	/** Whether a view past a bound tells why. */
+	told: boolean;
+}
+
+const nothingWritten = (): Written => ({
+	fields: 0,
+	largest: { name: "", fields: 0 },
+	told: false,
+});
+
+/** How much `field` alone counts: one, and one more for each hundred values it lists, which are copied with it. */
+function weightOf(field: Field): number {
+	const listed =
+		field.kind === "enum"
+			? field.values
+			: field.kind === "file"
+				? field.types
+				: field.kind === "money"
+					? field.currency
+					: undefined;
+	return 1 + (Array.isArray(listed) ? Math.floor(listed.length / 100) : 0);
+}
+
+/** The fields of one view, counted while they are written out. */
+class Budget {
+	fields = 0;
+
+	constructor(private readonly all: Written) {}
+
+	/** Counts `field` at `depth`, and throws past a bound: no part of such a view is used. */
+	take(field: Field, depth: number): void {
+		const weight = weightOf(field);
+		this.fields += weight;
+		this.all.fields += weight;
+		if (this.fields > MAX_FIELDS || depth > MAX_DEPTH) {
+			throw new TooLarge(false);
+		}
+		if (this.all.fields > MAX_FIELDS_OF_ALL) throw new TooLarge(true);
+	}
+}
+
 /** `field` as `toJSON` gives it: a record by its fields, what is sensitive masked. */
-function jsonOf(field: Field, scope: Decls, seen: readonly string[]): Field {
+function jsonOf(
+	field: Field,
+	scope: Decls,
+	budget: Budget,
+	seen: readonly string[] = [],
+	depth = 0,
+): Field {
+	budget.take(field, depth);
 	if (field.kind === "type" && field.masked === true) return field;
 	if (isSensitive(field, scope)) {
 		const { list, ...item } = field;
@@ -320,7 +411,9 @@ function jsonOf(field: Field, scope: Decls, seen: readonly string[]): Field {
 							? typeField(target.type)
 							: { kind: "inline", fields: target.fields, optional: false },
 						scope,
+						budget,
 						seen,
+						depth + 1,
 					);
 					return [
 						tag,
@@ -339,12 +432,13 @@ function jsonOf(field: Field, scope: Decls, seen: readonly string[]): Field {
 	if (inside === undefined || decl?.view !== undefined) return field;
 	const within = decl === undefined ? seen : [...seen, decl.name];
 	const fields = Object.fromEntries(
-		Object.entries(inside.fields).map(([key, child]) => [
-			key,
-			inside.sensitive.has(key)
-				? maskOf(child, scope)
-				: jsonOf(child, scope, within),
-		]),
+		Object.entries(inside.fields).map(([key, child]) => {
+			if (!inside.sensitive.has(key)) {
+				return [key, jsonOf(child, scope, budget, within, depth + 1)];
+			}
+			budget.take(child, depth + 1);
+			return [key, maskOf(child, scope)];
+		}),
 	);
 	// A blueprint that is already what its JSON is keeps its name.
 	if (
@@ -364,6 +458,7 @@ function fieldOfView(
 	given: unknown,
 	source: Field,
 	scope: Decls,
+	budget: Budget,
 ): Field | undefined {
 	if (typeof given === "string") {
 		const place = placeOf(source, given, scope);
@@ -371,7 +466,7 @@ function fieldOfView(
 		return lacking(
 			place.masked
 				? maskOf(place.field, scope)
-				: jsonOf(place.field, scope, []),
+				: jsonOf(place.field, scope, budget),
 			place.lacks,
 		);
 	}
@@ -389,21 +484,44 @@ function fieldOfView(
 	}
 	const returns =
 		given.returns === undefined ? undefined : parseField(given.returns, [], []);
-	return returns && jsonOf(returns, scope, []);
+	return returns && jsonOf(returns, scope, budget);
 }
 
-/** The fields of the blueprint a view is; one whose path is wrong is left out. */
-export function viewFieldsOf(view: Json, scope: Decls): Fields {
+/** The fields of the blueprint the view `name` is, unless it goes past a bound. */
+function readView(
+	name: string,
+	view: Json,
+	scope: Decls,
+	written: Written,
+): { readonly fields: Fields } | { readonly tooLarge: TooLargeView } {
 	const source = sourceOf(view, scope);
-	if (source === undefined) return {};
+	if (source === undefined) return { fields: {} };
 	const fields: Record<string, Field> = {};
+	const budget = new Budget(written);
 	for (const [key, given] of Object.entries(partsOf(view).fields)) {
-		const field = fieldOfView(given, source, scope);
-		if (field && NAME.test(key) && !PROTOTYPE_KEYS.has(key)) {
-			fields[key] = field;
+		try {
+			const field = fieldOfView(given, source, scope, budget);
+			if (field && NAME.test(key) && !PROTOTYPE_KEYS.has(key)) {
+				fields[key] = field;
+			}
+		} catch (error) {
+			if (!(error instanceof TooLarge)) throw error;
+			// The total is told once, and only when no view is past its own bound.
+			const bound = !error.ofAll ? "own" : written.told ? "told" : "all";
+			written.told = true;
+			return { tooLarge: { at: key, bound, largest: written.largest.name } };
 		}
 	}
-	return fields;
+	if (budget.fields > written.largest.fields) {
+		written.largest = { name, fields: budget.fields };
+	}
+	return { fields };
+}
+
+/** The fields of the blueprint a view is; one whose path is wrong is left out, and a view too large to check has none. */
+export function viewFieldsOf(view: Json, scope: Decls): Fields {
+	const read = readView("", view, scope, nothingWritten());
+	return "fields" in read ? read.fields : {};
 }
 
 /**
@@ -411,16 +529,19 @@ export function viewFieldsOf(view: Json, scope: Decls): Fields {
  * those of what it gives, read from its source, and `view` is what the spec
  * says.
  */
-function withViewFields(decl: Decl, scope: Decls): Decl {
+function withViewFields(decl: Decl, scope: Decls, written: Written): Decl {
 	const view = decl.spec;
-	const viewFields = viewFieldsOf(view, scope);
+	const read = readView(decl.name, view, scope, written);
+	if ("tooLarge" in read) {
+		return { ...decl, view, tooLarge: read.tooLarge, spec: { fields: {} } };
+	}
 	const fields = Object.fromEntries(
-		Object.entries(viewFields).map(([key, field]) => [
+		Object.entries(read.fields).map(([key, field]) => [
 			key,
 			canonicalField(field),
 		]),
 	);
-	return { ...decl, view, viewFields, spec: { fields } };
+	return { ...decl, view, viewFields: read.fields, spec: { fields } };
 }
 
 /**
@@ -430,13 +551,21 @@ function withViewFields(decl: Decl, scope: Decls): Decl {
  */
 export function resolveViews(decls: Map<string, Decl>): void {
 	const visited = new Set<string>();
+	// The views of each spec it extends have a total of their own.
+	const writtenBy = new Map<string, Written>();
+	const writtenOf = ({ via, origin }: Decl): Written => {
+		const spec = via === undefined ? "" : JSON.stringify([via, origin]);
+		const written = writtenBy.get(spec) ?? nothingWritten();
+		writtenBy.set(spec, written);
+		return written;
+	};
 	const visit = (name: string): void => {
 		const decl = decls.get(name);
 		if (decl === undefined || visited.has(name)) return;
 		visited.add(name);
 		for (const used of typesOfDecl(decl)) visit(used);
 		if (decl.view !== undefined) {
-			decls.set(name, withViewFields(decl, { decls }));
+			decls.set(name, withViewFields(decl, { decls }, writtenOf(decl)));
 		}
 	};
 	for (const name of [...decls.keys()]) visit(name);
@@ -444,35 +573,37 @@ export function resolveViews(decls: Map<string, Decl>): void {
 
 // ----------------------------------------------------------------- the check
 
-/** Whether something sensitive is in the values of `field`, at any depth. */
-function holdsSensitive(
-	field: Field,
-	scope: Decls,
-	seen: ReadonlySet<string> = new Set(),
-): boolean {
-	if (isSensitive(field, scope)) return true;
-	if (field.kind === "variant") {
-		return Object.values(field.variants).some((target) =>
-			holdsSensitive(
-				"type" in target
-					? typeField(target.type)
-					: { kind: "inline", fields: target.fields, optional: false },
-				scope,
-				seen,
-			),
-		);
+/**
+ * Whether something sensitive is in the values of `field`, at any depth. Each
+ * declaration is read once, however often it is named, so nothing bounds the
+ * walk and no key is left unread.
+ */
+function holdsSensitive(field: Field, scope: Decls): boolean {
+	const seen = new Set<string>();
+	const pending: Field[] = [field];
+	for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+		if (isSensitive(next, scope)) return true;
+		if (next.kind === "variant") {
+			for (const target of Object.values(next.variants)) {
+				pending.push(
+					"type" in target
+						? typeField(target.type)
+						: { kind: "inline", fields: target.fields, optional: false },
+				);
+			}
+			continue;
+		}
+		const decl = declOfField(next, scope);
+		if (decl !== undefined) {
+			if (seen.has(decl.name)) continue;
+			seen.add(decl.name);
+		}
+		const inside = insideOf(next, scope);
+		if (inside === undefined) continue;
+		if (inside.sensitive.size > 0) return true;
+		for (const child of Object.values(inside.fields)) pending.push(child);
 	}
-	const decl = declOfField(field, scope);
-	if (decl !== undefined && seen.has(decl.name)) return false;
-	const inside = insideOf(field, scope);
-	if (inside === undefined) return false;
-	const within = new Set(decl === undefined ? seen : [...seen, decl.name]);
-	return (
-		inside.sensitive.size > 0 ||
-		Object.values(inside.fields).some((child) =>
-			holdsSensitive(child, scope, within),
-		)
-	);
+	return false;
 }
 
 /** Whether a text that starts with `$` is somewhere in `value`. */
@@ -764,6 +895,21 @@ export function checkView(
 		}
 	}
 	if (issues.length > told) return;
+	if (decl.tooLarge !== undefined) {
+		const { at: key, bound, largest } = decl.tooLarge;
+		if (bound === "told") return;
+		const given = view.fields[key];
+		const hint =
+			'Give the paths of what a view shows, or a nested { "view", "of" }, in place of whole records.';
+		fail(
+			["fields", key],
+			"invalid_view",
+			bound === "all"
+				? `The views of this spec give more than ${MAX_FIELDS_OF_ALL.toLocaleString("en")} fields in all, too many to check, and "${decl.name}" is the first past them. The one that gives the most is "${largest}". ${hint}`
+				: `${typeof given === "string" ? `"${given}" of "${target.name}"` : `What "${key}" gives`} is too large to check: a view gives at most ${MAX_FIELDS.toLocaleString("en")} fields, with those of the records and blueprints in it, and ${MAX_DEPTH} levels. ${hint}`,
+		);
+		return;
+	}
 	// Nothing was found wrong, so the blueprint of the view has every field.
 	for (const key of Object.keys(view.fields)) {
 		if (Object.hasOwn(decl.viewFields ?? {}, key)) continue;
@@ -791,6 +937,8 @@ export const isViewValue = (
 /** The views a `return` applies, at any depth. */
 export function viewsInReturn(value: unknown, scope: Decls): string[] {
 	if (isViewValue(value, scope)) return [value.view];
+	// What a literal holds is data, even in the shape of a view.
+	if (isLiteralEscape(value)) return [];
 	if (typeof value !== "object" || value === null) return [];
 	return Object.values(value).flatMap((item) => viewsInReturn(item, scope));
 }

@@ -906,7 +906,7 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 }
 ```
 
-`lessThan` keeps refusing once the count has passed the limit (5 sold of 3), where `notEquals` would let the sale through. Both sides must be finite numbers or both `Date`s (compared by time); anything else throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. The guard reads and then writes, so two concurrent calls can both read 2 of 3: the command that holds it sets `transaction: true`, on Postgres the `"lock": true` of the event makes the second call wait for the first, and on MySQL or libsql a unique key holds the limit (see [Lock a row](repositories.md#lock-a-row)).
+`lessThan` keeps refusing once the count has passed the limit (5 sold of 3), where `notEquals` would let the sale through. Both sides must be finite numbers or both `Date`s (compared by time); anything else throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. The guard reads and then writes, so two concurrent calls can both read 2 of 3: the command that holds it sets `transaction: true`, on Postgres the `"lock": true` of the event makes the second call wait for the first, and on libsql a unique key holds the limit (see [Lock a row](repositories.md#lock-a-row)).
 
 `"lock": true` goes on a `find` of `findById` or `findBy<Key>`: any other action, and any other value, is `invalid_lock`. A command without `"transaction": true` that may reach one, itself or through a `call`, and a job that runs such a use case by its name, are `lock_without_transaction`. A derived command that holds one gets the transaction on every provider. A provider that cannot lock (DynamoDB, libsql) is told when the code runs.
 
@@ -1114,21 +1114,21 @@ A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transact
 | `find`                            | what the action gives: the entity or nothing for `findById` and `findBy<Key>`, a list for `findMany`, a page for `findPage`, a number for `count`; with `include`, the entity and its children |
 | `build`, `change`                 | the record or entity                                                                                                 |
 | `create`, `update`, `patch`, ...  | the entity, as stored; for `patch`, or nothing                                                                       |
-| `call`                            | the response of the use case it calls                                                                                |
+| `call`                            | the response of the use case it calls, when that is written in the spec and not standard                             |
 | `run`                             | its `returns`                                                                                                        |
 | `each`                            | the list of what `collect` references                                                                                |
 
 It then reports, with the place in the step:
 
 - `unknown_key`: a path that the result of a step does not have, such as `$user.emial`;
-- `type_mismatch`: a value of another type than the one taken, one that may be missing where it is required, or an object that lacks a key;
+- `type_mismatch`: a value of another type than the one taken, one that may be missing where it is required, or an object that lacks a key. The `input` of a `call` is compared when the use case it calls is not a standard one;
 - `invalid_change_key` and `unknown_method`: a change key or a method that the record found does not have.
 
 The key of a plugin that holds the id of another entity (`teamId`, `memberId`, `invitedBy`, the `ownerId` of `ownable`) is a text or a number, by the ids of that entity. A reference to one is taken where a text or a number is: `{ "find": "teams.findById", "args": ["$invite.teamId"] }`. For a text always, such as in a `coalesce`, write `{ "expr": { "concat": ["$invite.teamId"] } }`.
 
 `ensure: "exists"`, a `when` and the `present` of a `cases` say that a value is there, as they do with [`strictSteps`](use-cases.md#strict-steps).
 
-What the spec does not tell is unknown, and nothing is reported about it: a `json`, what an `invoke` or a `service` gives, the response of a standard use case, a member that a class written by hand adds. A `run` is unknown until it declares `returns`, a field like any other, beside its `params`:
+What the spec does not tell is unknown, and nothing is reported about it: a `json`, what an `invoke` or a `service` gives, the input and the response of a standard use case, a member that a class written by hand adds. The generated code declares [`strictSteps`](use-cases.md#strict-steps), so type-checking it tells what is wrong with an `invoke` or a `call` to a standard use case. A `run` is unknown until it declares `returns`, a field like any other, beside its `params`:
 
 ```json
 {
@@ -1168,7 +1168,7 @@ Steps are a sequence, with [conditions and cases](use-cases.md#conditions-and-ca
 }
 ```
 
-Then the rule changes: when the stock is short, leave it as it is and answer `back-ordered`. That is a branch, so `Reserve` moves to code. Only `implementation` changes:
+Then the rule changes. When the stock is short, reserve the item that replaces it (`replacedBy`), or the one that replaces that, until one has enough, and answer `back-ordered` when none has. A branch would still be steps, with [`when` and `return`](use-cases.md#conditions-and-cases). This is a loop that goes on until a condition holds, which steps do not have, so `Reserve` moves to code. `Item` gains the key `"replacedBy": "id?"`, and in `Reserve` only `implementation` changes:
 
 ```json afora:useCases
 "Reserve": {
@@ -1187,7 +1187,7 @@ Then the rule changes: when the stock is short, leave it as it is and answer `ba
 	"version": 1,
 	"name": "shop",
 	"output": { "dir": "src/domain" },
-	"entities": { "Item": { "fields": { "name": "text", "stock": "integer" }, "change": ["stock"] } },
+	"entities": { "Item": { "fields": { "name": "text", "stock": "integer", "replacedBy": "id?" }, "change": ["stock"] } },
 	"repositories": { "Items": { "entity": "Item", "actions": ["findById", "update"] } },
 	"exceptions": { "ItemNotFound": { "layer": "use-case" } },
 	"useCases": {
@@ -1210,14 +1210,24 @@ import { ReserveBase } from "../domain/reserve.use-case";
 
 export class Reserve extends ReserveBase {
 	override async execute() {
-		const item = await this.dependencies.items.findById(this.input.itemId);
-		if (!item) throw new ItemNotFound({ source: "Reserve" });
-		if (item.stock < this.input.quantity) {
-			return { status: "back-ordered" as const, item };
+		const { items } = this.dependencies;
+		const { itemId, quantity } = this.input;
+		const asked = await items.findById(itemId);
+		if (!asked) throw new ItemNotFound({ source: "Reserve" });
+
+		const tried = new Set<string>();
+		let item: typeof asked | undefined = asked;
+		while (item && !tried.has(item.id)) {
+			if (item.stock >= quantity) {
+				item.change.stock(item.stock - quantity);
+				return { status: "reserved" as const, item: await items.update(item) };
+			}
+			tried.add(item.id);
+			item = item.replacedBy
+				? await items.findById(item.replacedBy)
+				: undefined;
 		}
-		item.change.stock(item.stock - this.input.quantity);
-		const saved = await this.dependencies.items.update(item);
-		return { status: "reserved" as const, item: saved };
+		return { status: "back-ordered" as const, item: asked };
 	}
 }
 ```
@@ -1620,9 +1630,9 @@ What the spec and the round trip do not cover. Each is reported by an issue or a
 - **Hand-written use cases.** With `{ "import": "../handlers/register#Register" }`, the generated `register.use-case.ts` has `export abstract class RegisterBase extends useCaseOf({...}) {}`, also re-exported by `use-cases.ts`; your class extends it and implements `execute`, and `application.ts` registers your class, once it is [known to declare what the spec does](#a-class-is-checked-against-its-spec). Import the base from `register.use-case.ts`: a handler that imports it from `use-cases.ts` works only as long as no other use case depends on that handler, since `use-cases.ts` then imports the handler. Extraction needs the `useCases.<Name>` mapping.
 - **`Register` is written by hand.** The generated `application.ts` does not augment `Register` (two generated applications in one project would conflict), so `useApplication()` is `AnyApplication` until a file of yours declares it (see [Applications](applications.md#the-started-application)). A `provider` made with `providerFrom` is code, so it is an `{ "import": ... }`; `examples/blog` declares it as `"providers": { "database": { "import": "../provider.ts#database" } }` with `"provider": "database"` (`examples/blog/src/provider.ts`).
 - **Named providers come from this spec or one it extends directly.** `"provider": "<key>"` names a key of the top-level `providers` of the spec or of a spec it `extends` directly (imported as `Providers` from its output). A key of a spec further up is reported as `unknown_provider`. A provider written as `"inMemory"` or `{ "use" }` is made when the module loads, so it is shared by every application that registers it; for one instance per application, import a `providerFrom` (`{ "import": "./audit.ts#audit" }`).
-- **`check` types the steps, but for what is code.** It knows what each step gives (see [The types of the steps](#the-types-of-the-steps)), except the result of a `run` without `returns`, of an `invoke`, of a `service` and of a `call` to a standard use case, and what a class written by hand adds to a record. It takes those as they come. The generated steps use cases declare [`strictSteps: true`](use-cases.md#strict-steps), so type-checking the generated code checks them too.
+- **`check` types the steps, but for what is code.** It knows what each step gives (see [The types of the steps](#the-types-of-the-steps)), except the result of a `run` without `returns`, of an `invoke`, of a `service` and of a `call` to a standard use case, the input of such a `call`, and what a class written by hand adds to a record. It takes those as they come. The generated steps use cases declare [`strictSteps: true`](use-cases.md#strict-steps), so type-checking the generated code checks them too.
 - **A `run` with `args` declares `params`.** `"params"` is a blueprint by name or `{ "fields": {...} }` whose fields match the `args` by position: the args are parsed before the function is called, and a wrong one throws `InvalidUseCaseStep` instead of reaching the function. `check` reports `run_without_params` for a `run` with `args` and no `params`, and `invalid_args` when the counts differ; a `run` without `args` needs no `params`. See [use cases](use-cases.md#steps).
-- **Transactions are checked at run time.** `"transaction": true` needs a provider with transactions; the provider is unknown when the spec is validated, so `commandOf` throws `InvalidCommandDeclaration` when the code runs, not `validateSpec`. A use case that reads and then writes on what it read (a count against a limit) belongs in a command with `"transaction": true`; in memory and on synchronous SQLite the calls then run one at a time, on Postgres and MySQL at the default isolation of the database, which does not stop two calls from reading the same count (on Postgres `"lock": true` on the `find` of the parent row holds the limit, on MySQL a unique key), on an asynchronous SQLite driver (libsql) the provider does not run them one at a time either, and DynamoDB refuses the flag (see [Commands](commands.md)).
+- **Transactions are checked at run time.** `"transaction": true` needs a provider with transactions; the provider is unknown when the spec is validated, so `commandOf` throws `InvalidCommandDeclaration` when the code runs, not `validateSpec`. A use case that reads and then writes on what it read (a count against a limit) belongs in a command with `"transaction": true`; in memory and on synchronous SQLite the calls then run one at a time, on Postgres at the default isolation of the database, which does not stop two calls from reading the same count (`"lock": true` on the `find` of the parent row holds the limit), on an asynchronous SQLite driver (libsql) the provider does not run them one at a time either, and DynamoDB refuses the flag (see [Commands](commands.md)).
 - **Constructs the core does not describe.** A `change` on a plugin key and the order of `plugins` are not recovered.
 - **Entity methods are written by hand.** An entity with methods names its class with `implementation` (see [Entities with methods](#entities-with-methods)); a record with methods does the same (see [Entities with methods](#entities-with-methods)), and is extracted without its class unless `imports` maps it.
 - **Generated code needs TypeScript 5.5 or newer** to type-check.

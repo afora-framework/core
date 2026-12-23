@@ -18,7 +18,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The action `patch` and the step `patch` are validated, generated and extracted back. An action an entity cannot have is `patch_unavailable`, and a key of `set` that is not a change key is `invalid_change_key` (#608).
 - The `change` step with `from`, `keys`, `clear` and `trim`, and `clear` in the one with `key` and `value`, are validated, generated and extracted back (#357).
 - A field takes `"clearable": true`, in the input of a use case: `null` is a value of it. It is `invalid_field` in a record, an entity or an environment. The clients made from contracts and the standalone validators read it; the generated `runtime.ts` of the validators has a few more lines (#418).
-- `checkSpec` gives the note `owner_not_declared`: an operation that any authenticated caller can use on an entity with an owner, with nothing in the spec that compares the two (#271).
+- `checkSpec` gives the note `owner_not_declared`: an operation that any authenticated caller can use on an entity with an owner, with nothing in the spec that compares the two. In steps it reads `findById` and the writes by an id of the input, `delete` and `restore` included (#271).
 - The generated `application.ts` refuses a use case class, named by `implementation.import`, that declares another `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent` or `limits` than the spec. The code of a spec without one does not change (#603).
 - `views`, experimental: validated (`unknown_path`, `unknown_view`, `invalid_view`, each at its place in the view), generated as `viewOf` in `views.ts`, extracted back, and the type of the response in the client and the validators. A `return` makes one with `{ "view", "of" }` (#354).
 - The client takes any value for a sensitive `json`, whose mask keeps its shape, in place of text (#354).
@@ -39,6 +39,9 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - An entity that has a name another one lists in `previousNames` is `invalid_option` (#642).
 - An entity with the plugin `apiKey` is refused in `register` and `teamCreate` as in `create` (`invalid_generic_option`, SEC-86), and so are the keys of the plugin in `change` (`plugin_conflict`) and a `tenant` of `auth.apiKey` that is in `change` (`invalid_stage_options`, SEC-88).
 - The standard use cases `apiKeyCreate` and `apiKeyRevoke`, the record plugin `apiKey` and `auth.apiKey` of a sink, all experimental, are validated (`invalid_generic_option`, `invalid_stage_options`), generated and extracted back, and `auth.apiKey` gives its repository `findById` (#642). The `auth` of `hono`, `fastify`, `express` and `elysia` is checked as the sink does when the output is built.
+- `validateSpec`, `generate` and `deriveSpec` read the views of a spec in bounded time, and a view too large to check is `invalid_view` at its field. The check that a job keeps nothing sensitive reads each type once (SEC-104).
+- `{ "literal": { "view", "of" } }` in a `return` is generated as data, not as the class of a view (#354).
+- A second value in the `args` of a `find` by `findById` or `findBy<Key>` that is no option of it, such as `{ "withDeleted": true }`, is `invalid_args`.
 - `check` tells a sensitive key that a standard use case takes where the core refuses it: in the input of a job (`sensitive_job_input`), in `limits` (`invalid_limits`) and with `idempotent` (`invalid_idempotent`) (SEC-96). It finds the same keys as the core in the input of every one of them.
 
 ## 27.2.0-beta.3 — 2026-12-22
