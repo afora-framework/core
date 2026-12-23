@@ -109,6 +109,8 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 
 ### Fixed
 
+- The tools of the MCP server that write write nothing for a call that the client cancelled, or gave up on, while it waited for its turn. The type check of `afora_generate` and the run of `afora_probe` no longer hold the calls after them, and a `dryRun` does not wait. A type check of files that another call changed meanwhile says so (`ran: false`).
+- A type check, an import of the application or a probe of the MCP server that times out ends then, also when a process it started is still running.
 - `check` refuses, with `invalid_args`, an option other than `lock` in the `args` of a `find` by `findById` or `findBy<Key>`, such as `withDeleted`: the repository refused it on every call. Read a deleted row with `findMany` and a `where`.
 - A `return` in `afora.json` that holds `{ "literal": { "view", "of" } }` is generated as the data it is, not as the view (#354).
 - The views of a spec are checked in bounded time. One that gives more than 10,000 fields, with those of the records and blueprints in it, or more than 64 levels, is `invalid_view` at its field, and so is the first that takes the views the spec declares past 100,000 fields in all. An enum, the types of a file and the currencies of an amount count one field more for each 100 values. Give the paths of what it shows, or a nested view (SEC-104).

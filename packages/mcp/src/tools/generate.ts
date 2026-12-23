@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { dirname } from "node:path/posix";
 import {
 	generate,
@@ -17,7 +19,8 @@ import {
 	targetSpec,
 	validateInProject,
 } from "../spec-file";
-import { typecheck } from "../typecheck";
+import { checkCancelled } from "../turns";
+import { type TypecheckResult, typecheck } from "../typecheck";
 import {
 	checkedResult,
 	issuesResult,
@@ -32,6 +35,30 @@ import {
 interface Generation {
 	readonly result: Json;
 	readonly generated?: WriteOutcome["generated"];
+}
+
+/**
+ * The type check of `files`, just generated. It is out of the turn of the
+ * call, so another one may write them meanwhile: then it is of neither.
+ */
+async function typecheckOf(
+	root: string,
+	files: ReturnType<typeof generate>,
+): Promise<TypecheckResult> {
+	const result = await typecheck(
+		root,
+		files.map((file) => file.path),
+	);
+	for (const { path, contents } of files) {
+		const now = await readFile(join(root, path), "utf8").catch(() => undefined);
+		if (now !== contents) {
+			return {
+				ran: false,
+				reason: `${path} changed during the type check; call afora_generate again.`,
+			};
+		}
+	}
+	return result;
 }
 
 /**
@@ -107,6 +134,7 @@ export async function generateSpecFile(
 			},
 		};
 	}
+	checkCancelled(project);
 	const result = await writeGenerated(project.root, files);
 	if (result.refused.length > 0) {
 		return {
@@ -117,13 +145,12 @@ export async function generateSpecFile(
 			},
 		};
 	}
+	// Nothing more is written: the next call need not wait for tsc.
+	project.leaveTurn?.();
 	const check =
 		args.typecheck === false
 			? { ran: false as const, reason: "Skipped (typecheck: false)." }
-			: await typecheck(
-					project.root,
-					files.map((file) => file.path),
-				);
+			: await typecheckOf(project.root, files);
 	return {
 		result: {
 			generated: true,

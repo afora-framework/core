@@ -4,6 +4,7 @@
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
+- A call that writes and is cancelled while it waits writes nothing. A type check and a probe do not hold the line, a `dryRun` takes no turn, and a command that times out ends then.
 - `mcpTools` refuses `auth.team`: give the `tenants` of the caller in an `authenticator` (#643).
 - `afora_project` gives the `teams` of an application, the `guarantees` of a change tell who owns a team, what manages it and what each role cannot do, and `afora_docs` has the cards `team-members` and `team-invitations` (#643).
 - `mcpTools` refuses `auth.apiKey`, as it does `auth.check`: give the authenticator of `apiKeysOf` in the hooks. `auth.jwt` stays required in its `auth` (#642).

@@ -12,7 +12,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Spec } from "@afora/codegen";
+import { run } from "../src/process";
 import { readSpec, validateInProject, writeSpec } from "../src/spec-file";
+import { tools } from "../src/tools";
 import { takingTurns } from "../src/turns";
 import { redactMessage, typecheck } from "../src/typecheck";
 import { type Connected, connect, makeProject, removeProject } from "./project";
@@ -590,4 +592,158 @@ describe("SEC-71: the tools that write take turns on a project", () => {
 		}
 		expect(await onDisk(dir)).toEqual(base);
 	});
+});
+
+describe("the line of the tools that write", () => {
+	const text = { fields: { title: "text" } };
+	const base = {
+		version: 1,
+		provider: "inMemory",
+		entities: { Device: { fields: { token: "text" } } },
+	};
+	const upsert = (name: string) => ({
+		kind: "entity",
+		name,
+		declaration: text,
+	});
+	const names = async (dir: string) =>
+		Object.keys(
+			JSON.parse(await Bun.file(join(dir, "afora.json")).text()).entities,
+		);
+	/** A project whose tsc runs `code`. */
+	const open = async (code: string) => {
+		const dir = await makeProject({ "afora.json": JSON.stringify(base) });
+		dirs.push(dir);
+		await rm(join(dir, "node_modules/typescript"));
+		await mkdir(join(dir, "node_modules/typescript"));
+		await writeFile(
+			join(dir, "node_modules/typescript/package.json"),
+			JSON.stringify({ name: "typescript", bin: { tsc: "tsc.js" } }),
+		);
+		await writeFile(join(dir, "node_modules/typescript/tsc.js"), code);
+		const client = await connect({ project: dir });
+		clients.push(client);
+		return { dir, client };
+	};
+	/** Holds the line of `dir` until `free` is called. */
+	const hold = (dir: string) => {
+		let free = () => {};
+		const held = new Promise<void>((resolve) => {
+			free = resolve;
+		});
+		const done = takingTurns({
+			name: "hold",
+			description: "",
+			inputSchema: {},
+			readOnly: false,
+			handle: () => held,
+		}).handle({}, { root: dir });
+		return { free, done };
+	};
+
+	test("a call cancelled or timed out while it waits writes nothing", async () => {
+		const { dir, client } = await open("");
+		const { free, done } = hold(await realpath(dir));
+		const abort = new AbortController();
+		const call = (name: string, options: object) =>
+			client.client
+				.callTool(
+					{ name: "afora_spec_upsert", arguments: upsert(name) },
+					undefined,
+					options,
+				)
+				.then(
+					() => "answered",
+					() => "rejected",
+				);
+		const cancelled = call("Cancelled", { signal: abort.signal });
+		const late = call("Late", { timeout: 50 });
+		await Bun.sleep(20);
+		abort.abort();
+		expect(await Promise.all([cancelled, late])).toEqual([
+			"rejected",
+			"rejected",
+		]);
+		free();
+		await done;
+		await client.call("afora_spec_upsert", upsert("Next"));
+		expect(await names(dir)).toEqual(["Device", "Next"]);
+	});
+
+	test("a call cancelled during its turn writes neither the spec nor the code", async () => {
+		const { dir } = await open("");
+		const root = await realpath(dir);
+		const abort = new AbortController();
+		const writing = takingTurns({
+			name: "write",
+			description: "",
+			inputSchema: {},
+			readOnly: false,
+			async handle(_args, project) {
+				await readSpec(project);
+				abort.abort();
+				await writeSpec(project, { ...base, name: "late" } as unknown as Spec);
+			},
+		}).handle({}, { root, signal: abort.signal });
+		await expect(writing).rejects.toThrow("cancelled");
+		expect(await Bun.file(join(dir, "afora.json")).text()).toBe(
+			JSON.stringify(base),
+		);
+		const generate = tools.find(({ name }) => name === "afora_generate");
+		await expect(
+			generate?.handle({}, { root, signal: abort.signal }),
+		).rejects.toThrow("cancelled");
+		expect(existsSync(join(dir, "src/domain"))).toBe(false);
+	});
+
+	test("the type check of a generation holds no write, and one of files that changed is not told", async () => {
+		// The type check ends once the file "go" is there.
+		const { dir, client } = await open(
+			`const fs = require("node:fs"); fs.writeFileSync("checking", ""); const wait = () => fs.existsSync("go") ? 0 : setTimeout(wait, 10); wait();`,
+		);
+		const generation = client.call("afora_generate");
+		while (!existsSync(join(dir, "checking"))) await Bun.sleep(5);
+		const written = await Promise.race([
+			client.call("afora_spec_upsert", upsert("Next")),
+			Bun.sleep(3000).then(() => "held"),
+		]);
+		expect(written).toMatchObject({ data: { written: true } });
+		await client.call("afora_generate", { typecheck: false });
+		await writeFile(join(dir, "go"), "");
+		const { data } = await generation;
+		expect(data.generated).toBe(true);
+		expect(data.typecheck).toEqual({
+			ran: false,
+			reason: expect.stringContaining("changed during the type check"),
+		});
+		// Unchanged files are checked as before.
+		const { data: again } = await client.call("afora_generate");
+		expect(again.typecheck.ran).toBe(true);
+	}, 20_000);
+
+	test("a dry run takes no turn", async () => {
+		const { dir, client } = await open("");
+		const { free, done } = hold(await realpath(dir));
+		const dry = await Promise.race([
+			client.call("afora_generate", { dryRun: true }),
+			Bun.sleep(3000).then(() => "held"),
+		]);
+		free();
+		await done;
+		expect(dry).toMatchObject({ data: { generated: true, dryRun: true } });
+	}, 20_000);
+
+	test("a command that timed out ends, though a process it started holds its output", async () => {
+		const started = Date.now();
+		const result = await run(
+			process.execPath,
+			[
+				"-e",
+				`const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 6000)"], { stdio: "inherit", detached: true }); child.unref(); setTimeout(() => {}, 6000);`,
+			],
+			{ cwd: import.meta.dir, timeoutMs: 700 },
+		);
+		expect(result.timedOut).toBe(true);
+		expect(Date.now() - started).toBeLessThan(4000);
+	}, 20_000);
 });
