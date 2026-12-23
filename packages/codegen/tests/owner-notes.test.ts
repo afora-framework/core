@@ -220,6 +220,52 @@ describe("owner_not_declared", () => {
 		}
 	});
 
+	test.each([10, 65])(
+		"a check of a row a call set %i keys of is no check of the row found",
+		(count) => {
+			const keys = Array.from({ length: count - 1 }, (_, index) => `k${index}`);
+			const given = (steps: object[]) => ({
+				input: { fields: { doc: "Doc" } },
+				response: { fields: { title: "text" } },
+				context: CONTEXT,
+				errors: ["NotFound"],
+				implementation: {
+					steps: [...steps, { return: { title: "$input.doc.title" } }],
+				},
+			});
+			const spec = (called: string[]) =>
+				acting(
+					finding(called.map((call) => ({ call, input: { doc: "$doc" } }))),
+					(draft) => {
+						for (const key of keys) {
+							draft.entities.Doc.fields[key] = "string?";
+							draft.entities.Doc.change.push(key);
+						}
+						draft.useCases.Act.dependencies.set = "Set";
+						draft.useCases.Act.dependencies.safe = "Safe";
+						draft.entities.Doc.change.push("ownerId");
+						draft.useCases.Set = given(
+							[...keys, "ownerId"].map((key) => ({
+								change: "$input.doc",
+								key,
+								value: key === "ownerId" ? "$context.userId" : "x",
+							})),
+						);
+						draft.useCases.Safe = given([
+							{
+								ensure: "equals",
+								value: "$input.doc.ownerId",
+								other: "$context.userId",
+								error: "NotFound",
+							},
+						]);
+					},
+				);
+			expect(paths(spec(["safe"]))).toEqual([]);
+			expect(paths(spec(["set", "safe"]))).toEqual(NOTED);
+		},
+	);
+
 	test("the notes of use cases that call each other around writes take little time", () => {
 		const depth = 30;
 		const call = { call: "next", input: { id: "$input.id" } };

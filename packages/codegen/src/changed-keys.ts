@@ -6,6 +6,8 @@ type Json = Record<string, unknown>;
 /** Any one item of a list, and any number of keys: a find gives a row, a list or a page. */
 const ITEM = "*";
 const DEEP = "**";
+/** Any place at all, for a key whose place is no longer told: more is read as set, and never less. */
+const SOMEWHERE = "***";
 
 /** A key an earlier step set, on a value a name holds or in the row it was read from. */
 export interface ChangedKey {
@@ -19,8 +21,8 @@ export interface ChangedKey {
 	readonly under: readonly string[];
 	/** Whether a `build` gave it to a value not stored yet, which is no row that was found. */
 	readonly built?: true;
-	/** Whether a `build` copied it from the row its `id` is of, which it leaves as it was. */
-	readonly kept?: true;
+	/** The entity of a `build` that copied it from the row its `id` is of, which it leaves as it was. */
+	readonly kept?: string;
 }
 
 /** A key written to the rows of an entity. */
@@ -75,7 +77,7 @@ function meets(
 	deep = false,
 ): boolean {
 	const [first, ...rest] = at;
-	if (first === undefined) return true;
+	if (first === undefined || first === SOMEWHERE) return true;
 	if (first === DEEP) {
 		return place.some((_, index) => meets(place.slice(index), rest, true));
 	}
@@ -88,10 +90,16 @@ function meets(
 }
 
 /** Where `at` is inside what is at `place`; `undefined` when it is not in it. */
-const innerOf = (place: readonly string[], at: readonly string[]) =>
-	at.length > place.length && place.every((key, index) => key === at[index])
-		? at.slice(place.length)
-		: undefined;
+function innerOf(place: readonly string[], at: readonly string[]) {
+	const told = at.indexOf(SOMEWHERE);
+	const start = told < 0 ? place.length : Math.min(told, place.length);
+	if (at.length <= start) return undefined;
+	if (place.slice(0, start).some((key, index) => key !== at[index])) {
+		return undefined;
+	}
+	// The key may be right there.
+	return at.slice(told === start ? start + 1 : start);
+}
 
 const union = <Item>(...lists: (readonly Item[])[]): Item[] => [
 	...new Set(lists.flat()),
@@ -127,9 +135,9 @@ const NOTHING_RAN: Ran = { written: [], given: [], entities: new Set() };
 /** The kinds of step that reach the rows of a repository. */
 const REACHING = ["find", "update", "patch", "increment"] as const;
 
-/** The values told of one key, and the keys told of the values a use case is given, before they are told as one. */
+/** The values told of one key, and the places told with their whole path, before they are told as one. A key is always told. */
 const MAX_VALUES = 8;
-const MAX_GIVEN = 64;
+const MAX_PLACES = 64;
 const SEVERAL = "several values";
 
 /** The items of `keys` with one per `idOf`, with no condition they ran under. */
@@ -142,13 +150,11 @@ const oneOf = <Key extends ChangedKey>(
 	).values(),
 ];
 
-/**
- * The keys written, one of each: what a use case writes twice says the same
- * to who calls it. A key written with many values is told once, so that calls
- * of calls do not multiply them.
- */
-function distinctWrites(keys: readonly WrittenKey[]): WrittenKey[] {
-	const placeOfKey = ({ to, at, key }: WrittenKey) => [to, at, key];
+/** One of each of `keys`, and one alone for a place, by `placeOfKey`, set to many values. */
+function withFewValues<Key extends ChangedKey>(
+	keys: readonly Key[],
+	placeOfKey: (key: Key) => readonly unknown[],
+): Key[] {
 	const single = oneOf(keys, (held) => [...placeOfKey(held), held.value]);
 	const values = Map.groupBy(single, (held) =>
 		JSON.stringify(placeOfKey(held)),
@@ -161,15 +167,32 @@ function distinctWrites(keys: readonly WrittenKey[]): WrittenKey[] {
 	});
 }
 
-/** The same of the keys set on what a use case was given: with too many, each key of the input is told whole. */
+/**
+ * The keys written, one of each: what a use case writes twice says the same
+ * to who calls it. A key written with many values is told once, so that calls
+ * of calls do not multiply them.
+ */
+const distinctWrites = (keys: readonly WrittenKey[]): WrittenKey[] =>
+	withFewValues(keys, ({ to, at, key }) => [to, at, key]);
+
+/**
+ * The same of the keys set on what a use case was given. With many places,
+ * those deep in a key of the input are told as somewhere in it, by the last
+ * key: calls of calls may give longer paths each time.
+ */
 function distinctGiven(keys: readonly ChangedKey[]): ChangedKey[] {
-	const single = oneOf(keys, ({ at, key, value }) => [at, key, value]);
-	if (single.length <= MAX_GIVEN) return single;
-	const whole = single.map((held) => {
-		const at = held.at.slice(0, 2);
-		return { ...held, at, key: `$${at.join(".")}`, value: SEVERAL };
+	const placeOfKey = ({ at }: ChangedKey) => at;
+	const single = withFewValues(keys, placeOfKey);
+	const places = new Set(single.map(({ at }) => JSON.stringify(at)));
+	if (places.size <= MAX_PLACES) return single;
+	const short = single.map((held) => {
+		const [input = "", name = "", ...rest] = held.at;
+		const key = rest.at(-1);
+		return rest.length < 2 || key === undefined
+			? held
+			: { ...held, at: [input, name, SOMEWHERE, key] };
 	});
-	return oneOf(whole, ({ at }) => at);
+	return withFewValues(short, placeOfKey);
 }
 
 /** What the use cases a spec declares did, read once each. */
@@ -256,13 +279,12 @@ function changesOf(
 			found.has(as) && found.get(as) !== entity ? undefined : entity,
 		);
 	}
-	/** The row whose `id` a `build` of its entity takes: what is stored is that row. */
-	const rowOf = ({ build, values }: Json): string | undefined => {
+	/** The value whose `id` a `build` takes, and the entity of its rows when it was found. */
+	const rowOf = ({ values }: Json) => {
 		const id = isObject(values) ? values.id : undefined;
 		if (!isReference(id) || !id.endsWith(".id")) return undefined;
 		const row = id.slice(0, -".id".length);
-		const entity = found.get(row.slice(1).split(".")[0] ?? "");
-		return entity !== undefined && entity === build ? row : undefined;
+		return { row, entity: found.get(row.slice(1).split(".")[0] ?? "") };
 	};
 
 	const visit = (
@@ -357,7 +379,7 @@ function changesOf(
 			changed.push({
 				...change,
 				at: [...placeOf(held, same), ...rest],
-				key: [held, ...rest].join("."),
+				key: [held, ...rest.filter((name) => name !== SOMEWHERE)].join("."),
 				value: givenBy(change.value, step.input),
 				under,
 			});
@@ -391,10 +413,18 @@ function changesOf(
 			}
 		}
 		if (step.build !== undefined && isObject(step.values)) {
-			const row = rowOf(step);
+			const from = rowOf(step);
 			for (const [key, value] of Object.entries(step.values)) {
 				const read = isReference(value) ? reading(value, nested, false) : [];
-				for (const change of read) others.push({ ...change, at: [as, key] });
+				const same = from !== undefined && value === `${from.row}.${key}`;
+				for (const { kept, ...change } of read) {
+					others.push({
+						...change,
+						at: [as, key],
+						// Still that row only when the `id` is of the same value.
+						...(same && kept === step.build ? { kept } : {}),
+					});
+				}
 				// What another built value was given is told already.
 				if (read.some(({ built }) => built)) continue;
 				others.push({
@@ -403,8 +433,8 @@ function changesOf(
 					value,
 					under,
 					built: true,
-					...(row !== undefined && value === `${row}.${key}`
-						? { kept: true }
+					...(same && from.entity !== undefined && from.entity === step.build
+						? { kept: from.entity }
 						: {}),
 				});
 			}
