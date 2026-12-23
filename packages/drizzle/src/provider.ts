@@ -31,7 +31,7 @@ import {
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { driverFailure, shielded } from "./driver-error";
-import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
+import { JSON_NULL, type JsonReader, jsonReaderOf, readOf } from "./json-column";
 import {
 	columnNameOf,
 	type Dialect,
@@ -255,13 +255,19 @@ export function versionPropertyOf(
  */
 function qualified(column: Column, dialect: Dialect): SQL {
 	const name = `${quote(getTableName(column.table))}.${quote(columnNameOf(column, dialect))}`;
-	return sql
-		.raw(
-			column.columnType === "SQLiteNumericBigInt"
-				? `cast(${name} as text)`
-				: name,
-		)
-		.mapWith(column);
+	const expr = sql.raw(
+		column.columnType === "SQLiteNumericBigInt"
+			? `cast(${name} as text)`
+			: name,
+	);
+	if (column.dataType === "json") {
+		return expr.mapWith((value: unknown) => {
+			if (value === null || value === undefined) return null;
+			const parsed = column.mapFromDriverValue(value);
+			return parsed === null ? JSON_NULL : parsed;
+		});
+	}
+	return expr.mapWith(column);
 }
 
 function mappingOf(settings: Settings, context: RepositoryContext): Mapping {
@@ -313,7 +319,15 @@ const isMissing = (value: unknown): value is null | undefined =>
 
 /** A stored value to what the column takes. */
 function toColumn(column: Column, value: unknown): unknown {
-	if (isMissing(value)) return null;
+	if (value === undefined) return null;
+	if (value === null) {
+		if (column.columnType === "PgJsonb") return sql`'null'::jsonb`;
+		if (column.columnType === "PgJson") return sql`'null'::json`;
+		if (column.columnType === "SQLiteTextJson") return sql`'null'`;
+		if (column.columnType === "SQLiteBlobJson")
+			return sql.raw("CAST('null' AS BLOB)");
+		return null;
+	}
 	if (column.dataType === "date" && typeof value === "string")
 		return new Date(value);
 	return value;
@@ -363,7 +377,8 @@ function assignedIdOf(value: unknown): unknown {
 function dataFromRow(row: Record<string, unknown>): RepositoryData {
 	const data: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(row)) {
-		if (!isMissing(value)) data[key] = fromColumn(value);
+		if (value === JSON_NULL) data[key] = null;
+		else if (!isMissing(value)) data[key] = fromColumn(value);
 	}
 	return data;
 }
