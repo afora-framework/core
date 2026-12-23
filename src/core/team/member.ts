@@ -1,5 +1,5 @@
 import type { BlueprintField } from "../blueprint/types/blueprint.interface";
-import { isIdValue } from "../entity/id";
+import { idKeyOf, isIdValue } from "../entity/id";
 import { coerceTextValues } from "../output/coerce";
 import { parseField } from "../parse/parse";
 import { inspectRepository } from "../repository/state";
@@ -46,12 +46,36 @@ export function idIn(
 		: undefined;
 }
 
+/**
+ * Whether `id` is written as the rows of a team keep it, a UUID in lower
+ * case. Where ids are any text, one that differs only in its case is another
+ * row, and must not pass for the one the rows name.
+ */
+export const isKeptId = (id: Id): boolean =>
+	typeof id === "number" || idKeyOf(id) === id;
+
+const keptIdIn = (
+	repository: AnyRepository,
+	value: unknown,
+	source: string,
+): Id | undefined => {
+	const id = idIn(repository, value, source);
+	return id !== undefined && isKeptId(id) ? id : undefined;
+};
+
 /** The id of the account `subject` names, as the accounts of `team` store it. */
 export const accountIdOf = (
 	team: AnyTeam,
 	subject: unknown,
 	source: string,
-): Id | undefined => idIn(team.accounts, subject, source);
+): Id | undefined => keptIdIn(team.accounts, subject, source);
+
+/** The id of the tenant `value` names, as the tenants of `team` store it. */
+export const teamIdOf = (
+	team: AnyTeam,
+	value: unknown,
+	source: string,
+): Id | undefined => keptIdIn(team.teams, value, source);
 
 /**
  * The member `account` is of the team `teamId`, in one read of one row. It
@@ -63,6 +87,7 @@ export async function findMember<Member extends StoredMember>(
 	teamId: Id,
 	account: Id,
 ): Promise<Member | undefined> {
+	if (!isKeptId(teamId) || !isKeptId(account)) return undefined;
 	const membership = membershipOf(teamId, account);
 	const [found] = await members.findMany({
 		where: { teamId, membership },

@@ -4,6 +4,7 @@ import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
 import { currentTime } from "../../core/clock";
 import { Forbidden } from "../../core/output/exceptions";
+import { inspectRepository } from "../../core/repository/state";
 import { TeamInviteNotSent } from "../../core/team/exceptions";
 import { idIn } from "../../core/team/member";
 import type { AnyTeam } from "../../core/team/types/team.interface";
@@ -16,8 +17,12 @@ import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interfa
 import type { UseCaseDependency } from "../../core/use-case/use-case";
 import { Email } from "../properties/contact";
 import { enumOf } from "../properties/enum";
-import { OwnerId } from "../properties/identity";
-import { BooleanProperty, StringProperty } from "../properties/primitives";
+import { CallerId } from "../properties/identity";
+import {
+	BooleanProperty,
+	Integer,
+	StringProperty,
+} from "../properties/primitives";
 import { DateTime } from "../properties/time";
 import { type RunOptions, refuseIdempotent } from "./auth";
 import {
@@ -28,6 +33,7 @@ import {
 	isLive,
 	written,
 } from "./invitations";
+import { emailsAmong, filled, namedIn } from "./invite-message";
 import {
 	failureOf,
 	type MailSender,
@@ -72,8 +78,8 @@ const DAY = 24 * 60 * 60;
 const LIFE = 7 * DAY;
 const SHORTEST_LIFE = 60 * 60;
 const LONGEST_LIFE = 30 * DAY;
-/** How many invitations `teamInvitations` gives, the last to expire first. */
-const MOST = 50;
+/** The most invitations a page of `teamInvitations` reads. */
+const MAX_LIMIT = 100;
 
 const SUBJECT = "You are invited to a team";
 const TEXT =
@@ -136,22 +142,6 @@ function outsiderKeyOf(
 	}
 	return callerKeyOf(target, options, team);
 }
-
-/** Who calls, as an account; a key of an API, or an account that is gone, is refused. */
-const accountReader =
-	(rules: ReturnType<typeof rulesOf>) =>
-	async (
-		subject: unknown,
-		{ dependencies }: RunOptions,
-	): Promise<Readonly<Record<string, unknown>>> => {
-		const accounts = dependencies.accounts as {
-			findById(id: Id): Promise<Readonly<Record<string, unknown>> | undefined>;
-		};
-		return (
-			(await accounts.findById(rules.accountOf(subject))) ??
-			rules.forbidden("tenant")
-		);
-	};
 
 /** Invites an email to the team of the call. */
 export const teamInvite = useCasePluginOf<"teamInvite", TeamInviteMaker>(
@@ -235,7 +225,7 @@ export const teamInvite = useCasePluginOf<"teamInvite", TeamInviteMaker>(
 				})),
 				context: fields(() => ({
 					[team.context]: target.field("id").field,
-					[callerKey]: OwnerId,
+					[callerKey]: CallerId,
 				})),
 				dependencies: joinDependencies(
 					target,
@@ -303,6 +293,9 @@ export const teamInviteSend = useCasePluginOf<
 			subject: SUBJECT,
 			text: TEXT,
 		});
+		const accounts = useCaseTargetOf(team.accounts, meta.name as string);
+		const named = namedIn(target, accounts, message);
+		const emails = emailsAmong(target, accounts, named);
 		const { mail } = options;
 		if (!isService(mail)) {
 			return target.unavailable(
@@ -318,10 +311,32 @@ export const teamInviteSend = useCasePluginOf<
 				const found = await repository.findById(id);
 				return found !== undefined && isLive(found) ? found : undefined;
 			};
+			const open = await find();
+			if (open === undefined) return;
+			const { repository: teams, accounts: people } = run.dependencies as {
+				readonly [Name in "repository" | "accounts"]?: {
+					findById(
+						id: Id,
+					): Promise<Readonly<Record<string, unknown>> | undefined>;
+				};
+			};
+			const invitingTeam =
+				named.team.size > 0 ? await teams?.findById(open.teamId) : undefined;
+			const inviter =
+				named.inviter.size > 0
+					? await people?.findById(open.invitedBy)
+					: undefined;
+			// Gone, so nobody could accept: there is nothing to say of them.
+			if (
+				(named.team.size > 0 && invitingTeam === undefined) ||
+				(named.inviter.size > 0 && inviter === undefined)
+			) {
+				return;
+			}
 			// Of two runs of the job, the link of the last one works. Gone when it
 			// was revoked, replaced or accepted, or has expired.
 			const sealed = await written(
-				await find(),
+				open,
 				(row) => {
 					row.seal(digest);
 					return repository.update(row);
@@ -331,12 +346,13 @@ export const teamInviteSend = useCasePluginOf<
 			if (sealed === undefined) return;
 			const link = `${url}#token=${encodeURIComponent(String(sealed.id))}.${secret}`;
 			try {
+				const values = { role: sealed.role, team: invitingTeam, inviter };
 				await (run.dependencies.mail as MailSender).send({
 					...message,
+					subject: filled(message.subject, values, emails),
 					to: sealed.email,
-					// In the fragment, which no server gets nor logs. As a function:
-					// a replacement text would read `$`.
-					text: message.text.replaceAll("{link}", () => link),
+					// In the fragment, which no server gets nor logs.
+					text: filled(message.text, { ...values, link }, emails),
 				});
 			} catch (error) {
 				throw new TeamInviteNotSent({
@@ -354,6 +370,7 @@ export const teamInviteSend = useCasePluginOf<
 			dependencies: {
 				repository: target.repository,
 				invitations: team.invitations,
+				...(named.inviter.size > 0 ? { accounts: team.accounts } : {}),
 				mail: mail as UseCaseDependency,
 			},
 			errors: distinct(notFound, TeamInviteNotSent),
@@ -385,6 +402,12 @@ export const teamInvitations = useCasePluginOf<
 				`the team "${team.name}" has no verified: anyone may sign up with the email of someone else, and would see their invitations`,
 			);
 		}
+		const actions = inspectRepository(team.invitations)?.actions ?? [];
+		if (!actions.includes("findCursor")) {
+			target.unavailable(
+				`the repository of the invitations of the team "${team.name}" needs the action "findCursor", which gives them in pages`,
+			);
+		}
 		const shown = keysOf(target, options, "show");
 		for (const { key, sensitive, kind } of shown) {
 			if (sensitive || kind !== "property") {
@@ -398,44 +421,75 @@ export const teamInvitations = useCasePluginOf<
 				'with show, the repository needs the action "findMany"',
 			);
 		}
-		const accountOf = accountReader(rulesOf(team, meta.name as string));
-		const list = async (subject: unknown, run: RunOptions) => {
-			const { email, [proven]: known } = await accountOf(subject, run);
-			if (known !== email) return [];
-			const open = await invitationsIn(run).findMany({
+		const { liveAccountOf } = rulesOf(team, meta.name as string);
+		type Row = Readonly<Record<string, unknown>>;
+		const inOneRead = target.actions.includes("findMany");
+		/** The teams of `open` that are there, by id. */
+		const teamsOf = async (
+			open: readonly Invitation[],
+			{ dependencies }: RunOptions,
+		): Promise<ReadonlyMap<unknown, Row>> => {
+			const ids = [...new Set(open.map(({ teamId }) => teamId))];
+			if (ids.length === 0) return new Map();
+			const teams = dependencies.repository as {
+				findById(id: Id): Promise<Row | undefined>;
+				findMany(query: object): Promise<readonly Row[]>;
+			};
+			const found = inOneRead
+				? await teams.findMany({ where: { id: { in: ids } } })
+				: await Promise.all(ids.map((id) => teams.findById(id)));
+			return new Map(
+				found.flatMap((row) =>
+					row === undefined || row.isDeleted === true ? [] : [[row.id, row]],
+				),
+			);
+		};
+		const list = async (
+			subject: unknown,
+			{ limit, after }: { readonly limit?: number; readonly after?: string },
+			run: RunOptions,
+		) => {
+			const { email, [proven]: known } = await liveAccountOf(subject, run);
+			if (known !== email) return { items: [], next: undefined };
+			const repository = run.dependencies.invitations as {
+				findCursor(query: object): Promise<{
+					readonly items: readonly Invitation[];
+					readonly next: string | undefined;
+				}>;
+			};
+			// The last to expire first: past one that expired, all have.
+			const page = await repository.findCursor({
 				where: { email },
 				orderBy: [{ key: "expiresAt", direction: "desc" }],
-				limit: MOST,
+				...(limit === undefined ? {} : { limit }),
+				...(after === undefined ? {} : { after }),
 			});
-			const items = open
-				.filter((item) => item.email === email && isLive(item))
-				.map(({ id, teamId, role, expiresAt }) => ({
-					id,
-					teamId,
-					role,
-					expiresAt,
-				}));
-			if (shown.length === 0 || items.length === 0) return items;
-			const teams = run.dependencies.repository as {
-				findMany(
-					query: object,
-				): Promise<readonly Readonly<Record<string, unknown>>[]>;
-			};
-			const found = await teams.findMany({
-				where: { id: { in: [...new Set(items.map(({ teamId }) => teamId))] } },
-			});
-			return items.flatMap((item) => {
-				const row = found.find(({ id }) => id === item.teamId);
-				// A team that was deleted invites nobody.
+			const live = page.items.filter(isLive);
+			const open = live.filter((row) => row.email === email);
+			const teams = await teamsOf(open, run);
+			const items = open.flatMap(({ id, teamId, role, expiresAt }) => {
+				const row = teams.get(teamId);
+				// A team that was deleted invites nobody: the page is shorter.
 				if (row === undefined) return [];
 				const given = shown.filter(({ key }) => row[key] !== undefined);
 				return [
 					{
-						...item,
-						team: Object.fromEntries(given.map(({ key }) => [key, row[key]])),
+						id,
+						teamId,
+						role,
+						expiresAt,
+						...(shown.length === 0
+							? {}
+							: {
+									team: Object.fromEntries(
+										given.map(({ key }) => [key, row[key]]),
+									),
+								}),
 					},
 				];
 			});
+			const ended = live.length < page.items.length;
+			return { items, next: ended ? undefined : page.next };
 		};
 		const invitations = useCaseTargetOf(team.invitations);
 		const item = fields(() => ({
@@ -453,9 +507,15 @@ export const teamInvitations = useCasePluginOf<
 		}));
 		return {
 			...meta,
-			blueprint: fields(() => ({})),
-			response: fields(() => ({ items: listOf(item as never) })),
-			context: fields(() => ({ [callerKey]: OwnerId })),
+			blueprint: fields(() => ({
+				limit: optionalOf(Integer.with({ min: 1, max: MAX_LIMIT })),
+				after: optionalOf(StringProperty),
+			})),
+			response: fields(() => ({
+				items: listOf(item as never),
+				next: optionalOf(StringProperty),
+			})),
+			context: fields(() => ({ [callerKey]: CallerId })),
 			dependencies: {
 				repository: target.repository,
 				accounts: team.accounts,
@@ -466,10 +526,10 @@ export const teamInvitations = useCasePluginOf<
 				{
 					run: "listInvitations",
 					fn: list,
-					args: [`$context.${callerKey}`],
-					as: "items",
+					args: [`$context.${callerKey}`, "$input"],
+					as: "page",
 				},
-				{ return: { items: "$items" } },
+				{ return: { items: "$page.items", next: "$page.next" } },
 			],
 		};
 	},
@@ -511,7 +571,6 @@ export const teamJoin = useCasePluginOf<"teamJoin", TeamJoinMaker>("teamJoin", {
 		);
 		const as = asOf(target, options);
 		const rules = rulesOf(team, name);
-		const accountOf = accountReader(rules);
 		type Input = { readonly token?: string; readonly id?: Id };
 
 		/** The invitation of the input, when it is open and the caller's; `undefined` for any refusal. */
@@ -520,7 +579,7 @@ export const teamJoin = useCasePluginOf<"teamJoin", TeamJoinMaker>("teamJoin", {
 			subject: unknown,
 			run: RunOptions,
 		): Promise<Invitation | undefined> => {
-			const account = await accountOf(subject, run);
+			const account = await rules.liveAccountOf(subject, run);
 			const { token } = input;
 			if ((token === undefined) === (input.id === undefined)) return undefined;
 			const given = token === undefined ? input : partsOf(token);
@@ -591,7 +650,7 @@ export const teamJoin = useCasePluginOf<"teamJoin", TeamJoinMaker>("teamJoin", {
 							},
 			),
 			response: fields(() => ({ [as]: memberEntity(team) })),
-			context: fields(() => ({ [callerKey]: OwnerId })),
+			context: fields(() => ({ [callerKey]: CallerId })),
 			dependencies: joinDependencies(
 				target,
 				{

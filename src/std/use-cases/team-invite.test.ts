@@ -4,7 +4,9 @@ import {
 	applicationOf,
 	blueprintOf,
 	commandOf,
+	ExceptionLayers,
 	entityOf,
+	exceptionOf,
 	inMemoryProvider,
 	Key,
 	outputOf,
@@ -27,10 +29,17 @@ const ROLES = {
 type Role = keyof typeof ROLES;
 interface Message {
 	readonly to: string;
+	readonly subject: string;
 	readonly text: string;
 }
 const Mail = serviceOf<{ send(message: Message): Promise<unknown> }>("mail");
 const HOUR = 60 * 60 * 1000;
+
+const AlreadyInvited = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "AlreadyInvited",
+	message: "This email has an open invitation.",
+});
 
 /** The declarations, of entities of their own: each has one team. */
 function declare({ verified = true }: { readonly verified?: boolean } = {}) {
@@ -71,11 +80,18 @@ function declare({ verified = true }: { readonly verified?: boolean } = {}) {
 	});
 	const Invitations = repositoryOf({
 		entity: Invitation,
-		actions: ["findById", "findMany", "create", "update", "delete"],
+		actions: [
+			"findById",
+			"findMany",
+			"findCursor",
+			"create",
+			"update",
+			"delete",
+		],
 	});
 	const TeamInvitations = repositoryOf({
 		entity: Invitation,
-		actions: ["findById", "findPage", "create", "update", "delete"],
+		actions: ["findById", "findMany", "findPage", "create", "update", "delete"],
 		scope: { key: "teamId", context: "workspaceId" },
 	});
 	const settings = {
@@ -122,6 +138,8 @@ interface Hooks {
 		},
 	) => unknown;
 	readonly send?: () => Promise<void>;
+	readonly message?: { readonly subject?: string; readonly text?: string };
+	readonly beforeInvite?: boolean;
 }
 
 /** An application with a workspace and its owner. */
@@ -138,6 +156,7 @@ async function crowd(
 		team: Crew,
 		mail: Mail,
 		url: "https://app.example/join",
+		...hooks.message,
 	});
 	const Crews = commandOf({
 		name: "Crews",
@@ -146,7 +165,21 @@ async function crowd(
 			create: ctx.teamCreate(Workspaces, options),
 			role: ctx.teamRole(Workspaces, options),
 			remove: ctx.teamRemove(Workspaces, options),
-			invite: ctx.teamInvite(Workspaces, { ...options, job: "sendInvite" }),
+			invite: ctx.teamInvite(Workspaces, {
+				...options,
+				job: "sendInvite",
+				dependencies: { sent: TeamInvitations },
+				throws: [AlreadyInvited],
+				before: async ({ input, dependencies }) => {
+					if (!hooks.beforeInvite) return;
+					const [open] = await dependencies.sent.findMany({
+						where: { email: input.email },
+					});
+					if (open && new Date(open.expiresAt).getTime() > time.now) {
+						throw new AlreadyInvited({ source: "Invite" });
+					}
+				},
+			}),
 			mine: ctx.teamInvitations(Workspaces, { ...options, show: ["title"] }),
 			join: ctx.teamJoin(Workspaces, {
 				...options,
@@ -353,6 +386,92 @@ describe("teamInvite (#643)", () => {
 		const keys = async (name: string) =>
 			Object.keys((await app.invite(app.boss, name, "reader")).item.toJSON());
 		expect(await keys("ana")).toEqual(await keys("nobody"));
+	});
+});
+
+describe("the message of an invitation (#643)", () => {
+	const message = {
+		subject: "{inviter.email} invites you to {team.title}",
+		text: "Join {team.title} as {role}, says {inviter.email}: {link}",
+	};
+	const named = async (title: string) => {
+		const app = await crowd({ message });
+		const { Workspaces } = app.App.repositories;
+		const { item } = await app.run(
+			"create",
+			{ title, plan: "gold" },
+			{ context: { userId: app.boss } },
+		);
+		expect(await Workspaces.findById(item.id)).toBeDefined();
+		await app.run(
+			"invite",
+			{ email: "ana@example.com", role: "writer" },
+			{ context: { userId: app.boss, workspaceId: item.id } },
+		);
+		await app.App.deliveries.drain();
+		return app.outbox[0] as Message;
+	};
+
+	test("says the team, the role and who invites (#643)", async () => {
+		const { subject, text } = await named("Acme Inc.");
+		expect(subject).toBe("boss@example.com invites you to Acme Inc.");
+		expect(text).toMatch(
+			/^Join Acme Inc\. as writer, says boss@example\.com: https:\/\/app\.example\/join#token=\S+$/,
+		);
+	});
+
+	test("a value is one line, and never a link nor a placeholder (#643)", async () => {
+		for (const [title, shown] of [
+			["A\r\nBcc: eve@evil.com", "A Bcc: eve at evil. com"],
+			["see https://evil.com/x", "see https evil. com x"],
+			["evil\u200b.com \u202egnp", "evil . com gnp"],
+			["evil。com／x", "evil。 com x"],
+			["{link} {inviter.email} $& $1", "{link} {inviter. email} $& $1"],
+			["x".repeat(500), `${"x".repeat(99)}…`],
+		] as const) {
+			const { subject, text } = await named(title);
+			expect(subject).toBe(`boss@example.com invites you to ${shown}`);
+			expect(text.startsWith(`Join ${shown} as writer`)).toBe(true);
+			expect(text.match(/#token=/g)).toHaveLength(1);
+		}
+	});
+
+	test("a key that is not there, sensitive or misspelled is refused (#643)", () => {
+		const { Workspaces, team } = declare();
+		const Crew = team();
+		const send = (given: { subject?: string; text?: string }) => () =>
+			ctx.teamInviteSend(Workspaces, {
+				name: "Send",
+				team: Crew,
+				mail: Mail,
+				url: "https://app.example/join",
+				...given,
+			});
+		for (const subject of [
+			"{link}",
+			"{team}",
+			"{team.name}",
+			"{team.plan}",
+			"{inviter.provenEmail}",
+			"{sender.email}",
+		]) {
+			expect(send({ subject })).toThrow();
+		}
+		expect(send({ text: "{link} {team.plan}" })).toThrow();
+		expect(send({ subject: "{team.title} {role} { a } {}" })).not.toThrow();
+	});
+});
+
+describe("teamInvite with a before of the application (#643)", () => {
+	test("refuses a second invitation while the first is open (#643)", async () => {
+		const app = await crowd({ beforeInvite: true });
+		await app.invite(app.boss, "ana", "writer");
+		expect(await refusal(app.invite(app.boss, "ana", "reader"))).toContain(
+			"AlreadyInvited",
+		);
+		expect(await app.Invitations.findMany({})).toHaveLength(1);
+		app.time.now += 8 * 24 * HOUR;
+		expect(await refusal(app.invite(app.boss, "ana", "reader"))).toBe("done");
 	});
 });
 
@@ -573,7 +692,14 @@ describe("teamJoin (#643)", () => {
 		});
 		const Letters = repositoryOf({
 			entity: Letter,
-			actions: ["findById", "findMany", "create", "update", "delete"],
+			actions: [
+				"findById",
+				"findMany",
+				"findCursor",
+				"create",
+				"update",
+				"delete",
+			],
 		});
 		const Other = teamOf({
 			...one.settings,
@@ -692,7 +818,14 @@ describe("teamJoin (#643)", () => {
 		) {}
 		const Names = repositoryOf({
 			entity: Named,
-			actions: ["findById", "findMany", "create", "update", "delete"],
+			actions: [
+				"findById",
+				"findMany",
+				"findCursor",
+				"create",
+				"update",
+				"delete",
+			],
 		});
 		// Nothing gives one its id, so it is refused rather than fail on a call.
 		expect(
@@ -722,7 +855,14 @@ describe("the declaration of invitations (#643)", () => {
 			invitations(
 				repositoryOf({
 					entity: Loose,
-					actions: ["findById", "findMany", "create", "update", "delete"],
+					actions: [
+						"findById",
+						"findMany",
+						"findCursor",
+						"create",
+						"update",
+						"delete",
+					],
 				}),
 			),
 		).toContain("versioned");

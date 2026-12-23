@@ -82,6 +82,9 @@
 - `auth.team` finds its repository also in a sink with no `auth.check` nor `auth.apiKey` (#643).
 - `keys` of `teamOf`, and the option `team` of `apiKeyCreate`: the API keys of a member end when they leave, and those a lower role could not make end with the change (#643).
 - **Invitations,** with the settings `invitations` and `verified` of `teamOf` and the record plugin `teamInvitation`: `teamInvite` invites an email with a role, `teamInviteSend` sends the link in a job, `teamInvitations` lists those of the caller, and `teamJoin` accepts one, once, by its link or by a proven email. An invitation ends when who sent it could not send it now. See [Inviting](docs/teams.md#inviting) (#643).
+- The `subject` and `text` of `teamInviteSend` may say the role, and keys of the team and of who invites: `{role}`, `{team.<key>}` and `{inviter.<key>}`. A value is one line and never becomes a link (#643).
+- `auth.team` also reads the team of the call: one that was deleted gives nobody a scope. An `apiKeyCreate` with `team` refuses an account that is gone (#643).
+- **A team keeps apart what rows left behind could join** (#643). `teamCreate` refuses an id that still has members, invitations or keys; an id is told by its case; `restore` is refused over an API key, and a deleted key no longer stops `teamRemove` and `teamRole`; `teamInvitations` gives pages (`limit`, `after` and `next`), so its repository of invitations needs `findCursor`, and leaves out deleted teams; a standard use case over an entity that holds a member or an invitation needs a relation scoped by its team; and `app.migrate` moves renamed members, invitations and API keys only with `destructive: true`.
 - An `afora.json` declares them in `teams`, and `app.describe()` gives the teams its use cases name (#643).
 
 ### API keys
@@ -97,6 +100,7 @@
 ### Also new
 
 - A new example, [`examples/rental`](examples/rental/README.md): an equipment rental shop declared in one `afora.json`, whose use cases are all steps (#364).
+- A new example, [`examples/team`](examples/team/README.md): a shared workspace of documents with roles of its own, invitations and API keys, declared in one `afora.json` (#642, #643).
 - `checkedUseCase` in `@afora/core/experimental`: the comparison that generated code calls (#603).
 - **A note for an access that may lack an owner.** `owner_not_declared` names a standard use case, or one of steps, that any authenticated caller can use on an entity with an owner, when nothing in the spec compares the two. `afora_project`, `afora_spec_validate`, the receipt and the command line give it; the spec stays valid. The `owner` option of a standard use case, a step that compares the owner with the caller, or `scopes` in the `access` silences it (#271).
 - `Url.with({ hosts: "public" })`, for a URL the server fetches: `localhost`, names with no dot or under `.local`, `.localdomain`, `.internal`, `.home.arpa` and `.service.arpa`, and loopback, link-local, private and reserved addresses, however written, are rejected with the new issue code `private_host`. It reads the text and does not resolve names. In `afora.json`, the `with` of `url` takes `hosts`, and `protocols` too (#275).

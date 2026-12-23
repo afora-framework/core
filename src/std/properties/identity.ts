@@ -68,6 +68,19 @@ export class OwnerId extends propertyOf({
 }) {}
 
 /**
+ * Who calls, as a token says it: an `OwnerId` kept as it is written, so that
+ * two accounts whose ids differ only in their case are not one. @internal
+ */
+export class CallerId extends propertyOf({
+	name: "ownerId",
+	schema: Type.Union([
+		Type.String({ minLength: 1, maxLength: 256 }),
+		Type.Integer({ minimum: 1 }),
+	]),
+	default: "01a173d2-051c-77bb-8166-a371e999573e",
+}) {}
+
+/**
  * The `id` option of an entity whose ids are UUIDs of any version (a v4
  * loaded from an existing database included), lower-cased; a new entity
  * still gets a UUID v7 from the configured generator, e.g.

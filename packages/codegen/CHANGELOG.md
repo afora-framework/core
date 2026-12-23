@@ -5,10 +5,14 @@
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - `check` lets steps leave out the keys the plugins `teamMember` and `teamInvitation` derive, and knows the keys of plugins that hold the id of another entity: text or number, taken where either is (#610).
+- A use case that a job runs and that has no `route` no longer gets the warning `internal_use_case`: that is how the docs declare it (#642).
 - The record plugin `teamMember` is known: a standard use case that would read the members of every team, or go around the rules of a team, is `invalid_generic_option` (#643).
 - **`teams` in an `afora.json`,** experimental: who is in a tenant and with which role, for `teamCreate`, `teamRole` and `teamRemove`, which name a team in the option `team`. It is validated (`invalid_team`), generated into `teams.ts`, inherited, and extracted back (#643).
 - `invitations` and `verified` of a team, and `teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin`, are checked, generated and extracted. The warning `team_invite_without_limits` tells a `teamInvite` that sends as many emails as its caller asks for (#643).
 - The warning `team_scope_without_role` tells of a scope that no role of a team has, with the nearest name, and `team_roles_not_read` of a sink that gives no member the scopes of their role. `tenant_from_header` leaves out the use cases of a team that read the member who calls (#643).
+- `restore` over an entity with `apiKey`, and a standard use case whose repository reaches the members or invitations of every team by its `relations`, are `invalid_generic_option`, as the core refuses them (#643).
+- `teamInvitations` needs `findCursor` in the repository of the invitations, derived when its `actions` are left out (#643).
+- The placeholders in the `subject` and `text` of `teamInviteSend` are checked by name (#643).
 - `keys` of a team, the option `team` of `apiKeyCreate` and `auth.team` of a sink are checked, generated and extracted. The warning `team_without_keys` tells an output that takes the API keys of a team that does not end them, and `team_without_authentication` one with `auth.team` and no `auth.jwt` (#643).
 - The note `owner_not_declared` does not count a check of a key that an earlier step set.
 - The action `patch` and the step `patch` are validated, generated and extracted back. An action an entity cannot have is `patch_unavailable`, and a key of `set` that is not a change key is `invalid_change_key` (#608).
