@@ -1,3 +1,4 @@
+import { isFixedByApiKey } from "./api-key";
 import {
 	catalog,
 	identityKeysOf,
@@ -11,7 +12,7 @@ import { checkDelivery } from "./delivery";
 import { whyNoActions } from "./derive";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
-import { checkEntitySchema } from "./entity-schema";
+import { checkEntitySchema, checkPreviousNames } from "./entity-schema";
 import {
 	entitiesIn,
 	fieldsOfDecl,
@@ -916,6 +917,7 @@ function checkRecord(
 
 	if (owner === "entity") {
 		checkEntitySchema(decl.name, decl.spec, path, issues);
+		checkPreviousNames(decl, path, scope, issues);
 		if (fields) checkEntitySequences(decl, fields, path, scope, issues);
 	}
 	if (fields) checkRecordDerive(decl, fields, path, scope, issues);
@@ -1016,6 +1018,14 @@ function checkRecord(
 						here,
 						"change_identity",
 						`"${key}" is part of the identity of an entity and cannot be changed (no change.${key}).`,
+					),
+				);
+			} else if (option === "change" && isFixedByApiKey(key, seenPlugins)) {
+				issues.push(
+					issue(
+						here,
+						"plugin_conflict",
+						`"${key}" is a key of the plugin "apiKey", which only "apiKeyCreate" and "apiKeyRevoke" write: it cannot be in the "change" of "${decl.name}".`,
 					),
 				);
 			} else if (

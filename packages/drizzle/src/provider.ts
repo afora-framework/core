@@ -476,14 +476,35 @@ function equality(column: Column, value: unknown): SQL {
 		: eq(column, toColumn(column, value));
 }
 
+/**
+ * The bits of the integer columns of Postgres, which refuses a query with a
+ * number out of their range. By the kind of column: a custom one over an
+ * integer may store another number than the one it is given.
+ */
+const INTEGER_BITS: Readonly<Record<string, number>> = {
+	PgSmallInt: 16,
+	PgSmallSerial: 16,
+	PgInteger: 32,
+	PgSerial: 32,
+};
+
+/** Whether a row can hold `value` in `column`: not a number out of the range of its integer type. */
+function canHold(column: Column, value: unknown): boolean {
+	const bits = INTEGER_BITS[column.columnType];
+	if (bits === undefined || typeof value !== "number") return true;
+	const limit = 2 ** (bits - 1);
+	return value >= -limit && value < limit;
+}
+
 function conditionOf(column: Column, condition: unknown): SQL {
-	// A missing value (`undefined` or `null`), also inside `in`, matches no row.
+	// A missing value (`undefined` or `null`), also inside `in`, matches no row,
+	// and neither does one the column cannot hold.
 	if (!isIn(condition))
-		return isMissing(condition)
+		return isMissing(condition) || !canHold(column, condition)
 			? sql`1 = 0`
 			: eq(column, toColumn(column, condition));
 	const present = condition.in
-		.filter((value) => !isMissing(value))
+		.filter((value) => !isMissing(value) && canHold(column, value))
 		.map((value) => toColumn(column, value));
 	return present.length > 0 ? inArray(column, present) : sql`1 = 0`;
 }

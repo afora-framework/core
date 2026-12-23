@@ -85,7 +85,11 @@
 ### API keys
 
 - **`apiKeyCreate` and `apiKeyRevoke`** are standard use cases, experimental, over an entity with the record plugin `apiKey`. The first answers `{ item, key }` once and stores a digest: a caller gives a key only scopes they hold, in the tenant of the call when the repository has a `scope`. `prefix`, `scopes` and `maxLife` are its options. See [API keys](docs/auth.md#api-keys) (#642).
-- **`auth.apiKey: { repository, header?, tenant? }`** of the HTTP sinks takes those keys, alone or beside `auth.jwt`, which is now optional in `auth`. The caller is `apiKey:<id>`, with the scopes of the key, in its tenant when it has one. A key that is unknown, revoked or expired is a 401 on the next request. Code that reads `options.auth.jwt` of `HttpOptions` may need a check (#642).
+- **`auth.apiKey: { repository, header?, tenant? }`** of the HTTP sinks takes those keys, alone or beside `auth.jwt`, which is now optional in `auth`. The caller is `apiKey:<Entity>:<id>`, with the scopes of the key, in its tenant when it has one. A key that is unknown, revoked or expired is a 401 on the next request. Code that reads `options.auth.jwt` of `HttpOptions` may need a check (#642).
+- A key stops when its entity is deleted, whichever repository reads it (SEC-84), and when its row changes tenant (SEC-88). The keys of two entities are two callers, whatever their ids (SEC-85).
+- Only `apiKeyCreate` makes an entity with the plugin `apiKey` (SEC-86), and no class of one lists the keys of the plugin in `change` (SEC-88). `auth.apiKey` refuses a `tenant` that is in `change`.
+- `apiKeyRevoke` holds the row of a key that other calls write, in a command with `transaction: true` over a provider with locks, and tries more times elsewhere (SEC-87).
+- A key still works after its entity (`previousNames`) or the key of its tenant (`renamedFrom`) is renamed (#642).
 - `apiKeysOf({ repository, tenant? })` reads the keys in the other sinks, with `verify` and `authenticator`, as `jwtOf` has (#642).
 
 ### Also new
@@ -97,6 +101,8 @@
 
 ### Fixed
 
+- An application refuses an entity that has a name another one lists in `previousNames`, whose rows `app.migrate` would move to the other (`InvalidApplicationDeclaration`) (#642).
+- `auth.check` also reads `deletedAt` of the entity (SEC-89).
 - `@afora/drizzle`: a repository with a `scope` over a key of any id, such as the `ownerId` of `ownable`, found no row of its tenant, since that key is stored as JSON. It now reads and writes them (#643).
 - A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).
 - Under `strictSteps`, `{ and: [{ exists: "$found" }, { eq: [...] }] }` says that `$found` is there, as an `and` of only `exists` did. So do `ensure: "exists"` for a path (`"$input.nick"`), an `exists` of an item of a list (`"$found.0"`) and a `cases` whose `absent` returns, for the steps after (#295).

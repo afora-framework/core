@@ -99,7 +99,7 @@ const REFUSED = "Unauthenticated";
 async function readsInItsTenant(provider: Provider) {
 	const { read, made, scopes, clock } = await build(provider);
 	expect(await read(made.key)).toEqual({
-		subject: `apiKey:${made.item.id}`,
+		subject: `apiKey:TeamKey:${made.item.id}`,
 		scopes: [],
 		tenants: { a: scopes },
 		claims: { teamId: "a" },

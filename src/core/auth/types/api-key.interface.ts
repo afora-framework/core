@@ -21,7 +21,7 @@ export interface ApiKeysOptions {
 /** Reads the API keys `apiKeyCreate` makes (see `apiKeysOf`). */
 export interface ApiKeys {
 	/**
-	 * The caller a key stands for, its subject `apiKey:<id>`. Rejects with
+	 * The caller a key stands for, its subject `apiKey:<Entity>:<id>`. Rejects with
 	 * `Unauthenticated` for one that is unknown, revoked or expired.
 	 */
 	verify(key: string): Promise<Principal>;

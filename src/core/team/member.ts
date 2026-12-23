@@ -17,7 +17,7 @@ export interface StoredMember {
 
 /**
  * The id of the account `subject` names, as the accounts of `team` store it.
- * `undefined` for what cannot be one, such as the `apiKey:<id>` of a key where
+ * `undefined` for what cannot be one, such as the `apiKey:<Entity>:<id>` of a key where
  * ids are numbers.
  */
 export function accountIdOf(
