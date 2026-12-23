@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
 	InvalidPaymentDeclaration,
-	InvalidPaymentRequest,
 	PaymentGatewayFailed,
 } from "@afora/payments";
 import { apiPix, stripe } from "@afora/payments/std";
-import { memoryGateway } from "@afora/payments/testing";
 import checkoutSession from "./fixtures/stripe/checkout-session.json";
 import {
 	STRIPE_TEST_KEY,
@@ -153,5 +151,20 @@ describe("SEC-75: a secret that cannot go in a header", () => {
 		expect(error).toBeInstanceOf(PaymentGatewayFailed);
 		expect(told(error)).not.toContain("HIDDEN");
 		expect(calls).toBe(1);
+	});
+});
+
+describe("a Stripe subscription whose first payment never came", () => {
+	test("is cancelled: incomplete_expired is final", async () => {
+		const gateway = stripe({
+			secretKey: STRIPE_TEST_KEY,
+			fetch: async () =>
+				Response.json({
+					id: "sub_1",
+					customer: "cus_1",
+					status: "incomplete_expired",
+				}),
+		});
+		expect((await gateway.cancel("sub_1")).status).toBe("cancelled");
 	});
 });

@@ -319,7 +319,8 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 			status:
 				status === "active" || status === "trialing"
 					? "active"
-					: status === "canceled"
+					: // One whose first payment never came is over too.
+						status === "canceled" || status === "incomplete_expired"
 						? "cancelled"
 						: "incomplete",
 		};
