@@ -250,6 +250,88 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 				expect(await store.uniques()).toEqual([]);
 			});
 
+			it("gives a new unique key (required or optional) its unique index in apply and file modes (#807)", async () => {
+				const store = await created();
+				const keys = ["fullName", "taxId", "code", "nick"];
+				const columnCode = sqlOf("code");
+				const columnNick = sqlOf("nick");
+				const run = {
+					entities: {
+						User: entity("User", keys, ["code", "nick"], ["nick"]),
+					},
+					tables: { User: table("user", keys) },
+					from: { User: V1 },
+				};
+				await migrate(store, run);
+				const uniques = await store.uniques();
+				expect(uniques).toContain(
+					`user: user_${columnCode}_unique (${columnCode})`,
+				);
+				expect(uniques).toContain(
+					`user: user_${columnNick}_unique (${columnNick})`,
+				);
+				await store.run(
+					`INSERT INTO "user" ("id", "${columnCode}") VALUES ('x1', 'ABC')`,
+				);
+				await expect(
+					store.run(
+						`INSERT INTO "user" ("id", "${columnCode}") VALUES ('x2', 'ABC')`,
+					),
+				).rejects.toThrow();
+
+				// File mode emits both ADD COLUMN and CREATE UNIQUE INDEX.
+				const dir = await mkdtemp(join(tmpdir(), "afora-drizzle-807-"));
+				try {
+					const file = join(dir, "0001.sql");
+					const fileStore = await created();
+					const app = applicationOf({
+						name: "app",
+						entities: run.entities,
+						repositories: {
+							Users: repositoryOf({
+								entity: run.entities.User,
+								actions: ["findById"],
+							}),
+						},
+						provider: drizzleProvider({
+							db: fileStore.db,
+							tables: run.tables,
+							migrations: { file },
+						}),
+					});
+					await app.migrate({ mode: "apply", lock: lockOf(run.from) });
+					const sqlText = await readFile(file, "utf8");
+					expect(sqlText).toContain(`ADD COLUMN "${columnCode}"`);
+					expect(sqlText).toContain(
+						`CREATE UNIQUE INDEX IF NOT EXISTS "user_${columnCode}_unique" ON "user" ("${columnCode}");`,
+					);
+					expect(sqlText).toContain(`ADD COLUMN "${columnNick}"`);
+					expect(sqlText).toContain(
+						`CREATE UNIQUE INDEX IF NOT EXISTS "user_${columnNick}_unique" ON "user" ("${columnNick}");`,
+					);
+				} finally {
+					await rm(dir, { recursive: true, force: true });
+				}
+
+				// Taken index name collision uses distinctUniqueNameOf.
+				const collisionStore = await created();
+				await collisionStore.run(
+					`CREATE TABLE "other_807" ("id" text PRIMARY KEY, "${columnCode}" text)`,
+				);
+				await collisionStore.run(
+					`CREATE UNIQUE INDEX "user_${columnCode}_unique" ON "other_807" ("${columnCode}")`,
+				);
+				await migrate(collisionStore, {
+					entities: { User: entity("User", ["fullName", "taxId", "code"], ["code"]) },
+					tables: { User: table("user", ["fullName", "taxId", "code"]) },
+					from: { User: V1 },
+				});
+				const expectedName = distinctUniqueNameOf("user", [columnCode]);
+				expect(await collisionStore.uniques()).toContain(
+					`user: ${expectedName} (${columnCode})`,
+				);
+			});
+
 			it("renames a key and keeps its values", async () => {
 				const store = await created();
 				class User extends entityOf(

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `@afora/drizzle`: a newly added key that is unique from the start (`added-required` or `added-optional`) now gets its unique index in both `migrations: "apply"` and `migrations: { file }`, with the same index-name collision rules as `unique-added` (#807). A table migrated before this fix can add the missing index with `CREATE UNIQUE INDEX IF NOT EXISTS "<table>_<column>_unique" ON "<table>" ("<column>");`.
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 The third release candidate of 27.1. It fixes what could lose or change stored data in transactions, `app.migrate` and `increment`, and bugs of sign-in, HTTP, the MCP server and Stripe. One declaration of the public API changes: `generation` of a session is sensitive. A database that `app.migrate` changed with `migrations: "apply"` may need a repair: see "To repair" below.

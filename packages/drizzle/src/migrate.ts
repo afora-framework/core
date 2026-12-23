@@ -95,6 +95,8 @@ interface MigrationInput {
 	readonly plan: MigrationPlan;
 	/** Whether the DDL goes to a file (notes) rather than the database (errors). */
 	readonly file: boolean;
+	/** The unique keys of the entity, so a new key that is unique from the start gets its index. */
+	readonly unique: ReadonlySet<string>;
 	/** The key of the Drizzle table holding the schema version, when `context.schema` is set. */
 	readonly schemaVersion?: { readonly column?: string; readonly name: string };
 }
@@ -279,6 +281,28 @@ function migrationOf(input: MigrationInput): Migration {
 		);
 		existing.add(fold(name));
 	};
+	const addedUnique = new Set<string>();
+	const addUnique = (key: string) => {
+		if (addedUnique.has(key)) return;
+		const name = nameOf(key);
+		// SQLite reads an unknown column as a text: one row would fill the index.
+		if (!input.file && !columns[key] && !existing.has(fold(name)))
+			invalid(
+				`"${key}" is a unique key of ${plan.entity}, but its table has no column for it: add the column first.`,
+			);
+		const index = uniqueNamesOf(input.table, name).find((each) =>
+			isOwn(each, name),
+		);
+		if (index === undefined)
+			return invalid(
+				`The unique index of "${key}" of ${plan.entity} needs a name, and another one has "${uniqueNameOf(input.table, [name])}": create the index with a migration of your own.`,
+			);
+		addedUnique.add(key);
+		input.indexes.set(fold(index), { table: input.table, columns: [name] });
+		statements.push(
+			`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(index)} ON ${table} (${quote(name)});`,
+		);
+	};
 	for (const change of plan.changes) {
 		const { key } = change;
 		if (key === undefined || key.includes(".")) {
@@ -290,6 +314,7 @@ function migrationOf(input: MigrationInput): Migration {
 			case "added-required":
 			case "added-optional":
 				add(key);
+				if (input.unique.has(key)) addUnique(key);
 				break;
 			case "renamed": {
 				const from = change.from;
@@ -337,26 +362,9 @@ function migrationOf(input: MigrationInput): Migration {
 				}
 				break;
 			}
-			case "unique-added": {
-				const name = nameOf(key);
-				// SQLite reads an unknown column as a text: one row would fill the index.
-				if (!input.file && !columns[key] && !existing.has(fold(name)))
-					invalid(
-						`"${key}" is a unique key of ${plan.entity}, but its table has no column for it: add the column first.`,
-					);
-				const index = uniqueNamesOf(input.table, name).find((each) =>
-					isOwn(each, name),
-				);
-				if (index === undefined)
-					return invalid(
-						`The unique index of "${key}" of ${plan.entity} needs a name, and another one has "${uniqueNameOf(input.table, [name])}": create the index with a migration of your own.`,
-					);
-				input.indexes.set(fold(index), { table: input.table, columns: [name] });
-				statements.push(
-					`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(index)} ON ${table} (${quote(name)});`,
-				);
+			case "unique-added":
+				addUnique(key);
 				break;
-			}
 			case "unique-removed": {
 				const name = nameOf(key);
 				const [usual, ...others] = uniqueNamesOf(input.table, name, key);
@@ -670,8 +678,15 @@ export function migrateOf(
 			);
 		}
 		const schema = (context as { readonly schema?: unknown }).schema;
+		const unique = new Set(context.unique);
 		for (const { key, change } of plan.changes) {
-			if (change !== "unique-added" && change !== "unique-removed") continue;
+			const needsIndex =
+				change === "unique-added" ||
+				change === "unique-removed" ||
+				((change === "added-required" || change === "added-optional") &&
+					key !== undefined &&
+					unique.has(key));
+			if (!needsIndex) continue;
 			if (key === undefined || key.includes(".")) continue;
 			const column = columns[key];
 			for (const each of uniqueNamesOf(
@@ -692,6 +707,7 @@ export function migrateOf(
 			dialect,
 			indexes,
 			file: migrations !== "apply",
+			unique,
 			columns,
 			existing,
 			plan,
