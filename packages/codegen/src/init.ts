@@ -356,37 +356,64 @@ const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code;
  * Writes `contents` beside `absolute`, then renames it over it: the file is
  * at any time the old one or the new one, whole. It keeps its mode, and one
  * that cannot be written is not replaced. Where only the file itself may be
- * written, it is written in place.
+ * written, it is written in place; a write in place that fails leaves the whole
+ * new text beside it, or puts the old one back.
  */
-async function replaceFile(absolute: string, contents: string): Promise<void> {
-	await mkdir(dirname(absolute), { recursive: true });
-	const stats = await lstat(absolute).catch(() => undefined);
-	if (stats) await access(absolute, constants.W_OK);
-	const mode = stats ? stats.mode & 0o7777 : 0o666;
-	const beside = join(
-		dirname(absolute),
-		`.afora-${globalThis.crypto.randomUUID()}.tmp`,
-	);
-	const inPlace = (error: unknown) => {
-		if (!NOT_REPLACED.has(codeOf(error) ?? "")) throw error;
-		return writeFile(absolute, contents, "utf8");
+async function replaceFile({
+	path,
+	absolute,
+	contents,
+}: InitChange): Promise<void> {
+	const failed = (error: unknown, left = "") => {
+		throw new Error(
+			`${path}: could not be written (${codeOf(error) ?? String(error)})${left}`,
+		);
 	};
+	await mkdir(dirname(absolute), { recursive: true }).catch(failed);
+	const stats = await lstat(absolute).catch(() => undefined);
+	if (stats) await access(absolute, constants.W_OK).catch(failed);
+	const mode = stats ? stats.mode & 0o7777 : 0o666;
+	const name = `.afora-${globalThis.crypto.randomUUID()}.tmp`;
+	const beside = join(dirname(absolute), name);
 	// Exclusive: it never opens, or follows, what is there.
-	const file = await open(beside, "wx", mode).catch(inPlace);
+	const file = await open(beside, "wx", mode).catch(async (error) => {
+		if (!NOT_REPLACED.has(codeOf(error) ?? "")) failed(error);
+		const old = await readFile(absolute).catch(() => undefined);
+		await writeFile(absolute, contents, "utf8").catch(async (error) => {
+			if (old) {
+				await writeFile(absolute, old).catch(() =>
+					failed(
+						error,
+						"; it is cut short, and its old text could not be put back",
+					),
+				);
+			}
+			failed(error);
+		});
+	});
 	if (!file) return;
+	let keep = false;
 	try {
 		try {
 			await file.writeFile(contents, "utf8");
 			// What the umask took from the mode; some file systems have none to set.
 			if (stats) await file.chmod(mode).catch(() => {});
 			await file.sync();
+		} catch (error) {
+			failed(error);
 		} finally {
 			await file.close();
 		}
-		await rename(beside, absolute).catch(inPlace);
+		await rename(beside, absolute).catch(async (error) => {
+			if (!NOT_REPLACED.has(codeOf(error) ?? "")) failed(error);
+			await writeFile(absolute, contents, "utf8").catch((error) => {
+				keep = true;
+				failed(error, `; its whole new text is in ${name}, beside it`);
+			});
+		});
 	} finally {
 		// Not there any more once renamed.
-		await rm(beside, { force: true }).catch(() => {});
+		if (!keep) await rm(beside, { force: true }).catch(() => {});
 	}
 }
 
@@ -404,11 +431,5 @@ export async function applyPlan(root: string, plan: InitPlan): Promise<void> {
 		}
 		writes.push(change);
 	}
-	for (const { path, absolute, contents } of writes) {
-		await replaceFile(absolute, contents).catch((error) => {
-			throw new Error(
-				`${path}: could not be written (${codeOf(error) ?? String(error)})`,
-			);
-		});
-	}
+	for (const change of writes) await replaceFile(change);
 }
