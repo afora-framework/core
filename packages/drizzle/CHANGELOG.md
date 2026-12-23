@@ -14,7 +14,9 @@
 - A destructive run keeps a column that the Drizzle table uses, also under another key than the one removed, and a renamed key never takes it.
 - An added column with an `sql` default, or a value its column stores in another form (a date, a boolean, JSON), gets that default. It got the JSON of the expression, or the value in another form. On SQLite, a default that is not constant (`CURRENT_TIMESTAMP`) is refused by the database when the table has rows.
 - `migrations: "apply"` refuses a table that lacks a column its plan does not add, as with no `lock` after an entity changed, and names the columns. It reported success before, and changed nothing.
-- On SQLite, a read over a table that lacks a column is an error, as on Postgres. SQLite gave the name of the column as its value.
+- On SQLite, a read over a table that lacks a column is an error, as on Postgres. SQLite gave the name of the column as its value. So `app.migrate({ mode: "check" })` fails until the columns are added, where it could report rows as up to date; on both databases the error says to add the column first.
+- `migrate` and its journal work on `sqlite-proxy`, whose rows are arrays: a column the table has is not added again, and a plan is applied once. A destructive removal there dropped nothing: drop such a column with a migration of your own.
+- An `increment` with `create` on an entity that expires works with a `casing`, and a unique violation the database finds names the key, not its column.
 - A new unique key gets its index also when another table, or another column, has one of the same name, and a key that is no longer unique never drops the index of another. Names already in a database are kept.
 
 ## 27.1.0-rc.2 — 2026-12-22

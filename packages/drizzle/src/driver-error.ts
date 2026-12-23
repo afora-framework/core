@@ -193,3 +193,34 @@ export async function shielded<Result>(
 		throw driverFailure(error, source, operation);
 	}
 }
+
+/** The code of Postgres for a column that does not exist. */
+const UNDEFINED_COLUMN = "42703";
+
+/**
+ * `driverFailure` of a read of `table`, which says what to do when the table
+ * lacks a column, as before the migration that adds it.
+ */
+export function readFailure(
+	error: unknown,
+	source: string,
+	operation: string,
+	table: string,
+): unknown {
+	const failure = driverFailure(error, source, operation);
+	if (failure === error || !(failure instanceof Exception)) return failure;
+	const details = failure.details as DriverFailure;
+	if (
+		details.code !== UNDEFINED_COLUMN &&
+		!/no such column/i.test(failure.message)
+	)
+		return failure;
+	return new Exception<DriverFailure>({
+		layer: ExceptionLayers.Repository,
+		name: UNEXPECTED_ERROR,
+		source,
+		message: `${failure.message}. The table "${table}" lacks a column its Drizzle table has: add it before reading, with app.migrate({ mode: "apply", lock }) or a migration of your own.`,
+		details,
+		cause: failure.cause,
+	});
+}

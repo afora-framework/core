@@ -63,7 +63,7 @@ interface Migration {
 }
 
 /** What `migrate` uses of the dialect of a Drizzle database. */
-interface Dialect {
+export interface Dialect {
 	/** The `casing` of the database, which names the columns that declare no name. */
 	readonly casing?: {
 		getColumnCasing(column: Column): string;
@@ -106,7 +106,8 @@ function invalid(reason: string): never {
 	});
 }
 
-const quote = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+export const quote = (name: string): string =>
+	`"${name.replaceAll('"', '""')}"`;
 
 const isLowerOrDigit = (char: string): boolean =>
 	(char >= "a" && char <= "z") || (char >= "0" && char <= "9");
@@ -148,7 +149,7 @@ const foldOf = (name: string, postgres: boolean): string =>
 	postgres ? storedNameOf(name, postgres) : name.toLowerCase();
 
 /** The SQL name of a column, by the `casing` of the database when it declares none. */
-const columnNameOf = (column: Column, dialect: Dialect): string =>
+export const columnNameOf = (column: Column, dialect: Dialect): string =>
 	dialect.casing?.getColumnCasing(column) ?? column.name;
 
 /** A value as an SQL literal, when it has one. */
@@ -398,7 +399,7 @@ function migrationOf(input: MigrationInput): Migration {
 	// A file may follow others that are not applied yet.
 	if (!input.file && lacking.length > 0) {
 		invalid(
-			`The table "${input.table}" of ${plan.entity} has no column ${lacking.map((name) => `"${name}"`).join(", ")}, and no change of the plan adds it: give app.migrate({ lock }) the lock of the shape the table has, written before the entity changed, or add the column with a migration of your own.`,
+			`The table "${input.table}" of ${plan.entity} has no column ${lacking.map((name) => `"${name}"`).join(", ")}, and no change of the plan adds it: give app.migrate({ lock }) the lock of the shape the table has, written before the entity changed, or add the column with a migration of your own. When it is of another entity over the same table, migrate that one first, with entities: ["<its name>"].`,
 		);
 	}
 	return { statements, notes };
@@ -411,6 +412,12 @@ function rowsOf(result: unknown): Record<string, unknown>[] {
 	return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
 }
 
+/** A column of a row, which some drivers give as an array (`sqlite-proxy`). */
+const cellOf = (row: unknown, name: string, position: number): unknown =>
+	Array.isArray(row)
+		? row[position]
+		: (row as Record<string, unknown> | undefined)?.[name];
+
 /** The SQL names of the columns `table` has in the database. */
 async function existingColumns(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
@@ -422,14 +429,14 @@ async function existingColumns(
 		const result = await db.execute(
 			sql`SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ${table}`,
 		);
-		return rowsOf(result).map((row) => String(row.column_name));
+		return rowsOf(result).map((row) => String(cellOf(row, "column_name", 0)));
 	}
 	// `table_info` leaves out the generated columns, which `hidden` has as 2 and
 	// 3; 1 is a hidden column of a virtual table.
 	const result = await db.all(sql.raw(`PRAGMA table_xinfo(${quote(table)})`));
 	return rowsOf(result)
-		.filter((row) => Number(row.hidden) !== 1)
-		.map((row) => String(row.name));
+		.filter((row) => Number(cellOf(row, "hidden", 6)) !== 1)
+		.map((row) => String(cellOf(row, "name", 1)));
 }
 
 /** What has the name `name` in the database: an index or, on Postgres, any relation. */
@@ -450,12 +457,13 @@ async function indexNamed(
 	);
 	if (found === undefined) return undefined;
 	const columns = postgres
-		? [found, ...others].map((row) => row.column)
+		? [found, ...others].map((row) => cellOf(row, "column", 1))
 		: rowsOf(await db.all(sql.raw(`PRAGMA index_info(${quote(name)})`))).map(
-				(row) => row.name,
+				(row) => cellOf(row, "name", 2),
 			);
+	const table = cellOf(found, "table", 0);
 	return {
-		...(found.table == null ? {} : { table: String(found.table) }),
+		...(table == null ? {} : { table: String(table) }),
 		columns: columns.filter((column) => column != null).map(String),
 	};
 }
@@ -576,7 +584,7 @@ export function journalOf(
 		const found = await rows(
 			sql`SELECT ${column("checksum")} AS checksum FROM ${sql.raw(table)} WHERE ${column("entity")} = ${entity} ORDER BY ${column("position")} DESC LIMIT 1`,
 		);
-		return (found[0] as { checksum?: unknown } | undefined)?.checksum;
+		return cellOf(found[0], "checksum", 0);
 	};
 	/**
 	 * Runs `work` on the journal, in a turn. A journal made before may be gone,
@@ -636,7 +644,7 @@ export function migrateOf(
 	let written = false;
 	/** Those of this run, as a file holds indexes the database does not have yet. */
 	let indexes = new Map<string, NamedIndex>();
-	const dialect: Dialect = db.dialect;
+	const { dialect } = settings;
 	const migrate = async (
 		context: RepositoryContext,
 		plan: MigrationPlan,

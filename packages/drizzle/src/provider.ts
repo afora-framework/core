@@ -18,6 +18,7 @@ import {
 	entityKind,
 	eq,
 	getTableColumns,
+	getTableName,
 	gt,
 	inArray,
 	isNotNull,
@@ -29,9 +30,15 @@ import {
 } from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
-import { driverFailure, shielded } from "./driver-error";
+import { driverFailure, readFailure, shielded } from "./driver-error";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
-import { journalOf, migrateOf } from "./migrate";
+import {
+	columnNameOf,
+	type Dialect,
+	journalOf,
+	migrateOf,
+	quote,
+} from "./migrate";
 import {
 	hasEnded,
 	type OpenNested,
@@ -94,6 +101,8 @@ export interface Settings {
 	readonly mappings: WeakMap<object, Mapping>;
 	/** How the JSON columns of Postgres are read. */
 	readonly json: JsonReader;
+	/** The dialect of the database, which names the columns. */
+	readonly dialect: Dialect;
 }
 
 /** The default column of the schema version. */
@@ -239,11 +248,21 @@ export function versionPropertyOf(
 /**
  * What a read of `column` selects on SQLite. Drizzle names the columns of one
  * table without it, and SQLite reads a quoted name no column has as a text:
- * `"mood"` would give the value "mood" in every row. Within another expression
- * a column keeps its table, and one that is missing is an error, as on Postgres.
+ * `"mood"` would give the value "mood" in every row. With its table, a column
+ * that is missing is an error, as on Postgres. It is written once, as every
+ * read uses it, and a `numeric` read as a `bigint` comes as text, as Drizzle
+ * reads it: the driver would round it.
  */
-const qualified = (column: Column): SQL =>
-	sql`${sql`${column}`}`.mapWith(column);
+function qualified(column: Column, dialect: Dialect): SQL {
+	const name = `${quote(getTableName(column.table))}.${quote(columnNameOf(column, dialect))}`;
+	return sql
+		.raw(
+			column.columnType === "SQLiteNumericBigInt"
+				? `cast(${name} as text)`
+				: name,
+		)
+		.mapWith(column);
+}
 
 function mappingOf(settings: Settings, context: RepositoryContext): Mapping {
 	const table = tableOf(settings, context);
@@ -273,7 +292,9 @@ function mappingOf(settings: Settings, context: RepositoryContext): Mapping {
 		selection: Object.fromEntries(
 			Object.entries(columns).map(([key, column]) => [
 				key,
-				postgres ? readOf(column, settings.json) : qualified(column),
+				postgres
+					? readOf(column, settings.json)
+					: qualified(column, settings.dialect),
 			]),
 		),
 	};
@@ -532,10 +553,20 @@ function causesOf(
 }
 
 /** The key a unique constraint error names, or `undefined` for any other error. */
-function violatedKey(error: unknown, mapping: Mapping): string | undefined {
-	const names = (column: string) =>
-		Object.entries(mapping.columns).find(([, c]) => c.name === column)?.[0] ??
-		column;
+function violatedKey(
+	error: unknown,
+	mapping: Mapping,
+	dialect: Dialect,
+): string | undefined {
+	const names = (named: string) => {
+		// Postgres quotes a name that has capitals.
+		const column = named.replace(/^"|"$/g, "");
+		return (
+			Object.entries(mapping.columns).find(
+				([, each]) => columnNameOf(each, dialect) === column,
+			)?.[0] ?? column
+		);
+	};
 	for (const { message, detail, code } of causesOf(error)) {
 		const sqlite = /UNIQUE constraint failed: ([^\n]+)/.exec(message);
 		if (sqlite?.[1]) {
@@ -586,7 +617,18 @@ function providerOver(
 		// Synchronous SQLite has one connection, which the transaction holds.
 		if (query[HELD_ROW] === true && mapping.postgres)
 			builder = builder.for("no key update");
-		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
+		let rows: Record<string, unknown>[];
+		try {
+			rows = await builder;
+		} catch (error) {
+			throw readFailure(
+				error,
+				context.name,
+				one ? "findOne" : "findMany",
+				getTableName(mapping.table),
+			);
+		}
+		return rows.map(dataFromRow);
 	};
 
 	/** Throws when another row holds a unique value of `data`. */
@@ -625,7 +667,7 @@ function providerOver(
 		try {
 			return await work();
 		} catch (error) {
-			const key = violatedKey(error, mapping);
+			const key = violatedKey(error, mapping, settings.dialect);
 			if (key === undefined) throw error;
 			const violation = new RepositoryUniqueViolation({
 				source: context.name,
@@ -830,7 +872,7 @@ function providerOver(
 							set:
 								fresh === undefined
 									? changes
-									: replacingExpired(mapping, changes, fresh),
+									: replacingExpired(mapping, changes, fresh, settings.dialect),
 							...(alive ? { setWhere: alive } : {}),
 						})
 						.returning(mapping.selection),
@@ -867,6 +909,7 @@ function replacingExpired(
 	mapping: Mapping,
 	changes: Readonly<Record<string, unknown>>,
 	fresh: SQL,
+	dialect: Dialect,
 ): Record<string, unknown> {
 	const set: Record<string, unknown> = {};
 	for (const [dataKey, column] of Object.entries(mapping.columns)) {
@@ -874,7 +917,7 @@ function replacingExpired(
 		if (key === "id") continue;
 		const kept = Object.hasOwn(changes, key) ? changes[key] : column;
 		set[key] =
-			sql`CASE WHEN ${fresh} THEN ${kept} ELSE excluded.${sql.identifier(column.name)} END`;
+			sql`CASE WHEN ${fresh} THEN ${kept} ELSE excluded.${sql.identifier(columnNameOf(column, dialect))} END`;
 	}
 	return set;
 }
@@ -1191,6 +1234,7 @@ export function drizzleProvider(
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
 		mappings: new WeakMap(),
 		json: jsonReaderOf(db),
+		dialect: (db as Executor).dialect,
 	};
 	const single = isSyncSqlite(db) ? singleConnection(settings, db) : undefined;
 	const provider =
