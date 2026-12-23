@@ -87,11 +87,26 @@ const copy = (data: RepositoryData): RepositoryData => structuredClone(data);
  */
 type Counters = Map<string | object, number>;
 
-/** A scope over `initial`: the provider, and how to end it. */
-function scopeOf(initial: Tables, root: boolean, counters: Counters) {
+/** A scope over `initial`: the provider, and how to end it. `outerEnded` is of the scope a transaction is nested in. */
+function scopeOf(
+	initial: Tables,
+	root: boolean,
+	counters: Counters,
+	outerEnded: () => boolean = () => false,
+) {
 	let tables = initial;
 	let held: Promise<void> | undefined;
 	let closed = false;
+	const ended = () => closed || outerEnded();
+	const assertOpen = () => {
+		if (!ended()) return;
+		throw new InvalidRepositoryDeclaration({
+			source: "inMemory",
+			details: {
+				reason: "The transaction has ended; its provider cannot be used.",
+			},
+		});
+	};
 
 	const tableOf = (context: RepositoryContext): Table => {
 		const key = tableKeyOf(context.entity);
@@ -106,14 +121,7 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
 	/** Runs `work` once no transaction of this scope is active, with no gap in between. */
 	const whenIdle = async <Result>(work: () => Result): Promise<Result> => {
 		while (held) await held;
-		if (closed) {
-			throw new InvalidRepositoryDeclaration({
-				source: "inMemory",
-				details: {
-					reason: "The transaction has ended; its provider cannot be used.",
-				},
-			});
-		}
+		assertOpen();
 		return work();
 	};
 
@@ -290,10 +298,12 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
 				held = new Promise<void>((resolve) => {
 					release = resolve;
 				});
-				return scopeOf(snapshotOf(tables), false, counters);
+				return scopeOf(snapshotOf(tables), false, counters, ended);
 			});
 			try {
 				const result = await run(child.provider);
+				// The transaction around it did not wait: it ended without this one.
+				assertOpen();
 				tables = child.close();
 				return result;
 			} finally {
