@@ -198,6 +198,79 @@ const liteWallet = lite.sqliteTable("wallet", {
 });
 const Wallets = repositoryOf({ entity: Wallet, actions: ["findMany"] });
 
+describe.skipIf(url === undefined)(
+	"SEC-105: a row held for its rewrite, on Postgres",
+	() => {
+		it("refuses a write of it, and lets rows that refer to it be inserted", async () => {
+			const name = `${schema}_held`;
+			const client = new SQL(
+				url as string,
+				{
+					max: 3,
+					connection: { search_path: name, lock_timeout: "300" },
+				} as never,
+			);
+			try {
+				await client.unsafe(`CREATE SCHEMA ${name}`);
+				await client.unsafe(CREATE);
+				await client.unsafe(
+					"CREATE TABLE payment (wallet text REFERENCES wallet (id))",
+				);
+				await client.unsafe(
+					`INSERT INTO wallet (id, "createdAt", amount, owner) VALUES ('${a}', '${createdAt}', 100, 'ana')`,
+				);
+				const outcomes: string[] = [];
+				const outcomeOf = (query: string) =>
+					client.unsafe(query).then(
+						() => "done",
+						() => "refused",
+					);
+				const { integer, text } = pg;
+				const app = applicationOf({
+					name: "bank",
+					entities: { Wallet },
+					repositories: { Wallets },
+					provider: wrapProvider(
+						drizzleProvider({
+							db: drizzlePostgres({ client }),
+							tables: {
+								Wallet: pg.pgTable("wallet", {
+									id: text().primaryKey(),
+									createdAt: text(),
+									updatedAt: text(),
+									deletedAt: text(),
+									amount: integer(),
+									balance: integer(),
+									owner: text(),
+									label: text(),
+									schema_version: integer(),
+								}),
+							},
+						}) as IRepositoryProvider,
+						{
+							async around({ operation }, next) {
+								const result = await next();
+								if (operation === "findOne")
+									outcomes.push(
+										await outcomeOf(`INSERT INTO payment VALUES ('${a}')`),
+										await outcomeOf("UPDATE wallet SET amount = 1"),
+										await outcomeOf("DELETE FROM wallet"),
+									);
+								return result;
+							},
+						},
+					),
+				});
+				await app.migrate({ mode: "apply" });
+				expect(outcomes).toEqual(["done", "refused", "refused"]);
+			} finally {
+				await client.unsafe(`DROP SCHEMA IF EXISTS ${name} CASCADE`);
+				await client.close();
+			}
+		});
+	},
+);
+
 describe("SEC-105: beside another connection that writes the SQLite file", () => {
 	/** Two clients of one file: one for the provider, whose `findOne` the other follows with a write. */
 	const open = () => {
@@ -292,7 +365,7 @@ describe("SEC-105: beside another connection that writes the SQLite file", () =>
 	});
 });
 
-for (const kind of ["PgRemoteSession"])
+for (const kind of ["PgRemoteSession", "PrismaPgSession"])
 	test(`a driver that runs no transaction still rewrites the rows (${kind})`, async () => {
 		const client = new PGlite();
 		await client.exec(CREATE);

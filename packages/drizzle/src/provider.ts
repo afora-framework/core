@@ -131,13 +131,15 @@ const HELD_ROW: unique symbol = Symbol.for("afora.repository.heldRow") as never;
 const WITHOUT_TRANSACTIONS = new Set<unknown>([
 	"NeonHttpSession",
 	"PgRemoteSession",
+	"PrismaPgSession",
 	"SQLiteDOSession",
 	"XataHttpSession",
 ]);
 
 /**
- * Whether a transaction of `exec` holds a row it read: by `FOR UPDATE` on
- * Postgres, and on synchronous SQLite as nothing else runs meanwhile.
+ * Whether a transaction of `exec` holds a row it read: by `FOR NO KEY
+ * UPDATE` on Postgres, which still lets rows that refer to it be inserted,
+ * and on synchronous SQLite as nothing else runs meanwhile.
  */
 function holdsRows(exec: Executor): boolean {
 	if (exec.resultKind === "async") return false;
@@ -562,7 +564,7 @@ function providerOver(
 		if (query.offset) builder = builder.offset(query.offset);
 		// Synchronous SQLite has one connection, which the transaction holds.
 		if (query[HELD_ROW] === true && mapping.postgres)
-			builder = builder.for("update");
+			builder = builder.for("no key update");
 		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 

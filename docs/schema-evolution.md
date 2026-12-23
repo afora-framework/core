@@ -140,7 +140,7 @@ How a changed row is told depends on the provider:
 | Any with `capabilities.versioning`, for a `versioned` entity | By the version it was read at, 1 for a row stored without one |
 | `inMemoryProvider`, `@afora/dynamodb` | The write itself expects the row that was read |
 | `@afora/drizzle` on Postgres and synchronous SQLite | A transaction for each row to rewrite, which holds it and compares it first |
-| Any other: `@afora/drizzle` on an asynchronous SQLite driver (libsql) or on a driver that runs no transaction (`neon-http`, `xata-http`, `pg-proxy`, `durable-sqlite`), a provider of yours | It is not: a write between the read of the page and the rewrite of the row is lost |
+| Any other: `@afora/drizzle` on an asynchronous SQLite driver (libsql) or on a driver that runs no transaction (`neon-http`, `xata-http`, `pg-proxy`, `prisma/pg`, `durable-sqlite`), a provider of yours | It is not: a write between the read of the page and the rewrite of the row is lost |
 
 On a provider of the last line, make the entity [`versioned`](entities.md#turning-versioned-on-for-stored-rows) or stop the writes while `apply` runs. A provider wrapped with [`wrapProvider`](repositories.md#wrapping-a-provider) keeps its line. What stays unseen:
 
