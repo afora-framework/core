@@ -293,22 +293,38 @@ export function startDeferred(
 }
 
 /**
- * Closes the provider made on start and forgets it, so that calls throw
- * `ApplicationNotStarted` again; a provider that is not deferred is closed.
+ * Forgets the provider made on start, so that calls throw
+ * `ApplicationNotStarted` again and the next start makes another, and gives
+ * what closes it; a provider that is not deferred is only closed.
  * @internal
  */
-export async function stopProvider(
+export function releaseProvider(
 	provider: IRepositoryProvider,
-): Promise<void> {
+): () => Promise<void> {
 	const state = deferred.get(provider);
-	if (!state) {
-		await provider.close?.();
-		return;
+	const made = state ? state.provider : provider;
+	if (state) {
+		state.provider = undefined;
+		state.starting = undefined;
 	}
-	const made = state.provider;
-	state.provider = undefined;
-	state.starting = undefined;
-	await made?.close?.();
+	return async () => {
+		await made?.close?.();
+	};
+}
+
+/** Runs `closes` in order, every one, then throws the first failure. @internal */
+export async function closeAll(
+	closes: readonly (() => Promise<void>)[],
+): Promise<void> {
+	const failures: unknown[] = [];
+	for (const close of closes) {
+		try {
+			await close();
+		} catch (error) {
+			failures.push(error);
+		}
+	}
+	if (failures.length > 0) throw failures[0];
 }
 
 /**
