@@ -216,6 +216,7 @@ function sourceFieldOf(
  * masked, and cannot be given to a function, also when the record that
  * declares it so comes after the view: a field that is refused for it then
  * throws where the view is first used, by `applicationOf` or by `present`.
+ * `join` and `sliceOf` copy the fields the view has at that moment.
  *
  * @throws {@link InvalidViewDeclaration} for a path the source lacks, or a field that is none of these.
  * @experimental
@@ -555,26 +556,26 @@ function isSameSource(field: BlueprintField, of: ViewSource): boolean {
 	);
 }
 
-/** Whether something sensitive is in the values of `field`, at any depth. */
+/** Whether something sensitive is in the values of `field`, at any depth; each record and blueprint is read once. */
 function holdsSensitive(field: BlueprintField): boolean {
-	if (isMarked(field, "sensitive")) return true;
-	const record = recordFieldOf(field)?.record;
-	const blueprint =
-		record?.blueprint ?? (isBlueprint(field) ? field : undefined);
-	if (blueprint !== undefined) {
+	const seen = new Set<object>();
+	const holds = (held: BlueprintField): boolean => {
+		if (isMarked(held, "sensitive")) return true;
+		if (isBlueprintList(held)) return holds(held.item);
+		if (isBlueprintVariant(held)) {
+			return Object.values(
+				held.variants as Record<string, BlueprintField>,
+			).some(holds);
+		}
+		const record = recordFieldOf(held)?.record;
+		const blueprint = record?.blueprint ?? held;
+		if (!isBlueprint(blueprint) || seen.has(record ?? blueprint)) return false;
+		seen.add(record ?? blueprint);
 		return (
 			sensitiveKeysOf(blueprint).length > 0 ||
 			(record !== undefined && sensitiveKeysOfRecord(record).length > 0) ||
-			Object.values(blueprint.properties as IBlueprintCollection).some(
-				holdsSensitive,
-			)
+			Object.values(blueprint.properties as IBlueprintCollection).some(holds)
 		);
-	}
-	if (isBlueprintList(field)) return holdsSensitive(field.item);
-	return (
-		isBlueprintVariant(field) &&
-		Object.values(field.variants as Record<string, BlueprintField>).some(
-			holdsSensitive,
-		)
-	);
+	};
+	return holds(field);
 }

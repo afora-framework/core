@@ -68,8 +68,8 @@ export function sensitivePathOf(
 }
 
 /**
- * A text of the keys that records declared `sensitive` in the blueprints
- * `field` holds, at any depth: another one when one of them gets more.
+ * A text of the sensitive keys of the blueprints `field` holds, at any depth,
+ * by a record or by their property: another one when one of them gets more.
  * @internal
  */
 export function sensitiveMarksOf(field: BlueprintField): string {
@@ -89,12 +89,13 @@ export function sensitiveMarksOf(field: BlueprintField): string {
 		const blueprint = recordFieldOf(held)?.record.blueprint ?? held;
 		if (!isBlueprint(blueprint) || seen.has(blueprint)) return;
 		seen.add(blueprint);
-		marks.push(sensitiveKeysOf(blueprint));
-		for (const child of Object.values(
-			blueprint.properties as IBlueprintCollection,
-		)) {
-			visit(child);
-		}
+		const fields = Object.entries(blueprint.properties as IBlueprintCollection);
+		// A view masks a key by its property.
+		const marked = fields.filter(([, child]) =>
+			isMarked(child, "sensitive", { lists: true }),
+		);
+		marks.push([...sensitiveKeysOf(blueprint), ...marked.map(([key]) => key)]);
+		for (const [, child] of fields) visit(child);
 	};
 	visit(field);
 	return JSON.stringify(marks);
