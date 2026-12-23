@@ -100,12 +100,13 @@ describe("transaction: true and what it isolates (#425)", () => {
 		);
 	});
 
-	test("agent guide states which providers serialize transactions: in memory and SQLite yes, Postgres/MySQL no, DynamoDB refuses (#425)", () => {
+	test("agent guide states which providers serialize transactions: in memory and SQLite yes, Postgres no, DynamoDB refuses (#425)", () => {
 		const commands = paragraph(AGENT, "- `commands`: `useCases` maps");
 		expect(commands).toContain("in memory");
 		expect(commands).toContain("synchronous SQLite");
 		expect(commands).toContain("one at a time");
-		expect(commands).toContain("Postgres and MySQL");
+		expect(commands).toContain("Postgres (Drizzle)");
+		expect(commands).not.toContain("MySQL");
 		expect(commands).toContain("default isolation");
 		expect(commands).toContain("asynchronous SQLite");
 		expect(commands).toContain("unique key");
@@ -270,7 +271,8 @@ describe("the short guide keeps the rules that kept applications correct", () =>
 		expect(rule).toContain("sets `transaction: true`");
 		expect(rule).toContain("synchronous SQLite");
 		expect(rule).toContain("one at a time");
-		expect(rule).toContain("Postgres and MySQL");
+		expect(rule).toContain("Postgres (Drizzle)");
+		expect(rule).not.toContain("MySQL");
 		expect(rule).toContain("default isolation");
 		expect(rule).toContain("asynchronous SQLite");
 		expect(rule).toContain("unique key");

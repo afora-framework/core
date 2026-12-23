@@ -84,6 +84,13 @@ export function optionalOf(given: BlueprintField): unknown {
 
 		const optional = {
 			...field,
+			// Those of a view follow what the records of its source declare.
+			get properties() {
+				return field.properties;
+			},
+			get schema() {
+				return field.schema;
+			},
 			optional: true,
 			safeParse: (value: unknown) =>
 				value === undefined ? { value } : field.safeParse(value),

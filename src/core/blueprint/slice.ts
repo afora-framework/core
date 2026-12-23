@@ -3,6 +3,8 @@ import { derivedSourcesOf } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
 import { declareRecord } from "../record/record";
 import { blueprintFromProperties } from "./blueprint";
+import { clearableOf } from "./clearable";
+import { clearedFieldOf } from "./cleared";
 import {
 	InvalidBlueprintVariant,
 	UndeclaredBlueprintProperty,
@@ -194,6 +196,10 @@ function sliceField(
 	path: string,
 ): BlueprintField {
 	if (selected === true) return field;
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) {
+		return clearableOf(sliceField(cleared, selected, path)) as BlueprintField;
+	}
 	if (isBlueprintList(field)) {
 		const list = listOf(sliceField(field.item, selected, path), {
 			minItems: field.minItems,

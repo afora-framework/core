@@ -3,6 +3,7 @@ import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
 import { isOfTeam, namesTeam } from "./team";
+import { isComputedValue, isLiteralEscape } from "./use-case";
 
 /** Why the `lock` of a `find` step that calls `action` cannot be, if so. */
 export function lockRefusal(
@@ -18,6 +19,27 @@ export function lockRefusal(
 	return Array.isArray(args) && args.length === 1
 		? undefined
 		: `"${action}" with lock takes one value in args, that of its key.`;
+}
+
+/** Whether the second of the `args` of `findById` or `findBy<Key>` is no option of it: the repository takes only `lock`. */
+export function hasWrongOption(
+	action: string | undefined,
+	args: unknown,
+): boolean {
+	if (!/^findBy.+/.test(action ?? "") || !Array.isArray(args)) return false;
+	const [, option] = args;
+	// What a reference gives is known when the step runs.
+	if (
+		option === undefined ||
+		typeof option === "number" ||
+		(typeof option === "string" && option.startsWith("$")) ||
+		isComputedValue(option)
+	) {
+		return false;
+	}
+	const given =
+		isObject(option) && isLiteralEscape(option) ? option.literal : option;
+	return !isObject(given) || Object.keys(given).some((key) => key !== "lock");
 }
 
 /** Whether the `args` of a `find` that calls `action` give `lock` as options, which only its own key declares. */

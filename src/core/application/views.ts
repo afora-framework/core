@@ -1,5 +1,8 @@
 import { isRecordClass } from "../blueprint/record-field";
-import type { BlueprintField } from "../blueprint/types/blueprint.interface";
+import type {
+	AnyBlueprint,
+	BlueprintField,
+} from "../blueprint/types/blueprint.interface";
 import { type ViewDefinition, viewDefinitionOf } from "../view/definition";
 import type {
 	ComputedViewField,
@@ -12,11 +15,19 @@ import type {
 	ViewDescription,
 } from "./types/application.interface";
 
+/**
+ * What tells `blueprint` apart, an optional copy of it too: its fields, or
+ * the definition of a view, whose fields change with what its source declares
+ * sensitive.
+ */
+export const blueprintKeyOf = (blueprint: AnyBlueprint): object =>
+	viewDefinitionOf(blueprint) ?? blueprint.properties;
+
 /** What tells `source` apart among the registered records, entities and blueprints. */
 const keyOf = (source: unknown): object =>
 	isRecordClass(source)
 		? (source as object)
-		: (source as { readonly properties: object }).properties;
+		: blueprintKeyOf(source as AnyBlueprint);
 
 const nestedOf = (field: unknown): NestedView | undefined =>
 	typeof field === "object" && field !== null && Object.hasOwn(field, "view")

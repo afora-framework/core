@@ -18,6 +18,8 @@ export function fieldsOfDecl(decl: Decl): Record<string, Field> | undefined {
 	) {
 		return undefined;
 	}
+	// What a view past its bounds gives is unknown.
+	if (decl.tooLarge !== undefined) return undefined;
 	const sink: SpecIssue[] = [];
 	return parseFields(decl.spec.fields, [], sink) ?? undefined;
 }

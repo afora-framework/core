@@ -131,6 +131,21 @@ describe("lock in afora.json", () => {
 		}
 	});
 
+	test("an option other than lock of a find by a key is refused, as when it runs", () => {
+		const at = "@useCases.AddSpace.implementation.steps.0.args.1";
+		const given = (option: unknown) =>
+			issues(spaces({ args: ["$input.id", option], lock: undefined }));
+		for (const option of [
+			{ withDeleted: true },
+			{ literal: { withDeleted: true } },
+			"text",
+		]) {
+			expect(given(option)).toEqual([`invalid_args${at}`]);
+		}
+		expect(given({})).toEqual([]);
+		expect(given("$input.id")).toEqual([]);
+	});
+
 	test("a command without a transaction is reported, also through a use case it calls (#606)", () => {
 		const without = { Adding: { useCases: { add: "AddSpace" } } };
 		expect(issues(spaces({}, without))).toEqual([

@@ -16,14 +16,18 @@ import { fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
 import { checkInclude } from "./include";
 import { checkIncrement } from "./increment";
-import { checkDerivedTokenKeys, makesEntity } from "./input-keys";
+import {
+	checkDerivedTokenKeys,
+	makesEntity,
+	sensitiveInputOf,
+} from "./input-keys";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
 import { checkPatchStep, PATCH_SHAPE } from "./patch-step";
 import { checkImport, isImportObject } from "./provider";
-import { lockRefusal, locksInArgs } from "./read-lock";
+import { hasWrongOption, lockRefusal, locksInArgs } from "./read-lock";
 import {
 	checkGenericScope,
 	checkScopeContext,
@@ -603,8 +607,9 @@ function checkGenericUseCase(
 		checkAccess(spec.access, [...path, "access"], {}, issues);
 		checkTenantAccess(decl, scope, issues);
 	}
-	checkIdempotent(spec, path, scope, [], issues);
-	checkLimits(spec, path, scope, {}, issues);
+	const sensitive = sensitiveInputOf(spec, scope);
+	checkIdempotent(spec, path, scope, [], issues, [...sensitive.values()][0]);
+	checkLimits(spec, path, scope, { sensitive }, issues);
 	const names = catalog().useCases.map((useCase) => useCase.name);
 	const info =
 		typeof spec.generic === "string" ? genericUseCase(spec.generic) : undefined;
@@ -1991,6 +1996,14 @@ function checkList(
 						"invalid_lock",
 						'Write "lock": true beside args, not in it.',
 						"args",
+					);
+				} else if (hasWrongOption(action, step.args)) {
+					issues.push(
+						issue(
+							[...here, "args", 1],
+							"invalid_args",
+							`"${action}" takes one value in args, that of its key. Query options such as "withDeleted" are of findMany, which takes the key in "where".`,
+						),
 					);
 				}
 				const queryOptions =

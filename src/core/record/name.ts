@@ -45,3 +45,21 @@ export function declaredRecordNameOf(Class: object): string | undefined {
 	}
 	return undefined;
 }
+
+/**
+ * The class what is remembered of `entity` is kept by: the one furthest up
+ * its chain, up to the class `entityOf` made, that has its name. Classes of
+ * one name are stored in one place, so what is made over one of them is read
+ * over another; a subclass with a name of its own has rows of its own.
+ */
+export function recordedClassOf(entity: object): object {
+	const name = recordNameOf(entity);
+	let found = entity;
+	let current: unknown = entity;
+	while (typeof current === "function") {
+		if (recordNameOf(current) === name) found = current;
+		if (Object.hasOwn(current, "blueprint")) break;
+		current = Object.getPrototypeOf(current);
+	}
+	return found;
+}

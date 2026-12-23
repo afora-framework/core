@@ -45,8 +45,13 @@ class Invitation extends entityOf(
 	},
 ) {}
 class Member extends entityOf(
-	blueprintOf(() => ({})),
-	{ name: "Member", versioned: true, plugins: (ctx) => [ctx.teamMember] },
+	blueprintOf((ctx) => ({ nickname: ctx.optional.string })),
+	{
+		name: "Member",
+		versioned: true,
+		change: ["nickname"],
+		plugins: (ctx) => [ctx.teamMember],
+	},
 ) {}
 const Spaces = repositoryOf({
 	entity: Space,
@@ -58,7 +63,7 @@ const People = repositoryOf({
 });
 const Members = repositoryOf({
 	entity: Member,
-	actions: ["findMany", "count", "create", "update", "delete"],
+	actions: ["findById", "findMany", "count", "create", "update", "delete"],
 });
 const TeamMembers = repositoryOf({
 	entity: Member,
@@ -325,6 +330,43 @@ const cases: Record<string, (store: Store) => Promise<void>> = {
 				given === "done" ? ["done", "manager"] : ["Forbidden", "reader"],
 			);
 		}
+	},
+	"SEC-100: a member who is being written gets another role": async (store) => {
+		const { Members, person, found, give } = store;
+		const [boss, member] = [await person(), await person()];
+		const space = await found(boss);
+		const { id } = await Members.create({
+			teamId: space,
+			memberId: member,
+			role: "manager",
+		});
+		let writing = true;
+		const writers = Array.from({ length: 4 }, async (_, lane) => {
+			for (let count = 0; writing; count++) {
+				const row = await Members.findById(id);
+				row?.change.nickname(`${lane}-${count}`);
+				// One of the writers comes first, and the others are refused.
+				await Members.update(row as never).catch(() => undefined);
+				// Lets the others run where the store answers in the same turn.
+				await Bun.sleep(0);
+			}
+		});
+		const answers: string[] = [];
+		for (let round = 0; round < ROUNDS * 2; round++) {
+			const role = round % 2 === 0 ? "reader" : "manager";
+			answers.push(await give(space, boss, member, role));
+			answers.push((await Members.findById(id))?.role as string);
+		}
+		writing = false;
+		await Promise.all(writers);
+		expect(answers).toEqual(
+			Array.from({ length: ROUNDS }, () => [
+				"done",
+				"reader",
+				"done",
+				"manager",
+			]).flat(),
+		);
 	},
 	"a key made while its maker is removed does not stay": async (
 		store: Store,

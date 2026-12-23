@@ -8,6 +8,7 @@ import {
 } from "../../core/entity/abstract-entity";
 import { Exception } from "../../core/exception/exception";
 import { derivedSourcesOf } from "../../core/record/derived-keys";
+import { ownInputOf } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import {
 	RepositoryConcurrencyConflict,
@@ -531,12 +532,16 @@ export const emailLinkSend = useCasePluginOf<
 
 		return {
 			...meta,
-			blueprint: fields(() => ({
-				email: Email,
-				browser: StringProperty,
-				requestedAt: DateTime,
-				expiresAt: DateTime,
-			})),
+			// The payload of its job: the email, which the job cannot do without,
+			// and the digest of the cookie.
+			blueprint: ownInputOf(
+				fields(() => ({
+					email: Email,
+					browser: StringProperty,
+					requestedAt: DateTime,
+					expiresAt: DateTime,
+				})),
+			),
 			response: fields(() => ({ done: BooleanProperty })),
 			dependencies: {
 				repository: target.repository,
@@ -667,11 +672,13 @@ export const emailLinkFinish = useCasePluginOf<
 			...meta,
 			postOnly: true,
 			route: routeOf(target, options, "cookie", COOKIE),
-			blueprint: fields(() => ({
-				token: Secret,
-				// Optional, so that a call without the cookie is refused as any other.
-				[BROWSER]: optionalOf(Secret),
-			})),
+			blueprint: ownInputOf(
+				fields(() => ({
+					token: Secret,
+					// Optional, so that a call without the cookie is refused as any other.
+					[BROWSER]: optionalOf(Secret),
+				})),
+			),
 			response: signedIn.response,
 			dependencies: {
 				repository: target.repository,

@@ -279,6 +279,126 @@ describe("derive", () => {
 		expect(new Page({ title: "Z", note: { text: "Q" } }).slug).toBe("z");
 	});
 
+	test("a stored row is not derived when its class makes more than one record of itself", async () => {
+		const Base = entityOf(
+			blueprintOf((ctx) => ({ title: ctx.text, slug: ctx.slug })),
+			{ name: "Page", derive: { slug: "title" } },
+		);
+		class Again extends Base {
+			static override safeParse(value: never): never {
+				const first = Base.safeParse.call(Again, value) as never;
+				return (first as { issues?: unknown }).issues
+					? (Base.safeParse.call(Again, {
+							...(value as object),
+						} as never) as never)
+					: first;
+			}
+		}
+		class Twice extends Base {
+			constructor(value: ConstructorParameters<typeof Base>[0]) {
+				new Base({ title: "Other" });
+				if ((value as { title: string }).title !== "Inner") {
+					new Twice({ title: "Inner", slug: "inner" });
+				}
+				super(value);
+			}
+		}
+		for (const Page of [Again, Twice]) {
+			const row = { ...new Page({ title: "A b" }).toJSON(), slug: undefined };
+			const pages = repositoryOf({
+				entity: Page as unknown as typeof Base,
+				actions: ["findById"],
+				provider: { ...inMemoryProvider(), findOne: async () => row as never },
+			});
+			await expect(pages.findById(row.id)).rejects.toThrow("Page");
+			expect(new Page({ title: "A b" }).slug).toBe("a-b");
+		}
+	});
+
+	test("an entity that builds a record deriving its own keys is read back", async () => {
+		class Seo extends recordOf(
+			blueprintOf((ctx) => ({
+				title: ctx.text,
+				path: ctx.slug,
+				label: ctx.optional.text,
+			})),
+			{ derive: { path: "title", label: "title" } },
+		) {}
+		const Base = entityOf(
+			blueprintOf((ctx) => ({ title: ctx.text, slug: ctx.slug, seo: Seo })),
+			{ name: "Page", derive: { slug: "title" } },
+		);
+		class Page extends Base {
+			readonly field = new Seo({ title: this.title });
+			readonly before: Seo;
+			constructor(value: ConstructorParameters<typeof Base>[0]) {
+				const before = new Seo({ title: "Be fore" });
+				super(value);
+				this.before = before;
+			}
+		}
+		class Book extends entityOf(
+			blueprintOf(() => ({
+				page: Page,
+				any: variantOf("kind", { seo: Seo }),
+			})),
+			{ name: "Book" },
+		) {}
+		const provider = inMemoryProvider();
+		let row: Record<string, unknown> = {};
+		const stored = {
+			...provider,
+			insert: async (_context: unknown, data: object) => {
+				row = { ...data };
+			},
+			findOne: async () => row as never,
+			findMany: async () => [row] as never,
+		};
+		const pages = repositoryOf({
+			entity: Page,
+			actions: ["create", "findById"],
+			provider: stored,
+		});
+		const { id } = await pages.create({ title: "A b", seo: { title: "C d" } });
+		const read = await pages.findById(id);
+		for (const seo of [read?.field, read?.before]) {
+			expect(seo?.path).toBe(seo === read?.field ? "a-b" : "be-fore");
+			expect(seo?.label).toBe(seo?.title);
+		}
+
+		// What the row itself lacks is still not derived, at any depth.
+		const whole = row;
+		const lacking = async (change: object) => {
+			row = { ...whole, ...change };
+			await expect(pages.findById(id)).rejects.toThrow("Page");
+		};
+		await lacking({ slug: undefined });
+		await lacking({ seo: { title: "C d" } });
+		row = { ...whole, seo: { title: "C d", path: "c-d" } };
+		expect((await pages.findById(id))?.seo.label).toBeUndefined();
+
+		const page = new Page({ title: "A b", seo: { title: "C d" } });
+		const books = repositoryOf({
+			entity: Book,
+			actions: ["create", "findById"],
+			relations: [pages],
+			provider: {
+				...provider,
+				insert: async (_context, data) => {
+					book = { ...data };
+				},
+				findOne: async () => book as never,
+			},
+		});
+		let book: Record<string, unknown> = {};
+		row = { ...whole, id: page.id };
+		await books.create({ page, any: { kind: "seo", title: "V w" } });
+		expect(book.any).toMatchObject({ path: "v-w" });
+		expect((await books.findById("x"))?.page.field.path).toBe("a-b");
+		book = { ...book, any: { kind: "seo", title: "V w" } };
+		await expect(books.findById("x")).rejects.toThrow("Book");
+	});
+
 	test("rejects at declaration an unknown key, itself, a cycle and what is not an object (#416)", () => {
 		const declare = (derive: unknown) => () =>
 			recordOf(
