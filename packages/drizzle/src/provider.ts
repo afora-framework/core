@@ -1,5 +1,6 @@
 import {
 	Exception,
+	InvalidRecordValue,
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
 	RepositoryConcurrencyConflict,
@@ -324,7 +325,88 @@ function fromColumn(value: unknown): unknown {
 	return value instanceof Date ? value.toISOString() : value;
 }
 
+interface NulIssue {
+	readonly code: "invalid_value";
+	readonly path: readonly (string | number)[];
+	readonly message: string;
+	readonly source: string;
+}
+
+const NUL_MESSAGE = "Postgres cannot store the NUL character (U+0000).";
+
+function hasNul(value: unknown): boolean {
+	if (typeof value === "string") return value.includes("\0");
+	if (Array.isArray(value)) return value.some(hasNul);
+	if (typeof value === "object" && value !== null && !(value instanceof Date)) {
+		for (const [key, item] of Object.entries(value)) {
+			if (key.includes("\0") || hasNul(item)) return true;
+		}
+	}
+	return false;
+}
+
+function nulIssuesOf(
+	value: unknown,
+	path: readonly (string | number)[],
+	source: string,
+	issues: NulIssue[],
+): void {
+	if (typeof value === "string") {
+		if (value.includes("\0"))
+			issues.push({
+				code: "invalid_value",
+				path: [...path],
+				message: NUL_MESSAGE,
+				source,
+			});
+		return;
+	}
+	if (Array.isArray(value)) {
+		for (let i = 0; i < value.length; i++)
+			nulIssuesOf(value[i], [...path, i], source, issues);
+		return;
+	}
+	if (typeof value === "object" && value !== null && !(value instanceof Date)) {
+		for (const [key, item] of Object.entries(value)) {
+			const next = [...path, key];
+			if (key.includes("\0"))
+				issues.push({
+					code: "invalid_value",
+					path: next,
+					message: NUL_MESSAGE,
+					source,
+				});
+			nulIssuesOf(item, next, source, issues);
+		}
+	}
+}
+
+function assertNoNul(
+	context: RepositoryContext,
+	mapping: Mapping,
+	values: Readonly<Record<string, unknown>>,
+): void {
+	if (!mapping.postgres) return;
+	const source = entityNameOf(context.entity);
+	const issues: NulIssue[] = [];
+	for (const [key, value] of Object.entries(values)) {
+		if (value === undefined) continue;
+		nulIssuesOf(value, [key], source, issues);
+	}
+	if (issues.length === 0) return;
+	const first = issues[0] as NulIssue;
+	throw new InvalidRecordValue({
+		source,
+		details: {
+			key: first.path.join("."),
+			errors: [first.message],
+			issues,
+		},
+	});
+}
+
 function dataOf(
+	context: RepositoryContext,
 	mapping: Mapping,
 	data: RepositoryData,
 ): Record<string, unknown> {
@@ -336,6 +418,7 @@ function dataOf(
 			);
 		invalid(`"${key}" has no column in the table.`);
 	}
+	assertNoNul(context, mapping, data);
 	const row: Record<string, unknown> = {};
 	for (const [key, column] of Object.entries(mapping.columns))
 		row[mapping.property[key] as string] = toColumn(column, data[key]);
@@ -399,8 +482,9 @@ const INTEGER_BITS: Readonly<Record<string, number>> = {
 	PgBigSerial64: 64,
 };
 
-/** Whether a row can hold `value` in `column`: not a number out of the range of its integer type. */
+/** Whether a row can hold `value` in `column`: not a number out of the range of its integer type, nor a NUL character on Postgres. */
 function canHold(column: Column, value: unknown): boolean {
+	if (column.columnType.startsWith("Pg") && hasNul(value)) return false;
 	const bits = INTEGER_BITS[column.columnType];
 	if (
 		bits === undefined ||
@@ -490,6 +574,13 @@ function compare(
 	value: unknown,
 ): SQL {
 	if (!canHold(column, value)) {
+		if (typeof value === "string" && value.includes("\0")) {
+			const prefix = value.slice(0, value.indexOf("\0"));
+			const bound = sql.param(prefix, column);
+			return operator === ">"
+				? sql`${collate(mapping, column)} > ${bound}`
+				: sql`${collate(mapping, column)} <= ${bound}`;
+		}
 		const beyond = value as number | bigint;
 		return (operator === "<" ? beyond > 0 : beyond < 0)
 			? isNotNull(column)
@@ -696,6 +787,7 @@ function providerOver(
 		set: RepositoryData = {},
 	): Record<string, unknown> => {
 		const changes: Record<string, unknown> = {};
+		assertNoNul(context, mapping, set);
 		for (const [key, value] of Object.entries(set)) {
 			if (value === undefined) continue;
 			const column = mapping.columns[key];
@@ -742,7 +834,7 @@ function providerOver(
 		insert: (context, data) =>
 			guarded(context, "insert", async () => {
 				const mapping = mappingOf(settings, context);
-				const row = dataOf(mapping, data);
+				const row = dataOf(context, mapping, data);
 				await assertUnique(context, mapping, data, false);
 				if (data.id === undefined) {
 					// The database assigns the id (an auto-increment, serial or
@@ -764,7 +856,7 @@ function providerOver(
 		update: (context, data, options = {}) =>
 			guarded(context, "update", async () => {
 				const mapping = mappingOf(settings, context);
-				const row = dataOf(mapping, data);
+				const row = dataOf(context, mapping, data);
 				// The id never changes, and an identity column refuses to be set.
 				delete row[mapping.property.id as string];
 				const id = columnOf(mapping, "id");
@@ -851,7 +943,7 @@ function providerOver(
 					return dataFromRow(updated);
 				}
 				// One statement: inserted, or incremented when a row holds the id.
-				const row = dataOf(mapping, { ...options.create, id });
+				const row = dataOf(context, mapping, { ...options.create, id });
 				const [stored] = (await write(context, mapping, () =>
 					exec
 						.insert(mapping.table)
