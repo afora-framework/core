@@ -2,9 +2,11 @@ import { blueprintBuilderOf } from "../core/blueprint/blueprint";
 import { currentTime } from "../core/clock";
 import { entityBuilderOf } from "../core/entity/entity";
 import { vouching } from "../core/entity/trust";
+import type { EntityBuilder } from "../core/entity/types/entity.interface";
+import type { StoredFields } from "../core/property/types/property-options.interface";
 import { Id } from "./properties/identity";
 import { CreatedAt, DeletedAt, ExpiresAt, UpdatedAt } from "./properties/time";
-import { StdRecordPlugins } from "./record-plugins";
+import { type StdPlugins, StdRecordPlugins } from "./record-plugins";
 import { generateId, makesDefaultIds, uuidv7 } from "./runtime";
 
 /** The identity of every `std` entity. */
@@ -14,6 +16,13 @@ const Identity = blueprintBuilderOf()(() => ({
 	updatedAt: UpdatedAt,
 	deletedAt: DeletedAt,
 }));
+
+type StdIdentity = StoredFields<{
+	id: typeof Id;
+	createdAt: typeof CreatedAt;
+	updatedAt: typeof UpdatedAt;
+	deletedAt: typeof DeletedAt;
+}>;
 
 /** The last millisecond `now` formatted, and how it came out. */
 let lastMillisecond = Number.NaN;
@@ -73,7 +82,7 @@ function idNow(): string {
  * user.destroy().isDeleted; // true
  * ```
  */
-export const entityOf = entityBuilderOf(
+export const entityOf: EntityBuilder<StdIdentity, StdPlugins> = entityBuilderOf(
 	vouching(
 		{
 			identity: Identity,

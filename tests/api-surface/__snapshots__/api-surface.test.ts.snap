@@ -47,6 +47,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) Anything": [
     "type Anything = PropertyClass<TOptional<TUnknown>, unknown>;",
   ],
+  "(internal) ApiKey": [
+    "ApiKey: IRecordPlugin<typeof ApiKeyRecord, "apiKey">",
+  ],
   "(internal) ApiKeyCreateMaker": [
     "export type ApiKeyCreateMaker = <Repository extends AnyRepository, const Options extends Omit<StdCreateOptions<Repository>, "access" | "idempotent"> & StdApiKeyOptions & StdNoHookOptions>(repository: Repository & UseCaseTarget<Repository, "create">, options: Options) => StepsUseCaseConstructor<Omit<CreateInput<Repository, Options>, ApiKeyKey> & { readonly scopes: IBlueprintList<typeof StringProperty>; readonly expiresAt: OptionalProperty<typeof DateTime>; }, EntityResponse<Repository, Options> & { readonly key: typeof StringProperty; }, { readonly repository: Repository; }, Options extends { readonly team: AnyTeam; } ? OwnerContext<Repository, Options> & { readonly [Key in CallerKey<Options>]: typeof OwnerId; } : OwnerContext<Repository, Options>>;",
   ],
@@ -347,6 +350,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) ElementAt": [
     "type ElementAt<Expected, Index> = unknown extends Expected ? unknown : Expected extends readonly unknown[] ? Index extends keyof Expected ? Expected[Index] : Expected[number] : never;",
+  ],
+  "(internal) EmailLink": [
+    "EmailLink: IRecordPlugin<typeof EmailLinkRecord, "emailLink">",
   ],
   "(internal) EmailLinkFinishMaker": [
     "export type EmailLinkFinishMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & EmailLinkVerified<Repository> & { readonly as?: string; readonly links: AnyRepository; readonly token: StdTokenOptions; readonly sessions?: AnyRepository; readonly create?: boolean | { readonly values?: { readonly [Key in KeyOf<Repository>]?: unknown; }; }; } & StdNoHookOptions>(repository: Repository & UseCaseTarget<Repository, "findByEmail">, options: Options) => StepsUseCaseConstructor<{ readonly token: typeof StringProperty; readonly browser: OptionalProperty<typeof StringProperty>; }, EntityResponse<Repository, Options> & TokenResponse<Options>, { readonly repository: Repository; }>;",
@@ -1165,6 +1171,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
   ],
+  "(internal) Session": [
+    "Session: IRecordPlugin<typeof SessionRecord, "session">",
+  ],
   "(internal) SessionRecord": [
     "export declare class SessionRecord extends SessionRecord_base { }",
   ],
@@ -1200,6 +1209,12 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) StdComputedOption": [
     "interface StdComputedOption<Repository> { readonly computed?: readonly KeyOf<Repository>[]; }",
+  ],
+  "(internal) StdIdentity": [
+    "type StdIdentity = StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>;",
+  ],
+  "(internal) StdPlugins": [
+    "export interface StdPlugins { readonly publishable: typeof Publishable; readonly archivable: typeof Archivable; readonly taggable: typeof Taggable; readonly ownable: typeof Ownable; readonly authenticatable: typeof Authenticatable; readonly session: typeof Session; readonly emailLink: typeof EmailLink; readonly teamMember: typeof TeamMember; readonly teamInvitation: typeof TeamInvitation; readonly apiKey: typeof ApiKey; }",
   ],
   "(internal) StdRegisterOptions": [
     "interface StdRegisterOptions<Repository> extends StdCreateOptions<Repository> { readonly takesTokenKeys?: true; }",
@@ -1285,6 +1300,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) TeamHooks": [
     "interface TeamHooks<Declared, Input, Dependencies extends UseCaseCollection> { readonly dependencies?: Dependencies; readonly before?: (args: { readonly input: Input; readonly entity: EntityInstanceOf<EntityOf<MembersOf<Declared>>>; readonly dependencies: DependencyFunctions<Dependencies>; readonly context: unknown; }) => unknown; readonly after?: (args: { readonly input: Input; readonly entity: EntityInstanceOf<EntityOf<MembersOf<Declared>>>; readonly dependencies: DependencyFunctions<Dependencies>; readonly context: unknown; }) => unknown; readonly throws?: readonly AnyExceptionClass[]; }",
   ],
+  "(internal) TeamInvitation": [
+    "TeamInvitation: IRecordPlugin<typeof TeamInvitationRecord, "teamInvitation">",
+  ],
   "(internal) TeamInvitationRecord": [
     "export declare class TeamInvitationRecord extends TeamInvitationRecord_base { seal(digest: string): this; }",
   ],
@@ -1302,6 +1320,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) TeamJoinMaker": [
     "export type TeamJoinMaker = <Repository extends AnyRepository, const Options extends TeamOptions<Repository>, const Declared, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById">, options: Options & { readonly team: Declared; } & NoInfer<InvitationHooks<{ readonly token?: string; readonly id?: string | number; }, { readonly entity: EntityInstanceOf<EntityOf<InvitationsOf<Declared>>>; }, EntityInstanceOf<EntityOf<MembersOf<Declared>>>, Dependencies>> & { readonly dependencies?: Dependencies; }) => StepsUseCaseConstructor<TeamAt<Options> extends { readonly verified?: infer Verified; } ? [ Extract<Verified, string> ] extends [ never ] ? { readonly token: typeof StringProperty; } : { readonly token: OptionalProperty<typeof StringProperty>; readonly id: OptionalProperty<IdField<InvitationsOf<TeamAt<Options>>> & AnyPropertyConstructor>; } : never, EntityResponse<MembersOf<TeamAt<Options>>, Options>, { readonly repository: Repository; } & Dependencies, { readonly [Key in CallerKey<Options>]: typeof OwnerId; }>;",
+  ],
+  "(internal) TeamMember": [
+    "TeamMember: IRecordPlugin<typeof TeamMemberRecord, "teamMember">",
   ],
   "(internal) TeamMemberRecord": [
     "export declare class TeamMemberRecord extends TeamMemberRecord_base { assignRole(role: string): this; }",
@@ -1551,13 +1572,13 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ApplicationStartOptions { readonly register?: boolean; readonly replace?: boolean; readonly lock?: SchemaLock; }",
   ],
   "Archivable": [
-    "Archivable: import("../index.js").IRecordPlugin<typeof ArchivableRecord, "archivable">",
+    "Archivable: IRecordPlugin<typeof ArchivableRecord, "archivable">",
   ],
   "ArchiveMaker": [
     "export type ArchiveMaker = <Repository extends AnyRepository, const Options extends StdLifecycleOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update", { archive(at?: string): unknown; readonly isArchived: boolean; }, "archivable">, options?: Options & Hookable<Repository, ById<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, ById<Repository>, Dependencies>;",
   ],
   "Authenticatable": [
-    "Authenticatable: import("../index.js").IRecordPlugin<typeof AuthenticatableRecord, "authenticatable">",
+    "Authenticatable: IRecordPlugin<typeof AuthenticatableRecord, "authenticatable">",
   ],
   "BlueprintBuilder": [
     "export interface BlueprintBuilder<Base extends readonly BlueprintSource[]> { <Properties extends IBlueprintCollection>(define: BlueprintDefinition<Base, Properties>): IBlueprint<StoredFields<Properties>>; <const Sources extends readonly BlueprintSource[], Properties extends IBlueprintCollection>(sources: Sources, define: BlueprintDefinition<readonly [ ...Base, ...Sources ], Properties>): IBlueprint<StoredFields<Properties>>; }",
@@ -2367,7 +2388,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type OutputStatuses = Readonly<Record<string, number>>;",
   ],
   "Ownable": [
-    "Ownable: import("../index.js").IRecordPlugin<typeof OwnableRecord, "ownable">",
+    "Ownable: IRecordPlugin<typeof OwnableRecord, "ownable">",
   ],
   "OwnerId": [
     "export declare class OwnerId extends OwnerId_base { }",
@@ -2457,7 +2478,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type PublishMaker = <Repository extends AnyRepository, const Options extends StdLifecycleOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update", { publish(at?: string): unknown; unpublish(): unknown; }, "publishable">, options?: Options & Hookable<Repository, ById<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, ById<Repository>, Dependencies>;",
   ],
   "Publishable": [
-    "Publishable: import("../index.js").IRecordPlugin<typeof PublishableRecord, "publishable">",
+    "Publishable: IRecordPlugin<typeof PublishableRecord, "publishable">",
   ],
   "PublishedEvent": [
     "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; }",
@@ -2841,7 +2862,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface StdOwnerOption<Repository> { readonly owner?: { readonly key?: KeyOf<Repository>; readonly context: string; }; }",
   ],
   "StdRecordPlugins": [
-    "StdRecordPlugins: import("../index.js").IRecordPluginCatalog<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof TeamInvitationRecord, "teamInvitation">, import("../index.js").IRecordPlugin<typeof ApiKeyRecord, "apiKey"> ]>>",
+    "StdRecordPlugins: IRecordPluginCatalog<Readonly<StdPlugins>>",
   ],
   "StdStages": [
     "StdStages: import("../index.js").IStageCatalog<Readonly<Record<string, import("../index.js").StageFactory>>>",
@@ -2928,7 +2949,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type TagMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update", { tag(...tags: string[]): unknown; untag(...tags: string[]): unknown; }, "taggable">, options?: Options & Hookable<Repository, TagInput<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, TagInput<Repository>, Dependencies>;",
   ],
   "Taggable": [
-    "Taggable: import("../index.js").IRecordPlugin<typeof TaggableRecord, "taggable">",
+    "Taggable: IRecordPlugin<typeof TaggableRecord, "taggable">",
   ],
   "TenantMismatch": [
     "TenantMismatch: import("../../index.js").DeclaredExceptionClass<{ readonly key: string; readonly id?: IdValue; }>",
@@ -3200,7 +3221,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function entityBuilderOf<Identity extends IEntityIdentity, const Catalogs extends readonly IRecordPluginCatalog[] = [ ]>(settings: EntityBuilderSettings<Identity, Catalogs>): EntityBuilder<Identity, RecordPluginContext<Catalogs>>;",
   ],
   "entityOf": [
-    "entityOf: import("../index.js").EntityBuilder<import("../core/property/types/property-options.interface.js").StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>, Omit<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamInvitationRecord, "teamInvitation">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ApiKeyRecord, "apiKey"> ]>, never> & Record<never, never>>",
+    "entityOf: EntityBuilder<StdIdentity, StdPlugins>",
   ],
   "enumOf": [
     "export declare function enumOf<const Values extends TEnumValue[], Optional extends boolean = false, const Default extends Values[number] | undefined = Values[number] | undefined>(values: readonly [ ...Values ], { name, optional, default: given, }?: { name?: string; optional?: Optional; default?: Default; }): EnumClass<Values, Optional> & InputDefaultMark<Default>;",
@@ -3368,7 +3389,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function recordNameOf(Class: object): string;",
   ],
   "recordOf": [
-    "recordOf: import("../index.js").RecordBuilder<Omit<import("../core/record/types/plugin.interface.js").RecordPluginsByName<readonly [ import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").PublishableRecord, "publishable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ArchivableRecord, "archivable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TaggableRecord, "taggable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").OwnableRecord, "ownable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").AuthenticatableRecord, "authenticatable">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").SessionRecord, "session">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").EmailLinkRecord, "emailLink">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamMemberRecord, "teamMember">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").TeamInvitationRecord, "teamInvitation">, import("../index.js").IRecordPlugin<typeof import("./record-plugins.js").ApiKeyRecord, "apiKey"> ]>, never> & Record<never, never>>",
+    "recordOf: RecordBuilder<StdPlugins>",
   ],
   "recordPluginCatalogOf": [
     "export declare function recordPluginCatalogOf<const Plugins extends readonly AnyRecordPlugin[]>(...plugins: Plugins): IRecordPluginCatalog<RecordPluginsByName<Plugins>>;",
