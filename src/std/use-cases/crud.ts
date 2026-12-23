@@ -540,8 +540,9 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 		if (!Number.isInteger(maxLimit) || (maxLimit as number) < 1) {
 			target.unavailable("the option maxLimit must be a whole number above 0");
 		}
-		const Limit = Integer.with({ min: 1, max: maxLimit as number });
-		const Offset = Integer.with({ min: 0 });
+		const Limit = Integer.with({ min: 0, max: maxLimit as number });
+		// The largest offset a query takes.
+		const Offset = Integer.with({ min: 0, max: Number.MAX_SAFE_INTEGER });
 		if (!Array.isArray(orderBy)) {
 			target.unavailable("the option orderBy must be a list of orders");
 		}

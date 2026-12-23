@@ -1,5 +1,6 @@
 import { fieldOf } from "../../core/blueprint/callable";
 import { isProperty } from "../../core/property/is-property";
+import { recordedClassOf } from "../../core/record/name";
 import { hasPlugin } from "../../core/record/plugin";
 import type {
 	UseCaseFieldPlan,
@@ -30,7 +31,8 @@ export function noVerifiedInInput(
 ): void {
 	const [own, other] =
 		side === "verified" ? [verifiedKeys, takenKeys] : [takenKeys, verifiedKeys];
-	const known = other.get(target.entity);
+	const entity = recordedClassOf(target.entity);
+	const known = other.get(entity);
 	const key = keys.find((item) => known?.has(item));
 	if (key !== undefined) {
 		const holder = known?.get(key) ?? "";
@@ -40,8 +42,8 @@ export function noVerifiedInInput(
 		);
 	}
 	// Recorded once accepted: a use case that was refused takes nothing.
-	const recorded = own.get(target.entity) ?? new Map<string, string>();
-	own.set(target.entity, recorded);
+	const recorded = own.get(entity) ?? new Map<string, string>();
+	own.set(entity, recorded);
 	for (const item of keys) if (!recorded.has(item)) recorded.set(item, by);
 }
 

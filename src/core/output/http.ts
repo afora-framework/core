@@ -17,6 +17,7 @@ import {
 	runInSpan,
 	startSpan,
 } from "../tracing/tracing";
+import { isPrincipal } from "../use-case/access";
 import { IDEMPOTENCY_HEADER } from "../use-case/idempotent";
 import { respondedWith, responseJsonOf } from "../use-case/response";
 import { HEADER_NAME } from "../use-case/route";
@@ -24,6 +25,7 @@ import { CallerSpanKey, TenantScopesKey } from "../use-case/scope";
 import { takeStatus } from "../use-case/status";
 import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
+import { guardedInvoke } from "./access";
 import {
 	apiKeyAuthenticatorOf,
 	apiKeyOptionIssue,
@@ -471,7 +473,7 @@ interface RequestTrace {
  *   `context.variables` (as is); a missing one leaves the key out.
  * - An operation with an `access` other than `public` asks
  *   `settings.authenticator` who calls; without one, or without credentials,
- *   it is a 401.
+ *   it is a 401, before the body is read.
  * - The header `Idempotency-Key` of an `idempotent` operation is the key of
  *   the call: a repeat gets the stored answer.
  * - `If-Match` of a `versioned` operation is the `version` of its input, and
@@ -647,6 +649,8 @@ export function compileRoutes(
 
 		const readsCookies = cookieKeys.length > 0;
 		const authenticates = guarded && authenticator !== undefined;
+		// Not one whose `invoke` a transform replaced: that one decides.
+		const asksCaller = guardedInvoke.has(operation.invoke);
 		// A route that reads the header into a key of its own keeps it.
 		const matches =
 			operation.versioned === true &&
@@ -745,6 +749,11 @@ export function compileRoutes(
 					}
 					// auth.team: only the store says what a caller holds in a tenant.
 					if (principal && teamAuth) principal = teamAuth.strip(principal);
+				}
+				// `invoke` asks the same: here it comes before the input is read,
+				// so that a caller nobody knows is told nothing about it.
+				if (asksCaller && !isPrincipal(principal)) {
+					throw new Unauthenticated({ source: operation.id });
 				}
 
 				let input: unknown;
