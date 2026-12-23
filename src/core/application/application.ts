@@ -153,14 +153,15 @@ import { schemaLockOf, schemaLockProblemsOf } from "./schema";
 import {
 	checkCapabilities,
 	checkTransactions,
+	closeAll,
 	deferredEnvironments,
 	deferredProvider,
 	isDeferredProvider,
 	isLogFactory,
 	isProviderFactory,
 	type LogFactory,
+	releaseProvider,
 	startDeferred,
-	stopProvider,
 } from "./start";
 import type {
 	AnyApplication,
@@ -2336,6 +2337,8 @@ export function applicationOf<
 	}) as ApplicationContext;
 
 	let starting: Promise<unknown> | undefined;
+	/** Resolves once every `stop()` that waits for a start let go of what it made. */
+	let stopping: Promise<void> | undefined;
 	let started = false;
 	// In strict mode, ends the check of writes once it stops.
 	let leaveStrict: (() => void) | undefined;
@@ -2429,6 +2432,20 @@ export function applicationOf<
 			}
 		}
 		started = true;
+	};
+
+	/** Undoes what a start made, at once, and gives what closes its providers. */
+	const letGo = (): (() => Promise<void>)[] => {
+		started = false;
+		leaveStrict?.();
+		leaveStrict = undefined;
+		if (startedApplication() === application) setStartedApplication(undefined);
+		return allProviders.map(releaseProvider);
+	};
+	/** Forgets the log made on start, unless another start came after. */
+	const forgetLog = () => {
+		if (isLogFactory(declaredLog) && starting === undefined)
+			log?.set(undefined);
 	};
 
 	const application = Object.freeze({
@@ -2724,7 +2741,11 @@ export function applicationOf<
 				starting === undefined && test?.strict
 					? strictWritesOf(name)
 					: undefined;
-			starting ??= (async () => {
+			if (starting !== undefined) return starting;
+			const before = stopping;
+			const own: Promise<unknown> = (async () => {
+				// A stop would let go of what this start makes.
+				if (before !== undefined) await before;
 				if (register) {
 					const current = startedApplication();
 					if (current !== undefined && current !== application) {
@@ -2755,28 +2776,37 @@ export function applicationOf<
 			})().then(
 				() => application,
 				async (error: unknown) => {
-					starting = undefined;
-					for (const instance of allProviders) {
-						if (isDeferredProvider(instance)) await stopProvider(instance);
-					}
-					if (isLogFactory(declaredLog)) log?.set(undefined);
+					const closes = allProviders
+						.filter(isDeferredProvider)
+						.map(releaseProvider);
+					// Unless a stop took its place, and another start came after.
+					if (starting === own) starting = undefined;
+					await closeAll(closes);
+					forgetLog();
 					throw error;
 				},
 			);
-			return starting;
+			starting = own;
+			return own;
 		},
 		async stop() {
+			// Before anything else: a start from now on is another one.
 			const wasStarting = starting;
 			starting = undefined;
 			started = false;
-			if (wasStarting) await wasStarting.catch(() => undefined);
-			leaveStrict?.();
-			leaveStrict = undefined;
-			if (startedApplication() === application)
-				setStartedApplication(undefined);
-			for (const instance of allProviders) await stopProvider(instance);
-			await log?.flush();
-			if (isLogFactory(declaredLog)) log?.set(undefined);
+			let closes: (() => Promise<void>)[];
+			if (wasStarting === undefined) closes = letGo();
+			else {
+				const before = stopping;
+				const released = wasStarting.catch(() => undefined).then(letGo);
+				stopping = released.then(() => before);
+				closes = await released;
+			}
+			// Those of a start that comes while the providers close are its own.
+			const settings = log?.settings;
+			await closeAll(closes);
+			await log?.flush(settings);
+			forgetLog();
 		},
 		get(declaration: unknown) {
 			if (isEnvironment(declaration)) {

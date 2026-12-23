@@ -7,6 +7,11 @@ See the [root CHANGELOG](../../CHANGELOG.md) for what changed in `@afora/core`.
 ### Changed
 
 - **Change of behavior:** the `generation` of the record plugin `session` is sensitive, as in the core: an `update` of sessions with no other change key is `generic_unavailable`. A `list` whose `where` names it passes the validation, and is refused when the generated code is loaded (SEC-109).
+### Fixed
+
+- An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the generated code parses.
+- A standard `refresh` whose `token` has no `refresh` is `invalid_generic_option` at `options.token` (#553). See the [root CHANGELOG](../../CHANGELOG.md).
+- `afora-codegen init` refuses a file whose afora markers are not exactly one pair, in order, and replaces each file whole, keeping its mode. See the [root CHANGELOG](../../CHANGELOG.md).
 
 ## 27.1.0-rc.2 — 2026-12-22
 
