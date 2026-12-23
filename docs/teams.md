@@ -130,6 +130,8 @@ member.role; // "editor"
 
 `invitations` and `verified`, both optional, are in [Inviting](#inviting).
 
+Every application over one database declares the same team, `keys` and `invitations` included: `teamRemove` and `teamRole` end only what the declaration they run with names.
+
 The first three repositories have no `scope`: creating a team happens before a call is in one. The use cases name the team in every read themselves.
 
 The record plugin `teamMember` gives the entity of members four keys: `teamId`, `memberId` (the id of the account), `role`, and `membership`, a unique key made from the first two, so that an account is once in a team. None of the four can be in the `change` list of an entity: `entityOf` throws `InvalidRecordDeclaration`, since a role or an account would come from an input. Keys of your own are optional, since nothing gives them to a new member. The entity is `versioned: true`: a write of a member that was read before a change of role is then refused, and never brings the old role back.
@@ -174,6 +176,7 @@ That needs a command with `transaction: true` and a provider whose reads can hol
 
 - **On Postgres use `read committed`,** the default. At `repeatable read` or above, a call that waited still reads the members as they were when its transaction began, and nothing fails: two owners who leave at once can leave the team without one, and a role taken away meanwhile still counts for that call.
 - **While a team is held, what refers to it waits.** On Postgres, inserting a row with a foreign key to the tenant takes a lock on the row of the tenant, so it waits for the transaction to end. Another reason to keep the hooks short.
+- **A member that another call is writing** gets the new role all the same: `teamRole` reads and writes the row again. Give the repository of the members `findById` and it holds the row to do so, so that no other write comes first again; without it, it tries many times, and under constant writes may still answer `RepositoryConcurrencyConflict` (409). The team stays held meanwhile. On Postgres, a row inserted at that moment that refers to both the member and the team may end in `RepositoryDeadlock`: run [that call again](troubleshooting.md#repositorydeadlock).
 - An operation that changes several teams in one transaction must take them in one order, by id, or two of them may wait for each other (`RepositoryDeadlock`).
 
 ## The role in the rest of the API
@@ -199,6 +202,7 @@ An operation then says the scope it needs and the tenant it is needed in, with [
 - **Every operation of the output has the same kind of tenant.** One whose `access.tenant` names another context key than the team is refused when the output is built.
 - **An API key** keeps the scopes and the tenant it was made with, and is not read as a member.
 - **A WebSocket** with a fixed `principal` keeps the role it had when it opened. Give its sink an `authenticator`, which is asked on each message.
+- **A [limit](auth.md#limiting-calls) counted per tenant alone counts strangers too** on a use case that checks the member inside, as those of a team do, with no `access.tenant` and `scopes`: the calls of accounts outside the team spend it. Put `"subject"` in its `per`, or give the access `tenant` and `scopes`.
 - `mcpTools` has no `auth.team`: give the `tenants` of the caller in an `authenticator`.
 
 ## The API keys of a team
