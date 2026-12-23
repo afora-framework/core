@@ -1124,6 +1124,8 @@ It then reports, with the place in the step:
 - `type_mismatch`: a value of another type than the one taken, one that may be missing where it is required, or an object that lacks a key;
 - `invalid_change_key` and `unknown_method`: a change key or a method that the record found does not have.
 
+The key of a plugin that holds the id of another entity (`teamId`, `memberId`, `invitedBy`, the `ownerId` of `ownable`) is a text or a number, by the ids of that entity. A reference to one is taken where a text or a number is: `{ "find": "teams.findById", "args": ["$invite.teamId"] }`. For a text always, such as in a `coalesce`, write `{ "expr": { "concat": ["$invite.teamId"] } }`.
+
 `ensure: "exists"`, a `when` and the `present` of a `cases` say that a value is there, as they do with [`strictSteps`](use-cases.md#strict-steps).
 
 What the spec does not tell is unknown, and nothing is reported about it: a `json`, what an `invoke` or a `service` gives, the response of a standard use case, a member that a class written by hand adds. A `run` is unknown until it declares `returns`, a field like any other, beside its `params`:

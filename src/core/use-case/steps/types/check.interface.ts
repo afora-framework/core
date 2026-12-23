@@ -198,6 +198,18 @@ type Suggested<Expected, Scope> = [StepReferencesOf<Scope, Expected>] extends [
 		: References
 	: never;
 
+declare const Exact: unique symbol;
+
+/** `Scope`, for values a function gets as they are: no step parses them. */
+type Exactly<Scope> = Scope & { readonly [Exact]: true };
+
+/** `Expected`, and the id of another entity (`OwnerId`, a text or a number) where it takes one of the two. */
+type OrOwnerId<Expected> = [string] extends [Expected]
+	? Expected | number
+	: [number] extends [Expected]
+		? Expected | string
+		: Expected;
+
 /**
  * `Reference` when it names a value of `Scope` that fits `Expected`; else the
  * references that would, and, when it only fails because it may be
@@ -210,12 +222,30 @@ type CheckReference<Reference, Expected, Scope> = [
 		? Suggested<Expected, Scope>
 		: [Type] extends [Expected]
 			? Reference
-			: [NonNullable<Type>] extends [Expected]
-				?
-						| Suggested<Expected, Scope>
-						| `${Reference & string} may be undefined: ensure it exists first`
-				: Suggested<Expected, Scope>
+			: [string | number] extends [Type]
+				? // An `OwnerId` is parsed, or looked up, as the id of any strategy.
+					[Scope] extends [{ readonly [Exact]: true }]
+					? CheckMissing<Reference, Type, Expected, Expected, Scope>
+					: [Type] extends [OrOwnerId<Expected>]
+						? Reference
+						: CheckMissing<
+								Reference,
+								Type,
+								OrOwnerId<Expected>,
+								Expected,
+								Scope
+							>
+				: CheckMissing<Reference, Type, Expected, Expected, Scope>
 	: never;
+
+/** The error of a `Reference` of `Type`, which would be right when `Taken` takes it without `undefined`. */
+type CheckMissing<Reference, Type, Taken, Expected, Scope> = [
+	NonNullable<Type>,
+] extends [Taken]
+	?
+			| Suggested<Expected, Scope>
+			| `${Reference & string} may be undefined: ensure it exists first`
+	: Suggested<Expected, Scope>;
 
 // -------------------------------------------------------------------- values
 
@@ -477,14 +507,14 @@ type RunExtra = {
 /** A `run`, whose function must take what it gets after the `args` when it has a parameter there. */
 type RunStep<Step, Run, Scope> =
 	number extends CountOfArgs<Step>
-		? CallStep<Step, Run, Scope>
+		? CallStep<Step, Run, Exactly<Scope>>
 		: [ParameterAt<ParametersOf<Run>, `${CountOfArgs<Step>}`>] extends [
 					infer After,
 				]
 			? [After] extends [undefined]
-				? CallStep<Step, Run, Scope>
+				? CallStep<Step, Run, Exactly<Scope>>
 				: [RunExtra] extends [After]
-					? CallStep<Step, Run, Scope>
+					? CallStep<Step, Run, Exactly<Scope>>
 					: [
 							Omit<Step, "fn"> & {
 								readonly fn: "the parameter after the args gets { context, dependencies }, which it does not take: give its arg, or wrap the function";
@@ -499,9 +529,9 @@ type RunStep<Step, Run, Scope> =
  */
 type ServiceStep<Step, Method, Scope> =
 	number extends CountOfArgs<Step>
-		? CallStep<Step, Method, Scope>
+		? CallStep<Step, Method, Exactly<Scope>>
 		: [CountOfArgs<Step>] extends [ParametersOf<Method>["length"]]
-			? CallStep<Step, Method, Scope>
+			? CallStep<Step, Method, Exactly<Scope>>
 			: [
 					Omit<Step, "args"> & { readonly args: ParametersOf<Method> },
 					ResultOf<Method>,
@@ -670,7 +700,7 @@ type InvokeStep<Step, Record, Scope> = [Record] extends [never]
 	? ValueStep<Step, "invoke", object, unknown, Scope>
 	: [Step] extends [{ readonly method: infer Method }]
 		? Method extends keyof Record
-			? CallStep<Step, Record[Method], Scope>
+			? CallStep<Step, Record[Method], Exactly<Scope>>
 			: [
 					{
 						readonly [Key in keyof Step]: Key extends "method"

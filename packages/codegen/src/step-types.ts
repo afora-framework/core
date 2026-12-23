@@ -1,4 +1,9 @@
-import { catalog, pluginKeyTypesOf, recordPlugin } from "./catalog";
+import {
+	catalog,
+	derivedPluginKeys,
+	pluginKeyTypesOf,
+	recordPlugin,
+} from "./catalog";
 import { fieldsOfDecl, rootOf } from "./graph";
 import { type Field, parseField } from "./model";
 import { deriveOf } from "./record-derive";
@@ -27,6 +32,8 @@ export function typeOfName(type: string, optional = false): StepType {
 }
 const UNKNOWN_NAME = "json";
 export const UNKNOWN: StepType = typeOfName(UNKNOWN_NAME);
+/** What the keys of a plugin that hold the id of another entity are: a text or a number, by its strategy. */
+const OWNER_ID = "ownerId";
 export function listOfType(type: StepType): StepType {
 	return {
 		...presentType(type),
@@ -73,7 +80,8 @@ export function mayLack(type: StepType, scope: Scope): boolean {
 
 // --------------------------------------------------------------------- shapes
 
-type Scalar = "string" | "number" | "boolean";
+/** `id`: a text or a number, which only its value tells. */
+type Scalar = "string" | "number" | "boolean" | "id";
 
 /** What the values of a type are, as far as the spec tells. */
 export type Shape =
@@ -128,6 +136,7 @@ function shapeOf(type: StepType, scope: Scope): Shape | undefined {
 				const fields = fieldsOfValue(decl);
 				return fields && { kind: "object", fields, decl };
 			}
+			if (type.type === OWNER_ID) return scalar("id");
 			const root = rootOf(type.type, scope);
 			if (root?.kind === "enum") return shapeOfEnum(root.values);
 			const schema = root?.kind === "std" ? root.info.schemaType : "other";
@@ -141,6 +150,19 @@ function shapeOf(type: StepType, scope: Scope): Shape | undefined {
 	}
 }
 
+const pluginsOf = (decl: Decl): readonly string[] =>
+	(Array.isArray(decl.spec.plugins) ? decl.spec.plugins : []).map(String);
+
+/** The keys the plugins of `decl` add that hold the id of another entity. */
+const ownerIdsOf = (decl: Decl): Fields =>
+	Object.fromEntries(
+		pluginsOf(decl).flatMap((name) =>
+			Object.entries(pluginKeyTypesOf(name))
+				.filter(([, type]) => type === OWNER_ID)
+				.map(([key]) => [key, typeOfName(OWNER_ID)]),
+		),
+	);
+
 /** The fields of each declaration, parsed once. */
 const valueFields = new WeakMap<Decl, Fields>();
 
@@ -152,7 +174,7 @@ function fieldsOfValue(decl: Decl): Fields | undefined {
 	if (own === undefined) return undefined;
 	const fields =
 		decl.kind === "record" || decl.kind === "entity"
-			? instanceFieldsOf(decl)
+			? { ...instanceFieldsOf(decl), ...ownerIdsOf(decl), ...own }
 			: own;
 	valueFields.set(decl, fields);
 	return fields;
@@ -173,14 +195,14 @@ export function fieldsOfInput(decl: Decl): Fields {
 	const derived = deriveOf(decl.spec);
 	const own = fieldsOfDecl(decl) ?? {};
 	const plugins = new Set(
-		(Array.isArray(decl.spec.plugins) ? decl.spec.plugins : []).flatMap(
-			(name) => Object.keys(pluginKeyTypesOf(String(name))),
-		),
+		pluginsOf(decl).flatMap((name) => Object.keys(pluginKeyTypesOf(name))),
 	);
+	const filled = new Set(pluginsOf(decl).flatMap(derivedPluginKeys));
 	return Object.fromEntries(
 		Object.entries(fields).map(([key, field]) => [
 			key,
 			!Object.hasOwn(derived, key) &&
+			!filled.has(key) &&
 			(decl.kind !== "entity" ||
 				Object.hasOwn(own, key) ||
 				plugins.has(key) ||
@@ -365,6 +387,7 @@ export function nameOfType(type: StepType): string {
 						? "integer"
 						: type.kind;
 	if (name === UNKNOWN_NAME) return type.list ? "a list" : "any value";
+	if (name === OWNER_ID) return "an id, text or number";
 	return type.list ? `a list of ${name}` : name;
 }
 
@@ -381,6 +404,11 @@ export interface Expected {
 	readonly parsed?: boolean;
 	/** The step may take `null` with a `clear`, which it does not have. */
 	readonly clears?: boolean;
+	/**
+	 * A reference, which the step parses or looks up: the id of another entity
+	 * is taken where a text or a number is, as `strictSteps` does.
+	 */
+	readonly reference?: boolean;
 	/** An entity that exists: what would build one is not taken. */
 	readonly instance?: boolean;
 }
@@ -419,7 +447,7 @@ type ObjectShape = Extract<Shape, { kind: "object" }>;
 type Pairs = Map<string, string | undefined>;
 
 /** What of a place holds for what is inside its value too. */
-type Modes = Pick<Expected, "parsed" | "clears">;
+type Modes = Pick<Expected, "parsed" | "clears" | "reference">;
 
 /** Why a value of `given` is not taken where `expected` is; `undefined` when it is, or when that is not known. */
 export function misfitOf(
@@ -456,7 +484,7 @@ export function misfitOf(
 function shapeMisfit(
 	given: Shape,
 	wanted: Shape,
-	{ parsed, clears }: Modes,
+	{ parsed, clears, reference }: Modes,
 	scope: Scope,
 	seen: Pairs,
 ): string | undefined {
@@ -470,6 +498,14 @@ function shapeMisfit(
 		return reason && `of an item, ${reason}`;
 	}
 	if (given.kind === "scalar" && wanted.kind === "scalar") {
+		if (wanted.type === "id") return given.type === "boolean" ? "" : undefined;
+		if (given.type === "id") {
+			return (parsed || reference) &&
+				wanted.type !== "boolean" &&
+				(parsed || wanted.values === undefined)
+				? undefined
+				: "";
+		}
 		if (given.type !== wanted.type) return "";
 		if (wanted.values === undefined) return undefined;
 		const taken = (value: EnumValue) => wanted.values?.includes(value) === true;
