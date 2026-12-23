@@ -3,6 +3,7 @@ import {
 	applicationOf,
 	blueprintOf,
 	entityOf,
+	RepositoryConcurrencyConflict,
 	repositoryOf,
 	wrapProvider,
 } from "@afora/core";
@@ -15,6 +16,7 @@ import {
 	CreateTableCommand,
 	DeleteTableCommand,
 	DynamoDBClient,
+	UpdateItemCommand,
 } from "@aws-sdk/client-dynamodb";
 import { dynamoDbProvider } from "./index";
 
@@ -155,56 +157,118 @@ describe.skipIf(!endpoint)(
 			expect(calls).toEqual(["migrate", "findMany"]);
 		});
 
-		test("a number with more digits than JavaScript reads is compared as stored", async () => {
-			class Meter extends entityOf(
-				blueprintOf((ctx) => ({
-					total: ctx.number,
-					label: ctx.string.with({ fill: "none" }),
-				})),
-				{ name: "Meter" },
-			) {}
+		for (const attempts of [1, 10])
+			test(`a number with more digits than JavaScript reads is compared as stored, with ${attempts} attempts`, async () => {
+				class Meter extends entityOf(
+					blueprintOf((ctx) => ({
+						total: ctx.number,
+						label: ctx.string.with({ fill: "none" }),
+					})),
+					{ name: `Meter${attempts}` },
+				) {}
+				const provider = dynamoDbProvider({
+					table: TableName,
+					client,
+					indexes: false,
+					retry: { attempts },
+				});
+				const raw = {
+					entity: Meter,
+					name: `Meter${attempts}Repository`,
+					unique: ["id"],
+					indexes: {},
+					env: {},
+				} as unknown as RepositoryContext;
+				for (const id of [a, b]) {
+					await provider.insert(raw, { id, createdAt, total: 100000.1 });
+					// Added in decimal: 100000.4333333333333333.
+					await provider.increment?.(raw, id, { total: 1 / 3 });
+				}
+				let ran = false;
+				const app = applicationOf({
+					name: "energy",
+					entities: { [`Meter${attempts}`]: Meter },
+					repositories: {
+						Meters: repositoryOf({ entity: Meter, actions: ["findMany"] }),
+					},
+					provider: wrapProvider(provider as IRepositoryProvider, {
+						async around({ operation }, next) {
+							const result = await next();
+							if (operation === "findMany" && !ran) {
+								ran = true;
+								await provider.increment?.(raw, b, { total: 1 });
+							}
+							return result;
+						},
+					}),
+				});
+				await app.migrate({ mode: "apply" });
+				const rows = await provider.findMany(raw, {
+					orderBy: [{ key: "id", direction: "asc" }],
+				});
+				expect(rows).toMatchObject([{ label: "none" }, { label: "none" }]);
+				expect(rows[0]?.total).toBeCloseTo(100000.43333333333, 9);
+				expect(rows[1]?.total).toBeCloseTo(100001.43333333333, 9);
+			});
+
+		test("sets and bytes are compared by what they hold, beside such a number", async () => {
 			const provider = dynamoDbProvider({
 				table: TableName,
 				client,
 				indexes: false,
 			});
 			const raw = {
-				entity: Meter,
-				name: "MeterRepository",
+				entity: Wallet,
+				name: "SetRepository",
 				unique: ["id"],
 				indexes: {},
 				env: {},
 			} as unknown as RepositoryContext;
-			for (const id of [a, b]) {
-				await provider.insert(raw, { id, createdAt, total: 100000.1 });
-				// Added in decimal: 100000.4333333333333333.
-				await provider.increment?.(raw, id, { total: 1 / 3 });
-			}
-			let ran = false;
-			const app = applicationOf({
-				name: "energy",
-				entities: { Meter },
-				repositories: {
-					Meters: repositoryOf({ entity: Meter, actions: ["findMany"] }),
-				},
-				provider: wrapProvider(provider as IRepositoryProvider, {
-					async around({ operation }, next) {
-						const result = await next();
-						if (operation === "findMany" && !ran) {
-							ran = true;
-							await provider.increment?.(raw, b, { total: 1 });
-						}
-						return result;
+			const row = {
+				id: a,
+				createdAt,
+				total: 100000.43333333333,
+				tags: new Set(["x", "y"]),
+				raw: new Uint8Array([1, 2]),
+			};
+			await provider.insert(raw, row);
+			// The provider writes none, but reads those of another writer.
+			await client.send(
+				new UpdateItemCommand({
+					TableName,
+					Key: { pk: { S: "E#SetRepository" }, sk: { S: a } },
+					UpdateExpression:
+						"SET #data.tags = :tags, #data.#raw = :raw, #data.#total = :total",
+					ExpressionAttributeNames: {
+						"#data": "data",
+						"#raw": "raw",
+						"#total": "total",
+					},
+					ExpressionAttributeValues: {
+						":tags": { SS: ["y", "z"] },
+						":raw": { B: new Uint8Array([1, 2]) },
+						":total": { N: "100000.4333333333333333" },
 					},
 				}),
+			);
+			const update = (expected: RepositoryData) =>
+				provider.update(raw, { ...row, owner: "ana" }, {
+					[Symbol.for("afora.repository.expectedRow")]: expected,
+				} as object);
+			await expect(update(row)).rejects.toBeInstanceOf(
+				RepositoryConcurrencyConflict,
+			);
+			await expect(
+				update({
+					...row,
+					tags: new Set(["z", "y"]),
+					raw: new Uint8Array([1, 3]),
+				}),
+			).rejects.toBeInstanceOf(RepositoryConcurrencyConflict);
+			await update({ ...row, tags: new Set(["z", "y"]) });
+			expect(await provider.findOne(raw, { where: { id: a } })).toMatchObject({
+				owner: "ana",
 			});
-			await app.migrate({ mode: "apply" });
-			const rows = await provider.findMany(raw, {
-				orderBy: [{ key: "id", direction: "asc" }],
-			});
-			expect(rows).toMatchObject([{ label: "none" }, { label: "none" }]);
-			expect(rows[0]?.total).toBeCloseTo(100000.43333333333, 9);
-			expect(rows[1]?.total).toBeCloseTo(100001.43333333333, 9);
 		});
 	},
 );

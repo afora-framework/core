@@ -16,7 +16,6 @@ import type {
 } from "@afora/core/adapters";
 import {
 	matchesQuery,
-	sameValue,
 	selectRows,
 	sequenceCounterOf,
 	sequenceNumberOf,
@@ -49,6 +48,7 @@ import {
 	markersOf,
 	readNumber,
 	SCOPED_MARKERS,
+	sameRead,
 	scopedMarkersOf,
 	scopedUniquePk,
 	storable,
@@ -1013,7 +1013,7 @@ export function dynamoDbProvider(
 		);
 		const data = Item?.data;
 		return data !== undefined &&
-			sameValue(valueOfAttribute(data, readNumber), row)
+			sameRead(valueOfAttribute(data, readNumber), row)
 			? valueOfAttribute(data, exactNumber)
 			: undefined;
 	}
@@ -2173,7 +2173,8 @@ export function dynamoDbProvider(
 				// `row`, then what is stored for it: the condition of a first write
 				// that failed may be right but for the digits JavaScript leaves out.
 				let held: unknown = row;
-				for (let attempt = 1; attempt <= attempts; attempt++) {
+				const passes = row === undefined ? attempts : Math.max(2, attempts);
+				for (let attempt = 1; attempt <= passes; attempt++) {
 					const previous = await getItem(context, id);
 					if (!previous) throw notFound(context, id);
 					assertTenant(context, previous.data);
@@ -2208,6 +2209,8 @@ export function dynamoDbProvider(
 					];
 					if (await replace(context, previous, value, equal)) return;
 				}
+				// The caller reads the row again, however few the attempts.
+				if (row !== undefined) throw conflict();
 				exhausted(context, "update");
 			},
 		),

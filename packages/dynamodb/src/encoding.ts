@@ -188,6 +188,33 @@ export function readNumber(text: string): unknown {
 		: value;
 }
 
+/** Whether two values read from the table are the same, a set in any order. */
+export function sameRead(a: unknown, b: unknown): boolean {
+	if (!(a instanceof Object) || !(b instanceof Object)) return Object.is(a, b);
+	if (a instanceof Set || b instanceof Set) {
+		if (!(a instanceof Set) || !(b instanceof Set) || a.size !== b.size)
+			return false;
+		const others = [...b];
+		return [...a].every(
+			(item) => b.has(item) || others.some((other) => sameRead(item, other)),
+		);
+	}
+	if (Array.isArray(a) !== Array.isArray(b)) return false;
+	if (ArrayBuffer.isView(a) !== ArrayBuffer.isView(b)) return false;
+	const keys = Object.keys(a);
+	return (
+		keys.length === Object.keys(b).length &&
+		keys.every(
+			(key) =>
+				Object.hasOwn(b, key) &&
+				sameRead(
+					(a as Record<string, unknown>)[key],
+					(b as Record<string, unknown>)[key],
+				),
+		)
+	);
+}
+
 /** The size in bytes of `text` as UTF-8. */
 export const byteLength = (text: string): number =>
 	new TextEncoder().encode(text).length;
