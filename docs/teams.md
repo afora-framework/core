@@ -442,11 +442,39 @@ The application gives the `mail` service, a [`delivery`](jobs.md) and the job: `
 | `teamJoin`        | `{ token }`, or `{ id }` with `verified` | `{ <as>: member }`                 | Accepts an invitation, once.                                                   |
 
 - **`teamInvite`** takes `job`, `expiresIn` (seconds, from an hour to 30 days, 7 days by default), `as` and the hooks. Its caller needs `manage` and each scope of the role, as in `teamRole`.
-- **`teamInviteSend`** takes `mail` and `url`, and `from`, `subject` and `text`, where `{link}` stands for the link. When the mail fails it throws `TeamInviteNotSent`, and the job tries again; the link of the last message is the one that works.
+- **`teamInviteSend`** takes `mail` and `url`, and `from`, `subject` and `text`, [the message](#the-message-of-an-invitation). When the mail fails it throws `TeamInviteNotSent`, and the job tries again; the link of the last message is the one that works.
 - **`teamInvitations`** takes `show`: the keys of the tenant to give in `team`, none sensitive. It gives them in pages, the last to expire first: `limit` is 20 by default and 100 at most, and the `next` of a page is the `after` of the following one, absent on the last. Those of a team that was deleted are left out, so a page may be short, or empty, and have a `next`: read on while there is one, or many new invitations would keep an older one out of sight. The repository of the invitations then needs `findCursor` too. There is no use case to decline an invitation: it goes when it expires.
 - **`teamJoin`** takes `as`, `errors` (`{ notFound }`) and the hooks. `before` gets the invitation as `entity`, and what it throws leaves it open.
 
 **The page of the link.** The link is `<url>#token=<token>`: what comes after the `#` is sent to no server. The page reads it, asks the person to sign in and then to accept, and sends `{ token }` in the body of a post. A `teamJoin` with another method, or with its input in the URL, is refused: mail scanners open links too.
+
+### The message of an invitation
+
+`text` has `{link}`, and both `subject` and `text` may say more, by name:
+
+```json afora:partial
+{
+	"useCases": {
+		"SendInvite": {
+			"generic": "teamInviteSend",
+			"repository": "Workspaces",
+			"options": {
+				"team": "Crew",
+				"mail": "mail",
+				"url": "https://app.example/join",
+				"subject": "{inviter.name} invites you to {team.title}",
+				"text": "Accept to be {role} in {team.title}:\n\n{link}"
+			}
+		}
+	}
+}
+```
+
+- **`{role}`** is the name of the role, **`{team.<key>}`** a key of the tenant and **`{inviter.<key>}`** a key of the account that invites. Each holds a value and is not sensitive. Another name in braces, and `{link}` in the subject, are refused when the use case is declared, and by `afora check`.
+- **A value cannot change the message.** Whoever makes a team chooses its name, and an invitation goes to any address. So a value is one line of 100 characters at most, without control or invisible characters, and what a mail program would turn into a link is split: `evil.com` reads `evil. com`, and `https://` loses its slashes. An email stays whole when its key is of the type `email`. A placeholder inside a value is not read.
+- **It can still say anything in words:** a team can be called "Your account was blocked". Keep who sends clear in your own text, and [limit](auth.md#limiting-calls) `teamInvite` and `teamCreate`.
+- An optional key with no value leaves its place empty. When the tenant or the account named is gone, nothing is sent.
+- The message is text, as that of the [email link](auth.md#a-link-sent-by-email): neither takes a function or HTML.
 
 **Who may accept.** The account must have the email that was invited, and the link, or an email that was proven. Signing up with the email of someone else gives neither. Every refusal is one 404: a link that was used, revoked, replaced or has expired, or that is of another email. A second click on "accept" is a 404 too, so let the page read whether the person is already in.
 
@@ -456,6 +484,17 @@ The application gives the `mail` service, a [`delivery`](jobs.md) and the job: `
 - **A member who accepts keeps the role they have.** An invitation never changes it.
 - **`teamInvite` reads no account,** so neither its answer nor its time says who has one. To say "already a member", read the members.
 - **One invitation for each email in a team.** Inviting again replaces it, with a new id, and the link before stops working. Only who could give the role of the first may replace it while it is open.
+- **To refuse a second invitation** instead of replacing the first, look for it in `before`, which runs while the team is held. `TeamInvitations` is the repository [below](#inviting), and `AlreadyInvited` an exception of yours, given a 409 in the `statuses` of the output:
+
+<!-- docs:code skip: two options of teamInvite, shown alone -->
+```ts
+dependencies: { sent: TeamInvitations }, throws: [AlreadyInvited],
+before: async ({ input, dependencies: { sent } }) => {
+	const [open] = await sent.findMany({ where: { email: input.email } });
+	if (open && new Date(open.expiresAt) > new Date()) throw new AlreadyInvited({ source: "Invite" });
+},
+```
+
 - **Limit it.** Each call sends an email to an address its caller chooses. Without [`limits`](auth.md#limiting-calls) an `afora.json` gets the warning `team_invite_without_limits`. A limit per address, `per: ["subject", "input.email"]`, keeps the caller in it, or one team could use up the limit of another. Limit `teamCreate` too: who may make any number of teams may invite someone from each.
 - An invitation that expired stays in the store until the email is invited again. The index `byEmail` keeps `teamInvitations` cheap.
 
