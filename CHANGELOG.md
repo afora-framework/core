@@ -11,6 +11,7 @@
 - `@afora/fastify` and `@afora/express` answer a request the framework cannot read with a problem of its own status, no longer a 500: a body over the limit (413), a `content-type` that is not one (415) or a wrong `content-length` (400) on Fastify, and a path that is not valid percent-encoded text (400) on Express.
 - A `limit` or an `offset` of the standard `list` under 0 is a 400, no longer a 500. The input, and so the OpenAPI document, says the `minimum` of both.
 - An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the code `@afora/codegen` generates parses.
+- `register` also refuses the keys that the `token.scopesFrom`, `token.claims` or `token.versionFrom` of a `login` or `refresh` reads when the two are given different classes of one entity: one that extends the other, or two that extend the same one, with the same `name`. It throws `UseCaseUnavailable` when the second of them is declared, as for one class (SEC-110).
 
 ## 27.1.0-rc.2 — 2026-12-22
 
