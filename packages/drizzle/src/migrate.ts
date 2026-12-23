@@ -39,6 +39,7 @@ import {
 	SEQUENCES_TABLE,
 	sequencesDdlOf,
 } from "./sequences";
+import type { Turn } from "./turns";
 
 /**
  * The part of a `SchemaPlan` of `@afora/core` the provider reads, written out
@@ -813,6 +814,7 @@ const JOURNAL_COLUMNS = {
 function journalOf(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
+	turn: Turn,
 	lacks?: (entity: string, context: RepositoryContext) => Promise<boolean>,
 ): MigrationJournal {
 	const postgres = typeof db.all !== "function";
@@ -885,24 +887,42 @@ function journalOf(
 		);
 		return (found[0] as { checksum?: unknown } | undefined)?.checksum;
 	};
-	return Object.freeze({
-		async applied(
-			entity: string,
-			checksum: string,
-			context?: RepositoryContext,
-		) {
-			if ((await latestOf(await journal(), entity)) !== checksum) return false;
-			return context === undefined || !(await lacks?.(entity, context));
-		},
-		async record(entry: MigrationJournalEntry) {
-			const table = await journal();
+	/**
+	 * Runs `work` on the journal, in a turn. A journal made before may be gone,
+	 * with the transaction it was made in: when `work` fails, it is made again.
+	 */
+	const using = <Result>(work: (table: string) => Promise<Result>) =>
+		turn("share", async () => {
+			const known = ready.size > 0;
+			try {
+				return await work(await journal());
+			} catch (error) {
+				ready.clear();
+				if (!known) throw error;
+				return work(await journal());
+			}
+		});
+	const applied = async (
+		entity: string,
+		checksum: string,
+		context?: RepositoryContext,
+	) => {
+		const last = await using((table) => latestOf(table, entity));
+		if (last !== checksum) return false;
+		return (
+			context === undefined ||
+			!(await turn("share", async () => lacks?.(entity, context)))
+		);
+	};
+	const record = (entry: MigrationJournalEntry) =>
+		using(async (table) => {
 			if ((await latestOf(table, entry.entity)) === entry.checksum) return;
 			// The last of its entity, also when it was recorded before another.
 			await run(
 				sql`INSERT INTO ${sql.raw(table)} (${column("entity")}, ${column("checksum")}, ${column("plan")}, ${column("appliedAt")}, ${column("position")}) VALUES (${entry.entity}, ${entry.checksum}, ${JSON.stringify(entry.plan)}, ${entry.appliedAt}, (SELECT COALESCE(MAX(${column("position")}), 0) + 1 FROM ${sql.raw(table)} WHERE ${column("entity")} = ${entry.entity})) ON CONFLICT (${column("entity")}, ${column("checksum")}) DO UPDATE SET ${column("plan")} = excluded.${column("plan")}, ${column("appliedAt")} = excluded.${column("appliedAt")}, ${column("position")} = excluded.${column("position")}`,
 			);
-		},
-	});
+		});
+	return Object.freeze({ applied, record });
 }
 
 /**
@@ -964,7 +984,7 @@ function tablesRead(
 /**
  * What a provider with `migrations` has: its `migrate` and, with `"apply"`,
  * its `journal`. A file is applied later by drizzle-kit, which keeps its own
- * history.
+ * history. Both work in a `turn`, on a database that has a single connection.
  */
 export function evolutionOf(
 	settings: Settings,
@@ -972,15 +992,18 @@ export function evolutionOf(
 	db: any,
 	migrations: NonNullable<DrizzleProviderOptions["migrations"]>,
 	createTables: boolean,
+	turn: Turn = (_, work) => work(),
 ): {
 	readonly migrate: ReturnType<typeof migrateOf>;
 	readonly journal?: MigrationJournal;
 } {
 	/** The entities whose recorded plan comes again for a missing table alone. */
 	const recorded = new Set<string>();
-	const migrate = migrateOf(settings, db, migrations, createTables, recorded);
+	const bring = migrateOf(settings, db, migrations, createTables, recorded);
+	const migrate: typeof bring = (...given) =>
+		turn("alone", () => bring(...given));
 	if (migrations !== "apply") return { migrate };
-	if (!createTables) return { migrate, journal: journalOf(db) };
+	if (!createTables) return { migrate, journal: journalOf(db, turn) };
 	const lacks = async (entity: string, context: RepositoryContext) => {
 		recorded.delete(entity);
 		const { tables } = await shielded(context.name, "migrate", () =>
@@ -989,7 +1012,7 @@ export function evolutionOf(
 		if (tables.length > 0) recorded.add(entity);
 		return tables.length > 0;
 	};
-	return { migrate, journal: journalOf(db, lacks) };
+	return { migrate, journal: journalOf(db, turn, lacks) };
 }
 
 /**

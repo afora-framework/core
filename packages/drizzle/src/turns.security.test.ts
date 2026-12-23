@@ -1,7 +1,12 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
-import type { IRepositoryProvider } from "@afora/core/adapters";
+import type {
+	IRepositoryProvider,
+	MigrationJournal,
+	MigrationJournalEntry,
+	RepositoryContext,
+} from "@afora/core/adapters";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 import {
@@ -171,6 +176,81 @@ for (const [name, pair] of Object.entries(PAIRS)) {
 		});
 	});
 }
+
+describe("SEC-106: migrate and the journal take turns with a transaction", () => {
+	class Item extends entityOf(
+		blueprintOf((ctx) => ({ title: ctx.string, rank: ctx.optional.integer })),
+		{ name: "Item" },
+	) {}
+	const plan = {
+		entity: "Item",
+		destructive: false,
+		changes: [],
+	};
+	const context = {
+		entity: Item,
+		name: "ItemRepository",
+		unique: ["id"],
+		indexes: {},
+		env: {},
+	} as unknown as RepositoryContext;
+	const entry = {
+		entity: "Item",
+		checksum: "one",
+		plan,
+		appliedAt: "2026-01-01T00:00:00.000Z",
+	} as unknown as MigrationJournalEntry;
+	const setup = () => {
+		const client = new Database(":memory:");
+		return {
+			client,
+			provider: drizzleProvider({
+				db: drizzle(client),
+				tables: { Item: drizzleTableOf(Item, { dialect: "sqlite" }) },
+				migrations: "apply",
+				createTables: true,
+			}),
+		};
+	};
+	type Migrate = NonNullable<IRepositoryProvider["migrate"]>;
+
+	it("what they write stays out of one that is undone", async () => {
+		const { client, provider } = setup();
+		const journal = provider.journal as MigrationJournal;
+		const opened = Promise.withResolvers<void>();
+		const failing = outcomeOf(
+			within(provider, async () => {
+				opened.resolve();
+				await sleep(10);
+				throw new Error("refused");
+			}),
+		);
+		await opened.promise;
+		await (provider.migrate as Migrate)(context, plan);
+		await journal.record(entry);
+		expect(await failing).toBe("refused");
+		expect(await journal.applied("Item", "one")).toBe(true);
+		expect(
+			client.query("SELECT name FROM sqlite_master WHERE type = 'table'").all(),
+		).toHaveLength(2);
+	});
+
+	it("a journal undone with the transaction it was made in is made again", async () => {
+		const { provider } = setup();
+		const journal = provider.journal as MigrationJournal;
+		expect(
+			await outcomeOf(
+				within(provider, async () => {
+					await journal.record(entry);
+					throw new Error("refused");
+				}),
+			),
+		).toBe("refused");
+		expect(await journal.applied("Item", "one")).toBe(false);
+		await journal.record(entry);
+		expect(await journal.applied("Item", "one")).toBe(true);
+	});
+});
 
 describe("SEC-106: each provider keeps its own Drizzle database", () => {
 	it("a nested transaction names the columns with its casing", async () => {

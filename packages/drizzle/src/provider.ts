@@ -61,7 +61,7 @@ import {
 } from "./place";
 import { scopeOfTable } from "./scope-registry";
 import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
-import { type Turns, turnsOf, turnsOfClient } from "./turns";
+import { type Turn, type Turns, turnsOf, turnsOfClient } from "./turns";
 
 /** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
 // biome-ignore-start lint/suspicious/noExplicitAny: the generics of Drizzle databases are driver specific
@@ -1713,21 +1713,22 @@ function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
 function singleConnection(
 	settings: Settings,
 	db: Executor,
-): IRepositoryProvider {
+): { readonly provider: IRepositoryProvider; readonly turn: Turn } {
 	const connection = manualConnection(db);
 	// Where the runtime cannot tell who asks, that wait would have no end.
 	const turns = tellsPlaces()
 		? turnsOfClient((db as { readonly $client?: object }).$client ?? db)
 		: turnsOf();
-	/** The transaction of another provider over the client that the caller runs in. */
+	/** The transaction over the client that the caller runs in. */
+	const around = () =>
+		openPlace((place): place is Scope => (place as Scope).root === turns);
+	/** That of another provider. */
 	const joined = (): Scope | undefined => {
-		const at = openPlace(
-			(place): place is Scope => (place as Scope).root === turns,
-		);
+		const at = around();
 		return at?.settings === settings ? undefined : at;
 	};
 	const begin = transactionsOver(settings, connection, turns);
-	return providerOver(settings, db, {
+	const provider = providerOver(settings, db, {
 		guard: async (work) => {
 			const at = joined();
 			return at === undefined
@@ -1742,6 +1743,13 @@ function singleConnection(
 			return transactionsOver(settings, inner, at.turns, at)(run);
 		},
 	});
+	return {
+		provider,
+		turn: (kind, work) => {
+			const at = around();
+			return at === undefined ? turns[kind](work) : runAt(at, kind, work);
+		},
+	};
 }
 
 function isSyncSqlite(db: Executor): boolean {
@@ -1795,17 +1803,18 @@ export function drizzleProvider(
 		json: jsonReaderOf(db),
 	};
 	const eager = transactionsOver(settings, connectionOf(db), undefined);
-	const provider = isSyncSqlite(db)
-		? singleConnection(settings, db)
-		: providerOver(settings, db, {
-				guard: (work) => work(db),
-				transaction:
-					transactions === "eager"
-						? eager
-						: lazyTransactions(async () => eager, capabilitiesOf(db)),
-			});
+	const single = isSyncSqlite(db) ? singleConnection(settings, db) : undefined;
+	const provider =
+		single?.provider ??
+		providerOver(settings, db, {
+			guard: (work) => work(db),
+			transaction:
+				transactions === "eager"
+					? eager
+					: lazyTransactions(async () => eager, capabilitiesOf(db)),
+		});
 	if (migrations === undefined) return provider as DrizzleProvider;
 	return Object.assign(provider, {
-		...evolutionOf(settings, db, migrations, createTables),
+		...evolutionOf(settings, db, migrations, createTables, single?.turn),
 	}) as DrizzleProvider;
 }
