@@ -202,7 +202,7 @@ describe("the whole path (#642)", () => {
 
 		const sent = outbox.findLast(({ to }) => to === carla.email);
 		// The title is one line, and no link but that of the invitation.
-		const title = "Atlas see https other. example x";
+		const title = "Atlas see https other. example/x";
 		expect(sent?.subject).toBe(`${ana.email} invites you to ${title}`);
 		expect(sent?.text).toStartWith(
 			`${ana.email} invites you to the workspace ${title}, as reader.\n`,
