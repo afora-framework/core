@@ -1,7 +1,10 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import {
 	blueprintOf,
+	entityOf,
 	environmentOf,
+	inMemoryProvider,
+	repositoryOf,
 	type StepReferencesOf,
 	type StepReferenceType,
 	type StepValueCheck,
@@ -525,6 +528,60 @@ describe("strictSteps", () => {
 			],
 		});
 		expect(typeof declared).toBe("function");
+	});
+
+	test("the id of an owner is taken where a step looks up or parses an id (#610)", async () => {
+		class Doc extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{
+				plugins: (ctx) => [ctx.ownable],
+			},
+		) {}
+		const Docs = repositoryOf({
+			entity: Doc,
+			actions: ["findById", "create"],
+			provider: inMemoryProvider(),
+		});
+		const text = (value: string) => value;
+		const Asked = blueprintOf((ctx) => ({ id: ctx.string }));
+		class OwnerOf extends useCaseOf({
+			name: "OwnerOf",
+			blueprint: Asked,
+			response: blueprintOf((ctx) => ({ ownerId: ctx.string })),
+			dependencies: { docs: Docs, users: Users },
+			errors: [InvalidCredentials],
+			strictSteps: true,
+			steps: [
+				{ find: "docs.findById", args: ["$input.id"], as: "doc" },
+				{ ensure: "exists", value: "$doc", error: InvalidCredentials },
+				{ find: "users.findById", args: ["$doc.ownerId"], as: "owner" },
+				{ return: { ownerId: "$doc.ownerId" } },
+			],
+		}) {}
+		const stored = await Docs.create(new Doc({ title: "a", ownerId: "ana" }));
+		expect(await new OwnerOf({ id: stored.id }).execute()).toEqual({
+			ownerId: "ana",
+		});
+		// A number, the id of another strategy, is refused where a text is parsed.
+		const other = await Docs.create(new Doc({ title: "a", ownerId: 7 }));
+		await expect(new OwnerOf({ id: other.id }).execute()).rejects.toThrow();
+		useCaseOf({
+			name: "Functions",
+			blueprint: Asked,
+			response: Empty,
+			dependencies: { docs: Docs, users: Users },
+			errors: [InvalidCredentials],
+			strictSteps: true,
+			steps: [
+				{ find: "docs.findById", args: ["$input.id"], as: "doc" },
+				// @ts-expect-error: doc may be undefined without an ensure
+				{ find: "users.findById", args: ["$doc.ownerId"], as: "early" },
+				{ ensure: "exists", value: "$doc", error: InvalidCredentials },
+				// @ts-expect-error: a function gets the value as it is, which may be a number
+				{ run: "text", fn: text, args: ["$doc.ownerId"], as: "read" },
+				{ return: {} },
+			],
+		});
 	});
 
 	test("without strictSteps, references are checked only at declaration", () => {
