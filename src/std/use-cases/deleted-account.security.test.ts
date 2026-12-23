@@ -97,6 +97,53 @@ describe("SEC-107: a deleted account does not sign in", () => {
 		).toBe("UseCaseInvalidCredentials");
 	});
 
+	test("SEC-107: a refresh token used again still ends its session", async () => {
+		class Device extends entityOf(
+			blueprintOf(() => ({})),
+			{ name: "Device", plugins: (ctx) => [ctx.session] },
+		) {}
+		const provider = inMemoryProvider();
+		const Admin = repositoryOf({
+			entity: User,
+			provider,
+			actions: ["create", "delete"],
+			deletion: "soft",
+		});
+		const Users = repositoryOf({
+			entity: User,
+			provider,
+			actions: ["findByEmail", "findById"],
+		});
+		const Devices = repositoryOf({
+			entity: Device,
+			provider,
+			actions: ["create", "findById", "findMany", "increment", "delete"],
+		});
+		const Access = commandOf({
+			name: "Access",
+			useCases: (ctx) => ({
+				login: ctx.login(Users, { token, sessions: Devices }),
+				refresh: ctx.refresh(Users, { token, sessions: Devices }),
+			}),
+		});
+		const { id } = await Admin.create(
+			new User({ email, password: await currentHasher().hash(password) }),
+		);
+		const first = await Access.run("login", { email, password });
+		const second = await Access.run("refresh", {
+			refreshToken: first.refreshToken,
+		});
+		await Admin.delete(id);
+		const refused = async (refreshToken: string) =>
+			(await answerOf(Access.run("refresh", { refreshToken })))?.name;
+		expect(await refused(second.refreshToken)).toBe(
+			"UseCaseInvalidCredentials",
+		);
+		expect(await Devices.findMany()).toHaveLength(1);
+		expect(await refused(first.refreshToken)).toBe("UseCaseInvalidCredentials");
+		expect(await Devices.findMany()).toHaveLength(0);
+	});
+
 	class Reader extends entityOf(
 		blueprintOf((ctx) => ({ email: ctx.email })),
 		{ name: "Reader", unique: ["email"] },
