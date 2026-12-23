@@ -4,6 +4,7 @@ import { fieldOf } from "../blueprint/callable";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList, listOf } from "../blueprint/list";
 import { optionalOf } from "../blueprint/optional";
+import { withParse } from "../blueprint/parse";
 import { isRecordClass, recordFieldOf } from "../blueprint/record-field";
 import type {
 	AnyBlueprint,
@@ -21,11 +22,20 @@ import {
 	sensitiveKeysOfRecord,
 } from "../record/json-blueprint";
 import { isMarked } from "../record/marks";
-import { maskAll, maskValueOf, sensitiveKeysOf } from "../record/mask";
+import {
+	maskAll,
+	maskValueOf,
+	sensitiveKeysOf,
+	sensitiveVersion,
+} from "../record/mask";
+import { sensitiveMarksOf } from "../record/sensitive";
+import { withStandard } from "../standard/standard";
+import { Kind } from "../symbols/kind";
 import {
 	isField,
 	type Json,
 	setViewDefinition,
+	type ViewDefinition,
 	viewDefinitionOf,
 } from "./definition";
 import { InvalidViewDeclaration, InvalidViewValue } from "./exceptions";
@@ -48,6 +58,9 @@ const Count = propertyOf({
 });
 /** What is below a property that holds any value. */
 const Anything = propertyOf({ name: "value", schema: Type.Unknown() });
+
+/** What tells `jsonFieldOf` what is masked. */
+const Masked = { keysOf: sensitiveKeysOf, marksOf: sensitiveMarksOf } as const;
 
 const PATH = /^\$(?:\.(?:[A-Za-z_][A-Za-z0-9_]*|0|[1-9][0-9]*))*$/;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -153,6 +166,14 @@ interface Made {
 	readonly value: (json: unknown) => unknown;
 }
 
+/** A view as it is made while its source keeps the same sensitive keys. */
+interface Built {
+	readonly made: ReadonlyMap<string, Made>;
+	readonly blueprint: AnyBlueprint;
+	/** What it was made from that may change: the marks of its source and of what its functions give, and the fields of its nested views. */
+	readonly marks: readonly unknown[];
+}
+
 /** The source of a view as one field: the class or blueprint, or the object an include gives. */
 function sourceFieldOf(
 	of: ViewSource,
@@ -192,7 +213,9 @@ function sourceFieldOf(
  * one, as it is; `present` makes the view of a value, and so does
  * `{ return: { view: PostView, of: "$post" } }` in steps. A field is optional
  * when something on its path is. What the source declares sensitive is
- * masked, and cannot be given to a function.
+ * masked, and cannot be given to a function, also when the record that
+ * declares it so comes after the view: a field that is refused for it then
+ * throws where the view is first used, by `applicationOf` or by `present`.
  *
  * @throws {@link InvalidViewDeclaration} for a path the source lacks, or a field that is none of these.
  * @experimental
@@ -234,55 +257,92 @@ export function viewOf<
 	if (!isObject(fields) || Object.keys(fields).length === 0) {
 		fail("it needs at least one field.");
 	}
-	const names = new Set<string>();
-	const made = new Map<string, Made>();
-	for (const [key, given] of Object.entries(fields as ViewFields)) {
-		made.set(
-			key,
-			madeField(root, given, names, (reason) => fail(reason, key)),
-		);
-	}
-
-	const fromJson = (json: unknown): Json => {
-		const view: [string, unknown][] = [];
-		for (const [key, { value }] of made) {
-			const found = value(json);
-			if (found !== undefined) view.push([key, found]);
+	const { plugins } = isRecordClass(source) ? source.blueprint : source;
+	const definition: ViewDefinition = Object.freeze({
+		of: source,
+		include: include && Object.freeze({ ...include }),
+		fields: Object.freeze({ ...(fields as ViewFields) }),
+		fromJson: (json: unknown): Json => {
+			const view: [string, unknown][] = [];
+			for (const [key, { value }] of current().made) {
+				const found = value(json);
+				if (found !== undefined) view.push([key, found]);
+			}
+			return Object.freeze(Object.fromEntries(view));
+		},
+	});
+	const build = (): Omit<Built, "marks"> => {
+		const names = new Set<string>();
+		const made = new Map<string, Made>();
+		for (const [key, given] of Object.entries(definition.fields)) {
+			made.set(
+				key,
+				madeField(root, given, names, (reason) => fail(reason, key)),
+			);
 		}
-		return Object.freeze(Object.fromEntries(view));
+		const blueprint = blueprintFromProperties(
+			plugins,
+			Object.fromEntries([...made].map(([key, { field }]) => [key, field])),
+		);
+		setViewDefinition(blueprint.properties, definition);
+		return { made, blueprint };
 	};
+	const marksNow = (): readonly unknown[] => [
+		sensitiveMarksOf(root),
+		...Object.values(definition.fields).map((given) => {
+			if (typeof given === "string") return undefined;
+			return Object.hasOwn(given, "view")
+				? (given as NestedView).view.properties
+				: sensitiveMarksOf(
+						fieldOf((given as ComputedViewField).returns as BlueprintField),
+					);
+		}),
+	];
+	let built: Built = { ...build(), marks: marksNow() };
+	let version = sensitiveVersion();
+	/**
+	 * The fields as what is sensitive in the source has them now: a record
+	 * over a blueprint of the source may be declared after the view. They stay
+	 * the same while nothing the view reads gets a sensitive key.
+	 */
+	const current = (): Built => {
+		const now = sensitiveVersion();
+		if (version === now) return built;
+		const marks = marksNow();
+		if (marks.some((mark, at) => mark !== built.marks[at])) {
+			built = { ...build(), marks };
+		}
+		version = now;
+		return built;
+	};
+
 	const presentOne = (value: unknown): Json | undefined => {
 		if (value === undefined || value === null) return undefined;
 		assertSource(value, source, include);
-		return fromJson(maskValueOf(root, value));
+		return definition.fromJson(maskValueOf(root, value));
 	};
-	const blueprint = blueprintFromProperties(
-		isRecordClass(source) ? source.blueprint.plugins : source.plugins,
-		Object.fromEntries([...made].map(([key, { field }]) => [key, field])),
-	);
-	setViewDefinition(
-		blueprint.properties,
-		Object.freeze({
-			of: source,
-			include: include && Object.freeze({ ...include }),
-			fields: Object.freeze({ ...(fields as ViewFields) }),
-			fromJson,
-		}),
-	);
+	const safeParse: AnyBlueprint["safeParse"] = (...given) =>
+		current().blueprint.safeParse(...given);
+	const view = {
+		[Kind]: "blueprint" as const,
+		plugins: built.blueprint.plugins,
+		get properties() {
+			return current().blueprint.properties;
+		},
+		get schema() {
+			return current().blueprint.schema;
+		},
+		optional: false,
+		safeParse,
+		join: ((...others: readonly AnyBlueprint[]) =>
+			current().blueprint.join(...others)) as AnyBlueprint["join"],
+		present: (value: unknown) =>
+			Array.isArray(value)
+				? Object.freeze(value.map(presentOne))
+				: presentOne(value),
+	};
 	return Object.freeze(
-		Object.defineProperties(
-			{},
-			{
-				...Object.getOwnPropertyDescriptors(blueprint),
-				present: {
-					value: (value: unknown) =>
-						Array.isArray(value)
-							? Object.freeze(value.map(presentOne))
-							: presentOne(value),
-					enumerable: true,
-				},
-			},
-		),
+		withParse(withStandard(view, safeParse), safeParse, "blueprint"),
 	) as never;
 }
 
@@ -359,7 +419,7 @@ function madeField(
 		const path = pathOf(given);
 		return {
 			field: optional(
-				masked ? maskedFieldOf(field) : jsonFieldOf(field, sensitiveKeysOf),
+				masked ? maskedFieldOf(field) : jsonFieldOf(field, Masked),
 				lacks,
 			),
 			value: (json) => {
@@ -462,7 +522,7 @@ function madeField(
 		});
 	};
 	return {
-		field: jsonFieldOf(field, sensitiveKeysOf),
+		field: jsonFieldOf(field, Masked),
 		value: (json) => {
 			let values = reads.map((read) => read(json));
 			if (params && keys) {

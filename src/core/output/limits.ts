@@ -96,6 +96,9 @@ export function limitGuardOf(
 	const readersOf = (path: string): readonly Reader[] => {
 		const [side, key = ""] = path.split(".");
 		if (side === "input") {
+			// A record declared after the use case may have made the key sensitive.
+			const issue = limitKeyIssue(input, key, "input");
+			if (issue !== undefined) invalid(issue);
 			const read = fieldReaderOf(
 				[input.properties[key] as BlueprintField],
 				key,

@@ -31,8 +31,19 @@ export function markSensitiveKeys(
 ): void {
 	if (sensitive.length === 0) return;
 	const known = sensitiveByBlueprint.get(blueprint) ?? [];
+	if (sensitive.every((key) => known.includes(key))) return;
 	sensitiveByBlueprint.set(blueprint, [...new Set([...known, ...sensitive])]);
+	version += 1;
 }
+
+let version = 0;
+
+/**
+ * A number that changes when a blueprint gets sensitive keys, so that what
+ * was decided from `sensitiveKeysOf` is decided again.
+ * @internal
+ */
+export const sensitiveVersion = (): number => version;
 
 /**
  * The keys the records of `blueprint` declare `sensitive`, which a value of
