@@ -7,6 +7,7 @@ import {
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
 import { derivedFrom, derivedSourcesOf } from "../../core/record/derived-keys";
+import { ownInputOf } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import { ShowsCurrent } from "../../core/repository/current";
 import { planQuery } from "../../core/repository/plan";
@@ -551,13 +552,16 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 		return {
 			...metaOf(target, options, "List"),
 			...(index === undefined ? {} : { index }),
-			blueprint: fields(() => ({
-				...Object.fromEntries(
-					filters.map((plan) => [plan.input.key, plan.input.field]),
-				),
-				limit: optionalOf(Limit),
-				offset: optionalOf(Offset),
-			})),
+			// The keys of `where` are the entity's, and none is sensitive.
+			blueprint: ownInputOf(
+				fields(() => ({
+					...Object.fromEntries(
+						filters.map((plan) => [plan.input.key, plan.input.field]),
+					),
+					limit: optionalOf(Limit),
+					offset: optionalOf(Offset),
+				})),
+			),
 			response: fields(() => ({
 				items: listOf(target.entity),
 				total: Integer,

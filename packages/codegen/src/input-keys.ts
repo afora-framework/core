@@ -81,8 +81,32 @@ const OWN_SECRETS: Readonly<Record<string, readonly string[]>> = {
 	login: ["password"],
 	changePassword: ["currentPassword", "password"],
 	refresh: ["refreshToken"],
-	emailLinkFinish: ["token"],
+	emailLinkFinish: ["token", "browser"],
 	teamJoin: ["token"],
+};
+
+const VERSIONED = ["id", "version"];
+/**
+ * The keys of the entity that the input of a standard use case takes by name,
+ * besides those of a `create` or the change keys of an `update`. The input of
+ * one that is not here is its own, whatever the entity calls its keys.
+ */
+const ENTITY_KEYS: Readonly<Record<string, readonly string[]>> = {
+	get: ["id"],
+	update: VERSIONED,
+	delete: VERSIONED,
+	restore: VERSIONED,
+	publish: ["id"],
+	unpublish: ["id"],
+	archive: ["id"],
+	unarchive: ["id"],
+	tag: ["id", "tags"],
+	untag: ["id", "tags"],
+	login: ["email"],
+	changePassword: ["id"],
+	emailLinkStart: ["email"],
+	apiKeyCreate: ["scopes", "expiresAt"],
+	apiKeyRevoke: ["id"],
 };
 
 /**
@@ -106,10 +130,15 @@ export function sensitiveInputOf(
 	const entity = scope.decls.get(String(repository?.spec.entity));
 	if (entity?.kind !== "entity") return found;
 	const sensitive = sensitiveKeysOf(entity, scope);
-	if (["login", "emailLinkStart"].includes(generic) && sensitive.has("email")) {
-		add("email");
-	}
 	const makes = makesEntity(spec);
+	for (const key of [
+		...(ENTITY_KEYS[generic] ?? []),
+		// A natural key is an id the entity does not make: the input gives it.
+		...(makes && entity.spec.id === "key" ? ["id"] : []),
+	]) {
+		if (!sensitive.has(key)) continue;
+		if (key !== "version" || entity.spec.versioned === true) add(key);
+	}
 	if (!makes && generic !== "update") return found;
 	const { out } = notInInput(spec, entity, scope);
 	const fields = fieldsOfDecl(entity) ?? {};

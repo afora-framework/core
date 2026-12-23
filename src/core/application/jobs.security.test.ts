@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Delivery, deliveriesOf, sliceOf } from "../../experimental";
+import { Delivery, deliveriesOf, sliceOf, teamOf } from "../../experimental";
 import {
 	applicationOf,
 	blueprintOf,
@@ -176,5 +176,80 @@ describe("SEC-96: the input of a standard use case keeps what is sensitive", () 
 				toOpenAPI({ Input: blueprint }),
 			);
 		}
+	});
+
+	test("SEC-96: a key of its own is not the one the entity calls the same", () => {
+		class Plan extends entityOf(
+			blueprintOf((ctx) => ({ name: ctx.string, limit: ctx.integer })),
+			{ name: "Plan", sensitive: ["limit"] },
+		) {}
+		const Plans = repositoryOf({
+			entity: Plan,
+			actions: ["create", "findById", "findPage", "count"],
+		});
+		const plans = { entities: { Plan, Delivery }, repositories: { Plans } };
+		expect(() => appOf(std.list(Plans, {}), plans)).not.toThrow();
+		expect(() => appOf(std.create(Plans, {}), plans)).toThrow(
+			'sensitive key "limit"',
+		);
+	});
+
+	test("SEC-96: an invitation counts by the email of who is invited", () => {
+		class Crew extends entityOf(
+			blueprintOf((ctx) => ({ name: ctx.string, email: ctx.email })),
+			{ name: "Crew", sensitive: ["email"] },
+		) {}
+		class Person extends entityOf(
+			blueprintOf((ctx) => ({ email: ctx.email })),
+			{ name: "Person", unique: ["email"] },
+		) {}
+		class Member extends entityOf(
+			blueprintOf(() => ({})),
+			{ name: "Member", versioned: true, plugins: (ctx) => [ctx.teamMember] },
+		) {}
+		class Invitation extends entityOf(
+			blueprintOf(() => ({})),
+			{
+				name: "Invitation",
+				versioned: true,
+				plugins: (ctx) => [ctx.teamInvitation],
+			},
+		) {}
+		const Crews = repositoryOf({
+			entity: Crew,
+			actions: ["create", "findById", "update"],
+		});
+		const team = teamOf({
+			name: "Crew",
+			teams: Crews,
+			members: repositoryOf({
+				entity: Member,
+				actions: ["findMany", "count", "create", "update", "delete"],
+			}),
+			accounts: repositoryOf({
+				entity: Person,
+				actions: ["findById", "findMany", "findByEmail"],
+			}),
+			invitations: repositoryOf({
+				entity: Invitation,
+				actions: ["findById", "findMany", "create", "update", "delete"],
+			}),
+			context: "crewId",
+			roles: { boss: ["manage"], hand: [] },
+			owner: "boss",
+			manage: "manage",
+		} as Any);
+		expect(() =>
+			std.teamInvite(Crews, {
+				team,
+				job: "work",
+				access: {
+					scopes: ["manage"],
+					context: { userId: "subject" },
+					tenant: { context: "crewId" },
+				},
+				limits: limitOn("email"),
+			}),
+		).not.toThrow();
 	});
 });

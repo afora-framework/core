@@ -4,6 +4,7 @@ import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
 import { currentTime } from "../../core/clock";
 import { Forbidden } from "../../core/output/exceptions";
+import { ownInputOf } from "../../core/record/mask";
 import { inspectRepository } from "../../core/repository/state";
 import { TeamInviteNotSent } from "../../core/team/exceptions";
 import { idIn } from "../../core/team/member";
@@ -216,10 +217,12 @@ export const teamInvite = useCasePluginOf<"teamInvite", TeamInviteMaker>(
 			};
 			return {
 				...meta,
-				blueprint: fields(() => ({
-					email: Email,
-					role: enumOf(Object.keys(team.roles), { name: "teamRole" }),
-				})),
+				blueprint: ownInputOf(
+					fields(() => ({
+						email: Email,
+						role: enumOf(Object.keys(team.roles), { name: "teamRole" }),
+					})),
+				),
 				response: fields(() => ({
 					[as]: useCaseTargetOf(team.invitations).entity,
 				})),
@@ -363,9 +366,11 @@ export const teamInviteSend = useCasePluginOf<
 		};
 		return {
 			...meta,
-			blueprint: fields(() => ({
-				invitationId: useCaseTargetOf(team.invitations).field("id").field,
-			})),
+			blueprint: ownInputOf(
+				fields(() => ({
+					invitationId: useCaseTargetOf(team.invitations).field("id").field,
+				})),
+			),
 			response: fields(() => ({ done: BooleanProperty })),
 			dependencies: {
 				repository: target.repository,
@@ -507,10 +512,12 @@ export const teamInvitations = useCasePluginOf<
 		}));
 		return {
 			...meta,
-			blueprint: fields(() => ({
-				limit: optionalOf(Integer.with({ min: 1, max: MAX_LIMIT })),
-				after: optionalOf(StringProperty),
-			})),
+			blueprint: ownInputOf(
+				fields(() => ({
+					limit: optionalOf(Integer.with({ min: 1, max: MAX_LIMIT })),
+					after: optionalOf(StringProperty),
+				})),
+			),
 			response: fields(() => ({
 				items: listOf(item as never),
 				next: optionalOf(StringProperty),
@@ -638,16 +645,19 @@ export const teamJoin = useCasePluginOf<"teamJoin", TeamJoinMaker>("teamJoin", {
 		return {
 			...meta,
 			postOnly: true,
-			blueprint: fields(
-				(): Record<string, BlueprintField> =>
-					proven === undefined
-						? { token: Secret }
-						: {
-								token: optionalOf(Secret),
-								id: optionalOf(
-									useCaseTargetOf(team.invitations).field("id").field as never,
-								),
-							},
+			blueprint: ownInputOf(
+				fields(
+					(): Record<string, BlueprintField> =>
+						proven === undefined
+							? { token: Secret }
+							: {
+									token: optionalOf(Secret),
+									id: optionalOf(
+										useCaseTargetOf(team.invitations).field("id")
+											.field as never,
+									),
+								},
+				),
 			),
 			response: fields(() => ({ [as]: memberEntity(team) })),
 			context: fields(() => ({ [callerKey]: CallerId })),

@@ -1,4 +1,4 @@
-import { withSecretKeys } from "../record/mask";
+import { isOwnInput, withSecretKeys } from "../record/mask";
 import { hasPlugin, isVersion } from "../record/plugin";
 import { isRepository } from "../repository/repository";
 import { inspectRepository } from "../repository/state";
@@ -198,13 +198,15 @@ export function useCasePluginOf<
 		// Fields of the entity, taken one by one: the blueprint of the input
 		// does not say which the entity declares sensitive.
 		const input = settings.blueprint;
-		withSecretKeys(
-			input,
-			target.fields
-				.filter(({ sensitive }) => sensitive)
-				.flatMap((plan) => [plan.key, plan.input.key])
-				.filter((key) => Object.hasOwn(input.properties, key)),
-		);
+		if (!isOwnInput(input)) {
+			withSecretKeys(
+				input,
+				target.fields
+					.filter(({ sensitive }) => sensitive)
+					.flatMap((plan) => [plan.key, plan.input.key])
+					.filter((key) => Object.hasOwn(input.properties, key)),
+			);
+		}
 		// The repositories with a scope take its value from the context.
 		const context = withScopeContext(
 			settings.context,

@@ -75,8 +75,8 @@ function notedKeysOf(
 /** The secret keys of the input of each standard use case, by its blueprint. */
 const secretByInput = new WeakMap<object, readonly string[]>();
 
-/** The inputs of use cases that only a job runs, whose payload is stored on purpose. */
-const storedInputs = new WeakSet<object>();
+/** The inputs of standard use cases whose keys are not those of the entity. */
+const ownInputs = new WeakSet<object>();
 
 /**
  * Notes that `keys` of `blueprint`, the input of a use case, are secret, and
@@ -89,7 +89,7 @@ export function withSecretKeys<Blueprint extends object>(
 	blueprint: Blueprint,
 	keys: readonly string[],
 ): Blueprint {
-	if (keys.length > 0 && !storedInputs.has(blueprint)) {
+	if (keys.length > 0) {
 		const known = secretByInput.get(blueprint) ?? [];
 		secretByInput.set(blueprint, [...new Set([...known, ...keys])]);
 	}
@@ -97,17 +97,23 @@ export function withSecretKeys<Blueprint extends object>(
 }
 
 /**
- * Notes that `blueprint` is the input of a use case that only the job of
- * another runs, which chose what is stored, and gives it: no key of it is
- * secret for what the entity declares.
+ * Notes that the keys of `blueprint`, the input of a use case, are its own: one
+ * named as a key of the entity is another thing (the `limit` of a page, the
+ * email of a guest), so it is not secret for what the entity declares. Only
+ * those in `secrets` are. Gives `blueprint`.
  * @internal
  */
-export function storedInputOf<Blueprint extends object>(
+export function ownInputOf<Blueprint extends object>(
 	blueprint: Blueprint,
+	secrets: readonly string[] = [],
 ): Blueprint {
-	storedInputs.add(blueprint);
-	return blueprint;
+	ownInputs.add(blueprint);
+	return withSecretKeys(blueprint, secrets);
 }
+
+/** Whether the keys of `blueprint` were noted by `ownInputOf`. @internal */
+export const isOwnInput = (blueprint: object): boolean =>
+	ownInputs.has(blueprint);
 
 /** The keys `withSecretKeys` noted of `blueprint`, or of what it was derived from. @internal */
 export function secretKeysOf(blueprint: object): readonly string[] {

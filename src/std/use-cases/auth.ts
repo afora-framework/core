@@ -12,7 +12,7 @@ import { coerceTextValues } from "../../core/output/coerce";
 import { Unauthenticated } from "../../core/output/exceptions";
 import { outputValueOf } from "../../core/output/problem";
 import { isProperty } from "../../core/property/is-property";
-import { withSecretKeys } from "../../core/record/mask";
+import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import { RepositoryEntityNotFound } from "../../core/repository/exceptions";
 import { isRepository } from "../../core/repository/repository";
@@ -1113,7 +1113,7 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 		recordVerifier(sessions, target, tokens.verifyRefresh);
 		return {
 			...metaOf(target, options, "Refresh"),
-			blueprint: withSecretKeys(
+			blueprint: ownInputOf(
 				fields(() => ({ refreshToken: StringProperty })),
 				["refreshToken"],
 			),
@@ -1199,7 +1199,7 @@ export const logout = useCasePluginOf<"logout", LogoutMaker>("logout", {
 		return {
 			...metaOf(target, options, "Logout"),
 			// With sessions, the refresh token names the session it ends.
-			blueprint: withSecretKeys(
+			blueprint: ownInputOf(
 				fields(() => ({
 					...(sessions ? { refreshToken: StringProperty } : {}),
 				})),
