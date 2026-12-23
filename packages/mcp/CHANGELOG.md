@@ -8,6 +8,10 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `afora_project` gives the `teams` of an application, the `guarantees` of a change tell who owns a team, what manages it and what each role cannot do, and `afora_docs` has the cards `team-members` and `team-invitations` (#643).
 - `mcpTools` refuses `auth.apiKey`, as it does `auth.check`: give the authenticator of `apiKeysOf` in the hooks. `auth.jwt` stays required in its `auth` (#642).
 - `guarantees` tells a check of a key together with the earlier step that set it, so adding such a step before a check is told. The rows a use case holds are read from its steps only, not from a value written as one.
+- `guarantees` tells an entity that a use case, an operation, a team, a job, a subscription or the `relations` of a repository reached only by a `scope` and now reaches by another or by none, a call of a use case that reads its caller, and an operation that runs one that asks less of its caller (SEC-101).
+- `guarantees` tells a check apart after a stored `build`, or a use case that is called, sets its key, and so a condition of a `find` or a `patch` on a key set before (SEC-102).
+- `guarantees` tells a 409 that a `try` takes away, and a check in a use case called inside one that goes on (SEC-103).
+- `guarantees` counts the rows a use case holds, so removing one of two equal `lock` finds is told.
 - `guarantees` tells what a `patch` step takes of the caller and the errors it catches, and `afora_catalog` lists the action (#608).
 - The `guarantees` of a change have the keys that a `create` or a `register` keeps from its caller, so one that a new `derive` fills from the input is told as lost (SEC-82).
 - `afora_project` gives what an entity derives in `derive`, and says when the application and `afora.json` differ on it. The input schema of a tool does not require a derived key (#416).

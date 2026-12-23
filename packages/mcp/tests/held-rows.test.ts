@@ -50,3 +50,26 @@ test("SEC-83: a value written as a find holds no row", () => {
 		guaranteesOf(spec({ ...find, lock: true }), spec(find, literal)).lost,
 	).toEqual(["lock: Edit holds the row of posts.findById"]);
 });
+
+test("one of two rows held that is no longer is told, whichever order they are in", () => {
+	const row = (id: string, lock?: true) => ({
+		find: "seats.findById",
+		args: [id],
+		...(lock ? { lock } : {}),
+	});
+	const of = (...steps: object[]) => ({
+		spec: {
+			version: 1,
+			useCases: { Swap: { implementation: { steps } } },
+		} as unknown as Spec,
+		extended: {},
+	});
+	const both = of(row("$input.from", true), row("$input.to", true));
+	expect(
+		guaranteesOf(both, of(row("$input.from", true), row("$input.to"))).lost,
+	).toEqual(["lock: Swap holds the row of seats.findById"]);
+	expect(
+		guaranteesOf(both, of(row("$input.to", true), row("$input.from", true)))
+			.lost,
+	).toEqual([]);
+});

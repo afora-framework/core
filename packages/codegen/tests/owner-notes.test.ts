@@ -164,6 +164,142 @@ describe("owner_not_declared", () => {
 		}
 	});
 
+	test("SEC-102: nor does one of an owner a build or a called use case set", () => {
+		const own = (value: string, other = "$context.userId") => ({
+			ensure: "equals",
+			value,
+			other,
+			...ERROR,
+		});
+		const again = { find: "docs.findById", args: ["$input.id"], as: "again" };
+		const values = { id: "$input.id", title: "$doc.title" };
+		const build = (ownerId: string) => ({
+			build: "Doc",
+			values: { ...values, ownerId },
+			as: "made",
+		});
+		const update = { update: "docs", value: "$made" };
+		const patch = (id: string) => ({
+			patch: "docs",
+			id,
+			set: { ownerId: "$context.userId" },
+		});
+		const change = (spec: Draft) => {
+			spec.entities.Doc.change = ["title", "ownerId"];
+			spec.repositories.Docs.actions.push("patch");
+			const called = (steps: unknown[]) => ({
+				...finding(),
+				access: undefined,
+				implementation: { steps: [...steps, { return: { title: "x" } }] },
+			});
+			spec.useCases.Take = called([patch("$input.id")]);
+			spec.useCases.Safe = called([again, own("$again.ownerId")]);
+			Object.assign(spec.useCases.Act.dependencies, {
+				take: "Take",
+				safe: "Safe",
+			});
+			for (const name of ["Take", "Safe"]) delete spec.useCases[name].access;
+		};
+		const call = (name: string) => ({ call: name, input: { id: "$input.id" } });
+		for (const steps of [
+			[build("$context.userId"), update, again, own("$again.ownerId")],
+			[call("take"), again, own("$again.ownerId")],
+			[build("$context.userId"), own("$made.ownerId")],
+			[patch("$input.id"), call("safe")],
+			[call("take"), call("safe")],
+		]) {
+			expect(act(steps, {}, change)).toEqual(NOTED);
+		}
+		for (const steps of [
+			[build("$doc.ownerId"), own("$made.ownerId")],
+			[build("$context.userId"), own("$doc.ownerId", "$made.ownerId")],
+			[call("safe")],
+			[own("$doc.ownerId"), call("take")],
+		]) {
+			expect(act(steps, {}, change)).toEqual([]);
+		}
+	});
+
+	test.each([10, 65])(
+		"a check of a row a call set %i keys of is no check of the row found",
+		(count) => {
+			const keys = Array.from({ length: count - 1 }, (_, index) => `k${index}`);
+			const given = (steps: object[]) => ({
+				input: { fields: { doc: "Doc" } },
+				response: { fields: { title: "text" } },
+				context: CONTEXT,
+				errors: ["NotFound"],
+				implementation: {
+					steps: [...steps, { return: { title: "$input.doc.title" } }],
+				},
+			});
+			const spec = (called: string[]) =>
+				acting(
+					finding(called.map((call) => ({ call, input: { doc: "$doc" } }))),
+					(draft) => {
+						for (const key of keys) {
+							draft.entities.Doc.fields[key] = "string?";
+							draft.entities.Doc.change.push(key);
+						}
+						draft.useCases.Act.dependencies.set = "Set";
+						draft.useCases.Act.dependencies.safe = "Safe";
+						draft.entities.Doc.change.push("ownerId");
+						draft.useCases.Set = given(
+							[...keys, "ownerId"].map((key) => ({
+								change: "$input.doc",
+								key,
+								value: key === "ownerId" ? "$context.userId" : "x",
+							})),
+						);
+						draft.useCases.Safe = given([
+							{
+								ensure: "equals",
+								value: "$input.doc.ownerId",
+								other: "$context.userId",
+								error: "NotFound",
+							},
+						]);
+					},
+				);
+			expect(paths(spec(["safe"]))).toEqual([]);
+			expect(paths(spec(["set", "safe"]))).toEqual(NOTED);
+		},
+	);
+
+	test("the notes of use cases that call each other around writes take little time", () => {
+		const depth = 30;
+		const call = { call: "next", input: { id: "$input.id" } };
+		const level = (at: number) =>
+			finding([
+				...(at === 0
+					? []
+					: [
+							call,
+							{ patch: "docs", id: "$input.id", set: { [`k${at}`]: "x" } },
+							call,
+						]),
+			]);
+		const spec = acting(level(depth), (draft) => {
+			draft.repositories.Docs.actions.push("patch");
+			for (let at = 1; at <= depth; at++) {
+				draft.entities.Doc.fields[`k${at}`] = "text";
+				draft.entities.Doc.change.push(`k${at}`);
+			}
+			for (let at = 0; at <= depth; at++) {
+				const useCase = level(at);
+				if (at > 0) {
+					useCase.dependencies.next = at === 1 ? "Level0" : `Level${at - 1}`;
+				}
+				if (at === depth) draft.useCases.Act = useCase;
+				else {
+					delete useCase.access;
+					draft.useCases[`Level${at}`] = useCase;
+				}
+			}
+		});
+		expect(paths(spec)).toEqual(NOTED);
+	}, 20_000);
+
 	test("access.owner silences steps only when they use its input with the row (#271)", () => {
 		const owned = {
 			input: { fields: { id: "id", userId: "string" } },
