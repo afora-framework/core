@@ -4,7 +4,7 @@
 
 - `include` is refused over this provider, which has no `capabilities.groups`: the children of many parents would take a query for each (#355).
 - `patch`: `capabilities.patch` is `true`. One conditional `UpdateItem`, then the keys of the GSIs; a conflict on that second write repeats only it. A patch cannot change a unique key (#608).
-- The backfill of `app.migrate` writes an item only while it is still the one that was read, in the condition of the write.
+- The backfill of `app.migrate` writes an item only while it is still the one that was read, in the condition of the write. Numbers are compared with every digit stored, of which an `increment` with decimals may leave more than JavaScript reads.
 
 ## 27.2.0-beta.3 — 2026-12-22
 
