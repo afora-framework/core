@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 import { readdirSync, statSync } from "node:fs";
 import {
 	chmod,
@@ -6,13 +6,14 @@ import {
 	mkdtemp,
 	readdir,
 	readFile,
+	realpath,
 	rm,
 	stat,
 	symlink,
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
 	type Agent,
 	applyPlan,
@@ -462,4 +463,75 @@ describe("where init writes a file", () => {
 			}
 		},
 	);
+});
+
+describe("a write of init in place that fails", () => {
+	const old = '{ "name": "app" }\n';
+	const refused = (code: string) => Object.assign(new Error(code), { code });
+	/** Applies a plan where `failing` is refused and a write over package.json stops midway, `times` times. */
+	async function stopped(failing: "open" | "rename", times: number) {
+		const dir = await realpath(await temp({ "package.json": old }));
+		const target = join(dir, "package.json");
+		const plan = await initPlan(dir, { agents: ["agents"] });
+		const real = { ...(await import("node:fs/promises")) };
+		let left = times;
+		mock.module("node:fs/promises", () => ({
+			...real,
+			[failing]: async (...args: [string, string]) => {
+				if (args.some((path) => basename(String(path)) === "package.json")) {
+					throw refused("EBUSY");
+				}
+				if (failing === "open" && args[0].endsWith(".tmp")) {
+					throw refused("EACCES");
+				}
+				return (real[failing] as (...all: unknown[]) => unknown)(...args);
+			},
+			writeFile: async (path: string, contents: string | Uint8Array) => {
+				if (path === target && left-- > 0) {
+					await real.writeFile(path, contents.slice(0, 5));
+					throw refused("ENOSPC");
+				}
+				return real.writeFile(path, contents);
+			},
+		}));
+		try {
+			const error = await applyPlan(dir, plan).then(
+				() => undefined,
+				(caught: Error) => caught,
+			);
+			const files = await real.readdir(dir);
+			return {
+				message: error?.message ?? "",
+				beside: files.filter((name) => name.endsWith(".tmp")),
+				text: await real.readFile(target, "utf8"),
+				read: (name: string) => real.readFile(join(dir, name), "utf8"),
+				planned: plan.changes.find(({ path }) => path === "package.json")
+					?.contents,
+			};
+		} finally {
+			mock.module("node:fs/promises", () => real);
+		}
+	}
+
+	test("after a rename that failed keeps the complete file beside, and names it", async () => {
+		const result = await stopped("rename", 1);
+		expect(result.message).toContain("package.json: could not be written");
+		expect(result.message).toContain("ENOSPC");
+		expect(result.beside).toHaveLength(1);
+		const [beside = ""] = result.beside;
+		expect(result.message).toContain(beside);
+		expect(await result.read(beside)).toBe(result.planned as string);
+	});
+
+	test("with no file beside puts the old text back", async () => {
+		const result = await stopped("open", 1);
+		expect(result.message).toContain("package.json: could not be written");
+		expect(result.message).not.toContain("cut short");
+		expect(result.beside).toEqual([]);
+		expect(result.text).toBe(old);
+
+		// When that fails too, the error says so.
+		const cut = await stopped("open", 2);
+		expect(cut.message).toContain("cut short");
+	});
 });

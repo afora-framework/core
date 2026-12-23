@@ -668,30 +668,44 @@ const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code;
 /**
  * Writes a change beside its target, then renames it over it, so that the
  * target is at any time the old file or the new one, whole. Where only the
- * file itself may be written, it is written in place.
+ * file itself may be written, it is written in place; a write in place that
+ * fails leaves the whole new text beside it, or puts the old one back.
  */
 async function replace(root: string, change: InitChange): Promise<void> {
 	const { absolute, contents, path } = change;
-	const beside = join(
-		dirname(absolute),
-		`.afora-${globalThis.crypto.randomUUID()}.tmp`,
-	);
-	const failed = (error: unknown) => {
+	const name = `.afora-${globalThis.crypto.randomUUID()}.tmp`;
+	const beside = join(dirname(absolute), name);
+	const failed = (error: unknown, left = "") => {
 		throw new Error(
-			`${path}: could not be written (${codeOf(error) ?? String(error)}); the files told before it are`,
+			`${path}: could not be written (${codeOf(error) ?? String(error)})${left}; the files told before it are`,
 		);
 	};
-	const inPlace = async (error: unknown) => {
-		if (!NOT_REPLACED.has(codeOf(error) ?? "")) return failed(error);
-		await unmoved(root, change);
-		await writeFile(absolute, contents, "utf8").catch(failed);
-	};
+	/** Writes in place when `error` allows it; `lost` handles a write that fails there. */
+	const inPlace =
+		(lost: (error: unknown) => unknown) => async (error: unknown) => {
+			if (!NOT_REPLACED.has(codeOf(error) ?? "")) failed(error);
+			await unmoved(root, change);
+			await writeFile(absolute, contents, "utf8").catch(lost);
+		};
 	await mkdir(dirname(absolute), { recursive: true }).catch(failed);
 	const stats = await stat(absolute).catch(() => undefined);
 	const mode = stats ? stats.mode & 0o7777 : 0o666;
 	// Exclusive: it never opens, or follows, what is there.
-	const file = await open(beside, "wx", mode).catch(inPlace);
+	const file = await open(beside, "wx", mode).catch(
+		inPlace(async (error) => {
+			if (change.before !== undefined) {
+				await writeFile(absolute, change.before, "utf8").catch(() =>
+					failed(
+						error,
+						"; it is cut short, and its old text could not be put back",
+					),
+				);
+			}
+			failed(error);
+		}),
+	);
 	if (!file) return;
+	let keep = false;
 	try {
 		try {
 			await file.writeFile(contents, "utf8");
@@ -704,10 +718,15 @@ async function replace(root: string, change: InitChange): Promise<void> {
 			await file.close();
 		}
 		await unmoved(root, change);
-		await rename(beside, absolute).catch(inPlace);
+		await rename(beside, absolute).catch(
+			inPlace((error) => {
+				keep = true;
+				failed(error, `; its whole new text is in ${name}, beside it`);
+			}),
+		);
 	} finally {
 		// Not there any more once renamed.
-		await rm(beside, { force: true }).catch(() => {});
+		if (!keep) await rm(beside, { force: true }).catch(() => {});
 	}
 }
 
