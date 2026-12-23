@@ -122,6 +122,33 @@ for (const [kind, { id, rank, beyond }] of Object.entries(KINDS)) {
 			expect(await provider.findMany(context)).toMatchObject([{ title: "a" }]);
 		});
 
+		it("as the position a page starts after", async () => {
+			await ready;
+			const page = (key: string, direction: "asc" | "desc", value: number) =>
+				provider.findMany(context, {
+					orderBy: [{ key, direction }],
+					after: [value],
+				});
+			for (const value of beyond)
+				for (const key of ["id", "rank"]) {
+					// Every row is on one side of it.
+					expect(await page(key, "asc", value)).toHaveLength(value > 0 ? 0 : 1);
+					expect(await page(key, "desc", value)).toHaveLength(
+						value > 0 ? 1 : 0,
+					);
+				}
+			const [value] = beyond as [number, number];
+			expect(
+				await provider.findMany(context, {
+					orderBy: [
+						{ key: "rank", direction: "asc" },
+						{ key: "id", direction: "asc" },
+					],
+					after: [value, 0],
+				}),
+			).toEqual([]);
+		});
+
 		it("as the tenant of a call", async () => {
 			await ready;
 			for (const value of beyond) {

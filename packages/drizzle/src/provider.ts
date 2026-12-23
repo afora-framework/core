@@ -478,9 +478,10 @@ const isIn = (condition: unknown): condition is { in: readonly unknown[] } =>
 
 /** The position of `value` on `column` in an order: a missing value ties with a missing one. */
 function equality(column: Column, value: unknown): SQL {
-	return isMissing(value)
-		? isNull(column)
-		: eq(column, toColumn(column, value));
+	if (isMissing(value)) return isNull(column);
+	return canHold(column, value)
+		? eq(column, toColumn(column, value))
+		: sql`1 = 0`;
 }
 
 /**
@@ -656,13 +657,22 @@ function orderOf(mapping: Mapping, query: RepositoryQuery): SQL[] {
 	return order;
 }
 
-/** `column` compared with a value by `operator`, strings by code point as in `orderOf`. */
+/**
+ * `column` compared with a value by `operator`, strings by code point as in
+ * `orderOf`. Every value it holds is on one side of a number out of its range.
+ */
 function compare(
 	mapping: Mapping,
 	column: Column,
 	operator: ">" | "<",
 	value: unknown,
 ): SQL {
+	if (!canHold(column, value)) {
+		const beyond = value as number | bigint;
+		return (operator === "<" ? beyond > 0 : beyond < 0)
+			? isNotNull(column)
+			: sql`1 = 0`;
+	}
 	const bound = sql.param(toColumn(column, value), column);
 	return operator === ">"
 		? sql`${collate(mapping, column)} > ${bound}`
