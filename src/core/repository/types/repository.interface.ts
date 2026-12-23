@@ -9,10 +9,7 @@ import type {
 } from "../../entity/abstract-entity";
 import type { AnyEntityClass } from "../../entity/event";
 import type { IdValue } from "../../entity/types/id.interface";
-import type {
-	CountedSequence,
-	SequenceSettings,
-} from "../../property/types/property-type.interface";
+import type { CountedSequence } from "../../property/types/property-type.interface";
 import type { RecordSettings } from "../../record/types/record.interface";
 import type { AbstractRepository } from "../repository";
 import type {

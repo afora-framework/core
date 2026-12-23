@@ -23,29 +23,33 @@ if (!existsSync(join(import.meta.dir, "../../dist/index.d.ts")))
 
 /**
  * Instantiations per edit, the most of both modes (source mode). Lowered on
- * 2026-12-22: the modifiers of the keys of a blueprint are read from the bare
- * marks of TypeBox, which took 6% to 9% off every case (standard use cases went
- * from 100_412 to 91_653). Measured plus 3%, the room for what 27.2 still
- * adds. Raise one only for the cost of a real feature, with a note of what it
- * is; a member of the Std context costs every case.
+ * 2026-12-22, twice: the modifiers of the keys of a blueprint are read from the
+ * bare marks of TypeBox, which took 6% to 9% off every case; and the standard
+ * plugins of `recordOf` and `entityOf` are a written interface (`StdPlugins`),
+ * so a plugin costs a case only when it uses it, which took 16% to 22% off
+ * those that declare a record or an entity (standard use cases went from
+ * 101_410 to 85_376). The other cases rose 2.6% with the `null` of an optional
+ * key of `update` (#418). Measured plus 3%. Raise one only for the cost of a
+ * real feature, with a note of what it is; a member of the Std context costs
+ * every case.
  */
 const CEILING: Record<string, number> = {
-	"bare blueprint": 35_500,
-	"quick start": 46_000,
-	entity: 53_900,
-	repository: 54_500,
-	"named providers": 51_800,
-	"use case": 53_500,
-	"use case with a service": 39_500,
-	"use case replace": 47_500,
-	"application with": 56_900,
-	queries: 52_100,
-	"steps use case": 54_500,
-	"strict steps use case": 65_100,
-	"command and output": 61_700,
-	"standard use cases": 94_500,
-	"client of contracts": 45_900,
-	"remote service": 47_000,
+	"bare blueprint": 36_400,
+	"quick start": 43_400,
+	entity: 48_800,
+	repository: 49_200,
+	"named providers": 46_600,
+	"use case": 48_400,
+	"use case with a service": 40_600,
+	"use case replace": 48_800,
+	"application with": 51_900,
+	queries: 47_000,
+	"steps use case": 49_400,
+	"strict steps use case": 60_300,
+	"command and output": 56_900,
+	"standard use cases": 88_000,
+	"client of contracts": 47_000,
+	"remote service": 48_300,
 };
 
 /** About 100 ms per edit: what IntelliSense should cost. */
