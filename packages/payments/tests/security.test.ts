@@ -83,3 +83,75 @@ describe("SEC-74: the mode of a Stripe event", () => {
 		}
 	});
 });
+
+describe("SEC-75: a secret that cannot go in a header", () => {
+	const told = (error: Error & { details?: unknown }) =>
+		`${error.message} ${error.stack} ${JSON.stringify(error.details)}`;
+
+	test("SEC-75: the secretKey of stripe is refused when declared, without its value", () => {
+		for (const wrong of ["\nEXTRA", "\r\nEXTRA", "\nEXTRA\n", "\0", "“"]) {
+			let error: unknown;
+			try {
+				stripe({ secretKey: `sk_live_HIDDEN${wrong}` });
+			} catch (caught) {
+				error = caught;
+			}
+			expect(error).toBeInstanceOf(InvalidPaymentDeclaration);
+			expect(told(error as Error)).not.toContain("HIDDEN");
+		}
+	});
+
+	test("SEC-75: white space at the end of a secret, which fetch trims, is taken", async () => {
+		for (const end of ["", "\n", "\r\n", " \t\n"]) {
+			const sent: (string | null)[] = [];
+			const gateway = stripe({
+				secretKey: `${LIVE_KEY}${end}`,
+				webhookSecrets: STRIPE_WEBHOOK_SECRET,
+				fetch: async (_url, init) => {
+					sent.push(new Headers(init?.headers).get("authorization"));
+					return Response.json({ id: "sub_1", customer: "cus_1" });
+				},
+			});
+			await gateway.cancel("sub_1");
+			expect(sent).toEqual([`Bearer ${LIVE_KEY}`]);
+			for (const event of EVENTS) {
+				expect(
+					await deliver({ ...event, livemode: false }, `${LIVE_KEY}${end}`),
+				).toEqual([]);
+			}
+
+			const tokens: (string | null)[] = [];
+			const pix = apiPix({
+				baseUrl: "https://pix.example/api/v2",
+				oauth: { clientId: "client", clientSecret: "secret" },
+				key: "key@pix.example",
+				fetch: async (url, init) => {
+					if (url.endsWith("/oauth/token")) {
+						return Response.json({ access_token: `token${end}` });
+					}
+					tokens.push(new Headers(init?.headers).get("authorization"));
+					return new Response("{}", { status: 404 });
+				},
+			});
+			await pix.find("a".repeat(26)).catch(() => {});
+			expect(new Set(tokens)).toEqual(new Set(["Bearer token"]));
+		}
+	});
+
+	test("SEC-75: a token of apiPix that cannot go in a header is not sent, nor told", async () => {
+		let calls = 0;
+		const gateway = apiPix({
+			baseUrl: "https://pix.example/api/v2",
+			oauth: { clientId: "client", clientSecret: "secret" },
+			key: "key@pix.example",
+			fetch: async () => {
+				calls += 1;
+				return Response.json({ access_token: "HIDDEN\nEXTRA" });
+			},
+		});
+		const error = await gateway.find("a".repeat(26)).catch((caught) => caught);
+		expect(error).toBeInstanceOf(PaymentGatewayFailed);
+		expect(told(error)).not.toContain("HIDDEN");
+		expect(calls).toBe(1);
+	});
+});

@@ -6,6 +6,7 @@
 
 - `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
 - `@afora/payments`: `verifyWebhook` of the Stripe adapter gives no event for one of the other mode than the secret key, live or test (SEC-74). An application that receives test events with a live key, or live ones with a test key, needs an endpoint and an adapter for each mode. The docs say how to tell an event of a connected account. See [Webhooks](docs/payments.md#webhooks).
+- `@afora/payments`: `stripe` refuses a secret key that a header does not take, with `InvalidPaymentDeclaration`, when it is made, and `apiPix` an access token of that kind when it receives it. Neither error holds the secret (SEC-75). White space at the end of either is left out, as before.
 
 ## 27.1.0-rc.2 — 2026-12-22
 

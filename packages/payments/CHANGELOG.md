@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `verifyWebhook` of the Stripe adapter gives no event for one of the other mode than the secret key (SEC-74). See the [root CHANGELOG](../../CHANGELOG.md).
+- `stripe` refuses, when it is made, a secret key that a header does not take, and `apiPix` such an access token; the errors do not hold them (SEC-75).
 
 ## 27.1.0-rc.2 — 2026-12-22
 

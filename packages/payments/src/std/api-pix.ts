@@ -1,5 +1,6 @@
 import { type MoneyValue, moneyFromDecimal, moneyToDecimal } from "@afora/core";
 import type { WebhookOptions } from "@afora/core/adapters";
+import { headerValueOf } from "../checks";
 import {
 	InvalidPaymentDeclaration,
 	InvalidPaymentResponse,
@@ -133,9 +134,17 @@ export function apiPix(options: ApiPixOptions): PaymentGateway<typeof pix> {
 		if (status !== 200 || typeof json.access_token !== "string") {
 			return failed(name, status, "The OAuth2 token request failed.");
 		}
+		const value = headerValueOf(json.access_token);
+		if (value === undefined) {
+			return failed(
+				name,
+				status,
+				"The OAuth2 token has a character a header does not take.",
+			);
+		}
 		const seconds = typeof json.expires_in === "number" ? json.expires_in : 300;
 		token = {
-			value: json.access_token,
+			value,
 			until: Date.now() + Math.max(0, seconds - 30) * 1000,
 		};
 		return token.value;
