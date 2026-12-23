@@ -279,6 +279,42 @@ describe("derive", () => {
 		expect(new Page({ title: "Z", note: { text: "Q" } }).slug).toBe("z");
 	});
 
+	test("a stored row is not derived when its class makes more than one record of itself", async () => {
+		const Base = entityOf(
+			blueprintOf((ctx) => ({ title: ctx.text, slug: ctx.slug })),
+			{ name: "Page", derive: { slug: "title" } },
+		);
+		class Again extends Base {
+			static override safeParse(value: never): never {
+				const first = Base.safeParse.call(Again, value) as never;
+				return (first as { issues?: unknown }).issues
+					? (Base.safeParse.call(Again, {
+							...(value as object),
+						} as never) as never)
+					: first;
+			}
+		}
+		class Twice extends Base {
+			constructor(value: ConstructorParameters<typeof Base>[0]) {
+				new Base({ title: "Other" });
+				if ((value as { title: string }).title !== "Inner") {
+					new Twice({ title: "Inner", slug: "inner" });
+				}
+				super(value);
+			}
+		}
+		for (const Page of [Again, Twice]) {
+			const row = { ...new Page({ title: "A b" }).toJSON(), slug: undefined };
+			const pages = repositoryOf({
+				entity: Page as unknown as typeof Base,
+				actions: ["findById"],
+				provider: { ...inMemoryProvider(), findOne: async () => row as never },
+			});
+			await expect(pages.findById(row.id)).rejects.toThrow("Page");
+			expect(new Page({ title: "A b" }).slug).toBe("a-b");
+		}
+	});
+
 	test("an entity that builds a record deriving its own keys is read back", async () => {
 		class Seo extends recordOf(
 			blueprintOf((ctx) => ({

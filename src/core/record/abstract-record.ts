@@ -20,7 +20,7 @@ import {
 	derivingParserOf,
 	parseField,
 } from "../parse/parse";
-import { takeStored } from "../parse/stored";
+import { isStored } from "../parse/stored";
 import type { Issue, ParseResult } from "../parse/types/parse.interface";
 import { standardOfClass } from "../standard/standard";
 import type { StandardSchemaV1 } from "../standard/standard-schema";
@@ -617,7 +617,7 @@ export abstract class AbstractRecord<
 		vouched = undefined;
 		vouchedComplete = undefined;
 
-		const stored = takeStored(this);
+		const stored = isStored(this);
 		const { source, parse } = constructionOf(this);
 		const result = parse(value, made, complete, stored);
 		if (result.issues) {
