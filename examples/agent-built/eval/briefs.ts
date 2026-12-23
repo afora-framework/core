@@ -5,6 +5,7 @@
  * is kept), its probes (`eval/brief-4.ts`, a `Scenario`) and its entry here.
  * The scripts, the checks and the workflow read the versions from this list.
  */
+import { jarsScenario } from "./brief-4.ts";
 import { changesScenario } from "./brief-5.ts";
 import type { Check, ChecksVersion, Handler, Invariant } from "./invariants.ts";
 
@@ -33,7 +34,8 @@ export const BRIEFS = {
 	1: { file: "BRIEF.v1.md", without: ["ownership"] },
 	2: { file: "BRIEF.md" },
 	3: { file: "BRIEF.v3.md" },
-	// Version 4 is a brief of another domain, on a branch of its own (#467).
+	// A held-out brief of another domain (savings jars), with its own probes.
+	4: { file: "BRIEF.held-out.md", scenario: jarsScenario },
 	5: {
 		file: "BRIEF.v5.md",
 		scenario: changesScenario,
@@ -53,7 +55,7 @@ export const BRIEF_VERSIONS = Object.keys(BRIEFS).map(
 /** The entry of a version of the brief. */
 export const briefEntry = (version: BriefVersion): Brief => BRIEFS[version];
 
-/** The versions, as a message names them: `1, 2, 3 or 5`. */
+/** The versions, as a message names them: `1, 2, 3, 4 or 5`. */
 export const BRIEFS_TEXT = new Intl.ListFormat("en-GB", {
 	type: "disjunction",
 }).format(BRIEF_VERSIONS.map(String));
