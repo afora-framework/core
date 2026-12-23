@@ -517,6 +517,35 @@ describe("views in afora.json", () => {
 		}
 	});
 
+	test("a literal in the shape of a view is data in the generated code too (#354)", async () => {
+		const input = spec() as unknown as Record<string, Record<string, unknown>>;
+		const data = { view: "AuthorView", of: "$.author" };
+		(input.useCases as Record<string, unknown>).Data = {
+			input: { fields: {} },
+			response: { fields: { alone: "json", among: "json" } },
+			implementation: {
+				steps: [
+					{
+						return: { alone: { literal: data }, among: { literal: [data] } },
+					},
+				],
+			},
+		};
+		const commands = input.commands as Record<
+			string,
+			{ useCases: Record<string, string> }
+		>;
+		(commands.Blog as { useCases: Record<string, string> }).useCases.data =
+			"Data";
+		const dir = await makeProject(generate(input as unknown as Spec), SOURCES);
+		projects.push(dir);
+		const { App } = await import(join(dir, "src/domain/index.ts"));
+		expect(await App.commands.Blog.run("data", {})).toEqual({
+			alone: data,
+			among: [data],
+		});
+	});
+
 	test("two views that hold each other are a cycle (#354)", () => {
 		const issues = validateSpec(
 			spec({

@@ -40,6 +40,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - An entity with the plugin `apiKey` is refused in `register` and `teamCreate` as in `create` (`invalid_generic_option`, SEC-86), and so are the keys of the plugin in `change` (`plugin_conflict`) and a `tenant` of `auth.apiKey` that is in `change` (`invalid_stage_options`, SEC-88).
 - The standard use cases `apiKeyCreate` and `apiKeyRevoke`, the record plugin `apiKey` and `auth.apiKey` of a sink, all experimental, are validated (`invalid_generic_option`, `invalid_stage_options`), generated and extracted back, and `auth.apiKey` gives its repository `findById` (#642). The `auth` of `hono`, `fastify`, `express` and `elysia` is checked as the sink does when the output is built.
 - `validateSpec`, `generate` and `deriveSpec` read the views of a spec in bounded time, and a view too large to check is `invalid_view` at its field (SEC-104).
+- `{ "literal": { "view", "of" } }` in a `return` is generated as data, not as the class of a view (#354).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

@@ -13,6 +13,7 @@ import { canonicalField } from "./normalize";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import { type CollectionKey, KIND_OF, type SpecIssue } from "./spec/types";
+import { isLiteralEscape } from "./use-case";
 
 type Json = Record<string, unknown>;
 type Path = readonly (string | number)[];
@@ -882,6 +883,8 @@ export const isViewValue = (
 /** The views a `return` applies, at any depth. */
 export function viewsInReturn(value: unknown, scope: Decls): string[] {
 	if (isViewValue(value, scope)) return [value.view];
+	// What a literal holds is data, even in the shape of a view.
+	if (isLiteralEscape(value)) return [];
 	if (typeof value !== "object" || value === null) return [];
 	return Object.values(value).flatMap((item) => viewsInReturn(item, scope));
 }

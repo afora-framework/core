@@ -109,6 +109,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 
 ### Fixed
 
+- A `return` in `afora.json` that holds `{ "literal": { "view", "of" } }` is generated as the data it is, not as the view (#354).
 - The views of a spec are checked in bounded time. One that gives more than 10,000 fields, with those of the records and blueprints in it, or more than 64 levels, or that takes the views of the spec past 100,000 fields, is `invalid_view` at its field. Give the paths of what it shows, or a nested view (SEC-104).
 - **Under `strictSteps`, the id of another entity is taken where a step looks up or parses a text or a number.** `{ find: "teams.findById", args: ["$invite.teamId"] }` did not compile, since an `OwnerId` is `string | number`; it runs, and an id of another strategy finds nothing. The same holds for any reference of the type `string | number`. The `args` of `run`, `invoke` and `service` must fit as before (#610).
 - `check` lets a `create` or a `build` leave out what the plugins `teamMember` and `teamInvitation` derive (`membership`, `invitation`), and refuses the id of another entity where TypeScript does: for a boolean, an enum, an entity, or inside an object given whole (#610).
