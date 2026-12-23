@@ -244,6 +244,19 @@ export const isNotFound = (error: unknown): boolean =>
 	error instanceof Exception && error.is(RepositoryEntityNotFound);
 
 /**
+ * `account`, unless it is absent or softly deleted: an entity with a
+ * `deletedAt` signs in to nothing, also when its repository does not declare
+ * `deletion: "soft"` and still finds it.
+ */
+export const liveOf = <Account extends object>(
+	account: Account | null | undefined,
+): Account | undefined =>
+	(account as { readonly isDeleted?: unknown } | null | undefined)
+		?.isDeleted === true
+		? undefined
+		: (account ?? undefined);
+
+/**
  * The function of a `run` step that adds 1 to the token version of the
  * entity of an id, atomically, ending every refresh token issued before;
  * gives the entity stored.
@@ -894,7 +907,14 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 			errors: distinct(invalid, ...attempts.errors),
 			steps: [
 				...attempts.take,
-				{ find: "repository.findByEmail", args: ["$input.email"], as: "item" },
+				{
+					find: "repository.findByEmail",
+					args: ["$input.email"],
+					as: "found",
+				},
+				// Before the time of a login is spent: a deleted account costs, and
+				// is answered, as an unknown email.
+				{ run: "liveAccount", fn: liveOf, args: ["$found"], as: "item" },
 				{
 					run: "verifyNobody",
 					fn: verifyNobody,
@@ -1126,8 +1146,9 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 				{
 					find: "repository.findById",
 					args: ["$caller.subject"],
-					as: "item",
+					as: "found",
 				},
+				{ run: "liveAccount", fn: liveOf, args: ["$found"], as: "item" },
 				{ ensure: "exists", value: "$item", error: invalid },
 				...(version ? versionSteps(version, invalid) : []),
 				// After every other check: a refusal before it leaves the
