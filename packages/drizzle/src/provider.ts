@@ -51,10 +51,17 @@ import {
 	runNested,
 } from "./open-nested";
 import { absentConditionsOf, patchChangesOf } from "./patch";
-import { innermost, type Place, placeNow, runIn } from "./place";
+import {
+	innermost,
+	openPlace,
+	type Place,
+	placeNow,
+	runIn,
+	tellsPlaces,
+} from "./place";
 import { scopeOfTable } from "./scope-registry";
 import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
-import { type Turns, turnsOf } from "./turns";
+import { type Turns, turnsOf, turnsOfClient } from "./turns";
 
 /** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
 // biome-ignore-start lint/suspicious/noExplicitAny: the generics of Drizzle databases are driver specific
@@ -1459,6 +1466,8 @@ interface Connection {
 	): Promise<Result>;
 	/** Whether the database ended the transaction it is in. */
 	over(): boolean;
+	/** The same connection through `db`, another Drizzle database over its client. */
+	through?(db: Executor): Connection;
 }
 
 /** The connection of an asynchronous driver, which runs its own transactions. */
@@ -1488,6 +1497,7 @@ function manualConnection(
 	return {
 		exec: db,
 		over: () => broken?.by !== undefined,
+		through: (other) => manualConnection(other, broken),
 		async transaction(work) {
 			const root = broken === undefined;
 			const name = `afora_sp_${++savepoints}`;
@@ -1525,6 +1535,10 @@ const refusedByDatabase = new WeakSet<Exception>();
 /** An open transaction, or savepoint. */
 interface Scope extends Place {
 	readonly outer: Scope | undefined;
+	/** Those of the provider it was opened with. */
+	readonly settings: Settings;
+	/** Of the connection its outermost transaction runs on, when it is a single one. */
+	readonly root: Turns | undefined;
 	readonly connection: Connection;
 	/** Of its operations and of those nested in it. */
 	readonly turns: Turns;
@@ -1584,6 +1598,8 @@ function transactionsOver(
 				let running = true;
 				const scope: Scope = {
 					outer,
+					settings,
+					root: outer ? outer.root : turns,
 					around,
 					connection: inner,
 					turns: turnsOf(),
@@ -1623,23 +1639,30 @@ function transactionsOver(
 	return (run) => runNested(outer?.nested, (stopped) => transact(run, stopped));
 }
 
+/** Runs `work` in the turn of `at`, an open transaction. */
+async function runAt<Result>(
+	at: Scope,
+	kind: keyof Turns,
+	work: (exec: Executor) => Promise<Result>,
+): Promise<Result> {
+	assertOpen(at);
+	return at.turns[kind](async () => {
+		if (at.connection.over()) throw hasEnded();
+		try {
+			return await work(at.connection.exec);
+		} catch (error) {
+			// One that runs alone has a savepoint of its own, undone by now.
+			if (kind === "share") at.failures.push(error);
+			throw error;
+		}
+	});
+}
+
 function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
 	const inTurnOf =
 		(kind: keyof Turns): Guard =>
-		async (work) => {
-			const at = innermost(scope);
-			assertOpen(at);
-			return at.turns[kind](async () => {
-				if (at.connection.over()) throw hasEnded();
-				try {
-					return await work(at.connection.exec);
-				} catch (error) {
-					// One that runs alone has a savepoint of its own, undone by now.
-					if (kind === "share") at.failures.push(error);
-					throw error;
-				}
-			});
-		};
+		async (work) =>
+			runAt(innermost(scope), kind, work);
 	return providerOver(settings, scope.connection.exec, {
 		guard: inTurnOf("share"),
 		alone: inTurnOf("alone"),
@@ -1655,15 +1678,43 @@ function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
  * The provider of a synchronous SQLite database, which has a single
  * connection: a transaction waits for the operations that run outside of it,
  * and those asked for meanwhile, other transactions included, wait for it.
+ *
+ * The turns are of the client, so every provider over it takes them, whatever
+ * Drizzle database it was given. The work of a transaction may ask another of
+ * these providers and wait for the answer, which could never come in turn: it
+ * runs in that transaction, whose connection it is.
  */
 function singleConnection(
 	settings: Settings,
 	db: Executor,
 ): IRepositoryProvider {
-	const turns = turnsOf();
+	const connection = manualConnection(db);
+	// Where the runtime cannot tell who asks, that wait would have no end.
+	const turns = tellsPlaces()
+		? turnsOfClient((db as { readonly $client?: object }).$client ?? db)
+		: turnsOf();
+	/** The transaction of another provider over the client that the caller runs in. */
+	const joined = (): Scope | undefined => {
+		const at = openPlace(
+			(place): place is Scope => (place as Scope).root === turns,
+		);
+		return at?.settings === settings ? undefined : at;
+	};
+	const begin = transactionsOver(settings, connection, turns);
 	return providerOver(settings, db, {
-		guard: (work) => turns.share(() => work(db)),
-		transaction: transactionsOver(settings, manualConnection(db), turns),
+		guard: async (work) => {
+			const at = joined();
+			return at === undefined
+				? turns.share(() => work(db))
+				: runAt(at, "share", () => work(db));
+		},
+		transaction: async (run) => {
+			const at = joined();
+			if (at === undefined) return begin(run);
+			assertOpen(at);
+			const inner = at.connection.through?.(db) ?? at.connection;
+			return transactionsOver(settings, inner, at.turns, at)(run);
+		},
 	});
 }
 

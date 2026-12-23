@@ -16,6 +16,7 @@
 - A nested transaction that is still open when the one around it ends is rejected with "The transaction has ended", and rolls back before the commit or the rollback of that one, on asynchronous drivers (#604).
 - `capabilities.locks` is `true` on Postgres, where a read with `lock: true` is `FOR UPDATE`, and on synchronous SQLite, where it is the plain read. It is `false` on asynchronous SQLite drivers (#606).
 - A deadlock on Postgres is thrown as `RepositoryDeadlock` of `@afora/core` (#606).
+- Synchronous SQLite: two providers over one client take turns together, so what one writes stays out of a transaction of the other. What the work of a transaction asks of the other provider runs in that transaction.
 - The backfill of `app.migrate` rewrites each row in a transaction that locks it and compares it with the row that was read, on Postgres and synchronous SQLite. An asynchronous SQLite driver has no locks: make the entity `versioned`, or stop the writes meanwhile.
 
 ## 27.2.0-beta.3 — 2026-12-22

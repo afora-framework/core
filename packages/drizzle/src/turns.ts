@@ -48,3 +48,15 @@ export function turnsOf(): Turns {
 		},
 	};
 }
+
+const shared = new WeakMap<object, Turns>();
+
+/** The turns of the connection `client`, the same for whoever asks. */
+export function turnsOfClient(client: object): Turns {
+	let turns = shared.get(client);
+	if (turns === undefined) {
+		turns = turnsOf();
+		shared.set(client, turns);
+	}
+	return turns;
+}
