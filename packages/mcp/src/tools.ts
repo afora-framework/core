@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { dirname } from "node:path/posix";
 import {
 	type COLLECTION_KEYS,
@@ -43,8 +45,8 @@ import {
 	validateInProject,
 	writeSpec,
 } from "./spec-file";
-import { takingTurns } from "./turns";
-import { typecheck } from "./typecheck";
+import { checkCancelled, takingTurns } from "./turns";
+import { type TypecheckResult, typecheck } from "./typecheck";
 
 const json = <T>(schema: TSchema): T => JSON.parse(JSON.stringify(schema)) as T;
 
@@ -289,6 +291,30 @@ function catalogPart(
 }
 
 /**
+ * The type check of `files`, just generated. It is out of the turn of the
+ * call, so another one may write them meanwhile: then it is of neither.
+ */
+async function typecheckOf(
+	root: string,
+	files: ReturnType<typeof generate>,
+): Promise<TypecheckResult> {
+	const result = await typecheck(
+		root,
+		files.map((file) => file.path),
+	);
+	for (const { path, contents } of files) {
+		const now = await readFile(join(root, path), "utf8").catch(() => undefined);
+		if (now !== contents) {
+			return {
+				ran: false,
+				reason: `${path} changed during the type check; call afora_generate again.`,
+			};
+		}
+	}
+	return result;
+}
+
+/**
  * What afora_generate does for the spec file `args.spec` names (afora.json
  * by default): validate it, generate its files and, unless `dryRun`, write
  * them and type-check them.
@@ -354,6 +380,7 @@ async function generateSpecFile(project: Project, args: Json) {
 			...(skipped.length > 0 ? { skipped } : {}),
 		};
 	}
+	checkCancelled(project);
 	const result = await writeGenerated(project.root, files);
 	if (result.refused.length > 0) {
 		return {
@@ -362,13 +389,12 @@ async function generateSpecFile(project: Project, args: Json) {
 			hint: "Nothing was written. These files exist and are not generated ones (no banner), or are outside the project. Change output.dir or move them.",
 		};
 	}
+	// Nothing more is written: the next call need not wait for tsc.
+	project.leaveTurn?.();
 	const check =
 		args.typecheck === false
 			? { ran: false as const, reason: "Skipped (typecheck: false)." }
-			: await typecheck(
-					project.root,
-					files.map((file) => file.path),
-				);
+			: await typecheckOf(project.root, files);
 	return {
 		generated: true,
 		warnings,
@@ -1115,5 +1141,10 @@ const definitions: readonly ToolDefinition[] = [
 
 /** The tools of the server; those that write take turns on a project. */
 export const tools: readonly ToolDefinition[] = definitions.map((tool) =>
-	tool.readOnly ? tool : takingTurns(tool),
+	tool.readOnly
+		? tool
+		: takingTurns(
+				tool,
+				(args) => tool.name !== "afora_generate" || args.dryRun !== true,
+			),
 );

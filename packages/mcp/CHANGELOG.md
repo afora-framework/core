@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The tools that write take turns on a project and refuse a spec file that changed on disk during the call; `afora_spec_remove` looks only at the declarations of the spec. See the [root CHANGELOG](../../CHANGELOG.md).
+- The tools that write take turns on a project and write nothing for a call cancelled meanwhile; `afora_spec_upsert` and `afora_spec_remove` refuse a spec file that changed on disk since they read it; `afora_spec_remove` looks only at the declarations of the spec. See the [root CHANGELOG](../../CHANGELOG.md).
 
 ## 27.1.0-rc.2 — 2026-12-22
 
