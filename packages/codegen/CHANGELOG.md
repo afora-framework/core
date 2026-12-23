@@ -16,6 +16,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The placeholders in the `subject` and `text` of `teamInviteSend` are checked by name (#643).
 - `keys` of a team, the option `team` of `apiKeyCreate` and `auth.team` of a sink are checked, generated and extracted. The warning `team_without_keys` tells an output that takes the API keys of a team that does not end them, and `team_without_authentication` one with `auth.team` and no `auth.jwt` (#643).
 - The note `owner_not_declared` does not count a check of a key that an earlier step set.
+- The `generation` of the record plugin `session` is sensitive, as in the core: an `update` of sessions with no other change key is `generic_unavailable`, and a `where` of `list` cannot name it (SEC-109).
 - An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the generated code parses.
 - The `limit` of a list written as steps from an HTTP contract may be 0, as in the standard `list`.
 - The note `owner_not_declared` does not count a check of a key that a stored `build`, or a use case called before it, set (SEC-102). Use cases that call each other are read once for each way they are called.
