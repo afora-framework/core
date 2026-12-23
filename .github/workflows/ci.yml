@@ -91,6 +91,7 @@ jobs:
       - run: bun run test:interop
       - run: bun run test:blog
       - run: bun run test:rental
+      - run: bun run test:team
       - run: bun run test:agent-built
       - run: bun run docs:links
       # every code block of README.md, docs/ and the package READMEs is type-checked, validated or checked (or skipped with a reason)

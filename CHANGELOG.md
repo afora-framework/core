@@ -99,6 +99,7 @@
 ### Also new
 
 - A new example, [`examples/rental`](examples/rental/README.md): an equipment rental shop declared in one `afora.json`, whose use cases are all steps (#364).
+- A new example, [`examples/team`](examples/team/README.md): a shared workspace of documents with roles of its own, invitations and API keys, declared in one `afora.json` (#642, #643).
 - `checkedUseCase` in `@afora/core/experimental`: the comparison that generated code calls (#603).
 - **A note for an access that may lack an owner.** `owner_not_declared` names a standard use case, or one of steps, that any authenticated caller can use on an entity with an owner, when nothing in the spec compares the two. `afora_project`, `afora_spec_validate`, the receipt and the command line give it; the spec stays valid. The `owner` option of a standard use case, a step that compares the owner with the caller, or `scopes` in the `access` silences it (#271).
 - `Url.with({ hosts: "public" })`, for a URL the server fetches: `localhost`, names with no dot or under `.local`, `.localdomain`, `.internal`, `.home.arpa` and `.service.arpa`, and loopback, link-local, private and reserved addresses, however written, are rejected with the new issue code `private_host`. It reads the text and does not resolve names. In `afora.json`, the `with` of `url` takes `hosts`, and `protocols` too (#275).

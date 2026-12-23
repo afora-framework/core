@@ -632,12 +632,12 @@ function isolates(
 
 /**
  * The own use cases in no command, a contract aside: those an output with no
- * `commands` serves, and the `internal` ones, which others call or a job runs,
+ * `commands` serves, and the `internal` ones, which others call,
  * and whose `route` does not say that they are served too.
  */
 function useCasesToServe(scope: Scope): {
 	served: Decl[];
-	internal: { readonly name: string; readonly why: string }[];
+	internal: string[];
 } {
 	const useCases = declsOf(scope, "useCase");
 	const held = new Set(
@@ -646,16 +646,16 @@ function useCasesToServe(scope: Scope): {
 	const called = new Set(useCases.flatMap(calledBy));
 	const served: Decl[] = [];
 	const ofJobs = useCasesOfJobs(scope);
-	const internal: { name: string; why: string }[] = [];
+	const internal: string[] = [];
 	for (const useCase of useCases) {
 		const { name, spec } = useCase;
 		if (!isOwn(useCase) || isContractUseCase(useCase) || held.has(name)) {
 			continue;
 		}
 		if (spec.route !== undefined) served.push(useCase);
-		else if (called.has(name)) {
-			internal.push({ name, why: "called by another use case" });
-		} else if (ofJobs.has(name)) internal.push({ name, why: "run by a job" });
+		// A job is how it runs, as the docs declare it: nothing to tell.
+		else if (ofJobs.has(name)) continue;
+		else if (called.has(name)) internal.push(name);
 		else served.push(useCase);
 	}
 	return { served, internal };
@@ -724,11 +724,11 @@ function deriveCommands(
 		);
 	}
 
-	for (const { name, why } of internal) {
+	for (const name of internal) {
 		note(
 			["useCases", name],
 			"internal_use_case",
-			`"${name}" is ${why} and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
+			`"${name}" is called by another use case and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
 		);
 	}
 	const entityOf = entityFinder(before);

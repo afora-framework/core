@@ -617,6 +617,8 @@ Over the card team-members. The page of `url` posts the `token` after its `#`. R
 
 The actions of the repositories and the `transaction` of the command are [derived](afora-json.md#what-you-can-leave-out). What `teamOf` refuses is `invalid_team`, and a use case that names no team, or the team of another repository, is `invalid_generic_option`. The team is generated into `teams.ts`.
 
+[`examples/team`](../examples/team/README.md) is an application with a team, its invitations and its API keys in one `afora.json`.
+
 `app.describe()` gives the teams that a use case of the application names, under `teams`, and so does `extractSpec`: a team nothing uses is in neither. Two teams of one application cannot have the same name.
 
 ## What is refused
