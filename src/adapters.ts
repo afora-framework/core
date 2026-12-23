@@ -120,6 +120,7 @@ export type {
 	ProviderQuery,
 } from "./core/repository/types/query.interface";
 export type {
+	IncrementBounds,
 	IRepositoryProvider,
 	ProviderIncrementOptions,
 	ProviderKeyset,
