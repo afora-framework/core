@@ -675,7 +675,7 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 
 /**
  * Whether a stage of `output` names a repository in its options (the
- * `auth.check` and the `auth.apiKey` of the HTTP sinks), which the application that serves it
+ * `auth.check`, `auth.apiKey` and `auth.team` of the HTTP sinks), which the application that serves it
  * then gives it.
  */
 export function readsRepositories(output: AnyOutput): boolean {
@@ -685,7 +685,7 @@ export function readsRepositories(output: AnyOutput): boolean {
 		return (
 			typeof auth === "object" &&
 			auth !== null &&
-			["check", "apiKey"].some(
+			["check", "apiKey", "team"].some(
 				(key) => (auth as Readonly<Record<string, unknown>>)[key] !== undefined,
 			)
 		);

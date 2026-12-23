@@ -140,7 +140,7 @@ The tenant may then come from a header or a path the client chooses, since the c
 For a check that depends on a row, a step asks for one more scope with [`ensure: "holds"`](use-cases.md#a-scope-of-the-caller).
 
 <!-- card: tenant-access | keywords: tenant, per tenant, per project, role, roles, editor, member, membership, permission, scopes, workspace, organization, access.tenant, 403, forbidden | names: Entry=entity, Entries=repository, ListEntries=useCase, CreateEntry=useCase -->
-`access.tenant` checks `scopes` in the tenant of the call, the context key that scopes the repository, or everywhere. A token holds them in the claim `auth.jwt.tenants` of the sink names: `{ "<tenant>": [scopes] }`.
+`access.tenant` checks `scopes` in the tenant of the call, the context key that scopes the repository, or everywhere. A token holds them in the claim `auth.jwt.tenants` of the sink names: `{ "<tenant>": [scopes] }`; or `auth.team` reads the role of the member (card team-members).
 
 ```json afora:partial
 {
@@ -1057,7 +1057,7 @@ export const Program = applicationOf({
 - **The entity is yours**, and may have other keys, which `apiKeyCreate` takes in its input. It must be [versioned](entities.md#versioned-entities), so that a write that read the key before it was revoked is refused, and the keys of the plugin cannot be in its `change` list, which `entityOf` refuses (`InvalidRecordDeclaration`). `create`, `register` and `teamCreate` refuse it: only `apiKeyCreate` makes one.
 
 <!-- card: api-keys | keywords: api key, api keys, apiKey, apiKeyCreate, apiKeyRevoke, x-api-key, program, script, machine, integration, service account, revoke, scopes, access key | names: ProgramKey=entity, ProgramKeys=repository, CreateProgramKey=useCase, RevokeProgramKey=useCase, Api=output -->
-Experimental. `apiKeyCreate` answers `{ item, key }`, the key only once; a caller gives it only scopes they hold. `apiKeyRevoke` ends it. For the keys of a tenant, `auth.apiKey` names a repository without a `scope`, and `tenant`, the scope key.
+Experimental. `apiKeyCreate` answers `{ item, key }`, the key only once; a caller gives it only scopes they hold. `apiKeyRevoke` ends it. For the keys of a tenant, `auth.apiKey` names a repository without a `scope`, and `tenant`, the scope key; with a team, name the scoped one in its `keys` and the team in the option `team`.
 
 ```json afora:partial
 {

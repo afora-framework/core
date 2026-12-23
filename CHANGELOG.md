@@ -79,6 +79,7 @@
 - A team always has an owner (`TeamNeedsOwner`, a 409), also when two leave at once, and nobody gives, changes or takes a role with a scope they lack. The role of the caller is read from the store in each call, while the row of the tenant is held, so the command needs `transaction: true` and a provider with `capabilities.locks`.
 - The record plugin `teamMember` gives an entity the keys of a member, which cannot be in its `change` list.
 - **`auth.team: { repository }`** of the HTTP sinks gives a caller the scopes of their role in the tenant of the call, read from the members on each request, so a role taken away stops at the next one. Without a member there is no scope in the tenant, whatever the token says (#643).
+- `auth.team` finds its repository also in a sink with no `auth.check` nor `auth.apiKey` (#643).
 - `keys` of `teamOf`, and the option `team` of `apiKeyCreate`: the API keys of a member end when they leave, and those a lower role could not make end with the change (#643).
 - **Invitations,** with the settings `invitations` and `verified` of `teamOf` and the record plugin `teamInvitation`: `teamInvite` invites an email with a role, `teamInviteSend` sends the link in a job, `teamInvitations` lists those of the caller, and `teamJoin` accepts one, once, by its link or by a proven email. An invitation ends when who sent it could not send it now. See [Inviting](docs/teams.md#inviting) (#643).
 - An `afora.json` declares them in `teams`, and `app.describe()` gives the teams its use cases name (#643).

@@ -332,6 +332,17 @@ describe("auth.team (#643)", () => {
 		expect((await call("/read", tokens.boss, "nowhere")).status).toBe(403);
 	});
 
+	test("it needs no other option that names a repository (#643)", async () => {
+		const { call, tokens, workspaceId } = await crowd({
+			jwt: AUTH.jwt,
+			team: AUTH.team,
+		});
+		expect((await call("/read", tokens.reader, workspaceId)).status).toBe(200);
+		expect((await call("/read", tokens.stranger, workspaceId)).status).toBe(
+			403,
+		);
+	});
+
 	test("a role taken away stops at the next request, with the same token (#643)", async () => {
 		const { call, tokens, ids, workspaceId } = await crowd();
 		const role = { memberId: ids.writer, role: "boss" };
