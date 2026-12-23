@@ -1,5 +1,16 @@
-import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import {
+	access,
+	constants,
+	lstat,
+	mkdir,
+	open,
+	readFile,
+	realpath,
+	rename,
+	rm,
+	writeFile,
+} from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { confinePath } from "./write";
 
 /** The clients `init --agent` sets up. */
@@ -136,11 +147,26 @@ async function current(absolute: string): Promise<string | undefined> {
 	return readFile(absolute, "utf8");
 }
 
-/** `text` with its afora block replaced (or added at the end); `undefined` when the markers are broken. */
+/** The markers that are alone on their line: where each starts, and whether it is `marker` as `init` writes it. */
+function markersOf(text: string, start: string, marker: string) {
+	const found: { readonly at: number; readonly exact: boolean }[] = [];
+	let at = 0;
+	for (const line of text.split("\n")) {
+		const alone = line.trim();
+		if (alone.startsWith(start) && alone.indexOf("-->") === alone.length - 3) {
+			found.push({ at: at + line.indexOf(start), exact: alone === marker });
+		}
+		at += line.length + 1;
+	}
+	return found;
+}
+
+/** `text` with its afora block replaced (or added at the end); `undefined` unless its markers are none or one pair, in order. */
 function withBlock(text: string, command: string): string | undefined {
-	const begin = text.indexOf(BEGIN);
-	const end = text.indexOf(END);
-	if (begin === -1 && end === -1) {
+	// An edited marker counts too; one named within a line is text.
+	const begins = markersOf(text, "<!-- afora:begin", BEGIN);
+	const ends = markersOf(text, "<!-- afora:end", END);
+	if (begins.length === 0 && ends.length === 0) {
 		const separator =
 			text === "" || text.endsWith("\n\n")
 				? ""
@@ -149,9 +175,21 @@ function withBlock(text: string, command: string): string | undefined {
 					: "\n\n";
 		return `${text}${separator}${block(command)}`;
 	}
-	if (begin === -1 || end === -1 || end < begin) return undefined;
-	const after = text.slice(end + END.length).replace(/^\r?\n/, "");
-	return `${text.slice(0, begin)}${block(command)}${after}`;
+	const [begin, end] = [begins[0], ends[0]];
+	if (
+		begins.length !== 1 ||
+		ends.length !== 1 ||
+		!begin?.exact ||
+		!end?.exact ||
+		end.at < begin.at ||
+		// What is between them is replaced: with another marker there, however
+		// it is written, it is not known to be only the block.
+		text.slice(begin.at + BEGIN.length, end.at).includes("<!-- afora:")
+	) {
+		return undefined;
+	}
+	const after = text.slice(end.at + END.length).replace(/^\r?\n/, "");
+	return `${text.slice(0, begin.at)}${block(command)}${after}`;
 }
 
 /** The indentation of a JSON text: a tab, or its number of spaces (a tab by default). */
@@ -266,7 +304,7 @@ export async function initPlan(
 			return (
 				next ?? {
 					refuse:
-						"has an afora:begin or afora:end marker without the other; fix the markers",
+						"has an afora:begin or afora:end marker that is not one pair, in order, each alone on its line; fix the markers",
 				}
 			);
 		};
@@ -309,10 +347,53 @@ export async function initPlan(
 	return { changes, refused };
 }
 
+/** What a directory, or a file mounted alone, answers when a file may be written but not replaced. */
+const NOT_REPLACED = new Set(["EACCES", "EPERM", "EBUSY"]);
+
+const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code;
+
+/**
+ * Writes `contents` beside `absolute`, then renames it over it: the file is
+ * at any time the old one or the new one, whole. It keeps its mode, and one
+ * that cannot be written is not replaced. Where only the file itself may be
+ * written, it is written in place.
+ */
+async function replaceFile(absolute: string, contents: string): Promise<void> {
+	await mkdir(dirname(absolute), { recursive: true });
+	const stats = await lstat(absolute).catch(() => undefined);
+	if (stats) await access(absolute, constants.W_OK);
+	const mode = stats ? stats.mode & 0o7777 : 0o666;
+	const beside = join(
+		dirname(absolute),
+		`.afora-${globalThis.crypto.randomUUID()}.tmp`,
+	);
+	const inPlace = (error: unknown) => {
+		if (!NOT_REPLACED.has(codeOf(error) ?? "")) throw error;
+		return writeFile(absolute, contents, "utf8");
+	};
+	// Exclusive: it never opens, or follows, what is there.
+	const file = await open(beside, "wx", mode).catch(inPlace);
+	if (!file) return;
+	try {
+		try {
+			await file.writeFile(contents, "utf8");
+			// What the umask took from the mode; some file systems have none to set.
+			if (stats) await file.chmod(mode).catch(() => {});
+			await file.sync();
+		} finally {
+			await file.close();
+		}
+		await rename(beside, absolute).catch(inPlace);
+	} finally {
+		// Not there any more once renamed.
+		await rm(beside, { force: true }).catch(() => {});
+	}
+}
+
 /** Writes a plan; nothing when it refuses a file or a path moved outside the project. */
 export async function applyPlan(root: string, plan: InitPlan): Promise<void> {
 	if (plan.refused.length > 0) return;
-	const writes: { absolute: string; contents: string }[] = [];
+	const writes: InitChange[] = [];
 	for (const change of plan.changes) {
 		if (change.action === "unchanged") continue;
 		// Checked again right before writing, as the tree may have moved.
@@ -321,10 +402,13 @@ export async function applyPlan(root: string, plan: InitPlan): Promise<void> {
 		if (confined.absolute !== change.absolute) {
 			throw new Error(`${change.path}: changed while init ran; run it again`);
 		}
-		writes.push({ absolute: confined.absolute, contents: change.contents });
+		writes.push(change);
 	}
-	for (const { absolute, contents } of writes) {
-		await mkdir(dirname(absolute), { recursive: true });
-		await writeFile(absolute, contents, "utf8");
+	for (const { path, absolute, contents } of writes) {
+		await replaceFile(absolute, contents).catch((error) => {
+			throw new Error(
+				`${path}: could not be written (${codeOf(error) ?? String(error)})`,
+			);
+		});
 	}
 }

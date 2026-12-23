@@ -1,5 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { readdirSync, statSync } from "node:fs";
 import {
+	chmod,
 	lstat,
 	mkdir,
 	mkdtemp,
@@ -285,6 +287,157 @@ describe("afora-codegen init --agent (#309)", () => {
 		expect(broken.output).toContain("refused .mcp.json: is not valid JSON");
 		expect(broken.output).toContain(
 			"refused CLAUDE.md: has an afora:begin or afora:end marker",
+		);
+	}, 60_000);
+
+	test("anything but no afora marker, or one pair in order, is refused, and nothing is written", async () => {
+		const begin =
+			"<!-- afora:begin (written by afora-codegen init --agent; edit outside these lines) -->";
+		const end = "<!-- afora:end -->";
+		for (const text of [
+			`${begin}\nold\nMine.\n${begin}\nold\n${end}\n`,
+			`${begin}\nold\n${end}\nMine.\n${end}\n`,
+			`${begin}\nold\n${end}\nMine.\n${begin}\nold\n${end}\n`,
+			`${end}\nMine.\n${begin}\n`,
+			`${begin}\nold\nMine.\n`,
+			`${begin}\nold\n<!-- afora:end (edited) -->\nMine.\n${end}\n`,
+			`<!-- afora:begin -->\nMine.\n`,
+			// A marker with text on its line, inside what would be replaced.
+			`${begin}\nold\n${end} Mine.\nMine.\n${end}\n`,
+			`${begin}\nold\nMine. ${begin}\nold\n${end}\n`,
+			`${begin}\r\nold\r\nMine.\r\n  ${begin}\r\nold\r\n${end}\r\n`,
+		]) {
+			const dir = await temp({
+				"AGENTS.md": text,
+				"package.json": '{ "name": "app" }\n',
+			});
+			const before = await tree(dir);
+			for (const force of [[], ["--force"]]) {
+				const result = await init(dir, "--agent", "agents", ...force);
+				expect({ text, code: result.code }).toEqual({ text, code: 1 });
+				expect(result.output).toContain("refused AGENTS.md: ");
+				expect(result.output).toContain("each alone on its line");
+				expect(await tree(dir)).toEqual(before);
+			}
+		}
+	}, 60_000);
+
+	test("a marker named within a line is text: the one pair is replaced, and the rest stays", async () => {
+		const begin =
+			"<!-- afora:begin (written by afora-codegen init --agent; edit outside these lines) -->";
+		const end = "<!-- afora:end -->";
+		const above = `The block is between \`${begin}\` and \`${end}\`.\r\n\r\n`;
+		const below = `\nKeep \`<!-- afora:begin ... -->\` and \`${end}\` as they are.\n`;
+		const dir = await temp({
+			"AGENTS.md": `${above}${begin}\r\nold\r\n${end}\r\n${below}`,
+		});
+		expect((await init(dir, "--agent", "agents")).code).toBe(0);
+		const text = (await tree(dir))["AGENTS.md"] as string;
+		expect(text).toStartWith(`${above}${begin}\n## afora`);
+		expect(text).toEndWith(`${end}\n${below}`);
+		expect(text).not.toContain("old");
+		const again = await init(dir, "--agent", "agents");
+		expect(again.output).toContain("unchanged AGENTS.md");
+		expect((await tree(dir))["AGENTS.md"]).toBe(text);
+
+		// With no pair, the block is added after the text.
+		const named = await temp({ "AGENTS.md": above });
+		expect((await init(named, "--agent", "agents")).code).toBe(0);
+		expect((await tree(named))["AGENTS.md"]).toStartWith(above);
+	}, 60_000);
+
+	test("a file is replaced whole: a write that stops midway leaves the one that was there", async () => {
+		const text = `${JSON.stringify({ name: "app", notes: "x".repeat(400_000) }, null, 2)}\n`;
+		const dir = await temp({ "package.json": text });
+		// The process may write no file above the limit.
+		const stopped = await run(
+			dir,
+			"sh",
+			"-c",
+			`ulimit -f 200; bun ${JSON.stringify(CLI)} init --agent agents`,
+		);
+		expect(stopped.code).not.toBe(0);
+		expect(await readFile(join(dir, "package.json"), "utf8")).toBe(text);
+	}, 60_000);
+
+	test("a replaced file keeps its mode, a link stays a link, and nothing is left beside them", async () => {
+		const dir = await temp({
+			"docs/agents.md": "Mine.\n",
+			"package.json": '{ "name": "app" }\n',
+		});
+		await chmod(join(dir, "docs/agents.md"), 0o640);
+		await chmod(join(dir, "package.json"), 0o600);
+		await symlink("docs/agents.md", join(dir, "AGENTS.md"));
+		expect((await init(dir, "--agent", "agents")).code).toBe(0);
+		const mode = async (path: string) =>
+			(await lstat(join(dir, path))).mode & 0o777;
+		expect(await mode("docs/agents.md")).toBe(0o640);
+		expect(await mode("package.json")).toBe(0o600);
+		expect((await lstat(join(dir, "AGENTS.md"))).isSymbolicLink()).toBe(true);
+		expect(await readFile(join(dir, "docs/agents.md"), "utf8")).toStartWith(
+			"Mine.\n\n<!-- afora:begin",
+		);
+		expect((await readdir(dir)).sort()).toEqual([
+			"AGENTS.md",
+			"docs",
+			"package.json",
+		]);
+		expect(await readdir(join(dir, "docs"))).toEqual(["agents.md"]);
+	}, 60_000);
+
+	test("the file beside is never more open than the one it replaces", async () => {
+		const dir = await temp({
+			"package.json": JSON.stringify({ notes: "x".repeat(16_000_000) }),
+		});
+		await chmod(join(dir, "package.json"), 0o600);
+		const seen = new Set<number>();
+		let running = true;
+		const done = init(dir, "--agent", "agents").finally(() => {
+			running = false;
+		});
+		while (running) {
+			for (const name of readdirSync(dir)) {
+				if (!name.endsWith(".tmp")) continue;
+				const stats = statSync(join(dir, name), { throwIfNoEntry: false });
+				// The one of package.json, not of the new AGENTS.md.
+				if (stats && stats.size > 100_000) seen.add(stats.mode & 0o777);
+			}
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		expect((await done).code).toBe(0);
+		expect([...seen].filter((mode) => mode !== 0o600)).toEqual([]);
+	}, 60_000);
+
+	test("a directory that takes no new file still has its files written, in place", async () => {
+		// Root writes to any directory.
+		if (process.getuid?.() === 0) return;
+		const dir = await temp({
+			"AGENTS.md": "Mine.\n",
+			"package.json": '{ "name": "app" }\n',
+		});
+		await chmod(dir, 0o555);
+		try {
+			const result = await init(dir, "--agent", "agents");
+			expect(result.code).toBe(0);
+			const files = await tree(dir);
+			expect(Object.keys(files).sort()).toEqual(["AGENTS.md", "package.json"]);
+			expect(files["AGENTS.md"]).toStartWith("Mine.\n\n<!-- afora:begin");
+			expect(files["package.json"]).toContain("afora:check");
+		} finally {
+			await chmod(dir, 0o755);
+		}
+	}, 60_000);
+
+	test("a file that is read-only is not replaced", async () => {
+		const dir = await temp({ "package.json": '{ "name": "app" }\n' });
+		await chmod(join(dir, "package.json"), 0o444);
+		// Root writes to any file.
+		if (process.getuid?.() === 0) return;
+		const result = await init(dir, "--agent", "agents");
+		expect(result.code).not.toBe(0);
+		expect(result.output).toContain("package.json: could not be written");
+		expect(await readFile(join(dir, "package.json"), "utf8")).toBe(
+			'{ "name": "app" }\n',
 		);
 	}, 60_000);
 
