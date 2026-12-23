@@ -33,6 +33,7 @@ import {
 	isLive,
 	written,
 } from "./invitations";
+import { emailsAmong, filled, namedIn } from "./invite-message";
 import {
 	failureOf,
 	type MailSender,
@@ -292,6 +293,9 @@ export const teamInviteSend = useCasePluginOf<
 			subject: SUBJECT,
 			text: TEXT,
 		});
+		const accounts = useCaseTargetOf(team.accounts, meta.name as string);
+		const named = namedIn(target, accounts, message);
+		const emails = emailsAmong(target, accounts, named);
 		const { mail } = options;
 		if (!isService(mail)) {
 			return target.unavailable(
@@ -307,10 +311,32 @@ export const teamInviteSend = useCasePluginOf<
 				const found = await repository.findById(id);
 				return found !== undefined && isLive(found) ? found : undefined;
 			};
+			const open = await find();
+			if (open === undefined) return;
+			const { repository: teams, accounts: people } = run.dependencies as {
+				readonly [Name in "repository" | "accounts"]?: {
+					findById(
+						id: Id,
+					): Promise<Readonly<Record<string, unknown>> | undefined>;
+				};
+			};
+			const invitingTeam =
+				named.team.size > 0 ? await teams?.findById(open.teamId) : undefined;
+			const inviter =
+				named.inviter.size > 0
+					? await people?.findById(open.invitedBy)
+					: undefined;
+			// Gone, so nobody could accept: there is nothing to say of them.
+			if (
+				(named.team.size > 0 && invitingTeam === undefined) ||
+				(named.inviter.size > 0 && inviter === undefined)
+			) {
+				return;
+			}
 			// Of two runs of the job, the link of the last one works. Gone when it
 			// was revoked, replaced or accepted, or has expired.
 			const sealed = await written(
-				await find(),
+				open,
 				(row) => {
 					row.seal(digest);
 					return repository.update(row);
@@ -320,12 +346,13 @@ export const teamInviteSend = useCasePluginOf<
 			if (sealed === undefined) return;
 			const link = `${url}#token=${encodeURIComponent(String(sealed.id))}.${secret}`;
 			try {
+				const values = { role: sealed.role, team: invitingTeam, inviter };
 				await (run.dependencies.mail as MailSender).send({
 					...message,
+					subject: filled(message.subject, values, emails),
 					to: sealed.email,
-					// In the fragment, which no server gets nor logs. As a function:
-					// a replacement text would read `$`.
-					text: message.text.replaceAll("{link}", () => link),
+					// In the fragment, which no server gets nor logs.
+					text: filled(message.text, { ...values, link }, emails),
 				});
 			} catch (error) {
 				throw new TeamInviteNotSent({
@@ -343,6 +370,7 @@ export const teamInviteSend = useCasePluginOf<
 			dependencies: {
 				repository: target.repository,
 				invitations: team.invitations,
+				...(named.inviter.size > 0 ? { accounts: team.accounts } : {}),
 				mail: mail as UseCaseDependency,
 			},
 			errors: distinct(notFound, TeamInviteNotSent),

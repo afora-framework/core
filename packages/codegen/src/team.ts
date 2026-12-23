@@ -4,8 +4,10 @@
  * `teamMember` refuses. The rules are those the core holds at declaration,
  * told before anything is generated.
  */
+
 import { isProvenEmail, provenEmailMessage } from "./email-link";
 import { fieldsOfDecl } from "./graph";
+import { namesInviter } from "./invite-message";
 import { specsOf } from "./jobs";
 import { deriveOf } from "./record-derive";
 import { type Decl, issue, type Scope } from "./scope";
@@ -777,7 +779,9 @@ export function repositoriesOfTeam(spec: Json, scope: Scope): string[] {
 	const { teams, members, accounts, keys, invitations } = team;
 	const changes = generic === "teamRole" || generic === "teamRemove";
 	return stringsOf([
-		...(generic === "teamInviteSend" ? [] : [accounts]),
+		...(generic === "teamInviteSend" && !namesInviter(spec.options as Json)
+			? []
+			: [accounts]),
 		...(generic === "teamInviteSend" || generic === "teamInvitations"
 			? []
 			: [members]),

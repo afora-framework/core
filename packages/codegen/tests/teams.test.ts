@@ -584,6 +584,28 @@ describe("the keys of a team, and auth.team", () => {
 		tenant: { context: "workspaceId" },
 	});
 
+	test("the message names keys of the team and of who invites (#643)", () => {
+		const saying = (subject: string, text = "{link}") =>
+			validateSpec(
+				invited((c) => {
+					Object.assign(c.useCases.SendInvite.options, { subject, text });
+				}),
+				{},
+				{ stages },
+			).map(({ path, message }) => [path.at(-1), message]);
+		expect(saying("{inviter.email} invites you to {team.title}")).toEqual([]);
+		for (const [subject, why] of [
+			["{link}", "secret"],
+			["{team.name}", "not a key"],
+			["{inviter.provenEmail}", "sensitive"],
+			["{tenant.title}", "none of"],
+		] as const) {
+			const [[key, message] = []] = saying(subject);
+			expect(key).toBe("subject");
+			expect(message).toContain(why);
+		}
+	});
+
 	test("SEC-93: teamInvitations needs its invitations in pages", () => {
 		const without = invited((c) => {
 			c.repositories.Invitations.actions =

@@ -11,6 +11,7 @@ import {
 	refuseRoute,
 } from "./email-link";
 import { fieldsOfDecl } from "./graph";
+import { PLACEHOLDER } from "./invite-message";
 import type { Field } from "./model";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -18,6 +19,7 @@ import type { SpecIssue } from "./spec/types";
 import { entityOf, stringsOf } from "./team";
 import { entityKeysOf, sensitiveKeysOf } from "./use-case";
 
+type Json = Readonly<Record<string, unknown>>;
 type Invalid = (key: string | undefined, message: string) => void;
 
 /** Checks the options and the route of a use case of an invitation. */
@@ -53,6 +55,13 @@ export function checkInvitation(
 		case "teamInviteSend":
 			refuseRoute(spec, invalid);
 			checkMessage(options, scope, invalid);
+			checkPlaceholders(
+				options,
+				entity,
+				entityOf(team.accounts, scope),
+				scope,
+				invalid,
+			);
 			return;
 		case "teamJoin":
 			checkBodyRoute(spec, invalid);
@@ -120,6 +129,63 @@ const holdsValue = (field: Field | undefined, scope: Scope): boolean =>
 		(!/^[A-Z]/.test(field.type) ||
 			scope.decls.get(field.type)?.kind === "property"));
 
+/** Why who is invited cannot be shown `key` of `entity`, if so. */
+function wrongWith(
+	key: string,
+	entity: Decl,
+	scope: Scope,
+): "unknown" | "hidden" | undefined {
+	if (!entityKeysOf(entity).includes(key)) return "unknown";
+	const isList = stringsOf(entity.spec.plugins).some((name) =>
+		pluginKeyTypesOf(name)[key]?.endsWith("[]"),
+	);
+	return sensitiveKeysOf(entity, scope).has(key) ||
+		isList ||
+		!holdsValue(fieldsOfDecl(entity)?.[key], scope)
+		? "hidden"
+		: undefined;
+}
+
+/** The placeholders of the message, each a key the team or its accounts have. */
+function checkPlaceholders(
+	options: Json,
+	team: Decl | undefined,
+	accounts: Decl | undefined,
+	scope: Scope,
+	invalid: Invalid,
+): void {
+	for (const option of ["subject", "text"]) {
+		const value = options[option];
+		if (typeof value !== "string") continue;
+		for (const [all, word, key] of value.matchAll(PLACEHOLDER)) {
+			if (key === undefined && word === "role") continue;
+			if (key === undefined && word === "link") {
+				if (option === "subject") {
+					invalid(option, '"subject" cannot have {link}: it is a secret.');
+				}
+				continue;
+			}
+			if (key === undefined || (word !== "team" && word !== "inviter")) {
+				invalid(
+					option,
+					`${all} is none of {link} (in "text"), {role}, {team.<key>} and {inviter.<key>}.`,
+				);
+				continue;
+			}
+			const entity = word === "team" ? team : accounts;
+			const wrong = entity && wrongWith(key, entity, scope);
+			if (wrong === "unknown") {
+				invalid(option, `${all}: "${key}" is not a key of "${entity?.name}".`);
+			} else if (wrong === "hidden") {
+				invalid(
+					option,
+					`${all} is read by who is invited: name a key that holds a value and is not in "sensitive".`,
+				);
+			}
+		}
+	}
+}
+
 function checkShown(
 	show: unknown,
 	entity: Decl | undefined,
@@ -133,22 +199,11 @@ function checkShown(
 		return;
 	}
 	if (entity !== undefined) {
-		const fields = fieldsOfDecl(entity) ?? {};
-		const keys = entityKeysOf(entity);
-		const sensitive = sensitiveKeysOf(entity, scope);
-		const lists = stringsOf(entity.spec.plugins).flatMap((name) =>
-			Object.entries(pluginKeyTypesOf(name)).flatMap(([key, type]) =>
-				type.endsWith("[]") ? [key] : [],
-			),
-		);
 		for (const key of show as string[]) {
-			if (!keys.includes(key)) {
+			const wrong = wrongWith(key, entity, scope);
+			if (wrong === "unknown") {
 				invalid("show", `"${key}" is not a key of "${entity.name}".`);
-			} else if (
-				sensitive.has(key) ||
-				lists.includes(key) ||
-				!holdsValue(fields[key], scope)
-			) {
+			} else if (wrong === "hidden") {
 				invalid(
 					"show",
 					`"show" gives "${key}" to who is not in the team: name keys that hold a value and are not in "sensitive".`,

@@ -1502,8 +1502,14 @@ export type TeamInviteSendMaker = <
 		/** The page the link opens, which gets the token after `#token=`: an absolute URL, or the variable that holds it. */
 		readonly url: string | { readonly env: string };
 		readonly from?: string;
+		/** The subject, which may have the placeholders of `text` but `{link}`. */
 		readonly subject?: string;
-		/** The text of the message, with `{link}` where the link goes. */
+		/**
+		 * The text of the message, with `{link}` where the link goes. `{role}`,
+		 * `{team.<key>}` and `{inviter.<key>}` say the role, and what a key of the
+		 * tenant or of the account that invites holds, on one line and with no
+		 * address that becomes a link.
+		 */
 		readonly text?: string;
 		readonly route?: never;
 	} & StdNoHookOptions,
