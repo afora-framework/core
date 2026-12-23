@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { readdirSync, statSync } from "node:fs";
 import {
 	chmod,
 	mkdir,
@@ -139,13 +140,19 @@ describe("the markers of the instructions (#463)", () => {
 			`${END}\nmine\n${BEGIN}\n`,
 			`${BEGIN}\nmine\n`,
 			`<!-- afora:begin -->\nmine\n`,
+			// A marker with text on its line, inside what would be replaced.
+			`${BEGIN}\nold\n${END} mine\nmine\n${END}\n`,
+			`${BEGIN}\nold\nmine ${BEGIN}\nold\n${END}\n`,
+			`${BEGIN}\r\nold\r\nmine\r\n  ${BEGIN}\r\nold\r\n${END}\r\n`,
 		]) {
 			const dir = await temp({ "CLAUDE.md": text });
 			const plan = await initPlan(dir, { agents: ["claude"], force: true });
 			expect(plan.refused).toEqual([
 				{
 					path: "CLAUDE.md",
-					reason: expect.stringContaining("afora:begin or afora:end marker"),
+					reason: expect.stringMatching(
+						/afora:begin or afora:end marker .* each alone on its line/,
+					),
 				},
 			]);
 		}
@@ -154,6 +161,26 @@ describe("the markers of the instructions (#463)", () => {
 		const text = await read(dir, "CLAUDE.md");
 		expect(text).toStartWith(`Mine\n${BEGIN}\n## afora`);
 		expect(text).toEndWith(`${END}\nAlso mine\n`);
+	});
+
+	test("a marker named within a line is text: the one pair is replaced, and the rest stays", async () => {
+		const above = `The block is between \`${BEGIN}\` and \`${END}\`.\r\n\r\n`;
+		const below = `\nKeep \`<!-- afora:begin ... -->\` and \`${END}\` as they are.\n`;
+		const dir = await temp({
+			"CLAUDE.md": `${above}${BEGIN}\r\nold\r\n${END}\r\n${below}`,
+		});
+		expect((await setUp(dir, ["claude"])).refused).toEqual([]);
+		const text = await read(dir, "CLAUDE.md");
+		expect(text).toStartWith(`${above}${BEGIN}\n## afora`);
+		expect(text).toEndWith(`${END}\n${below}`);
+		expect(text).not.toContain("old");
+		await setUp(dir, ["claude"]);
+		expect(await read(dir, "CLAUDE.md")).toBe(text);
+
+		// With no pair, the block is added after the text.
+		const named = await temp({ "CLAUDE.md": above });
+		expect((await setUp(named, ["claude"])).refused).toEqual([]);
+		expect(await read(named, "CLAUDE.md")).toStartWith(above);
 	});
 });
 
@@ -382,4 +409,57 @@ describe("init --dry-run prints what init sets, not the file (#463)", () => {
 			expect(result.output).toContain(line);
 		}
 	}, 60_000);
+});
+
+describe("where init writes a file", () => {
+	test("the file beside is never more open than the one it replaces", async () => {
+		const dir = await temp({
+			"package.json": JSON.stringify({ notes: "x".repeat(16_000_000) }),
+		});
+		await chmod(join(dir, "package.json"), 0o600);
+		const seen = new Set<number>();
+		let running = true;
+		const done = run(dir, "bun", CLI, "init", "--agent", "agents").finally(
+			() => {
+				running = false;
+			},
+		);
+		while (running) {
+			for (const name of readdirSync(dir)) {
+				if (!name.endsWith(".tmp")) continue;
+				const stats = statSync(join(dir, name), { throwIfNoEntry: false });
+				// The one of package.json, not of the new AGENTS.md.
+				if (stats && stats.size > 100_000) seen.add(stats.mode & 0o777);
+			}
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		expect((await done).code).toBe(0);
+		expect([...seen].filter((mode) => mode !== 0o600)).toEqual([]);
+	}, 60_000);
+
+	test.skipIf(process.getuid?.() === 0)(
+		"a directory that takes no new file still has its files written, in place",
+		async () => {
+			const dir = await temp({
+				"AGENTS.md": "Mine.\n",
+				"package.json": '{ "name": "app" }\n',
+				"tsconfig.json": "{}\n",
+			});
+			await chmod(dir, 0o555);
+			try {
+				expect((await setUp(dir, ["agents"])).refused).toEqual([]);
+				expect((await readdir(dir)).sort()).toEqual([
+					"AGENTS.md",
+					"package.json",
+					"tsconfig.json",
+				]);
+				expect(await read(dir, "AGENTS.md")).toStartWith(
+					"Mine.\n\n<!-- afora:begin",
+				);
+				expect(await read(dir, "package.json")).toContain("afora:check");
+			} finally {
+				await chmod(dir, 0o755);
+			}
+		},
+	);
 });
