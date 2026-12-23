@@ -159,6 +159,7 @@ const NAMED = [
 	"jobs",
 	"schedules",
 	"subscriptions",
+	"teams",
 ];
 const isObject = (value: unknown): value is Json =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
