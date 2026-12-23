@@ -174,6 +174,7 @@ That needs a command with `transaction: true` and a provider whose reads can hol
 
 - **On Postgres use `read committed`,** the default. At `repeatable read` or above, a call that waited still reads the members as they were when its transaction began, and nothing fails: two owners who leave at once can leave the team without one, and a role taken away meanwhile still counts for that call.
 - **While a team is held, what refers to it waits.** On Postgres, inserting a row with a foreign key to the tenant takes a lock on the row of the tenant, so it waits for the transaction to end. Another reason to keep the hooks short.
+- **A member that another call is writing** gets the new role all the same: `teamRole` reads and writes the row again. Give the repository of the members `findById` and it holds the row to do so, so that no other write comes first again; without it, it tries many times, and under constant writes may still answer `RepositoryConcurrencyConflict` (409).
 - An operation that changes several teams in one transaction must take them in one order, by id, or two of them may wait for each other (`RepositoryDeadlock`).
 
 ## The role in the rest of the API
