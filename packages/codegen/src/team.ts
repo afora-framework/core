@@ -4,8 +4,10 @@
  * `teamMember` refuses. The rules are those the core holds at declaration,
  * told before anything is generated.
  */
+
 import { isProvenEmail, provenEmailMessage } from "./email-link";
 import { fieldsOfDecl } from "./graph";
+import { namesInviter } from "./invite-message";
 import { specsOf } from "./jobs";
 import { deriveOf } from "./record-derive";
 import { type Decl, issue, type Scope } from "./scope";
@@ -633,7 +635,10 @@ export function checkTeamUseCase(
 	const hooked = isObject(options.dependencies) ? options.dependencies : {};
 	const own =
 		generic === "teamCreate"
-			? OWN_DEPENDENCIES
+			? [
+					...OWN_DEPENDENCIES,
+					...(team.spec.invitations === undefined ? [] : ["invitations"]),
+				]
 			: [
 					...OWN_DEPENDENCIES,
 					...(OF_INVITATION.includes(String(generic)) || keys === undefined
@@ -682,15 +687,54 @@ export function checkTeamUseCase(
 	}
 }
 
+/** The first repository of members or invitations with no scope of a team that `from` reaches by its relations. */
+function openRelationOf(
+	from: Decl | undefined,
+	scope: Scope,
+	seen = new Set<Decl>(),
+): { readonly name: string; readonly plugin: string } | undefined {
+	if (from === undefined || seen.has(from)) return undefined;
+	seen.add(from);
+	for (const name of stringsOf(from.spec.relations)) {
+		const related = scope.decls.get(name);
+		if (related?.kind !== "repository") continue;
+		const entity = scope.decls.get(String(related.spec.entity));
+		const plugin = stringsOf(entity?.spec.plugins).find((item) =>
+			["teamMember", "teamInvitation"].includes(item),
+		);
+		const held = related.spec.scope;
+		if (plugin && !(isObject(held) && held.key === "teamId")) {
+			return { name, plugin };
+		}
+		const found = openRelationOf(related, scope, seen);
+		if (found !== undefined) return found;
+	}
+	return undefined;
+}
+
 /** Checks a standard use case over the members or the invitations of a team. */
 export function checkOverMembers(
 	spec: Json,
 	entity: Decl | undefined,
 	repository: Decl | undefined,
+	scope: Scope,
 	invalid: Invalid,
 ): void {
 	const generic = String(spec.generic);
 	const plugins = entity?.kind === "entity" ? entity.spec.plugins : undefined;
+	if (generic === "restore" && stringsOf(plugins).includes("apiKey")) {
+		invalid(
+			undefined,
+			`"${entity?.name}" has the plugin "apiKey", and a key that was deleted never works again: make another with "apiKeyCreate".`,
+		);
+	}
+	const leak = openRelationOf(repository, scope);
+	if (leak !== undefined) {
+		invalid(
+			undefined,
+			`"${repository?.name}" reaches "${leak.name}" by its "relations", whose entity has the plugin "${leak.plugin}", and that repository gives the rows of every team: name one with "scope": { "key": "teamId", "context": "..." }.`,
+		);
+	}
 	if (stringsOf(plugins).includes("teamInvitation")) {
 		const held = repository?.spec.scope;
 		if (AROUND_TEAM.includes(generic) && generic !== "delete") {
@@ -735,13 +779,17 @@ export function repositoriesOfTeam(spec: Json, scope: Scope): string[] {
 	const { teams, members, accounts, keys, invitations } = team;
 	const changes = generic === "teamRole" || generic === "teamRemove";
 	return stringsOf([
-		...(generic === "teamInviteSend" ? [] : [accounts]),
+		...(generic === "teamInviteSend" && !namesInviter(spec.options as Json)
+			? []
+			: [accounts]),
 		...(generic === "teamInviteSend" || generic === "teamInvitations"
 			? []
 			: [members]),
 		...(generic === "apiKeyCreate" ? [teams] : []),
 		...(changes ? [keys] : []),
-		...(changes || OF_INVITATION.includes(String(generic))
+		...(changes ||
+		generic === "teamCreate" ||
+		OF_INVITATION.includes(String(generic))
 			? [invitations]
 			: []),
 	]);

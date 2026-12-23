@@ -1,6 +1,14 @@
 import { apiKeyOriginOf } from "../auth/api-key";
-import { inspectRepository } from "../repository/state";
-import { accountIdOf, findMember, type StoredMember } from "../team/member";
+import {
+	inspectRepository,
+	repositoryDeclarationOf,
+} from "../repository/state";
+import {
+	accountIdOf,
+	findMember,
+	type StoredMember,
+	teamIdOf,
+} from "../team/member";
 import { scopesOfRole, teamOfMembers } from "../team/registry";
 import { isPublicAccess } from "../use-case/access";
 import type { TenantScopesReader } from "../use-case/scope";
@@ -96,6 +104,21 @@ export function teamAuthOf(
 	const members = repository as {
 		findMany(query: object): Promise<readonly StoredMember[]>;
 	};
+	const declared = repositoryDeclarationOf(team.teams);
+	const teams = [settings.repositories, context.repositories]
+		.flatMap((among) => Object.values(among ?? {}))
+		.find((given) => repositoryDeclarationOf(given) === declared) as
+		| {
+				findById(
+					id: string | number,
+				): Promise<{ readonly isDeleted: boolean } | undefined>;
+		  }
+		| undefined;
+	if (teams === undefined) {
+		throw invalid(
+			` also reads the team of the call, and its repository is not among those it is given: register the "teams" of the team "${team.name}" in the application that serves the output, or give it in the repositories of the hooks of the sink`,
+		);
+	}
 	return {
 		strip: (principal) =>
 			apiKeyOriginOf(principal) === undefined
@@ -104,17 +127,25 @@ export function teamAuthOf(
 		read: async (principal, tenant) => {
 			if (apiKeyOriginOf(principal) !== undefined) return principal;
 			const account = accountIdOf(team, principal.subject, settings.source);
-			const member =
-				account === undefined
-					? undefined
-					: await findMember(members, tenant, account);
+			const teamId = teamIdOf(team, tenant, settings.source);
+			// Together, so that the second read adds no wait: a team that was
+			// deleted, whose members may still be there, gives nobody a scope.
+			const [member, held] =
+				account === undefined || teamId === undefined
+					? []
+					: await Promise.all([
+							findMember(members, teamId, account),
+							teams.findById(teamId),
+						]);
+			const alive = held !== undefined && !held.isDeleted;
 			return {
 				...principal,
-				tenants: member
-					? Object.fromEntries([
-							[String(tenant), scopesOfRole(team, member.role)],
-						])
-					: {},
+				tenants:
+					member && alive
+						? Object.fromEntries([
+								[String(tenant), scopesOfRole(team, member.role)],
+							])
+						: {},
 			};
 		},
 	};

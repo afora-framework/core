@@ -1,6 +1,6 @@
 import { currentTime } from "../clock";
 import { EntityUniqueKeys } from "../entity/abstract-entity";
-import { migrateRepository } from "../repository/migrate";
+import { grantsLeftUnder, migrateRepository } from "../repository/migrate";
 import {
 	contextOf,
 	findState,
@@ -109,6 +109,19 @@ export async function migrateApplication(
 		targets.push([name, state as RepositoryState]);
 	}
 
+	// What is moved and left behind comes back.
+	const reasonOf = (name: string, previous: string): string =>
+		`"${name}" has rows under its previous name "${previous}", and each says what someone may do: moved without destructive, they stay there too, and one deleted later comes back with the next migration. Pass destructive: true, which removes them from "${previous}" once they are moved.`;
+	const staying = new Map<string, string>();
+	for (const [name, state] of destructive ? [] : targets) {
+		// Before anything is written. A store that has no table of the previous
+		// name yet fails to read it: `migrateRepository` asks again once it does.
+		const previous = await grantsLeftUnder(state).catch(() => undefined);
+		if (previous === undefined) continue;
+		if (mode === "apply") fail(reasonOf(name, previous));
+		staying.set(name, reasonOf(name, previous));
+	}
+
 	const current =
 		lock === undefined ? undefined : schemaLockOf(source.describe());
 	const changes =
@@ -142,6 +155,7 @@ export async function migrateApplication(
 			plan,
 			related,
 			alreadyApplied,
+			refuseLeft: (previous) => fail(reasonOf(name, previous)),
 		});
 		if (journal && !alreadyApplied && !report.deferred) {
 			await journal.record(
@@ -153,7 +167,11 @@ export async function migrateApplication(
 				}),
 			);
 		}
-		entities[name] = report;
+		const note = staying.get(name);
+		entities[name] =
+			note === undefined
+				? report
+				: { ...report, notes: [...(report.notes ?? []), note] };
 	}
 	return { mode, destructive, entities };
 }

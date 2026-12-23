@@ -193,6 +193,48 @@ describe("the whole path (#642)", () => {
 		expect((await write(carla, team)).status).toBe(403);
 	});
 
+	test("the mail says who invites, to what and as what (#643)", async () => {
+		const ana = await signIn("ana");
+		const team = await workspace(ana, "Atlas\r\nsee https://other.example/x");
+		const carla = await signIn("carla");
+		await invite(ana, carla.email, "reader", team);
+		await mailed(carla.email);
+
+		const sent = outbox.findLast(({ to }) => to === carla.email);
+		// The title is one line, and no link but that of the invitation.
+		const title = "Atlas see https other. example x";
+		expect(sent?.subject).toBe(`${ana.email} invites you to ${title}`);
+		expect(sent?.text).toStartWith(
+			`${ana.email} invites you to the workspace ${title}, as reader.\n`,
+		);
+		expect(sent?.text.match(/https:\/\//g)).toHaveLength(1);
+	});
+
+	test("the list of invitations comes in pages (#643)", async () => {
+		const carla = await signIn("carla");
+		const titles = ["Atlas", "Borealis", "Cygnus"];
+		for (const title of titles) {
+			const owner = await signIn(`owner-of-${title.toLowerCase()}`);
+			const team = await workspace(owner, title);
+			await invite(owner, carla.email, "reader", team);
+		}
+
+		const seen: string[] = [];
+		let after: string | undefined;
+		let pages = 0;
+		do {
+			const query = after ? `&after=${encodeURIComponent(after)}` : "";
+			const page = await carla.call("GET", `/my-invitations?limit=1${query}`);
+			expect(page.status).toBe(200);
+			expect(page.body.items.length).toBeLessThanOrEqual(1);
+			seen.push(...page.body.items.map((item: Json) => item.team.title));
+			after = page.body.next;
+			pages += 1;
+		} while (after !== undefined && pages < 10);
+		expect(after).toBeUndefined();
+		expect(seen.sort()).toEqual(titles);
+	});
+
 	test("an invitation revoked by a manager cannot be accepted (#643)", async () => {
 		const ana = await signIn("ana");
 		const team = await workspace(ana);

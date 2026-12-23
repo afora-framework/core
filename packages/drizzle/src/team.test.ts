@@ -77,7 +77,7 @@ const Keys = repositoryOf({
 const AllKeys = repositoryOf({ entity: SpaceKey, actions: ["findMany"] });
 const Invitations = repositoryOf({
 	entity: Invitation,
-	actions: ["findById", "findMany", "create", "update", "delete"],
+	actions: ["findById", "findMany", "findCursor", "create", "update", "delete"],
 });
 const TeamInvitations = repositoryOf({
 	entity: Invitation,

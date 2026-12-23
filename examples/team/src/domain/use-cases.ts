@@ -181,6 +181,8 @@ export const SendInvitation = StdUseCases.context.teamInviteSend(Workspaces, {
 	team: Crew,
 	mail: serviceOf<Awaited<ReturnType<typeof mail>>>("mail"),
 	url: "https://docs.example/join",
+	subject: "{inviter.email} invites you to {team.title}",
+	text: "{inviter.email} invites you to the workspace {team.title}, as {role}.\n\nOpen this link to accept:\n\n{link}\n\nIt works once. If you did not expect it, ignore this message.",
 });
 
 export const WriteDocument = StdUseCases.context.create(Documents, {

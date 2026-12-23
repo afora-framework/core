@@ -3,13 +3,16 @@ import type { BlueprintField } from "../../core/blueprint/types/blueprint.interf
 import { idKeyOf } from "../../core/entity/id";
 import { Exception } from "../../core/exception/exception";
 import { Forbidden } from "../../core/output/exceptions";
+import type { Issue } from "../../core/parse/types/parse.interface";
 import {
 	RepositoryConcurrencyConflict,
 	RepositoryEntityNotFound,
+	RepositoryUniqueViolation,
 } from "../../core/repository/exceptions";
 import { inspectRepository } from "../../core/repository/state";
 import { TeamNeedsOwner } from "../../core/team/exceptions";
-import { accountIdOf, findMember } from "../../core/team/member";
+import { hasKeysOf } from "../../core/team/keys";
+import { accountIdOf, findMember, isKeptId } from "../../core/team/member";
 import { isTeam, scopesOfRole } from "../../core/team/registry";
 import type { AnyTeam } from "../../core/team/types/team.interface";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
@@ -20,11 +23,12 @@ import type {
 	UseCaseCompilation,
 	UseCaseTargetInfo,
 } from "../../core/use-case/types/plugin.interface";
+import { invalidUseCaseValue } from "../../core/use-case/use-case";
 import { enumOf } from "../properties/enum";
-import { OwnerId } from "../properties/identity";
+import { CallerId } from "../properties/identity";
 import type { RunOptions } from "./auth";
 import { createCompilation } from "./crud";
-import { endInvitations } from "./invitations";
+import { endInvitations, invitationsIn } from "./invitations";
 import { type KeysRepository, revokeKeysOf } from "./revoke-keys";
 import {
 	asOf,
@@ -94,6 +98,20 @@ export function rulesOf(team: AnyTeam, source: string) {
 	/** The id of who calls, as the accounts store it. */
 	const accountOf = (subject: unknown): Id =>
 		accountIdOf(team, subject, source) ?? forbidden("tenant");
+
+	/** The account of who calls, as it is now: a key of an API, or an account that is gone, is refused. */
+	const liveAccountOf = async (
+		subject: unknown,
+		{ dependencies }: Pick<RunOptions, "dependencies">,
+	): Promise<Readonly<Record<string, unknown>>> => {
+		const accounts = dependencies.accounts as {
+			findById(id: Id): Promise<Readonly<Record<string, unknown>> | undefined>;
+		};
+		const account = await accounts.findById(accountOf(subject));
+		return account === undefined || account.isDeleted === true
+			? forbidden("tenant")
+			: account;
+	};
 
 	const memberOf = (
 		teamId: Id,
@@ -188,6 +206,7 @@ export function rulesOf(team: AnyTeam, source: string) {
 	return {
 		endKeys,
 		accountOf,
+		liveAccountOf,
 		memberOf,
 		callerOf,
 		membersOf,
@@ -285,7 +304,8 @@ export function enterSteps(
 		{
 			run: "enterTeam",
 			fn: (held: unknown, teamId: Id, subject: unknown, run: RunOptions) =>
-				held === undefined
+				held === undefined ||
+				(held as { isDeleted?: unknown }).isDeleted === true
 					? rules.forbidden("tenant")
 					: rules.callerOf(teamId, subject, run),
 			args: ["$team", ...args],
@@ -320,12 +340,20 @@ export function enterTeamOf(
 		);
 	}
 	const callerKey = callerKeyOf(target, options, team);
+	const rules = rulesOf(team, name);
 	return {
-		steps: enterSteps(rulesOf(team, name), team, callerKey, "teams"),
+		steps: [
+			...enterSteps(rules, team, callerKey, "teams"),
+			{
+				run: "knowMaker",
+				fn: rules.liveAccountOf,
+				args: [`$context.${callerKey}`],
+			},
+		],
 		dependencies: { teams: team.teams, ...dependenciesOf(team) },
 		context: () => ({
 			[team.context]: target.field(scope?.key as string).field,
-			[callerKey]: OwnerId,
+			[callerKey]: CallerId,
 		}),
 	};
 }
@@ -371,7 +399,7 @@ function memberCompilation(
 		response: fields(() => ({ [as]: memberEntity(team) })),
 		context: fields(() => ({
 			[team.context]: target.field("id").field,
-			[callerKey]: OwnerId,
+			[callerKey]: CallerId,
 		})),
 		dependencies: joinDependencies(
 			target,
@@ -447,7 +475,12 @@ export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
 				createCompilation(target, options, "Create", undefined, [], undefined, [
 					"team",
 				]);
-			const own = dependenciesOf(team);
+			const own = {
+				...dependenciesOf(team),
+				...(team.invitations === undefined
+					? {}
+					: { invitations: team.invitations }),
+			};
 			for (const key of Object.keys(own)) {
 				if (Object.hasOwn(dependencies ?? {}, key)) {
 					target.unavailable(
@@ -456,13 +489,46 @@ export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
 				}
 			}
 			const rules = rulesOf(team, meta.name as string);
+			/**
+			 * Refuses an id the rows of a team would not keep as it is, and one
+			 * a team that is gone left rows under: they would be of this one.
+			 */
+			const claim = async (id: Id, run: RunOptions): Promise<void> => {
+				const source = meta.name as string;
+				if (!isKeptId(id)) {
+					invalidUseCaseValue(
+						[
+							{
+								code: "invalid_value",
+								path: ["id"],
+								message: "must be in lower case, as a UUID is kept",
+								source,
+							} as Issue,
+						],
+						source,
+						"input",
+					);
+				}
+				const of = { where: { teamId: id }, limit: 1 };
+				const left =
+					(await rules.membersOf(run).findMany(of)).length > 0 ||
+					(team.invitations !== undefined &&
+						(await invitationsIn(run).findMany(of)).length > 0) ||
+					(await hasKeysOf(team, rules.membersOf(run), id));
+				if (left) {
+					throw new RepositoryUniqueViolation({
+						source: target.entityName,
+						details: { key: "id" },
+					});
+				}
+			};
 			const stored = steps.findIndex((step) => Object.hasOwn(step, "create"));
 			return {
 				...made,
 				...meta,
 				context: fields(() => ({
 					...context?.properties,
-					[callerKey]: OwnerId,
+					[callerKey]: CallerId,
 				})),
 				dependencies: { ...dependencies, ...own },
 				errors: distinct(Forbidden, ...(errors ?? [])),
@@ -470,19 +536,14 @@ export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
 					{
 						run: "knowFounder",
 						fn: async (subject: unknown, run: RunOptions) => {
-							const id = rules.accountOf(subject);
-							const accounts = run.dependencies.accounts as {
-								findById(id: Id): Promise<object | undefined>;
-							};
-							// A key of an API, or an account that is gone, owns nothing.
-							return (await accounts.findById(id)) === undefined
-								? rules.forbidden("tenant")
-								: id;
+							await rules.liveAccountOf(subject, run);
+							return rules.accountOf(subject);
 						},
 						args: [`$context.${callerKey}`],
 						as: "founder",
 					},
 					...steps.slice(0, stored + 1),
+					{ run: "claimTeam", fn: claim, args: ["$item.id"] },
 					{
 						run: "addOwner",
 						fn: (teamId: Id, memberId: Id, run: RunOptions) =>

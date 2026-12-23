@@ -8,6 +8,7 @@ import { Exception } from "../exception/exception";
 import type { Issue } from "../parse/types/parse.interface";
 import { withoutDeriving } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
+import { hasPlugin } from "../record/plugin";
 import {
 	InvalidRepositoryData,
 	InvalidRepositoryDeclaration,
@@ -50,6 +51,8 @@ export interface RepositoryMigration {
 	 * is not called, the rows are walked as usual.
 	 */
 	readonly alreadyApplied?: boolean;
+	/** Throws for the rows `grantsLeftUnder` finds, which would stay under that name. */
+	readonly refuseLeft?: (previous: string) => never;
 }
 
 /** The entity class `entity` as named `name`, for a provider that names tables by it. */
@@ -85,6 +88,45 @@ function previousContextOf(
 		entity: aliasOf(context.entity, name) as RepositoryContext["entity"],
 		name: `${name}Repository`,
 	});
+}
+
+/** The names under which the rows of `state` may still be, other than its own. */
+function previousNamesOf(state: RepositoryState): readonly string[] {
+	// A previous name that is the entity's own is its own table: moving its
+	// rows to itself, then removing them, would delete them all.
+	const own = recordNameOf(state.entity);
+	const { name } = contextOf(state);
+	return (
+		(state.entity as { readonly [EntitySettings]?: EntityStorageSettings })[
+			EntitySettings
+		]?.previousNames ?? []
+	).filter((previous) => previous !== own && `${previous}Repository` !== name);
+}
+
+/** The plugins of rows that say what someone may do: one that was deleted must not come back. */
+const GRANTING = ["teamMember", "teamInvitation", "apiKey"];
+
+/**
+ * The previous name under which `state` still has rows, when they grant
+ * something to someone: moved without being removed there, each one deleted
+ * later would be moved again by the next migration.
+ */
+export async function grantsLeftUnder(
+	state: RepositoryState,
+): Promise<string | undefined> {
+	if (!GRANTING.some((plugin) => hasPlugin(state.entity, plugin))) {
+		return undefined;
+	}
+	for (const previous of previousNamesOf(state)) {
+		const context = previousContextOf(contextOf(state), previous);
+		const rows = await state.provider.findMany(context, {
+			withDeleted: true,
+			...(context.expiry === undefined ? {} : { withExpired: true }),
+			limit: 1,
+		});
+		if (rows.length > 0) return previous;
+	}
+	return undefined;
 }
 
 /**
@@ -273,16 +315,7 @@ export async function migrateRepository(
 	const versioned =
 		isVersionedEntityClass(state.entity) &&
 		provider.capabilities?.versioning === true;
-	// A previous name that is the entity's own is its own table: moving its
-	// rows to itself, then removing them, would delete them all.
-	const own = recordNameOf(state.entity);
-	const previousNames = (
-		(state.entity as { readonly [EntitySettings]?: EntityStorageSettings })[
-			EntitySettings
-		]?.previousNames ?? []
-	).filter(
-		(previous) => previous !== own && `${previous}Repository` !== context.name,
-	);
+	const previousNames = previousNamesOf(state);
 	const needs: (keyof IRepositoryProvider)[] = ["findMany"];
 	if (apply) needs.push("update");
 	if (apply && previousNames.length > 0) needs.push("insert");
@@ -325,6 +358,12 @@ export async function migrateRepository(
 				...notes,
 			};
 		}
+	}
+
+	// Again, now that the tables are there to be read.
+	if (apply && !destructive && options.refuseLeft !== undefined) {
+		const previous = await grantsLeftUnder(state);
+		if (previous !== undefined) options.refuseLeft(previous);
 	}
 
 	await walk(provider, context, pageSize, async (rows) => {

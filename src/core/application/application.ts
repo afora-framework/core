@@ -99,6 +99,7 @@ import {
 	providerOfRepository,
 	type RepositoryChild,
 	type RepositoryInspection,
+	repositoryDeclarationOf,
 	type StrictWrites,
 	StrictWritesKey,
 	setRepositoryChildren,
@@ -120,7 +121,8 @@ import { rawTypeOf } from "../schema/schema";
 import type { ISchema } from "../schema/types/schema.interface";
 import { Kind } from "../symbols/kind";
 import { teamsDescriptionOf, teamsIn } from "../team/describe";
-import { isTeam } from "../team/registry";
+import { bindKeysOfTeam } from "../team/keys";
+import { isTeam, teamOfMembers } from "../team/registry";
 import {
 	ApplicationTracerKey,
 	checkTracer,
@@ -2465,6 +2467,16 @@ export function applicationOf<
 		}
 		for (const [declaration, list] of children) {
 			setRepositoryChildren(boundByState.get(declaration) as object, list);
+		}
+	}
+	// The keys of a team, for the use case that makes one.
+	for (const entry of registry.repositories.values()) {
+		const { entity } = inspectRepository(entry.value) as RepositoryInspection;
+		const keys = teamOfMembers(entity)?.keys;
+		const bound =
+			keys && boundByState.get(repositoryDeclarationOf(keys) as object);
+		if (bound) {
+			bindKeysOfTeam(boundByState.get(entry.key) as object, bound as object);
 		}
 	}
 	/**
