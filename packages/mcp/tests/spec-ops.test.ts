@@ -964,13 +964,119 @@ describe("guarantees", () => {
 			expect(lost("Stricter", "Edit")).toEqual([
 				"access: Rows.get runs Stricter",
 			]);
-			expect(lost("Tenant", "Every")).toEqual(["access: Rows.get runs Tenant"]);
+			expect(lost("Tenant", "Every")).toEqual([
+				"tenant: Rows.get reaches Row only by teamId = teamId",
+			]);
 			expect(lost("Edit", { generic: "list", repository: "All" })).toEqual([
 				"access: Rows.get runs Edit",
 			]);
 			expect(lost("Edit", "Alike")).toEqual([]);
 			expect(lost("Edit", "Stricter")).toEqual([]);
 			expect(lost("Open", "Edit")).toEqual([]);
+		});
+	});
+
+	describe("SEC-101: what an operation, a job and a repository reach", () => {
+		const reaching = (names: string[], more: object = {}) => ({
+			dependencies: Object.fromEntries(names.map((name) => [name, name])),
+			implementation: { steps: [] },
+			...more,
+		});
+		const using = (useCases: object, more: object = {}) => ({
+			repositories: {
+				Mine: { entity: "Row", ...SCOPE },
+				All: { entity: "Row" },
+				MyNotes: { entity: "Note", ...SCOPE },
+			},
+			useCases,
+			...more,
+		});
+		const running = (get: string) => ({
+			commands: { Rows: { useCases: { get } } },
+		});
+
+		test("an operation whose use case has another name is still compared", () => {
+			const { lost } = between(
+				using({ ListMine: reaching(["Mine"]) }, running("ListMine")),
+				using({ ListRows: reaching(["All"]) }, running("ListRows")),
+			);
+			expect(lost).toEqual([
+				"tenant: Rows.get reaches Row only by teamId = teamId",
+			]);
+		});
+
+		test("an operation whose use case reaches fewer entities loses nothing", () => {
+			const both = {
+				Two: reaching(["Mine", "MyNotes"]),
+				One: reaching(["Mine"]),
+			};
+			expect(
+				between(using(both, running("Two")), using(both, running("One"))).lost,
+			).toEqual([]);
+		});
+
+		test("a job that runs another use case, and a relation of a repository, are told", () => {
+			const both = { One: reaching(["Mine"]), Every: reaching(["All"]) };
+			const edit = {
+				Edit: { implementation: { steps: [{ enqueue: "sync", input: {} }] } },
+			};
+			const job = (run: string) =>
+				using({ ...both, ...edit }, { jobs: { sync: { run } } });
+			expect(between(job("One"), job("Every")).lost).toEqual([
+				"tenant: jobs.sync reaches Row only by teamId = teamId",
+			]);
+			const related = (name: string) => ({
+				repositories: {
+					...using({}).repositories,
+					Holders: { entity: "Holder", relations: [name] },
+				},
+				useCases: { Edit: reaching(["Holders"]) },
+			});
+			expect(between(related("Mine"), related("All")).lost).toEqual([
+				"tenant: Holders reaches Row only by teamId = teamId",
+			]);
+		});
+
+		test("repositories that name each other are read in any order", () => {
+			const of = (order: string[]) => {
+				const held: Record<string, object> = {
+					A: { entity: "Row", ...SCOPE, relations: ["B"] },
+					B: { entity: "Note", ...SCOPE, relations: ["A"] },
+				};
+				return {
+					repositories: Object.fromEntries(
+						order.map((name) => [name, held[name]]),
+					),
+					useCases: { Edit: reaching(order.slice(0, 1)) },
+				};
+			};
+			expect(between(of(["A", "B"]), of(["B", "A"])).lost).toEqual([]);
+		});
+
+		test("a text of the options, or a role, that is the name of a repository names none", () => {
+			const send = (subject: string, owner: string) => ({
+				...using({
+					Send: {
+						generic: "teamInviteSend",
+						repository: "Mine",
+						options: { team: "Crew", subject },
+					},
+				}),
+				teams: { Crew: { members: "Mine", owner } },
+			});
+			const lost = between(send("Hello", "boss"), send("All", "All")).lost;
+			expect(lost.filter((line) => line.startsWith("tenant:"))).toEqual([]);
+		});
+
+		test("a scope that is not made of texts does not throw", () => {
+			const odd = JSON.parse('{ "toString": 1, "valueOf": 1 }');
+			const spec = {
+				repositories: {
+					Mine: { entity: odd, scope: { key: odd, context: odd } },
+				},
+				useCases: { Edit: reaching(["Mine"]) },
+			};
+			expect(between(spec, spec)).toEqual({ lost: [], added: [] });
 		});
 	});
 
@@ -1090,6 +1196,106 @@ describe("guarantees", () => {
 			expect(lost([many], [many, patch])).toEqual([]);
 		});
 
+		test("a build that keeps the row it takes the id of sets only what it changes", () => {
+			const customer = {
+				find: "rows.findByOwnerId",
+				args: ["$context.userId"],
+				as: "mine",
+			};
+			const store = (row: string, title = "$input.t") => [
+				{
+					build: "Row",
+					values: {
+						id: `${row}.id`,
+						ownerId: `${row}.ownerId`,
+						title,
+					},
+					as: "next",
+				},
+				{ update: "rows", value: "$next" },
+			];
+			const theirs = [ROW, { ...MINE, other: "$mine.id" }];
+			for (const check of [[...own], theirs, [call("safe")]]) {
+				expect(
+					lost([customer, ...check], [customer, ...store("$mine"), ...check]),
+				).toEqual([]);
+			}
+			// What the input gives is not the row.
+			expect(lost(own, [...store("$input"), ...own])).toHaveLength(1);
+			// Nor is a row that was changed before.
+			const taken = { ...patch, id: "$mine.id" };
+			const change = {
+				change: "$mine",
+				key: "ownerId",
+				value: "$context.userId",
+			};
+			for (const set of [change, taken]) {
+				const before = set === taken ? [taken, customer] : [customer, change];
+				expect(lost(own, [...before, ...store("$mine"), ...own])).toHaveLength(
+					1,
+				);
+			}
+		});
+
+		const LIMIT = 20_000;
+		const leveled = (depth: number, stepsOf: (level: number) => object[]) => {
+			const useCases: Record<string, object> = {
+				Level0: {
+					dependencies: { rows: "Rows" },
+					implementation: { steps: [patch, ROW, MINE] },
+				},
+			};
+			for (let level = 1; level <= depth; level++) {
+				const below = Array.from({ length: Math.min(level, 5) }, (_, back) => [
+					`next${back}`,
+					`Level${level - back - 1}`,
+				]);
+				useCases[`Level${level}`] = {
+					dependencies: { rows: "Rows", ...Object.fromEntries(below) },
+					implementation: { steps: stepsOf(level) },
+				};
+			}
+			return { repositories: { Rows: { entity: "Row" } }, useCases };
+		};
+		test.each<[string, number, (level: number) => object[]]>([
+			[
+				"five others each, and write a key of their own",
+				300,
+				(level) => [
+					...[0, 1, 2, 3, 4].slice(0, level).map((back) => call(`next${back}`)),
+					{ ...patch, set: { [`k${level}`]: "$context.userId" } },
+					ROW,
+					MINE,
+				],
+			],
+			[
+				"the one below twice, with other values",
+				60,
+				(level) =>
+					level === 1
+						? [{ ...patch, set: { ownerId: "$input.x" } }, ROW, MINE]
+						: ["a", "b"].map((key) => call("next0", { x: `$input.x.${key}` })),
+			],
+			[
+				"none, and store what they read again and again",
+				2,
+				() => [
+					patch,
+					...Array.from({ length: 60 }, () => [
+						ROW,
+						{ update: "rows", value: "$row" },
+					]).flat(),
+				],
+			],
+		])(
+			"use cases that call %s are read in little time",
+			(_, depth, stepsOf) => {
+				const spec = leveled(depth, stepsOf);
+				expect(between(spec, spec)).toEqual({ lost: [], added: [] });
+			},
+			LIMIT,
+		);
+
 		test("use cases that call each other many times are read once each", () => {
 			const useCases: Record<string, object> = {
 				Last: { implementation: { steps: [patch, ROW, MINE] } },
@@ -1165,6 +1371,43 @@ describe("guarantees", () => {
 			expect(
 				lost([update], attempt(update, [conflict]), { versioned: true }),
 			).toEqual(away("updates", conflict));
+		});
+
+		test("a create of something else beside it hides no 409", () => {
+			const note = { create: "notes", value: "$input" };
+			const line = away("creates");
+			expect(lost([SAVE], [...attempt(SAVE), note])).toEqual(line);
+			expect(lost([SAVE, note], [...attempt(SAVE), note, note])).toEqual(line);
+		});
+
+		test("an entry answers a 409 only when its steps always throw one", () => {
+			const never = { ensure: "true", value: false, error: "Taken" };
+			const line = away("creates");
+			for (const steps of [
+				[{ ...never, value: true }],
+				[{ ...never, value: "$input.x" }],
+				[{ ...never, when: "$input.x" }],
+				[{ ...never, error: "NotFound" }],
+				[{ when: "$input.x", return: {} }, never],
+				[{ cases: "$input.x", present: [never] }],
+			]) {
+				expect(lost([SAVE], attempt(SAVE, [UNIQUE], steps))).toEqual(line);
+			}
+			expect(lost([SAVE], attempt(SAVE, [UNIQUE], [never]))).toEqual([]);
+			// The 409 it throws may be taken by the try around it.
+			const inner = attempt(SAVE, [UNIQUE], [never]);
+			expect(
+				lost([SAVE], [{ try: inner, catch: [{ on: ["Taken"], steps: [] }] }]),
+			).toContain(line[0] as string);
+		});
+
+		test("a key that becomes unique, or an entity versioned, takes no 409 from a try", () => {
+			const update = { update: "rows", value: "$row" };
+			const list = [...attempt(SAVE), ...attempt(update)];
+			expect(
+				between(edit(list, { unique: [] }), edit(list, { versioned: true }))
+					.lost,
+			).toEqual([]);
 		});
 
 		test("a check in a use case that is called is told when a try goes on after it", () => {

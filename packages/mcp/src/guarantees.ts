@@ -10,7 +10,13 @@ import {
 	type Spec,
 } from "@afora/codegen";
 import { lockLines } from "./held-rows";
-import { type Reach, reachBeyond, reachesOf, scopeLines } from "./reach";
+import {
+	type Reach,
+	reachBeyond,
+	reachesOf,
+	scopesBeyond,
+	shown,
+} from "./reach";
 import { isObject, keysWith, objects, strings, withInherited } from "./receipt";
 import { createIn } from "./step-kind";
 
@@ -708,10 +714,19 @@ const CATCHING = [
 	"run",
 ] as const;
 
-/** The steps of one kind in a use case, and what each `catch` of them maps. */
+/** The steps of one kind over one entity, service or use case, and what each `catch` of them maps. */
 interface Caught {
+	/** How the steps are told. */
+	readonly told: string;
 	readonly steps: number;
-	readonly errors: readonly { readonly from: string; readonly to: unknown }[];
+	/** The 409s one of them may throw, whatever is around it. */
+	readonly throws: ReadonlySet<string>;
+	readonly errors: readonly {
+		readonly from: string;
+		readonly to: unknown;
+		/** Whether a `try` takes it, and not the step, from one that throws it as the spec says. */
+		readonly tried?: true;
+	}[];
 }
 
 /** Gives the exceptions that answer a 409 and that a step of `kind` may throw. */
@@ -721,31 +736,57 @@ type Throws = (
 	useCase: Json,
 ) => readonly string[];
 
-/** The entries of the `catch` of a `try` that name `error`, or none. */
-const entriesFor = ({ catch: entries }: Json, error: string): Json[] =>
-	(Array.isArray(entries) ? entries : [])
+/** The entries of the `catch` of a `try` that may take `error`: up to the first with no `when`, the only one that does. */
+function entriesFor({ catch: entries }: Json, error: string): Json[] {
+	const named = (Array.isArray(entries) ? entries : [])
 		.filter(isObject)
 		.filter(({ on }) => !Array.isArray(on) || on.includes(error));
+	const last = named.findIndex(({ when }) => when === undefined);
+	return last < 0 ? named : named.slice(0, last + 1);
+}
+
+/** The exception the steps of an entry always end with: that of an `ensure` that cannot hold, with nothing before it that may return. */
+function alwaysThrown({ steps }: Json): string | undefined {
+	for (const step of Array.isArray(steps) ? steps : []) {
+		if (!isObject(step)) return undefined;
+		const never =
+			(step.ensure === "true" && step.value === false) ||
+			(step.ensure === "false" && step.value === true);
+		if (never && step.when === undefined) return ensuredErrorOf(step);
+		const inside = everyStepOf({ steps: [step] });
+		if (inside.some((held) => held.step.return !== undefined)) return undefined;
+	}
+	return undefined;
+}
 
 /**
  * What becomes of a 409 `error` inside `tries`, the innermost first: whether
  * the steps after one of them go on, or it returns, in place of the 409. An
- * entry whose steps throw a 409 still answers one.
+ * entry that always throws a 409 still answers one.
  */
 function outcomeIn(
 	tries: readonly Json[],
 	error: string,
 	conflicts: ReadonlySet<string>,
 ): ReturnType<typeof outcomeOfTry> {
+	let errors = new Set([error]);
 	for (const tried of tries) {
-		const outcome = outcomeOfTry(tried, error);
-		if (outcome === "passes") continue;
-		const throwsAgain = entriesFor(tried, error).some((entry) =>
-			everyStepOf(entry).some(({ step }) =>
-				conflicts.has(ensuredErrorOf(step) ?? ""),
-			),
-		);
-		return throwsAgain ? "passes" : outcome;
+		const next = new Set<string>();
+		for (const held of errors) {
+			const entries = entriesFor(tried, held);
+			for (const entry of entries) {
+				const thrown = alwaysThrown(entry);
+				if (thrown === undefined || !conflicts.has(thrown)) {
+					return outcomeOfTry(tried, held);
+				}
+				next.add(thrown);
+			}
+			// None may take it, as with every entry under a `when`.
+			if (entries.at(-1)?.when !== undefined || entries.length === 0) {
+				next.add(held);
+			}
+		}
+		errors = next;
 	}
 	return "passes";
 }
@@ -777,38 +818,66 @@ const caughtBy = (step: Json): [from: string, to: unknown][] =>
 		isObject(to) ? to.core : to,
 	]);
 
-/** The steps of a use case that may catch an error, by its name and their kind. */
+/** What a step of `kind` names: a repository, a use case, a service or a function. */
+const namedBy = (step: Json, kind: (typeof CATCHING)[number]): string => {
+	const named = shown(kind === "create" ? createIn(step) : step[kind]);
+	return kind === "find" ? (named.split(".")[0] ?? "") : named;
+};
+
+/** The steps of a use case that may catch an error, by their kind and what they are over. */
 function caughtIn(
 	name: string,
 	useCase: Json,
-	conflicts: ReadonlySet<string>,
+	{ conflicts, declared }: Omit<Reading, "asked">,
 	throws: Throws,
 ): [string, Caught][] {
+	const dependencies = isObject(useCase.dependencies)
+		? useCase.dependencies
+		: {};
+	/** What code throws, known only when an entry of a `try` names it: a 409 the spec declares. */
+	const thrownByCode = (
+		step: Json,
+		kind: (typeof CATCHING)[number],
+		tries: readonly Json[],
+	): string[] => {
+		const called =
+			kind === "call"
+				? declared(shown(dependencies[namedBy(step, kind)]))?.implementation
+				: undefined;
+		const isCode =
+			kind === "service" ||
+			kind === "run" ||
+			(isObject(called) && called.import !== undefined);
+		return isCode ? namedIn(tries).filter((error) => conflicts.has(error)) : [];
+	};
 	const all = triedStepsOf(useCase);
-	return CATCHING.map((kind) => {
+	return CATCHING.flatMap((kind) => {
 		const some = all.filter(([step]) => isKind(step, kind));
-		return [
-			`${name} ${plural(kind)}`,
+		const groups = Map.groupBy(some, ([step]) => {
+			const named = namedBy(step, kind);
+			const declaration = shown(dependencies[named] ?? named);
+			return shown(declared(declaration)?.entity ?? declaration);
+		});
+		return [...groups].map(([over, held]): [string, Caught] => [
+			JSON.stringify([name, kind, over]),
 			{
-				steps: some.length,
-				errors: some.flatMap(([step, tries]) => {
+				told: `${name} ${plural(kind)}`,
+				steps: held.length,
+				throws: new Set(
+					held.flatMap(([step]) => [...throws(step, kind, useCase)]),
+				),
+				errors: held.flatMap(([step, tries]) => {
 					const caught = caughtBy(step);
-					const named = tries.flatMap(({ catch: entries }) =>
-						(Array.isArray(entries) ? entries : []).flatMap((entry) =>
-							isObject(entry) ? strings(entry.on) : [],
-						),
-					);
-					// What code throws is known only when an entry names it.
-					const code = ["call", "service", "run"].includes(kind)
-						? named.filter(
-								(error) =>
-									conflicts.has(error) && !CORE_CONFLICTS.includes(error),
-							)
-						: [];
+					const thrownHere = new Set(throws(step, kind, useCase));
 					const thrown =
 						tries.length === 0
 							? []
-							: [...new Set([...throws(step, kind, useCase), ...code])];
+							: [
+									...new Set([
+										...thrownHere,
+										...thrownByCode(step, kind, tries),
+									]),
+								];
 					return [
 						...caught.map(([from, to]) => ({ from, to })),
 						...thrown.flatMap((from) => {
@@ -820,14 +889,25 @@ function caughtIn(
 							return outcome === "passes" ||
 								(entry !== undefined && outcome === "goes on")
 								? []
-								: [{ from, to: undefined }];
+								: [
+										thrownHere.has(from)
+											? { from, to: undefined, tried: true as const }
+											: { from, to: undefined },
+									];
 						}),
 					];
 				}),
 			},
-		];
+		]);
 	});
 }
+
+/** The exceptions the entries of `tries` name that are not of the core. */
+const namedIn = (tries: readonly Json[]): string[] =>
+	tries
+		.flatMap(({ catch: entries }) => (Array.isArray(entries) ? entries : []))
+		.flatMap((entry) => (isObject(entry) ? strings(entry.on) : []))
+		.filter((error) => !CORE_CONFLICTS.includes(error));
 
 /**
  * What tells the 409s a step may throw: a key that is unique, an entity that
@@ -848,7 +928,7 @@ function throwsOf(
 		objects(spec.repositories).flatMap(([, { parents }]) =>
 			objects(parents)
 				.filter(([, { onDelete }]) => onDelete === "restrict")
-				.map(([, { repository }]) => declared(String(repository))?.entity),
+				.map(([, { repository }]) => declared(shown(repository))?.entity),
 		),
 	);
 	const byKind = (kind: string, entity: unknown): string[] =>
@@ -895,12 +975,12 @@ function throwsOf(
 					})
 				: [
 						...byKind(
-							generic === "register" ? "create" : String(generic),
-							declared(String(repository))?.entity,
+							generic === "register" ? "create" : shown(generic),
+							declared(shown(repository))?.entity,
 						),
 						...(generic === "register" ? ["UseCaseEntityConflict"] : []),
 						...Object.values(isObject(errors) ? errors : {}).map((error) =>
-							String(isObject(error) ? error.core : error),
+							shown(isObject(error) ? error.core : error),
 						),
 					].filter((error) => conflicts.has(error));
 		const all = [...new Set(thrown)];
@@ -908,9 +988,9 @@ function throwsOf(
 		return all;
 	};
 	const throws: Throws = (step, kind, { dependencies }) => {
-		const named = String(kind === "create" ? createIn(step) : step[kind]);
+		const named = namedBy(step, kind);
 		const declaration = declared(
-			String(isObject(dependencies) ? dependencies[named] : named),
+			shown(isObject(dependencies) ? dependencies[named] : named),
 		);
 		if (declaration === undefined) return [];
 		return kind === "call"
@@ -1028,7 +1108,7 @@ interface Held {
 	readonly reaches: ReadonlyMap<string, Reach>;
 	/** The use case each operation of a command runs. */
 	readonly operations: ReadonlyMap<string, string>;
-	/** What a use case holds its caller to, the same for two that ask the same. */
+	/** What a use case asks of its caller, the same for two that ask the same. */
 	readonly heldTo: (useCase: string) => readonly string[];
 }
 
@@ -1068,10 +1148,8 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 			const found = isObject(owner)
 				? {
 						errors: undefined,
-						keys: new Set([String(owner.key ?? "ownerId")]),
-						entities: new Set([
-							String(declaration(String(repository))?.entity),
-						]),
+						keys: new Set([shown(owner.key ?? "ownerId")]),
+						entities: new Set([shown(declaration(shown(repository))?.entity)]),
 					}
 				: lines.some(ofCaller)
 					? asked
@@ -1101,7 +1179,7 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 			.map(([name]) => `access: ${name} requires one of every operation`),
 		...objects(spec.repositories).flatMap(([name, { scope }]) =>
 			isObject(scope)
-				? [`tenant: ${name} by ${scope.key} = ${scope.context}`]
+				? [`tenant: ${name} by ${shown(scope.key)} = ${shown(scope.context)}`]
 				: [],
 		),
 		...objects(spec.teams).flatMap(([name, team]) => teamLines(name, team)),
@@ -1140,7 +1218,7 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 		),
 		caught: new Map(
 			useCases.flatMap(([name, useCase]) =>
-				caughtIn(name, useCase, conflicts.names, throws),
+				caughtIn(name, useCase, reading, throws),
 			),
 		),
 		conflicts: conflicts.names,
@@ -1165,9 +1243,7 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 				...signInLines(it, useCase),
 				...stepsRead(it, useCase, reading).lines,
 				...(kept.get(name) ?? []).map((key) => `access: it keeps ${key}`),
-			]
-				.filter(ofCaller)
-				.concat(scopeLines(reaches.get(name)));
+			].filter(ofCaller);
 		},
 	};
 }
@@ -1216,37 +1292,51 @@ const limitsBeyond = (held: Held, other: Held, any: boolean): string[] =>
 	});
 
 /**
- * The operations that run another use case in `other`, one that holds its
- * caller to less. One whose use case is gone, or changed, has the lines of it.
+ * What the operations that run another use case in `other` lose: the scope
+ * they reached an entity by, and what the one they ran asked of its caller.
+ * One whose use case is gone has the lines of it for the second.
  */
 const operationsBeyond = (held: Held, other: Held): string[] =>
 	[...held.operations].flatMap(([operation, name]) => {
 		const theirs = other.operations.get(operation);
-		return theirs === undefined ||
-			theirs === name ||
-			!other.reaches.has(name) ||
-			beyond(held.heldTo(name), other.heldTo(theirs)).length === 0
-			? []
-			: [`access: ${operation} runs ${name}`];
+		if (theirs === undefined || theirs === name) return [];
+		const asksLess =
+			other.reaches.has(name) &&
+			beyond(held.heldTo(name), other.heldTo(theirs)).length > 0;
+		return [
+			...scopesBeyond(
+				operation,
+				held.reaches.get(name),
+				other.reaches.get(theirs),
+			),
+			...(asksLess ? [`access: ${operation} runs ${name}`] : []),
+		];
 	});
 
 /** The 409s that `after` catches as an exception that is not one, in a step that answered them in `before`. */
-const caughtAway = (before: Held, after: Held): string[] =>
-	[...before.conflicts].flatMap((conflict) =>
-		[...before.caught].flatMap(([steps, old]) => {
-			const now = after.caught.get(steps);
-			if (now === undefined) return [];
-			const away = ({ errors }: Caught, { conflicts }: Held) =>
-				errors.filter(
-					({ from, to }) => from === conflict && !conflicts.has(to as string),
-				).length;
-			const [was, is] = [away(old, before), away(now, after)];
-			// One more step that catches it takes nothing from the others.
-			return is > was && now.steps - is < old.steps - was
-				? [`409: ${steps} with ${conflict} not caught as another status`]
-				: [];
-		}),
-	);
+const caughtAway = (before: Held, after: Held): string[] => [
+	...new Set(
+		[...before.conflicts].flatMap((conflict) =>
+			[...before.caught].flatMap(([steps, old]) => {
+				const now = after.caught.get(steps);
+				if (now === undefined) return [];
+				const away = ({ errors }: Caught, { conflicts }: Held) =>
+					errors.filter(
+						({ from, to, tried }) =>
+							from === conflict &&
+							!conflicts.has(to as string) &&
+							// A `try` takes nothing that no step threw.
+							(!tried || old.throws.has(conflict)),
+					).length;
+				const [was, is] = [away(old, before), away(now, after)];
+				// One more step that catches it takes nothing from the others.
+				return is > was && now.steps - is < old.steps - was
+					? [`409: ${old.told} with ${conflict} not caught as another status`]
+					: [];
+			}),
+		),
+	),
+];
 
 /** What `after` no longer guarantees, and what it does that `before` did not; all of it is added with no `before`. */
 export function guaranteesOf(
