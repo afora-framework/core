@@ -2,6 +2,10 @@ import { currentTime } from "../core/clock";
 import { keepPluginKeys, recordPluginOf } from "../core/record/plugin";
 import { recordPluginCatalogOf } from "../core/record/plugin-catalog";
 import { recordOf } from "../core/record/record";
+import type {
+	IRecordPlugin,
+	IRecordPluginCatalog,
+} from "../core/record/types/plugin.interface";
 import { membershipOf } from "../core/team/registry";
 import { blueprintOf } from "./blueprint";
 import { idKeyOf, OwnerId } from "./properties/identity";
@@ -36,7 +40,10 @@ export class PublishableRecord extends recordOf(
 }
 
 /** A `publishedAt`, with `publish`, `unpublish` and `isPublished`. */
-export const Publishable = recordPluginOf("publishable", PublishableRecord, {
+export const Publishable: IRecordPlugin<
+	typeof PublishableRecord,
+	"publishable"
+> = recordPluginOf("publishable", PublishableRecord, {
 	description: "A publication date, with publish, unpublish and isPublished.",
 });
 
@@ -66,9 +73,10 @@ export class ArchivableRecord extends recordOf(
 }
 
 /** An `archivedAt`, with `archive`, `restore` and `isArchived`. */
-export const Archivable = recordPluginOf("archivable", ArchivableRecord, {
-	description: "An archive date, with archive, restore and isArchived.",
-});
+export const Archivable: IRecordPlugin<typeof ArchivableRecord, "archivable"> =
+	recordPluginOf("archivable", ArchivableRecord, {
+		description: "An archive date, with archive, restore and isArchived.",
+	});
 
 /**
  * `tags`, a list of strings, each once; `tag`, `untag` and `hasTag` change and read it.
@@ -98,9 +106,10 @@ export class TaggableRecord extends recordOf(
 }
 
 /** `tags`, with `tag`, `untag` and `hasTag`. */
-export const Taggable = recordPluginOf("taggable", TaggableRecord, {
-	description: "A list of tags, with tag, untag and hasTag.",
-});
+export const Taggable: IRecordPlugin<typeof TaggableRecord, "taggable"> =
+	recordPluginOf("taggable", TaggableRecord, {
+		description: "A list of tags, with tag, untag and hasTag.",
+	});
 
 /**
  * An `ownerId`, the id of who owns the record, with `isOwnedBy` and `transferTo`.
@@ -125,9 +134,10 @@ export class OwnableRecord extends recordOf(
 }
 
 /** An `ownerId`, with `isOwnedBy` and `transferTo`. */
-export const Ownable = recordPluginOf("ownable", OwnableRecord, {
-	description: "The id of the owner, with isOwnedBy and transferTo.",
-});
+export const Ownable: IRecordPlugin<typeof OwnableRecord, "ownable"> =
+	recordPluginOf("ownable", OwnableRecord, {
+		description: "The id of the owner, with isOwnedBy and transferTo.",
+	});
 
 /**
  * An `email`, unique, and a `password` hash, sensitive, changed by
@@ -146,14 +156,13 @@ export class AuthenticatableRecord extends recordOf(
 }
 
 /** A unique `email` and a sensitive `password`, with `change.password` and `verifyPassword`. */
-export const Authenticatable = recordPluginOf(
-	"authenticatable",
-	AuthenticatableRecord,
-	{
-		description:
-			"A unique email and a sensitive password hash, with change.password and verifyPassword.",
-	},
-);
+export const Authenticatable: IRecordPlugin<
+	typeof AuthenticatableRecord,
+	"authenticatable"
+> = recordPluginOf("authenticatable", AuthenticatableRecord, {
+	description:
+		"A unique email and a sensitive password hash, with change.password and verifyPassword.",
+});
 
 /**
  * The session of one device: `subject`, the id of the entity that logged in,
@@ -169,10 +178,14 @@ export class SessionRecord extends recordOf(
 ) {}
 
 /** A `subject` and a `generation`: the session of one device, for `sessions`. */
-const Session = recordPluginOf("session", SessionRecord, {
-	description:
-		"The session of one device: the id of the entity that logged in (subject) and how many times its refresh token was exchanged (generation).",
-});
+const Session: IRecordPlugin<typeof SessionRecord, "session"> = recordPluginOf(
+	"session",
+	SessionRecord,
+	{
+		description:
+			"The session of one device: the id of the entity that logged in (subject) and how many times its refresh token was exchanged (generation).",
+	},
+);
 
 /**
  * The last sign-in link of an `email`, one row for each: digests of its token
@@ -200,12 +213,13 @@ export class EmailLinkRecord extends recordOf(
 ) {}
 
 /** The last sign-in link of an email, for `links`. */
-const EmailLink = keepPluginKeys(
-	recordPluginOf("emailLink", EmailLinkRecord, {
-		description:
-			"The last sign-in link of an email, stored as digests: for the option links of the email link.",
-	}),
-);
+const EmailLink: IRecordPlugin<typeof EmailLinkRecord, "emailLink"> =
+	keepPluginKeys(
+		recordPluginOf("emailLink", EmailLinkRecord, {
+			description:
+				"The last sign-in link of an email, stored as digests: for the option links of the email link.",
+		}),
+	);
 
 /**
  * Who is in a team: the team, the account, its role and `membership`, which
@@ -236,11 +250,13 @@ export class TeamMemberRecord extends recordOf(
 }
 
 /** The role of an account in a team, for `teamOf`. */
-const TeamMember = keepPluginKeys(
-	recordPluginOf("teamMember", TeamMemberRecord, {
-		description: "The role of an account in a team: for the members of teamOf.",
-	}),
-);
+const TeamMember: IRecordPlugin<typeof TeamMemberRecord, "teamMember"> =
+	keepPluginKeys(
+		recordPluginOf("teamMember", TeamMemberRecord, {
+			description:
+				"The role of an account in a team: for the members of teamOf.",
+		}),
+	);
 
 /**
  * An invitation of an email to a team, with the role it gives: at most one in
@@ -275,7 +291,10 @@ export class TeamInvitationRecord extends recordOf(
 }
 
 /** An invitation of an email to a team, for `teamOf`. */
-const TeamInvitation = keepPluginKeys(
+const TeamInvitation: IRecordPlugin<
+	typeof TeamInvitationRecord,
+	"teamInvitation"
+> = keepPluginKeys(
 	recordPluginOf("teamInvitation", TeamInvitationRecord, {
 		description:
 			"An invitation of an email to a team: for the invitations of teamOf.",
@@ -314,26 +333,41 @@ export class ApiKeyRecord extends recordOf(
 }
 
 /** An API key, stored as a digest, with `revoke` and `isRevoked`. */
-const ApiKey = keepPluginKeys(
+const ApiKey: IRecordPlugin<typeof ApiKeyRecord, "apiKey"> = keepPluginKeys(
 	recordPluginOf("apiKey", ApiKeyRecord, {
 		description: "An API key, stored as a digest.",
 	}),
 );
+
+/** The standard plugins, by name: what the context of `options.plugins` holds. */
+export interface StdPlugins {
+	readonly publishable: typeof Publishable;
+	readonly archivable: typeof Archivable;
+	readonly taggable: typeof Taggable;
+	readonly ownable: typeof Ownable;
+	readonly authenticatable: typeof Authenticatable;
+	readonly session: typeof Session;
+	readonly emailLink: typeof EmailLink;
+	readonly teamMember: typeof TeamMember;
+	readonly teamInvitation: typeof TeamInvitation;
+	readonly apiKey: typeof ApiKey;
+}
 
 /**
  * The standard plugins, by name, for `options.plugins` to pick from, as
  * `(ctx) => [ctx.publishable, ctx.taggable]`, and to resolve their
  * descriptors.
  */
-export const StdRecordPlugins = recordPluginCatalogOf(
-	Publishable,
-	Archivable,
-	Taggable,
-	Ownable,
-	Authenticatable,
-	Session,
-	EmailLink,
-	TeamMember,
-	TeamInvitation,
-	ApiKey,
-);
+export const StdRecordPlugins: IRecordPluginCatalog<Readonly<StdPlugins>> =
+	recordPluginCatalogOf(
+		Publishable,
+		Archivable,
+		Taggable,
+		Ownable,
+		Authenticatable,
+		Session,
+		EmailLink,
+		TeamMember,
+		TeamInvitation,
+		ApiKey,
+	);
