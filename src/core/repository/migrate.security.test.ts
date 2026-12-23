@@ -204,6 +204,70 @@ describe("SEC-105: a rewrite keeps what was written after its page was read", ()
 		expect(calls).toEqual(["findMany"]);
 	});
 
+	test("without either, a versioned row with no version stored is written while it has none", async () => {
+		const { app, rows } = await setup(
+			VersionedWallet,
+			async (provider, raw) =>
+				provider.update(raw, {
+					...(await read(provider, raw, a)),
+					amount: 150,
+					version: 2,
+				}),
+			(provider) => ({
+				...provider,
+				capabilities: { transactions: true, versioning: true },
+			}),
+		);
+		await app.migrate({ mode: "apply" });
+		expect((await rows()).get(a)).toMatchObject({ balance: 150, version: 2 });
+	});
+
+	for (const compares of [true, false])
+		test(`an upgrade step may edit what a row holds, ${compares ? "in memory" : "in a transaction that holds it"}`, async () => {
+			class Page extends entityOf(
+				blueprintOf((ctx) => ({ meta: ctx.json })),
+				{
+					name: "Page",
+					schemaVersion: 2,
+					upgrade: {
+						2: (data) => {
+							const { meta } = data as { meta: Record<string, unknown[]> };
+							meta.tags?.push("new");
+							meta.locale = [];
+							return { ...data };
+						},
+					},
+				},
+			) {}
+			const memory = inMemoryProvider();
+			const provider: IRepositoryProvider = compares
+				? memory
+				: {
+						...memory,
+						capabilities: { transactions: true, locks: true, atomic: true },
+					};
+			const raw = {
+				entity: Page,
+				name: "PageRepository",
+				unique: ["id"],
+				indexes: {},
+				env: {},
+			} as unknown as RepositoryContext;
+			await memory.insert(raw, { id: a, createdAt, meta: { tags: ["old"] } });
+			const app = applicationOf({
+				name: "site",
+				entities: { Page },
+				repositories: {
+					Pages: repositoryOf({ entity: Page, actions: ["findMany"] }),
+				},
+				provider,
+			});
+			await app.migrate({ mode: "apply" });
+			expect(await memory.findMany(raw)).toMatchObject([
+				{ meta: { tags: ["old", "new"], locale: [] } },
+			]);
+		});
+
 	test("without either, a row removed meanwhile is left out and the rest is written", async () => {
 		const { app, rows } = await setup(
 			Wallet,

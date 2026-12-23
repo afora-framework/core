@@ -16,30 +16,107 @@ export const ExpectedRow: unique symbol = Symbol.for(
 export const expectedRowOf = (options: object): RepositoryData | undefined =>
 	(options as { readonly [ExpectedRow]?: RepositoryData })[ExpectedRow];
 
-/** Whether two values read from one store are the same, whatever the order of their keys. */
-export function sameStored(a: unknown, b: unknown): boolean {
+type Plain = Record<string, unknown>;
+
+/** The bytes of a buffer or of a view of one. */
+const bytesOf = (value: object): Uint8Array | undefined =>
+	ArrayBuffer.isView(value)
+		? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+		: value instanceof ArrayBuffer
+			? new Uint8Array(value)
+			: undefined;
+
+const isPlain = (value: object): value is Plain => {
+	const prototype = Object.getPrototypeOf(value);
+	return prototype === Object.prototype || prototype === null;
+};
+
+const isObject = (value: unknown): value is object =>
+	(typeof value === "object" && value !== null) || typeof value === "function";
+
+/** What a list, a map, a set or a plain object holds; `undefined` for any other object. */
+function partsOf(value: object): readonly unknown[] | undefined {
+	if (Array.isArray(value)) return value;
+	if (value instanceof Map) return [...value].flat(1);
+	if (value instanceof Set) return [...value];
+	return isPlain(value) ? Object.values(value) : undefined;
+}
+
+/**
+ * Whether `sameStored` can tell `value` from another: not when it holds an
+ * object of a class of its own, whose content may be private, as a custom
+ * column can give. A `toJSON` does not settle it, as it may leave some out.
+ */
+export function canCompare(value: unknown): boolean {
+	if (!isObject(value) || value instanceof Date || bytesOf(value)) return true;
+	return partsOf(value)?.every(canCompare) ?? false;
+}
+
+/**
+ * Whether two values read from one store are the same, whatever the order of
+ * their keys. Two objects it cannot compare (`canCompare`) are `opaque`: the
+ * same or not.
+ */
+export function sameStored(a: unknown, b: unknown, opaque: boolean): boolean {
 	if (Object.is(a, b)) return true;
 	if (
-		typeof a !== "object" ||
-		typeof b !== "object" ||
-		a === null ||
-		b === null ||
+		!isObject(a) ||
+		!isObject(b) ||
 		Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)
 	)
 		return false;
 	if (a instanceof Date) return Object.is(a.getTime(), (b as Date).getTime());
-	if (a instanceof Map || a instanceof Set)
-		return sameStored([...a], [...(b as Iterable<unknown>)]);
-	const keys = Object.keys(a);
+	const bytes = bytesOf(a);
+	if (bytes) {
+		const others = bytesOf(b) as Uint8Array;
+		return (
+			bytes.length === others.length &&
+			bytes.every((byte, index) => byte === others[index])
+		);
+	}
+	if (!Array.isArray(a) && isPlain(a)) {
+		const keys = Object.keys(a);
+		return (
+			keys.length === Object.keys(b).length &&
+			keys.every(
+				(key) =>
+					Object.hasOwn(b, key) &&
+					sameStored(a[key], (b as Plain)[key], opaque),
+			)
+		);
+	}
+	const parts = partsOf(a);
+	if (parts === undefined) return opaque;
+	const others = partsOf(b) as readonly unknown[];
 	return (
-		keys.length === Object.keys(b).length &&
-		keys.every(
-			(key) =>
-				Object.hasOwn(b, key) &&
-				sameStored(
-					(a as Record<string, unknown>)[key],
-					(b as Record<string, unknown>)[key],
-				),
-		)
+		parts.length === others.length &&
+		parts.every((part, index) => sameStored(part, others[index], opaque))
 	);
+}
+
+/** A copy of a stored value that shares nothing with it but the objects `canCompare` refuses. */
+export function copyOfStored<Value>(value: Value): Value;
+export function copyOfStored(value: unknown): unknown {
+	if (!isObject(value)) return value;
+	if (Array.isArray(value)) return value.map((item) => copyOfStored(item));
+	if (value instanceof Map)
+		return new Map([...value].map((entry) => copyOfStored(entry)));
+	if (value instanceof Set) return new Set([...value].map(copyOfStored));
+	if (value instanceof Date || bytesOf(value))
+		// A `Buffer` comes back as a plain `Uint8Array`.
+		return Object.setPrototypeOf(
+			structuredClone(value),
+			Object.getPrototypeOf(value),
+		);
+	if (!isPlain(value)) return value;
+	const copy = Object.create(Object.getPrototypeOf(value)) as Plain;
+	// `__proto__` may be a key of a JSON value.
+	for (const [key, item] of Object.entries(value))
+		Object.defineProperty(copy, key, {
+			value: copyOfStored(item),
+			configurable: true,
+			enumerable: true,
+			writable: true,
+		});
+	return copy;
 }

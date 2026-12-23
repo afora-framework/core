@@ -315,7 +315,7 @@ function scopeOf(
 				const row = expectedRowOf(options);
 				if (
 					(expected !== undefined && current !== expected) ||
-					(row !== undefined && !sameStored(stored, row))
+					(row !== undefined && !sameStored(stored, row, false))
 				) {
 					throw new RepositoryConcurrencyConflict({
 						source: context.name,

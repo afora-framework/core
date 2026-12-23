@@ -19,7 +19,12 @@ import {
 import { resolveReferences } from "./references";
 import { asNumbered } from "./sequence";
 import { contextOf, type RepositoryState } from "./state";
-import { ExpectedRow, sameStored } from "./stored-row";
+import {
+	canCompare,
+	copyOfStored,
+	ExpectedRow,
+	sameStored,
+} from "./stored-row";
 import { EVERY_TENANT } from "./tenant";
 import type { ProviderQuery } from "./types/query.interface";
 import type {
@@ -200,6 +205,25 @@ type Upcasted =
 type Brought = Extract<Upcasted, { current: RepositoryData }>;
 
 /**
+ * `row` in the current shape. An `upgrade` step may edit in place what the
+ * row holds, so it gets a copy: `row` stays as it was read, to be compared.
+ */
+const broughtUp = (
+	{ name }: RepositoryState,
+	plan: UpcastPlan,
+	row: RepositoryData,
+	drop: boolean,
+	report?: UpcastReport,
+): RepositoryData =>
+	upcast(
+		name,
+		plan,
+		Object.keys(plan.upgrade).length > 0 ? copyOfStored(row) : row,
+		drop,
+		report,
+	);
+
+/**
  * `rows` in the current shape, each checked by the entity with the entities
  * it holds loaded: in one batch, or row by row when the batch fails, so one
  * missing reference names its row.
@@ -219,7 +243,7 @@ async function upcastPage(
 		try {
 			return {
 				row,
-				current: upcast(state.name, plan, row, true, report),
+				current: broughtUp(state, plan, row, true, report),
 				report,
 			};
 		} catch (error) {
@@ -282,16 +306,14 @@ interface Tally {
 	readonly removedKeys: Set<string>;
 }
 
-/** What is written for `item`: the current shape, its undeclared keys kept unless `destructive`. */
+/** What is written for `row`: the current shape, its undeclared keys kept unless `destructive`. */
 function writtenOf(
 	state: RepositoryState,
 	plan: UpcastPlan,
-	item: Brought,
+	row: RepositoryData,
 	destructive: boolean,
 ): RepositoryData {
-	const data = destructive
-		? item.current
-		: upcast(state.name, plan, item.row, false);
+	const data = broughtUp(state, plan, row, destructive);
 	return plan.versioned
 		? { ...data, [SCHEMA_VERSION_KEY]: plan.version }
 		: data;
@@ -310,8 +332,11 @@ const SETTLED = Symbol("settled");
  * removed.
  *
  * The version read tells for a row that has one; then the provider compares
- * the row itself, in its `update` or in a transaction that holds the row. A
- * provider that does none of these writes the row as it was read.
+ * the row itself, in its `update` or in a transaction that holds the row. What
+ * is written there is made by `write` from the row held, so that a value that
+ * cannot be compared is the one stored now. A provider that does none of these
+ * writes the row as it was read, unless it finds a version other than the 1 a
+ * row without one is read as.
  */
 function rewriteOf(
 	provider: IRepositoryProvider,
@@ -336,27 +361,28 @@ function rewriteOf(
 		});
 	return async (
 		row: RepositoryData,
-		written: RepositoryData,
+		write: (row: RepositoryData) => RepositoryData,
 	): Promise<typeof SETTLED | RepositoryData | undefined> => {
 		const byVersion = versioned && typeof row.version === "number";
 		try {
-			if (!byVersion && !compares && holds) {
+			const compared = compares && (!holds || canCompare(row));
+			if (!byVersion && !compared && holds) {
 				return await (
 					provider.transaction as NonNullable<typeof provider.transaction>
 				)(async (tx) => {
 					const now = await read(tx, row.id, true);
-					if (now === undefined || !sameStored(now, row)) return now;
-					await tx.update(context, written);
+					if (now === undefined || !sameStored(now, row, true)) return now;
+					await tx.update(context, write(now));
 					return SETTLED;
 				});
 			}
 			await provider.update(
 				context,
-				written,
-				byVersion
-					? { expectedVersion: row.version as number }
-					: compares
-						? ({ [ExpectedRow]: row } as object)
+				write(row),
+				compared && !byVersion
+					? ({ [ExpectedRow]: row } as object)
+					: versioned
+						? { expectedVersion: byVersion ? (row.version as number) : 1 }
 						: undefined,
 			);
 			return SETTLED;
@@ -485,9 +511,8 @@ export async function migrateRepository(
 					apply &&
 					"current" in current &&
 					stateOf(plan, current, destructive) === "upgraded"
-						? await rewrite(
-								current.row,
-								writtenOf(state, plan, current, destructive),
+						? await rewrite(current.row, (row) =>
+								writtenOf(state, plan, row, destructive),
 							)
 						: SETTLED;
 				if (stored === SETTLED) {
@@ -538,7 +563,7 @@ export async function migrateRepository(
 				if (!moved.has(id)) {
 					tally.movedFromPreviousNames += 1;
 					if (apply) {
-						const row = writtenOf(state, plan, item, destructive);
+						const row = writtenOf(state, plan, item.row, destructive);
 						await provider.insert(asNumbered(context, row), row);
 					}
 				}

@@ -135,18 +135,22 @@ report.entities.Entry;
 
 ### While the application writes
 
-`apply` writes a row only while it is still the row it read. One that changed in between (an `increment`, an `update`, a soft delete) is read again, brought up and tried again, and one deleted for good is skipped, so neither is undone. A row that changes 100 times in a row before it can be written ends the run with `InvalidSchemaMigration`, which names it; run it again. A row already in shape takes no query of its own.
+`apply` writes a row only while it is still the row it read. One that changed in between (an `increment`, an `update`, a soft delete) is read again, brought up and tried again, and one deleted for good is skipped, so neither is undone. A row that changes 100 times in a row before it can be written ends the run with `InvalidSchemaMigration`, which names it; run it again. A row already in shape takes no query of its own, and one to rewrite on Postgres takes a transaction, so a backfill there takes about twice as long as one that only writes.
 
 How a changed row is told depends on the provider:
 
 | Provider | How |
 | --- | --- |
-| Any, for a `versioned` entity, with `capabilities.versioning` | By the version it was read at |
+| Any with `capabilities.versioning`, for a `versioned` entity | By the version it was read at, 1 for a row stored without one |
 | `inMemoryProvider`, `@afora/dynamodb` | The write itself expects the row that was read |
 | `@afora/drizzle` on Postgres and synchronous SQLite, and any with `capabilities.transactions` and `capabilities.locks` | A transaction for each row to rewrite, which locks it and compares it first |
 | Any other: an asynchronous SQLite driver (libsql), a provider of yours without locks | It is not: a write between the read of the page and the rewrite of the row is lost |
 
-On a provider of the last line, make the entity [`versioned`](entities.md) or stop the writes while `apply` runs. Rows that move from a previous name are not compared on any provider: stop the code that writes under the old name first.
+On a provider of the last line, make the entity [`versioned`](entities.md#turning-versioned-on-for-stored-rows) or stop the writes while `apply` runs. What stays unseen:
+
+- **The first `increment` of a row stored without a version, on a provider of the last line.** It leaves the row at version 1, the one it was read as, so it can be lost. An `update` leaves version 2 and is seen. Stop the writes for the first run after the entity becomes `versioned`.
+- **Rows that move from a previous name**, on any provider: stop the code that writes under the old name first.
+- **The move to a `scope` on DynamoDB**, which rewrites the items before the backfill: [stop those instances first](../packages/dynamodb/README.md#scoping-a-repository-that-has-data).
 
 ## The lock
 

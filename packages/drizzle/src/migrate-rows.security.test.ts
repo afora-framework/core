@@ -176,3 +176,72 @@ for (const [name, open] of Object.entries(STORES)) {
 		},
 	);
 }
+
+describe("SEC-105: a column whose values cannot be compared", () => {
+	class Cents {
+		readonly #cents: number;
+		constructor(cents: number) {
+			this.#cents = cents;
+		}
+		get cents() {
+			return this.#cents;
+		}
+	}
+	const cents = lite.customType<{ data: Cents; driverData: number }>({
+		dataType: () => "integer",
+		toDriver: (value) => value.cents,
+		fromDriver: (value) => new Cents(value),
+	});
+
+	it("keeps the value stored when the row is rewritten", async () => {
+		const client = new Database(":memory:");
+		client.run(
+			`CREATE TABLE wallet (id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, amount integer, balance integer, owner text, label text, extra integer, schema_version integer)`,
+		);
+		const insert = client.prepare(
+			`INSERT INTO wallet (id, "createdAt", amount, owner, extra) VALUES (?, ?, 100, 'ana', 1)`,
+		);
+		insert.run(a, createdAt);
+		insert.run(b, createdAt);
+		const { integer, text } = lite;
+		const provider = drizzleProvider({
+			db: drizzleSqlite(client),
+			tables: {
+				Wallet: lite.sqliteTable("wallet", {
+					id: text().primaryKey(),
+					createdAt: text(),
+					updatedAt: text(),
+					deletedAt: text(),
+					amount: integer(),
+					balance: integer(),
+					owner: text(),
+					label: text(),
+					extra: cents(),
+					schema_version: integer(),
+				}),
+			},
+		});
+		const app = applicationOf({
+			name: "bank",
+			entities: { Wallet },
+			repositories: {
+				Wallets: repositoryOf({ entity: Wallet, actions: ["findMany"] }),
+			},
+			provider: wrapProvider(provider as IRepositoryProvider, {
+				async around({ operation }, next) {
+					const result = await next();
+					if (operation === "findMany")
+						client.run("UPDATE wallet SET extra = 2 WHERE id = ?", [a]);
+					return result;
+				},
+			}),
+		});
+		await app.migrate({ mode: "apply" });
+		expect(
+			client.query("SELECT id, balance, extra FROM wallet ORDER BY id").all(),
+		).toEqual([
+			{ id: a, balance: 100, extra: 2 },
+			{ id: b, balance: 100, extra: 1 },
+		]);
+	});
+});
