@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `app.start()` called while `app.stop()` is under way starts the application again, with a new provider when it is made on start (`providerFrom`), and `app.stop()` called while `app.start()` is under way leaves `app.started` as `false`. Before, both could leave `started: true` with the provider of `providerFrom` closed. A provider given as an object is closed by the stop under way: await `app.stop()` before the start. `app.stop()` closes every provider, also when the `close` of one fails, and then throws that failure.
 - `app.migrate({ mode: "apply" })` refuses, before any write, to move the rows of an entity of the application to another that lists its name in `previousNames`, when both have a repository on the same provider (`InvalidSchemaMigration`). In a rename, remove the old entity from the application, migrate, then remove the name; if they are two entities, remove the name from `previousNames`.
 - `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of an integer `multipleOf` (`InvalidRepositoryIncrement`, answered with 400). It was stored, and the row could no longer be read.
 - `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
