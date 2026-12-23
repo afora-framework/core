@@ -1,5 +1,5 @@
 import { currencyDecimals, type MoneyValue } from "@afora/core";
-import { isPrintableAscii } from "../checks";
+import { headerValueOf } from "../checks";
 import {
 	InvalidPaymentDeclaration,
 	InvalidPaymentRequest,
@@ -246,12 +246,13 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 			},
 		});
 	}
-	if (!isPrintableAscii(options.secretKey)) {
+	const secretKey = headerValueOf(options.secretKey);
+	if (secretKey === undefined) {
 		throw new InvalidPaymentDeclaration({
 			source: NAME,
 			details: {
 				reason:
-					"The secret key of stripe has a line break or another character a header does not take.",
+					"The secret key of stripe has a line break inside, or another character a header does not take.",
 			},
 		});
 	}
@@ -265,7 +266,7 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 		});
 	}
 	const accepts = {
-		mode: /^[rs]k_(live|test)_/.exec(options.secretKey)?.[1],
+		mode: /^[rs]k_(live|test)_/.exec(secretKey)?.[1],
 		connectedAccounts: options.connectedAccounts === true,
 	};
 	const base = withoutTrailingSlashes(
@@ -298,7 +299,7 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 		} = {},
 	): Promise<Json> {
 		const headers: Record<string, string> = {
-			authorization: `Bearer ${options.secretKey}`,
+			authorization: `Bearer ${secretKey}`,
 		};
 		if (fields !== undefined) {
 			headers["content-type"] = "application/x-www-form-urlencoded";

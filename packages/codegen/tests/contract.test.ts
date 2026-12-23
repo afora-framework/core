@@ -153,7 +153,7 @@ GET /lamps -> 200 [lamp]`);
 		expect(spec.useCases?.ListLamps?.response).toBe("Lamp[]");
 		expect(spec.useCases?.ListLamps?.input?.fields?.limit).toEqual({
 			type: "integer",
-			with: { min: 1, max: 100 },
+			with: { min: 0, max: 100 },
 			optional: true,
 		});
 	});

@@ -1,3 +1,4 @@
+import { ExceptionLayers, exceptionOf } from "@afora/core";
 import {
 	type Authenticator,
 	compileRoutes,
@@ -121,6 +122,59 @@ class FastifyHttpRequest implements HttpRequest {
 const requestOf = (request: FastifyRequest): HttpRequest =>
 	new FastifyHttpRequest(request);
 
+/** The body is larger than the `bodyLimit` of the instance. */
+const RequestBodyTooLarge = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "RequestBodyTooLarge",
+	message: "The request body is larger than the server takes.",
+});
+
+/** The `content-type` of the request is not one. */
+const UnsupportedMediaType = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "UnsupportedMediaType",
+	message: "The content-type of the request is not a media type.",
+});
+
+/** The body has not the length the request says. */
+const InvalidRequestBody = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "InvalidRequestBody",
+	message: "The request body does not have the length of its content-length.",
+});
+
+/**
+ * The errors Fastify itself makes of a request it cannot read. Told by their
+ * class: an error of anything else that has the same `code` or `statusCode`
+ * is no answer to the caller.
+ */
+const REFUSED = [
+	[Fastify.errorCodes.FST_ERR_CTP_BODY_TOO_LARGE, RequestBodyTooLarge, 413],
+	[
+		Fastify.errorCodes.FST_ERR_CTP_INVALID_MEDIA_TYPE,
+		UnsupportedMediaType,
+		415,
+	],
+	[
+		Fastify.errorCodes.FST_ERR_CTP_INVALID_CONTENT_LENGTH,
+		InvalidRequestBody,
+		400,
+	],
+] as const;
+
+/** What answers `error`, thrown by Fastify or by a hook, and its status when it is the caller's. */
+function refusalOf(error: unknown): {
+	readonly error: unknown;
+	readonly status?: number;
+} {
+	for (const [Made, Refusal, status] of REFUSED) {
+		if (error instanceof Made) {
+			return { error: new Refusal({ source: "fastify" }), status };
+		}
+	}
+	return { error };
+}
+
 /** Sends a result of the route table, as is. */
 function send(reply: FastifyReply, result: HttpResult): FastifyReply {
 	reply.code(result.status).headers(result.headers);
@@ -164,9 +218,13 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 			app.setNotFoundHandler((request, reply) =>
 				send(reply, table.notFound(requestOf(request))),
 			);
-			app.setErrorHandler((error, request, reply) =>
-				send(reply, table.failure(error, { request: requestOf(request) })),
-			);
+			app.setErrorHandler((given, request, reply) => {
+				const { error, ...status } = refusalOf(given);
+				return send(
+					reply,
+					table.failure(error, { ...status, request: requestOf(request) }),
+				);
+			});
 		}
 		const webhooks = options.webhooks ?? {};
 		app.register(async (scope) => {

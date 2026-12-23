@@ -150,7 +150,7 @@ export function driverFailure(
 	if (extra.statement !== undefined) details.statement = extra.statement;
 	const message =
 		extra.statement === undefined
-			? reason
+			? `${reason}${adviceOn(reason, code)}`
 			: `${reason} (in: ${capped(extra.statement)})`;
 	const cause = new Error(reason);
 	cause.name = driver?.name ?? "Error";
@@ -189,6 +189,13 @@ function isWrapper(error: Error): boolean {
 		!isDriverError(error)
 	);
 }
+
+/** What a query of the application says beside the error when a table lacks a column. */
+const adviceOn = (reason: string, code: string | undefined): string =>
+	// 42703 is the code of Postgres for a column that does not exist.
+	code === "42703" || /no such column/i.test(reason)
+		? '. The table lacks a column that its Drizzle table has: add it first, with app.migrate({ mode: "apply", lock }) or a migration of your own.'
+		: "";
 
 /** Runs `work`, giving a driver error that leaves it as `driverFailure`. */
 export async function shielded<Result>(

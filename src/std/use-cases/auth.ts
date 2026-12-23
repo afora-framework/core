@@ -13,6 +13,7 @@ import { Unauthenticated } from "../../core/output/exceptions";
 import { outputValueOf } from "../../core/output/problem";
 import { isProperty } from "../../core/property/is-property";
 import { ownInputOf, withSecretKeys } from "../../core/record/mask";
+import { recordedClassOf } from "../../core/record/name";
 import { hasPlugin } from "../../core/record/plugin";
 import { RepositoryEntityNotFound } from "../../core/repository/exceptions";
 import { isRepository } from "../../core/repository/repository";
@@ -98,12 +99,13 @@ function crossed(
 	keys: readonly string[],
 	by: string,
 ): { key: string; by: string } | undefined {
-	const known = other.get(target.entity);
+	const entity = recordedClassOf(target.entity);
+	const known = other.get(entity);
 	const key = keys.find((item) => known?.has(item));
-	let recorded = own.get(target.entity);
+	let recorded = own.get(entity);
 	if (!recorded) {
 		recorded = new Map();
-		own.set(target.entity, recorded);
+		own.set(entity, recorded);
 	}
 	for (const item of keys) if (!recorded.has(item)) recorded.set(item, by);
 	return key === undefined ? undefined : { key, by: known?.get(key) ?? "" };
@@ -144,7 +146,8 @@ function noTokenKeyInInput(
 ): void {
 	const [own, other] =
 		side === "token" ? [tokenKeys, inputKeys] : [inputKeys, tokenKeys];
-	const known = other.get(target.entity);
+	const entity = recordedClassOf(target.entity);
+	const known = other.get(entity);
 	const clash = keys.find((key) => known?.has(key));
 	if (clash !== undefined) {
 		const [register, token] =
@@ -153,10 +156,10 @@ function noTokenKeyInInput(
 			`the token of ${token} is made from "${clash}" (token.scopesFrom or token.claims), so ${register} cannot take it from its input: ${target.field(clash).optional ? "omit it or set it in values" : "set it in values"}${derivedNote(target, clash)}`,
 		);
 	}
-	let recorded = own.get(target.entity);
+	let recorded = own.get(entity);
 	if (!recorded) {
 		recorded = new Map();
-		own.set(target.entity, recorded);
+		own.set(entity, recorded);
 	}
 	for (const key of keys) if (!recorded.has(key)) recorded.set(key, by);
 }
@@ -243,6 +246,19 @@ function incrementOf({ dependencies }: RunOptions) {
 
 export const isNotFound = (error: unknown): boolean =>
 	error instanceof Exception && error.is(RepositoryEntityNotFound);
+
+/**
+ * `account`, unless it is absent or softly deleted: an entity with a
+ * `deletedAt` signs in to nothing, also when its repository does not declare
+ * `deletion: "soft"` and still finds it.
+ */
+export const liveOf = <Account extends object>(
+	account: Account | null | undefined,
+): Account | undefined =>
+	(account as { readonly isDeleted?: unknown } | null | undefined)
+		?.isDeleted === true
+		? undefined
+		: (account ?? undefined);
 
 /**
  * The function of a `run` step that adds 1 to the token version of the
@@ -425,6 +441,27 @@ const useSession = async (
 };
 
 /**
+ * The function of a `run` step of `refresh` that ends the session of a
+ * refresh token used again for an account that was deleted: `found`, which
+ * is not `live`. The refusal is that of any deleted account.
+ */
+const endReusedSession = async (
+	found: unknown,
+	live: unknown,
+	caller: RefreshCaller,
+	{ dependencies }: RunOptions,
+): Promise<void> => {
+	if (!found || live) return;
+	const claims = sessionClaimsOf(caller);
+	if (!claims) return;
+	const repository = dependencies.sessions as SessionsRepository;
+	const session = await repository.findById(claims.sid);
+	if (isSessionOf(session, caller) && session.generation !== claims.gen) {
+		await endSession(repository, claims.sid);
+	}
+};
+
+/**
  * The function of a `run` step of `logout` that ends the session of a
  * refresh token: verified as the logins and refreshes of `sessions` sign
  * them, for the entity of `entity`. A token that does not verify, or names
@@ -434,7 +471,7 @@ const closeSessionOf =
 	(sessions: AnyRepository, target: UseCaseTargetInfo) =>
 	async (refreshToken: unknown, { dependencies }: RunOptions) => {
 		const verifiers = (sessionVerifiers.get(sessions) ?? []).filter(
-			(verifier) => verifier.entity === target.entity,
+			(verifier) => verifier.entity === recordedClassOf(target.entity),
 		);
 		// Without them no token could verify: refused rather than a logout
 		// that answers as if it ended the session.
@@ -699,7 +736,7 @@ export function recordVerifier(
 ): void {
 	if (sessions === undefined) return;
 	const known = sessionVerifiers.get(sessions) ?? [];
-	known.push({ entity: target.entity, verify });
+	known.push({ entity: recordedClassOf(target.entity), verify });
 	sessionVerifiers.set(sessions, known);
 }
 
@@ -898,7 +935,14 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 			errors: distinct(invalid, ...attempts.errors),
 			steps: [
 				...attempts.take,
-				{ find: "repository.findByEmail", args: ["$input.email"], as: "item" },
+				{
+					find: "repository.findByEmail",
+					args: ["$input.email"],
+					as: "found",
+				},
+				// Before the time of a login is spent: a deleted account costs, and
+				// is answered, as an unknown email.
+				{ run: "liveAccount", fn: liveOf, args: ["$found"], as: "item" },
 				{
 					run: "verifyNobody",
 					fn: verifyNobody,
@@ -1136,8 +1180,18 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 				{
 					find: "repository.findById",
 					args: ["$caller.subject"],
-					as: "item",
+					as: "found",
 				},
+				{ run: "liveAccount", fn: liveOf, args: ["$found"], as: "item" },
+				...(sessions
+					? [
+							{
+								run: "endReusedSession",
+								fn: endReusedSession,
+								args: ["$found", "$item", "$caller"],
+							},
+						]
+					: []),
 				{ ensure: "exists", value: "$item", error: invalid },
 				...(version ? versionSteps(version, invalid) : []),
 				// After every other check: a refusal before it leaves the
