@@ -48,12 +48,6 @@ const listOf = (value: unknown): unknown[] =>
 export const keysOfApiKey = ({ generic }: Json): readonly string[] =>
 	generic === "apiKeyCreate" ? KEYS : [];
 
-/** Whether `key` cannot be in the `change` of an entity with `plugins`: an update would change what an API key may do. */
-export const isFixedByApiKey = (
-	key: string,
-	plugins: ReadonlySet<string>,
-): boolean => plugins.has(PLUGIN) && KEYS.includes(key);
-
 const AUTH_READS = {
 	check: "findById",
 	apiKey: "findById",

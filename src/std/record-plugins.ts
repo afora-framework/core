@@ -200,10 +200,12 @@ export class EmailLinkRecord extends recordOf(
 ) {}
 
 /** The last sign-in link of an email, for `links`. */
-const EmailLink = recordPluginOf("emailLink", EmailLinkRecord, {
-	description:
-		"The last sign-in link of an email, stored as digests: for the option links of the email link.",
-});
+const EmailLink = keepPluginKeys(
+	recordPluginOf("emailLink", EmailLinkRecord, {
+		description:
+			"The last sign-in link of an email, stored as digests: for the option links of the email link.",
+	}),
+);
 
 /**
  * Who is in a team: the team, the account, its role and `membership`, which
@@ -234,9 +236,11 @@ export class TeamMemberRecord extends recordOf(
 }
 
 /** The role of an account in a team, for `teamOf`. */
-const TeamMember = recordPluginOf("teamMember", TeamMemberRecord, {
-	description: "The role of an account in a team: for the members of teamOf.",
-});
+const TeamMember = keepPluginKeys(
+	recordPluginOf("teamMember", TeamMemberRecord, {
+		description: "The role of an account in a team: for the members of teamOf.",
+	}),
+);
 
 /**
  * An API key: the `digest` of its secret, never the key itself; `prefix`,

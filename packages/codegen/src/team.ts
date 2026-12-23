@@ -50,8 +50,6 @@ const TEAM_KEYS = [
 	"keys",
 ];
 const REQUIRED = quoted(TEAM_KEYS.slice(0, -1));
-/** The keys the use cases give a member; the entity cannot let anyone change them. */
-const MEMBER_KEYS = ["teamId", "memberId", "role", "membership"];
 
 /** What each repository of a team must declare. */
 export const TEAM_ACTIONS = {
@@ -395,14 +393,6 @@ function checkMembers(entity: Decl, repository: Decl, report: Report): void {
 	if (spec.versioned !== true) {
 		refuse(
 			`"${name}" must be versioned ("versioned": true), so that a write of what was read before a change of role never brings the old one back.`,
-		);
-	}
-	const changed = stringsOf(spec.change).filter((key) =>
-		MEMBER_KEYS.includes(key),
-	);
-	if (changed.length > 0) {
-		refuse(
-			`"${name}" lists ${quoted(changed)} in "change", which the standard update would take from its input.`,
 		);
 	}
 	const derived = deriveOf(spec);

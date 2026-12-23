@@ -228,7 +228,7 @@ describe("teams: validation", () => {
 		[
 			"a role in change",
 			(c) => c.entities.Member.change.push("role"),
-			`invalid_team@${team}.members`,
+			"plugin_conflict@entities.Member.change.1",
 		],
 		[
 			"a member that requires a key",

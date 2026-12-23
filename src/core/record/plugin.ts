@@ -174,8 +174,9 @@ function membersOf(Record: AnyRecordClass, name: string): PluginInternals {
 const keeping = new WeakSet<object>();
 
 /**
- * Says that only the methods of `plugin` change its keys: an entity that lists
- * one in `change` is refused, since an input would then take it. @internal
+ * Says that only `plugin` opens its keys to change: an entity that lists in
+ * `change` one the plugin does not is refused, since an input would then take
+ * it. @internal
  */
 export function keepPluginKeys<Plugin extends AnyRecordPlugin>(
 	plugin: Plugin,
@@ -184,9 +185,11 @@ export function keepPluginKeys<Plugin extends AnyRecordPlugin>(
 	return plugin;
 }
 
-/** Whether only the methods of `plugin` change its keys. @internal */
-export const keepsPluginKeys = (plugin: AnyRecordPlugin): boolean =>
-	keeping.has(plugin);
+/** The keys of `plugin` that no entity may list in `change`. @internal */
+export const keptKeysOf = (plugin: AnyRecordPlugin): readonly string[] =>
+	keeping.has(plugin)
+		? plugin.keys.filter((key) => !plugin.options.change.includes(key))
+		: [];
 
 /**
  * A plugin of the record class `Record`, named `name`: the records and
