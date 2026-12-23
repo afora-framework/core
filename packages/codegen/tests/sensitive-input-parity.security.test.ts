@@ -1,0 +1,304 @@
+import { describe, expect, test } from "bun:test";
+import {
+	blueprintOf,
+	entityOf,
+	repositoryOf,
+	StdUseCases,
+	serviceOf,
+} from "../../../src";
+import { sensitivePathOf } from "../../../src/core/record/sensitive";
+import { teamOf } from "../../../src/experimental";
+import { sensitiveInputOf } from "../src/input-keys";
+import { scopeOf } from "../src/scope";
+
+// Each standard use case over an entity that declares one of its keys
+// sensitive: the core and the validator find the same sensitive keys in the
+// input, which jobs, limits and idempotent refuse.
+
+// biome-ignore lint/suspicious/noExplicitAny: standard use cases of many shapes
+type Any = any;
+const std = StdUseCases.context as Any;
+
+const token = { secret: { env: "JWT_SECRET" }, refresh: { expiresIn: 3600 } };
+const access = {
+	scopes: ["manage"],
+	context: { userId: "subject" },
+	tenant: { context: "crewId" },
+};
+const accessOf = (name: string): object => {
+	// Who is invited is in no team yet.
+	if (["teamInvitations", "teamJoin", "teamCreate"].includes(name)) {
+		return { access: { context: { userId: "subject" } } };
+	}
+	return name === "apiKeyCreate" || name.startsWith("team") ? { access } : {};
+};
+const PLUGINS = [
+	"authenticatable",
+	"publishable",
+	"archivable",
+	"taggable",
+] as const;
+const FIELDS = {
+	title: "string",
+	note: "string",
+	limit: "integer",
+	offset: "integer",
+	after: "string",
+	role: "string",
+	memberId: "string",
+	invitationId: "string",
+	refreshToken: "string",
+	token: "string",
+	browser: "string",
+	requestedAt: "string",
+	verifiedEmail: "email?",
+} as const;
+const ACTIONS = [
+	"create",
+	"findById",
+	"findByEmail",
+	"findPage",
+	"findCursor",
+	"findMany",
+	"count",
+	"exists",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+] as const;
+
+/** The options of each use case, as a spec gives them; names stand for declarations. */
+const OPTIONS: Record<string, Any> = {
+	create: {},
+	get: {},
+	list: { where: ["note"] },
+	update: {},
+	delete: {},
+	restore: {},
+	publish: {},
+	unpublish: {},
+	archive: {},
+	unarchive: {},
+	tag: {},
+	untag: {},
+	register: {},
+	login: {},
+	changePassword: {},
+	refresh: { token },
+	logout: { sessions: "Sessions" },
+	emailLinkStart: { job: "work" },
+	emailLinkSend: {
+		links: "Links",
+		mail: "mail",
+		url: "https://app.example/enter",
+		signUp: false,
+		verified: "verifiedEmail",
+	},
+	emailLinkFinish: { links: "Links", token, verified: "verifiedEmail" },
+	apiKeyCreate: { scopes: ["read"] },
+	apiKeyRevoke: {},
+	teamCreate: { team: "Crew" },
+	teamInvite: { team: "Crew", job: "work" },
+	teamInviteSend: {
+		team: "Crew",
+		mail: "mail",
+		url: "https://app.example/join",
+	},
+	teamInvitations: { team: "Crew" },
+	teamJoin: { team: "Crew" },
+	teamRole: { team: "Crew" },
+	teamRemove: { team: "Crew" },
+};
+const ROUTES: Record<string, object> = {
+	emailLinkStart: { method: "post", path: "/link" },
+	emailLinkFinish: { method: "post", path: "/enter" },
+};
+/** The keys of an input that are not the entity's, and hold no secret. */
+const OWN: Record<string, readonly string[]> = {
+	list: ["limit", "offset"],
+	emailLinkSend: ["email", "browser", "requestedAt"],
+	teamInvite: ["email", "role"],
+	teamInviteSend: ["invitationId"],
+	teamInvitations: ["limit", "after"],
+	teamJoin: ["id"],
+	teamRole: ["memberId", "role"],
+	teamRemove: ["memberId"],
+};
+const isKeys = (name: string) => name.startsWith("apiKey");
+
+/** The sensitive keys the class has in its input, and every key of it. */
+function inCore(
+	name: string,
+	key: string,
+): { readonly sensitive: string[]; readonly keys: string[] } {
+	const entity = (called: string, plugins: readonly string[], more = {}): Any =>
+		({
+			[called]: class extends (entityOf as Any)(
+				blueprintOf(() => ({})),
+				{
+					name: called,
+					versioned: true,
+					plugins: (ctx: Any) => plugins.map((plugin) => ctx[plugin]),
+					...more,
+				},
+			) {},
+		})[called];
+	const Thing: Any = (() => {
+		class Thing extends (entityOf as Any)(
+			blueprintOf((ctx: Any) =>
+				Object.fromEntries(
+					Object.entries(FIELDS).map(([field, type]) => [
+						field,
+						type.endsWith("?") ? ctx.optional[type.slice(0, -1)] : ctx[type],
+					]),
+				),
+			),
+			{
+				name: "Thing",
+				versioned: true,
+				sensitive: [key, "verifiedEmail"],
+				change: ["title", "note", "verifiedEmail"],
+				plugins: (ctx: Any) =>
+					(isKeys(name) ? ["apiKey"] : PLUGINS).map((plugin) => ctx[plugin]),
+			},
+		) {}
+		return Thing;
+	})();
+	const Session = entity("Session", ["session"]);
+	const Link = entity("Link", ["emailLink"]);
+	const Member = entity("Member", ["teamMember"]);
+	const Invitation = entity("Invitation", ["teamInvitation"]);
+	const Person = (() => {
+		class Person extends entityOf(
+			blueprintOf((ctx) => ({
+				email: ctx.email,
+				proven: ctx.optional.email,
+			})),
+			{ name: "Person", unique: ["email"], sensitive: ["proven"] },
+		) {}
+		return Person;
+	})();
+	const repository = (of: Any, without: readonly string[]): Any =>
+		(repositoryOf as Any)({
+			entity: of,
+			actions: ACTIONS.filter((action) => !without.includes(action)),
+			deletion: "soft",
+		});
+	const Things = repository(Thing, isKeys(name) ? ["findByEmail"] : []);
+	const Sessions = repository(Session, ["findByEmail"]);
+	const Links = (repositoryOf as Any)({
+		entity: Link,
+		actions: ["findByEmail", "findByDigest", "create", "update"],
+	});
+	const People = repository(Person, []);
+	const Members = (repositoryOf as Any)({
+		entity: Member,
+		actions: ["findMany", "count", "create", "update", "delete"],
+	});
+	const Invitations = (repositoryOf as Any)({
+		entity: Invitation,
+		actions: [
+			"findById",
+			"findMany",
+			"findCursor",
+			"create",
+			"update",
+			"delete",
+		],
+	});
+	const mail = serviceOf<{ send(message: unknown): Promise<void> }>("mail");
+	const named: Record<string, unknown> = { Sessions, Links, mail };
+	if (name.startsWith("team")) {
+		named.Crew = (teamOf as Any)({
+			name: "Crew",
+			teams: Things,
+			members: Members,
+			accounts: People,
+			verified: "proven",
+			invitations: Invitations,
+			context: "crewId",
+			roles: { boss: ["manage"], hand: [] },
+			owner: "boss",
+			manage: "manage",
+		});
+	}
+	const UseCase = std[name](Things, {
+		name: "Work",
+		...Object.fromEntries(
+			Object.entries(OPTIONS[name]).map(([option, value]) => [
+				option,
+				typeof value === "string" ? (named[value] ?? value) : value,
+			]),
+		),
+		...accessOf(name),
+		...(ROUTES[name] === undefined ? {} : { route: ROUTES[name] }),
+	});
+	const { blueprint } = UseCase;
+	const keys = Object.keys(blueprint.properties);
+	return {
+		keys,
+		sensitive: keys.filter(
+			(each) => sensitivePathOf(blueprint, [each]) !== undefined,
+		),
+	};
+}
+
+function inSpec(name: string, key: string): string[] {
+	const spec = {
+		version: 1,
+		name: "parity",
+		output: { dir: "src/domain" },
+		provider: "inMemory",
+		entities: {
+			Thing: {
+				fields: FIELDS,
+				versioned: true,
+				sensitive: [key, "verifiedEmail"],
+				change: ["title", "note", "verifiedEmail"],
+				plugins: isKeys(name) ? ["apiKey"] : PLUGINS,
+			},
+		},
+		repositories: { Things: { entity: "Thing", actions: ACTIONS } },
+		useCases: {
+			Work: {
+				generic: name,
+				repository: "Things",
+				options: OPTIONS[name],
+				...accessOf(name),
+			},
+		},
+	};
+	return [
+		...sensitiveInputOf(spec.useCases.Work, scopeOf(spec, {}, [])).keys(),
+	];
+}
+
+describe("SEC-96: the core and the validator find the same in a standard input", () => {
+	test("SEC-96: every standard use case is here", () => {
+		expect(Object.keys(OPTIONS).sort()).toEqual(Object.keys(std).sort());
+	});
+
+	// `note` stays open: a list filters by it and an update changes it.
+	const KEYS = [
+		...Object.keys(FIELDS).filter((key) => key !== "note"),
+		"id",
+		"version",
+	];
+	test.each(Object.keys(OPTIONS))("SEC-96: %s", (name) => {
+		const keys = [
+			...KEYS,
+			...(isKeys(name) ? ["scopes", "expiresAt"] : ["email", "tags"]),
+		];
+		for (const key of keys) {
+			const core = inCore(name, key);
+			expect([key, inSpec(name, key).sort()]).toEqual([
+				key,
+				core.sensitive.sort(),
+			]);
+			// Its own keys are not the entity's, whatever they are called.
+			const same = core.keys.includes(key) && !OWN[name]?.includes(key);
+			expect([key, core.sensitive.includes(key)]).toEqual([key, same]);
+		}
+	});
+});

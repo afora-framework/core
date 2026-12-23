@@ -20,12 +20,13 @@ import {
 	derivingParserOf,
 	parseField,
 } from "../parse/parse";
+import { isStored } from "../parse/stored";
 import type { Issue, ParseResult } from "../parse/types/parse.interface";
 import { standardOfClass } from "../standard/standard";
 import type { StandardSchemaV1 } from "../standard/standard-schema";
 import { Meta } from "../symbols/meta";
 import { noteChange } from "./changes";
-import { derivedKeysOf, isReadingStored, takeWithheld } from "./derived-keys";
+import { derivedKeysOf, withheldKeysOf } from "./derived-keys";
 import {
 	InvalidRecordValue,
 	ReservedRecordKey,
@@ -160,11 +161,15 @@ export function vouchFor(keys: readonly string[], complete?: Complete): void {
 interface Construction {
 	/** The name of the class, the `source` of its issues. */
 	readonly source: string;
-	/** Its values handled by its blueprint; the keys of `vouched` are kept as they are. */
+	/**
+	 * Its values handled by its blueprint; the keys of `vouched` are kept as
+	 * they are, and nothing is derived from a value that is `stored`.
+	 */
 	parse(
 		value: unknown,
 		vouched?: readonly string[],
 		complete?: Complete,
+		stored?: boolean,
 	): ParseResult<Readonly<Record<string, unknown>>>;
 }
 
@@ -190,18 +195,14 @@ function constructionOf(record: {
 		const derived = derivedKeysOf(Class);
 		construction = { source, parse };
 		if (derived !== undefined) {
-			const deriving = derivingParserOf(
-				properties,
-				source,
-				derived,
-				true,
-				takeWithheld,
+			const deriving = derivingParserOf(properties, source, derived, true, () =>
+				withheldKeysOf(Class),
 			);
 			construction = {
 				source,
 				// What a store holds is read as it is: only input is derived.
-				parse: (value, made, complete) =>
-					(isReadingStored() ? parse : deriving)(value, made, complete),
+				parse: (value, made, complete, stored) =>
+					(stored ? parse : deriving)(value, made, complete, stored),
 			};
 		}
 		constructions.set(Class, construction);
@@ -616,8 +617,9 @@ export abstract class AbstractRecord<
 		vouched = undefined;
 		vouchedComplete = undefined;
 
+		const stored = isStored(this);
 		const { source, parse } = constructionOf(this);
-		const result = parse(value, made, complete);
+		const result = parse(value, made, complete, stored);
 		if (result.issues) {
 			if (asked === undefined) throw exceptionOfIssues(result.issues, source);
 			asked.issues = result.issues;

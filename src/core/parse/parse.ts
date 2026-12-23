@@ -30,6 +30,7 @@ import type { AnyPropertyConstructor } from "../property/types/property-collecti
 import { recordNameOf } from "../record/name";
 import { MAX_VALUE_DEPTH, TOO_DEEP_MESSAGE } from "./depth";
 import { movedIssue, REJECTED } from "./issue";
+import { safeParseStored } from "./stored";
 import type { Issue, IssueCode, ParseResult } from "./types/parse.interface";
 
 type Path = readonly (string | number)[];
@@ -538,6 +539,8 @@ interface Run {
 	 * its own. Freezing an array takes about 75 ns per item on JavaScriptCore.
 	 */
 	readonly freeze: boolean;
+	/** Whether the value is what a store holds: no record made of it derives a key. */
+	readonly stored: boolean;
 }
 
 /**
@@ -552,8 +555,13 @@ function isFull(run: Run): boolean {
 	return run.issues !== undefined && run.issues.length >= MAX_ISSUES;
 }
 
-function runOf(base: Path, source: string, freeze: boolean): Run {
-	return { source, base, keys: [], issues: undefined, freeze };
+function runOf(
+	base: Path,
+	source: string,
+	freeze: boolean,
+	stored = false,
+): Run {
+	return { source, base, keys: [], issues: undefined, freeze, stored };
 }
 
 /** The path of the value `run` is handling at `depth`. */
@@ -624,7 +632,8 @@ export type Complete = (
  * on every one. For what parses many values of one shape, a blueprint or a
  * record class. The values of the keys in `vouched` are kept as they are,
  * unchecked: for what the caller made itself and knows to be valid. With
- * `freeze`, the objects and arrays made are frozen, at every depth.
+ * `freeze`, the objects and arrays made are frozen, at every depth. The
+ * records made of a value that is `stored` derive no key.
  * @internal
  */
 export function collectionParserOf(
@@ -635,11 +644,12 @@ export function collectionParserOf(
 	value: unknown,
 	vouched?: readonly string[],
 	complete?: Complete,
+	stored?: boolean,
 ) => ParseResult<Readonly<Record<string, unknown>>> {
 	let collection: Collection | undefined;
-	return (value, vouched, complete) => {
+	return (value, vouched, complete, stored) => {
 		collection ??= collectionOf(properties);
-		const run = runOf(ROOT, source, freeze);
+		const run = runOf(ROOT, source, freeze, stored);
 		return resultOf(
 			run,
 			collectionAt(collection, value, run, 0, vouched, undefined, complete),
@@ -1198,7 +1208,9 @@ function fieldAt(step: Step, value: unknown, run: Run, depth: number): unknown {
 
 			// A record class builds its record from the value without the key.
 			const { [key]: _name, ...input } = value as Record<string, unknown>;
-			const result = named.safeParse(input);
+			const result = run.stored
+				? safeParseStored(named, input)
+				: named.safeParse(input);
 			if (!result.issues) return result.value;
 			const path = pathOf(run, depth);
 			run.issues ??= [];
@@ -1223,7 +1235,9 @@ function fieldAt(step: Step, value: unknown, run: Run, depth: number): unknown {
 				);
 			}
 
-			const result = Record.safeParse(value);
+			const result = run.stored
+				? safeParseStored(Record, value)
+				: Record.safeParse(value);
 			if (!result.issues) return result.value;
 			const path = pathOf(run, depth);
 			run.issues ??= [];

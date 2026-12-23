@@ -9,6 +9,7 @@ import {
 	inMemoryProvider,
 	Key,
 	outputOf,
+	RepositoryConcurrencyConflict,
 	repositoryOf,
 	StdUseCases,
 } from "../../index";
@@ -30,11 +31,14 @@ function build({
 	renamed = false,
 	soft = false,
 	strict = false,
+	byId = false,
 }: {
 	readonly provider?: ReturnType<typeof inMemoryProvider>;
 	readonly renamed?: boolean;
 	readonly soft?: boolean;
 	readonly strict?: boolean;
+	/** Whether the repository of the members has `findById`. */
+	readonly byId?: boolean;
 } = {}) {
 	const named = <const Name extends string>(name: Name) =>
 		renamed ? { name: `New${name}`, previousNames: [name] } : { name };
@@ -80,7 +84,14 @@ function build({
 	});
 	const Members = repositoryOf({
 		entity: Member,
-		actions: ["findMany", "count", "create", "update", "delete"],
+		actions: [
+			"findMany",
+			"count",
+			"create",
+			"update",
+			"delete",
+			...(byId ? (["findById"] as const) : []),
+		],
 		...(strict
 			? { scans: "reject" as const, indexes: { byTeam: { where: ["teamId"] } } }
 			: {}),
@@ -519,6 +530,96 @@ describe("an entity that holds a member or an invitation", () => {
 			expect(() => ctx.get(stepsOver(Rows))).toThrow();
 			expect(() => ctx.create(tasksOver(OfTeam))).not.toThrow();
 			expect(() => ctx.get(stepsOver(OfTeam))).not.toThrow();
+		}
+	});
+});
+
+describe("SEC-100: a member whose row other calls write", () => {
+	type Provider = ReturnType<typeof inMemoryProvider>;
+	/**
+	 * A store where another call writes the member before each write of the
+	 * team, unless `free` says it does not.
+	 */
+	const contended = (
+		free: (state: {
+			readonly held: boolean;
+			readonly writes: number;
+		}) => boolean,
+		/** Whether the other call gives the member the same role. */
+		alike = false,
+	) => {
+		const base = inMemoryProvider();
+		const state = { held: false, writes: 0, armed: false };
+		const watch = (inner: Provider): Provider => ({
+			...inner,
+			findOne: async (context, query) => {
+				if (context.name === "MemberRepository" && query?.lock)
+					state.held = true;
+				return inner.findOne(context, query);
+			},
+			update: async (context, data, ...rest) => {
+				if (state.armed && context.name === "MemberRepository") {
+					state.writes += 1;
+					if (!free(state)) {
+						if (alike) await inner.update(context, data, ...rest);
+						throw new RepositoryConcurrencyConflict({
+							source: "Member",
+							details: { id: String(data.id), expected: 1 },
+						});
+					}
+				}
+				return inner.update(context, data, ...rest);
+			},
+		});
+		const provider = {
+			...base,
+			transaction: (run: (inner: Provider) => Promise<unknown>) =>
+				base.transaction?.((inner) => run(watch(inner as Provider))),
+		} as Provider;
+		return { provider, state };
+	};
+	const demoted = async (
+		store: ReturnType<typeof contended>,
+		byId: boolean,
+	) => {
+		const app = build({ provider: store.provider, byId });
+		const [ana, eve] = [await app.person("ana"), await app.person("eve")];
+		await app.open(ana, "acme");
+		await app.R.Members.create({ teamId: "acme", memberId: eve, role: "boss" });
+		store.state.armed = true;
+		const answer = await nameOf(
+			app.run(
+				"role",
+				{ memberId: eve, role: "reader" },
+				{ context: { userId: ana, workspaceId: "acme" } },
+			),
+		);
+		const [member] = await app.R.Members.findMany({
+			where: { memberId: eve },
+		});
+		return [answer, member?.role];
+	};
+
+	test("SEC-100: the row is held for the second write, where it can be", async () => {
+		const store = contended(({ held }) => held);
+		expect(await demoted(store, true)).toEqual(["done", "reader"]);
+		expect(store.state.writes).toBe(2);
+	});
+
+	test("SEC-100: elsewhere the role is given over many writes", async () => {
+		const store = contended(({ writes }) => writes > 20);
+		expect(await demoted(store, false)).toEqual(["done", "reader"]);
+		expect(store.state.held).toBe(false);
+	});
+
+	test("SEC-100: a role that is no longer the one that was checked is not replaced", async () => {
+		for (const byId of [true, false]) {
+			const store = contended(({ writes }) => writes > 1, true);
+			expect(await demoted(store, byId)).toEqual([
+				"RepositoryConcurrencyConflict",
+				"boss",
+			]);
+			expect(store.state.writes).toBe(1);
 		}
 	});
 });

@@ -12,6 +12,7 @@ import { coerceTextValues } from "../../core/output/coerce";
 import { Unauthenticated } from "../../core/output/exceptions";
 import { outputValueOf } from "../../core/output/problem";
 import { isProperty } from "../../core/property/is-property";
+import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import { RepositoryEntityNotFound } from "../../core/repository/exceptions";
 import { isRepository } from "../../core/repository/repository";
@@ -881,10 +882,13 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 		return {
 			...meta,
 			...attemptsContextOf(attempts),
-			blueprint: fields(() => ({
-				email: target.field("email").field,
-				password: StringProperty,
-			})),
+			blueprint: withSecretKeys(
+				fields(() => ({
+					email: target.field("email").field,
+					password: StringProperty,
+				})),
+				["password"],
+			),
 			response: signedIn.response,
 			dependencies: {
 				repository: target.repository,
@@ -943,11 +947,14 @@ export const changePassword = useCasePluginOf<
 		const password = target.field("password");
 		return {
 			...metaOf(target, options, "ChangePassword"),
-			blueprint: fields(() => ({
-				id: idOf(target),
-				currentPassword: StringProperty,
-				password: password.input.field,
-			})),
+			blueprint: withSecretKeys(
+				fields(() => ({
+					id: idOf(target),
+					currentPassword: StringProperty,
+					password: password.input.field,
+				})),
+				["currentPassword", "password"],
+			),
 			response: fields(() => ({ [asOf(target, options)]: target.entity })),
 			...contextOf(owner),
 			dependencies: joinDependencies(
@@ -1106,7 +1113,10 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 		recordVerifier(sessions, target, tokens.verifyRefresh);
 		return {
 			...metaOf(target, options, "Refresh"),
-			blueprint: fields(() => ({ refreshToken: StringProperty })),
+			blueprint: ownInputOf(
+				fields(() => ({ refreshToken: StringProperty })),
+				["refreshToken"],
+			),
 			response: fields(() => ({
 				token: StringProperty,
 				refreshToken: StringProperty,
@@ -1189,9 +1199,12 @@ export const logout = useCasePluginOf<"logout", LogoutMaker>("logout", {
 		return {
 			...metaOf(target, options, "Logout"),
 			// With sessions, the refresh token names the session it ends.
-			blueprint: fields(() => ({
-				...(sessions ? { refreshToken: StringProperty } : {}),
-			})),
+			blueprint: ownInputOf(
+				fields(() => ({
+					...(sessions ? { refreshToken: StringProperty } : {}),
+				})),
+				sessions ? ["refreshToken"] : [],
+			),
 			response: fields(() => ({
 				token: StringProperty,
 				refreshToken: StringProperty,

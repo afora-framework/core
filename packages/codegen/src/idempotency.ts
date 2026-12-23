@@ -239,6 +239,8 @@ export function checkIdempotent(
 	scope: Scope,
 	stored: readonly (Readonly<Record<string, Field>> | undefined)[],
 	issues: SpecIssue[],
+	/** The first sensitive key of an input the spec does not tell. */
+	secret?: string,
 ): void {
 	const { idempotent, route, generic } = spec;
 	if (idempotent === undefined) return;
@@ -269,12 +271,15 @@ export function checkIdempotent(
 			);
 		}
 	}
-	const sensitive = stored
-		.flatMap((fields) => Object.entries(fields ?? {}))
-		.find(([, field]) => flagOf(field, "sensitive", scope));
+	const sensitive = CREDENTIALS.has(generic)
+		? undefined
+		: (secret ??
+			stored
+				.flatMap((fields) => Object.entries(fields ?? {}))
+				.find(([, field]) => flagOf(field, "sensitive", scope))?.[0]);
 	if (sensitive !== undefined) {
 		invalid(
-			`A digest of the input and the context is stored, and "${sensitive[0]}" is sensitive.`,
+			`A digest of the input and the context is stored, and "${sensitive}" is sensitive.`,
 		);
 	}
 }

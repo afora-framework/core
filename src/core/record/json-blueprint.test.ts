@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, test } from "bun:test";
 import {
 	type BlueprintValue,
 	blueprintOf,
+	clearableOf,
 	entityOf,
 	InvalidRecordJson,
 	listOf,
@@ -12,6 +13,7 @@ import {
 	recordJsonOf,
 	recordOf,
 	variantOf,
+	viewOf,
 } from "../../index";
 import { parseResponse, responseJsonOf } from "../use-case/response";
 
@@ -144,4 +146,44 @@ describe("recordJsonOf", () => {
 	test("refuses what is not a record class", () => {
 		expect(() => recordJsonOf({} as never)).toThrow(InvalidRecordJson);
 	});
+});
+
+test("a view presents the null of a clearable field of any kind", () => {
+	const Place = blueprintOf((ctx) => ({ city: ctx.text }));
+	const Changes = blueprintOf((ctx) => ({
+		name: clearableOf(ctx.text),
+		secret: clearableOf(Password),
+		place: clearableOf(Place),
+		places: clearableOf(listOf(Place)),
+		address: clearableOf(Address),
+		by: clearableOf(variantOf("kind", { place: Place })),
+	}));
+	const Shown = viewOf(Changes, {
+		name: "$.name",
+		secret: "$.secret",
+		place: "$.place",
+		places: "$.places",
+		address: "$.address",
+		by: "$.by",
+	});
+	const nothing = {
+		name: null,
+		secret: null,
+		place: null,
+		places: null,
+		address: null,
+		by: null,
+	};
+	expect(Shown.present(nothing)).toEqual(nothing);
+	expect(Shown.safeParse(Shown.present(nothing))).toEqual({ value: nothing });
+	expect(Shown.safeParse({})).toEqual({ value: {} });
+	const address = new Address({ street: "a", code: "b" });
+	const presented = Shown.present({ place: { city: "Rio" }, address });
+	expect(parsedValue(Shown.safeParse(presented))).toEqual({
+		place: { city: "Rio" },
+		address: { street: "a", code: MASK },
+	} as never);
+	expect(Shown.safeParse({ place: { city: 1 } } as never).issues).toHaveLength(
+		1,
+	);
 });

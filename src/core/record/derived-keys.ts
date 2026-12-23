@@ -6,6 +6,7 @@ import type {
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
 import type { DerivePlan, DeriveStep } from "../parse/parse";
+import { makes, type RecordMaker } from "../parse/stored";
 import {
 	InvalidRecordDeclaration,
 	UndeclaredRecordProperty,
@@ -47,41 +48,26 @@ export function derivedSourcesOf(
 	return derivedKeysOf(Class)?.sources ?? NO_SOURCES;
 }
 
-let readingStored = false;
-
-/**
- * Runs `read`, which builds records from what a store holds: no key of
- * theirs, at any depth, is derived, so a row without one fails as it would
- * without `derive`. Synchronous.
- */
-export function withoutDeriving<Result>(read: () => Result): Result {
-	const outer = readingStored;
-	readingStored = true;
-	try {
-		return read();
-	} finally {
-		readingStored = outer;
-	}
-}
-
-/** Whether the record being built comes from a store (see `withoutDeriving`). */
-export function isReadingStored(): boolean {
-	return readingStored;
-}
-
 const NO_KEYS: readonly string[] = [];
-let withheld = NO_KEYS;
+
+/** The class being built, and the keys its records do not derive meanwhile. */
+let withheld:
+	| { readonly Class: RecordMaker; readonly keys: readonly string[] }
+	| undefined;
 
 /**
- * Runs `build`, which makes one record: those of `keys` it is given no value
- * for stay absent instead of being derived. Synchronous.
+ * Runs `build`, which makes a record of `Class`: those of `keys` it is given
+ * no value for stay absent instead of being derived. The records of any other
+ * class built meanwhile derive theirs; one of the same class that its
+ * constructor builds does not, since the two cannot be told apart. Synchronous.
  */
 export function withholding<Result>(
+	Class: RecordMaker,
 	keys: readonly string[],
 	build: () => Result,
 ): Result {
 	const outer = withheld;
-	withheld = keys;
+	withheld = { Class, keys };
 	try {
 		return build();
 	} finally {
@@ -89,11 +75,11 @@ export function withholding<Result>(
 	}
 }
 
-/** The keys the record being built does not derive (see `withholding`), for it alone and none inside it. */
-export function takeWithheld(): readonly string[] {
-	const keys = withheld;
-	withheld = NO_KEYS;
-	return keys;
+/** The keys the records of `Class` do not derive now (see `withholding`). */
+export function withheldKeysOf(Class: RecordMaker): readonly string[] {
+	return withheld !== undefined && makes(Class, withheld.Class)
+		? withheld.keys
+		: NO_KEYS;
 }
 
 /**

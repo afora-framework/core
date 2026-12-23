@@ -5382,7 +5382,10 @@ It is a blueprint, so it is the `response` of a use case, or a field of
 one, as it is; `present` makes the view of a value, and so does
 `{ return: { view: PostView, of: "$post" } }` in steps. A field is optional
 when something on its path is. What the source declares sensitive is
-masked, and cannot be given to a function.
+masked, and cannot be given to a function, also when the record that
+declares it so comes after the view: a field that is refused for it then
+throws where the view is first used, by `applicationOf` or by `present`.
+`join` and `sliceOf` copy the fields the view has at that moment.
 
 **Throws** {
 
