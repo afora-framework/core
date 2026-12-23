@@ -4,6 +4,7 @@ import { idKeyOf } from "../../core/entity/id";
 import { Exception } from "../../core/exception/exception";
 import { Forbidden } from "../../core/output/exceptions";
 import type { Issue } from "../../core/parse/types/parse.interface";
+import { ownInputOf } from "../../core/record/mask";
 import {
 	RepositoryConcurrencyConflict,
 	RepositoryEntityNotFound,
@@ -399,10 +400,9 @@ function memberCompilation(
 	const as = asOf(target, options);
 	return {
 		...meta,
-		blueprint: fields(() => ({
-			memberId: accountField(team),
-			...input(team),
-		})),
+		blueprint: ownInputOf(
+			fields(() => ({ memberId: accountField(team), ...input(team) })),
+		),
 		response: fields(() => ({ [as]: memberEntity(team) })),
 		context: fields(() => ({
 			[team.context]: target.field("id").field,
