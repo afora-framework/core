@@ -45,6 +45,15 @@ function made(optional: BlueprintField): BlueprintField {
 			configurable: true,
 			writable: true,
 		});
+		const narrowing = optional as unknown as {
+			with(options: never): BlueprintField;
+		};
+		// What it checks is `optional`: the options narrow that one.
+		Object.defineProperty(Clearable, "with", {
+			value: (options: never) => clearableOf(narrowing.with(options)),
+			configurable: true,
+			writable: true,
+		});
 		markCleared(Clearable, optional);
 		return Clearable;
 	}

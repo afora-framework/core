@@ -1,5 +1,7 @@
 import { Type } from "typebox";
 import { blueprintFromProperties } from "../blueprint/blueprint";
+import { clearableOf } from "../blueprint/clearable";
+import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList, listOf } from "../blueprint/list";
 import { optionalOf } from "../blueprint/optional";
@@ -125,6 +127,11 @@ export function jsonFieldOf(
 	field: BlueprintField,
 	masked?: SensitiveKeys,
 ): BlueprintField {
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) {
+		const json = jsonFieldOf(cleared, masked);
+		return json === cleared ? field : (clearableOf(json) as BlueprintField);
+	}
 	const record = recordFieldOf(field);
 	if (record) {
 		const blueprint = jsonBlueprintOf(record.record, masked);
@@ -201,9 +208,15 @@ export const isScalarProperty = (
 /**
  * The field of `field` masked, as `maskAll` gives its value: text for a
  * property that holds one scalar, any value for the rest (an object, a list,
- * a `json`), which keeps its shape.
+ * a `json`), which keeps its shape. `null` stays `null` in a clearable one.
  */
 export function maskedFieldOf(field: BlueprintField): AnyPropertyConstructor {
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) {
+		return clearableOf(
+			maskedFieldOf(cleared),
+		) as unknown as AnyPropertyConstructor;
+	}
 	const optional = isProperty(field)
 		? field.type.optional === true
 		: (recordFieldOf(field)?.optional ??
