@@ -23,7 +23,7 @@ import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
 import { checkPatchStep, PATCH_SHAPE } from "./patch-step";
 import { checkImport, isImportObject } from "./provider";
-import { lockRefusal, locksInArgs } from "./read-lock";
+import { hasWrongOption, lockRefusal, locksInArgs } from "./read-lock";
 import {
 	checkGenericScope,
 	checkScopeContext,
@@ -1991,6 +1991,14 @@ function checkList(
 						"invalid_lock",
 						'Write "lock": true beside args, not in it.',
 						"args",
+					);
+				} else if (hasWrongOption(action, step.args)) {
+					issues.push(
+						issue(
+							[...here, "args", 1],
+							"invalid_args",
+							`"${action}" takes one value in args, that of its key. Query options such as "withDeleted" are of findMany, which takes the key in "where".`,
+						),
 					);
 				}
 				const queryOptions =

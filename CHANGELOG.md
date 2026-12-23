@@ -109,6 +109,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 
 ### Fixed
 
+- `check` refuses, with `invalid_args`, an option other than `lock` in the `args` of a `find` by `findById` or `findBy<Key>`, such as `withDeleted`: the repository refused it on every call. Read a deleted row with `findMany` and a `where`.
 - A `return` in `afora.json` that holds `{ "literal": { "view", "of" } }` is generated as the data it is, not as the view (#354).
 - The views of a spec are checked in bounded time. One that gives more than 10,000 fields, with those of the records and blueprints in it, or more than 64 levels, is `invalid_view` at its field, and so is the first that takes the views the spec declares past 100,000 fields in all. An enum, the types of a file and the currencies of an amount count one field more for each 100 values. Give the paths of what it shows, or a nested view (SEC-104).
 - **Under `strictSteps`, the id of another entity is taken where a step looks up or parses a text or a number.** `{ find: "teams.findById", args: ["$invite.teamId"] }` did not compile, since an `OwnerId` is `string | number`; it runs, and an id of another strategy finds nothing. The same holds for any reference of the type `string | number`. The `args` of `run`, `invoke` and `service` must fit as before (#610).

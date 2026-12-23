@@ -41,6 +41,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The standard use cases `apiKeyCreate` and `apiKeyRevoke`, the record plugin `apiKey` and `auth.apiKey` of a sink, all experimental, are validated (`invalid_generic_option`, `invalid_stage_options`), generated and extracted back, and `auth.apiKey` gives its repository `findById` (#642). The `auth` of `hono`, `fastify`, `express` and `elysia` is checked as the sink does when the output is built.
 - `validateSpec`, `generate` and `deriveSpec` read the views of a spec in bounded time, and a view too large to check is `invalid_view` at its field. The check that a job keeps nothing sensitive reads each type once (SEC-104).
 - `{ "literal": { "view", "of" } }` in a `return` is generated as data, not as the class of a view (#354).
+- A second value in the `args` of a `find` by `findById` or `findBy<Key>` that is no option of it, such as `{ "withDeleted": true }`, is `invalid_args`.
 
 ## 27.2.0-beta.3 — 2026-12-22
 
