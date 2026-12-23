@@ -343,6 +343,21 @@ describe("auth.team (#643)", () => {
 		);
 	});
 
+	test("each option of auth finds the repository it names, with no other beside (#643)", () => {
+		type Auth = NonNullable<HttpOptions["auth"]>;
+		// An option added to `auth` has to say here which repository it names.
+		const alone: Required<Omit<Auth, "jwt">> = {
+			check: { repository: "People", versionFrom: "version" },
+			apiKey: AUTH.apiKey,
+			team: AUTH.team,
+		};
+		for (const [option, value] of Object.entries(alone)) {
+			const { App } = build({ jwt: AUTH.jwt, [option]: value });
+			const { repositories } = App.outputs.Api.build().context;
+			expect(Object.keys(repositories ?? {})).toContain(value.repository);
+		}
+	});
+
 	test("a role taken away stops at the next request, with the same token (#643)", async () => {
 		const { call, tokens, ids, workspaceId } = await crowd();
 		const role = { memberId: ids.writer, role: "boss" };

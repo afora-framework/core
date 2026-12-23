@@ -685,8 +685,12 @@ export function readsRepositories(output: AnyOutput): boolean {
 		return (
 			typeof auth === "object" &&
 			auth !== null &&
-			["check", "apiKey", "team"].some(
-				(key) => (auth as Readonly<Record<string, unknown>>)[key] !== undefined,
+			Object.values(auth).some(
+				(option) =>
+					typeof option === "object" &&
+					option !== null &&
+					(option as { readonly repository?: unknown }).repository !==
+						undefined,
 			)
 		);
 	});
