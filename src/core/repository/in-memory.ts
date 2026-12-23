@@ -10,6 +10,7 @@ import {
 import { providerOf } from "./provider";
 import { matchesQuery, nowOf, sameValue, selectRows } from "./query";
 import { sequenceCounterOf, sequenceNumberOf } from "./sequence";
+import { ExpectedRow, expectedRowOf, sameStored } from "./stored-row";
 import type {
 	AnyRepositoryEntity,
 	IRepositoryProvider,
@@ -108,11 +109,26 @@ const copy = (data: RepositoryData): RepositoryData => structuredClone(data);
  */
 type Counters = Map<string | object, number>;
 
-/** A scope over `initial`: the provider, and how to end it. */
-function scopeOf(initial: Store, root: boolean, counters: Counters) {
+/** A scope over `initial`: the provider, and how to end it. `outerEnded` is of the scope a transaction is nested in. */
+function scopeOf(
+	initial: Store,
+	root: boolean,
+	counters: Counters,
+	outerEnded: () => boolean = () => false,
+) {
 	let store = initial;
 	let held: Promise<void> | undefined;
 	let closed = false;
+	const ended = () => closed || outerEnded();
+	const assertOpen = () => {
+		if (!ended()) return;
+		throw new InvalidRepositoryDeclaration({
+			source: "inMemory",
+			details: {
+				reason: "The transaction has ended; its provider cannot be used.",
+			},
+		});
+	};
 
 	const tableOf = (context: RepositoryContext): Table => {
 		const key = tableKeyOf(context.entity);
@@ -169,14 +185,7 @@ function scopeOf(initial: Store, root: boolean, counters: Counters) {
 	/** Runs `work` once no transaction of this scope is active, with no gap in between. */
 	const whenIdle = async <Result>(work: () => Result): Promise<Result> => {
 		while (held) await held;
-		if (closed) {
-			throw new InvalidRepositoryDeclaration({
-				source: "inMemory",
-				details: {
-					reason: "The transaction has ended; its provider cannot be used.",
-				},
-			});
-		}
+		assertOpen();
 		return work();
 	};
 
@@ -229,6 +238,7 @@ function scopeOf(initial: Store, root: boolean, counters: Counters) {
 			sequences: true,
 			// Transactions run one at a time: what one read, no other changes.
 			locks: true,
+			[ExpectedRow]: true,
 		}),
 		findOne: (context, query = {}) =>
 			whenIdle(() => {
@@ -302,12 +312,18 @@ function scopeOf(initial: Store, root: boolean, counters: Counters) {
 				// A row stored before the entity was versioned holds no version:
 				// it reads back as version 1, so 1 matches it.
 				const current = stored.version ?? 1;
-				if (expected !== undefined && current !== expected) {
+				const row = expectedRowOf(options);
+				if (
+					(expected !== undefined && current !== expected) ||
+					(row !== undefined && !sameStored(stored, row, false))
+				) {
 					throw new RepositoryConcurrencyConflict({
 						source: context.name,
 						details: {
 							id: idOf(data),
-							expected,
+							expected:
+								expected ??
+								(typeof row?.version === "number" ? row.version : 1),
 							...(typeof stored.version === "number"
 								? { actual: stored.version }
 								: {}),
@@ -425,10 +441,12 @@ function scopeOf(initial: Store, root: boolean, counters: Counters) {
 				held = new Promise<void>((resolve) => {
 					release = resolve;
 				});
-				return scopeOf(snapshotOf(store), false, counters);
+				return scopeOf(snapshotOf(store), false, counters, ended);
 			});
 			try {
 				const result = await run(child.provider);
+				// The transaction around it did not wait: it ended without this one.
+				assertOpen();
 				store = child.close();
 				return result;
 			} finally {

@@ -56,7 +56,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 
 ### A row held until the transaction ends
 
-- `findById` and `findBy<Key>` take `{ lock: true }`, and so does a `find` step: the row is held until the transaction of the command ends, and other calls that lock it wait. A use case that counts and then writes keeps a limit on Postgres by locking the row the limit belongs to, with no unique key and no code. `@afora/drizzle` reads `FOR UPDATE` on Postgres; in memory and on synchronous SQLite, where transactions run one at a time, it is the plain read. It needs `transaction: true`, and a provider with the new `capabilities.locks`: DynamoDB and asynchronous SQLite drivers refuse it. See [Lock a row](docs/repositories.md#lock-a-row) (#606).
+- `findById` and `findBy<Key>` take `{ lock: true }`, and so does a `find` step: the row is held until the transaction of the command ends, and other calls that lock it wait. A use case that counts and then writes keeps a limit on Postgres by locking the row the limit belongs to, with no unique key and no code. `@afora/drizzle` reads `FOR UPDATE` on Postgres; in memory and on synchronous SQLite, where transactions run one at a time, it is the plain read. It needs `transaction: true`, and a provider with the new `capabilities.locks`: DynamoDB, asynchronous SQLite drivers and drivers that run no transaction refuse it. See [Lock a row](docs/repositories.md#lock-a-row) (#606).
 - `afora.json` takes `"lock": true` on a `find` step. The new issues are `invalid_lock` and `lock_without_transaction`, a derived command that holds a lock gets `"transaction": true`, and `read_then_write_without_transaction` names the lock (#606).
 - An override of `findBy<Key>` that leaves the options out no longer goes unnoticed: a lock it dropped throws `InvalidRepositoryQuery`. The example of an override in the documentation reads through `this`, which has the transaction of the call (#606).
 - `providerContract` checks, over a provider with `capabilities.locks`, that concurrent transactions which lock one row keep a limit (#606).
@@ -109,6 +109,13 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 
 ### Fixed
 
+- `@afora/drizzle` on Postgres: an id, a `where` value or a cursor beyond the range of its integer column, 64-bit ones included, is compared as a number no row holds: it finds none, in reads and as the id of `update`, `delete`, `increment` and `patch`. The query failed, with a 500. A value being written is still refused by the database.
+- `@afora/drizzle`: on synchronous SQLite, two providers over one client share its transactions: a write through one stays out of a transaction of the other. The DDL of `app.migrate` and its journal wait for an open transaction too.
+- In memory, a nested transaction that nobody waited for rejects with "The transaction has ended" when the one around it ends first, as on SQLite and Postgres. It resolved, and what it wrote was lost.
+- `app.migrate({ mode: "apply" })` rewrites a row only while it is still the row it read: one written in between is read again and brought up, and one deleted for good is skipped instead of ending the run. On a provider without row locks (libsql, a driver that runs no transaction, a provider of yours) this holds for `versioned` entities only, but for the first `increment` of a row stored without a version: see [While the application writes](docs/schema-evolution.md#while-the-application-writes).
+- For a `versioned` entity, `app.migrate` now gives an expected version of 1 for a row stored without one. A custom provider with `capabilities.versioning` must take a missing version as 1, as `providerContract` asks; one that does not ends the run with `InvalidSchemaMigration`.
+- `@afora/drizzle` on SQLite: a `numeric` column with `mode: "bigint"` is read with all its digits, `app.migrate` works on `sqlite-proxy`, and a query over a table that lacks a column says to add it first. An `increment` with `create` on an entity that expires works with a `casing`.
+- The guides say which lock `app.migrate` takes: that of the version in production, not the one just written ([From commit to production](docs/schema-evolution.md#from-commit-to-production)).
 - `check` refuses, with `invalid_args`, an option other than `lock` in the `args` of a `find` by `findById` or `findBy<Key>`, such as `withDeleted`: the repository refused it on every call. Read a deleted row with `findMany` and a `where`.
 - A `return` in `afora.json` that holds `{ "literal": { "view", "of" } }` is generated as the data it is, not as the view (#354).
 - The views of a spec are checked in bounded time. One that gives more than 10,000 fields, with those of the records and blueprints in it, or more than 64 levels, is `invalid_view` at its field, and so is the first that takes the views the spec declares past 100,000 fields in all. An enum, the types of a file and the currencies of an amount count one field more for each 100 values. Give the paths of what it shows, or a nested view (SEC-104).
@@ -233,15 +240,41 @@ All of it is experimental. Each form runs on the interpreter and on the step eng
 
 - `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). The `applied` of a `MigrationJournal` is also given the `context` of the repository; one that takes two arguments works as before. See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).
 - `@afora/drizzle`: `migrate` follows the `casing` of the database, gives every unique key its index, tells indexes of the same name apart by their table and columns, fills an added column with its `sql` default, never drops a column another key uses, and keeps one journal per Postgres schema. From the first change of an entity on, `app.migrate` needs the `lock` of the shape the tables have: without it, a table that lacks a column is refused, where it was reported as up to date, and on SQLite a read of such a table is an error. See its [CHANGELOG](packages/drizzle/CHANGELOG.md).
-- **To repair:** a database whose Drizzle instance has a `casing`, and that `app.migrate` changed with `@afora/drizzle` 27.1.0-rc.1 or earlier, or 27.2.0-beta.1 or beta.2, may have a column or a unique index under the name of the key instead of that of the column. On SQLite such an index lets the table take one row only. The journal has the plan as applied, so `app.migrate` does not make the change again. For a key `taxId` of `user` that became unique, and a key `nickName` that was added, with `snake_case`:
+- **To repair:** a database that `app.migrate` changed through `@afora/drizzle` 27.1.0-rc.2 or earlier, or 27.2.0-beta.1 or beta.2, with `migrations: "apply"` or a file it wrote. The journal has the plan as applied, so `app.migrate` does not make the change again. Look first at what the table has (`PRAGMA table_info("user")` and `PRAGMA index_list("user")` on SQLite, `\d "user"` in `psql`), and run only the lines that apply: most databases need none.
+
+  When the Drizzle instance has a `casing`, a column or a unique index may be under the name of the key instead of that of the column. On SQLite such an index lets the table take one row only. On Postgres there is no such index: a plan with a unique key failed and was undone whole, its columns included. For a key `taxId` of `user` that became unique, with `snake_case`:
 
   ```sql
   DROP INDEX IF EXISTS "user_taxId_unique";
   CREATE UNIQUE INDEX IF NOT EXISTS "user_tax_id_unique" ON "user" ("tax_id");
+  ```
+
+  For a key `nickName` that was added:
+
+  ```sql
   ALTER TABLE "user" RENAME COLUMN "nickName" TO "nick_name";
   ```
 
-  Without the wrong column or index (`PRAGMA table_info("user")` and `PRAGMA index_list("user")` list them), there is nothing to repair.
+  With or without a `casing`, the rows stored before a column with a default was added may hold that default in the wrong form. An `sql` default is a text that starts with `{"decoder"`. For a column `region` whose default is `'eu'`:
+
+  ```sql
+  UPDATE "user" SET "region" = 'eu' WHERE "region" LIKE '{"decoder"%';
+  ```
+
+  On SQLite alone, a `Date` in an `integer` column is an ISO text. For a column `since` with `mode: "timestamp"`, and one `seen_at` with `mode: "timestamp_ms"`:
+
+  ```sql
+  UPDATE "user" SET "since" = CAST(strftime('%s', "since") AS INTEGER) WHERE typeof("since") = 'text';
+  UPDATE "user" SET "seen_at" = CAST(round((julianday("seen_at") - 2440587.5) * 86400000) AS INTEGER) WHERE typeof("seen_at") = 'text';
+  ```
+
+  And a string default of a JSON column is stored without its quotes. For a column `theme`:
+
+  ```sql
+  UPDATE "user" SET "theme" = json_quote("theme") WHERE NOT json_valid("theme");
+  ```
+
+  A default such as `"7"` or `"true"` is valid JSON without them, and is read as a number or a boolean: set it by hand.
 - The report of `app.migrate` has `notes` for an entity when the provider left something of the plan undone, such as a removed key whose column it did not find. A provider gives them from `migrate`, as `{ notes }`; one that returns nothing, or `{ deferred: true }`, works as before.
 
 ### Types
