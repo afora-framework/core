@@ -954,6 +954,80 @@ describe("guarantees", () => {
 		});
 	});
 
+	describe("SEC-103: a 409 or a refusal that a try takes away", () => {
+		const SAVE = { create: "rows", value: "$input" };
+		const edit = (list: unknown[], more: object = {}) => ({
+			exceptions: { Taken: { layer: "use-case", status: 409 } },
+			entities: {
+				Row: { fields: { slug: "text" }, unique: ["slug"], ...more },
+				Note: { fields: { text: "text" } },
+			},
+			repositories: { Rows: { entity: "Row" }, Notes: { entity: "Note" } },
+			useCases: {
+				Edit: {
+					dependencies: {
+						rows: "Rows",
+						notes: "Notes",
+						make: "Make",
+						safe: "Safe",
+					},
+					implementation: { steps: list },
+				},
+				Make: {
+					dependencies: { rows: "Rows" },
+					implementation: { steps: [SAVE] },
+				},
+				Safe: {
+					dependencies: { rows: "Rows" },
+					implementation: { steps: [ROW, MINE] },
+				},
+			},
+		});
+		const lost = (before: unknown[], after: unknown[], more: object = {}) =>
+			between(edit(before, more), edit(after, more)).lost;
+		const attempt = (step: object, on?: string[], steps: object[] = []) => [
+			{ try: [step], catch: [{ ...(on && { on }), steps }] },
+		];
+		const UNIQUE = "RepositoryUniqueViolation";
+		const away = (what: string, error = UNIQUE) => [
+			`409: Edit ${what} with ${error} not caught as another status`,
+		];
+
+		test("a 409 of a repository, of a use case that is called, or of code is told", () => {
+			expect(lost([SAVE], attempt(SAVE, [UNIQUE]))).toEqual(away("creates"));
+			expect(lost([SAVE], attempt(SAVE))).toEqual(away("creates"));
+			expect(lost([SAVE], attempt(SAVE, [UNIQUE], [{ return: {} }]))).toEqual(
+				away("creates"),
+			);
+			const make = { call: "make", input: {} };
+			expect(lost([make], attempt(make, [UNIQUE]))).toEqual(away("calls"));
+			const run = { run: "check", args: [] };
+			expect(lost([run], attempt(run, ["Taken"]))).toEqual(
+				away("runs", "Taken"),
+			);
+			const update = { update: "rows", value: "$row" };
+			const conflict = "RepositoryConcurrencyConflict";
+			expect(
+				lost([update], attempt(update, [conflict]), { versioned: true }),
+			).toEqual(away("updates", conflict));
+		});
+
+		test("a try that keeps the 409, or around a step that has none, loses nothing", () => {
+			const again = { ensure: "true", value: false, error: "Taken" };
+			expect(lost([SAVE], attempt(SAVE, ["TypeError"]))).toEqual([]);
+			expect(lost([SAVE], attempt(SAVE, [UNIQUE], [again]))).toEqual([]);
+			for (const step of [
+				{ create: "notes", value: "$input" },
+				{ find: "rows.findMany", args: [] },
+				{ service: "mail.send", args: [] },
+			]) {
+				expect(lost([step], attempt(step))).toEqual([]);
+			}
+			expect(lost([SAVE], [SAVE, ...attempt(SAVE)])).toEqual([]);
+			expect(lost(attempt(SAVE), [SAVE])).toEqual([]);
+		});
+	});
+
 	test("a check whose error a catch goes on after no longer guards what follows (#607)", () => {
 		const holds = { ensure: "holds", value: "admin", error: "NotFound" };
 		const conflict = {

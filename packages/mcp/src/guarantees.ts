@@ -3,6 +3,7 @@ import {
 	changedBy,
 	changedKeysOf,
 	ensuredErrorOf,
+	everyStepOf,
 	keptFromCaller,
 	outcomeOfTry,
 	type ResolvedSpec,
@@ -656,34 +657,210 @@ interface Caught {
 	readonly errors: readonly { readonly from: string; readonly to: unknown }[];
 }
 
-/** The steps of a use case that may catch an error, by its name and their kind. */
-function caughtIn(name: string, { implementation }: Json): [string, Caught][] {
-	const all: Json[] = [];
-	const visit = (steps: readonly unknown[]): void => {
+/** Gives the exceptions that answer a 409 and that a step of `kind` may throw. */
+type Throws = (
+	step: Json,
+	kind: (typeof CATCHING)[number],
+	useCase: Json,
+) => readonly string[];
+
+/** The entries of the `catch` of a `try` that name `error`, or none. */
+const entriesFor = ({ catch: entries }: Json, error: string): Json[] =>
+	(Array.isArray(entries) ? entries : [])
+		.filter(isObject)
+		.filter(({ on }) => !Array.isArray(on) || on.includes(error));
+
+/**
+ * What becomes of a 409 `error` inside `tries`, the innermost first: whether
+ * the steps after one of them go on, or it returns, in place of the 409. An
+ * entry whose steps throw a 409 still answers one.
+ */
+function outcomeIn(
+	tries: readonly Json[],
+	error: string,
+	conflicts: ReadonlySet<string>,
+): ReturnType<typeof outcomeOfTry> {
+	for (const tried of tries) {
+		const outcome = outcomeOfTry(tried, error);
+		if (outcome === "passes") continue;
+		const throwsAgain = entriesFor(tried, error).some((entry) =>
+			everyStepOf(entry).some(({ step }) =>
+				conflicts.has(ensuredErrorOf(step) ?? ""),
+			),
+		);
+		return throwsAgain ? "passes" : outcome;
+	}
+	return "passes";
+}
+
+/** The steps of a use case that may catch an error, each with the `try` steps it is in, the innermost first. */
+function triedStepsOf({ implementation }: Json): [Json, readonly Json[]][] {
+	const all: [Json, readonly Json[]][] = [];
+	const visit = (steps: readonly unknown[], tries: readonly Json[]): void => {
 		for (const step of steps) {
 			if (!isObject(step)) continue;
-			all.push(step);
-			for (const [, held] of nestedIn(step)) visit(held);
+			all.push([step, tries]);
+			for (const [when, held] of nestedIn(step)) {
+				visit(held, when === TRIED ? [step, ...tries] : tries);
+			}
 		}
 	};
 	const steps = isObject(implementation) ? implementation.steps : [];
-	visit(Array.isArray(steps) ? steps : []);
+	visit(Array.isArray(steps) ? steps : [], []);
+	return all;
+}
+
+/** Whether `step` is of `kind`, one of those that take a `catch`. */
+const isKind = (step: Json, kind: (typeof CATCHING)[number]): boolean =>
+	(kind === "create" ? createIn(step) : step[kind]) !== undefined;
+
+const caughtBy = (step: Json): [from: string, to: unknown][] =>
+	Object.entries(isObject(step.catch) ? step.catch : {}).map(([from, to]) => [
+		from,
+		isObject(to) ? to.core : to,
+	]);
+
+/** The steps of a use case that may catch an error, by its name and their kind. */
+function caughtIn(
+	name: string,
+	useCase: Json,
+	conflicts: ReadonlySet<string>,
+	throws: Throws,
+): [string, Caught][] {
+	const all = triedStepsOf(useCase);
 	return CATCHING.map((kind) => {
-		const some = all.filter(
-			(step) => (kind === "create" ? createIn(step) : step[kind]) !== undefined,
-		);
+		const some = all.filter(([step]) => isKind(step, kind));
 		return [
 			`${name} ${plural(kind)}`,
 			{
 				steps: some.length,
-				errors: some.flatMap((step) =>
-					Object.entries(isObject(step.catch) ? step.catch : {}).map(
-						([from, to]) => ({ from, to: isObject(to) ? to.core : to }),
-					),
-				),
+				errors: some.flatMap(([step, tries]) => {
+					const caught = caughtBy(step);
+					const named = tries.flatMap(({ catch: entries }) =>
+						(Array.isArray(entries) ? entries : []).flatMap((entry) =>
+							isObject(entry) ? strings(entry.on) : [],
+						),
+					);
+					// What code throws is known only when an entry names it.
+					const code = ["call", "service", "run"].includes(kind)
+						? named.filter(
+								(error) =>
+									conflicts.has(error) && !CORE_CONFLICTS.includes(error),
+							)
+						: [];
+					const thrown =
+						tries.length === 0
+							? []
+							: [...new Set([...throws(step, kind, useCase), ...code])];
+					return [
+						...caught.map(([from, to]) => ({ from, to })),
+						...thrown.flatMap((from) => {
+							const entry = caught.find(([error]) => error === from);
+							const to = entry === undefined ? from : entry[1];
+							if (typeof to !== "string" || !conflicts.has(to)) return [];
+							const outcome = outcomeIn(tries, to, conflicts);
+							// The line of a step that catches one as a 409 says when a `try` goes on.
+							return outcome === "passes" ||
+								(entry !== undefined && outcome === "goes on")
+								? []
+								: [{ from, to: undefined }];
+						}),
+					];
+				}),
 			},
 		];
 	});
+}
+
+/**
+ * What tells the 409s a step may throw: a key that is unique, an entity that
+ * is versioned and a parent that is kept, and those of a use case it calls.
+ */
+function throwsOf(
+	spec: Json,
+	{ conflicts, declared }: Reading,
+): Throws {
+	const properties = isObject(spec.properties) ? spec.properties : {};
+	const unique = new Set<unknown>();
+	const versioned = new Set<unknown>();
+	for (const [name, entity] of objects(spec.entities)) {
+		if (keysWith(entity, "unique", properties).length > 0) unique.add(name);
+		if (entity.versioned === true) versioned.add(name);
+	}
+	const kept = new Set(
+		objects(spec.repositories).flatMap(([, { parents }]) =>
+			objects(parents)
+				.filter(([, { onDelete }]) => onDelete === "restrict")
+				.map(([, { repository }]) => declared(String(repository))?.entity),
+		),
+	);
+	const byKind = (kind: string, entity: unknown): string[] =>
+		[
+			...(["create", "update", "restore", "increment", "patch"].includes(
+				kind,
+			) && unique.has(entity)
+				? ["RepositoryUniqueViolation"]
+				: []),
+			...(["update", "delete", "restore"].includes(kind) &&
+			versioned.has(entity)
+				? ["RepositoryConcurrencyConflict"]
+				: []),
+			...(kind === "delete" && kept.has(entity)
+				? ["RepositoryDeleteRestricted"]
+				: []),
+		].filter((error) => conflicts.has(error));
+	const ofUseCases = new Map<Json, readonly string[]>();
+	const throwsIn = (useCase: Json): readonly string[] => {
+		const known = ofUseCases.get(useCase);
+		if (known !== undefined) return known;
+		ofUseCases.set(useCase, []);
+		const { generic, repository, options } = useCase;
+		const errors = isObject(options) ? options.errors : undefined;
+		const thrown =
+			generic === undefined
+				? triedStepsOf(useCase).flatMap(([step, tries]) => {
+						const caught = new Map(caughtBy(step));
+						const ensured = ensuredErrorOf(step);
+						return [
+							...(ensured === undefined ? [] : [ensured]),
+							...CATCHING.filter((kind) => isKind(step, kind)).flatMap((kind) =>
+								throws(step, kind, useCase).map((error) =>
+									caught.has(error) ? caught.get(error) : error,
+								),
+							),
+							...caught.values(),
+						].filter(
+							(error): error is string =>
+								typeof error === "string" &&
+								conflicts.has(error) &&
+								outcomeIn(tries, error, conflicts) === "passes",
+						);
+					})
+				: [
+						...byKind(
+							generic === "register" ? "create" : String(generic),
+							declared(String(repository))?.entity,
+						),
+						...(generic === "register" ? ["UseCaseEntityConflict"] : []),
+						...Object.values(isObject(errors) ? errors : {}).map((error) =>
+							String(isObject(error) ? error.core : error),
+						),
+					].filter((error) => conflicts.has(error));
+		const all = [...new Set(thrown)];
+		ofUseCases.set(useCase, all);
+		return all;
+	};
+	const throws: Throws = (step, kind, { dependencies }) => {
+		const named = String(kind === "create" ? createIn(step) : step[kind]);
+		const declaration = declared(
+			String(isObject(dependencies) ? dependencies[named] : named),
+		);
+		if (declaration === undefined) return [];
+		return kind === "call"
+			? throwsIn(declaration)
+			: byKind(kind, declaration.entity);
+	};
+	return throws;
 }
 
 /** The use cases of a spec by name, those a command makes in place by `Command.operation`. */
@@ -814,6 +991,7 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 		conflicts: conflicts.names,
 		declared: declaration,
 	};
+	const throws = throwsOf(spec, reading);
 	const declared = new Set([
 		...useCases.flatMap(([name, useCase]) => [
 			...accessLines(name, useCase.access),
@@ -870,7 +1048,9 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 			useCases.flatMap(([name, useCase]) => limitsOf(name, useCase)),
 		),
 		caught: new Map(
-			useCases.flatMap(([name, useCase]) => caughtIn(name, useCase)),
+			useCases.flatMap(([name, useCase]) =>
+				caughtIn(name, useCase, conflicts.names, throws),
+			),
 		),
 		conflicts: conflicts.names,
 	};
