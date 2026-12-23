@@ -9,6 +9,7 @@
 - Postgres: a transaction that a failed statement aborted rejects with the error of that statement, also with a driver that does not report it at the commit (`pg`).
 - Postgres: a number out of the range of a `smallint`, `integer`, `bigint` or serial column, in a `where` or as the id of a read, an `update`, an `increment` or a `remove`, finds no row, and one in a cursor (`after`) has every row on one side. The query failed before.
 - The backfill of `app.migrate` rewrites each row in a transaction that holds it (`FOR UPDATE` on Postgres) and compares it with the row that was read, on Postgres and synchronous SQLite. An asynchronous SQLite driver, and one that runs no transaction (`neon-http`, `xata-http`, `pg-proxy`, `durable-sqlite`), rewrites as before: make the entity `versioned`, or stop the writes meanwhile ([what stays unseen](../../docs/schema-evolution.md#while-the-application-writes)).
+- Postgres: a text in a JSON column that is JSON by itself (`"7"`, `"1e3"`, `"true"`), such as an `OwnerId` or a `ctx.json`, is read as that text. It came back as the number, the boolean or nothing, except on Bun SQL.
 
 ## 27.1.0-rc.2 — 2026-12-22
 

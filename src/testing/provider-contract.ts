@@ -223,6 +223,36 @@ export function providerContract(
 				expect(await provider.count(context)).toBe(1);
 			});
 
+			it("gives a JSON value back as it was stored, a text that looks like JSON included", async () => {
+				for (const address of [
+					"7",
+					"1e3",
+					"true",
+					"null",
+					"123456789012345678901",
+					'{"city":"Rio"}',
+					'"quoted"',
+					"",
+					7,
+					true,
+					{ city: "7", list: ["null", 1, null, { zip: "1e3" }] },
+				]) {
+					const { provider, context, seed } = await fixture();
+					const data = row({ address });
+					await seed(data);
+					const where = { id: data.id };
+					expect(await provider.findOne(context, { where })).toEqual(data);
+					const [read] = await provider.findMany(context);
+					expect(read).toEqual(data);
+					// The whole row written as it was read.
+					await provider.update(context, { ...read, name: "changed" } as Row);
+					expect(await provider.findOne(context, { where })).toEqual({
+						...data,
+						name: "changed",
+					});
+				}
+			});
+
 			it("remove deletes the row", async () => {
 				const { provider, context, seed } = await fixture();
 				const [a, b] = [row(), row()];
