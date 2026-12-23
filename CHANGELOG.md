@@ -66,6 +66,9 @@
 - `@afora/mcp`: `afora_spec_remove` answers that there is no such declaration for a name every object has, such as `toString`, instead of saying it was removed.
 - `afora init` and `afora-codegen init` refuse a file whose `afora:begin` and `afora:end` markers are not exactly one pair, in order, and write nothing. Before, with a marker given twice, the text between them was replaced.
 - `afora init` and `afora-codegen init` write each file beside the old one and rename it over it, keeping its mode, so a run that stops midway leaves no file cut short.
+- `@afora/payments`: `verifyWebhook` of the Stripe adapter gives no event for one of the other mode than the secret key, live or test (SEC-74). An application that receives test events with a live key, or live ones with a test key, needs an endpoint and an adapter for each mode. The docs say how to tell an event of a connected account. See [Webhooks](docs/payments.md#webhooks).
+- `@afora/payments`: `stripe` refuses a secret key that a header does not take, with `InvalidPaymentDeclaration`, when it is made, and `apiPix` an access token of that kind when it receives it. Neither error holds the secret (SEC-75). White space at the end of either is left out, as before.
+- `@afora/payments`: a Stripe subscription that is `incomplete_expired` is `cancelled`, no longer `incomplete`: it is final.
 
 ## 27.1.0-rc.2 — 2026-12-22
 
