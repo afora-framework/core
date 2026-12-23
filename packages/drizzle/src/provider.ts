@@ -1746,6 +1746,8 @@ function singleConnection(
 	return {
 		provider,
 		turn: (kind, work) => {
+			// Its caller may be in a transaction, which would wait for it for ever.
+			if (!tellsPlaces()) return work();
 			const at = around();
 			return at === undefined ? turns[kind](work) : runAt(at, kind, work);
 		},

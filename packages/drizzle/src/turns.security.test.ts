@@ -235,6 +235,42 @@ describe("SEC-106: migrate and the journal take turns with a transaction", () =>
 		).toHaveLength(2);
 	});
 
+	it("they run where the runtime cannot tell the transaction that asks", async () => {
+		// In a process of its own: what the runtime has is looked up once.
+		const script = `
+			process.getBuiltinModule = () => undefined;
+			const { Database } = await import("bun:sqlite");
+			const { blueprintOf, entityOf } = await import("@afora/core");
+			const { drizzle } = await import("drizzle-orm/bun-sqlite");
+			const { drizzleProvider, drizzleTableOf } = await import("./src/index.ts");
+			class Item extends entityOf(blueprintOf((ctx) => ({ title: ctx.string })), { name: "Item" }) {}
+			const client = new Database(":memory:");
+			client.run('CREATE TABLE items (id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, title text)');
+			const provider = drizzleProvider({
+				db: drizzle(client),
+				tables: { Item: drizzleTableOf(Item, { dialect: "sqlite", name: "items" }) },
+				migrations: "apply",
+			});
+			const context = { entity: Item, name: "ItemRepository", unique: ["id"], indexes: {}, env: {} };
+			const work = provider.transaction(async () => {
+				await provider.migrate(context, { entity: "Item", changes: [], destructive: false });
+				return provider.journal.applied("Item", "one");
+			});
+			console.log(await Promise.race([work, Bun.sleep(1000).then(() => "hung")]));
+			process.exit(0);
+		`;
+		const child = Bun.spawn([process.execPath, "-e", script], {
+			cwd: `${import.meta.dir}/..`,
+			stderr: "pipe",
+		});
+		const [out, error] = await Promise.all([
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+		]);
+		expect(error).toBe("");
+		expect(out.trim()).toBe("false");
+	}, 20_000);
+
 	it("a journal undone with the transaction it was made in is made again", async () => {
 		const { provider } = setup();
 		const journal = provider.journal as MigrationJournal;
