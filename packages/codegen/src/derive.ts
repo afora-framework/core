@@ -360,6 +360,13 @@ function usesIn(scope: Scope): Uses {
 			}
 		}
 	}
+	// `teamInvitations` gives them in pages.
+	for (const { name, spec } of declsOf(scope, "useCase").filter(isOwn)) {
+		if (spec.generic !== "teamInvitations" || !isObject(spec.options)) continue;
+		const team = scope.teams.get(String(spec.options.team))?.spec;
+		if (!isObject(team) || team.invitations === undefined) continue;
+		uses.add(team.invitations, "findCursor", ["useCases", name]);
+	}
 	// `auth.check` of a sink reads the entity of each token, `auth.apiKey` each
 	// key and `auth.team` each member.
 	for (const output of declsOf(scope, "output").filter(isOwn)) {

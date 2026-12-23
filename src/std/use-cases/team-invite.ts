@@ -4,6 +4,7 @@ import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
 import { currentTime } from "../../core/clock";
 import { Forbidden } from "../../core/output/exceptions";
+import { inspectRepository } from "../../core/repository/state";
 import { TeamInviteNotSent } from "../../core/team/exceptions";
 import { idIn } from "../../core/team/member";
 import type { AnyTeam } from "../../core/team/types/team.interface";
@@ -17,7 +18,11 @@ import type { UseCaseDependency } from "../../core/use-case/use-case";
 import { Email } from "../properties/contact";
 import { enumOf } from "../properties/enum";
 import { CallerId } from "../properties/identity";
-import { BooleanProperty, StringProperty } from "../properties/primitives";
+import {
+	BooleanProperty,
+	Integer,
+	StringProperty,
+} from "../properties/primitives";
 import { DateTime } from "../properties/time";
 import { type RunOptions, refuseIdempotent } from "./auth";
 import {
@@ -72,10 +77,8 @@ const DAY = 24 * 60 * 60;
 const LIFE = 7 * DAY;
 const SHORTEST_LIFE = 60 * 60;
 const LONGEST_LIFE = 30 * DAY;
-/** How many invitations `teamInvitations` gives, the first to expire first. */
-const MOST = 50;
-/** How many times it reads as many rows, past those that are of no use. */
-const MOST_READS = 20;
+/** The most invitations a page of `teamInvitations` reads. */
+const MAX_LIMIT = 100;
 
 const SUBJECT = "You are invited to a team";
 const TEXT =
@@ -371,6 +374,12 @@ export const teamInvitations = useCasePluginOf<
 				`the team "${team.name}" has no verified: anyone may sign up with the email of someone else, and would see their invitations`,
 			);
 		}
+		const actions = inspectRepository(team.invitations)?.actions ?? [];
+		if (!actions.includes("findCursor")) {
+			target.unavailable(
+				`the repository of the invitations of the team "${team.name}" needs the action "findCursor", which gives them in pages`,
+			);
+		}
 		const shown = keysOf(target, options, "show");
 		for (const { key, sensitive, kind } of shown) {
 			if (sensitive || kind !== "property") {
@@ -407,29 +416,36 @@ export const teamInvitations = useCasePluginOf<
 				),
 			);
 		};
-		const list = async (subject: unknown, run: RunOptions) => {
+		const list = async (
+			subject: unknown,
+			{ limit, after }: { readonly limit?: number; readonly after?: string },
+			run: RunOptions,
+		) => {
 			const { email, [proven]: known } = await liveAccountOf(subject, run);
-			if (known !== email) return [];
-			const items: object[] = [];
-			// The oldest first: a newer one never hides it. Those that expired,
-			// and those of a team that was deleted, take no place.
-			for (let read = 0; read < MOST_READS; read++) {
-				const rows = await invitationsIn(run).findMany({
-					where: { email },
-					orderBy: [
-						{ key: "expiresAt", direction: "asc" },
-						{ key: "id", direction: "asc" },
-					],
-					limit: MOST,
-					offset: read * MOST,
-				});
-				const open = rows.filter((row) => row.email === email && isLive(row));
-				const teams = await teamsOf(open, run);
-				for (const { id, teamId, role, expiresAt } of open) {
-					const row = teams.get(teamId);
-					if (row === undefined) continue;
-					const given = shown.filter(({ key }) => row[key] !== undefined);
-					items.push({
+			if (known !== email) return { items: [], next: undefined };
+			const repository = run.dependencies.invitations as {
+				findCursor(query: object): Promise<{
+					readonly items: readonly Invitation[];
+					readonly next: string | undefined;
+				}>;
+			};
+			// The last to expire first: past one that expired, all have.
+			const page = await repository.findCursor({
+				where: { email },
+				orderBy: [{ key: "expiresAt", direction: "desc" }],
+				...(limit === undefined ? {} : { limit }),
+				...(after === undefined ? {} : { after }),
+			});
+			const live = page.items.filter(isLive);
+			const open = live.filter((row) => row.email === email);
+			const teams = await teamsOf(open, run);
+			const items = open.flatMap(({ id, teamId, role, expiresAt }) => {
+				const row = teams.get(teamId);
+				// A team that was deleted invites nobody: the page is shorter.
+				if (row === undefined) return [];
+				const given = shown.filter(({ key }) => row[key] !== undefined);
+				return [
+					{
 						id,
 						teamId,
 						role,
@@ -441,12 +457,11 @@ export const teamInvitations = useCasePluginOf<
 										given.map(({ key }) => [key, row[key]]),
 									),
 								}),
-					});
-					if (items.length === MOST) return items;
-				}
-				if (rows.length < MOST) break;
-			}
-			return items;
+					},
+				];
+			});
+			const ended = live.length < page.items.length;
+			return { items, next: ended ? undefined : page.next };
 		};
 		const invitations = useCaseTargetOf(team.invitations);
 		const item = fields(() => ({
@@ -464,8 +479,14 @@ export const teamInvitations = useCasePluginOf<
 		}));
 		return {
 			...meta,
-			blueprint: fields(() => ({})),
-			response: fields(() => ({ items: listOf(item as never) })),
+			blueprint: fields(() => ({
+				limit: optionalOf(Integer.with({ min: 1, max: MAX_LIMIT })),
+				after: optionalOf(StringProperty),
+			})),
+			response: fields(() => ({
+				items: listOf(item as never),
+				next: optionalOf(StringProperty),
+			})),
 			context: fields(() => ({ [callerKey]: CallerId })),
 			dependencies: {
 				repository: target.repository,
@@ -477,10 +498,10 @@ export const teamInvitations = useCasePluginOf<
 				{
 					run: "listInvitations",
 					fn: list,
-					args: [`$context.${callerKey}`],
-					as: "items",
+					args: [`$context.${callerKey}`, "$input"],
+					as: "page",
 				},
-				{ return: { items: "$items" } },
+				{ return: { items: "$page.items", next: "$page.next" } },
 			],
 		};
 	},

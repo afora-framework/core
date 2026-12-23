@@ -67,6 +67,21 @@ export function checkInvitation(
 				);
 			}
 			checkShown(options.show, entity, repository, scope, invalid);
+			checkPages(team.invitations, scope, invalid);
+	}
+}
+
+/** `teamInvitations` reads the invitations in pages. */
+function checkPages(name: unknown, scope: Scope, invalid: Invalid): void {
+	const repository =
+		typeof name === "string" ? scope.decls.get(name) : undefined;
+	if (repository?.kind !== "repository") return;
+	const { actions } = repository.spec;
+	if (Array.isArray(actions) && !actions.includes("findCursor")) {
+		invalid(
+			"team",
+			`"${name}", the "invitations" of the team, needs the action "findCursor", which gives them in pages.`,
+		);
 	}
 }
 

@@ -192,7 +192,7 @@ An operation then says the scope it needs and the tenant it is needed in, with [
 
 - **A role taken away stops at the next request.** The token says who calls, not what they may do. A request already past the check ends with the role it had.
 - **A team that was deleted gives nobody a scope,** for good or softly, also when its members are still in the store. So the application registers the repository given as `teams`.
-- **It costs two reads of one row each,** the member and the team, sent together, for each call of an operation with `access.tenant`, whatever the number of teams of the caller. An operation without one reads nothing. When the read fails, the request does too.
+- **It costs two reads of one row each,** the member and the team, sent together (and those of the `relations` of the tenant, if it has any), for each call of an operation with `access.tenant`, whatever the number of teams of the caller. An operation without one reads nothing. When the read fails, the request does too.
 - **Nothing else gives a scope in a tenant.** `auth.jwt.tenants` is refused beside it, and what an `authenticator` of the hooks says of `tenants` is not used. The `scopes` of the token itself still count everywhere: keep them for who runs the platform.
 - **Every operation of the output has the same kind of tenant.** One whose `access.tenant` names another context key than the team is refused when the output is built.
 - **An API key** keeps the scopes and the tenant it was made with, and is not read as a member.
@@ -372,8 +372,18 @@ const Members = repositoryOf({
 });
 const Invitations = repositoryOf({
 	entity: Invitation,
-	actions: ["findById", "findMany", "create", "update", "delete"],
-	indexes: { byEmail: { where: ["email"] } },
+	actions: [
+		"findById",
+		"findMany",
+		"findCursor",
+		"create",
+		"update",
+		"delete",
+	],
+	indexes: {
+		byEmail: { where: ["email"], orderBy: "expiresAt" },
+		byTeam: { where: ["teamId"] },
+	},
 });
 
 const Crew = teamOf({
@@ -428,12 +438,12 @@ The application gives the `mail` service, a [`delivery`](jobs.md) and the job: `
 | ----------------- | -------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------ |
 | `teamInvite`      | `{ email, role }`    | `{ <as>: invitation }`                                 | Stores the invitation and the job that sends its link.                         |
 | `teamInviteSend`  | that of its job      | `{ done }`                                             | Makes the link, stores its digest and sends it. No route: it is run by the job. |
-| `teamInvitations` | `{}`                 | `{ items: [{ id, teamId, role, expiresAt, team? }] }`  | The open invitations of the caller, in every team. Needs `verified`.           |
+| `teamInvitations` | `{ limit?, after? }` | `{ items: [{ id, teamId, role, expiresAt, team? }], next? }` | A page of the open invitations of the caller, in every team. Needs `verified`. |
 | `teamJoin`        | `{ token }`, or `{ id }` with `verified` | `{ <as>: member }`                 | Accepts an invitation, once.                                                   |
 
 - **`teamInvite`** takes `job`, `expiresIn` (seconds, from an hour to 30 days, 7 days by default), `as` and the hooks. Its caller needs `manage` and each scope of the role, as in `teamRole`.
 - **`teamInviteSend`** takes `mail` and `url`, and `from`, `subject` and `text`, where `{link}` stands for the link. When the mail fails it throws `TeamInviteNotSent`, and the job tries again; the link of the last message is the one that works.
-- **`teamInvitations`** takes `show`: the keys of the tenant to give in `team`, none sensitive. It gives 50 at most, the oldest first, so that newer ones never hide it, and none of a team that was deleted. There is no use case to decline one: it goes when it expires.
+- **`teamInvitations`** takes `show`: the keys of the tenant to give in `team`, none sensitive. It gives them in pages, the last to expire first: `limit` is 20 by default and 100 at most, and the `next` of a page is the `after` of the following one, absent on the last. Those of a team that was deleted are left out, so a page may be short, or empty, and have a `next`: read on while there is one, or many new invitations would keep an older one out of sight. The repository of the invitations then needs `findCursor` too. There is no use case to decline an invitation: it goes when it expires.
 - **`teamJoin`** takes `as`, `errors` (`{ notFound }`) and the hooks. `before` gets the invitation as `entity`, and what it throws leaves it open.
 
 **The page of the link.** The link is `<url>#token=<token>`: what comes after the `#` is sent to no server. The page reads it, asks the person to sign in and then to accept, and sends `{ token }` in the body of a post. A `teamJoin` with another method, or with its input in the URL, is refused: mail scanners open links too.
@@ -447,7 +457,7 @@ The application gives the `mail` service, a [`delivery`](jobs.md) and the job: `
 - **`teamInvite` reads no account,** so neither its answer nor its time says who has one. To say "already a member", read the members.
 - **One invitation for each email in a team.** Inviting again replaces it, with a new id, and the link before stops working. Only who could give the role of the first may replace it while it is open.
 - **Limit it.** Each call sends an email to an address its caller chooses. Without [`limits`](auth.md#limiting-calls) an `afora.json` gets the warning `team_invite_without_limits`. A limit per address, `per: ["subject", "input.email"]`, keeps the caller in it, or one team could use up the limit of another. Limit `teamCreate` too: who may make any number of teams may invite someone from each.
-- An invitation that expired stays in the store until the email is invited again. An index on `email` keeps `teamInvitations` cheap.
+- An invitation that expired stays in the store until the email is invited again. The index `byEmail` keeps `teamInvitations` cheap.
 
 **Listing and revoking** are the standard `list` and `delete` over a repository of the invitations with a `scope`. Its `access` says who may:
 
@@ -629,7 +639,8 @@ Over an entity with `teamInvitation`, `create`, `register` and `restore` are ref
 - **Deleting a team** leaves its rows in the store: members, invitations, keys and all the application scopes by it. Declare the team the [parent](repositories.md#parents) of each, or delete it softly, which keeps its id taken.
 - **An id used again** matters where you choose the ids (a slug). `teamCreate` answers as for a taken id (`RepositoryUniqueViolation`) while members, invitations or `keys` with it are left. It does not know the other rows scoped by the team, and a plain `create` checks nothing: make teams with `teamCreate`. A new account with the id of a deleted one takes its place in its teams: do not give an id twice.
 - **An id is told by its case,** but a UUID is kept in lower case. Where the ids are any text, a team with a UUID in upper case is refused by `teamCreate`, and an account with one is in no team.
-- **An entity renamed** with [`previousNames`](schema-evolution.md#appmigrate) moves its members, invitations or keys only with `destructive: true`: `app.migrate` refuses to leave them under the old name, from where a removed one would come back.
+- **An entity renamed** with [`previousNames`](schema-evolution.md#appmigrate) moves its members, invitations or keys only with `destructive: true`: `app.migrate` refuses to leave them under the old name, from where a removed one would come back. The option counts for the whole call, and also drops the stored keys no entity declares any more: run it with `mode: "check"` first and read `removedKeys`, or name the `entities`.
+- **With `scans: "reject"`** on the repository of members or of invitations, give each an [index](repositories.md#indexes) `{ where: ["teamId"] }`, which `teamCreate` and the removals read by, and the invitations `{ where: ["email"], orderBy: "expiresAt" }` for `teamInvitations`. The unique keys of the plugins serve the other reads. An index on `["teamId", "role"]` alone is not enough.
 - **Renaming a role** is a change of data: update the rows and the declaration together. Until then the members with the old name hold nothing.
 - **A table that exists** needs `membership` filled before it is unique: it is `JSON.stringify([teamId, memberId])`, both as text, with a UUID in lower case.
 - **Scopes in a token** keep their value until it expires, in every tenant. Keep roles out of it, and use [`auth.team`](#the-role-in-the-rest-of-the-api).

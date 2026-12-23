@@ -1513,7 +1513,7 @@ export type TeamInviteSendMaker = <
 	{ readonly repository: Repository }
 >;
 
-/** `teamInvitations`: the open invitations of the caller, whose email is proven. Experimental. */
+/** `teamInvitations`: a page of the open invitations of the caller, whose email is proven. Experimental. */
 export type TeamInvitationsMaker = <
 	Repository extends AnyRepository,
 	const Options extends Omit<TeamOptions<Repository>, "as"> & StdNoHookOptions,
@@ -1525,7 +1525,10 @@ export type TeamInvitationsMaker = <
 		readonly show?: readonly Shown[];
 	},
 ) => StepsUseCaseConstructor<
-	Record<never, never>,
+	{
+		readonly limit: OptionalProperty<typeof Integer>;
+		readonly after: OptionalProperty<typeof StringProperty>;
+	},
 	{
 		readonly items: IBlueprintList<
 			IBlueprint<
@@ -1543,6 +1546,7 @@ export type TeamInvitationsMaker = <
 						})
 			>
 		>;
+		readonly next: OptionalProperty<typeof StringProperty>;
 	},
 	{ readonly repository: Repository },
 	{ readonly [Key in CallerKey<Options>]: typeof OwnerId }

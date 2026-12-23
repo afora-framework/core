@@ -71,7 +71,14 @@ function declare({ verified = true }: { readonly verified?: boolean } = {}) {
 	});
 	const Invitations = repositoryOf({
 		entity: Invitation,
-		actions: ["findById", "findMany", "create", "update", "delete"],
+		actions: [
+			"findById",
+			"findMany",
+			"findCursor",
+			"create",
+			"update",
+			"delete",
+		],
 	});
 	const TeamInvitations = repositoryOf({
 		entity: Invitation,
@@ -573,7 +580,14 @@ describe("teamJoin (#643)", () => {
 		});
 		const Letters = repositoryOf({
 			entity: Letter,
-			actions: ["findById", "findMany", "create", "update", "delete"],
+			actions: [
+				"findById",
+				"findMany",
+				"findCursor",
+				"create",
+				"update",
+				"delete",
+			],
 		});
 		const Other = teamOf({
 			...one.settings,
@@ -692,7 +706,14 @@ describe("teamJoin (#643)", () => {
 		) {}
 		const Names = repositoryOf({
 			entity: Named,
-			actions: ["findById", "findMany", "create", "update", "delete"],
+			actions: [
+				"findById",
+				"findMany",
+				"findCursor",
+				"create",
+				"update",
+				"delete",
+			],
 		});
 		// Nothing gives one its id, so it is refused rather than fail on a call.
 		expect(
@@ -722,7 +743,14 @@ describe("the declaration of invitations (#643)", () => {
 			invitations(
 				repositoryOf({
 					entity: Loose,
-					actions: ["findById", "findMany", "create", "update", "delete"],
+					actions: [
+						"findById",
+						"findMany",
+						"findCursor",
+						"create",
+						"update",
+						"delete",
+					],
 				}),
 			),
 		).toContain("versioned");

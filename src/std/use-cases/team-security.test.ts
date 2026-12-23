@@ -29,10 +29,12 @@ function build({
 	provider = inMemoryProvider(),
 	renamed = false,
 	soft = false,
+	strict = false,
 }: {
 	readonly provider?: ReturnType<typeof inMemoryProvider>;
 	readonly renamed?: boolean;
 	readonly soft?: boolean;
+	readonly strict?: boolean;
 } = {}) {
 	const named = <const Name extends string>(name: Name) =>
 		renamed ? { name: `New${name}`, previousNames: [name] } : { name };
@@ -79,10 +81,30 @@ function build({
 	const Members = repositoryOf({
 		entity: Member,
 		actions: ["findMany", "count", "create", "update", "delete"],
+		...(strict
+			? { scans: "reject" as const, indexes: { byTeam: { where: ["teamId"] } } }
+			: {}),
 	});
 	const Invitations = repositoryOf({
 		entity: Invitation,
-		actions: ["findById", "findMany", "create", "update", "delete"],
+		actions: [
+			"findById",
+			"findMany",
+			"findCursor",
+			"create",
+			"update",
+			"delete",
+			"count",
+		],
+		...(strict
+			? {
+					scans: "reject" as const,
+					indexes: {
+						byEmail: { where: ["email"], orderBy: "expiresAt" },
+						byTeam: { where: ["teamId"] },
+					},
+				}
+			: {}),
 	});
 	const Tokens = repositoryOf({
 		entity: Token,
@@ -300,43 +322,88 @@ describe("the keys of a team that were deleted", () => {
 });
 
 describe("the invitations of a person", () => {
-	test("SEC-93: newer ones never hide an older one", async () => {
-		const { R, open, person, invited, run } = build();
-		const ana = await person("ana");
-		await person("guest");
-		await open(ana, "acme");
-		await open(ana, "noise");
-		await invited("acme", "guest@example.com", 1);
-		for (let index = 0; index < 60; index++) {
-			const { id } = await R.Workspaces.create({
-				id: `w${index}`,
-				title: "w",
-			});
-			await invited(id, "guest@example.com", 2);
+	/** The teams of every page, and how many pages there were. */
+	const walk = async (run: ReturnType<typeof build>["run"], limit?: number) => {
+		const teams: unknown[] = [];
+		let pages = 0;
+		for (let after: string | undefined; ; ) {
+			const page = await run(
+				"mine",
+				{ ...(limit ? { limit } : {}), ...(after ? { after } : {}) },
+				{ context: { userId: "guest" } },
+			);
+			pages++;
+			teams.push(...page.items.map(({ teamId }) => teamId));
+			after = page.next;
+			if (after === undefined) return { teams, pages };
 		}
-		const mine = async () =>
-			(await run("mine", {}, { context: { userId: "guest" } })).items;
-		const items = await mine();
-		expect(items).toHaveLength(50);
-		expect(items[0]?.teamId).toBe("acme");
+	};
+	const noise = async (
+		{ R, invited }: ReturnType<typeof build>,
+		days: number,
+		drop = false,
+	) => {
+		for (let index = 0; index < 60; index++) {
+			const id = `w${index}`;
+			await R.Workspaces.create({ id, title: "w" });
+			await invited(id, "guest@example.com", days);
+			if (drop) await R.Workspaces.delete(id);
+		}
+	};
+
+	test("SEC-93: newer ones never hide an older one from who reads on", async () => {
+		const app = build();
+		const ana = await app.person("ana");
+		await app.person("guest");
+		await app.open(ana, "acme");
+		await app.invited("acme", "guest@example.com", 1);
+		await noise(app, 2);
+		const { teams, pages } = await walk(app.run);
+		expect(new Set(teams).size).toBe(61);
+		expect(teams).toHaveLength(61);
+		expect(teams.at(-1)).toBe("acme");
+		expect(pages).toBe(4);
 	});
 
-	test("SEC-93: those of deleted teams take no place", async () => {
+	test("SEC-93: nor do those that expired, which end the reading", async () => {
+		const app = build();
+		const ana = await app.person("ana");
+		await app.person("guest");
+		await app.open(ana, "acme");
+		await noise(app, -1);
+		await app.invited("acme", "guest@example.com", 1);
+		expect(await walk(app.run, 5)).toEqual({ teams: ["acme"], pages: 1 });
+	});
+
+	test("SEC-93: those of deleted teams are left out, and the pages go on", async () => {
 		for (const soft of [false, true]) {
-			const { R, open, person, invited, run } = build({ soft });
-			const ana = await person("ana");
-			await person("guest");
-			await open(ana, "acme");
-			for (let index = 0; index < 60; index++) {
-				const id = `w${index}`;
-				await R.Workspaces.create({ id, title: "w" });
-				await invited(id, "guest@example.com", 1);
-				await R.Workspaces.delete(id);
-			}
-			await invited("acme", "guest@example.com", 2);
-			const { items } = await run("mine", {}, { context: { userId: "guest" } });
-			expect(items.map(({ teamId }) => teamId)).toEqual(["acme"]);
+			const app = build({ soft });
+			const ana = await app.person("ana");
+			await app.person("guest");
+			await app.open(ana, "acme");
+			await app.invited("acme", "guest@example.com", 1);
+			await noise(app, 2, true);
+			expect(await walk(app.run, 30)).toEqual({ teams: ["acme"], pages: 3 });
 		}
+	});
+});
+
+describe("a team over repositories that refuse scans", () => {
+	test("the documented indexes serve every read of its use cases (#643)", async () => {
+		const app = build({ strict: true });
+		const ana = await app.person("ana");
+		const eve = await app.person("eve");
+		await app.open(ana, "acme");
+		await app.R.Members.create({ teamId: "acme", memberId: eve, role: "boss" });
+		await app.invited("acme", "eve@example.com");
+		const context = { userId: ana, workspaceId: "acme" };
+		const mine = await app.run("mine", {}, { context: { userId: eve } });
+		expect(mine.items).toHaveLength(1);
+		await app.run("role", { memberId: eve, role: "reader" }, { context });
+		await app.run("remove", { memberId: eve }, { context });
+		expect(await app.R.Invitations.count({ where: { teamId: "acme" } })).toBe(
+			0,
+		);
 	});
 });
 

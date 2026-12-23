@@ -155,7 +155,14 @@ const invited = (change: (copy: Any) => void = () => {}): Any => {
 	spec.repositories.Workspaces.actions.push("findMany");
 	spec.repositories.Invitations = {
 		entity: "Invitation",
-		actions: ["findById", "findMany", "create", "update", "delete"],
+		actions: [
+			"findById",
+			"findMany",
+			"findCursor",
+			"create",
+			"update",
+			"delete",
+		],
 	};
 	spec.repositories.TeamInvitations = {
 		entity: "Invitation",
@@ -575,6 +582,24 @@ describe("the keys of a team, and auth.team", () => {
 		...access,
 		scopes,
 		tenant: { context: "workspaceId" },
+	});
+
+	test("SEC-93: teamInvitations needs its invitations in pages", () => {
+		const without = invited((c) => {
+			c.repositories.Invitations.actions =
+				c.repositories.Invitations.actions.filter(
+					(action: string) => action !== "findCursor",
+				);
+		});
+		expect(
+			validateSpec(without, {}, { stages }).some(({ message }) =>
+				message.includes('needs the action "findCursor"'),
+			),
+		).toBe(true);
+		const derived = invited((c) => {
+			delete c.repositories.Invitations.actions;
+		});
+		expect(codes(derived)).toEqual([]);
 	});
 
 	test("SEC-91: restore is refused over the keys of a team", () => {
