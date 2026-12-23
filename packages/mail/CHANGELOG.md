@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.4 — 2026-12-22
 
 - The catalog entry of `smtpMail` states its `methods`, so `check` verifies the `service` steps that call it (#356).
 
