@@ -50,6 +50,13 @@
   ```
 
   A default such as `"7"` or `"true"` is valid JSON without them, and is read as a number or a boolean: set it by hand.
+- `login` and `refresh` count an account that was softly deleted as absent, also when the repository they are given does not declare `deletion: "soft"` (SEC-107).
+- Over HTTP, an operation with an `access` asks who calls before it reads the body, and answers 401 to a caller nobody knows: a body that was not valid JSON, or not a valid form, was a 400, 413 or 415. Scopes and the owner are still checked after the body is read. Four cases read the body first: Fastify, whose own 413, 415 and 400 still come before; Elysia, for a body that is not `multipart/form-data`; a route of `webhooks`, whose signature covers the bytes; and an operation whose `invoke` a transform wraps or replaces (SEC-108).
+- An `offset` of the standard `list` above `Number.MAX_SAFE_INTEGER` is a 400, no longer a 500. The input, and so the OpenAPI document, says that maximum.
+- `@afora/fastify` and `@afora/express` answer a request the framework cannot read with a problem of its own status, no longer a 500: a body over the limit (413), a `content-type` that is not one (415) or a wrong `content-length` (400) on Fastify, and a path that is not valid percent-encoded text (400) on Express.
+- A `limit` or an `offset` of the standard `list` under 0 is a 400, no longer a 500. The input, and so the OpenAPI document, says the `minimum` of both.
+- An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the code `@afora/codegen` generates parses.
+- `register` also refuses the keys that the `token.scopesFrom`, `token.claims` or `token.versionFrom` of a `login` or `refresh` reads when the two are given different classes of one entity: one that extends the other, or two that extend the same one, with the same `name`. It throws `UseCaseUnavailable` when the second of them is declared, as for one class (SEC-110).
 
 ## 27.1.0-rc.2 — 2026-12-22
 
