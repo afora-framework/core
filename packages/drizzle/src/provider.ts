@@ -30,7 +30,7 @@ import {
 } from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
-import { driverFailure, readFailure, shielded } from "./driver-error";
+import { driverFailure, shielded } from "./driver-error";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
 import {
 	columnNameOf,
@@ -617,18 +617,7 @@ function providerOver(
 		// Synchronous SQLite has one connection, which the transaction holds.
 		if (query[HELD_ROW] === true && mapping.postgres)
 			builder = builder.for("no key update");
-		let rows: Record<string, unknown>[];
-		try {
-			rows = await builder;
-		} catch (error) {
-			throw readFailure(
-				error,
-				context.name,
-				one ? "findOne" : "findMany",
-				getTableName(mapping.table),
-			);
-		}
-		return rows.map(dataFromRow);
+		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 
 	/** Throws when another row holds a unique value of `data`. */

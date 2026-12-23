@@ -147,7 +147,7 @@ export function driverFailure(
 	if (extra.statement !== undefined) details.statement = extra.statement;
 	const message =
 		extra.statement === undefined
-			? reason
+			? `${reason}${adviceOn(reason, code)}`
 			: `${reason} (in: ${capped(extra.statement)})`;
 	const cause = new Error(reason);
 	cause.name = driver?.name ?? "Error";
@@ -181,6 +181,13 @@ function isWrapper(error: Error): boolean {
 	);
 }
 
+/** What a query of the application says beside the error when a table lacks a column. */
+const adviceOn = (reason: string, code: string | undefined): string =>
+	// 42703 is the code of Postgres for a column that does not exist.
+	code === "42703" || /no such column/i.test(reason)
+		? '. The table lacks a column that its Drizzle table has: add it first, with app.migrate({ mode: "apply", lock }) or a migration of your own.'
+		: "";
+
 /** Runs `work`, giving a driver error that leaves it as `driverFailure`. */
 export async function shielded<Result>(
 	source: string,
@@ -192,35 +199,4 @@ export async function shielded<Result>(
 	} catch (error) {
 		throw driverFailure(error, source, operation);
 	}
-}
-
-/** The code of Postgres for a column that does not exist. */
-const UNDEFINED_COLUMN = "42703";
-
-/**
- * `driverFailure` of a read of `table`, which says what to do when the table
- * lacks a column, as before the migration that adds it.
- */
-export function readFailure(
-	error: unknown,
-	source: string,
-	operation: string,
-	table: string,
-): unknown {
-	const failure = driverFailure(error, source, operation);
-	if (failure === error || !(failure instanceof Exception)) return failure;
-	const details = failure.details as DriverFailure;
-	if (
-		details.code !== UNDEFINED_COLUMN &&
-		!/no such column/i.test(failure.message)
-	)
-		return failure;
-	return new Exception<DriverFailure>({
-		layer: ExceptionLayers.Repository,
-		name: UNEXPECTED_ERROR,
-		source,
-		message: `${failure.message}. The table "${table}" lacks a column its Drizzle table has: add it before reading, with app.migrate({ mode: "apply", lock }) or a migration of your own.`,
-		details,
-		cause: failure.cause,
-	});
 }

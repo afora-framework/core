@@ -412,7 +412,7 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 				]) {
 					const message = await messageOf(read);
 					expect(message).toContain(sqlOf("nickName"));
-					expect(message).toContain('The table "user" lacks a column');
+					expect(message).toContain("The table lacks a column");
 				}
 				// With the lock of the shape it has, it is added.
 				await migrate(store, { ...run, from: { User: V1 } });
