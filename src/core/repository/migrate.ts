@@ -288,12 +288,18 @@ function rewriteOf(
 	context: RepositoryContext,
 	versioned: boolean,
 ) {
+	const { transaction } = provider as {
+		transaction?<Result>(
+			run: (tx: IRepositoryProvider) => Promise<Result>,
+			options: { readonly [HeldRow]: true },
+		): Promise<Result>;
+	};
 	const asked = provider.capabilities as
 		| { readonly [ExpectedRow]?: boolean; readonly [HeldRow]?: boolean }
 		| undefined;
 	const compares = asked?.[ExpectedRow] === true;
-	const holds =
-		asked?.[HeldRow] === true && typeof provider.transaction === "function";
+	const hold =
+		asked?.[HeldRow] === true ? transaction?.bind(provider) : undefined;
 	const read = (from: IRepositoryProvider, id: unknown, lock: boolean) =>
 		from.findOne(context, {
 			where: { id },
@@ -307,16 +313,17 @@ function rewriteOf(
 	): Promise<typeof SETTLED | RepositoryData | undefined> => {
 		const byVersion = versioned && typeof row.version === "number";
 		try {
-			const compared = compares && (!holds || canCompare(row));
-			if (!byVersion && !compared && holds) {
-				return await (
-					provider.transaction as NonNullable<typeof provider.transaction>
-				)(async (tx) => {
-					const now = await read(tx, row.id, true);
-					if (now === undefined || !sameStored(now, row, true)) return now;
-					await tx.update(context, write(now));
-					return SETTLED;
-				});
+			const compared = compares && (!hold || canCompare(row));
+			if (!byVersion && !compared && hold) {
+				return await hold(
+					async (tx) => {
+						const now = await read(tx, row.id, true);
+						if (now === undefined || !sameStored(now, row, true)) return now;
+						await tx.update(context, write(now));
+						return SETTLED;
+					},
+					{ [HeldRow]: true },
+				);
 			}
 			await provider.update(
 				context,

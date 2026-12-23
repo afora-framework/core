@@ -125,8 +125,8 @@ function badQuery(reason: string): never {
 
 /**
  * The key of `app.migrate` for a row that stays as it was read until the
- * transaction ends, as `@afora/core` names it: in `capabilities`, and in the
- * query of a `findOne`.
+ * transaction ends, as `@afora/core` names it: in `capabilities`, in the
+ * query of a `findOne`, and in the options of the `transaction` it is read in.
  */
 const HELD_ROW: unique symbol = Symbol.for("afora.repository.heldRow") as never;
 
@@ -134,13 +134,15 @@ const HELD_ROW: unique symbol = Symbol.for("afora.repository.heldRow") as never;
 const WITHOUT_TRANSACTIONS = new Set<unknown>([
 	"NeonHttpSession",
 	"PgRemoteSession",
+	"PrismaPgSession",
 	"SQLiteDOSession",
 	"XataHttpSession",
 ]);
 
 /**
- * Whether a transaction of `exec` holds a row it read: by `FOR UPDATE` on
- * Postgres, and on synchronous SQLite as nothing else runs meanwhile.
+ * Whether a transaction of `exec` holds a row it read: by `FOR NO KEY
+ * UPDATE` on Postgres, which still lets rows that refer to it be inserted,
+ * and on synchronous SQLite as nothing else runs meanwhile.
  */
 function holdsRows(exec: Executor): boolean {
 	if (exec.resultKind === "async") return false;
@@ -583,7 +585,7 @@ function providerOver(
 		if (query.offset) builder = builder.offset(query.offset);
 		// Synchronous SQLite has one connection, which the transaction holds.
 		if (query[HELD_ROW] === true && mapping.postgres)
-			builder = builder.for("update");
+			builder = builder.for("no key update");
 		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 
@@ -910,6 +912,7 @@ function manualConnection(
 	db: Executor,
 	/** Of the transaction it is in: why a savepoint of it could not be undone. */
 	broken?: { by?: { readonly error: unknown } },
+	start: SQL = sql`BEGIN`,
 ): Connection {
 	/** Runs a statement of the transaction; a driver error leaves without the SQL. */
 	const statement = (query: SQL) =>
@@ -921,7 +924,7 @@ function manualConnection(
 		async transaction(work) {
 			const root = broken === undefined;
 			const name = `afora_sp_${++savepoints}`;
-			await statement(root ? sql`BEGIN` : sql.raw(`SAVEPOINT ${name}`));
+			await statement(root ? start : sql.raw(`SAVEPOINT ${name}`));
 			// SQLite ends the whole transaction on some errors: every scope of it
 			// has ended then, as what one wrote would be outside of it.
 			const whole: NonNullable<typeof broken> = broken ?? {};
@@ -1117,14 +1120,22 @@ function singleConnection(
 		return at?.settings === settings ? undefined : at;
 	};
 	const begin = transactionsOver(settings, connection, turns);
+	// It takes its turn to write before it reads: SQLite refuses at once the
+	// write of one that read before another process wrote.
+	const beginHolding = transactionsOver(
+		settings,
+		manualConnection(db, undefined, sql`BEGIN IMMEDIATE`),
+		turns,
+	);
 	const provider = providerOver(settings, db, {
 		guard: async (work) => {
 			const at = joined();
 			return at === undefined ? turns.share(work) : runAt(at, "share", work);
 		},
-		transaction: async (run) => {
+		transaction: async (run, options?: { readonly [HELD_ROW]?: boolean }) => {
 			const at = joined();
-			if (at === undefined) return begin(run);
+			if (at === undefined)
+				return options?.[HELD_ROW] === true ? beginHolding(run) : begin(run);
 			assertOpen(at);
 			const inner = at.connection.through?.(db) ?? at.connection;
 			return transactionsOver(settings, inner, at.turns, at)(run);

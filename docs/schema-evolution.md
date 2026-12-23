@@ -131,16 +131,16 @@ report.entities.Entry;
 
 ### While the application writes
 
-`apply` writes a row only while it is still the row it read. One that changed in between (an `increment`, an `update`, a soft delete) is read again, brought up and tried again, and one deleted for good is skipped, so neither is undone. A row that changes 100 times in a row before it can be written ends the run with `InvalidSchemaMigration`, which names it; run it again. A row already in shape takes no query of its own, and one to rewrite on Postgres takes a transaction, so a backfill there takes about twice as long as one that only writes.
+`apply` writes a row only while it is still the row it read. One that changed in between (an `increment`, an `update`, a soft delete) is read again, brought up and tried again, and one deleted for good is skipped, so neither is undone. A row that changes 100 times in a row before it can be written ends the run with `InvalidSchemaMigration`, which names it; run it again. A row already in shape takes no query of its own, and one to rewrite on Postgres takes a transaction, so a backfill there takes a little over twice as long as one that only writes, and more while other calls keep the database busy: 2 to 6 times as long in our measurements, with 4 to 7 of them writing without a pause. Run a large one in a quiet hour.
 
 How a changed row is told depends on the provider:
 
 | Provider | How |
 | --- | --- |
-| Any with `capabilities.versioning`, for a `versioned` entity | By the version it was read at, 1 for a row stored without one |
+| Any with `capabilities.versioning`, for a `versioned` entity | By the version it was read at, 1 for a row stored without one. A provider of yours must take a missing version as that 1, or the run ends with `InvalidSchemaMigration` |
 | `inMemoryProvider`, `@afora/dynamodb` | The write itself expects the row that was read |
 | `@afora/drizzle` on Postgres and synchronous SQLite | A transaction for each row to rewrite, which holds it and compares it first |
-| Any other: `@afora/drizzle` on an asynchronous SQLite driver (libsql) or on a driver that runs no transaction (`neon-http`, `xata-http`, `pg-proxy`, `durable-sqlite`), a provider of yours | It is not: a write between the read of the page and the rewrite of the row is lost |
+| Any other: `@afora/drizzle` on an asynchronous SQLite driver (libsql) or on a driver that runs no transaction (`neon-http`, `xata-http`, `pg-proxy`, `prisma/pg`, `durable-sqlite`), a provider of yours | It is not: a write between the read of the page and the rewrite of the row is lost |
 
 On a provider of the last line, make the entity [`versioned`](entities.md#turning-versioned-on-for-stored-rows) or stop the writes while `apply` runs. A provider wrapped with [`wrapProvider`](repositories.md#wrapping-a-provider) keeps its line. What stays unseen:
 
