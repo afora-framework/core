@@ -23,8 +23,8 @@ function lessons() {
 }
 
 describe("the page of list", () => {
-	test("refuses a limit under 1 and an offset under 0 as invalid input (#468)", async () => {
-		for (const page of [{ limit: 0 }, { limit: -1 }, { offset: -1 }]) {
+	test("refuses a limit and an offset under 0 as invalid input (#468)", async () => {
+		for (const page of [{ limit: -1 }, { offset: -1 }]) {
 			const failure = await lessons()
 				.run("lessons", page)
 				.catch((error: unknown) => error);
@@ -34,11 +34,11 @@ describe("the page of list", () => {
 
 	test("takes the first values that are valid", async () => {
 		expect(
-			await lessons().run("lessons", { limit: 1, offset: 0 }),
+			await lessons().run("lessons", { limit: 0, offset: 0 }),
 		).toMatchObject({
 			items: [],
 			total: 0,
-			limit: 1,
+			limit: 0,
 			offset: 0,
 		});
 	});

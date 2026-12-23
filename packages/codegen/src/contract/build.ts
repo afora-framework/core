@@ -891,7 +891,7 @@ function list(context: Context): Made {
 		steps,
 		{
 			...parentInput(operation.parents),
-			limit: { type: "integer", with: { min: 1, max: 100 }, optional: true },
+			limit: { type: "integer", with: { min: 0, max: 100 }, optional: true },
 			offset: { type: "integer", with: { min: 0 }, optional: true },
 		},
 		bare
