@@ -43,6 +43,7 @@ import {
 	validateInProject,
 	writeSpec,
 } from "./spec-file";
+import { takingTurns } from "./turns";
 import { typecheck } from "./typecheck";
 
 const json = <T>(schema: TSchema): T => JSON.parse(JSON.stringify(schema)) as T;
@@ -435,7 +436,7 @@ const GENERATE_INPUT = {
 const SPEC_PATH_DESCRIPTION =
 	"The spec to work on: the path, from the project directory, of afora.json (the default) or of a spec it extends, at any depth (e.g. packages/lib/afora.json). A spec it does not extend is refused.";
 
-export const tools: readonly ToolDefinition[] = [
+const definitions: readonly ToolDefinition[] = [
 	{
 		name: "afora_catalog",
 		description:
@@ -815,7 +816,8 @@ export const tools: readonly ToolDefinition[] = [
 				[collection]: { ...(existing ?? {}), [name]: declaration },
 			} as unknown as Spec;
 			const saved = await saveIfValid(project, file, next, {
-				action: existing && name in existing ? "replaced" : "added",
+				action:
+					existing && Object.hasOwn(existing, name) ? "replaced" : "added",
 				kind,
 				name,
 				...(source === "app"
@@ -853,7 +855,7 @@ export const tools: readonly ToolDefinition[] = [
 			const existing = (spec as unknown as Json)[collection] as
 				| Json
 				| undefined;
-			if (!existing || !(name in existing)) {
+			if (!existing || !Object.hasOwn(existing, name)) {
 				throw new ToolError(
 					`There is no ${kind} named "${name}" in ${file.path}.`,
 				);
@@ -1110,3 +1112,8 @@ export const tools: readonly ToolDefinition[] = [
 		},
 	},
 ];
+
+/** The tools of the server; those that write take turns on a project. */
+export const tools: readonly ToolDefinition[] = definitions.map((tool) =>
+	tool.readOnly ? tool : takingTurns(tool),
+);

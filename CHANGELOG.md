@@ -5,6 +5,8 @@
 ### Fixed
 
 - `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
+- `@afora/mcp`: the tools that write (`afora_spec_write`, `afora_spec_upsert`, `afora_spec_remove`, `afora_generate`) take turns on a project, so calls sent in parallel each keep what the others wrote. A call that finds its spec file changed on disk since it read it writes nothing and says so.
+- `@afora/mcp`: `afora_spec_remove` answers that there is no such declaration for a name every object has, such as `toString`, instead of saying it was removed.
 
 ## 27.1.0-rc.2 — 2026-12-22
 
