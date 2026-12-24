@@ -136,6 +136,7 @@ function withFormulas(
 		path,
 		actions,
 		...(access === undefined ? {} : { access }),
+		made: Object.freeze({ ...useCases }),
 		given,
 	});
 }

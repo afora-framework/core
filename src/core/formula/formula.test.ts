@@ -778,6 +778,28 @@ describe("an application with an entity that has formulas", () => {
 		expect(JSON.parse(JSON.stringify(described))).toEqual(described as never);
 	});
 
+	test("an operation written by hand over a resource is not among its actions (#652)", () => {
+		const Posts = postsOf();
+		const Blog = commandOf({
+			name: "Blog",
+			useCases: (ctx) => ({
+				...resourceOf(Posts, { path: "/posts", actions: ["create", "get"] })(
+					ctx,
+				),
+				create: ctx.create(Posts, { name: "WritePost" }),
+			}),
+		});
+		const { commands } = applicationOf({
+			name: "blog",
+			entities: { Post },
+			repositories: { Posts },
+			commands: { Blog },
+		}).describe();
+		expect(commands.Blog?.resources).toEqual({
+			Posts: { path: "/posts", actions: ["get"] },
+		});
+	});
+
 	test("its events are queued with those of the entity (#652)", () => {
 		const doc = new Doc({ title: "a", body: "b" });
 		expect(doc.pullEvents().map(({ name }) => name)).toEqual(["doc.created"]);

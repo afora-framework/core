@@ -16,6 +16,8 @@ export interface ResourceBatch {
 	readonly access?:
 		| AccessDeclaration
 		| Readonly<Record<string, AccessDeclaration | undefined>>;
+	/** Every use case it gave, by operation. */
+	readonly made: Readonly<Record<string, AnyUseCaseClass>>;
 	/** The use cases it gave that come from a formula, or that one added to, by operation. */
 	readonly given: Readonly<
 		Record<

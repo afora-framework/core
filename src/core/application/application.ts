@@ -1667,13 +1667,16 @@ function describeRegistry(
 			? {}
 			: {
 					resources: Object.fromEntries(
-						batches.map(({ repository, path, actions, access }) => [
+						batches.map(({ repository, path, actions, access, made }) => [
 							repositories.get(
 								(inspectRepository(repository) as RepositoryInspection).state,
 							) as string,
 							{
 								path,
-								actions,
+								// One written by hand over it is not of the resource.
+								actions: actions.filter(
+									(action) => command.useCases[action] === made[action],
+								),
 								...(access === undefined ? {} : { access }),
 							},
 						]),
