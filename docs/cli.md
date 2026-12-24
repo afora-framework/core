@@ -284,6 +284,29 @@ Both import your file, as [`extract`](#afora-extract) does. `bunx` alone runs th
 
 `app.start({ lock })` runs the same check in the process, and refuses to start with `SchemaLockMismatch`. See [Schema evolution](schema-evolution.md).
 
+### afora diff
+
+Compares the API of two versions, and says whether each change lets more callers through. It is `diffApi` of the [package](../packages/codegen/README.md#api).
+
+- **Arguments.** `<old> <new>`: two spec files, each read with what it `extends` and valid, or two JSON files of `app.describe()`. The two must be of the same kind.
+- **What it lists.** Operations (`<Command>.<operation>`) added, removed and changed; outputs, repositories, teams, fields that stopped being sensitive, and every other declaration that differs. A renamed operation is one removed and one added.
+- **Effect.** Each change is:
+  - `weaker`: more callers, or more data, get through. An access that went from declared to public or to none; a lost scope, owner, context key (such as one asking for a verified account), tenant or limit, or a looser limit; the option `owner`, `verified`, `attempts`, `sessions` or `team` of a standard use case removed; an operation added, or newly served, with no `access`; an output that no longer requires one; a repository that lost its `scope`; a role of a team that gained a scope; a field no longer `sensitive`.
+  - `unknown`: it may be weaker and cannot be ranked: a value that changed, a step that checks or reads who calls that changed, was removed or runs after a new step, code in place of steps, the stages of an output, an option nothing here knows.
+  - `stronger`: fewer get through.
+  - `neutral`: not about access.
+- **Notes.** Code cannot be compared: a use case with hand-written code on both sides is named in a `note:`, and so are hand-written stages.
+- **`--fail-on`.** `weaker` fails on `weaker` and on `unknown`; `any` fails on any change. Without it the command only reports.
+- **`--format`.** `text` (the default), a line for each change, weakest first; `json`, `{ "changes": [{ "effect", "type", "subject", "name", "detail" }], "notes": [] }`.
+- **Catalog flags.** As in `check`.
+- **Exit.** `0` compared and nothing refused; `1` `--fail-on` refused a change; `2` nothing was compared: wrong usage, a file that cannot be read, an invalid spec or two files of different kinds.
+
+```bash
+bunx afora diff base/afora.json afora.json --fail-on weaker
+```
+
+See [Refuse weaker access in CI](recipes/api-diff.md).
+
 ### afora diagram
 
 Prints a diagram of the application as text, Mermaid or PlantUML, from the spec or from the code. It is `diagramOf` of the [package](../packages/codegen/README.md#api).

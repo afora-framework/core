@@ -251,6 +251,11 @@
 					"type": "recipe"
 				},
 				{
+					"title": "Refuse weaker access in CI",
+					"path": "docs/recipes/api-diff.md",
+					"type": "recipe"
+				},
+				{
 					"title": "Overriding a repository method in a test",
 					"path": "docs/recipes/override-repository-method.md",
 					"type": "recipe"

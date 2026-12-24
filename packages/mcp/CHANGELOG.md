@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_diff`: what changed in the API since an older spec of the project, read-only (#273).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

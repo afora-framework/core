@@ -48,6 +48,8 @@ const BUDGET = {
 		afora_spec_write: 235,
 		afora_generate: 193,
 		afora_diagram: 270,
+		// Raised with afora_diff (#273).
+		afora_diff: 115,
 		// Raised from 165 on purpose: `need` (#465) answers with a card of about
 		// 300 tokens where an agent read a page of thousands.
 		afora_docs: 195,
@@ -118,7 +120,8 @@ const BUDGET = {
 	// Raised from 2_940 with `replace` of afora_spec_upsert (#467).
 	// Lowered from 2_972 with the line on `spec` (#468).
 	// Raised from 2_945 with the kind `view` in the tools that take one (#354).
-	totalTools: 2_955,
+	// Raised with afora_diff (#273).
+	totalTools: 3_065,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).
@@ -138,7 +141,8 @@ const BUDGET = {
 	// Raised with the record plugin of the members of a team (#643).
 	// Raised with `teams` and the use cases that name one (#643).
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	firstCall: 12_475,
+	// Raised with afora_diff (#273).
+	firstCall: 12_585,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -153,7 +157,8 @@ const BUDGET = {
 	// Raised from 4_940 with `replace` of afora_spec_upsert (#467).
 	// Raised from 4_975 with the guide of #371, merged.
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	leanCall: 4_990,
+	// Raised with afora_diff (#273).
+	leanCall: 5_100,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
@@ -165,7 +170,8 @@ const BUDGET = {
 	// Raised from 4_970 with `replace` of afora_spec_upsert (#467).
 	// Raised from 5_005 with the guide of #371, merged.
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	leanCallWithApp: 5_018,
+	// Raised with afora_diff (#273).
+	leanCallWithApp: 5_128,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -348,7 +354,8 @@ const SAMPLE_BUDGET = {
 	// Raised from 5_730 with the names of the email link (#560).
 	// Raised with `teams` and the use cases that name one (#643).
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	leanCallWithCatalog: 6_020,
+	// Raised with afora_diff (#273).
+	leanCallWithCatalog: 6_130,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

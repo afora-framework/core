@@ -21,6 +21,7 @@ interface CommandWords {
 	readonly schema: string;
 	readonly validators: string;
 	readonly client: string;
+	readonly diff: string;
 	readonly diagram: string;
 	readonly init: string;
 	readonly mcp: string;
@@ -118,6 +119,7 @@ export const en: Messages = {
 		schema: "write or check the schema lock",
 		validators: "write validators a client can run without @afora/core",
 		client: "write a typed client of the use cases",
+		diff: "compare the API of two specs or two describe() outputs",
 		diagram: "print a diagram of the application",
 		init: "set up an agent for the project",
 		mcp: "serve the project to agents over MCP",
@@ -201,6 +203,7 @@ export const pt: Messages = {
 		schema: "escreve ou confere o lock do schema",
 		validators: "escreve validadores que um cliente roda sem @afora/core",
 		client: "escreve um cliente tipado dos casos de uso",
+		diff: "compara a API de duas especificações ou de duas saídas de describe()",
 		diagram: "imprime um diagrama da aplicação",
 		init: "configura um agente para o projeto",
 		mcp: "serve o projeto a agentes via MCP",

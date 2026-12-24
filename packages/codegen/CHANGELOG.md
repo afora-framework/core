@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora-codegen diff` and `diffApi`: what changed in the API between two specs or two `describe()` outputs, and whether each change weakens access (#273).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

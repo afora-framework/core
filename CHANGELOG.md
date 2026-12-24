@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Comparing two versions of an API (#273)
+
+- `afora diff <old> <new>` and `afora-codegen diff`: what changed between two specs or two `describe()` outputs, and whether each change lets more callers through. `--fail-on weaker` fails a build on a weaker access, and on one that cannot be ranked. `diffApi` is exported by `@afora/codegen`. See [afora diff](docs/cli.md#afora-diff).
+- The MCP tool `afora_diff` compares an older spec of the project with the current one.
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The fourth beta of 27.2. Every use case of an application can be a list of steps in one `afora.json`: steps call services, go on after an error, count, change part of an entity and answer with a view, and [`examples/rental`](examples/rental/README.md) is a whole application made that way. Two features come ready to declare: API keys, for the programs that call your API, and teams, with members, roles and invitations by email. A use case can also limit how often it is called, and a transaction can hold a row until it ends. API keys, teams, limits, views, `include` and most of the new steps are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). What behaves differently comes first: some specs and declarations that were accepted are now refused, and some generated code changes.

@@ -96,6 +96,16 @@ export const COMMANDS: readonly Command[] = [
 		args: [0, 0],
 	},
 	{
+		name: "diff",
+		owner: "codegen",
+		flags: {
+			...CATALOG,
+			"fail-on": string,
+			format: string,
+		},
+		args: [2, 2],
+	},
+	{
 		name: "diagram",
 		owner: "codegen",
 		flags: {

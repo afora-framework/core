@@ -1,5 +1,6 @@
 import { aforaCatalogTool } from "./tools/catalog";
 import { aforaDiagramTool } from "./tools/diagram";
+import { aforaDiffTool } from "./tools/diff";
 import { aforaDocsTool } from "./tools/docs";
 import { aforaExtractTool } from "./tools/extract";
 import { aforaFromContractTool } from "./tools/from-contract";
@@ -35,6 +36,7 @@ export const tools: readonly ToolDefinition[] = [
 	aforaGenerateTool,
 	aforaProjectTool,
 	aforaDiagramTool,
+	aforaDiffTool,
 	aforaExtractTool,
 	aforaDocsTool,
 ].map((tool) =>
