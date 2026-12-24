@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The standard use cases `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`, and the record plugin `accountLink`, all experimental, are validated (`invalid_generic_option`), generated and extracted back (#666).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

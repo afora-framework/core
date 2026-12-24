@@ -15,6 +15,8 @@ type Json = Record<string, unknown>;
 export const LINK_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 	emailLinkSend: ["findByEmail", "create", "update"],
 	emailLinkFinish: ["findByDigest", "update"],
+	passwordResetSend: ["findBySlot", "create", "update"],
+	passwordResetFinish: ["findByDigest", "update"],
 };
 
 const NAMES = ["emailLinkStart", "emailLinkSend", "emailLinkFinish"];
@@ -27,6 +29,8 @@ export const isEmailLink = (generic: unknown): boolean =>
 const SENDERS: Readonly<Record<string, string>> = {
 	emailLinkStart: "emailLinkSend",
 	teamInvite: "teamInviteSend",
+	passwordResetStart: "passwordResetSend",
+	passwordResetFinish: "passwordResetSend",
 };
 
 /** Whether a use case declaration enqueues the job of its option `job`. */
@@ -148,7 +152,7 @@ export function checkEmailLink(
 		return;
 	}
 
-	checkLinks(String(generic), options.links, scope, invalid);
+	checkLinks(String(generic), "emailLink", options.links, scope, invalid);
 	checkVerified(options, entity, invalid);
 	if (generic === "emailLinkFinish") {
 		if (!isObject(options.token)) {
@@ -349,8 +353,10 @@ function checkRoute(
 	}
 }
 
-function checkLinks(
+/** Checks the option `links`: a repository of a versioned entity with `plugin`. */
+export function checkLinks(
 	generic: string,
+	plugin: string,
 	links: unknown,
 	scope: Scope,
 	invalid: (key: string, message: string) => void,
@@ -359,7 +365,7 @@ function checkLinks(
 	if (named?.kind !== "repository") {
 		invalid(
 			"links",
-			'"links" must name a declared repository of an entity with the plugin "emailLink".',
+			`"links" must name a declared repository of an entity with the plugin "${plugin}".`,
 		);
 		return;
 	}
@@ -367,13 +373,12 @@ function checkLinks(
 	if (
 		entity?.kind === "entity" &&
 		!(
-			Array.isArray(entity.spec.plugins) &&
-			entity.spec.plugins.includes("emailLink")
+			Array.isArray(entity.spec.plugins) && entity.spec.plugins.includes(plugin)
 		)
 	) {
 		invalid(
 			"links",
-			`"links" names "${named.name}", whose entity "${entity.name}" lacks the plugin "emailLink".`,
+			`"links" names "${named.name}", whose entity "${entity.name}" lacks the plugin "${plugin}".`,
 		);
 		return;
 	}

@@ -82,6 +82,7 @@ const OWN_SECRETS: Readonly<Record<string, readonly string[]>> = {
 	changePassword: ["currentPassword", "password"],
 	refresh: ["refreshToken"],
 	emailLinkFinish: ["token", "browser"],
+	passwordResetFinish: ["token", "password"],
 	teamJoin: ["token"],
 };
 
@@ -105,6 +106,7 @@ const ENTITY_KEYS: Readonly<Record<string, readonly string[]>> = {
 	login: ["email"],
 	changePassword: ["id"],
 	emailLinkStart: ["email"],
+	passwordResetStart: ["email"],
 	apiKeyCreate: ["scopes", "expiresAt"],
 	apiKeyRevoke: ["id"],
 };

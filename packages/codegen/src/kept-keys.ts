@@ -2,6 +2,7 @@ import { recordPlugin } from "./catalog";
 
 /** The Std record plugins whose keys an entity cannot open to change, as the core has it. */
 const KEEPING: ReadonlySet<string> = new Set([
+	"accountLink",
 	"apiKey",
 	"emailLink",
 	"teamInvitation",

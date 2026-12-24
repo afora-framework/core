@@ -12,6 +12,7 @@ import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { everyStepOf, isStepOf } from "./nested-steps";
+import { resetAction } from "./password-reset";
 import { isImportObject } from "./provider";
 import { lockOf } from "./read-lock";
 import { scopeOfRepository } from "./repository-scope";
@@ -254,6 +255,10 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 		options.create !== false
 	) {
 		own("create", [...path, "options", "create"]);
+	}
+	if (info.name === "passwordResetFinish") {
+		const repository = scope.decls.get(String(spec.repository));
+		own(resetAction(scope.decls.get(String(repository?.spec.entity))));
 	}
 	// Its `show` reads the teams of the invitations.
 	if (info.name === "teamInvitations" && stringsOf(options.show).length > 0) {

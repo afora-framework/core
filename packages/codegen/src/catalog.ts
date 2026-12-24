@@ -438,6 +438,9 @@ const GENERIC_IDS: Readonly<
 	emailLinkStart: NO_IDS,
 	emailLinkSend: NO_IDS,
 	emailLinkFinish: MAKES,
+	passwordResetStart: NO_IDS,
+	passwordResetSend: NO_IDS,
+	passwordResetFinish: NO_IDS,
 	apiKeyCreate: MAKES,
 	apiKeyRevoke: BY_ID,
 	teamCreate: MAKES,
@@ -506,6 +509,25 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"verified",
 	],
 	emailLinkFinish: ["as", "links", "token", "sessions", "create", "verified"],
+	passwordResetStart: [
+		"job",
+		"expiresIn",
+		"attempts",
+		"before",
+		"dependencies",
+		"throws",
+	],
+	passwordResetSend: [
+		"links",
+		"mail",
+		"url",
+		"from",
+		"subject",
+		"text",
+		"noticeSubject",
+		"noticeText",
+	],
+	passwordResetFinish: ["links", "token", "job"],
 	apiKeyCreate: [
 		"as",
 		"owner",
@@ -619,6 +641,7 @@ export function scalarPluginKeys(name: string): readonly string[] {
 
 /** The keys each Std record plugin fills from the others when they are left out, as the core has it. */
 const DERIVED: Readonly<Record<string, readonly string[]>> = {
+	accountLink: ["slot"],
 	teamInvitation: ["invitation"],
 	teamMember: ["membership"],
 };

@@ -52,7 +52,11 @@ const FIELDS = {
 	browser: "string",
 	requestedAt: "string",
 	verifiedEmail: "email?",
+	sessionVersion: "integer",
 } as const;
+/** The keys an application keeps out of every input. */
+const KEPT = ["verifiedEmail", "sessionVersion"];
+const attempts = { max: 5, window: { minutes: 15 }, by: "email" };
 const ACTIONS = [
 	"create",
 	"findById",
@@ -96,6 +100,17 @@ const OPTIONS: Record<string, Any> = {
 		verified: "verifiedEmail",
 	},
 	emailLinkFinish: { links: "Links", token, verified: "verifiedEmail" },
+	passwordResetStart: { job: "work", attempts },
+	passwordResetSend: {
+		links: "AccountLinks",
+		mail: "mail",
+		url: "https://app.example/reset",
+	},
+	passwordResetFinish: {
+		links: "AccountLinks",
+		token: { versionFrom: "sessionVersion" },
+		job: "work",
+	},
 	apiKeyCreate: { scopes: ["read"] },
 	apiKeyRevoke: {},
 	teamCreate: { team: "Crew" },
@@ -113,11 +128,14 @@ const OPTIONS: Record<string, Any> = {
 const ROUTES: Record<string, object> = {
 	emailLinkStart: { method: "post", path: "/link" },
 	emailLinkFinish: { method: "post", path: "/enter" },
+	passwordResetStart: { method: "post", path: "/reset" },
+	passwordResetFinish: { method: "post", path: "/reset/finish" },
 };
 /** The keys of an input that are not the entity's, and hold no secret. */
 const OWN: Record<string, readonly string[]> = {
 	list: ["limit", "offset"],
 	emailLinkSend: ["email", "browser", "requestedAt"],
+	passwordResetSend: ["email", "requestedAt"],
 	teamInvite: ["email", "role"],
 	teamInviteSend: ["invitationId"],
 	teamInvitations: ["limit", "after"],
@@ -157,8 +175,8 @@ function inCore(
 			{
 				name: "Thing",
 				versioned: true,
-				sensitive: [key, "verifiedEmail"],
-				change: ["title", "note", "verifiedEmail"],
+				sensitive: [key, ...KEPT],
+				change: ["title", "note", ...KEPT],
 				plugins: (ctx: Any) =>
 					(isKeys(name) ? ["apiKey"] : PLUGINS).map((plugin) => ctx[plugin]),
 			},
@@ -191,6 +209,10 @@ function inCore(
 		entity: Link,
 		actions: ["findByEmail", "findByDigest", "create", "update"],
 	});
+	const AccountLinks = (repositoryOf as Any)({
+		entity: entity("AccountLink", ["accountLink"]),
+		actions: ["findBySlot", "findByDigest", "create", "update"],
+	});
 	const People = repository(Person, []);
 	const Members = (repositoryOf as Any)({
 		entity: Member,
@@ -208,7 +230,12 @@ function inCore(
 		],
 	});
 	const mail = serviceOf<{ send(message: unknown): Promise<void> }>("mail");
-	const named: Record<string, unknown> = { Sessions, Links, mail };
+	const named: Record<string, unknown> = {
+		Sessions,
+		Links,
+		AccountLinks,
+		mail,
+	};
 	if (name.startsWith("team")) {
 		named.Crew = (teamOf as Any)({
 			name: "Crew",
@@ -254,8 +281,8 @@ function inSpec(name: string, key: string): string[] {
 			Thing: {
 				fields: FIELDS,
 				versioned: true,
-				sensitive: [key, "verifiedEmail"],
-				change: ["title", "note", "verifiedEmail"],
+				sensitive: [key, ...KEPT],
+				change: ["title", "note", ...KEPT],
 				plugins: isKeys(name) ? ["apiKey"] : PLUGINS,
 			},
 		},
