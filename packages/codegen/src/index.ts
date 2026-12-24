@@ -38,6 +38,17 @@ export {
 	diagramOf,
 } from "./diagram";
 export {
+	API_DIFF_GATES,
+	type ApiChange,
+	type ApiChangeEffect,
+	type ApiDiff,
+	type ApiDiffGate,
+	type ApiDiffSide,
+	apiDiffFails,
+	apiDiffText,
+	diffApi,
+} from "./diff";
+export {
 	type DiscoveredCatalog,
 	type DiscoveredEntry,
 	discoverCatalog,
