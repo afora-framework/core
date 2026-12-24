@@ -8,6 +8,7 @@
 ### Events
 
 - `eventOf(name, Entity, { payload, from, handler })` declares what an event carries: a blueprint, filled from the entity by key, by path or by a function. The payload is made and validated when the event is emitted, and one that does not fit throws `InvalidEventPayload`. `publishEvents` and `outboxEvents` send it as `payload`, with `entity: null`, and `$event` of a subscription reads it. `describe()`, `afora.json` and `afora_project` show it. An event without a payload is as before, and one stored before its payload was declared is still delivered. See [The payload of an event](docs/entities.md#the-payload-of-an-event) (#417).
+- `webhookPublisher({ endpoints, secret })` sends the events of `outboxEvents` and `publishEvents` as webhooks signed by Standard Webhooks, or by HMAC-SHA256 in a header. With the outbox, each endpoint has a delivery of its own, tried again with the same id until it answers with a 2xx. Addresses that are not public, `http:` and redirects are refused. `WebhookEndpoint` and `webhookEndpointsOf` keep the endpoints your users register, each with a secret of its own, by tenant when they have one. Experimental. See [Webhooks](docs/commands.md#webhooks) (#335).
 
 ### Accounts
 
@@ -29,7 +30,6 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 - **A transaction of `@afora/drizzle` takes its connection at its first query,** no longer before the use case runs, on every asynchronous driver. A command with `transaction: true` that validates or calls a service first holds no connection meanwhile, and one that runs no query sends no `BEGIN`. The connection is still held from the first query to the end. A database that cannot be reached is now an error at the first query, and none for a call without one. `drizzleProvider({ transactions: "eager" })` keeps the behavior of before (#604).
 - **A nested transaction of `@afora/drizzle` that nobody waited for rolls back,** and rejects with "The transaction has ended", when the transaction around it ends. Wait for every nested transaction (#604).
 - **Transactions of `@afora/drizzle` no longer share what they undo.** While a nested transaction is open (a `try` step, an attempt of `retry`), the other operations of the transaction around it wait until it ends, and on synchronous SQLite a transaction waits for the operations running outside of it. What the work of the nested one asks of the scope around it runs in the nested one. `providerContract` checks both, so a provider of yours that does not wait fails its new cases.
-- **`@afora/drizzle` on Postgres reads a text in a JSON column as it was stored.** An `OwnerId` or a `ctx.json` that held `"7"` came back as the number 7, `"1e3"` as 1000, and `"true"` or `"null"` failed. A row that an `update` already stored as a number stays one: the README of the package says how to find them. Bun SQL was not affected. `providerContract` has a case for it.
 - **A transaction that Postgres aborted always rejects,** also when the work caught the error of the failed statement and the driver (`pg`) does not report it at the commit. Put what may fail in a `try` step to go on after it.
 - **`now` is a reserved name in steps.** A step that binds it, with `as: "now"` or `item: "now"`, is refused when the use case is declared and by `validateSpec`, with `invalid_step_name`: `$now` is the time of the call. Bind another name (#609).
 - **`{ expr: { ... } }` is a computed value in steps.** An object whose only key is `expr`, and which holds an object there, was a mapping. Data of that shape goes in `{ literal: ... }`. With other keys, or when `expr` holds a reference, a list or a `literal`, it is still a mapping (#609).
@@ -132,10 +132,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 - `@afora/payments`: `stripe` takes a secret key with white space at its end, such as the line break of the file it was read from, and `apiPix` an access token of that kind, as `fetch` and 27.1 do. A line break inside is still refused, and the error does not hold the secret (SEC-75).
 - `init` writes a file in place where its directory takes no new file, or where it cannot be renamed over, and the file it writes beside one that is there never has a more open mode.
 - `@afora/drizzle` on Postgres: an id, a `where` value or a cursor beyond the range of its integer column, 64-bit ones included, is compared as a number no row holds: it finds none, in reads and as the id of `update`, `delete`, `increment` and `patch`. The query failed, with a 500. A value being written is still refused by the database.
-- `@afora/drizzle`: on synchronous SQLite, two providers over one client share its transactions: a write through one stays out of a transaction of the other. The DDL of `app.migrate` and its journal wait for an open transaction too.
-- In memory, a nested transaction that nobody waited for rejects with "The transaction has ended" when the one around it ends first, as on SQLite and Postgres. It resolved, and what it wrote was lost.
 - `app.migrate({ mode: "apply" })` rewrites a row only while it is still the row it read: one written in between is read again and brought up, and one deleted for good is skipped instead of ending the run. On a provider without row locks (libsql, a driver that runs no transaction, a provider of yours) this holds for `versioned` entities only, but for the first `increment` of a row stored without a version: see [While the application writes](docs/schema-evolution.md#while-the-application-writes).
-- For a `versioned` entity, `app.migrate` now gives an expected version of 1 for a row stored without one. A custom provider with `capabilities.versioning` must take a missing version as 1, as `providerContract` asks; one that does not ends the run with `InvalidSchemaMigration`.
 - `@afora/drizzle` on SQLite: a `numeric` column with `mode: "bigint"` is read with all its digits, `app.migrate` works on `sqlite-proxy`, and a query over a table that lacks a column says to add it first. An `increment` with `create` on an entity that expires works with a `casing`.
 - The guides say which lock `app.migrate` takes: that of the version in production, not the one just written ([From commit to production](docs/schema-evolution.md#from-commit-to-production)).
 - `check` refuses, with `invalid_args`, an option other than `lock` in the `args` of a `find` by `findById` or `findBy<Key>`, such as `withDeleted`: the repository refused it on every call. Read a deleted row with `findMany` and a `where`.
@@ -152,11 +149,7 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 - An entity with the record plugin `emailLink` cannot list `email` in `change` (`InvalidRecordDeclaration`) (#560).
 - `app.migrate({ mode: "apply" })` refuses, before any write, to move the rows of an entity of the application to another that lists its name in `previousNames`, when both have a repository on the same provider (`InvalidSchemaMigration`), and `check` says so in its `notes`. `specWarnings` tells it with the new warning `previous_name_in_use`, and the spec stays valid. In a rename, remove the old entity from the application, migrate, then remove the name; if they are two entities, remove the name from `previousNames` (#642).
 - `app.start()` called while `app.stop()` is under way no longer waits for the `close` of the last provider, which may never end or may await that start: it waits for the deliveries under way, then makes a new provider when it is made on start (`providerFrom`). One given as an object is closed by the stop under way: await `app.stop()` before the start. `app.stop()` closes every provider, also when the `close` of one fails, and then throws that failure (#484).
-- `auth.check` also reads `deletedAt` of the entity (SEC-89).
 - The `generation` of the record plugin `session` is sensitive: the standard `update` over the sessions no longer takes it as input, and responses mask it. An `update` over an entity with no other change key, and a `list` whose `where` names it, are refused when they are declared. In TypeScript, `generation` is among the sensitive keys of `SessionRecord` (SEC-109).
-- An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the code `@afora/codegen` generates parses.
-- `@afora/fastify` and `@afora/express` answer a request the framework cannot read with a problem of its own status, no longer a 500: a body over the limit (413), a `content-type` that is not one (415) or a wrong `content-length` (400) on Fastify, and a path that is not valid percent-encoded text (400) on Express.
-- An `offset` of the standard `list` above `Number.MAX_SAFE_INTEGER` is a 400, no longer a 500. The input, and so the OpenAPI document, says that maximum.
 - Over HTTP, an operation with an `access` asks who calls before it reads the body, and answers 401 to a caller nobody knows: a body that was not valid JSON, or not a valid form, was a 400, 413 or 415. Scopes, the tenant and the owner are still checked after the body is read. Four cases read the body first: Fastify, whose own 413, 415 and 400 still come before; Elysia, for a body that is not `multipart/form-data`; a route of `webhooks`, whose signature covers the bytes; and an operation whose `invoke` a transform wraps or replaces (SEC-108).
 - `login`, `refresh`, `emailLinkSend` and `emailLinkFinish` count an account that was softly deleted as absent, also when the repository they are given does not declare `deletion: "soft"`; `emailLinkFinish` makes no other account for its email (SEC-107).
 - `teamRole` gives a member the new role while other calls write the same member: it holds the row when the repository of the members has `findById`, and tries more times when it does not (SEC-100).
@@ -166,7 +159,6 @@ The fourth beta of 27.2. Every use case of an application can be a list of steps
 - Under `strictSteps`, `{ and: [{ exists: "$found" }, { eq: [...] }] }` says that `$found` is there, as an `and` of only `exists` did. So do `ensure: "exists"` for a path (`"$input.nick"`), an `exists` of an item of a list (`"$found.0"`) and a `cases` whose `absent` returns, for the steps after (#295).
 - A standard use case keeps on its input what the entity declares `sensitive`: a job, a schedule, `limits` and `idempotent` refuse such a key as they do in a use case written by hand, and the password or the token that `login`, `changePassword`, `refresh` and `logout` take. The keys an input has of its own, as the `limit` of `list` or the `email` of `teamInvite`, are not the entity's. An `idempotent` `create` that takes a sensitive key now throws `InvalidUseCaseDeclaration` (SEC-96).
 - A view masks what its source declares sensitive, and gives none of it to a function, also when the record that declares it comes after the view, and when its source is or holds another view. What `join` or `sliceOf` makes from a view keeps the fields the view had at that moment. An output checks the keys of `limits` again, for the same reason (SEC-97).
-- `register` also refuses the keys that the `token.scopesFrom`, `token.claims` or `token.versionFrom` of a `login` or `refresh` reads when the two are given different classes of one entity: one that extends the other, or two that extend the same one, with the same `name`. It throws `UseCaseUnavailable` when the second of them is declared, as for one class (SEC-110).
 - The same classes count as one entity in what else a use case remembers of it: `register` and `create` refuse the key that `verified` of an email link names; the tenant that the API keys of an entity belong to is asked for; two classes that extend the same one cannot be the members, or the invitations, of two teams; and `logout` with `sessions` ends a session that a `login` over another of them opened, where it threw `UseCaseUnavailable` (SEC-110).
 - The standard `list` takes a `limit` of 0 again, for an empty page with its `total`. The steps `@afora/codegen` writes for a list from an HTTP contract take it too.
 
@@ -481,11 +473,82 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5), with version 2 of the checks. On brief 2 it held every invariant in 15 of 15 runs, where afora did in 14 of 15; on brief 3 in 0 of 15, where afora did in 14 of 15, with undeclared keys its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
 - `--context cold` measures [a cold start](examples/agent-built/README.md#a-cold-start), with only the instructions of the MCP server (#462). Its target is not measured yet. Each run records its commit and whether the server repairs specs.
 - A tool input that does not parse, or does not match the schema of its tool, is answered with an error and the run goes on; before, one that did not parse ended the run (#441). Each run records the version of its harness, and no published run was scored again.
-## Unreleased
+
+## 27.1.0-rc.3 — 2026-12-23
+
+The third release candidate of 27.1. It fixes what could lose or change stored data in transactions, `app.migrate` and `increment`, and bugs of sign-in, HTTP, the MCP server and Stripe. One declaration of the public API changes: `generation` of a session is sensitive. A database that `app.migrate` changed with `migrations: "apply"` may need a repair: see "To repair" below.
 
 ### Fixed
 
+- `auth.check` also reads `deletedAt` of the entity (SEC-89).
+- `validateSpec` refuses a standard `refresh` whose `token` has no `refresh`, with `invalid_generic_option` at `useCases.<Name>.options.token`. Before, only the type check of the generated code and its load told it (#553).
+- `app.start()` called while `app.stop()` is under way starts the application again, with a new provider when it is made on start (`providerFrom`), and `app.stop()` called while `app.start()` is under way leaves `app.started` as `false`. Before, both could leave `started: true` with the provider of `providerFrom` closed. A provider given as an object is closed by the stop under way: await `app.stop()` before the start. `app.stop()` closes every provider, also when the `close` of one fails, and then throws that failure.
+- `app.migrate({ mode: "apply" })` refuses, before any write, to move the rows of an entity of the application to another that lists its name in `previousNames`, when both have a repository on the same provider (`InvalidSchemaMigration`). In a rename, remove the old entity from the application, migrate, then remove the name; if they are two entities, remove the name from `previousNames`.
+- `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of an integer `multipleOf` (`InvalidRepositoryIncrement`, answered with 400). It was stored, and the row could no longer be read.
 - `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
+- **Transactions of `@afora/drizzle` no longer share what they undo.** While a nested transaction is open, the other operations of the transaction around it wait until it ends, and on synchronous SQLite a transaction waits for the operations running outside of it. What the work of the nested one asks of the scope around it runs in the nested one. A nested one still open when the one around it ends is rejected and rolled back: wait for every nested transaction. `providerContract` checks the first two, so a provider of yours that does not wait fails its new cases.
+- `@afora/drizzle`: a transaction that Postgres aborted always rejects, also when the work caught the error of the failed statement and the driver (`pg`) does not report it at the commit.
+- `@afora/drizzle`: on synchronous SQLite, two providers over one client share its transactions: a write through one stays out of a transaction of the other. The DDL of `app.migrate` and its journal wait for an open transaction too.
+- In memory, a nested transaction that nobody waited for rejects with "The transaction has ended" when the one around it ends first, as on SQLite and Postgres. It resolved, and what it wrote was lost.
+- `@afora/drizzle` on Postgres: an id, a `where` value or a cursor beyond the range of its integer column, 64-bit ones included, is compared as a number no row holds: it finds none, in reads and as the id of `update`, `delete` and `increment`. The query failed, with a 500. A value being written is still refused by the database.
+- `app.migrate({ mode: "apply" })` rewrites a row only while it is still the row it read: one written in between is read again and brought up, and one deleted for good is skipped instead of ending the run. On a provider that cannot compare or hold a row (libsql, a driver without transactions, a provider of yours) this holds for `versioned` entities only, but for the first `increment` of a row stored without a version: see [While the application writes](docs/schema-evolution.md#while-the-application-writes).
+- For a `versioned` entity, `app.migrate` now gives an expected version of 1 for a row stored without one. A custom provider with `capabilities.versioning` must take a missing version as 1, as `providerContract` asks; one that does not ends the run with `InvalidSchemaMigration`.
+- **`@afora/drizzle` on Postgres reads a text in a JSON column as it was stored.** An `OwnerId` or a `ctx.json` that held `"7"` came back as the number 7, `"1e3"` as 1000, and `"true"` or `"null"` failed. A row that an `update` already stored as a number stays one: the README of the package says how to find them. Bun SQL was not affected. `providerContract` has a case for it.
+- **`app.migrate` over `@afora/drizzle` changes the columns the application uses.** With `migrations: "apply"`, it follows the `casing` of the database, never drops nor renames a column another key uses, fills an added column with its `sql` default, and gives a unique key its index also when another table has one of the same name. A table that lacks a column the plan does not add is refused, where it was reported as up to date: from the first change of an entity on, give `app.migrate` the `lock` of the shape the tables have. On SQLite a read of such a table is an error too, and so is `app.migrate({ mode: "check" })`, which may have told the rows were up to date: check after the columns are added. It gave the name of the column as its value. See its [CHANGELOG](packages/drizzle/CHANGELOG.md).
+- **To repair:** a database that `app.migrate` changed through `@afora/drizzle` 27.1.0-rc.2 or earlier, with `migrations: "apply"` or a file it wrote. The journal has the plan as applied, so `app.migrate` does not make the change again. Look first at what the table has (`PRAGMA table_info("user")` and `PRAGMA index_list("user")` on SQLite, `\d "user"` in `psql`), and run only the lines that apply: most databases need none.
+
+  When the Drizzle instance has a `casing`, a column or a unique index may be under the name of the key instead of that of the column. On SQLite such an index lets the table take one row only. On Postgres there is no such index: a plan with a unique key failed and was undone whole, its columns included. For a key `taxId` of `user` that became unique, with `snake_case`:
+
+  ```sql
+  DROP INDEX IF EXISTS "user_taxId_unique";
+  CREATE UNIQUE INDEX IF NOT EXISTS "user_tax_id_unique" ON "user" ("tax_id");
+  ```
+
+  For a key `nickName` that was added:
+
+  ```sql
+  ALTER TABLE "user" RENAME COLUMN "nickName" TO "nick_name";
+  ```
+
+  With or without a `casing`, the rows stored before a column with a default was added may hold that default in the wrong form. An `sql` default is a text that starts with `{"decoder"`. For a column `region` whose default is `'eu'`:
+
+  ```sql
+  UPDATE "user" SET "region" = 'eu' WHERE "region" LIKE '{"decoder"%';
+  ```
+
+  On SQLite alone, a `Date` in an `integer` column is an ISO text. For a column `since` with `mode: "timestamp"`, and one `seen_at` with `mode: "timestamp_ms"`:
+
+  ```sql
+  UPDATE "user" SET "since" = CAST(strftime('%s', "since") AS INTEGER) WHERE typeof("since") = 'text';
+  UPDATE "user" SET "seen_at" = CAST(round((julianday("seen_at") - 2440587.5) * 86400000) AS INTEGER) WHERE typeof("seen_at") = 'text';
+  ```
+
+  And a string default of a JSON column is stored without its quotes. For a column `theme`:
+
+  ```sql
+  UPDATE "user" SET "theme" = json_quote("theme") WHERE NOT json_valid("theme");
+  ```
+
+  A default such as `"7"` or `"true"` is valid JSON without them, and is read as a number or a boolean: set it by hand.
+- `login` and `refresh` count an account that was softly deleted as absent, also when the repository they are given does not declare `deletion: "soft"` (SEC-107).
+- Over HTTP, an operation with an `access` asks who calls before it reads the body, and answers 401 to a caller nobody knows: a body that was not valid JSON, or not a valid form, was a 400, 413 or 415. Scopes and the owner are still checked after the body is read. Four cases read the body first: Fastify, whose own 413, 415 and 400 still come before; Elysia, for a body that is not `multipart/form-data`; a route of `webhooks`, whose signature covers the bytes; and an operation whose `invoke` a transform wraps or replaces (SEC-108).
+- An `offset` of the standard `list` above `Number.MAX_SAFE_INTEGER` is a 400, no longer a 500. The input, and so the OpenAPI document, says that maximum.
+- `@afora/fastify` and `@afora/express` answer a request the framework cannot read with a problem of its own status, no longer a 500: a body over the limit (413), a `content-type` that is not one (415) or a wrong `content-length` (400) on Fastify, and a path that is not valid percent-encoded text (400) on Express.
+- A `limit` or an `offset` of the standard `list` under 0 is a 400, no longer a 500. The input, and so the OpenAPI document, says the `minimum` of both.
+- An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the code `@afora/codegen` generates parses.
+- `register` also refuses the keys that the `token.scopesFrom`, `token.claims` or `token.versionFrom` of a `login` or `refresh` reads when the two are given different classes of one entity: one that extends the other, or two that extend the same one, with the same `name`. It throws `UseCaseUnavailable` when the second of them is declared, as for one class (SEC-110).
+- `@afora/mcp`: the tools that write (`afora_spec_write`, `afora_spec_upsert`, `afora_spec_remove`, `afora_generate`) take turns on a project, so calls sent in parallel each keep what the others wrote. A call that finds its spec file changed on disk since it read it writes nothing and says so, and so does one that the client cancelled or gave up on while it waited. The type check of `afora_generate` holds nobody, and a `dryRun` does not wait.
+- `@afora/mcp`: a type check or an import of the application that times out ends then, also when a process it started is still running.
+- `@afora/mcp`: `afora_spec_remove` answers that there is no such declaration for a name every object has, such as `toString`, instead of saying it was removed.
+- `afora init` and `afora-codegen init` refuse a file whose `afora:begin` and `afora:end` markers are not exactly one pair, in order, and write nothing. Before, with a marker given twice, the text between them was replaced.
+- `afora init` and `afora-codegen init` write each file beside the old one and rename it over it, keeping its mode, so a run that stops midway leaves no file cut short.
+- `@afora/payments`: `verifyWebhook` of the Stripe adapter gives no event for one of the other mode than the secret key, live or test (SEC-74). An application that receives test events with a live key, or live ones with a test key, needs an endpoint and an adapter for each mode. The docs say how to tell an event of a connected account. See [Webhooks](docs/payments.md#webhooks).
+- `@afora/payments`: `stripe` refuses a secret key that a header does not take, with `InvalidPaymentDeclaration`, when it is made, and `apiPix` an access token of that kind when it receives it. Neither error holds the secret (SEC-75). White space at the end of either is left out, as before.
+- `@afora/payments`: a Stripe subscription that is `incomplete_expired` is `cancelled`, no longer `incomplete`: it is final.
+
+### Changed
+
+- **Change of behavior:** the `generation` of the record plugin `session` is sensitive. The standard `update` over the sessions no longer takes it as input, and responses mask it (`"********"`), where they gave the number. An `update` over an entity with no other change key, and a `list` whose `where` names it, are refused when they are declared (`UseCaseUnavailable`). In TypeScript, `generation` is among the sensitive keys of `SessionRecord`. `login`, `refresh` and `logout` with `sessions`, and `session.generation` in your own code, are as they were (SEC-109).
 
 ## 27.1.0-rc.2 — 2026-12-22
 

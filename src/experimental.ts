@@ -297,6 +297,31 @@ export {
 // promote when: two instances on a Postgres server have run it in CI for one
 // minor release without a change to the stored shape.
 export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";
+// promote when: an application has sent webhooks through the outbox for one
+// minor release without a change of shape.
+export {
+	WebhookEndpoint,
+	webhookEndpointOf,
+	webhookEndpointsOf,
+} from "./std/webhooks/endpoint";
+// promote when: with `webhookPublisher`, what it raises.
+export {
+	InvalidWebhookEndpoint,
+	InvalidWebhookPublisher,
+	WebhookDeliveryFailed,
+} from "./std/webhooks/exceptions";
+// promote when: with `outboxEvents`, once an application has sent webhooks
+// through it for one minor release without a change of shape.
+export { webhookPublisher } from "./std/webhooks/publisher";
+// promote when: with `webhookPublisher`, what it and its endpoints take.
+export type {
+	WebhookEndpointSettings,
+	WebhookEndpoints,
+	WebhookEndpointsOptions,
+	WebhookFetch,
+	WebhookPublisherOptions,
+	WebhookTarget,
+} from "./std/webhooks/types/webhooks.interface";
 // promote when: with `Delivery`, to `@afora/core/testing`, once a provider
 // outside this repository runs it.
 export {

@@ -7087,7 +7087,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 155 exports.
+Tier: experimental (may change in any release). 168 exports.
 
 ### AccountEmailNotSent
 
@@ -7482,6 +7482,20 @@ An idempotency key that cannot be one: empty, too long, or too short for a calle
 `teamOf` was given what cannot be a team: a repository it cannot use, an
 entity without the record plugin, or roles that contradict each other.
 `source` is the name of the team.
+
+### InvalidWebhookEndpoint
+
+*const* · tier: experimental · `import { InvalidWebhookEndpoint } from "@afora/core/experimental"`
+
+A webhook is not sent to this endpoint: its address is not public, it is not
+`https:`, or it is no URL. `details.host` has the host alone, since a path or
+a query may hold a token.
+
+### InvalidWebhookPublisher
+
+*const* · tier: experimental · `import { InvalidWebhookPublisher } from "@afora/core/experimental"`
+
+The options of `webhookPublisher` or of `webhookEndpointsOf` cannot be used; `details.reason` says why.
 
 ### JobCollection
 
@@ -7948,6 +7962,64 @@ Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives i
 
 A mask for values, which have no blueprint to check its keys against.
 
+### WebhookDeliveryFailed
+
+*const* · tier: experimental · `import { WebhookDeliveryFailed } from "@afora/core/experimental"`
+
+An endpoint did not take a webhook: it answered with something other than a
+2xx, too late or not at all. What it said is not here, since it may repeat the
+request: the `lastError` of the delivery keeps the start of it.
+
+### WebhookEndpoint
+
+*class* · tier: experimental · `import { WebhookEndpoint } from "@afora/core/experimental"`
+
+Where the webhooks of an application go, when its users say so: a URL, the
+topics it takes and the secret its requests are signed with. A URL that is
+not `https:`, not public or that holds a user or a password is refused at
+`url`. The secret is generated and
+masked like any sensitive key: give it to its owner once, when the endpoint
+is made.
+
+### WebhookEndpointSettings
+
+*interface* · tier: experimental · `import type { WebhookEndpointSettings } from "@afora/core/experimental"`
+
+What `webhookEndpointOf` takes.
+
+### WebhookEndpoints
+
+*type* · tier: experimental · `import type { WebhookEndpoints } from "@afora/core/experimental"`
+
+Gives the endpoints of an event: their URLs, or a `WebhookTarget` for each.
+With the outbox it is called again on each attempt, and an endpoint it no
+longer gives is not sent to. When the endpoints belong to tenants, give only
+those of the tenant of `event`.
+
+### WebhookEndpointsOptions
+
+*interface* · tier: experimental · `import type { WebhookEndpointsOptions } from "@afora/core/experimental"`
+
+What `webhookEndpointsOf` takes beside the repository.
+
+### WebhookFetch
+
+*type* · tier: experimental · `import type { WebhookFetch } from "@afora/core/experimental"`
+
+The part of `fetch` a webhook is sent with.
+
+### WebhookPublisherOptions
+
+*interface* · tier: experimental · `import type { WebhookPublisherOptions } from "@afora/core/experimental"`
+
+What `webhookPublisher` takes.
+
+### WebhookTarget
+
+*interface* · tier: experimental · `import type { WebhookTarget } from "@afora/core/experimental"`
+
+An endpoint with a name and a secret of its own.
+
 ### apiKeysOf
 
 *function* · tier: experimental · `import { apiKeysOf } from "@afora/core/experimental"`
@@ -8257,6 +8329,48 @@ What a use case plugin reads of `repository`: its entity, its actions and
 a plan of every key, to derive blueprints and steps from. `source` names
 who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 `repository` was not made by `repositoryOf`.
+
+### webhookEndpointOf
+
+*function* · tier: experimental · `import { webhookEndpointOf } from "@afora/core/experimental"`
+
+The class of `WebhookEndpoint` with other settings:
+`class Endpoint extends webhookEndpointOf({ tenant: true }) {}` has the
+required key `tenant`, for a repository with
+`scope: { key: "tenant", context: "shopId" }`.
+
+### webhookEndpointsOf
+
+*function* · tier: experimental · `import { webhookEndpointsOf } from "@afora/core/experimental"`
+
+The `endpoints` of `webhookPublisher` for endpoints kept in a repository of
+`WebhookEndpoint`: `webhookPublisher({ endpoints: webhookEndpointsOf(Endpoints) })`.
+
+An event goes to the active endpoints that take its topic, signed with the
+secret of each. With `tenant`, only to those of the tenant of the event; one
+that names no tenant is refused. After `disableAfter` deliveries given up on
+in a row an endpoint is set inactive; one that is taken starts the count
+again. Only the deliveries of `outboxEvents` count.
+
+### webhookPublisher
+
+*function* · tier: experimental · `import { webhookPublisher } from "@afora/core/experimental"`
+
+A publisher that sends each event to the endpoints of its topic, as a signed
+`POST` of `{ id, type, occurredAt, data }`:
+
+```ts
+webhookPublisher({
+	endpoints: { "orders/*": "https://example.com/hooks" },
+	secret: { env: "WEBHOOK_SECRET" },
+});
+```
+
+With `outboxEvents`, each endpoint has a delivery of its own, tried again
+until it answers with a 2xx, always with the same id. With `publishEvents`,
+each gets one attempt. An address that is not public or not `https:` is
+refused with `InvalidWebhookEndpoint`, and a redirect is not followed. Names
+are not resolved: a public name may still lead to a private address.
 
 ### withFormulaIndexes
 

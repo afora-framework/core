@@ -100,6 +100,13 @@ describe("SEC-74: the origin of a Stripe event", () => {
 		}
 	});
 
+	test("SEC-74: an event that does not say its mode is given, whatever the key", async () => {
+		for (const { livemode: _, ...event } of EVENTS) {
+			const { events } = await deliver(event, { secretKey: LIVE_KEY });
+			expect(events).toHaveLength(1);
+		}
+	});
+
 	test("SEC-74: an event of a connected account gives none by default, with no call", async () => {
 		for (const event of EVENTS) {
 			for (const connectedAccounts of [undefined, false]) {
