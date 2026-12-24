@@ -54,4 +54,5 @@ export const TEMPLATES_DIR = fileURLToPath(
 export const RENAMED: Readonly<Record<string, string>> = {
 	_gitignore: ".gitignore",
 	"_yarnrc.yml": ".yarnrc.yml",
+	_dockerignore: ".dockerignore",
 };

@@ -2265,6 +2265,17 @@ export function dynamoDbProvider(
 			[EXPECTED_ROW]: true,
 		}),
 
+		// What a readiness check asks: a read of a key no item has, which needs
+		// no permission the provider does not use already.
+		async ping() {
+			await db.send(
+				new GetCommand({
+					TableName,
+					Key: { pk: "afora#ping", sk: "afora#ping" },
+				}),
+			);
+		},
+
 		findOne: logged("findOne", async (context, given: ProviderQuery = {}) => {
 			const query = lookupOf(context, given);
 			if (query === undefined) return undefined;
