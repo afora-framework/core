@@ -14,10 +14,6 @@ import { outputValueOf } from "../../core/output/problem";
 import { isProperty } from "../../core/property/is-property";
 import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { recordedClassOf } from "../../core/record/name";
-import { hasPlugin } from "../../core/record/plugin";
-import { RepositoryEntityNotFound } from "../../core/repository/exceptions";
-import { isRepository } from "../../core/repository/repository";
-import { inspectRepository } from "../../core/repository/state";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import { rawTypeOf } from "../../core/schema/schema";
 import {
@@ -34,12 +30,22 @@ import type {
 	UseCaseTargetInfo,
 } from "../../core/use-case/types/plugin.interface";
 import type { AnyExceptionClass } from "../../core/use-case/use-case";
-import { idKeyOf } from "../properties/identity";
 import { StringProperty } from "../properties/primitives";
 import { currentHasher, type PasswordHasher, uuidv7 } from "../runtime";
 import { attemptsContextOf, attemptsOf, passwordAttemptsOf } from "./attempts";
 import { createCompilation } from "./crud";
 import { derivedNote } from "./derived";
+import { deviceOf, type SessionDevice } from "./session-device";
+import {
+	endedSessionsOf,
+	endSession,
+	endSessionsOfAccount,
+	isNotFound,
+	isSessionOf,
+	SESSION_CLAIM,
+	type SessionsRepository,
+	sessionsOf,
+} from "./session-store";
 import {
 	asOf,
 	checkOptions,
@@ -283,9 +289,6 @@ function incrementOf({ dependencies }: RunOptions) {
 	return (id: unknown, key: string) => repository.increment(id, { [key]: 1 });
 }
 
-export const isNotFound = (error: unknown): boolean =>
-	error instanceof Exception && error.is(RepositoryEntityNotFound);
-
 /**
  * `account`, unless it is absent or softly deleted: an entity with a
  * `deletedAt` signs in to nothing, also when its repository does not declare
@@ -325,56 +328,13 @@ const storedVersionOf =
 		return (stored ?? item)[version.key];
 	};
 
-/** The claims of a refresh token issued with `sessions`: its session, the generation it was issued at, and an id of its own. */
-const SESSION_CLAIM = "sid";
+/** The other claims of a refresh token issued with `sessions`: the generation it was issued at, and an id of its own. */
 const GENERATION_CLAIM = "gen";
 const TOKEN_ID_CLAIM = "jti";
-/** What a sessions repository must declare: login creates, refresh reads and adds 1, a reuse and logout delete. */
-const SESSION_ACTIONS = ["create", "findById", "increment", "delete"];
-
-/** A sessions repository, as the steps call it. */
-interface SessionsRepository {
-	create(entity: object): Promise<Record<string, unknown>>;
-	findById(id: unknown): Promise<Record<string, unknown> | undefined>;
-	increment(
-		id: unknown,
-		deltas: Readonly<Record<string, number>>,
-	): Promise<Record<string, unknown>>;
-	delete(id: unknown): Promise<unknown>;
-}
-
 /** What a verified refresh token says: its subject and its claims. */
 interface RefreshCaller {
 	readonly subject: unknown;
 	readonly claims?: Readonly<Record<string, unknown>>;
-}
-
-/**
- * The option `sessions` of `login`, `refresh` and `logout`, checked: a
- * repository of an entity with the `session` plugin, with every action of
- * `SESSION_ACTIONS`. `undefined` without the option.
- */
-export function sessionsOf(
-	target: UseCaseTargetInfo,
-	options: Options,
-): AnyRepository | undefined {
-	const given = options.sessions;
-	if (given === undefined) return undefined;
-	const info = isRepository(given) ? inspectRepository(given) : undefined;
-	if (!info || !hasPlugin(info.entity, "session")) {
-		return target.unavailable(
-			"the option sessions must be a repository of an entity with the session plugin (plugins: (ctx) => [ctx.session])",
-		);
-	}
-	const missing = SESSION_ACTIONS.filter(
-		(action) => !info.actions.includes(action),
-	);
-	if (missing.length > 0) {
-		return target.unavailable(
-			`the repository of the option sessions lacks the action ${missing.map((action) => `"${action}"`).join(", ")} (it needs ${SESSION_ACTIONS.map((action) => `"${action}"`).join(", ")})`,
-		);
-	}
-	return given as AnyRepository;
 }
 
 /**
@@ -405,42 +365,36 @@ function sessionClaimsOf(
 		: undefined;
 }
 
-/** Whether `session` is stored for the subject of `caller`. */
-const isSessionOf = (
-	session: Readonly<Record<string, unknown>> | undefined,
-	caller: RefreshCaller,
-): session is Readonly<Record<string, unknown>> =>
-	session !== undefined &&
-	session !== null &&
-	(typeof caller.subject === "string" || typeof caller.subject === "number") &&
-	idKeyOf(session.subject as string | number) === idKeyOf(caller.subject);
-
-/** Deletes the session `id`; one already gone is no error. */
-async function endSession(
-	repository: SessionsRepository,
-	id: unknown,
-): Promise<undefined> {
-	try {
-		await repository.delete(id);
-	} catch (error) {
-		if (!isNotFound(error)) throw error;
-	}
-	return undefined;
-}
-
 /**
  * The function of a `run` step of `login` that opens a session for the
- * entity that logged in, at generation 0; gives the session stored.
+ * entity that logged in, at generation 0, with what `device` keeps of the
+ * call; gives the session stored.
  */
-const openSession = (
-	item: Readonly<Record<string, unknown>>,
-	{ dependencies }: RunOptions,
-) =>
-	// Its values, not a Session: a scoped repository fills its tenant.
-	(dependencies.sessions as SessionsRepository).create({
-		subject: item.id,
-		generation: 0,
-	});
+const openSessionWith =
+	(device: SessionDevice) =>
+	(
+		item: Readonly<Record<string, unknown>>,
+		{ dependencies, context }: RunOptions & { readonly context: unknown },
+	) =>
+		// Its values, not a Session: a scoped repository fills its tenant.
+		(dependencies.sessions as SessionsRepository).create({
+			...device.keep(context),
+			subject: item.id,
+			generation: 0,
+		});
+
+/** The step that ends every stored session of the account whose id is `id`. */
+export const endStoredSteps = (id: string): Step[] => [
+	{
+		run: "endStoredSessions",
+		fn: (subject: unknown, { dependencies }: RunOptions) =>
+			endSessionsOfAccount(
+				dependencies.sessions as SessionsRepository,
+				subject,
+			),
+		args: [id],
+	},
+];
 
 /**
  * The function of a `run` step of `refresh` that uses the session of a
@@ -461,7 +415,7 @@ const useSession = async (
 	if (!claims) return undefined;
 	const repository = dependencies.sessions as SessionsRepository;
 	const session = await repository.findById(claims.sid);
-	if (!isSessionOf(session, caller)) return undefined;
+	if (!isSessionOf(session, caller.subject)) return undefined;
 	if (session.generation !== claims.gen) {
 		return endSession(repository, claims.sid);
 	}
@@ -495,7 +449,10 @@ const endReusedSession = async (
 	if (!claims) return;
 	const repository = dependencies.sessions as SessionsRepository;
 	const session = await repository.findById(claims.sid);
-	if (isSessionOf(session, caller) && session.generation !== claims.gen) {
+	if (
+		isSessionOf(session, caller.subject) &&
+		session.generation !== claims.gen
+	) {
 		await endSession(repository, claims.sid);
 	}
 };
@@ -534,7 +491,8 @@ const closeSessionOf =
 		if (!caller || !claims) return;
 		const repository = dependencies.sessions as SessionsRepository;
 		const session = await repository.findById(claims.sid);
-		if (isSessionOf(session, caller)) await endSession(repository, claims.sid);
+		if (isSessionOf(session, caller.subject))
+			await endSession(repository, claims.sid);
 	};
 
 /**
@@ -672,6 +630,11 @@ export function tokensOf(
 		);
 	}
 	for (const [, key] of claimKeys) target.field(key);
+	if (sessions && claimKeys.some(([claim]) => claim === SESSION_CLAIM)) {
+		return target.unavailable(
+			`the option token.claims cannot name the claim "${SESSION_CLAIM}" with sessions: the tokens carry their session in it`,
+		);
+	}
 	const jwt = jwtOf(jwtOptions);
 	// A refresh token belongs to the entity it was issued for: the refresh
 	// of another entity sharing the secret refuses it, whatever the ids.
@@ -705,8 +668,9 @@ export function tokensOf(
 			subject: String(entity.id),
 			scopes: [...new Set([...(scopes ?? []), ...(isTexts(held) ? held : [])])],
 			// The access token carries the token version too, for the
-			// auth.check of a sink to compare with the stored one.
-			...(claimKeys.length > 0 || version
+			// auth.check of a sink to compare with the stored one, and its
+			// session, for the use cases that list and end them.
+			...(claimKeys.length > 0 || version || session
 				? {
 						claims: Object.fromEntries([
 							...claimKeys.map(([claim, key]) => [
@@ -716,6 +680,7 @@ export function tokensOf(
 							...(version
 								? [[VERSION_CLAIM, entity[version.key] as number]]
 								: []),
+							...(session ? [[SESSION_CLAIM, session.id as JsonValue]] : []),
 						]),
 					}
 				: {}),
@@ -900,13 +865,15 @@ export function refuseIdempotent(
 /**
  * What a use case that signs in answers for the entity bound as `item`:
  * `{ [as]: item, token?, refreshToken? }`, and the last steps, which open its
- * session, issue its tokens and give them.
+ * session, with what `device` keeps of the call, issue its tokens and give
+ * them.
  */
 export function signedInOf(
 	target: UseCaseTargetInfo,
 	options: Options,
 	tokens: ReturnType<typeof tokensOf>,
 	sessions: AnyRepository | undefined,
+	device: SessionDevice,
 ): {
 	readonly response: UseCaseCompilation["response"];
 	readonly steps: readonly Step[];
@@ -923,7 +890,7 @@ export function signedInOf(
 				? [
 						{
 							run: "openSession",
-							fn: openSession,
+							fn: openSessionWith(device),
 							args: ["$item"],
 							as: "session",
 						},
@@ -973,6 +940,7 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 			"as",
 			"token",
 			"sessions",
+			"device",
 			"attempts",
 			"verified",
 		]);
@@ -986,13 +954,16 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 			"invalid",
 			UseCaseInvalidCredentials,
 		);
-		const signedIn = signedInOf(target, options, tokens, sessions);
+		const device = deviceOf(target, options, sessions);
+		const signedIn = signedInOf(target, options, tokens, sessions, device);
 		const meta = metaOf(target, options, "Login");
 		const attempts = attemptsOf(target, options, meta.name as string);
 		if (tokens) recordVerifier(sessions, target, tokens.verifyRefresh);
 		return {
 			...meta,
-			...attemptsContextOf(attempts),
+			...attemptsContextOf({
+				context: { ...device.context, ...attempts.context },
+			}),
 			blueprint: withSecretKeys(
 				fields(() => ({
 					email: target.field("email").field,
@@ -1057,20 +1028,27 @@ export const changePassword = useCasePluginOf<
 	ChangePasswordMaker
 >("changePassword", {
 	description:
-		"Changes the password of the authenticatable entity of an id, when the current password given matches, and stores it; with token.versionFrom, then adds 1 to its token version, so that no refresh token issued before refreshes.",
+		"Changes the password of the authenticatable entity of an id, when the current password given matches, and stores it; with token.versionFrom, then adds 1 to its token version, so that no refresh token issued before refreshes; with sessions, ends every stored session of the account.",
 	...authenticatable(["findById", "update"]),
 	compile: (target, options) => {
 		checkOptions(target, options, [
 			"as",
 			"owner",
 			"token",
+			"sessions",
 			"attempts",
 			...HOOKS,
 		]);
 		const owner = ownerOf(target, options);
 		const hooks = hooksOf(target, options);
 		const version = versionOptionOf(target, options, "changePassword");
+		const sessions = endedSessionsOf(target, options);
 		const meta = metaOf(target, options, "ChangePassword");
+		if (options.attempts !== undefined && owner === undefined) {
+			return target.unavailable(
+				'the option attempts counts by account, and the id of the account comes from the input: it needs the option owner (owner: { key: "id", context }), or anyone could use up the attempts of someone else',
+			);
+		}
 		const tries = passwordAttemptsOf(
 			target,
 			options.attempts,
@@ -1103,7 +1081,11 @@ export const changePassword = useCasePluginOf<
 			...contextOf(owner),
 			dependencies: joinDependencies(
 				target,
-				{ repository: target.repository, ...tries.dependencies },
+				{
+					repository: target.repository,
+					...(sessions ? { sessions } : {}),
+					...tries.dependencies,
+				},
 				hooks,
 			),
 			errors: distinct(notFound, invalid, ...tries.errors, ...hooks.throws),
@@ -1160,6 +1142,7 @@ export const changePassword = useCasePluginOf<
 							},
 						]
 					: [{ update: "repository", value: "$item", as: "saved" }]),
+				...(sessions ? endStoredSteps("$saved.id") : []),
 				...hooks.after("$saved"),
 				{ return: { [asOf(target, options)]: "$saved" } },
 			],
@@ -1232,7 +1215,7 @@ function versionSteps(
 /** Exchanges a refresh token for new tokens. */
 export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 	description:
-		"Exchanges a refresh token issued by login for a new token and a new refresh token, for the entity it names, if it still exists (and, with token.versionFrom, if the version it carries is the stored one; with token.rotate, it adds 1 to it, so a refresh token is used once; with sessions, it uses the session of the token once and ends it when a refresh token is used again). Experimental.",
+		"Exchanges a refresh token issued by login for a new token and a new refresh token, for the entity it names, if it still exists (and, with token.versionFrom, if the version it carries is the stored one; with token.rotate, it adds 1 to it, so a refresh token is used once; with sessions, it uses the session of the token once and ends it when a refresh token is used again).",
 	requires: { actions: ["findById"] },
 	compile: (target, options) => {
 		checkOptions(target, options, ["token", "sessions"]);
@@ -1259,6 +1242,9 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 		recordVerifier(sessions, target, tokens.verifyRefresh);
 		return {
 			...metaOf(target, options, "Refresh"),
+			// The end of a session whose refresh token was used again stands,
+			// though the refresh is refused.
+			keepsWrites: sessions !== undefined,
 			blueprint: ownInputOf(
 				fields(() => ({ refreshToken: StringProperty })),
 				["refreshToken"],
@@ -1335,7 +1321,7 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
  */
 export const logout = useCasePluginOf<"logout", LogoutMaker>("logout", {
 	description:
-		"Gives an empty token and refresh token: a route whose setCookie sends them removes the cookies. With token.versionFrom, it first adds 1 to the token version of the caller, so that no refresh token issued before refreshes; an access token stays valid until it expires. With sessions, it takes the refresh token and ends its session only. Experimental.",
+		"Gives an empty token and refresh token: a route whose setCookie sends them removes the cookies. With token.versionFrom, it first adds 1 to the token version of the caller, so that no refresh token issued before refreshes; an access token stays valid until it expires. With sessions, it takes the refresh token and ends its session only.",
 	compile: (target, options) => {
 		checkOptions(target, options, ["token", "owner", "sessions"]);
 		refuseIdempotent(target, options);

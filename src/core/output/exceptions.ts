@@ -52,13 +52,20 @@ export const Unauthenticated = exceptionOf({
  * in, or a use case it runs would work in another one than the one checked
  * (`"tenant"`), or is not the owner (`"owner"`), or
  * nothing says whose count a `limits` of the operation is (`"limit"`), or is
- * an API key that asks for another one (`"apiKey"`). A 403.
+ * an API key that asks for another one, or for the sessions of a person
+ * (`"apiKey"`), or calls with no session to keep (`"session"`). A 403.
  */
 export const Forbidden = exceptionOf({
 	layer: ExceptionLayers.Output,
 	name: "Forbidden",
 	message: (_details: {
-		readonly reason: "scope" | "owner" | "tenant" | "limit" | "apiKey";
+		readonly reason:
+			| "scope"
+			| "owner"
+			| "tenant"
+			| "limit"
+			| "apiKey"
+			| "session";
 		readonly scopes?: readonly string[];
 	}) => "The caller may not do this.",
 });

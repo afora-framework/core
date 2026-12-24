@@ -17,6 +17,14 @@
 - **A verified email:** the record plugin `verifiable` adds the optional `emailVerifiedAt`, and `emailVerifyStart`, `emailVerifySend` and `emailVerifyFinish` set it with a link or a short code. `changeEmail` keeps the address of an account until the new one is verified, and counts wrong passwords by account. The entity of the accounts must be `versioned`. `register` takes `verify`, and `login` takes `verified`. An entity without the plugin has no new column. Experimental. See [A verified email](docs/auth.md#a-verified-email) (#667).
 - `changePassword` takes `attempts: { max, window }`, which counts the wrong passwords given for an account and answers a 429 past `max`. Without it nothing changes. Experimental (#667).
 - `access: { verified: true }` is for a caller whose email is verified; any other gets a 403, `EmailNotVerified`. The option `auth.verified` of the HTTP sinks names the repository of the accounts, and an authenticator may give `emailVerified`. Experimental (#667).
+- **The sessions of a caller:** `sessionList` shows where an account is signed in, `sessionRevoke` ends one session and `sessionRevokeAll` ends them all, or all but the one that calls. None gives a token, and a session of another account is a 404. `device` of `login` and `emailLinkFinish` keeps the user agent, and the address if you ask for it, with the record plugin `sessionDevice`. Experimental. See [The sessions of a caller](docs/auth.md#the-sessions-of-a-caller) (#669).
+- **The sessions of `login`, `refresh` and `logout` are stable:** the option `sessions`, the record plugin `session` and the option `token`. [Sessions that are stable](docs/api-tiers.md#sessions-that-are-stable) says what that covers (#669). What changed since they were experimental:
+  - `StdTokenOptions` is imported from `@afora/core`, no longer from `@afora/core/experimental`.
+  - The access token carries the session in the claim `sid`, and `token.claims` cannot name `sid` with `sessions`.
+  - In a command with `transaction: true`, the session of a refresh token used again ends, though the refresh is refused. It was rolled back with the refusal.
+  - An entity cannot list `subject` of the plugin `session` in its `change`.
+- `changePassword` and `passwordResetFinish` take `sessions`, which ends every stored session of the account. Experimental (#669).
+- `changeEmail`, and `changePassword` with `attempts`, need `owner`, since they count the wrong passwords of the account the input names (#669).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

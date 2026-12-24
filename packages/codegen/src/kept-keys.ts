@@ -5,6 +5,8 @@ const KEEPING: ReadonlySet<string> = new Set([
 	"accountLink",
 	"apiKey",
 	"emailLink",
+	"session",
+	"sessionDevice",
 	"teamInvitation",
 	"teamMember",
 	"verifiable",

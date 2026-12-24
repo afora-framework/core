@@ -226,7 +226,7 @@ export function useCasePluginOf<
 				},
 			});
 		}
-		const { index, versioned, postOnly, ...settings } = compile(
+		const { index, versioned, postOnly, keepsWrites, ...settings } = compile(
 			target,
 			options,
 		);
@@ -259,6 +259,7 @@ export function useCasePluginOf<
 				...(index === undefined ? {} : { index }),
 				...(versioned === true ? { versioned } : {}),
 				...(postOnly === true ? { postOnly } : {}),
+				...(keepsWrites === true ? { keepsWrites } : {}),
 				...(formula === undefined ? {} : { formula }),
 			}),
 		});

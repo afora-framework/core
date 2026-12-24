@@ -112,6 +112,12 @@ export interface UseCaseCompilation
 	 * route of an output cannot say otherwise. It is no setting of `useCaseOf`.
 	 */
 	readonly postOnly?: boolean;
+	/**
+	 * What it writes must stand when it refuses the call, and each of its
+	 * writes is atomic: a command with a transaction runs it outside of one.
+	 * It is no setting of `useCaseOf`.
+	 */
+	readonly keepsWrites?: boolean;
 }
 
 /**
@@ -195,6 +201,8 @@ export interface UseCaseOriginInfo {
 	readonly versioned?: true;
 	/** Present when only a `post`, with the input in the body, may serve it. */
 	readonly postOnly?: true;
+	/** Present when a command runs it outside of its transaction, so that what it writes stands when it refuses the call. */
+	readonly keepsWrites?: true;
 	/** The formula of the entity that gives it; absent for one written by hand. */
 	readonly formula?: FormulaUseCaseOrigin;
 }

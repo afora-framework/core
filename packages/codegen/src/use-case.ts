@@ -40,6 +40,7 @@ import { checkAccess, checkRoute } from "./route";
 import { type Decl, issue, type Scope } from "./scope";
 import { sequencesGivenBy } from "./sequence";
 import { checkServiceStep } from "./service-step";
+import { checkSessions } from "./sessions";
 import { isIdentifier, isListResponseSpec, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
 import {
@@ -698,6 +699,7 @@ function checkGenericUseCase(
 	checkPasswordReset(decl, entity, repository, scope, invalid);
 	checkVerifyEmail(decl, entity, repository, scope, invalid);
 	checkApiKey(spec, entity, repository, invalid);
+	checkSessions(spec, info?.options ?? [], entity, repository, scope, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
 	checkInvitation(spec, entity, repository, scope, invalid);
@@ -751,44 +753,6 @@ function checkGenericUseCase(
 					? passwordAttemptsProblem(value)
 					: attemptsProblem(value, scopeOfRepository(repository)?.context);
 			if (problem !== undefined) invalid(key, problem);
-		}
-		if (key === "sessions") {
-			const named =
-				typeof value === "string" ? scope.decls.get(value) : undefined;
-			const sessionEntity =
-				named?.kind === "repository" && typeof named.spec.entity === "string"
-					? scope.decls.get(named.spec.entity)
-					: undefined;
-			const declared = Array.isArray(named?.spec.actions)
-				? (named?.spec.actions as unknown[])
-				: [];
-			if (named?.kind !== "repository") {
-				invalid(
-					key,
-					'"sessions" must name a declared repository of an entity with the plugin "session".',
-				);
-			} else if (
-				sessionEntity?.kind === "entity" &&
-				!(
-					Array.isArray(sessionEntity.spec.plugins) &&
-					sessionEntity.spec.plugins.includes("session")
-				)
-			) {
-				invalid(
-					key,
-					`"sessions" names "${named.name}", whose entity "${sessionEntity.name}" lacks the plugin "session".`,
-				);
-			} else {
-				const missing = ["create", "findById", "increment", "delete"].filter(
-					(action) => !declared.includes(action),
-				);
-				if (missing.length > 0) {
-					invalid(
-						key,
-						`"sessions" names "${named.name}", which lacks the action ${missing.map((action) => `"${action}"`).join(", ")}.`,
-					);
-				}
-			}
 		}
 		if (key === "takesTokenKeys") {
 			const scopes = isObject(spec.access) ? spec.access.scopes : undefined;
