@@ -62,6 +62,38 @@ const ofCaller = {
 	missing: () => plains(),
 };
 
+/** An account with a second factor: a class of its own, since every login of it asks for one. */
+class Guarded extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.authenticatable] },
+) {}
+class Factor extends entityOf(
+	blueprintOf(() => ({})),
+	{ versioned: true, plugins: (ctx) => [ctx.secondFactor] },
+) {}
+const Factors = repositoryOf({
+	entity: Factor,
+	actions: ["findBySubject", "findByChallenge", "create", "update"],
+	provider: inMemoryProvider(),
+});
+const factored = (options: object = {}) => ({
+	target: () =>
+		repositoryOf({
+			entity: Guarded,
+			actions: ["findById"],
+			provider: inMemoryProvider(),
+		}) as unknown as AnyRepository,
+	options: [
+		{
+			factors: Factors,
+			attempts: { max: 5, window: { minutes: 15 } },
+			...options,
+		},
+	],
+	missing: () => plains(),
+});
+const byCaller = { owner: { key: "id", context: "userId" } };
+
 const ALL = [
 	"create",
 	"findById",
@@ -259,6 +291,11 @@ const settings: Record<
 	sessionList: ofCaller,
 	sessionRevoke: ofCaller,
 	sessionRevokeAll: ofCaller,
+	loginVerify: factored(),
+	totpStart: factored({ ...byCaller, issuer: "Shop" }),
+	totpConfirm: factored(byCaller),
+	totpStop: factored(byCaller),
+	totpRecovery: factored(byCaller),
 	emailLinkStart: { target: readers, options: [{ job: "sendLink" }] },
 	emailLinkSend: {
 		target: readers,

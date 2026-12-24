@@ -101,7 +101,7 @@ function checkAttempts(
 }
 
 /** The limit of what a code is guessed with: it has a million values. */
-function checkCeiling(
+export function checkCeiling(
 	{ max, window }: Json,
 	takes: string,
 	invalid: Invalid,
