@@ -533,6 +533,8 @@ A use case that needs what is not a repository (a cache, a storage, a client of 
 
 A use case with no `implementation` is a contract: what a client calls, generated as `contractOf` ([Contracts](use-cases.md#contracts)). It runs nothing, so it has no `context` or `dependencies`, no command may name it and no use case may depend on it: each is a `contract_only` issue. Its `access` is left out of the generated `contractOf`, since the server enforces it. A standard use case (`generic`) is not a contract. The document an HTTP sink serves with its [`contracts` option](outputs.md#serving-the-contracts) is made of such use cases, which `afora-codegen client` turns into a typed client. A contract is not part of the generated application (`applicationOf` holds only what runs), so `extractSpec` of that application does not give it back: keep it in the spec.
 
+### Events of an entity
+
 The events come from the lifecycle of the entities and from their methods. An entity (not a record) declares those of each cycle by `onCreate`, `onUpdate` and `onDelete`, and those its methods raise with `this.emit` in `emits`, each one event or a list:
 
 ```json afora:entities
@@ -547,6 +549,23 @@ The events come from the lifecycle of the entities and from their methods. An en
 ```
 
 A name alone is an event without a handler, raised to be published; `{ name, handler }` runs a handler written by hand first (with `publishEvents`, unless `handle: false`). They are generated as `export const PostEvents = { created: eventOf("created", Post), ... }`, and the entity gets `onCreate: () => PostEvents.created`; so no declaration may be called `PostEvents` (`name_collision`). The entity gets `emits: () => [PostEvents.published]`, and `describe()` lists them. One name is one event: naming it in two keys (a cycle and `emits`, say) with different handlers is `event_conflict`. The methods that raise the events in `emits` need a class written by hand (see [Entities with methods](#entities-with-methods)), which raises them as `this.emit(BookingEvents.confirmed)`; `emit` still accepts an event that is not declared. Extraction gives them back from `describe()`, and needs `entities.<Name>.events.<event>` in `imports` for each handler.
+
+An event can carry a [payload](entities.md#the-payload-of-an-event) in place of the entity: `payload` is a blueprint, by name or in place, and `from` the key of the entity, or the path, each of its keys is copied from. A key left out of `from` takes the one of its own name:
+
+```json afora:entities
+"Article": {
+	"fields": { "title": "text", "body": "text" },
+	"events": {
+		"onCreate": {
+			"name": "published",
+			"payload": { "fields": { "articleId": "id", "title": "text" } },
+			"from": { "articleId": "id" }
+		}
+	}
+}
+```
+
+`check` refuses a key the entity lacks (`unknown_field`), and with `invalid_event_payload` a value that does not fit or may be missing, and a sensitive value under a key that would not mask it. `from` holds paths only: an event whose `from` is a function stays in TypeScript, and extraction refuses it.
 
 ### Calling a service from a step
 

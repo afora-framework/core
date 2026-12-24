@@ -17,6 +17,10 @@
 
 - The `where` of a `find` step takes ranges, and the standard `list` takes `filter`. `validateSpec` checks the key, the operator and the ends (`invalid_where`, `type_mismatch`), and `specWarnings` tells an end that is an optional key of the input, which matches nothing when it is left out (`optional_bound`) (#659).
 
+### Events
+
+- `eventOf(name, Entity, { payload, from, handler })` declares what an event carries: a blueprint, filled from the entity by key, by path or by a function. The payload is made and validated when the event is emitted, and one that does not fit throws `InvalidEventPayload`. `publishEvents` and `outboxEvents` send it as `payload`, with `entity: null`, and `$event` of a subscription reads it. `describe()`, `afora.json` and `afora_project` show it. An event without a payload is as before, and one stored before its payload was declared is still delivered. See [The payload of an event](docs/entities.md#the-payload-of-an-event) (#417).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The fourth beta of 27.2. Every use case of an application can be a list of steps in one `afora.json`: steps call services, go on after an error, count, change part of an entity and answer with a view, and [`examples/rental`](examples/rental/README.md) is a whole application made that way. Two features come ready to declare: API keys, for the programs that call your API, and teams, with members, roles and invitations by email. A use case can also limit how often it is called, and a transaction can hold a row until it ends. API keys, teams, limits, views, `include` and most of the new steps are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). What behaves differently comes first: some specs and declarations that were accepted are now refused, and some generated code changes.

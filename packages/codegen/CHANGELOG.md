@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
 - The `where` of a `find` step takes a range (`gt`, `gte`, `lt`, `lte`), and the standard `list` the option `filter`: both are validated, generated and extracted back. New issue `invalid_where` and warning `optional_bound` (#659).
+- An event of an entity takes `payload` and `from` in `afora.json`: checked (`invalid_event_payload`), generated and extracted back. `$event` of a subscription is checked against the payload (#417).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

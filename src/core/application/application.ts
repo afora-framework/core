@@ -33,6 +33,7 @@ import {
 	emittedEventsOf,
 	eventHasHandler,
 	lifecycleEventsOf,
+	payloadOfEvent,
 } from "../entity/event";
 import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import type { IdStrategy } from "../entity/types/id.interface";
@@ -238,6 +239,7 @@ import type {
 	ApplicationContext,
 	ApplicationDescription,
 	ApplicationSettings,
+	EventPayloadDescription,
 	FieldDescription,
 	FieldsDescription,
 	IApplication,
@@ -1355,6 +1357,47 @@ function deriveDescriptionOf(
 	};
 }
 
+/**
+ * `{ payload }` of the event of `entity` declared with one, else nothing. The
+ * events of an entity may be declared after the application, so what a payload
+ * holds is only checked here.
+ */
+function payloadDescriptionOf(
+	event: EventDefinition,
+	entity: string,
+	scope: Scope,
+): { readonly payload?: EventPayloadDescription } {
+	const payload = payloadOfEvent(event);
+	if (payload === undefined) return {};
+	const { blueprint, from } = payload;
+	for (const record of recordsIn(blueprint.properties)) {
+		if (scope.records.has(record) || scope.entities.has(record)) continue;
+		throw new UnregisteredApplicationReference({
+			source: entity,
+			details: {
+				holder: `the payload of the event "${event.name}" of entity "${entity}"`,
+				reference: `${isEntityClass(record) ? "entity" : "record"} "${recordNameOf(record)}"`,
+			},
+		});
+	}
+	const named =
+		typeof from === "function"
+			? []
+			: Object.entries(from).filter(([key, source]) => key !== source);
+	const ref = scope.blueprints.get(blueprintKeyOf(blueprint));
+	return {
+		payload: {
+			...(ref === undefined ? {} : { ref }),
+			fields: fieldsDescriptionOf(blueprint.properties, scope),
+			...(typeof from === "function"
+				? { from: "opaque" as const }
+				: named.length === 0
+					? {}
+					: { from: Object.fromEntries(named) }),
+		},
+	};
+}
+
 function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 	const Record = entry.value as {
 		readonly blueprint: AnyBlueprint;
@@ -1393,6 +1436,7 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 	const describedEvent = (event: EventDefinition) => ({
 		name: event.name,
 		handler: eventHasHandler(event),
+		...payloadDescriptionOf(event, entry.name, scope),
 	});
 	const events = {
 		...Object.fromEntries(

@@ -1,5 +1,6 @@
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { exceptionOf } from "../exception/exception";
+import type { Issue } from "../parse/types/parse.interface";
 
 /**
  * A blueprint key of an entity takes the name of a key of its identity (`id`,
@@ -91,4 +92,26 @@ export const EntityHoldsFile = exceptionOf({
 	name: "EntityHoldsFile",
 	message: ({ path }: { readonly path: readonly string[] }, source) =>
 		`"${path.join(".")}" of entity "${source}" holds a file, which an entity cannot store: store where the file went (a URL, a storage key) instead.`,
+});
+
+/**
+ * What the `from` of an event gives does not fit its `payload`, as the event
+ * is emitted; `source` is the name of the event, `key` and `errors` are those
+ * of the first issue, and `issues` has all of them (not enumerable).
+ */
+export const InvalidEventPayload = exceptionOf({
+	layer: ExceptionLayers.Entity,
+	name: "InvalidEventPayload",
+	message: (
+		{
+			key,
+			errors,
+		}: {
+			readonly key: string;
+			readonly errors: readonly string[];
+			readonly issues: readonly Issue[];
+		},
+		source,
+	) =>
+		`Invalid payload of event "${source}"${key ? `, at "${key}"` : ""}: ${errors.join("; ")}`,
 });

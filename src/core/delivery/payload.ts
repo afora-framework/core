@@ -31,21 +31,23 @@ export function storedJsonOf(value: unknown): JsonValue {
 /**
  * The payload of the delivery of an event, `{ topic, event }`, which a store
  * takes whenever it took the entity. An entity nested so deep that the payload around it would pass
- * the limit of a value is kept as text, in `entity`. @internal
+ * the limit of a value is kept as text, in `entity`; so is the payload of an
+ * event that has one, in `payload`. @internal
  */
 export function storedEventOf({ topic, event }: PublishPayload): JsonValue {
 	const payload = storedJsonOf({ topic, event }) as unknown as {
 		topic: string;
-		event: { entity: JsonValue };
+		event: { entity: JsonValue; payload?: JsonValue };
 	};
 	if (!isDeeper(payload as unknown as JsonValue, MAX_VALUE_DEPTH)) {
 		return payload as unknown as JsonValue;
 	}
-	const { entity, ...rest } = payload.event;
+	const key = payload.event.payload === undefined ? "entity" : "payload";
+	const { [key]: deep, ...rest } = payload.event;
 	return {
 		topic: payload.topic,
 		event: rest,
-		entity: JSON.stringify(entity),
+		[key]: JSON.stringify(deep),
 	} as unknown as JsonValue;
 }
 
@@ -53,9 +55,8 @@ export function storedEventOf({ topic, event }: PublishPayload): JsonValue {
 export function eventFromStored(
 	payload: JsonValue,
 ): { readonly topic: string; readonly event: PublishedEvent } | undefined {
-	const { topic, event, entity } = (payload ?? {}) as Readonly<
-		Record<string, unknown>
-	>;
+	const stored = (payload ?? {}) as Readonly<Record<string, unknown>>;
+	const { topic, event } = stored;
 	if (
 		typeof topic !== "string" ||
 		typeof event !== "object" ||
@@ -63,12 +64,14 @@ export function eventFromStored(
 	) {
 		return undefined;
 	}
-	if (typeof entity !== "string") {
+	const key = typeof stored.payload === "string" ? "payload" : "entity";
+	const text = stored[key];
+	if (typeof text !== "string") {
 		return { topic, event: event as PublishedEvent };
 	}
 	try {
-		const whole = { ...event, entity: JSON.parse(entity) as JsonValue };
-		return { topic, event: whole as PublishedEvent };
+		const whole = { ...event, [key]: JSON.parse(text) as JsonValue };
+		return { topic, event: whole as unknown as PublishedEvent };
 	} catch {
 		return undefined;
 	}
