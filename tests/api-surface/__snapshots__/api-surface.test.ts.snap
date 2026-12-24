@@ -23,6 +23,18 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) AcceptedBy": [
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
+  "(internal) AccountLink": [
+    "AccountLink: IRecordPlugin<typeof AccountLinkRecord, "accountLink">",
+  ],
+  "(internal) AccountLinkRecord": [
+    "export declare class AccountLinkRecord extends AccountLinkRecord_base { }",
+  ],
+  "(internal) AccountLinkRecord_base": [
+    "AccountLinkRecord_base: import("../index.js").RecordConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ purpose: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; subject: typeof OwnerId; slot: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; email: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; digest: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>; requestedAt: import("../index.js").CallableProperty<typeof import("../index.js").DateTime>; expiresAt: import("../index.js").CallableProperty<typeof import("../index.js").DateTime>; uses: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TInteger, number>>; seal: import("../index.js").CallableProperty<Omit<import("../index.js").PropertyClass<import("typebox").TString, string>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }>; }>, readonly [ "email", "digest", "requestedAt", "expiresAt", "uses", "seal" ], "digest" | "slot", unknown, never, "digest" | "seal", "slot">",
+  ],
+  "(internal) AccountLinkStart": [
+    "interface AccountLinkStart<Dependencies extends UseCaseCollection, By extends StdAttemptOptions["by"]> { readonly attempts: StdAttemptOptions & { readonly by: By; }; readonly dependencies?: Dependencies; readonly before?: (args: StdHookArgs<{ readonly email: string; }, DependencyFunctions<Dependencies>, unknown>) => HookResult<{ readonly email: string; }, never>; readonly throws?: readonly AnyExceptionClass[]; readonly after?: never; }",
+  ],
   "(internal) AccountsOf": [
     "type AccountsOf<Declared> = Declared extends { readonly accounts: infer Accounts; } ? Accounts : never;",
   ],
@@ -146,6 +158,12 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) CallerKey": [
     "type CallerKey<Options> = Options extends { readonly access: { readonly context: infer Filled; }; } ? { [Key in keyof Filled]: Filled[Key] extends "subject" ? Key : never; }[keyof Filled] & string : never;",
   ],
+  "(internal) ChangeEmailContext": [
+    "type ChangeEmailContext<Attempt, Owner> = [ Attempt ] extends [ undefined ] ? Owner : [ Owner ] extends [ undefined ] ? Attempt : Attempt & Owner;",
+  ],
+  "(internal) ChangeEmailMaker": [
+    "export type ChangeEmailMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly job: string; readonly expiresIn?: EntityDuration; readonly attempts: StdAttemptOptions; } & StdOwnerOption<Repository> & StdNoHookOptions>(repository: VerifiableTarget<Repository, "findById">, options: Options) => StepsUseCaseConstructor<ById<Repository> & { readonly currentPassword: typeof StringProperty; readonly email: FieldAt<Props<Repository>, "email">; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }, ChangeEmailContext<LoginContext<Repository, Options>, OwnerContext<Repository, Options>>>;",
+  ],
   "(internal) ChangeFromStep": [
     "type ChangeFromStep<Step, Name, Record, Scope> = [ { readonly [Key in keyof Step]: Key extends "keys" ? CheckNames<Step[Key], keyof ChangeOf<Record> & string> : Key extends "from" ? StepValueCheck<Step[Key], { readonly [Change in Name & keyof ChangeOf<Record>]?: OrCleared<Step, FirstParameter<ChangeOf<Record>[Change]>> | undefined; }, Scope> : Step[Key]; }, Record ];",
   ],
@@ -165,7 +183,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type ChangePasswordInput<Repository> = ById<Repository> & { readonly currentPassword: typeof StringProperty; readonly password: typeof PlainPassword; };",
   ],
   "(internal) ChangePasswordMaker": [
-    "export type ChangePasswordMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & { readonly token?: TokenVersionOption; } = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update", Authenticatable, "authenticatable">, options?: Options & Hookable<Repository, ChangePasswordInput<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, ChangePasswordInput<Repository>, Dependencies>;",
+    "export type ChangePasswordMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & { readonly token?: TokenVersionOption; readonly attempts?: Pick<StdAttemptOptions, "max" | "window">; } = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update", Authenticatable, "authenticatable">, options?: Options & Hookable<Repository, ChangePasswordInput<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, ChangePasswordInput<Repository>, Dependencies>;",
   ],
   "(internal) ChangeStep": [
     "type ChangeStep<Step, Record, Scope> = [ Record ] extends [ never ] ? ValueStep<Step, "change", object, unknown, Scope> : [ Step ] extends [ { readonly keys: readonly (infer Name)[]; } ] ? ChangeFromStep<Step, Name, Record, Scope> : ChangeKeyStep<Step, Record, Scope>;",
@@ -389,6 +407,15 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) EmailLinkVerified": [
     "interface EmailLinkVerified<Repository> { readonly verified?: KeyOf<Repository>; }",
+  ],
+  "(internal) EmailVerifyFinishMaker": [
+    "export type EmailVerifyFinishMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly links: AnyRepository; readonly code?: true; readonly attempts?: StdAttemptOptions; } & StdNoHookOptions>(repository: VerifiableTarget<Repository, "findById" | "findByEmail">, options: Options) => StepsUseCaseConstructor<Options extends { readonly code: true; } ? { readonly email: FieldAt<Props<Repository>, "email">; readonly code: typeof StringProperty; readonly id: Optional<IdField<Repository>>; } : { readonly token: typeof StringProperty; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }, LoginContext<Repository, Options>>;",
+  ],
+  "(internal) EmailVerifySendMaker": [
+    "export type EmailVerifySendMaker = <Repository extends AnyRepository>(repository: VerifiableTarget<Repository, "findById" | "findByEmail">, options: Omit<StdUseCaseOptions, "route"> & { readonly links: AnyRepository; readonly mail: ServiceDeclaration<EmailLinkMailer>; readonly from?: string; readonly subject?: string; readonly text?: string; readonly noticeSubject?: string; readonly noticeText?: string; readonly route?: never; } & ({ readonly url: string | { readonly env: string; }; readonly code?: never; } | { readonly code: true; readonly url?: never; }) & StdNoHookOptions) => StepsUseCaseConstructor<{ readonly email: typeof Email; readonly account: OptionalProperty<typeof Text>; readonly requestedAt: OptionalProperty<typeof DateTime>; readonly expiresAt: OptionalProperty<typeof DateTime>; readonly noticeAt: OptionalProperty<typeof DateTime>; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }>;",
+  ],
+  "(internal) EmailVerifyStartMaker": [
+    "export type EmailVerifyStartMaker = <Repository extends AnyRepository, const Dependencies extends UseCaseCollection = None, const By extends StdAttemptOptions["by"] = never>(repository: VerifiableTarget<Repository, "findByEmail">, options: StdUseCaseOptions & AccountLinkStart<Dependencies, By> & { readonly job: string; readonly expiresIn?: EntityDuration; }) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; }, { readonly done: typeof BooleanProperty; }, Dependencies, AttemptContext<Repository, AttemptKey<By extends readonly unknown[] ? By[number] : By>>>;",
   ],
   "(internal) EndOf": [
     "type EndOf<Steps, Dependencies, Scope, Response> = [ Steps ] extends [ readonly [ infer Step, ...infer Rest ] ] ? [ Step ] extends [ { readonly return: unknown; } ] ? [ Step ] extends [ { readonly when: unknown; } ] ? EndOfRest<Step, Rest, Dependencies, Scope, Response> : never : EndOfRest<Step, Rest, Dependencies, Scope, Response> : Scope;",
@@ -915,6 +942,15 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ParametersOf": [
     "type ParametersOf<Value> = [ Value ] extends [ Fn ] ? Parameters<Value> : unknown[];",
   ],
+  "(internal) PasswordResetFinishMaker": [
+    "export type PasswordResetFinishMaker = <Repository extends AnyRepository>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options: StdUseCaseOptions & { readonly links: AnyRepository; readonly token: TokenVersionOption; readonly job: string; } & StdNoHookOptions) => StepsUseCaseConstructor<{ readonly token: typeof StringProperty; readonly password: typeof PlainPassword; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }>;",
+  ],
+  "(internal) PasswordResetSendMaker": [
+    "export type PasswordResetSendMaker = <Repository extends AnyRepository>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options: Omit<StdUseCaseOptions, "route"> & { readonly links: AnyRepository; readonly mail: ServiceDeclaration<EmailLinkMailer>; readonly url: string | { readonly env: string; }; readonly from?: string; readonly subject?: string; readonly text?: string; readonly noticeSubject?: string; readonly noticeText?: string; readonly route?: never; } & StdNoHookOptions) => StepsUseCaseConstructor<{ readonly email: typeof Email; readonly requestedAt: OptionalProperty<typeof DateTime>; readonly expiresAt: OptionalProperty<typeof DateTime>; readonly changedAt: OptionalProperty<typeof DateTime>; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }>;",
+  ],
+  "(internal) PasswordResetStartMaker": [
+    "export type PasswordResetStartMaker = <Repository extends AnyRepository, const Dependencies extends UseCaseCollection = None, const By extends StdAttemptOptions["by"] = never>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options: StdUseCaseOptions & AccountLinkStart<Dependencies, By> & { readonly job: string; readonly expiresIn?: EntityDuration; }) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; }, { readonly done: typeof BooleanProperty; }, Dependencies, AttemptContext<Repository, AttemptKey<By extends readonly unknown[] ? By[number] : By>>>;",
+  ],
   "(internal) Password_base": [
     "Password_base: import("../../index.js").PropertyClass<Type.TString, string> & { readonly type: { readonly sensitive: true; }; }",
   ],
@@ -1359,10 +1395,10 @@ exports[`exports of the package and their declarations 1`] = `
     "type StdIdentity = StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>;",
   ],
   "(internal) StdPlugins": [
-    "export interface StdPlugins { readonly publishable: typeof Publishable; readonly archivable: typeof Archivable; readonly taggable: typeof Taggable; readonly ownable: typeof Ownable; readonly authenticatable: typeof Authenticatable; readonly session: typeof Session; readonly emailLink: typeof EmailLink; readonly teamMember: typeof TeamMember; readonly teamInvitation: typeof TeamInvitation; readonly apiKey: typeof ApiKey; }",
+    "export interface StdPlugins { readonly publishable: typeof Publishable; readonly archivable: typeof Archivable; readonly taggable: typeof Taggable; readonly ownable: typeof Ownable; readonly authenticatable: typeof Authenticatable; readonly verifiable: typeof Verifiable; readonly session: typeof Session; readonly emailLink: typeof EmailLink; readonly accountLink: typeof AccountLink; readonly teamMember: typeof TeamMember; readonly teamInvitation: typeof TeamInvitation; readonly apiKey: typeof ApiKey; }",
   ],
   "(internal) StdRegisterOptions": [
-    "interface StdRegisterOptions<Repository> extends StdCreateOptions<Repository> { readonly takesTokenKeys?: true; }",
+    "interface StdRegisterOptions<Repository> extends StdCreateOptions<Repository> { readonly takesTokenKeys?: true; readonly verify?: { readonly job: string; readonly expiresIn?: EntityDuration; }; }",
   ],
   "(internal) StdTokenOptions": [
     "export interface StdTokenOptions extends DescribedJwtOptions { readonly refresh?: { readonly expiresIn: number; }; readonly scopes?: readonly string[]; readonly scopesFrom?: string; readonly claims?: { readonly [claim: string]: string; }; readonly versionFrom?: string; readonly rotate?: boolean; }",
@@ -1583,6 +1619,19 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) VariantValue": [
     "type VariantValue<Key extends string, Variants, Mode extends FieldMode> = 0 extends 1 & Variants ? any : { [Tag in keyof Variants & string]: VariantMember<Key, Tag, Variants[Tag], Mode>; }[keyof Variants & string];",
   ],
+  "(internal) Verifiable": [
+    "Verifiable: IRecordPlugin<typeof VerifiableRecord, "verifiable">",
+    "type Verifiable = Authenticatable & { readonly isEmailVerified: boolean; };",
+  ],
+  "(internal) VerifiableRecord": [
+    "export declare class VerifiableRecord extends VerifiableRecord_base { get isEmailVerified(): boolean; }",
+  ],
+  "(internal) VerifiableRecord_base": [
+    "VerifiableRecord_base: import("../index.js").RecordConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ emailVerifiedAt: import("../index.js").CallableProperty<Omit<typeof import("../index.js").DateTime, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DateTime, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }>; }>, [ ], never, unknown, never, never, never>",
+  ],
+  "(internal) VerifiableTarget": [
+    "type VerifiableTarget<Repository, Action extends string> = Repository & UseCaseTarget<Repository, Action, Verifiable, "authenticatable, verifiable">;",
+  ],
   "(internal) VersionKey": [
     "type VersionKey<Repository> = EntityOf<Repository> extends { readonly blueprint: { readonly properties: { readonly version: typeof EntityVersion; }; }; } ? "version" | ScopeKeyOf<Repository> : ScopeKeyOf<Repository>;",
   ],
@@ -1630,7 +1679,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function Access(access: AccessDeclaration): UseCaseDecorator;",
   ],
   "AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; };",
+    "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
   ],
   "AnyApplication": [
     "export type AnyApplication = IApplication<string, any>;",
@@ -2455,7 +2504,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface LoggerDeclaration { readonly [Kind]: "logger"; }",
   ],
   "LoginMaker": [
-    "export type LoginMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly as?: string; readonly token?: StdTokenOptions; readonly sessions?: AnyRepository; readonly attempts?: StdAttemptOptions; } & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options?: Options) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; readonly password: typeof StringProperty; }, EntityResponse<Repository, Options> & TokenResponse<Options>, { readonly repository: Repository; }, LoginContext<Repository, Options>>;",
+    "export type LoginMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly as?: string; readonly token?: StdTokenOptions; readonly sessions?: AnyRepository; readonly attempts?: StdAttemptOptions; readonly verified?: true; } & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options?: Options) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; readonly password: typeof StringProperty; }, EntityResponse<Repository, Options> & TokenResponse<Options>, { readonly repository: Repository; }, LoginContext<Repository, Options>>;",
   ],
   "MASK": [
     "MASK = "********"",
@@ -2590,7 +2639,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type PluginUniqueKey<Plugins extends readonly AnyRecordPlugin[]> = Plugins[number] extends infer Plugin ? Plugin extends { readonly record: { readonly [RecordUniqueKeys]?: infer Key; }; } ? Extract<Key, string> : never : never;",
   ],
   "Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "PropertyClass": [
     "export interface PropertyClass<SchemaType extends TSchema, Value = Static<SchemaType>> { new (value: PropertyValue<SchemaType, Value>): DeclaredProperty<SchemaType, Value>; readonly type: IPropertyType<SchemaType, Value>; safeParse(value: unknown): ParseResult<PropertyValue<SchemaType, Value>>; readonly "~standard": StandardSchemaV1.Props<PropertyValue<SchemaType, Value>, PropertyValue<SchemaType, Value>>; with<Self extends AnyPropertyConstructor>(this: Self, options: PropertyOptions<SchemaType, Value>): Self; demo<Self extends AbstractProperty<any>>(this: new (value: never) => Self): Self; }",
@@ -3040,7 +3089,7 @@ exports[`exports of the package and their declarations 1`] = `
     "StdStages: import("../index.js").IStageCatalog<Readonly<Record<string, import("../index.js").StageFactory>>>",
   ],
   "StdUseCaseContext": [
-    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly apiKeyCreate: ApiKeyCreateMaker; readonly apiKeyRevoke: ApiKeyRevokeMaker; readonly teamCreate: TeamCreateMaker; readonly teamInvite: TeamInviteMaker; readonly teamInviteSend: TeamInviteSendMaker; readonly teamInvitations: TeamInvitationsMaker; readonly teamJoin: TeamJoinMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; }",
+    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly passwordResetStart: PasswordResetStartMaker; readonly passwordResetSend: PasswordResetSendMaker; readonly passwordResetFinish: PasswordResetFinishMaker; readonly emailVerifyStart: EmailVerifyStartMaker; readonly emailVerifySend: EmailVerifySendMaker; readonly emailVerifyFinish: EmailVerifyFinishMaker; readonly changeEmail: ChangeEmailMaker; readonly apiKeyCreate: ApiKeyCreateMaker; readonly apiKeyRevoke: ApiKeyRevokeMaker; readonly teamCreate: TeamCreateMaker; readonly teamInvite: TeamInviteMaker; readonly teamInviteSend: TeamInviteSendMaker; readonly teamInvitations: TeamInvitationsMaker; readonly teamJoin: TeamJoinMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; }",
   ],
   "StdUseCaseErrors": [
     "export interface StdUseCaseErrors { readonly notFound?: AnyExceptionClass; readonly conflict?: AnyExceptionClass; readonly invalid?: AnyExceptionClass; readonly owner?: AnyExceptionClass; }",
@@ -4324,7 +4373,7 @@ exports[`adapters entry (contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; };",
+    "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -4794,7 +4843,7 @@ exports[`adapters entry (contract) 1`] = `
     "interface PathSegment { readonly key: PropertyKey; }",
   ],
   "(internal) Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "(internal) PrincipalValue": [
     "type PrincipalValue = "subject" | "scopes" | \`claims.\${string}\`;",
@@ -5226,7 +5275,7 @@ exports[`adapters entry (contract) 1`] = `
     "HTTP_OPTION_KEYS: readonly [ "basePath", "route", "responses", "requestId", "security", "docs", "contracts", "debug", "maxParts", "context", "auth", "webhooks" ]",
   ],
   "HttpOptions": [
-    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
+    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "HttpRequest": [
     "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly native?: unknown; }",
@@ -5546,7 +5595,7 @@ exports[`experimental entry (not contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; };",
+    "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -6157,7 +6206,7 @@ exports[`experimental entry (not contract) 1`] = `
     "interface PathSegment { readonly key: PropertyKey; }",
   ],
   "(internal) Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "(internal) PrincipalValue": [
     "type PrincipalValue = "subject" | "scopes" | \`claims.\${string}\`;",
@@ -6618,6 +6667,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) tenantEndpointOf": [
     "tenantEndpointOf: (allowPrivate: boolean) => import("../../index.js").EntityConstructor<import("../../core/property/types/property-options.interface.js").StoredFields<{ id: typeof import("../../index.js").Id; createdAt: typeof import("../../index.js").CreatedAt; updatedAt: typeof import("../../index.js").UpdatedAt; deletedAt: typeof import("../../index.js").DeletedAt; }> & import("../../index.js").IEntityVersion, { active: import("../../index.js").PropertyClass<Type.TBoolean, boolean>; failures: import("../../index.js").PropertyClass<Type.TInteger, number>; secret: import("../../index.js").PropertyClass<Type.TString, string> & { readonly type: { readonly sensitive: true; }; }; tenant: import("../../index.js").PropertyClass<Type.TString, string>; topics: import("../../index.js").IBlueprintList<import("../../index.js").PropertyClass<Type.TString, string>, false>; url: typeof Url; }, readonly [ "url", "topics", "active", "secret", "failures" ], readonly never[], unknown, never, "active" | "failures" | "secret">",
   ],
+  "AccountEmailNotSent": [
+    "AccountEmailNotSent: import("../../index.js").DeclaredExceptionClass<{ readonly failure: string; }>",
+  ],
   "AnyFormula": [
     "export type AnyFormula = IFormula;",
   ],
@@ -6692,6 +6744,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "EmailLinkNotSent": [
     "EmailLinkNotSent: import("../../index.js").DeclaredExceptionClass<{ readonly failure: string; }>",
+  ],
+  "EmailNotVerified": [
+    "EmailNotVerified: import("../../index.js").DeclaredExceptionClass<undefined>",
   ],
   "EntityStorageSettings": [
     "export interface EntityStorageSettings { readonly versioned: boolean; readonly expires?: EntityExpires; readonly schemaVersioned: boolean; readonly schemaVersion: number; readonly upgrade: EntityUpgrades; readonly previousNames: readonly string[]; }",
@@ -7141,7 +7196,7 @@ exports[`steps entry (not contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; };",
+    "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -7787,7 +7842,7 @@ exports[`testing entry (contract) 1`] = `
     "type AcceptedBy<Record> = Record extends { readonly [RecordAccepts]?: infer Accepts; } ? unknown extends Accepts ? never : NonNullable<Accepts> : never;",
   ],
   "(internal) AccessDeclaration": [
-    "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; };",
+    "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; readonly verified?: true; };",
   ],
   "(internal) ActionsOf": [
     "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
@@ -8165,7 +8220,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface FormulaUseCase { readonly plugin: AnyUseCasePlugin | string; readonly options?: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access?: AccessDeclaration; }",
   ],
   "(internal) HttpOptions": [
-    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
+    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "(internal) IApplication": [
     "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories, Jobs = unknown, Schedules = unknown> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>, Jobs & InheritedJobs<Others>, Schedules & InheritedSchedules<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services, Jobs, Schedules>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services, Jobs, Schedules>>; readonly deliveries: DeliveryEngine; readonly jobs: Jobs; readonly schedules: Schedules; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
@@ -8407,7 +8462,7 @@ exports[`testing entry (contract) 1`] = `
     "interface PathSegment { readonly key: PropertyKey; }",
   ],
   "(internal) Principal": [
-    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly claims?: Readonly<Record<string, JsonValue>>; }",
+    "export interface Principal { readonly subject: string; readonly scopes: readonly string[]; readonly tenants?: Readonly<Record<string, readonly string[]>>; readonly emailVerified?: boolean; readonly claims?: Readonly<Record<string, JsonValue>>; }",
   ],
   "(internal) PrincipalValue": [
     "type PrincipalValue = "subject" | "scopes" | \`claims.\${string}\`;",
@@ -11110,7 +11165,7 @@ exports[`afora.json schema 1`] = `
               "type": "object",
             },
             "plugins": {
-              "description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session, emailLink, apiKey, teamMember, teamInvitation.",
+              "description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, verifiable (emailVerifiedAt), session, emailLink, accountLink, apiKey, teamMember, teamInvitation.",
               "items": {
                 "type": "string",
               },
@@ -12170,7 +12225,7 @@ exports[`afora.json schema 1`] = `
               "type": "object",
             },
             "plugins": {
-              "description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session, emailLink, apiKey, teamMember, teamInvitation.",
+              "description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, verifiable (emailVerifiedAt), session, emailLink, accountLink, apiKey, teamMember, teamInvitation.",
               "items": {
                 "type": "string",
               },
@@ -12841,6 +12896,11 @@ exports[`afora.json schema 1`] = `
                           ],
                           "type": "object",
                         },
+                        "verified": {
+                          "const": true,
+                          "description": "The caller has a verified email (docs/auth.md). The sink says who: "auth": { "verified": { "repository" } }. Experimental.",
+                          "type": "boolean",
+                        },
                       },
                       "type": "object",
                     },
@@ -13341,6 +13401,11 @@ exports[`afora.json schema 1`] = `
                           ],
                           "type": "object",
                         },
+                        "verified": {
+                          "const": true,
+                          "description": "The caller has a verified email (docs/auth.md). The sink says who: "auth": { "verified": { "repository" } }. Experimental.",
+                          "type": "boolean",
+                        },
                       },
                       "type": "object",
                     },
@@ -13355,7 +13420,7 @@ exports[`afora.json schema 1`] = `
                   "type": "string",
                 },
                 "generic": {
-                  "description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, emailLinkStart, emailLinkSend, emailLinkFinish, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove.",
+                  "description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, emailLinkStart, emailLinkSend, emailLinkFinish, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove.",
                   "type": "string",
                 },
                 "idempotent": {
@@ -13410,7 +13475,7 @@ exports[`afora.json schema 1`] = `
                   "type": "array",
                 },
                 "options": {
-                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); "attempts" for login and emailLinkStart ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); those of emailLink* and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
+                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); "attempts" for login, emailLinkStart, passwordResetStart, emailVerifyStart, changeEmail and an emailVerifyFinish of codes ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); "verified": true for login (403 until the email is proven) and "verify" for register ({ "job", "expiresIn"? }); those of emailLink*, passwordReset*, emailVerify*, changeEmail and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
                   "patternProperties": {
                     "^[A-Za-z_$][A-Za-z0-9_$]*$": {},
                   },

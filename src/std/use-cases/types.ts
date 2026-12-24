@@ -275,6 +275,15 @@ interface StdRegisterOptions<Repository> extends StdCreateOptions<Repository> {
 	 * `token.versionFrom` stays refused.
 	 */
 	readonly takesTokenKeys?: true;
+	/**
+	 * Asks a job to verify the email once the account is stored: `job` runs
+	 * `emailVerifySend`, and the link lives a day unless `expiresIn` says
+	 * otherwise. The entity has the `verifiable` record plugin. Experimental.
+	 */
+	readonly verify?: {
+		readonly job: string;
+		readonly expiresIn?: EntityDuration;
+	};
 }
 
 /** The options of `publish`, `unpublish`, `archive` and `unarchive`. */
@@ -931,6 +940,8 @@ export type ChangePasswordMaker = <
 	const Options extends StdEntityOptions<Repository> & {
 		/** With `versionFrom`, adds 1 to the token version: the refresh tokens issued before no longer refresh. Needs `increment`. */
 		readonly token?: TokenVersionOption;
+		/** Refuses with a 429 the wrong passwords of an account past `max` in `window`, whoever gives them. Experimental. */
+		readonly attempts?: Pick<StdAttemptOptions, "max" | "window">;
 	} = None,
 	const Owner = undefined,
 	const Dependencies extends UseCaseCollection = None,
@@ -993,7 +1004,7 @@ export type RegisterMaker = <
 >;
 
 /**
- * The option `attempts` of `login` and `emailLinkStart`: how many a caller
+ * The option `attempts` of `login`, `emailLinkStart` and `passwordResetStart`: how many a caller
  * may make in a window of time, before a 429 (`UseCaseLimitReached`).
  * Experimental: it may change in any release.
  */
@@ -1057,6 +1068,8 @@ export type LoginMaker = <
 		 * its email again. Experimental.
 		 */
 		readonly attempts?: StdAttemptOptions;
+		/** Refuses with a 403 (`EmailNotVerified`) an account whose email is not proven, once the password matched. Needs the `verifiable` record plugin. Experimental. */
+		readonly verified?: true;
 	} & StdNoHookOptions = None,
 >(
 	repository: Repository &
@@ -1279,6 +1292,303 @@ export type EmailLinkFinishMaker = <
 	},
 	EntityResponse<Repository, Options> & TokenResponse<Options>,
 	{ readonly repository: Repository }
+>;
+
+/** The options of a use case that asks a job to write to an account. */
+interface AccountLinkStart<
+	Dependencies extends UseCaseCollection,
+	By extends StdAttemptOptions["by"],
+> {
+	/** Refuses with a 429 the requests past `max` in `window`; `by` has `"email"`. Every request counts. */
+	readonly attempts: StdAttemptOptions & { readonly by: By };
+	/** Repositories, use cases or environments `before` uses, by name. */
+	readonly dependencies?: Dependencies;
+	/** Runs before the link is asked for; it knows no more of the account than the caller does. */
+	readonly before?: (
+		args: StdHookArgs<
+			{ readonly email: string },
+			DependencyFunctions<Dependencies>,
+			unknown
+		>,
+	) => HookResult<{ readonly email: string }, never>;
+	/** Exceptions (made by `exceptionOf`) `before` may throw. */
+	readonly throws?: readonly AnyExceptionClass[];
+	readonly after?: never;
+}
+
+/**
+ * `passwordResetStart`: takes an email and asks the job for a link that sets
+ * a new password. The same answer for any email. Experimental.
+ */
+export type PasswordResetStartMaker = <
+	Repository extends AnyRepository,
+	const Dependencies extends UseCaseCollection = None,
+	const By extends StdAttemptOptions["by"] = never,
+>(
+	repository: Repository &
+		UseCaseTarget<
+			Repository,
+			"findByEmail",
+			Authenticatable,
+			"authenticatable"
+		>,
+	options: StdUseCaseOptions &
+		AccountLinkStart<Dependencies, By> & {
+			/** The name of the job of the application that runs `passwordResetSend`. */
+			readonly job: string;
+			/**
+			 * The life of the link, from 1 minute to 1 hour.
+			 *
+			 * @default { minutes: 15 }
+			 */
+			readonly expiresIn?: EntityDuration;
+		},
+) => StepsUseCaseConstructor<
+	{ readonly email: FieldAt<Props<Repository>, "email"> },
+	{ readonly done: typeof BooleanProperty },
+	Dependencies,
+	AttemptContext<
+		Repository,
+		AttemptKey<By extends readonly unknown[] ? By[number] : By>
+	>
+>;
+
+/**
+ * `passwordResetSend`: the run of the job of `passwordResetStart` and
+ * `passwordResetFinish`, which sends the link, and the notice once the
+ * password changed. Experimental.
+ */
+export type PasswordResetSendMaker = <Repository extends AnyRepository>(
+	repository: Repository &
+		UseCaseTarget<
+			Repository,
+			"findByEmail",
+			Authenticatable,
+			"authenticatable"
+		>,
+	options: Omit<StdUseCaseOptions, "route"> & {
+		/** A repository of an entity with the `accountLink` record plugin, `versioned: true`, with `findBySlot`, `create` and `update`. */
+		readonly links: AnyRepository;
+		/** The mail service, as `Mail` of `@afora/mail`. */
+		readonly mail: ServiceDeclaration<EmailLinkMailer>;
+		/** The page the link opens, which gets the token after `#token=`: an absolute URL, or the variable that holds it. */
+		readonly url: string | { readonly env: string };
+		readonly from?: string;
+		readonly subject?: string;
+		/** The text of the message, with `{link}` where the link goes. */
+		readonly text?: string;
+		/** The subject of the notice that the password changed. */
+		readonly noticeSubject?: string;
+		/** The text of that notice, which has no link. */
+		readonly noticeText?: string;
+		readonly route?: never;
+	} & StdNoHookOptions,
+) => StepsUseCaseConstructor<
+	{
+		readonly email: typeof Email;
+		readonly requestedAt: OptionalProperty<typeof DateTime>;
+		readonly expiresAt: OptionalProperty<typeof DateTime>;
+		readonly changedAt: OptionalProperty<typeof DateTime>;
+	},
+	{ readonly done: typeof BooleanProperty },
+	{ readonly repository: Repository }
+>;
+
+/**
+ * `passwordResetFinish`: uses a link once, stores the new password and ends
+ * every session of the account. Needs a versioned entity, with `patch` or
+ * `update`. Experimental.
+ */
+export type PasswordResetFinishMaker = <Repository extends AnyRepository>(
+	repository: Repository &
+		UseCaseTarget<
+			Repository,
+			"findByEmail",
+			Authenticatable,
+			"authenticatable"
+		>,
+	options: StdUseCaseOptions & {
+		/** A repository of an entity with the `accountLink` record plugin, `versioned: true`, with `findByDigest` and `update`. */
+		readonly links: AnyRepository;
+		/** The token options of `login`, or `{ versionFrom }`: the token version it adds 1 to, so that no refresh token issued before refreshes. */
+		readonly token: TokenVersionOption;
+		/** The job of `passwordResetStart`, which also sends the notice. */
+		readonly job: string;
+	} & StdNoHookOptions,
+) => StepsUseCaseConstructor<
+	{
+		readonly token: typeof StringProperty;
+		readonly password: typeof PlainPassword;
+	},
+	{ readonly done: typeof BooleanProperty },
+	{ readonly repository: Repository }
+>;
+
+type Verifiable = Authenticatable & { readonly isEmailVerified: boolean };
+
+/** A repository of an entity that is `authenticatable` and `verifiable`, with `Action`. */
+type VerifiableTarget<Repository, Action extends string> = Repository &
+	UseCaseTarget<Repository, Action, Verifiable, "authenticatable, verifiable">;
+
+/**
+ * `emailVerifyStart`: takes an email and asks the job for a link, or a code,
+ * that proves it. The same answer for any email. Experimental.
+ */
+export type EmailVerifyStartMaker = <
+	Repository extends AnyRepository,
+	const Dependencies extends UseCaseCollection = None,
+	const By extends StdAttemptOptions["by"] = never,
+>(
+	repository: VerifiableTarget<Repository, "findByEmail">,
+	options: StdUseCaseOptions &
+		AccountLinkStart<Dependencies, By> & {
+			/** The name of the job of the application that runs `emailVerifySend`. */
+			readonly job: string;
+			/**
+			 * The life of the link, from 1 minute to 7 days. A code lives an hour
+			 * at most.
+			 *
+			 * @default { days: 1 }
+			 */
+			readonly expiresIn?: EntityDuration;
+		},
+) => StepsUseCaseConstructor<
+	{ readonly email: FieldAt<Props<Repository>, "email"> },
+	{ readonly done: typeof BooleanProperty },
+	Dependencies,
+	AttemptContext<
+		Repository,
+		AttemptKey<By extends readonly unknown[] ? By[number] : By>
+	>
+>;
+
+/**
+ * `emailVerifySend`: the run of the job of `emailVerifyStart`, `changeEmail`
+ * and the option `verify` of `register`. Sends a link to the page of `url`
+ * or, with `code: true`, a code of six digits. Experimental.
+ */
+export type EmailVerifySendMaker = <Repository extends AnyRepository>(
+	repository: VerifiableTarget<Repository, "findById" | "findByEmail">,
+	options: Omit<StdUseCaseOptions, "route"> & {
+		/** A repository of an entity with the `accountLink` record plugin, `versioned: true`, with `findBySlot`, `create` and `update`. */
+		readonly links: AnyRepository;
+		/** The mail service, as `Mail` of `@afora/mail`. */
+		readonly mail: ServiceDeclaration<EmailLinkMailer>;
+		readonly from?: string;
+		readonly subject?: string;
+		/** The text of the message, with `{link}` or `{code}` where it goes. */
+		readonly text?: string;
+		/** The subject of the notice `changeEmail` sends to the current email. */
+		readonly noticeSubject?: string;
+		/** The text of that notice, which has no link. */
+		readonly noticeText?: string;
+		readonly route?: never;
+	} & (
+			| {
+					/** The page the link opens, which gets the token after `#token=`: an absolute URL, or the variable that holds it. */
+					readonly url: string | { readonly env: string };
+					readonly code?: never;
+			  }
+			| {
+					/** Sends a code of six digits in place of a link, for `emailVerifyFinish` with `code: true`. */
+					readonly code: true;
+					readonly url?: never;
+			  }
+		) &
+		StdNoHookOptions,
+) => StepsUseCaseConstructor<
+	{
+		readonly email: typeof Email;
+		readonly account: OptionalProperty<typeof Text>;
+		readonly requestedAt: OptionalProperty<typeof DateTime>;
+		readonly expiresAt: OptionalProperty<typeof DateTime>;
+		readonly noticeAt: OptionalProperty<typeof DateTime>;
+	},
+	{ readonly done: typeof BooleanProperty },
+	{ readonly repository: Repository }
+>;
+
+/**
+ * `emailVerifyFinish`: uses a link once, or with `code: true` a code and the
+ * email it was sent to, and marks the email of the account as verified; for a
+ * link of `changeEmail`, gives it the new one. Needs a versioned entity,
+ * with `patch` or `update`. Experimental.
+ */
+export type EmailVerifyFinishMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdUseCaseOptions & {
+		/** A repository of an entity with the `accountLink` record plugin, `versioned: true`, with `findByDigest` and `update`. */
+		readonly links: AnyRepository;
+		/** Takes the code `emailVerifySend` sent with `code: true`, and the email it was sent to. Needs `attempts`. */
+		readonly code?: true;
+		/** With `code`: how many may be tried, 10 at most in 15 minutes at least; `by` has `"email"`. */
+		readonly attempts?: StdAttemptOptions;
+	} & StdNoHookOptions,
+>(
+	repository: VerifiableTarget<Repository, "findById" | "findByEmail">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	Options extends { readonly code: true }
+		? {
+				readonly email: FieldAt<Props<Repository>, "email">;
+				readonly code: typeof StringProperty;
+				/** The account that moves to the email, for a code of `changeEmail`; without it, the code is one of a verification. */
+				readonly id: Optional<IdField<Repository>>;
+			}
+		: { readonly token: typeof StringProperty },
+	{ readonly done: typeof BooleanProperty },
+	{ readonly repository: Repository },
+	LoginContext<Repository, Options>
+>;
+
+/** The context of `changeEmail`: the keys `attempts` counts by, and that of the caller. */
+type ChangeEmailContext<Attempt, Owner> = [Attempt] extends [undefined]
+	? Owner
+	: [Owner] extends [undefined]
+		? Attempt
+		: Attempt & Owner;
+
+/**
+ * `changeEmail`: takes the id, the current password and the new email, and
+ * asks the job to prove it. The account keeps its email until then, and a
+ * notice goes to it. The answer does not say whether another account has the
+ * new one. Experimental.
+ */
+export type ChangeEmailMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdUseCaseOptions & {
+		/** The name of the job of the application that runs `emailVerifySend`. */
+		readonly job: string;
+		/**
+		 * The life of the link, from 1 minute to 1 day. A code lives an hour at
+		 * most.
+		 *
+		 * @default { hours: 1 }
+		 */
+		readonly expiresIn?: EntityDuration;
+		/**
+		 * Refuses with a 429 the requests past `max` in `window`, 10 at most in
+		 * 15 minutes at least; `by` has `"email"`, the new one. Every request
+		 * counts. The wrong passwords are counted by account too, with the same
+		 * `max` and `window`.
+		 */
+		readonly attempts: StdAttemptOptions;
+	} & StdOwnerOption<Repository> &
+		StdNoHookOptions,
+>(
+	repository: VerifiableTarget<Repository, "findById">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	ById<Repository> & {
+		readonly currentPassword: typeof StringProperty;
+		readonly email: FieldAt<Props<Repository>, "email">;
+	},
+	{ readonly done: typeof BooleanProperty },
+	{ readonly repository: Repository },
+	ChangeEmailContext<
+		LoginContext<Repository, Options>,
+		OwnerContext<Repository, Options>
+	>
 >;
 
 /** The keys of the entity `apiKeyCreate` gives itself. */
@@ -1700,6 +2010,13 @@ export interface StdUseCaseContext {
 	readonly emailLinkStart: EmailLinkStartMaker;
 	readonly emailLinkSend: EmailLinkSendMaker;
 	readonly emailLinkFinish: EmailLinkFinishMaker;
+	readonly passwordResetStart: PasswordResetStartMaker;
+	readonly passwordResetSend: PasswordResetSendMaker;
+	readonly passwordResetFinish: PasswordResetFinishMaker;
+	readonly emailVerifyStart: EmailVerifyStartMaker;
+	readonly emailVerifySend: EmailVerifySendMaker;
+	readonly emailVerifyFinish: EmailVerifyFinishMaker;
+	readonly changeEmail: ChangeEmailMaker;
 	readonly apiKeyCreate: ApiKeyCreateMaker;
 	readonly apiKeyRevoke: ApiKeyRevokeMaker;
 	readonly teamCreate: TeamCreateMaker;

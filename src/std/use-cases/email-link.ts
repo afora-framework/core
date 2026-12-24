@@ -1,21 +1,9 @@
 import { digestOfSecret, isSecret, newSecret } from "../../core/auth/secret";
 import { optionalOf } from "../../core/blueprint/optional";
 import { currentTime } from "../../core/clock";
-import {
-	EntitySettings,
-	generatesIds,
-	isVersionedEntityClass,
-} from "../../core/entity/abstract-entity";
-import { Exception } from "../../core/exception/exception";
+import { generatesIds } from "../../core/entity/abstract-entity";
 import { derivedSourcesOf } from "../../core/record/derived-keys";
 import { ownInputOf } from "../../core/record/mask";
-import { hasPlugin } from "../../core/record/plugin";
-import {
-	RepositoryConcurrencyConflict,
-	RepositoryUniqueViolation,
-} from "../../core/repository/exceptions";
-import { isRepository } from "../../core/repository/repository";
-import { inspectRepository } from "../../core/repository/state";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import {
 	EmailLinkNotSent,
@@ -24,7 +12,6 @@ import {
 import { useCasePluginOf } from "../../core/use-case/plugin";
 import { isService } from "../../core/use-case/service";
 import { isPlain } from "../../core/use-case/steps/references";
-import { useCaseTargetOf } from "../../core/use-case/target";
 import type {
 	UseCaseCompilation,
 	UseCaseTargetInfo,
@@ -35,7 +22,6 @@ import { BooleanProperty, StringProperty } from "../properties/primitives";
 import { DateTime } from "../properties/time";
 import { attemptsContextOf, attemptsOf } from "./attempts";
 import {
-	isNotFound,
 	liveOf,
 	type RunOptions,
 	recordVerifier,
@@ -46,12 +32,21 @@ import {
 } from "./auth";
 import { builtFrom } from "./derived";
 import {
+	checkMailable,
 	failureOf,
+	isTaken,
+	type Link,
+	type LinkRows,
+	linkRowsOf,
 	type MailSender,
 	messageOf,
 	pageOf,
+	postRouteOf,
+	type Row,
 	Secret,
+	storeNewest,
 	timeOf,
+	usedOnce,
 } from "./sent-link";
 import {
 	checkOptions,
@@ -69,7 +64,7 @@ import type {
 	EmailLinkSendMaker,
 	EmailLinkStartMaker,
 } from "./types";
-import { holdsPassword, propertyNameOf, verifiedOf } from "./verified";
+import { holdsPassword, verifiedOf } from "./verified";
 
 /**
  * The cookie that ties a link to the browser that asked for it. `__Host-`
@@ -91,8 +86,6 @@ const LINK_KEYS = [
 	"expiresAt",
 	"uses",
 ];
-/** How many times a link is stored again when another write came first, before the job itself is. */
-const STORE_TRIES = 5;
 /** The life of a link, in seconds: 15 minutes, and an hour at most. */
 const LIFE = 15 * 60;
 const LONGEST_LIFE = 60 * 60;
@@ -110,20 +103,10 @@ const digestOf = (
 
 const textOf = (time: number): string => new Date(time).toISOString();
 
-type Row = Readonly<Record<string, unknown>>;
-
-/** An entity of `emailLink`, as the steps change it. */
-interface Link extends Row {
-	readonly change: Readonly<Record<string, (value: unknown) => unknown>>;
-}
-
 /** The repository of the links, as the steps call it. */
-interface LinksRepository {
+interface LinksRepository extends LinkRows {
 	findByEmail(email: string): Promise<Link | undefined>;
 	findByDigest(digest: string): Promise<Link | undefined>;
-	create(values: object): Promise<Row>;
-	/** Writes only the version that was read, as the entity is versioned. */
-	update(link: Link): Promise<Row>;
 }
 
 /** The repository of the entity that signs in, as the steps call it. */
@@ -132,83 +115,18 @@ interface AccountsRepository {
 	create(entity: object): Promise<Row>;
 }
 
-const isTaken = (error: unknown): boolean =>
-	error instanceof Exception && error.is(RepositoryUniqueViolation);
-
-/** Whether a write was refused because another one changed the row since it was read. */
-const isConflict = (error: unknown): boolean =>
-	error instanceof Exception && error.is(RepositoryConcurrencyConflict);
-
-/**
- * What the three use cases need of the entity: no tenant, since nothing says
- * it to a job nor to a link opened later; and an `email` of the `email`
- * property, so that the one asked for and the one stored are written alike.
- */
-function checkEntity(target: UseCaseTargetInfo): void {
-	if (target.scope) {
-		target.unavailable(
-			"its repository has a scope, and a link sent by email does not say a tenant: use a repository without one",
-		);
-	}
-	if (propertyNameOf(target.field("email")) !== "email") {
-		target.unavailable(
-			'its key "email" must be of the email property, which trims and lowercases it: two spellings of an address would be two accounts',
-		);
-	}
-}
-
 /** The option `links`, checked: a repository of an entity with the `emailLink` plugin, without a scope. */
-function linksOf(
+const linksOf = (
 	target: UseCaseTargetInfo,
 	options: Options,
 	actions: readonly string[],
-): AnyRepository {
-	const given = options.links;
-	const info = isRepository(given) ? inspectRepository(given) : undefined;
-	if (!info || !hasPlugin(info.entity, "emailLink")) {
-		return target.unavailable(
-			"the option links must be a repository of an entity with the emailLink plugin (plugins: (ctx) => [ctx.emailLink])",
-		);
-	}
-	const missing = actions.filter((action) => !info.actions.includes(action));
-	if (missing.length > 0) {
-		return target.unavailable(
-			`the repository of the option links lacks the action ${missing.map((action) => `"${action}"`).join(", ")} (it needs ${actions.map((action) => `"${action}"`).join(", ")})`,
-		);
-	}
-	if (info.scope !== undefined) {
-		return target.unavailable(
-			"the repository of the option links has a scope, and a link sent by email does not say a tenant: use a repository without one",
-		);
-	}
-	const { [EntitySettings]: settings } = info.entity as unknown as {
-		readonly [EntitySettings]?: { readonly expires?: unknown };
-	};
-	// A row past its date is read by nothing, and still holds its email.
-	if (settings?.expires !== undefined) {
-		return target.unavailable(
-			"the entity of the option links declares expires: the row of an email is used again by its next link, so remove the old ones yourself",
-		);
-	}
-	// Every write of a link is of the version it read: of two at once, one is refused.
-	if (!isVersionedEntityClass(info.entity)) {
-		return target.unavailable(
-			"the entity of the option links must be versioned (versioned: true), so that a link is used once and an older one never takes the place of a newer one",
-		);
-	}
-	const extra = useCaseTargetOf(given as AnyRepository).fields.filter(
-		(plan) =>
-			!plan.optional &&
-			!LINK_KEYS.includes(plan.key) &&
-			(plan.identity ? plan.key === "id" && !generatesIds(info.entity) : true),
-	);
-	if (extra.length > 0) {
-		return target.unavailable(
-			`the entity of the option links requires ${extra.map((plan) => `"${plan.key}"`).join(", ")}, which nothing gives a new link: make it optional`,
-		);
-	}
-	return given as AnyRepository;
-}
+): AnyRepository =>
+	linkRowsOf(target, options, {
+		plugin: "emailLink",
+		keys: LINK_KEYS,
+		actions,
+		reused: "the row of an email is used again by its next link",
+	});
 
 /** Whether a link sent to `email` signs in to `account`. */
 const opensFor = (
@@ -285,16 +203,11 @@ function routeOf(
 	side: "cookie" | "setCookie",
 	cookie: unknown,
 ): UseCaseCompilation["route"] {
-	const { route } = options;
-	if (route !== undefined && !isPlain(route)) {
-		return target.unavailable("the option route must be a route");
-	}
-	const given = (route ?? { method: "post" }) as Record<string, unknown>;
-	if (String(given.method).toLowerCase() !== "post") {
-		return target.unavailable(
-			"its route must be a post: a link is opened by mail scanners too, so a get consumes nothing",
-		);
-	}
+	const given = postRouteOf(
+		target,
+		options,
+		"a link is opened by mail scanners too, so a get consumes nothing",
+	);
 	const named = given[side];
 	if (named !== undefined && !isPlain(named)) {
 		return target.unavailable(`route.${side} must be an object`);
@@ -302,14 +215,6 @@ function routeOf(
 	if (named !== undefined && Object.hasOwn(named, BROWSER)) {
 		return target.unavailable(
 			`route.${side}.${BROWSER} is the cookie that ties the link to the browser that asked for it: the use case sets it`,
-		);
-	}
-	if (
-		(Array.isArray(given.query) && given.query.length > 0) ||
-		String(given.path ?? "").includes("{")
-	) {
-		return target.unavailable(
-			"its route must take the input in the body: a URL is kept in logs and in the history of the browser",
 		);
 	}
 	return {
@@ -351,7 +256,7 @@ export const emailLinkStart = useCasePluginOf<
 			"throws",
 		]);
 		refuseIdempotent(target, options);
-		checkEntity(target);
+		checkMailable(target);
 		const { job } = options;
 		if (typeof job !== "string" || job === "") {
 			return target.unavailable(
@@ -437,7 +342,7 @@ export const emailLinkSend = useCasePluginOf<
 				"it is the run of a job, which nobody calls over HTTP: it has no route",
 			);
 		}
-		checkEntity(target);
+		checkMailable(target);
 		const meta = metaOf(target, options, "EmailLinkSend");
 		const links = linksOf(target, options, SEND_ACTIONS);
 		const verified = verifiedOf(target, options, meta.name as string);
@@ -484,32 +389,12 @@ export const emailLinkSend = useCasePluginOf<
 				expiresAt,
 				uses: 0,
 			};
-			/** Keeps the link in the one row of its email, in place of the one before; `false` when a newer one is there. */
-			const store = async (): Promise<boolean> => {
-				const link = await repository.findByEmail(email);
-				if (!link) {
-					await repository.create({ email, ...values });
-					return true;
-				}
-				if (timeOf(link.requestedAt) > timeOf(requestedAt)) return false;
-				for (const [key, value] of Object.entries(values)) {
-					await link.change[key]?.(value);
-				}
-				await repository.update(link);
-				return true;
-			};
-			/** Reads again when another link was stored since: it may be a newer one. */
-			const settle = async (tries: number): Promise<boolean> => {
-				try {
-					return await store();
-				} catch (error) {
-					const again =
-						isTaken(error) || isConflict(error) || isNotFound(error);
-					if (!again || tries <= 1) throw error;
-					return settle(tries - 1);
-				}
-			};
-			const stored = await settle(STORE_TRIES);
+			const stored = await storeNewest(
+				repository,
+				() => repository.findByEmail(email),
+				{ email },
+				values,
+			);
 			if (!stored) return;
 			try {
 				await (dependencies.mail as MailSender).send({
@@ -577,7 +462,7 @@ export const emailLinkFinish = useCasePluginOf<
 			"verified",
 		]);
 		refuseIdempotent(target, options);
-		checkEntity(target);
+		checkMailable(target);
 		const meta = metaOf(target, options, "EmailLinkFinish");
 		const links = linksOf(target, options, FINISH_ACTIONS);
 		const verified = verifiedOf(target, options, meta.name as string);
@@ -617,17 +502,11 @@ export const emailLinkFinish = useCasePluginOf<
 			) {
 				return undefined;
 			}
-			try {
-				// One conditional write of the provider, of the version just read:
-				// of two uses, however close, one is refused, and so is the use
-				// of a link that a newer one replaced, which stays as it is.
-				await link.change.uses?.(1);
-				await repository.update(link);
-			} catch (error) {
-				if (isConflict(error) || isNotFound(error)) return undefined;
-				throw error;
-			}
-			return link.email as string;
+			// Of two uses, however close, one is refused, and so is the use of a
+			// link that a newer one replaced, which stays as it is.
+			return (await usedOnce(repository, link))
+				? (link.email as string)
+				: undefined;
 		};
 
 		/** The entity `email` signs in to, made when `create` allows. */
