@@ -114,6 +114,7 @@ describe("@afora/core/experimental", () => {
 			"jobOf",
 			"limitCounterContract",
 			"memoryCounter",
+			"operationNamesOf",
 			"outboxEvents",
 			"placeFormulas",
 			"recentTracer",

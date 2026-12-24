@@ -572,7 +572,9 @@ function resourceOperationsOf(
 	{ operations, resources = {} }: ApplicationDescription["commands"][string],
 	{ useCases }: ApplicationDescription,
 ): string[] {
-	const actions = Object.values(resources).flatMap((given) => given.actions);
+	const actions = Object.values(resources).flatMap(({ actions, names }) =>
+		actions.map((action) => names?.[action] ?? action),
+	);
 	return Object.entries(operations).flatMap(([operation, { ref }]) =>
 		actions.includes(operation) || useCases[ref]?.origin !== undefined
 			? [operation]

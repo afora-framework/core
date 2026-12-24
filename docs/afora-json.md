@@ -1418,7 +1418,10 @@ An entity lists its [formulas](formulas.md) by name, and a command serves a repo
 				"Posts": {
 					"path": "/posts",
 					"actions": ["create", "get", "list"],
-					"access": { "publish": { "scopes": ["posts:publish"] } }
+					"access": {
+						"publish": { "scopes": ["posts:publish"] },
+						"unpublish": { "scopes": ["posts:publish"] }
+					}
 				}
 			}
 		}
@@ -1429,10 +1432,11 @@ An entity lists its [formulas](formulas.md) by name, and a command serves a repo
 `Blog` has `create`, `get`, `list`, `publish` and `unpublish`, each with its route, and `Posts` gets the actions they need. The generated code has `formulas: (ctx) => [ctx.publishable]` in the entity and `...resourceOf(Posts, { ... })(StdUseCases.context)` in the command, and is extracted back as it was written.
 
 - **`formulas`** holds names, or `{ "use": "publishable", "without": ["unpublish"] }` to [leave parts out](formulas.md#leaving-a-part-out), with the options of a formula beside them. Only the formulas of `@afora/core` have a name in a spec. `afora_catalog` lists them.
-- **`resources`** maps a repository to its `path`, the `actions` to give (all five by default; `[]` for those of the formulas alone) and the `access`: one for every operation, or one by operation. It works over any repository. Over an entity without formulas it stands for the use cases it gives, `CreatePost`, `GetPost`, and comes back as them. `useCases` may be left out of a command that has `resources`, and adds to them otherwise.
-- **The use cases of a resource over an entity with formulas** belong to its command. Another declaration that names one is `formula_use_case`: leave the operation out of the resource and declare the use case.
+- **`resources`** maps a repository to its `path`, the `actions` to give (all five by default; `[]` for those of the formulas alone) and the `access`: one for every operation, or one by operation. A use case a formula adds needs one, `{ "public": true }` if anyone may call it. It works over any repository. Over an entity without formulas it stands for the use cases it gives, `CreatePost`, `GetPost`, and comes back as them. `useCases` may be left out of a command that has `resources`, and adds to them otherwise.
+- **`names`** of a resource calls an operation something else in the command, for one that serves two entities with the same formula: `"names": { "publish": "publishPage" }`. `access` still names the operation as the resource does.
+- **The use cases of a resource over an entity with formulas** belong to its command. Another declaration that names one is `formula_use_case`: declare a use case of your own, under another name. A standard use case written by hand that would lose the options a formula adds to it is `formula_conflict`.
 
-What a formula gives and the spec already has is `formula_conflict`, at the formula or the resource: a field, a record plugin, an operation, the name of a use case or a route. The other issues are `unknown_formula`, `invalid_formula`, `invalid_formula_option` and `invalid_resource`. The warning `formula_not_served` tells of an entity whose formulas have use cases that no command serves.
+What a formula gives and the spec already has is `formula_conflict`, at the formula or the resource: a field, a record plugin, an operation, the name of a use case or a route. A spec written out in full, with both a formula and what it gives, has the same issue: `afora_spec_read` with `derived: true` gives the paths of formulas apart, in `given`, and a `spec` that can be written back. The other issues are `unknown_formula`, `invalid_formula`, `invalid_formula_option` and `invalid_resource`. The warning `formula_not_served` tells of an entity whose formulas have use cases that no command serves.
 
 ## Routes and access
 

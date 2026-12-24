@@ -15,6 +15,7 @@ import {
 	formulaPlanOf,
 	InvalidFormula,
 	InvalidFormulaOption,
+	operationNamesOf,
 	placeFormulas,
 	StdFormulas,
 	withFormulaIndexes,
@@ -22,23 +23,17 @@ import {
 import { useCaseNamesOf } from "./graph";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
-import type { ResolvedSpec, SpecIssue } from "./spec/types";
+import type { ResolvedSpec, Spec, SpecIssue } from "./spec/types";
 import { DeclarationBuilder, Unbuildable } from "./validators/build";
 
 type Json = Record<string, unknown>;
 type Path = readonly (string | number)[];
 
 /** The operations a resource gives, in their order. */
-const RESOURCE_ACTIONS = [
-	"create",
-	"get",
-	"list",
-	"update",
-	"delete",
-] as const;
+const RESOURCE_ACTIONS = ["create", "get", "list", "update", "delete"] as const;
 type ResourceAction = (typeof RESOURCE_ACTIONS)[number];
 
-const RESOURCE_KEYS = ["path", "actions", "access"];
+const RESOURCE_KEYS = ["path", "actions", "access", "names"];
 
 /** The keys of an entry that are not options of its formula. */
 const ENTRY_KEYS = ["use", "without"];
@@ -52,12 +47,15 @@ const BESIDE_OPTIONS = [
 	"limits",
 ];
 
-const formulas: Readonly<Record<string, AnyFormula>> = {
-	...StdFormulas.formulas,
-};
+/** The formulas a spec names, and what makes each with its options. */
+export interface SpecFormulas {
+	readonly formulas: object;
+	readonly context: object;
+}
 
 /** The names of the formulas a spec can list. */
-const formulaNames = (): string[] => Object.keys(formulas);
+const formulaNames = (catalog: SpecFormulas): string[] =>
+	Object.keys(catalog.formulas);
 
 /** What was written in the place of the formulas of a spec, to take it out again. */
 interface Expansion {
@@ -69,6 +67,10 @@ interface Expansion {
 	readonly unread: Path[];
 	/** Repositories whose resource could not be read: what it needs of them is not known. */
 	readonly unserved: Set<string>;
+	/** The resources over entities with no formulas. */
+	readonly plain: Path[];
+	/** Standard use cases written by hand that lose the options of a formula, by name; wrong once a command serves them. */
+	readonly losing: Map<string, SpecIssue>;
 }
 
 /** The expansion of a spec, by the object `deriveSpec` gives. */
@@ -101,7 +103,9 @@ function entryOf(
 	value: unknown,
 	path: Path,
 	issues: SpecIssue[],
+	catalog: SpecFormulas = StdFormulas,
 ): FormulaEntry | undefined {
+	const formulas = catalog.formulas as Readonly<Record<string, AnyFormula>>;
 	const refuse = (at: Path, code: string, message: string): undefined => {
 		issues.push(issue(at, code, message));
 		return undefined;
@@ -120,8 +124,8 @@ function entryOf(
 			issue(
 				path,
 				"unknown_formula",
-				`"${name}" is not a formula. Available: ${formulaNames().join(", ")}.`,
-				{ name, among: formulaNames() },
+				`"${name}" is not a formula. Available: ${formulaNames(catalog).join(", ")}.`,
+				{ name, among: formulaNames(catalog) },
 			),
 		);
 		return undefined;
@@ -154,7 +158,7 @@ function entryOf(
 		);
 		return undefined;
 	}
-	const make = (StdFormulas.context as Readonly<Record<string, unknown>>)[name];
+	const make = (catalog.context as Readonly<Record<string, unknown>>)[name];
 	const use =
 		known.length === 0
 			? formula
@@ -186,6 +190,9 @@ function issueOf(error: unknown, path: Path): SpecIssue | undefined {
 	return undefined;
 }
 
+/** The `names` of a resource are not those of its operations. */
+class InvalidResourceNames extends Error {}
+
 /** Writes out the formulas and the resources of one spec. */
 class Expander {
 	readonly expansion: Expansion = {
@@ -193,6 +200,8 @@ class Expander {
 		issues: [],
 		unread: [],
 		unserved: new Set(),
+		plain: [],
+		losing: new Map(),
 	};
 	private readonly scope: Scope;
 	private readonly builder: DeclarationBuilder;
@@ -201,10 +210,13 @@ class Expander {
 	private readonly plans = new Map<string, FormulaPlan | null | undefined>();
 	/** The use cases the resources gave, with what each is. */
 	private readonly made = new Map<string, string>();
+	/** Those a formula gives, or adds options to. */
+	private readonly origins = new Set<string>();
 
 	constructor(
 		private readonly draft: FormulaDraft,
 		extended: Readonly<Record<string, ResolvedSpec>>,
+		private readonly catalog: SpecFormulas,
 	) {
 		this.scope = scopeOf(draft.spec, extended, []);
 		// The class is made as the generated code makes it: by its formulas.
@@ -229,7 +241,8 @@ class Expander {
 			);
 		}
 		const entries = listed.flatMap(
-			(entry, index) => entryOf(entry, [...(path ?? []), index], issues) ?? [],
+			(entry, index) =>
+				entryOf(entry, [...(path ?? []), index], issues, this.catalog) ?? [],
 		);
 		this.entries.set(spec, entries);
 		return entries;
@@ -282,8 +295,18 @@ class Expander {
 				? [...at, error.details.option]
 				: at,
 		);
-		if (found !== undefined) this.expansion.issues.push(found);
-		else if (error instanceof Unbuildable || error instanceof Error) {
+		if (found !== undefined) {
+			const written =
+				error instanceof FormulaConflict && error.details.part === "plugin";
+			this.expansion.issues.push(
+				written
+					? {
+							...found,
+							message: `${found.message} "formulas" applies it: take it out of "plugins", with whatever else a spec read with its derived values shows as given by the formula.`,
+						}
+					: found,
+			);
+		} else if (error instanceof Unbuildable || error instanceof Error) {
 			this.expansion.unread.push(path);
 		} else throw error;
 	}
@@ -298,6 +321,7 @@ class Expander {
 		for (const repository of ownOf(this.scope, "repository")) {
 			this.indexes(repository);
 		}
+		this.byHand();
 		for (const command of ownOf(this.scope, "command")) {
 			if (command.spec.resources !== undefined) this.resources(command);
 		}
@@ -372,6 +396,26 @@ class Expander {
 		}
 	}
 
+	/** Refuses a standard use case written by hand without the options a formula adds to it, as a command does. */
+	private byHand(): void {
+		for (const { name, spec } of ownOf(this.scope, "useCase")) {
+			const entity = this.scope.decls.get(String(spec.repository))?.spec.entity;
+			const plan = typeof entity === "string" ? this.planOf(entity) : undefined;
+			const part = plan?.parts.find(
+				(part) => part.kind === "operation" && part.name === spec.generic,
+			);
+			if (part === undefined) continue;
+			this.expansion.losing.set(
+				name,
+				issue(
+					["useCases", name],
+					"formula_conflict",
+					`The formula "${part.origin.formula}" of "${entity}" adds options to "${part.name}", which "${name}" would lose: serve it with "resources" of a command, or leave the options out of the entity with { "use": "${part.origin.formula}", "without": ["${part.name}"] }.`,
+				),
+			);
+		}
+	}
+
 	/** The use cases of each resource of a command, and its operations. */
 	private resources({ name, spec }: Decl): void {
 		const path = ["commands", name, "resources"];
@@ -404,7 +448,11 @@ class Expander {
 				this.serve(name, repository, resource, plan, at, operations);
 			} catch (error) {
 				this.expansion.unserved.add(repository);
-				this.refuse(error, at);
+				if (error instanceof InvalidResourceNames) {
+					issues.push(
+						issue([...at, "names"], "invalid_resource", `${error.message}.`),
+					);
+				} else this.refuse(error, at);
 			}
 		}
 	}
@@ -420,6 +468,7 @@ class Expander {
 				readonly path: string;
 				readonly actions: readonly ResourceAction[];
 				readonly access?: unknown;
+				readonly names?: unknown;
 		  }
 		| undefined {
 		const { issues } = this.expansion;
@@ -473,7 +522,7 @@ class Expander {
 				),
 			);
 		}
-		const { actions = RESOURCE_ACTIONS, access } = given;
+		const { actions = RESOURCE_ACTIONS, access, names } = given;
 		if (
 			!Array.isArray(actions) ||
 			new Set(actions).size !== actions.length ||
@@ -504,6 +553,7 @@ class Expander {
 			path: given.path as string,
 			actions: actions as readonly ResourceAction[],
 			...(access === undefined ? {} : { access }),
+			...(names === undefined ? {} : { names }),
 		};
 	}
 
@@ -516,6 +566,7 @@ class Expander {
 		operations: Map<string, string>,
 	): void {
 		const { entity, actions } = resource;
+		if (!plan) this.expansion.plain.push(path);
 		const placed = placeFormulas(
 			plan ?? { formulas: [], parts: [], plugins: {} },
 			{ source: repository, ...resource },
@@ -541,8 +592,16 @@ class Expander {
 				origin: place.origin as FormulaOrigin | undefined,
 			})),
 		];
+		const operationOf = operationNamesOf(
+			resource.names,
+			useCases.map(({ operation }) => operation),
+			(reason) => {
+				throw new InvalidResourceNames(reason);
+			},
+		);
 		for (const useCase of useCases) {
-			const { operation, generic, route, access, origin } = useCase;
+			const { generic, route, access, origin } = useCase;
+			const operation = operationOf[useCase.operation] as string;
 			const refuse = (code: string, message: string): void => {
 				this.expansion.issues.push(issue(path, code, message));
 			};
@@ -551,8 +610,8 @@ class Expander {
 				refuse(
 					"formula_conflict",
 					origin === undefined
-						? `The operation "${operation}" of "${command}" is given by this resource and by ${owner}: leave it out of the "actions" of the resource, or serve the resource by another command.`
-						: `The formula "${origin.formula}" gives the operation "${operation}", which ${owner} of "${command}" gives too: name yours differently, or leave the part out with "without".`,
+						? `The operation "${operation}" of "${command}" is given by this resource and by ${owner}: call it something else with "names" of the resource, as { "${useCase.operation}": "..." }, leave it out of its "actions", or serve the resource by another command.`
+						: `The formula "${origin.formula}" gives the operation "${operation}", which ${owner} of "${command}" gives too: call one of them something else, this one with "names" of the resource, as { "${useCase.operation}": "..." }, or leave the part out of the entity with "without".`,
 				);
 				continue;
 			}
@@ -586,6 +645,7 @@ class Expander {
 					continue;
 				}
 				this.made.set(name as string, said);
+				if (origin !== undefined) this.origins.add(name as string);
 				this.draft.set(["useCases", name as string], spec, [path], origin);
 				if (plan) this.expansion.folded.push(["useCases", name as string]);
 			} else if (known !== said) {
@@ -640,13 +700,14 @@ class Expander {
 				.filter(([collection]) => collection === "useCases")
 				.map(([, name]) => name),
 		);
+		const useCases = this.draft.spec.useCases as Record<string, Json>;
 		if (made.size === 0) return;
 		const refuse = (path: Path, name: string): void => {
 			this.expansion.issues.push(
 				issue(
 					path,
 					"formula_use_case",
-					`"${name}" is made by a resource over an entity with formulas, and is a use case of its command only. Leave it out of the resource and declare it to use it here.`,
+					`"${name}" is made by a resource over an entity with formulas, and is a use case of its command only. To use it here, declare one of your own, under another name${this.origins.has(name) ? `, and leave "${useCases[name]?.generic}" out of the entity with "without"` : `, and leave "${useCases[name]?.generic}" out of the "actions" of the resource`}.`,
 				),
 			);
 		};
@@ -675,6 +736,7 @@ class Expander {
 export function expandFormulas(
 	draft: FormulaDraft,
 	extended: Readonly<Record<string, ResolvedSpec>>,
+	catalog: SpecFormulas = StdFormulas,
 ): void {
 	const { spec } = draft;
 	const has = (collection: string, key: string): boolean =>
@@ -683,7 +745,7 @@ export function expandFormulas(
 			(value) => isObject(value) && value[key] !== undefined,
 		);
 	if (!has("entities", "formulas") && !has("commands", "resources")) return;
-	const expansion = new Expander(draft, extended).run();
+	const expansion = new Expander(draft, extended, catalog).run();
 	// What the author wrote is never the key: they may change it and ask again.
 	if (draft.spec === spec) draft.spec = { ...spec };
 	expansions.set(draft.spec, expansion);
@@ -696,7 +758,15 @@ export function withFormulaIssues(
 ): SpecIssue[] {
 	const expansion = expansions.get(spec);
 	if (expansion === undefined) return [...found];
-	const { issues, unread, unserved } = expansion;
+	const { issues, unread, unserved, losing } = expansion;
+	const { commands } = spec as { readonly commands?: unknown };
+	const held = new Set(
+		Object.values(isObject(commands) ? commands : {}).flatMap((command) =>
+			isObject(command) && isObject(command.useCases)
+				? Object.values(command.useCases)
+				: [],
+		),
+	);
 	const all = [
 		// The actions a resource needs are derived once it can be read.
 		...found.filter(
@@ -707,6 +777,7 @@ export function withFormulaIssues(
 				!unserved.has(String(name)),
 		),
 		...issues,
+		...[...losing].flatMap(([name, lost]) => (held.has(name) ? [lost] : [])),
 	];
 	// Its class cannot be made for a reason the rest of the validator tells.
 	return all.length > 0
@@ -771,6 +842,19 @@ export function foldFormulas(normalized: Json, complete: object): Json {
 	return spec;
 }
 
+/**
+ * `complete`, as `deriveSpec` gives it, as a spec that can be written back:
+ * without what its formulas give. A resource over an entity with no formulas
+ * is left out for the use cases it stands for, which are in the spec.
+ */
+export function writableSpec(complete: Spec): Spec {
+	const expansion = expansions.get(complete);
+	if (expansion === undefined) return complete;
+	let spec = foldFormulas(complete as unknown as Json, complete);
+	for (const path of expansion.plain) spec = without(spec, path);
+	return spec as unknown as Spec;
+}
+
 /** `formulas` of an entity in one form: a name when there is nothing else to say. */
 export function canonicalFormulas(value: unknown): { formulas?: unknown } {
 	if (!Array.isArray(value) || value.length === 0) return {};
@@ -793,6 +877,14 @@ export function canonicalFormulas(value: unknown): { formulas?: unknown } {
 	};
 }
 
+/** `names` of a resource without those that change nothing, in one order. */
+function canonicalNames(names: unknown): { names?: unknown } {
+	const given = Object.entries(isObject(names) ? names : {})
+		.filter(([operation, name]) => operation !== name)
+		.sort(([a], [b]) => (a < b ? -1 : 1));
+	return given.length === 0 ? {} : { names: Object.fromEntries(given) };
+}
+
 /**
  * The `resources` of a command in one form, those over an entity with
  * formulas: any other is the use cases it stands for.
@@ -812,7 +904,7 @@ export function canonicalResources(
 	if (kept.length === 0) return {};
 	return {
 		resources: Object.fromEntries(
-			kept.map(([repository, { path, actions, access }]) => [
+			kept.map(([repository, { path, actions, access, names }]) => [
 				repository,
 				{
 					path,
@@ -820,6 +912,7 @@ export function canonicalResources(
 						(action) => !Array.isArray(actions) || actions.includes(action),
 					),
 					...(access === undefined ? {} : { access: structuredClone(access) }),
+					...canonicalNames(names),
 				},
 			]),
 		),
@@ -842,7 +935,7 @@ export function compactResources(command: Json): void {
 
 /** Whether a spec can list the formula `name`. */
 export const isStdFormula = (name: string): boolean =>
-	Object.hasOwn(formulas, name);
+	Object.hasOwn(StdFormulas.formulas, name);
 
 /** What `describe()` says of the formulas of an entity, as a spec lists them. */
 export const describedFormulas = (
@@ -904,7 +997,7 @@ export function formulaWarningsOf(
 						issue(
 							["entities", name, "formulas"],
 							"formula_not_served",
-							`No command serves ${operations.map((operation) => `"${operation}"`).join(", ")}, which the formulas of "${name}" give. Serve them with "resources" in a command: { "<repository of ${name}>": { "path": "/...", "actions": [] } }, or leave them out with "without".`,
+							`No command serves ${operations.map((operation) => `"${operation}"`).join(", ")}, which the formulas of "${name}" give. Serve them with "resources" in a command: { "<repository of ${name}>": { "path": "/...", "actions": [], "access": { "${operations[0]}": { "scopes": ["..."] } } } }, or leave them out with "without".`,
 						),
 					];
 		},

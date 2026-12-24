@@ -12,7 +12,10 @@ export const Blog = commandOf({
 		...resourceOf(Posts, {
 			path: "/posts",
 			actions: ["create", "list"],
-			access: { publish: { scopes: ["posts:publish"] } },
+			access: {
+				publish: { scopes: ["posts:publish"] },
+				unpublish: { scopes: ["posts:publish"] },
+			},
 		})(StdUseCases.context),
 	},
 });

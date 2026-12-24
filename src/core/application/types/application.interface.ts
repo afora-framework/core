@@ -969,7 +969,7 @@ export interface UseCaseDescription {
 		/** The declared index of the repository that serves what it reads, when it says one does. */
 		readonly index?: string;
 	};
-	/** The formula it comes from; present only for one of a formula. @experimental */
+	/** The formula it comes from, or the first that added options to it; present only for one of a formula. @experimental */
 	readonly origin?: FormulaOrigin;
 }
 
@@ -999,6 +999,8 @@ export interface CommandDescription {
 				readonly access?:
 					| AccessDeclaration
 					| Readonly<Record<string, AccessDeclaration | undefined>>;
+				/** The name the command has an operation as, by operation; present only for those it renames. */
+				readonly names?: Readonly<Record<string, string>>;
 			}
 		>
 	>;

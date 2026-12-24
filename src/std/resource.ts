@@ -1,6 +1,10 @@
 import { formulaPlanOf } from "../core/formula/entity";
 import { InvalidFormula } from "../core/formula/exceptions";
-import { placeFormulas, resourceRouteOf } from "../core/formula/place";
+import {
+	operationNamesOf,
+	placeFormulas,
+	resourceRouteOf,
+} from "../core/formula/place";
 import {
 	type ResourceBatch,
 	withResourceBatch,
@@ -15,10 +19,11 @@ import type { AnyUseCaseClass } from "../core/use-case/use-case";
 import { StdUseCases } from "./use-cases/index";
 import type {
 	FormulaOperationName,
-	FormulaOperations,
+	NamedOperations,
 	ResourceAction,
+	ResourceNames,
+	ResourceOperations,
 	ResourceOptions,
-	ResourceUseCases,
 	StdUseCaseContext,
 } from "./use-cases/types";
 
@@ -59,9 +64,16 @@ function withFormulas(
 	ctx: StdUseCaseContext,
 ): object {
 	const source = findState(repository)?.name ?? recordNameOf(repository.entity);
-	const { path, access } = options;
+	const { path, access, names } = options;
 	const placed = placeFormulas(plan, { source, path, access, actions });
-	const useCases: Record<string, AnyUseCaseClass> = {};
+	const operationOf = operationNamesOf(
+		names,
+		[...actions, ...placed.useCases.map(({ name }) => name)],
+		(reason) => {
+			throw new InvalidFormula({ source, details: { reason } });
+		},
+	);
+	const made: Record<string, AnyUseCaseClass> = {};
 	const given: Record<string, ResourceBatch["given"][string]> = {};
 	for (const action of actions) {
 		const allowed = placed.accessOf(action);
@@ -74,7 +86,7 @@ function withFormulas(
 				...(allowed === undefined ? {} : { access: allowed }),
 			},
 		);
-		useCases[action] = UseCase;
+		made[action] = UseCase;
 		if (added !== undefined) {
 			given[action] = { useCase: UseCase, origins: added.origins, added: true };
 		}
@@ -108,18 +120,25 @@ function withFormulas(
 			{
 				...options,
 				...(route === undefined ? {} : { route }),
-				...(access === undefined ? {} : { access }),
+				access,
 			},
 		);
-		useCases[name] = UseCase;
+		made[name] = UseCase;
 		given[name] = { useCase: UseCase, origins: [origin], added: false };
 	}
+	const useCases = Object.fromEntries(
+		Object.entries(made).map(([operation, UseCase]) => [
+			operationOf[operation] as string,
+			UseCase,
+		]),
+	);
 	return withResourceBatch(useCases, {
 		repository,
 		path,
 		actions,
 		...(access === undefined ? {} : { access }),
-		made: Object.freeze({ ...useCases }),
+		made: Object.freeze(made),
+		names: Object.freeze(operationOf),
 		given,
 	});
 }
@@ -148,7 +167,9 @@ function withFormulas(
  *
  * The use cases the formulas of the entity give (`formulas` of `entityOf`)
  * come with them, under `path` and with their access; `actions: []` gives only
- * those.
+ * those. One whose access neither the formula nor `access` says is refused.
+ * `names` calls an operation something else in the command, for two resources
+ * that have it.
  */
 export function resourceOf<
 	Repository extends AnyRepository,
@@ -159,13 +180,17 @@ export function resourceOf<
 		"update",
 		"delete",
 	],
+	const Names extends ResourceNames<
+		ResourceAction | FormulaOperationName<Repository>
+	> = Record<never, never>,
 >(
 	repository: Repository,
-	options: ResourceOptions<Actions, FormulaOperationName<Repository>>,
+	options: ResourceOptions<Actions, FormulaOperationName<Repository>> & {
+		readonly names?: Names;
+	},
 ): (
 	ctx: StdUseCaseContext,
-) => Pick<ResourceUseCases<Repository>, Actions[number]> &
-	FormulaOperations<Repository> {
+) => NamedOperations<ResourceOperations<Repository, Actions[number]>, Names> {
 	const actions = options.actions ?? ACTIONS;
 	const { access } = options;
 	const byAction =
@@ -177,13 +202,21 @@ export function resourceOf<
 		byAction
 			? (access as Partial<Record<ResourceAction, AccessDeclaration>>)[action]
 			: (access as AccessDeclaration | undefined);
-	type Given = Pick<ResourceUseCases<Repository>, Actions[number]> &
-		FormulaOperations<Repository>;
+	type Given = NamedOperations<
+		ResourceOperations<Repository, Actions[number]>,
+		Names
+	>;
 	const plan = formulaPlanOf(repository.entity);
 	if (plan !== undefined) {
 		return (ctx) =>
 			withFormulas(repository, options, actions, plan, ctx) as Given;
 	}
+	const operationOf = operationNamesOf(options.names, actions, (reason) => {
+		throw new InvalidFormula({
+			source: findState(repository)?.name ?? recordNameOf(repository.entity),
+			details: { reason },
+		});
+	});
 	return (ctx) => {
 		const useCases: Record<string, unknown> = {};
 		for (const action of actions) {
@@ -192,7 +225,7 @@ export function resourceOf<
 				repository: AnyRepository,
 				options: object,
 			) => unknown;
-			useCases[action] = make(repository, {
+			useCases[operationOf[action] as string] = make(repository, {
 				route: resourceRouteOf(action, options.path),
 				...(declared === undefined ? {} : { access: declared }),
 			});

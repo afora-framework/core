@@ -180,6 +180,8 @@ export interface ResourceSpec {
 	)[];
 	/** Who may call them: one declaration for every operation, or one by operation. */
 	readonly access?: AccessSpec | Readonly<Record<string, AccessSpec>>;
+	/** What the command calls an operation, by operation: `{ publish: "publishPage" }`. */
+	readonly names?: Readonly<Record<string, string>>;
 }
 
 export interface BlueprintSpec {

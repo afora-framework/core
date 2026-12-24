@@ -117,6 +117,7 @@ export { withFormulaIndexes } from "./core/formula/indexes";
 // promote when: with `formulaPlanOf`.
 export {
 	type FormulaPlace,
+	operationNamesOf,
 	type PlacedFormulas,
 	type PlacedOperation,
 	type PlacedUseCase,

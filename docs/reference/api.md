@@ -5199,7 +5199,9 @@ spread the rest: `(ctx) => ({ ...resourceOf(Posts, options)(ctx), create: ctx.cr
 
 The use cases the formulas of the entity give (`formulas` of `entityOf`)
 come with them, under `path` and with their access; `actions: []` gives only
-those.
+those. One whose access neither the formula nor `access` says is refused.
+`names` calls an operation something else in the command, for two resources
+that have it.
 
 ### select
 
@@ -7035,7 +7037,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 152 exports.
+Tier: experimental (may change in any release). 153 exports.
 
 ### AnyFormula
 
@@ -8061,6 +8063,14 @@ A counter in the memory of this process: the default one. Several instances
 each count on their own, so give them a shared counter instead.
 
 **Throws** {TypeError} when `maxKeys` is not a whole number above 0.
+
+### operationNamesOf
+
+*function* · tier: experimental · `import { operationNamesOf } from "@afora/core/experimental"`
+
+The operation a command has for each of `operations`, those a resource
+gives: itself, or what `names` calls it. A name for none of them, one that
+is not an identifier, and one of two operations are refused with `invalid`.
 
 ### outboxEvents
 

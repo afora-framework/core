@@ -26,8 +26,20 @@ const spec = {
 	},
 	repositories: { Posts: { entity: "Post" }, Notes: { entity: "Note" } },
 	commands: {
-		Blog: { resources: { Posts: { path: "/posts", actions: ["create"] } } },
-		Desk: { resources: { Notes: { path: "/notes", actions: [] } } },
+		Blog: {
+			resources: {
+				Posts: {
+					path: "/posts",
+					actions: ["create"],
+					access: { public: true },
+				},
+			},
+		},
+		Desk: {
+			resources: {
+				Notes: { path: "/notes", actions: [], access: { public: true } },
+			},
+		},
 	},
 } as unknown as Spec;
 

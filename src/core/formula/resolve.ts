@@ -291,6 +291,12 @@ export function resolveFormulas(
 		}
 		const parts = givenPartsOf(model, entry);
 		const names = partNamesOf(parts);
+		const unknown = formula.keeps.find((name) => !names.includes(name));
+		if (unknown !== undefined) {
+			invalid(
+				`the formula "${formula.name}" keeps names "${unknown}", which is not one of the parts it gives this entity${names.length === 0 ? "" : ` (${names.join(", ")})`}`,
+			);
+		}
 		for (const name of without) {
 			if (formula.plugins.some((plugin) => plugin.name === name)) {
 				invalid(

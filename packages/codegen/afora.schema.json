@@ -3221,6 +3221,14 @@
 											"uniqueItems": true,
 											"description": "All by default; [] gives only the operations of the formulas."
 										},
+										"names": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string",
+												"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+											},
+											"description": "Operation -> its name in the command."
+										},
 										"access": {
 											"type": "object",
 											"description": "One for every operation, or one by operation: { \"publish\": { \"scopes\": [\"posts:publish\"] } }."

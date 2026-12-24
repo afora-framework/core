@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `afora_project` gives the `formulas` of an entity, and `afora_catalog` has the section `formulas` (#652).
+- `afora_project` gives the `formulas` of an entity, and `afora_catalog` has the section `formulas`. `afora_spec_read` with `derived: true` lists in `given` what formulas give, and leaves it out of `spec`, which can be written back (#652).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

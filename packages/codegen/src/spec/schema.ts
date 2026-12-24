@@ -1841,6 +1841,13 @@ const Resource = Type.Object(
 				},
 			),
 		),
+		names: Type.Optional(
+			Type.Unsafe<object>({
+				type: "object",
+				additionalProperties: { type: "string", pattern: KEY },
+				description: "Operation -> its name in the command.",
+			}),
+		),
 		access: Type.Optional(
 			Type.Unsafe<object>({
 				type: "object",

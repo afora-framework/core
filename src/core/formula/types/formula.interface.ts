@@ -310,6 +310,79 @@ export type FormulaUseCasesOf<Entity> = Entity extends {
 		: never
 	: never;
 
+/** The options a formula adds to an operation, when its type does not tell them. @internal */
+export interface UnknownFormulaOptions {
+	readonly "~unknownFormulaOptions": true;
+}
+/** Nothing added to an operation. */
+interface NoOptions {
+	readonly "~noFormulaOptions": true;
+}
+
+/** What `Operations` adds to `Operation`, for each of its forms when it is a union. */
+type AddedOptions<Operations, Operation> = Operations extends undefined
+	? NoOptions
+	: Operation extends keyof Operations
+		? Operations[Operation] extends infer Options
+			? Options extends undefined
+				? NoOptions
+				: Options
+			: never
+		: NoOptions;
+
+/** What the parts `Parts` add to `Operation`. */
+type AddedByParts<Parts, Operation> = unknown extends Parts
+	? UnknownFormulaOptions
+	: Parts extends unknown
+		? "operations" extends keyof Parts
+			? AddedOptions<Parts["operations"], Operation>
+			: NoOptions
+		: never;
+
+type IsUnion<Value, Each = Value> = Value extends unknown
+	? [Each] extends [Value]
+		? false
+		: true
+	: never;
+
+/** What an entry of `formulas` adds to `Operation`: `never` for nothing, and unknown when it may or may not. */
+type AddedByEntry<Entry, Operation> =
+	string extends LeftOut<Entry>
+		? UnknownFormulaOptions
+		: Operation extends LeftOut<Entry>
+			? never
+			: FormulaOfEntry<Entry> extends {
+						readonly [FormulaGives]?: infer Parts;
+					}
+				? AddedByParts<Parts, Operation> extends infer Added
+					? [Added] extends [NoOptions]
+						? never
+						: true extends IsUnion<Added>
+							? UnknownFormulaOptions
+							: Added
+					: never
+				: never;
+
+/** A function of what each entry adds, for the intersection of them. */
+type AddedArgument<Entry, Operation> = Entry extends unknown
+	? [AddedByEntry<Entry, Operation>] extends [never]
+		? never
+		: (added: AddedByEntry<Entry, Operation>) => void
+	: never;
+
+/** The options the formulas of an entity class add to a standard operation; `never` for none. @internal */
+export type FormulaOptionsOf<Entity, Operation> = Entity extends {
+	readonly [EntityFormulas]: infer Applied extends readonly FormulaEntry[];
+}
+	? [AddedArgument<Applied[number], Operation>] extends [never]
+		? never
+		: AddedArgument<Applied[number], Operation> extends (
+					added: infer Options,
+				) => void
+			? Options
+			: never
+	: never;
+
 /** The formula a part of an application comes from, in `describe()`. @experimental */
 export interface FormulaOrigin {
 	/** The formula, by name. */

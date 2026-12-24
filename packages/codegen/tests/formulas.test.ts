@@ -1,5 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { formulaPlanOf, StdFormulas } from "@afora/core/experimental";
+import {
+	formulaOf,
+	formulaPlanOf,
+	StdFormulas,
+} from "@afora/core/experimental";
 import Schema from "typebox/schema";
 import {
 	catalog,
@@ -15,7 +19,9 @@ import {
 	specSchema,
 	specWarnings,
 	validateSpec,
+	writableSpec,
 } from "../src";
+import { expandFormulas, withFormulaIssues } from "../src/formulas";
 import { scopeOf } from "../src/scope";
 import { DeclarationBuilder } from "../src/validators/build";
 import {
@@ -30,6 +36,12 @@ afterAll(cleanProjects);
 const OPENAPI = {
 	sink: "openapi",
 	options: { info: { title: "Blog", version: "1.0.0" } },
+};
+
+/** Who may publish: a formula leaves it to the resource. */
+const access = {
+	publish: { scopes: ["posts:publish"] },
+	unpublish: { scopes: ["posts:publish"] },
 };
 
 /** A blog whose posts are published by a formula, with `more` over it. */
@@ -51,7 +63,7 @@ const blog = (more: Record<string, unknown> = {}): Spec =>
 					Posts: {
 						path: "/posts",
 						actions: ["create", "list"],
-						access: { publish: { scopes: ["posts:publish"] } },
+						access,
 					},
 				},
 			},
@@ -143,6 +155,10 @@ describe("formulas in afora.json", () => {
 				change: ["title"],
 				formulas: [{ use: "publishable", without: ["unpublish"] }],
 			}),
+			...served({
+				path: "/posts",
+				access: { publish: access.publish },
+			}),
 		});
 		expect(contentsOf(cut, "entities.ts")).toContain(
 			'formulas: (ctx) => [{ use: ctx.publishable, without: ["unpublish"] }],',
@@ -158,15 +174,15 @@ describe("formulas in afora.json", () => {
 			...served({
 				path: "/posts",
 				actions: ["list", "create"],
-				access: { publish: { scopes: ["posts:publish"] } },
+				access,
 			}),
 		});
 		expect(normalizeSpec(long)).toEqual(normalizeSpec(blog()));
 		const all = compactSpec(
-			normalizeSpec(blog({ ...served({ path: "/posts" }) })),
+			normalizeSpec(blog({ ...served({ path: "/posts", access }) })),
 		);
 		expect(all.commands?.Blog).toEqual({
-			resources: { Posts: { path: "/posts" } },
+			resources: { Posts: { path: "/posts", access } },
 		});
 	});
 
@@ -236,7 +252,7 @@ describe("mistakes", () => {
 						formulas: ["publishable"],
 					},
 				},
-				...served({ path: "/posts", actions: [] }),
+				...served({ path: "/posts", actions: [], access }),
 			}),
 		).toEqual([["entities.Post.formulas.0", "formula_conflict"]]);
 		expect(
@@ -245,7 +261,7 @@ describe("mistakes", () => {
 					plugins: ["publishable"],
 					formulas: ["publishable"],
 				}),
-				...served({ path: "/posts", actions: [] }),
+				...served({ path: "/posts", actions: [], access }),
 			}),
 		).toEqual([["entities.Post.formulas.0", "formula_conflict"]]);
 	});
@@ -275,7 +291,11 @@ describe("mistakes", () => {
 		).toEqual([["commands.Blog.resources.Post", "wrong_kind"]]);
 		// What is wrong inside an access is told there too.
 		expect(
-			wrong({ path: "/posts", actions: [], access: { publish: { scope: 1 } } }),
+			wrong({
+				path: "/posts",
+				actions: [],
+				access: { ...access, publish: { scope: 1 } },
+			}),
 		).toEqual([[at, "unknown_key"]]);
 	});
 
@@ -291,7 +311,7 @@ describe("mistakes", () => {
 		expect(
 			issuesOf(
 				served(
-					{ path: "/posts", actions: [] },
+					{ path: "/posts", actions: [], access },
 					{ publish: "Touch" },
 					{
 						useCases: { Touch: { generic: "publish", repository: "Posts" } },
@@ -302,7 +322,7 @@ describe("mistakes", () => {
 		expect(
 			issuesOf(
 				served(
-					{ path: "/posts", actions: [] },
+					{ path: "/posts", actions: [], access },
 					{ touch: "Touch" },
 					{
 						useCases,
@@ -313,7 +333,7 @@ describe("mistakes", () => {
 		expect(
 			issuesOf(
 				served(
-					{ path: "/posts", actions: [] },
+					{ path: "/posts", actions: [], access },
 					{ touch: "PublishPost" },
 					{
 						useCases: {
@@ -325,12 +345,82 @@ describe("mistakes", () => {
 		).toEqual([[at, "formula_conflict"]]);
 	});
 
+	test("a use case nobody gave an access is refused at the resource (#652)", () => {
+		const at = "commands.Blog.resources.Posts";
+		for (const given of [
+			{},
+			{ access: { publish: access.publish } },
+			{ access: { ...access, unpublish: null } },
+		]) {
+			const found = validateSpec(
+				blog(served({ path: "/posts", actions: [], ...given })),
+			);
+			expect(found.map(({ path }) => path.join("."))).toContain(at);
+			expect(found.map(({ message }) => message).join()).toContain(
+				"nothing says who may call",
+			);
+		}
+	});
+
+	test("the ones of names are told there (#652)", () => {
+		const at = "commands.Blog.resources.Posts.names";
+		for (const names of [
+			{ archive: "archivePost" },
+			{ publish: "unpublish" },
+			{ publish: "a b" },
+			[],
+		]) {
+			expect(
+				issuesOf(served({ path: "/posts", actions: [], access, names })),
+			).toEqual([[at, "invalid_resource"]]);
+		}
+	});
+
+	test("a standard use case written by hand over options of a formula is refused (#652)", () => {
+		const owned = formulaOf("owned", {
+			operations: { create: { owner: { context: "me" } } },
+		});
+		const found = (entry: unknown, held: object) => {
+			const draft = {
+				spec: blog({
+					entities: post({ formulas: [entry] }),
+					useCases: { Write: { generic: "create", repository: "Posts" } },
+					commands: { Blog: { useCases: held } },
+				}) as unknown as Record<string, unknown>,
+				set: () => {},
+			};
+			expandFormulas(draft, {}, { formulas: { owned }, context: { owned } });
+			return withFormulaIssues(draft.spec, []);
+		};
+		const [lost, ...others] = found("owned", { write: "Write" });
+		expect(others).toEqual([]);
+		expect([lost?.path, lost?.code]).toEqual([
+			["useCases", "Write"],
+			"formula_conflict",
+		]);
+		expect(lost?.message).toContain('"without": ["create"]');
+		// As in a command of the core, only one that is served.
+		expect(found("owned", {})).toEqual([]);
+		expect(
+			found({ use: "owned", without: ["create"] }, { write: "Write" }),
+		).toEqual([]);
+	});
+
 	test("a use case of a resource cannot be used by its name elsewhere (#652)", () => {
 		expect(
 			issuesOf(
-				served({ path: "/posts", actions: [] }, { again: "PublishPost" }),
+				served(
+					{ path: "/posts", actions: [], access },
+					{ again: "PublishPost" },
+				),
 			),
 		).toEqual([["commands.Blog.useCases.again", "formula_use_case"]]);
+		const of = (actions: string[], name: string) =>
+			validateSpec(
+				blog(served({ path: "/posts", actions, access }, { again: name })),
+			)[0]?.message;
+		expect(of([], "PublishPost")).toContain('with "without"');
+		expect(of(["get"], "GetPost")).toContain('out of the "actions"');
 	});
 
 	test("a command with nothing is still refused (#652)", () => {
@@ -418,7 +508,81 @@ describe("the readers of a spec", () => {
 	});
 });
 
+describe("writableSpec", () => {
+	const roundTrip = (spec: Spec): Spec =>
+		JSON.parse(JSON.stringify(writableSpec(deriveSpec(spec).spec)));
+
+	test("gives a complete spec that can be written back (#652)", () => {
+		const back = roundTrip(blog());
+		expect(back.entities?.Post).not.toHaveProperty("plugins");
+		expect(back.commands?.Blog).toEqual(blog().commands?.Blog as never);
+		expect(back.repositories?.Posts?.actions).toContain("update");
+		expect(validateSpec(back)).toEqual([]);
+		expect(normalizeSpec(back)).toEqual(normalizeSpec(blog()));
+	});
+
+	test("gives the use cases of a resource over an entity without formulas (#652)", () => {
+		const plain = blog({
+			entities: post({ change: ["title"] }),
+			...served({ path: "/posts", actions: ["get"] }),
+		});
+		const back = roundTrip(plain);
+		expect(back.commands?.Blog).toEqual({ useCases: { get: "GetPost" } });
+		expect(validateSpec(back)).toEqual([]);
+		expect(normalizeSpec(back)).toEqual(normalizeSpec(plain));
+	});
+
+	test("a spec written out with what its formulas give names the case (#652)", () => {
+		const complete = JSON.parse(JSON.stringify(deriveSpec(blog()).spec));
+		const [conflict] = validateSpec(complete);
+		expect(conflict?.code).toBe("formula_conflict");
+		expect(conflict?.message).toContain("read with its derived values");
+	});
+});
+
 describe("round trip", () => {
+	test("one command serves two entities with the same formula (#652)", async () => {
+		const spec = blog({
+			provider: "inMemory",
+			entities: {
+				...post({ formulas: ["publishable"] }),
+				Page: { fields: { title: "text" }, formulas: ["publishable"] },
+			},
+			repositories: { Posts: { entity: "Post" }, Pages: { entity: "Page" } },
+			commands: {
+				Blog: {
+					resources: {
+						Posts: { path: "/posts", actions: ["get"], access },
+						Pages: {
+							path: "/pages",
+							actions: ["get"],
+							access,
+							names: {
+								get: "getPage",
+								publish: "publishPage",
+								unpublish: "unpublishPage",
+							},
+						},
+					},
+				},
+			},
+		});
+		expect(validateSpec(spec)).toEqual([]);
+		expect(deriveSpec(spec).spec.commands?.Blog?.useCases).toEqual({
+			get: "GetPost",
+			publish: "PublishPost",
+			unpublish: "UnpublishPost",
+			getPage: "GetPage",
+			publishPage: "PublishPage",
+			unpublishPage: "UnpublishPage",
+		});
+		const project = await buildProject([{ root: ".", spec }]);
+		await lintAndTypecheck(project);
+		const back = extractSpec(project.domains["."].App);
+		expect(canonical(back)).toEqual(canonical(spec));
+		expect(generate(back)).toEqual(generate(spec));
+	}, 60_000);
+
 	test("the generated application is linted, typed, and extracted back unchanged (#652)", async () => {
 		const spec = blog({
 			entities: {
@@ -442,7 +606,13 @@ describe("round trip", () => {
 				...(blog().commands as object),
 				Desk: {
 					useCases: { read: "ReadNote" },
-					resources: { Notes: { path: "/notes", actions: [] } },
+					resources: {
+						Notes: {
+							path: "/notes",
+							actions: [],
+							access: { publish: { public: true } },
+						},
+					},
 				},
 			},
 			outputs: {

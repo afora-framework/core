@@ -85,7 +85,8 @@ const BUDGET = {
 		// Raised with `teams` and the use cases that name one (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
 		// Raised with `formulas` of an entity and `resources` of a command (#652).
-		"afora://spec/schema": 25_000,
+		// Raised from 25_000 with `names` of a resource (#652).
+		"afora://spec/schema": 25_050,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).

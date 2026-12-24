@@ -21,6 +21,7 @@ import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
 import { guard } from "../exception/guard";
 import {
+	checkFormulaOperations,
 	checkResourceBatches,
 	resourceBatchesIn,
 	setResourceBatches,
@@ -385,6 +386,7 @@ function declareCommand<
 		}
 	}
 	checkResourceBatches(source, useCases, batches);
+	checkFormulaOperations(source, useCases);
 	const transaction =
 		settings.transaction === undefined ? false : settings.transaction;
 	if (typeof transaction !== "boolean") {

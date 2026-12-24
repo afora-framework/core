@@ -28,7 +28,8 @@ export interface PlacedUseCase {
 	readonly options: Readonly<Record<string, unknown>>;
 	/** With the path of the resource before its own. */
 	readonly route?: RouteSettings;
-	readonly access?: AccessDeclaration;
+	/** That of the resource, or of the formula: one of them says it. */
+	readonly access: AccessDeclaration;
 	readonly origin: FormulaOrigin;
 }
 
@@ -69,6 +70,53 @@ export function resourceRouteOf(
 		default:
 			return { method: "delete", path: `${path}/{id}` };
 	}
+}
+
+const OPERATION_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+/**
+ * The operation a command has for each of `operations`, those a resource
+ * gives: itself, or what `names` calls it. A name for none of them, one that
+ * is not an identifier, and one of two operations are refused with `invalid`.
+ * @internal
+ */
+export function operationNamesOf(
+	names: unknown,
+	operations: readonly string[],
+	invalid: (reason: string) => never,
+): Readonly<Record<string, string>> {
+	if (names !== undefined && !isObject(names)) {
+		invalid("names must be an object: an operation -> its name in the command");
+	}
+	const given = (names ?? {}) as Readonly<Record<string, unknown>>;
+	const stray = Object.keys(given).find((name) => !operations.includes(name));
+	if (stray !== undefined) {
+		invalid(
+			`names has "${stray}", which is not one of the operations of the resource (${operations.join(", ")})`,
+		);
+	}
+	const taken = new Set<string>();
+	return Object.fromEntries(
+		[...new Set(operations)].map((operation) => {
+			const name =
+				(Object.hasOwn(given, operation) ? given[operation] : undefined) ??
+				operation;
+			if (
+				typeof name !== "string" ||
+				!OPERATION_NAME.test(name) ||
+				name === "__proto__"
+			) {
+				return invalid(
+					`the name "${String(name)}" of "${operation}" must be an identifier`,
+				);
+			}
+			if (taken.has(name)) {
+				invalid(`names gives two operations the name "${name}"`);
+			}
+			taken.add(name);
+			return [operation, name];
+		}),
+	);
 }
 
 /** A text equal for equal declarations, whatever the order of their keys. */
@@ -148,9 +196,12 @@ export function placeFormulas(
 	const accessOf = (operation: string): AccessDeclaration | undefined => {
 		const formula = given.get(operation);
 		if (byOperation) {
-			return Object.hasOwn(access, operation)
-				? (access[operation] as AccessDeclaration)
-				: formula?.access;
+			// An entry left `undefined` says nothing: it takes no access away.
+			return (
+				(Object.hasOwn(access, operation)
+					? (access[operation] as AccessDeclaration | undefined)
+					: undefined) ?? formula?.access
+			);
 		}
 		if (access === undefined) return formula?.access;
 		if (formula !== undefined && textOf(access) !== textOf(formula.access)) {
@@ -171,6 +222,15 @@ export function placeFormulas(
 		useCases: useCases.map(({ name, origin, value }) => {
 			const { plugin, options = {}, route } = value;
 			const allowed = accessOf(name);
+			if (allowed === undefined) {
+				// Its author did not write this operation: it is never open by silence.
+				throw new InvalidFormula({
+					source,
+					details: {
+						reason: `nothing says who may call "${name}", which the formula "${origin.formula}" adds: give the resource an entry for it in access, as { ${name}: { scopes: ["..."] } }, or { ${name}: { public: true } } if anyone may`,
+					},
+				});
+			}
 			return {
 				name,
 				plugin,
@@ -178,7 +238,7 @@ export function placeFormulas(
 				...(route === undefined
 					? {}
 					: { route: { ...route, path: `${path}${route.path ?? ""}` } }),
-				...(allowed === undefined ? {} : { access: allowed }),
+				access: allowed,
 				origin,
 			};
 		}),

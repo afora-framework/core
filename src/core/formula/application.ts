@@ -35,14 +35,45 @@ export const formulaDeclarationName = (entity: string, part: string): string =>
 export const formulaViewName = (entity: string, part: string): string =>
 	`${entity}${capital(part)}`;
 
-/** `"<Command>.<operation>"` of the one operation that serves the use case `run` of the formula of `entity`. */
+/** What an application says of a formula that has yet to be served, or `served`, by the entity. */
+interface DeclaredParts {
+	readonly served: ReadonlyMap<unknown, ReadonlySet<FormulaPart>>;
+	readonly pending: readonly string[];
+}
+
+const declaredParts = new WeakMap<object, DeclaredParts[]>();
+
+/** Keeps for the applications that extend `application` which parts it declared. @internal */
+export function setFormulaDeclarations(
+	application: object,
+	all: readonly DeclaredParts[],
+): void {
+	declaredParts.set(application, [...all]);
+}
+
+/**
+ * Refuses to start the application `source` with a job or a subscription of a
+ * formula that no command of it serves. It may be declared: another one that
+ * extends it can serve them. @internal
+ */
+export function checkFormulaDeclarations(
+	source: string,
+	all: readonly DeclaredParts[],
+): void {
+	const [reason] = all.flatMap(({ pending }) => pending);
+	if (reason !== undefined) {
+		throw new InvalidFormula({ source, details: { reason } });
+	}
+}
+
+/** `"<Command>.<operation>"` of the one operation that serves the use case `run` of the formula of `entity`, or why there is none. */
 function servedBy(
 	source: string,
 	entity: RegisteredEntity,
 	part: FormulaPart,
 	run: string,
 	commands: Iterable<{ readonly name: string; readonly value: unknown }>,
-): string {
+): { readonly run: string } | { readonly missing: string } {
 	const found: string[] = [];
 	for (const { name, value } of commands) {
 		for (const [operation, UseCase] of Object.entries(
@@ -59,23 +90,21 @@ function servedBy(
 		}
 	}
 	const [only] = found;
-	if (only !== undefined && found.length === 1) return only;
-	throw new InvalidFormula({
-		source,
-		details: {
-			reason: `the ${part.kind} "${part.name}" of the formula "${part.origin.formula}" on "${entity.name}" runs "${run}", which ${
-				found.length === 0
-					? "no command serves: give it to one with resourceOf"
-					: `${found.join(" and ")} serve: only one can`
-			}, or leave it out with { use, without: ["${part.name}"] }`,
-		},
-	});
+	if (only !== undefined && found.length === 1) return { run: only };
+	const reason = `the ${part.kind} "${part.name}" of the formula "${part.origin.formula}" on "${entity.name}" runs "${run}", which ${
+		found.length === 0
+			? "no command serves: give it to one with resourceOf"
+			: `${found.join(" and ")} serve: only one can`
+	}, or leave it out with { use, without: ["${part.name}"] }`;
+	if (only === undefined) return { missing: reason };
+	throw new InvalidFormula({ source, details: { reason } });
 }
 
 /**
  * The jobs or the subscriptions `declared` by the application `source`, with
- * those of the formulas of `entities`, its own. One of a name already declared
- * is refused. @internal
+ * those of the formulas of `entities` that no application it extends declared.
+ * One of a name already declared is refused, and one no command serves waits
+ * for an application that does. @internal
  */
 export function withFormulaDeclarations(
 	source: string,
@@ -83,13 +112,28 @@ export function withFormulaDeclarations(
 	declared: unknown,
 	entities: readonly RegisteredEntity[],
 	commands: readonly { readonly name: string; readonly value: unknown }[],
-): unknown {
+	extended: readonly object[],
+): { readonly declared: unknown; readonly parts: DeclaredParts } {
+	const served = new Map<unknown, Set<FormulaPart>>();
+	const serve = (entity: unknown, part: FormulaPart): void => {
+		served.set(entity, (served.get(entity) ?? new Set()).add(part));
+	};
+	for (const application of extended) {
+		for (const inherited of declaredParts.get(application) ?? []) {
+			for (const [entity, all] of inherited.served) {
+				for (const part of all) if (part.kind === kind) serve(entity, part);
+			}
+		}
+	}
+	const pending: string[] = [];
 	const parts = entities.flatMap((entity) =>
-		formulaPartsOf(entity.value, kind).map((part) => ({ entity, part })),
+		formulaPartsOf(entity.value, kind).flatMap((part) =>
+			served.get(entity.value)?.has(part) ? [] : [{ entity, part }],
+		),
 	);
 	// What is not an object of them is refused by the application.
 	if (parts.length === 0 || (declared !== undefined && !isPlain(declared))) {
-		return declared;
+		return { declared, parts: { served, pending } };
 	}
 	const all: Record<string, unknown> = { ...(declared as object) };
 	for (const { entity, part } of parts) {
@@ -105,17 +149,26 @@ export function withFormulaDeclarations(
 				},
 			});
 		}
+		const operation = servedBy(source, entity, part, part.value.run, commands);
+		if ("missing" in operation) {
+			pending.push(operation.missing);
+			continue;
+		}
 		const settings = {
 			...part.value,
 			...(part.kind === "subscription"
 				? { on: `${entity.name}.${part.value.on}` }
 				: {}),
-			run: servedBy(source, entity, part, part.value.run, commands),
+			run: operation.run,
 		};
 		origins.set(settings, part.origin);
 		all[name] = settings;
+		serve(entity.value, part);
 	}
-	return all;
+	return {
+		declared: Object.keys(all).length === 0 ? declared : all,
+		parts: { served, pending },
+	};
 }
 
 /**

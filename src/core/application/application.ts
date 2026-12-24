@@ -59,14 +59,20 @@ import {
 } from "../exception/exception";
 import { isExportedException } from "../exception/exported";
 import {
+	checkFormulaDeclarations,
 	formulaOfDeclaration,
 	formulaViewsOf,
+	setFormulaDeclarations,
 	withFormulaDeclarations,
 } from "../formula/application";
 import { formulaOfEvent, formulaPlanOf, formulasOf } from "../formula/entity";
 import { FormulaConflict } from "../formula/exceptions";
 import { indexOriginsOf } from "../formula/indexes";
-import { resourceBatchesOf } from "../formula/resource";
+import {
+	formulaAddingTo,
+	resourceBatchesOf,
+	servedAs,
+} from "../formula/resource";
 import type {
 	FormulaDescriptor,
 	FormulaOrigin,
@@ -1651,9 +1657,10 @@ function describeRegistry(
 			? {}
 			: { formulas: describeOption(formulas) as readonly FormulaDescriptor[] };
 	};
-	/** The formula a use case comes from. */
+	/** The formula a use case comes from, or that added options to it. */
 	const originOf = (UseCase: AnyUseCaseClass): { origin?: FormulaOrigin } => {
-		const formula = useCaseOriginOf(UseCase)?.formula;
+		const formula =
+			useCaseOriginOf(UseCase)?.formula ?? formulaAddingTo(UseCase);
 		return formula === undefined
 			? {}
 			: { origin: { formula: formula.formula, version: formula.version } };
@@ -1667,19 +1674,33 @@ function describeRegistry(
 			? {}
 			: {
 					resources: Object.fromEntries(
-						batches.map(({ repository, path, actions, access, made }) => [
-							repositories.get(
-								(inspectRepository(repository) as RepositoryInspection).state,
-							) as string,
-							{
-								path,
-								// One written by hand over it is not of the resource.
-								actions: actions.filter(
-									(action) => command.useCases[action] === made[action],
-								),
-								...(access === undefined ? {} : { access }),
-							},
-						]),
+						batches.map((batch) => {
+							const { repository, path, actions, access, made } = batch;
+							const operationOf = (operation: string) =>
+								servedAs(command.useCases, batch, operation);
+							const names = Object.fromEntries(
+								Object.keys(made).flatMap((operation) => {
+									const name = operationOf(operation);
+									return name === undefined || name === operation
+										? []
+										: [[operation, name]];
+								}),
+							);
+							return [
+								repositories.get(
+									(inspectRepository(repository) as RepositoryInspection).state,
+								) as string,
+								{
+									path,
+									// One written by hand over it is not of the resource.
+									actions: actions.filter(
+										(action) => operationOf(action) !== undefined,
+									),
+									...(access === undefined ? {} : { access }),
+									...(Object.keys(names).length === 0 ? {} : { names }),
+								},
+							];
+						}),
 					),
 				};
 	};
@@ -2375,18 +2396,27 @@ export function applicationOf<
 		extended,
 		registry.repositories.values(),
 	);
-	const entities = [...registry.entities.values()].filter(
-		({ from }) => from === name,
+	const entities = [...registry.entities.values()];
+	const formulaSubscriptions = withFormulaDeclarations(
+		name,
+		"subscription",
+		settings.subscriptions,
+		entities,
+		[...registry.commands.values()],
+		extended,
 	);
+	const formulaJobs = withFormulaDeclarations(
+		name,
+		"job",
+		settings.jobs,
+		entities,
+		[...registry.commands.values()],
+		extended,
+	);
+	const formulaParts = [formulaSubscriptions.parts, formulaJobs.parts];
 	const subscriptions = applicationSubscriptionsOf(
 		name,
-		withFormulaDeclarations(
-			name,
-			"subscription",
-			settings.subscriptions,
-			entities,
-			[...registry.commands.values()],
-		),
+		formulaSubscriptions.declared,
 		extended,
 		{
 			entities: registry.entities,
@@ -2402,9 +2432,7 @@ export function applicationOf<
 	);
 	const jobs = jobsOf({
 		source: name,
-		jobs: withFormulaDeclarations(name, "job", settings.jobs, entities, [
-			...registry.commands.values(),
-		]),
+		jobs: formulaJobs.declared,
 		queues: settings.queues,
 		delivery,
 		extended,
@@ -2873,6 +2901,7 @@ export function applicationOf<
 	// In strict mode, the check while it runs, for its use cases.
 	let runningStrictWrites: StrictWrites | undefined;
 	const start = async (lock: unknown) => {
+		checkFormulaDeclarations(name, formulaParts);
 		if (lock !== undefined) {
 			if (!isLock(lock)) {
 				invalid(
@@ -3435,6 +3464,7 @@ export function applicationOf<
 	setSchedules(application, schedules);
 	publisherOrigins.set(application, Object.freeze(origins));
 	serviceSettings.set(application, services);
+	setFormulaDeclarations(application, formulaParts);
 	serviceOrigins.set(application, Object.freeze(serviceFrom));
 	return application as never;
 }

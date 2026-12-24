@@ -46,6 +46,7 @@ export {
 	replacedLine,
 } from "./discover";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
+export { writableSpec } from "./formulas";
 export {
 	BANNER,
 	GENERATED_FILES,
