@@ -26,6 +26,24 @@ const must = (...args: string[]) => {
 	return result.output.trim();
 };
 
+/** Makes the table, trying again while the database is still starting. */
+async function createTable(image: string, env: readonly string[]) {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			must(
+				...["run", "--rm", "--network", PREFIX],
+				...env.flatMap((each) => ["-e", each]),
+				image,
+				...["bun", "scripts/create-table.ts"],
+			);
+			return;
+		} catch (error) {
+			if (attempt >= 30) throw error;
+			await Bun.sleep(1000);
+		}
+	}
+}
+
 /** The project of `template`, with the packed tarballs inside its context. */
 async function contextOf(
 	template: string,
@@ -156,15 +174,12 @@ try {
 				];
 				// No database yet: ready says so, with the name and nothing else.
 				await check(image, env, away);
-				// On Node the table is made by the Bun image of the same project.
-				if (runtime === "bun") {
+				// The table is made by the Bun image of the same project, so the
+				// Node image is asked with a database only when that one was built.
+				const maker = `${PREFIX}-${template}-bun`;
+				if (images.includes(maker)) {
 					must("run", "-d", "--name", database, "--network", PREFIX, DYNAMODB);
-					must(
-						...["run", "--rm", "--network", PREFIX],
-						...env.flatMap((each) => ["-e", each]),
-						image,
-						...["bun", "scripts/create-table.ts"],
-					);
+					await createTable(maker, env);
 					await check(image, env, ready);
 					docker("rm", "-f", "-v", database);
 				}

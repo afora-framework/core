@@ -105,7 +105,13 @@ async function served(
  * How `template` reaches its database here: the dynamodb one has a table only
  * with DYNAMODB_ENDPOINT, and is otherwise pointed at nothing.
  */
-function databaseOf(template: string, dir: string) {
+function databaseOf(
+	template: string,
+	dir: string,
+): {
+	env: Record<string, string>;
+	ready: { status: number; body: object };
+} {
 	const ready = { status: 200, body: { status: "ready", failed: [] } };
 	if (template !== "dynamodb") return { env: {}, ready };
 	if (process.env.DYNAMODB_ENDPOINT) {
@@ -231,7 +237,8 @@ describe.each(TEMPLATE_NAMES)("the template %s", (template) => {
 			expectOk(
 				sh(
 					[
-						...["bun", "build", "src/server.node.ts", "--target", "node"],
+						...["bun", "build", "src/server.node.ts", "--env", "disable"],
+						...["--target", "node"],
 						...["--outfile", "dist/server.mjs"],
 					],
 					dir,

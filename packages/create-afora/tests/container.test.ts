@@ -37,6 +37,9 @@ describe.each(TEMPLATE_NAMES)("the container files of %s", (template) => {
 			for (const base of bases)
 				expect(base, from).toMatch(/:\d+\.\d+\.\d+-alpine$/);
 			expect(text, from).toMatch(/^USER (bun|node)$/m);
+			// Bun writes NODE_ENV into a bundle unless told to leave the environment alone.
+			if (text.includes("bun build"))
+				expect(text, from).toContain("--env disable");
 		}
 	});
 });
