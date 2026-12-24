@@ -1,318 +1,338 @@
 {
 	"memory": {
-		"masked-values": {
-			"race": "holds"
-		},
-		"undeclared-keys": {
-			"race": "holds"
-		},
-		"error-statuses": {
-			"race": "holds"
-		},
-		"ownership": {
-			"race": "holds"
-		},
-		"unique-keys": {
-			"race": "holds",
-			"lost-answer": "holds"
-		},
-		"atomic-counters": {
-			"race": "holds",
-			"first-use": "holds"
-		},
-		"conditional-patch": {
-			"race": "holds"
-		},
-		"versions": {
-			"race": "holds"
-		},
-		"sequences": {
-			"race": "holds",
-			"undone": "holds"
-		},
-		"tenants": {
-			"race": "holds"
-		},
-		"transactions": {
-			"race": "holds",
-			"stopped-halfway": "holds"
-		},
-		"limits": {
-			"counted": "holds",
-			"locked": "holds",
-			"stopped-halfway": "holds"
-		},
-		"idempotent-calls": {
-			"race": "holds",
-			"stopped-after-commit": "holds",
-			"stopped-before-commit": "holds"
-		},
-		"outbox": {
-			"race": "holds",
-			"stopped-after-commit": "holds",
-			"stopped-before-commit": "holds"
-		},
-		"subscriptions": {
-			"stopped-after-commit": "holds"
-		},
-		"deliveries": {
-			"race": "holds",
-			"stopped-before-it-ran": "holds",
-			"stopped-before-the-mark": "holds"
-		},
-		"job-keys": {
-			"race": "holds",
-			"lost-answer": "holds"
-		},
-		"schedules": {
-			"race": "holds"
-		},
-		"single-use-links": {
-			"race": "holds",
-			"stopped-halfway": "holds"
-		},
-		"single-use-refresh": {
-			"race": "holds"
-		},
-		"team-owner": {
-			"race": "holds"
+		"source": "171f0319e5231818",
+		"outcomes": {
+			"masked-values": {
+				"race": "holds"
+			},
+			"undeclared-keys": {
+				"race": "holds"
+			},
+			"error-statuses": {
+				"race": "holds"
+			},
+			"ownership": {
+				"race": "holds"
+			},
+			"unique-keys": {
+				"race": "holds",
+				"changes": "holds",
+				"lost-answer": "holds"
+			},
+			"atomic-counters": {
+				"race": "holds",
+				"first-use": "holds"
+			},
+			"conditional-patch": {
+				"race": "holds"
+			},
+			"versions": {
+				"race": "holds"
+			},
+			"sequences": {
+				"race": "holds",
+				"undone": "holds"
+			},
+			"tenants": {
+				"reads": "holds",
+				"writes": "holds"
+			},
+			"transactions": {
+				"race": "holds",
+				"stopped-halfway": "holds"
+			},
+			"limits": {
+				"counted": "holds",
+				"locked": "holds",
+				"stopped-halfway": "holds"
+			},
+			"idempotent-calls": {
+				"race": "holds",
+				"stopped-after-commit": "holds",
+				"stopped-before-commit": "holds"
+			},
+			"outbox": {
+				"race": "holds",
+				"stopped-after-commit": "holds",
+				"stopped-before-commit": "holds"
+			},
+			"subscriptions": {
+				"stopped-after-commit": "holds"
+			},
+			"deliveries": {
+				"race": "holds",
+				"stopped-before-it-ran": "holds",
+				"stopped-before-the-mark": "holds"
+			},
+			"job-keys": {
+				"race": "holds",
+				"lost-answer": "holds"
+			},
+			"schedules": {
+				"race": "holds"
+			},
+			"single-use-links": {
+				"race": "holds",
+				"stopped-halfway": "holds"
+			},
+			"single-use-refresh": {
+				"race": "holds"
+			},
+			"team-owner": {
+				"race": "holds"
+			}
 		}
 	},
 	"sqlite": {
-		"masked-values": {
-			"race": "holds"
-		},
-		"undeclared-keys": {
-			"race": "holds"
-		},
-		"error-statuses": {
-			"race": "holds"
-		},
-		"ownership": {
-			"race": "holds"
-		},
-		"unique-keys": {
-			"race": "holds",
-			"lost-answer": "holds"
-		},
-		"atomic-counters": {
-			"race": "holds",
-			"first-use": "holds"
-		},
-		"conditional-patch": {
-			"race": "holds"
-		},
-		"versions": {
-			"race": "holds"
-		},
-		"sequences": {
-			"race": "holds",
-			"undone": "holds"
-		},
-		"tenants": {
-			"race": "holds"
-		},
-		"transactions": {
-			"race": "holds",
-			"stopped-halfway": "holds"
-		},
-		"limits": {
-			"counted": "holds",
-			"locked": "holds",
-			"stopped-halfway": "holds"
-		},
-		"idempotent-calls": {
-			"race": "holds",
-			"stopped-after-commit": "holds",
-			"stopped-before-commit": "holds"
-		},
-		"outbox": {
-			"race": "holds",
-			"stopped-after-commit": "holds",
-			"stopped-before-commit": "holds"
-		},
-		"subscriptions": {
-			"stopped-after-commit": "holds"
-		},
-		"deliveries": {
-			"race": "holds",
-			"stopped-before-it-ran": "holds",
-			"stopped-before-the-mark": "holds"
-		},
-		"job-keys": {
-			"race": "holds",
-			"lost-answer": "holds"
-		},
-		"schedules": {
-			"race": "holds"
-		},
-		"single-use-links": {
-			"race": "holds",
-			"stopped-halfway": "holds"
-		},
-		"single-use-refresh": {
-			"race": "holds"
-		},
-		"team-owner": {
-			"race": "holds"
+		"source": "171f0319e5231818",
+		"outcomes": {
+			"masked-values": {
+				"race": "holds"
+			},
+			"undeclared-keys": {
+				"race": "holds"
+			},
+			"error-statuses": {
+				"race": "holds"
+			},
+			"ownership": {
+				"race": "holds"
+			},
+			"unique-keys": {
+				"race": "holds",
+				"changes": "holds",
+				"lost-answer": "holds"
+			},
+			"atomic-counters": {
+				"race": "holds",
+				"first-use": "holds"
+			},
+			"conditional-patch": {
+				"race": "holds"
+			},
+			"versions": {
+				"race": "holds"
+			},
+			"sequences": {
+				"race": "holds",
+				"undone": "holds"
+			},
+			"tenants": {
+				"reads": "holds",
+				"writes": "holds"
+			},
+			"transactions": {
+				"race": "holds",
+				"stopped-halfway": "holds"
+			},
+			"limits": {
+				"counted": "holds",
+				"locked": "holds",
+				"stopped-halfway": "holds"
+			},
+			"idempotent-calls": {
+				"race": "holds",
+				"stopped-after-commit": "holds",
+				"stopped-before-commit": "holds"
+			},
+			"outbox": {
+				"race": "holds",
+				"stopped-after-commit": "holds",
+				"stopped-before-commit": "holds"
+			},
+			"subscriptions": {
+				"stopped-after-commit": "holds"
+			},
+			"deliveries": {
+				"race": "holds",
+				"stopped-before-it-ran": "holds",
+				"stopped-before-the-mark": "holds"
+			},
+			"job-keys": {
+				"race": "holds",
+				"lost-answer": "holds"
+			},
+			"schedules": {
+				"race": "holds"
+			},
+			"single-use-links": {
+				"race": "holds",
+				"stopped-halfway": "holds"
+			},
+			"single-use-refresh": {
+				"race": "holds"
+			},
+			"team-owner": {
+				"race": "holds"
+			}
 		}
 	},
 	"postgres": {
-		"masked-values": {
-			"race": "holds"
-		},
-		"undeclared-keys": {
-			"race": "holds"
-		},
-		"error-statuses": {
-			"race": "holds"
-		},
-		"ownership": {
-			"race": "holds"
-		},
-		"unique-keys": {
-			"race": "holds",
-			"lost-answer": "holds"
-		},
-		"atomic-counters": {
-			"race": "holds",
-			"first-use": "holds"
-		},
-		"conditional-patch": {
-			"race": "holds"
-		},
-		"versions": {
-			"race": "holds"
-		},
-		"sequences": {
-			"race": "holds",
-			"undone": "holds"
-		},
-		"tenants": {
-			"race": "holds"
-		},
-		"transactions": {
-			"race": "holds",
-			"stopped-halfway": "holds"
-		},
-		"limits": {
-			"counted": "holds",
-			"locked": "holds",
-			"stopped-halfway": "holds"
-		},
-		"idempotent-calls": {
-			"race": "holds",
-			"stopped-after-commit": "holds",
-			"stopped-before-commit": "holds"
-		},
-		"outbox": {
-			"race": "holds",
-			"stopped-after-commit": "holds",
-			"stopped-before-commit": "holds"
-		},
-		"subscriptions": {
-			"stopped-after-commit": "holds"
-		},
-		"deliveries": {
-			"race": "holds",
-			"stopped-before-it-ran": "holds",
-			"stopped-before-the-mark": "holds"
-		},
-		"job-keys": {
-			"race": "holds",
-			"lost-answer": "holds"
-		},
-		"schedules": {
-			"race": "holds"
-		},
-		"single-use-links": {
-			"race": "holds",
-			"stopped-halfway": "holds"
-		},
-		"single-use-refresh": {
-			"race": "holds"
-		},
-		"team-owner": {
-			"race": "holds"
+		"source": "171f0319e5231818",
+		"outcomes": {
+			"masked-values": {
+				"race": "holds"
+			},
+			"undeclared-keys": {
+				"race": "holds"
+			},
+			"error-statuses": {
+				"race": "holds"
+			},
+			"ownership": {
+				"race": "holds"
+			},
+			"unique-keys": {
+				"race": "holds",
+				"changes": "holds",
+				"lost-answer": "holds"
+			},
+			"atomic-counters": {
+				"race": "holds",
+				"first-use": "holds"
+			},
+			"conditional-patch": {
+				"race": "holds"
+			},
+			"versions": {
+				"race": "holds"
+			},
+			"sequences": {
+				"race": "holds",
+				"undone": "holds"
+			},
+			"tenants": {
+				"reads": "holds",
+				"writes": "holds"
+			},
+			"transactions": {
+				"race": "holds",
+				"stopped-halfway": "holds"
+			},
+			"limits": {
+				"counted": "holds",
+				"locked": "holds",
+				"stopped-halfway": "holds"
+			},
+			"idempotent-calls": {
+				"race": "holds",
+				"stopped-after-commit": "holds",
+				"stopped-before-commit": "holds"
+			},
+			"outbox": {
+				"race": "holds",
+				"stopped-after-commit": "holds",
+				"stopped-before-commit": "holds"
+			},
+			"subscriptions": {
+				"stopped-after-commit": "holds"
+			},
+			"deliveries": {
+				"race": "holds",
+				"stopped-before-it-ran": "holds",
+				"stopped-before-the-mark": "holds"
+			},
+			"job-keys": {
+				"race": "holds",
+				"lost-answer": "holds"
+			},
+			"schedules": {
+				"race": "holds"
+			},
+			"single-use-links": {
+				"race": "holds",
+				"stopped-halfway": "holds"
+			},
+			"single-use-refresh": {
+				"race": "holds"
+			},
+			"team-owner": {
+				"race": "holds"
+			}
 		}
 	},
 	"dynamodb": {
-		"masked-values": {
-			"race": "holds"
-		},
-		"undeclared-keys": {
-			"race": "holds"
-		},
-		"error-statuses": {
-			"race": "holds"
-		},
-		"ownership": {
-			"race": "holds"
-		},
-		"unique-keys": {
-			"race": "holds",
-			"lost-answer": "holds"
-		},
-		"atomic-counters": {
-			"race": "holds",
-			"first-use": "holds"
-		},
-		"conditional-patch": {
-			"race": "holds"
-		},
-		"versions": {
-			"race": "holds"
-		},
-		"sequences": {
-			"race": "holds",
-			"undone": "not-offered"
-		},
-		"tenants": {
-			"race": "holds"
-		},
-		"transactions": {
-			"race": "not-offered",
-			"stopped-halfway": "not-offered"
-		},
-		"limits": {
-			"counted": "holds",
-			"locked": "not-offered",
-			"stopped-halfway": "not-offered"
-		},
-		"idempotent-calls": {
-			"race": "holds",
-			"stopped-after-commit": "not-offered",
-			"stopped-before-commit": "holds"
-		},
-		"outbox": {
-			"race": "not-offered",
-			"stopped-after-commit": "not-offered",
-			"stopped-before-commit": "not-offered"
-		},
-		"subscriptions": {
-			"stopped-after-commit": "not-offered"
-		},
-		"deliveries": {
-			"race": "holds",
-			"stopped-before-it-ran": "holds",
-			"stopped-before-the-mark": "holds"
-		},
-		"job-keys": {
-			"race": "holds",
-			"lost-answer": "holds"
-		},
-		"schedules": {
-			"race": "holds"
-		},
-		"single-use-links": {
-			"race": "holds",
-			"stopped-halfway": "holds"
-		},
-		"single-use-refresh": {
-			"race": "holds"
-		},
-		"team-owner": {
-			"race": "not-offered"
+		"source": "171f0319e5231818",
+		"outcomes": {
+			"masked-values": {
+				"race": "holds"
+			},
+			"undeclared-keys": {
+				"race": "holds"
+			},
+			"error-statuses": {
+				"race": "holds"
+			},
+			"ownership": {
+				"race": "holds"
+			},
+			"unique-keys": {
+				"race": "holds",
+				"changes": "holds",
+				"lost-answer": "holds"
+			},
+			"atomic-counters": {
+				"race": "holds",
+				"first-use": "holds"
+			},
+			"conditional-patch": {
+				"race": "holds"
+			},
+			"versions": {
+				"race": "holds"
+			},
+			"sequences": {
+				"race": "holds",
+				"undone": "not-offered"
+			},
+			"tenants": {
+				"reads": "holds",
+				"writes": "holds"
+			},
+			"transactions": {
+				"race": "not-offered",
+				"stopped-halfway": "not-offered"
+			},
+			"limits": {
+				"counted": "holds",
+				"locked": "not-offered",
+				"stopped-halfway": "not-offered"
+			},
+			"idempotent-calls": {
+				"race": "holds",
+				"stopped-after-commit": "not-offered",
+				"stopped-before-commit": "holds"
+			},
+			"outbox": {
+				"race": "not-offered",
+				"stopped-after-commit": "not-offered",
+				"stopped-before-commit": "not-offered"
+			},
+			"subscriptions": {
+				"stopped-after-commit": "not-offered"
+			},
+			"deliveries": {
+				"race": "holds",
+				"stopped-before-it-ran": "holds",
+				"stopped-before-the-mark": "holds"
+			},
+			"job-keys": {
+				"race": "holds",
+				"lost-answer": "holds"
+			},
+			"schedules": {
+				"race": "holds"
+			},
+			"single-use-links": {
+				"race": "holds",
+				"stopped-halfway": "holds"
+			},
+			"single-use-refresh": {
+				"race": "holds"
+			},
+			"team-owner": {
+				"race": "not-offered"
+			}
 		}
 	}
 }

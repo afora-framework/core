@@ -18,7 +18,7 @@ export class Account extends entityOf(
 		name: "GuaranteeAccount",
 		unique: ["email"],
 		sensitive: ["pin"],
-		change: ["handle", "balance", "holder"],
+		change: ["email", "handle", "balance", "holder"],
 	},
 ) {}
 
@@ -35,8 +35,9 @@ export class Note extends entityOf(
 		slug: ctx.string,
 		ownerId: ctx.string,
 		text: ctx.string,
+		views: ctx.optionalOf(ctx.integer),
 	})),
-	{ name: "GuaranteeNote", unique: ["slug"], change: ["text"] },
+	{ name: "GuaranteeNote", unique: ["slug"], change: ["text", "views"] },
 ) {}
 
 export class Ticket extends entityOf(

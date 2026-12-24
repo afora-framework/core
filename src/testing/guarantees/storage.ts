@@ -88,10 +88,94 @@ function bankOf(provider: IRepositoryProvider, transaction: boolean) {
 	});
 }
 
+const unscopedNotes = (provider: IRepositoryProvider) =>
+	repositoryOf({ entity: Note, provider, actions: ["findMany"] });
+
+const TENANTS = ["a", "b"] as const;
+const otherThan = (tenant: string) => (tenant === "a" ? "b" : "a");
+
+const scopedNotes = (provider: IRepositoryProvider) =>
+	repositoryOf({
+		entity: Note,
+		provider,
+		actions: [
+			"create",
+			"findById",
+			"findBySlug",
+			"findManyByOwnerId",
+			"findMany",
+			"findPage",
+			"findCursor",
+			"forEachPage",
+			"exists",
+			"count",
+			"update",
+			"patch",
+			"increment",
+			"delete",
+		],
+		scope: { key: "tenantId", context: "tenantId" },
+	});
+type ScopedNotes = ReturnType<typeof scopedNotes>;
+type Within = <Result>(
+	tenantId: string,
+	work: (notes: ScopedNotes) => Promise<Result>,
+) => Promise<Result>;
+
+/** Runs work over the notes in a call of a tenant, as a use case does. */
+async function tenantsOf(provider: IRepositoryProvider): Promise<Within> {
+	const Notes = scopedNotes(provider);
+	return async <Result>(
+		tenantId: string,
+		work: (notes: ScopedNotes) => Promise<Result>,
+	) => {
+		let result: Result | undefined;
+		class Call extends useCaseOf({
+			name: "GuaranteeTenantCall",
+			blueprint: Nothing,
+			context: blueprintOf((ctx) => ({ tenantId: ctx.string })),
+			response: Nothing,
+			dependencies: { notes: Notes },
+		}) {
+			override async execute({ notes } = this.dependencies) {
+				result = await work(notes as ScopedNotes);
+				return {};
+			}
+		}
+		await Call.run({}, { context: { tenantId } });
+		return result as Result;
+	};
+}
+
+/** `each` notes of each tenant, created at once, with the same slugs in both. */
+const notesOfBoth = async (within: Within, each: number) =>
+	succeeded(
+		await together(each * 2, (n) => {
+			const tenant = TENANTS[n % 2] as string;
+			const slug = `note-${n >> 1}`;
+			const values = { slug, ownerId: tenant, text: `of ${tenant}` };
+			return within(tenant, (notes) => notes.create(values as never));
+		}),
+	) as Note[];
+
+/** The names of the writes that were done: not refused as of another tenant, nor given nothing. */
+async function succeededIn(
+	writes: Readonly<Record<string, () => Promise<unknown>>>,
+): Promise<string[]> {
+	const done: string[] = [];
+	for (const [name, write] of Object.entries(writes)) {
+		const [result] = await together(1, write);
+		if (result?.status === "fulfilled" && result.value !== undefined) {
+			done.push(name);
+		} else if (result) refusedOnlyBy([result], "TenantMismatch");
+	}
+	return done;
+}
+
 export const storageGuarantees: readonly Guarantee[] = [
 	{
 		id: "unique-keys",
-		states: "Two entities never hold the same value of a unique key.",
+		states: "Two stored entities never hold the same value of a unique key.",
 		docs: "repositories.md",
 		checks: [
 			{
@@ -117,6 +201,42 @@ export const storageGuarantees: readonly Guarantee[] = [
 						? { handle: "ana" }
 						: { email: "ana@example.com" };
 					same("rows with the value", await Accounts.count({ where }), 1);
+				},
+			},
+			{
+				id: "changes",
+				kind: "concurrency",
+				holds:
+					"Of many accounts changed to one email at once, by `update` and, where the provider takes a unique key in it, by `patch`, one has it.",
+				careless: "looks for the value, then stores the change",
+				async run({ provider, callers, careless }) {
+					const Accounts = accountsOf(provider);
+					const accounts: Account[] = [];
+					for (let n = 0; n < callers; n++) {
+						accounts.push(await Accounts.create(account(`ana-${n}`)));
+					}
+					const patches = provider.capabilities?.patch === true;
+					const meet = meeting(callers);
+					const where = careless
+						? { handle: "taken" }
+						: { email: "taken@example.com" };
+					const results = await together(callers, async (n) => {
+						const mine = accounts[n] as Account;
+						if (careless) {
+							const taken = await Accounts.count({ where });
+							await meet();
+							if (taken > 0) return;
+							mine.change.handle("taken");
+						} else if (patches && n % 2 === 1) {
+							await Accounts.patch(mine.id, where as { email: string });
+							return;
+						} else mine.change.email("taken@example.com");
+						await Accounts.update(mine);
+					});
+					// A provider may refuse any `patch` of a unique key: the updates still meet.
+					refusedOnlyBy(results, UNIQUE, "InvalidRepositoryQuery");
+					same("rows with the value", await Accounts.count({ where }), 1);
+					same("accounts", await Accounts.count(), callers);
 				},
 			},
 			{
@@ -264,7 +384,7 @@ export const storageGuarantees: readonly Guarantee[] = [
 				id: "race",
 				kind: "concurrency",
 				holds:
-					"With every caller reading the same version and trying again when refused, the change of each one is stored.",
+					"With every caller reading the same version and trying again when refused, the change of each one is stored, and an update that comes after a `patch` it did not read is refused.",
 				careless: "stores the entity it read, without a version",
 				async run({ provider, callers, careless }) {
 					const meet = meeting(callers);
@@ -285,7 +405,7 @@ export const storageGuarantees: readonly Guarantee[] = [
 						const Pages = repositoryOf({
 							entity: Page,
 							provider,
-							actions: ["create", "findById", "update"],
+							actions: ["create", "findById", "update", "patch"],
 						});
 						const { id } = await Pages.create({ marks: "-" });
 						succeeded(
@@ -305,6 +425,17 @@ export const storageGuarantees: readonly Guarantee[] = [
 						const page = await Pages.findById(id);
 						same("version", page?.version, callers + 1);
 						stored = page?.marks;
+						// A change by `patch` counts as one too: an entity read before is old.
+						if (page && provider.capabilities?.patch === true) {
+							await Pages.patch(id, { marks: "patched" });
+							page.change.marks("late");
+							refusedOnlyBy(
+								await together(1, () => Pages.update(page)),
+								CONFLICT,
+							);
+							const now = await Pages.findById(id);
+							same("the page after a late update", now?.marks, "patched");
+						}
 					}
 					const marks = (stored ?? "").split(" ").slice(1);
 					same("stored changes", marks.sort(), names.sort());
@@ -391,99 +522,108 @@ export const storageGuarantees: readonly Guarantee[] = [
 		needs: ["scopes"],
 		checks: [
 			{
-				id: "race",
+				id: "reads",
 				kind: "concurrency",
+				needs: ["keyset"],
 				holds:
-					"With both tenants writing to the rows of the other at once, each one holds only its own changes, and the same unique value in both.",
+					"While both tenants write, no read of one, by id, by unique key, by list, page, cursor or count, finds a row of the other.",
 				careless: "takes the tenant from what the caller sent",
 				async run({ provider, callers, careless }) {
-					const actions = ["create", "findById", "update", "delete"] as const;
-					const scope = { key: "tenantId", context: "tenantId" } as const;
-					const Scoped = repositoryOf({
-						entity: Note,
-						provider,
-						actions,
-						scope,
-					});
-					const All = repositoryOf({
-						entity: Note,
-						provider,
-						actions: ["findMany"],
-					});
-					const inTenant = blueprintOf((ctx) => ({ tenantId: ctx.string }));
-					class Write extends useCaseOf({
-						name: "GuaranteeWrite",
-						blueprint: blueprintOf((ctx) => ({ slug: ctx.string })),
-						context: inTenant,
-						response: blueprintOf((ctx) => ({ id: ctx.string })),
-						dependencies: { notes: Scoped },
-					}) {
-						override async execute({ notes } = this.dependencies) {
-							const { tenantId } = this.context;
-							const { id } = await notes.create({
-								slug: this.input.slug,
-								ownerId: tenantId,
-								text: `of ${tenantId}`,
-							} as never);
-							return { id };
-						}
-					}
-					class Reach extends useCaseOf({
-						name: "GuaranteeReach",
-						blueprint: blueprintOf((ctx) => ({
-							id: ctx.string,
-							remove: ctx.boolean,
-						})),
-						context: inTenant,
-						response: blueprintOf((ctx) => ({ reached: ctx.boolean })),
-						dependencies: { notes: Scoped },
-					}) {
-						override async execute({ notes } = this.dependencies) {
-							const note = await notes.findById(this.input.id);
-							if (!note) return { reached: false };
-							if (this.input.remove) await notes.delete(note);
-							else {
-								note.change.text(`changed by ${this.context.tenantId}`);
-								await notes.update(note);
-							}
-							return { reached: true };
-						}
-					}
-					const Notes = commandOf({
-						name: "GuaranteeNotes",
-						useCases: { write: Write, reach: Reach },
-						context: inTenant,
-					});
-					const tenants = ["a", "b"];
-					const written = succeeded(
-						await together(callers * 2, (n) =>
-							Notes.run(
-								"write",
-								{ slug: `note-${n >> 1}` },
-								{ context: { tenantId: tenants[n % 2] as string } },
-							),
-						),
-					);
-					succeeded(
-						await together(written.length, (n) => {
-							const { id } = written[n] as { id: string };
-							const tenantId = tenants[(careless ? n : n + 1) % 2] as string;
-							const input = { id, remove: n % 4 > 1 };
-							return Notes.run("reach", input, { context: { tenantId } });
+					const within = await tenantsOf(provider);
+					const rows = await notesOfBoth(within, callers);
+					const reached = succeeded(
+						await together(rows.length, async (n) => {
+							const { id, slug, tenantId } = rows[n] as Note;
+							const caller = careless ? tenantId : otherThan(tenantId);
+							return within(caller, async (notes) => {
+								const where = { id };
+								const orderBy = [{ key: "slug" }] as const;
+								const all: Note[] = [];
+								await notes.forEachPage({ orderBy, limit: 3 }, (items) => {
+									all.push(...items);
+								});
+								const found: Record<string, unknown> = {
+									findById: await notes.findById(id),
+									findBySlug: (await notes.findBySlug(slug))?.id === id,
+									findManyByOwnerId: (await notes.findManyByOwnerId(tenantId))
+										.length,
+									findMany: (await notes.findMany({ where })).length,
+									"findMany of all": (await notes.findMany()).some(
+										(note) => note.id === id,
+									),
+									"findMany of its tenant": (
+										await notes.findMany({ where: { tenantId } })
+									).length,
+									findPage: (await notes.findPage({ where, limit: 5 })).items
+										.length,
+									findCursor: (
+										await notes.findCursor({ where, orderBy, limit: 5 })
+									).items.length,
+									forEachPage: all.some((note) => note.id === id),
+									exists: await notes.exists({ where }),
+									count: await notes.count({ where }),
+									"count of all": (await notes.count()) !== callers,
+								};
+								// Its own row is written while the others are read.
+								const own = rows.find(
+									(note) => note.slug === slug && note.tenantId === caller,
+								) as Note;
+								own.change.text("written");
+								await notes.update(own);
+								return Object.keys(found).filter((read) => found[read]);
+							});
 						}),
 					);
-					const stored = (await All.findMany())
-						.map(({ tenantId, slug, text }) => `${tenantId} ${slug} ${text}`)
-						.sort();
-					const expected = tenants
-						.flatMap((tenant) =>
-							Array.from(
-								{ length: callers },
-								(_, n) => `${tenant} note-${n} of ${tenant}`,
-							),
+					same("reads that found it", [...new Set(reached.flat())], []);
+				},
+			},
+			{
+				id: "writes",
+				kind: "concurrency",
+				needs: ["atomic", "patch"],
+				holds:
+					"With both tenants writing to every row of the other at once, each row has only the changes of its own, and one unique value is in both.",
+				careless: "takes the tenant from what the caller sent",
+				async run({ provider, callers, careless }) {
+					const within = await tenantsOf(provider);
+					const rows = await notesOfBoth(within, callers);
+					const reached = succeeded(
+						await together(rows.length * 2, async (n) => {
+							const note = rows[n >> 1] as Note;
+							const { id, slug, tenantId } = note;
+							if (n % 2 === 0) {
+								await within(tenantId, (notes) =>
+									notes.increment(id, { views: 1 }),
+								);
+								return [];
+							}
+							const caller = careless ? tenantId : otherThan(tenantId);
+							const set = { text: `by ${caller}` };
+							const create = { slug: `${slug}-new`, ownerId: "-", text: "-" };
+							const copy = new Note({ ...note.toJSON(), ...set } as never);
+							return within(caller, (notes) =>
+								succeededIn({
+									patch: () => notes.patch(id, set),
+									increment: () => notes.increment(id, { views: 5 }),
+									"increment with create": () =>
+										notes.increment(id, { views: 5 }, { create } as never),
+									update: () => notes.update(copy),
+									delete: () => notes.delete(id),
+								}),
+							);
+						}),
+					);
+					const stored = (await unscopedNotes(provider).findMany())
+						.map(
+							(note) =>
+								`${note.tenantId} ${note.slug} ${note.text} ${note.views}`,
 						)
 						.sort();
+					const expected = rows
+						.map(({ tenantId, slug, text }) => `${tenantId} ${slug} ${text} 1`)
+						.sort();
 					same("notes", stored, expected);
+					same("writes that reached it", [...new Set(reached.flat())], []);
 				},
 			},
 		],
@@ -545,7 +685,8 @@ export const storageGuarantees: readonly Guarantee[] = [
 	},
 	{
 		id: "limits",
-		states: "A limit holds when many calls reach it at once.",
+		states:
+			"A limit counted with `increment`, or read with `lock`, holds when many calls reach it at once.",
 		docs: "use-cases.md#counters",
 		needs: ["atomic"],
 		limits: "repositories.md#lock-a-row",

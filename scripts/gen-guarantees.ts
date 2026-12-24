@@ -5,7 +5,8 @@
  *
  * In memory and SQLite always run. Postgres runs with AFORA_POSTGRES_URL and
  * DynamoDB Local with DYNAMODB_ENDPOINT; what does not run keeps its last
- * result. A guarantee that does not hold is never written: the script fails
+ * result, with a digest of the checks that gave it: once their code changes,
+ * the result is stale and the server is needed. A guarantee that does not hold is never written: the script fails
  * and says what it found.
  *
  *   bun scripts/gen-guarantees.ts               run what can run, write both files
@@ -13,7 +14,7 @@
  *   bun scripts/gen-guarantees.ts --check       write nothing; exit 1 when a file is stale
  *   bun scripts/gen-guarantees.ts --check --all the same, over every provider
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inMemoryProvider } from "../src/index";
 import {
@@ -40,7 +41,29 @@ interface Store {
 }
 /** `holds` or `not-offered`, by guarantee and check. */
 type Outcomes = Record<string, Record<string, string>>;
-type Results = Record<string, Outcomes>;
+interface Result {
+	/** Of the code of the checks that gave it. */
+	readonly source: string;
+	readonly outcomes: Outcomes;
+}
+type Results = Record<string, Result>;
+
+/** The code of the checks, without comments, types and layout. */
+function digestOfChecks(): string {
+	const folder = join(root, "src/testing/guarantees");
+	const compiler = new Bun.Transpiler({
+		loader: "ts",
+		minifyWhitespace: true,
+	});
+	const hash = new Bun.CryptoHasher("sha256");
+	for (const file of readdirSync(folder).sort()) {
+		if (!file.endsWith(".ts")) continue;
+		const code = readFileSync(join(folder, file), "utf8");
+		hash.update(`${file}\n${compiler.transformSync(code)}\n`);
+	}
+	return hash.digest("hex").slice(0, 16);
+}
+const source = digestOfChecks();
 
 /**
  * Imported by path: the packages have their own `tsconfig.json`, which points
@@ -101,7 +124,13 @@ const next: Results = {};
 for (const { id, title, needs, open } of providers) {
 	if (needs && !needs.value) {
 		if (all) problems.push(`${title} did not run: set ${needs.name}.`);
-		if (results[id]) next[id] = results[id];
+		const last = results[id];
+		if (last) next[id] = last;
+		if (last && last.source !== source) {
+			problems.push(
+				`The checks changed after the result of ${title}: run \`bun run docs:guarantees\` with ${needs.name}.`,
+			);
+		}
 		continue;
 	}
 	const started = performance.now();
@@ -114,7 +143,7 @@ for (const { id, title, needs, open } of providers) {
 				problems.push(`${title}: ${guarantee}, ${name}: ${state}. ${reason}`);
 			}
 		}
-		next[id] = outcomesOf(reports);
+		next[id] = { source, outcomes: outcomesOf(reports) };
 	} finally {
 		await store.close();
 	}
@@ -124,7 +153,7 @@ for (const { id, title, needs, open } of providers) {
 
 /** The cell of a guarantee on a provider, from how its checks ended. */
 function cellOf(provider: string, { id, checks, limits }: Guarantee): string {
-	const states = checks.map((one) => next[provider]?.[id]?.[one.id]);
+	const states = checks.map((one) => next[provider]?.outcomes[id]?.[one.id]);
 	if (states.includes(undefined)) {
 		problems.push(
 			`${provider} has no result for ${id}: run \`bun run docs:guarantees --all\` with both servers.`,
@@ -143,7 +172,7 @@ function cellOf(provider: string, { id, checks, limits }: Guarantee): string {
 /** The checks a provider could not run, as `DynamoDB`. */
 const missingOn = (guarantee: string, name: string): string => {
 	const missing = providers
-		.filter(({ id }) => next[id]?.[guarantee]?.[name] === "not-offered")
+		.filter(({ id }) => next[id]?.outcomes[guarantee]?.[name] === "not-offered")
 		.map(({ title }) => title);
 	return missing.length === 0 ? "all" : `all but ${missing.join(", ")}`;
 };

@@ -35,7 +35,7 @@ function apiOf(provider: IRepositoryProvider) {
 	const Accounts = repositoryOf({ entity: Account, actions: ["create"] });
 	const Notes = repositoryOf({
 		entity: Note,
-		actions: ["findById", "update"],
+		actions: ["findById", "update", "delete"],
 	});
 	const IdempotencyKeys = idempotencyKeysOf();
 	const input = blueprintOf((ctx) => ({ email: ctx.string, pin: ctx.string }));
@@ -111,6 +111,18 @@ function apiOf(provider: IRepositoryProvider) {
 				access: { context: { userId: "subject" } },
 				route: { method: "post", path: "/notes" },
 			}),
+			read: ctx.get(Notes, {
+				name: "GuaranteeRead",
+				owner: { key: "ownerId", context: "userId" },
+				access: { context: { userId: "subject" } },
+				route: { method: "post", path: "/notes/read" },
+			}),
+			remove: ctx.delete(Notes, {
+				name: "GuaranteeRemove",
+				owner: { key: "ownerId", context: "userId" },
+				access: { context: { userId: "subject" } },
+				route: { method: "post", path: "/notes/remove" },
+			}),
 			carelessEdit: ctx.update(Notes, {
 				name: "GuaranteeCarelessEdit",
 				access: {},
@@ -143,7 +155,8 @@ function apiOf(provider: IRepositoryProvider) {
 export const answerGuarantees: readonly Guarantee[] = [
 	{
 		id: "masked-values",
-		states: "A `sensitive` value never leaves in an answer.",
+		states:
+			"The `sensitive` value of an entity is masked in the answers that have the entity, and in no error.",
 		docs: "records.md",
 		needs: ["versioning"],
 		checks: [
@@ -151,7 +164,7 @@ export const answerGuarantees: readonly Guarantee[] = [
 				id: "race",
 				kind: "concurrency",
 				holds:
-					"The value is stored in the account alone: in no answer, and in none kept for a repeated call.",
+					"The value is stored in the account alone: in no answer to a create, repeated or refused, and in none kept for a repeated call.",
 				careless: "answers the value as a text the entity does not mark",
 				async run({ provider, callers, careless }) {
 					const post = apiOf(provider);
@@ -170,7 +183,23 @@ export const answerGuarantees: readonly Guarantee[] = [
 					const where = { pin: PIN };
 					const stored = await accountsOf(provider).count({ where });
 					same("accounts that hold the value", stored, callers);
-					const leaked = answers.filter(({ text }) => text.includes(PIN));
+					// The same key again, then the same email with another key.
+					const later = succeeded(
+						await together(callers * 2, (n) =>
+							post(
+								path,
+								{ email: `${n >> 1}@example.com`, pin: PIN },
+								{
+									"idempotency-key": `key-of-the-${n % 2 ? "second" : "account"}-${n >> 1}`,
+								},
+							),
+						),
+					);
+					const refused = later.filter(({ status }) => status !== 200);
+					same("repeated emails refused", refused.length, callers);
+					const leaked = [...answers, ...later].filter(({ text }) =>
+						text.includes(PIN),
+					);
 					same("answers with the value", leaked.length, 0);
 					const Keys = repositoryOf({
 						entity: IdempotencyKey,
@@ -189,7 +218,8 @@ export const answerGuarantees: readonly Guarantee[] = [
 	},
 	{
 		id: "undeclared-keys",
-		states: "A key that is not declared is refused, and nothing is stored.",
+		states:
+			"An input with a key that is not declared is refused, and nothing is stored.",
 		docs: "standard-schema.md",
 		checks: [
 			{
@@ -217,7 +247,8 @@ export const answerGuarantees: readonly Guarantee[] = [
 	},
 	{
 		id: "error-statuses",
-		states: "An error of the domain is answered with its status, not as a 500.",
+		states:
+			"An error a use case declares is answered with its status, not as a 500.",
 		docs: "outputs.md",
 		checks: [
 			{
@@ -239,14 +270,15 @@ export const answerGuarantees: readonly Guarantee[] = [
 	},
 	{
 		id: "ownership",
-		states: "A caller changes only what they own.",
+		states:
+			"With `owner`, a caller reads, changes and deletes only what they own.",
 		docs: "auth.md",
 		checks: [
 			{
 				id: "race",
 				kind: "concurrency",
 				holds:
-					"With every caller writing to every note at once, each note has the text of its owner.",
+					"With every caller reading, writing and deleting every note of the others at once, each note is there with the text of its owner, and nobody else was given it.",
 				careless: "checks who calls, and not whose note it is",
 				async run({ provider, callers, careless }) {
 					const Notes = notesOf(provider);
@@ -259,23 +291,41 @@ export const answerGuarantees: readonly Guarantee[] = [
 					}
 					const post = apiOf(provider);
 					const path = careless ? "/careless-notes" : "/notes";
-					const write = (caller: number, note: number) => {
+					const act = (at: string, caller: number, note: number) => {
 						const { ownerId } = notes[caller] as Note;
 						const { id } = notes[note] as Note;
-						return post(path, { id, text: ownerId }, { "x-caller": ownerId });
+						const body = at === path ? { id, text: ownerId } : { id };
+						return post(at, body, { "x-caller": ownerId });
 					};
-					succeeded(await together(callers, (n) => write(n, n)));
-					succeeded(
-						await together(callers * callers, (n) =>
-							write(n % callers, Math.floor(n / callers)),
+					const own = succeeded(
+						await together(callers * 2, (n) =>
+							act(n % 2 ? path : "/notes/read", n >> 1, n >> 1),
 						),
 					);
+					same(
+						"answers to the owner",
+						[...new Set(own.map(({ status }) => status))],
+						[200],
+					);
+					const acts = [path, "/notes/read", "/notes/remove"];
+					const others = succeeded(
+						await together(callers * callers * acts.length, async (n) => {
+							const pair = Math.floor(n / acts.length);
+							const caller = pair % callers;
+							const note = Math.floor(pair / callers);
+							if (caller === note) return [];
+							const at = acts[n % acts.length] as string;
+							const { status } = await act(at, caller, note);
+							return [status];
+						}),
+					).flat();
 					const stored = await Notes.findMany();
 					same(
 						"notes with the text of their owner",
 						stored.filter(({ text, ownerId }) => text === ownerId).length,
 						callers,
 					);
+					same("answers to the others", [...new Set(others)], [404]);
 				},
 			},
 		],

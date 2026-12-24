@@ -448,7 +448,7 @@ export const callGuarantees: readonly Guarantee[] = [
 	{
 		id: "deliveries",
 		states:
-			"A stored delivery runs at least once, and one worker at a time has it.",
+			"A stored delivery runs at least once, and one worker at a time has it while its lease lasts.",
 		docs: "deliveries.md#at-least-once",
 		needs: ["versioning"],
 		checks: [

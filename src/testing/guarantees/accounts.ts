@@ -17,7 +17,14 @@ import {
 	Team,
 } from "./entities";
 import { clientOf } from "./http";
-import { interrupted, meeting, refusedOnlyBy, same, together } from "./support";
+import {
+	holds,
+	interrupted,
+	meeting,
+	refusedOnlyBy,
+	same,
+	together,
+} from "./support";
 import type { Guarantee } from "./types";
 
 const SECRET = "AFORA_GUARANTEES_SECRET";
@@ -247,7 +254,9 @@ export const accountGuarantees: readonly Guarantee[] = [
 						await record(provider, doorOf(provider).enter(link));
 					}
 					const sessions = await sessionsOf(provider).count();
-					same("sessions beyond the first", Math.max(0, sessions - 1), 0);
+					// The careless one had its session before the fault: two show it used twice.
+					if (careless) holds(sessions < 2, `sessions: ${sessions}.`);
+					else same("sessions", sessions, 0);
 				},
 			},
 		],
@@ -255,7 +264,7 @@ export const accountGuarantees: readonly Guarantee[] = [
 	{
 		id: "single-use-refresh",
 		states:
-			"With `sessions`, a refresh token is accepted once, and using it again ends the session.",
+			"With `sessions`, a refresh token is accepted at most once, and using it again ends the session.",
 		docs: "auth.md#sessions-per-device",
 		needs: ["versioning", "atomic"],
 		checks: [
@@ -291,7 +300,8 @@ export const accountGuarantees: readonly Guarantee[] = [
 			{
 				id: "race",
 				kind: "concurrency",
-				holds: "When every owner leaves at once, one is left.",
+				holds:
+					"When every owner leaves or takes another role at once, one is left.",
 				careless: "counts the owners, then removes the one who leaves",
 				async run({ provider, callers, careless }) {
 					const { Teams, People, Members } = crewOf(provider);
@@ -334,15 +344,20 @@ export const accountGuarantees: readonly Guarantee[] = [
 									team: Crew,
 									access: { context: { userId: "subject" } },
 								}),
+								step: ctx.teamRole(Teams, {
+									team: Crew,
+									access: { context: { userId: "subject" } },
+								}),
 							}),
 						});
 						const results = await together(callers, (n) => {
 							const memberId = owners[n] as string;
-							return Crews.run(
-								"leave",
-								{ memberId } as never,
-								{ context: { teamId: team.id, userId: memberId } } as never,
-							);
+							const context = { teamId: team.id, userId: memberId };
+							return n % 2 === 0
+								? Crews.run("leave", { memberId }, { context } as never)
+								: Crews.run("step", { memberId, role: "reader" }, {
+										context,
+									} as never);
 						});
 						refusedOnlyBy(results, "TeamNeedsOwner");
 					}

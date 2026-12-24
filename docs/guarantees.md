@@ -6,45 +6,47 @@ afora states that a unique key holds, that a counter loses no call, that an even
 
 | Guarantee | In memory | SQLite | Postgres 17 | DynamoDB |
 | --- | --- | --- | --- | --- |
-| [A `sensitive` value never leaves in an answer.](records.md) | holds | holds | holds | holds |
-| [A key that is not declared is refused, and nothing is stored.](standard-schema.md) | holds | holds | holds | holds |
-| [An error of the domain is answered with its status, not as a 500.](outputs.md) | holds | holds | holds | holds |
-| [A caller changes only what they own.](auth.md) | holds | holds | holds | holds |
-| [Two entities never hold the same value of a unique key.](repositories.md) | holds | holds | holds | holds |
+| [The `sensitive` value of an entity is masked in the answers that have the entity, and in no error.](records.md) | holds | holds | holds | holds |
+| [An input with a key that is not declared is refused, and nothing is stored.](standard-schema.md) | holds | holds | holds | holds |
+| [An error a use case declares is answered with its status, not as a 500.](outputs.md) | holds | holds | holds | holds |
+| [With `owner`, a caller reads, changes and deletes only what they own.](auth.md) | holds | holds | holds | holds |
+| [Two stored entities never hold the same value of a unique key.](repositories.md) | holds | holds | holds | holds |
 | [`increment` loses none of the calls made at once.](use-cases.md#counters) | holds | holds | holds | holds |
 | [Of many `patch` calls that ask for the same `where`, only the first writes.](repositories.md) | holds | holds | holds | holds |
 | [An update of a versioned entity never overwrites a change it did not read.](repositories.md) | holds | holds | holds | holds |
 | [Two creates never get the same number of a sequence.](repositories.md#sequences) | holds | holds | holds | [known limit](repositories.md#sequences) |
 | [A call in one tenant neither reads nor changes the rows of another.](repositories.md#tenants) | holds | holds | holds | holds |
 | [With `transaction: true`, the writes of a call are all kept or none is.](commands.md) | holds | holds | holds | [not offered](../packages/dynamodb/README.md#capabilities) |
-| [A limit holds when many calls reach it at once.](use-cases.md#counters) | holds | holds | holds | [known limit](repositories.md#lock-a-row) |
+| [A limit counted with `increment`, or read with `lock`, holds when many calls reach it at once.](use-cases.md#counters) | holds | holds | holds | [known limit](repositories.md#lock-a-row) |
 | [A call to an `idempotent` operation repeated with its key changes the data once.](idempotency.md) | holds | holds | holds | [known limit](idempotency.md#exactly-once-or-almost) |
 | [With `outboxEvents`, a change and its events are stored together, so a commit never loses one.](recipes/outbox.md) | holds | holds | holds | [not offered](deliveries.md#where-they-are-stored) |
 | [An operation subscribed to an event runs after the commit, also when the process stops there.](subscriptions.md) | holds | holds | holds | [not offered](deliveries.md#where-they-are-stored) |
-| [A stored delivery runs at least once, and one worker at a time has it.](deliveries.md#at-least-once) | holds | holds | holds | holds |
+| [A stored delivery runs at least once, and one worker at a time has it while its lease lasts.](deliveries.md#at-least-once) | holds | holds | holds | holds |
 | [A job enqueued with a `key` is stored once while it is kept.](jobs.md#enqueuing) | holds | holds | holds | holds |
 | [The job of a tick is stored once, however many processes run.](schedules.md#running) | holds | holds | holds | holds |
 | [A sign-in link sent by email is used once.](auth.md#a-link-sent-by-email) | holds | holds | holds | holds |
-| [With `sessions`, a refresh token is accepted once, and using it again ends the session.](auth.md#sessions-per-device) | holds | holds | holds | holds |
+| [With `sessions`, a refresh token is accepted at most once, and using it again ends the session.](auth.md#sessions-per-device) | holds | holds | holds | holds |
 | [A team always has an owner.](teams.md#what-holds-when-calls-run-at-once) | holds | holds | holds | [not offered](teams.md#what-holds-when-calls-run-at-once) |
 
 ### What each check does
 
 | Guarantee | Check | What must be stored at the end | The careless variant | Runs on |
 | --- | --- | --- | --- | --- |
-| `masked-values` | `race` | The value is stored in the account alone: in no answer, and in none kept for a repeated call. | answers the value as a text the entity does not mark | all |
+| `masked-values` | `race` | The value is stored in the account alone: in no answer to a create, repeated or refused, and in none kept for a repeated call. | answers the value as a text the entity does not mark | all |
 | `undeclared-keys` | `race` | With a key of the entity that the input does not declare in every body, each answer is a 400 and no account is stored. | stores what the body has | all |
 | `error-statuses` | `race` | Every one of many calls refused at once gets the declared status. | throws an `Error` that no use case declares | all |
-| `ownership` | `race` | With every caller writing to every note at once, each note has the text of its owner. | checks who calls, and not whose note it is | all |
+| `ownership` | `race` | With every caller reading, writing and deleting every note of the others at once, each note is there with the text of its owner, and nobody else was given it. | checks who calls, and not whose note it is | all |
 | `unique-keys` | `race` | Of many creates of one email at once, one is stored. | looks for the value, then creates | all |
+| `unique-keys` | `changes` | Of many accounts changed to one email at once, by `update` and, where the provider takes a unique key in it, by `patch`, one has it. | looks for the value, then stores the change | all |
 | `unique-keys` | `lost-answer` | A create whose answer was lost, sent again, leaves one entity. | sends it again with nothing unique in it | all |
 | `atomic-counters` | `race` | The stored number is the sum of every call. | reads the number, adds to it and writes it back | all |
 | `atomic-counters` | `first-use` | Counters that many calls create at once count each of them. | looks for the counter, then creates it or adds to it | all |
 | `conditional-patch` | `race` | One caller took the row, and it is the one stored in it. | reads the row, compares it and writes it | all |
-| `versions` | `race` | With every caller reading the same version and trying again when refused, the change of each one is stored. | stores the entity it read, without a version | all |
+| `versions` | `race` | With every caller reading the same version and trying again when refused, the change of each one is stored, and an update that comes after a `patch` it did not read is refused. | stores the entity it read, without a version | all |
 | `sequences` | `race` | Creates at once are numbered from 1, with none repeated. | takes the highest number stored, plus 1 | all |
 | `sequences` | `undone` | A create undone before its commit leaves no gap. | takes the number outside of the transaction | all but DynamoDB |
-| `tenants` | `race` | With both tenants writing to the rows of the other at once, each one holds only its own changes, and the same unique value in both. | takes the tenant from what the caller sent | all |
+| `tenants` | `reads` | While both tenants write, no read of one, by id, by unique key, by list, page, cursor or count, finds a row of the other. | takes the tenant from what the caller sent | all |
+| `tenants` | `writes` | With both tenants writing to every row of the other at once, each row has only the changes of its own, and one unique value is in both. | takes the tenant from what the caller sent | all |
 | `transactions` | `race` | With half of the calls refused after their first write, the store has the writes of the others alone. | runs the command without a transaction | all but DynamoDB |
 | `transactions` | `stopped-halfway` | A process that stops between two writes leaves neither. | runs the command without a transaction | all but DynamoDB |
 | `limits` | `counted` | With a counter that is added to first and compared after, the store has exactly as many tickets as the limit. | counts the tickets, then creates one | all |
@@ -66,7 +68,7 @@ afora states that a unique key holds, that a counter loses no call, that an even
 | `single-use-links` | `race` | One link used many times at once opens one session. | reads that the link is unused, opens the session, marks it | all |
 | `single-use-links` | `stopped-halfway` | A process that stops once it used the link leaves a link that opens nothing. | opens the session, then marks the link as used | all |
 | `single-use-refresh` | `race` | One refresh token used many times at once is accepted at most once, and its session is gone. | gives refresh tokens that no session holds | all |
-| `team-owner` | `race` | When every owner leaves at once, one is left. | counts the owners, then removes the one who leaves | all but DynamoDB |
+| `team-owner` | `race` | When every owner leaves or takes another role at once, one is left. | counts the owners, then removes the one who leaves | all but DynamoDB |
 
 <!-- guarantees:end -->
 
@@ -88,6 +90,7 @@ What it does not show:
 
 - The failures are made at the provider, not in the network below it. What a driver or an SDK repeats by itself is in the page of its package, such as an `increment` whose answer was lost [on DynamoDB](../packages/dynamodb/README.md#capabilities).
 - Postgres runs at its default isolation, read committed, and DynamoDB as DynamoDB Local.
+- SQLite is one database in memory on one connection. Two processes, or two connections, on one file take turns at the file itself, where a write can meet `database is locked`: see [Transactions](../packages/drizzle/README.md#transactions).
 - A race that was not lost in these runs is not a proof that it cannot be lost.
 
 ## Running it over your provider
@@ -146,6 +149,6 @@ A call of a process that stopped never settles, so do not wait for it: wait for 
 
 ## Keeping it true
 
-`bun run docs:guarantees` runs the checks and writes the tables. In memory and SQLite always run; Postgres runs with `AFORA_POSTGRES_URL` and DynamoDB Local with `DYNAMODB_ENDPOINT`, and `--all` fails when one is missing. `bun run docs:guarantees:check` writes nothing, and fails when a guarantee does not hold or a table is not what the run gives. CI runs it on every pull request in memory and on SQLite, and over every provider each week, on a pull request to `main`, which is how a release candidate is prepared, and by hand.
+`bun run docs:guarantees` runs the checks and writes the tables. In memory and SQLite always run; Postgres runs with `AFORA_POSTGRES_URL` and DynamoDB Local with `DYNAMODB_ENDPOINT`, and `--all` fails when one is missing. `bun run docs:guarantees:check` writes nothing, and fails when a guarantee does not hold or a table is not what the run gives. The columns of a provider that did not run come from its last result, in `tests/guarantees/results.json`. That result has a digest of the code of the checks, so the command also fails when a check changed after it: run `bun run docs:guarantees --all` with both servers, and commit the result. A change in a provider is not in the digest: the weekly run tries it. CI runs it on every pull request in memory and on SQLite, and over every provider each week, on a pull request to `main`, which is how a release candidate is prepared, and by hand.
 
 More: [Repositories](repositories.md), [Commands](commands.md), [Deliveries](deliveries.md), [Idempotency](idempotency.md), [Testing an application](testing.md).

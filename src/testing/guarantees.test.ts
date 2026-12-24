@@ -89,6 +89,68 @@ describe("runGuarantees", () => {
 		]);
 	});
 
+	/** In memory, with `operation` done by `instead`. */
+	const altered = (
+		operations: readonly string[],
+		instead: (
+			inner: IRepositoryProvider,
+			call: { operation: string; context: never; args: readonly unknown[] },
+		) => unknown,
+	) => {
+		const alter = (inner: IRepositoryProvider): IRepositoryProvider =>
+			wrapProvider(inner, {
+				around: async (call, next) =>
+					(operations.includes(call.operation)
+						? await instead(inner, call as never)
+						: await next()) as never,
+			});
+		return () => alter(inMemoryProvider());
+	};
+	const withoutTenant = (
+		inner: IRepositoryProvider,
+		{ operation, context, args }: Parameters<Parameters<typeof altered>[1]>[1],
+	) => {
+		const [first, ...rest] = args;
+		const query = first as { where?: Record<string, unknown> };
+		const reads = ["findOne", "findMany", "count"].includes(operation);
+		const { tenantId: _, ...where } = (reads && query?.where) || {};
+		const given = reads ? { ...query, where } : first;
+		const over = { ...(context as object), scope: undefined };
+		return (inner as unknown as Record<string, (...all: unknown[]) => unknown>)[
+			operation
+		]?.(over, given, ...rest);
+	};
+
+	for (const operation of [
+		"findOne",
+		"findMany",
+		"count",
+		"increment",
+		"patch",
+	]) {
+		test(`tells a provider whose ${operation} ignores the tenant (#691)`, async () => {
+			const [report] = await runGuarantees(
+				altered([operation], withoutTenant),
+				{ only: ["tenants"] },
+			);
+			expect(report?.state).toBe("broken");
+		});
+	}
+
+	test("tells a link that opened a session before it was marked (#691)", async () => {
+		// The mark is lost: the first use left the link as it was.
+		const provider = altered(["update"], () => undefined);
+		const [report] = await runGuarantees(provider, {
+			only: ["single-use-links"],
+		});
+		expect(
+			report?.checks.find(({ id }) => id === "stopped-halfway"),
+		).toMatchObject({
+			state: "broken",
+			reason: "GuaranteeBroken: sessions: expected 0, found 1.",
+		});
+	});
+
 	const check = {
 		id: "try",
 		kind: "concurrency",
