@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 669 exports.
+Tier: stable. 671 exports.
 
 ### Access
 
@@ -40,7 +40,9 @@ an authenticated caller (`{}` asks for nothing more), and may add:
   whatever the request sent;
 - `tenant`: the `scopes` may be held in the tenant the context key
   `tenant.context` names in the call, or everywhere. A call that names no
-  tenant is refused. Needs `scopes`.
+  tenant is refused. Needs `scopes`;
+- `verified`: the caller proved to have the email of their account, else a
+  403 `EmailNotVerified`. Experimental.
 
 ### AnyApplication
 
@@ -1419,7 +1421,7 @@ A key of the identity of an entity is changed by `set`, or listed in
 The provider of `inMemoryProvider`: it runs transactions, reads by cursor
 and by group,
 honors expected versions, increments atomically, leaves expired records
-out, assigns `Serial` ids and the numbers of sequences, and keeps the
+out, serves ranges, assigns `Serial` ids and the numbers of sequences, and keeps the
 tenants of scoped repositories apart.
 
 ### IncompatibleRecordPlugin
@@ -2695,7 +2697,8 @@ The options of `increment`.
 *interface* · tier: stable · `import type { RepositoryIndex } from "@afora/core"`
 
 An access pattern a repository declares: queries whose `where` holds every
-key of `where` by equality, and whose first order (if any) is `orderBy`.
+key of `where` by equality, and whose first order (if any) is `orderBy`. It
+serves a range of `orderBy` too.
 
 ### RepositoryInstance
 
@@ -2711,6 +2714,12 @@ can take the repository as a parameter without restating its actions.
 *const* · tier: stable · `import { RepositoryIsFrozen } from "@afora/core"`
 
 A method of a repository was assigned or redefined, as `spyOn` does.
+
+### RepositoryNot
+
+*interface* · tier: stable · `import type { RepositoryNot } from "@afora/core"`
+
+Any value of a key but the one given, or those of the list; never a missing one.
 
 ### RepositoryOf
 
@@ -2771,6 +2780,13 @@ declared index (named by `index`), or by reading every row (`scan`).
 *interface* · tier: stable · `import type { RepositoryQuery } from "@afora/core"`
 
 The v2 query shared by providers and typed repository reads.
+
+### RepositoryRange
+
+*interface* · tier: stable · `import type { RepositoryRange } from "@afora/core"`
+
+A range of the values of a key: at most one lower end (`gt` or `gte`) and
+one upper end (`lt` or `lte`). An end given as `undefined` matches nothing.
 
 ### RepositoryScans
 
@@ -2843,7 +2859,9 @@ What `forEachPage` did.
 
 *type* · tier: stable · `import type { RepositoryWhere } from "@afora/core"`
 
-Equality, or membership in a list. Conditions on different keys are ANDed.
+The conditions an entity must all hold and, in `or`, a list of others of
+which it must hold one. An entity with a key named `or` has no such operator:
+there `or` is the key.
 
 ### RepositoryWrittenOutsideApplication
 
@@ -3331,7 +3349,9 @@ pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
-email; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
+email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
+for a password that was forgotten; `emailVerifyStart`, `emailVerifySend`,
+`emailVerifyFinish` and `changeEmail` for an email that is proven; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
 `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
 `teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin` for who is
 invited to one.
@@ -6166,7 +6186,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 115 exports.
+Tier: adapters. 125 exports.
 
 ### ApplicationDescription
 
@@ -6206,6 +6226,13 @@ What `compileRoutes` takes besides the operations and the options.
 *interface* · tier: adapters · `import type { CompiledRoute } from "@afora/core/adapters"`
 
 One operation, ready to serve: the server routes `method` and `path` to `handle`.
+
+### Condition
+
+*type* · tier: adapters · `import type { Condition } from "@afora/core/adapters"`
+
+What a `where` asks of the value of one key. A row without a value for the
+key meets none of them.
 
 ### Demo
 
@@ -6383,6 +6410,13 @@ a copy with `operationOf`.
 
 Where an operation is served, and how it answers.
 
+### OrderKind
+
+*type* · tier: adapters · `import type { OrderKind } from "@afora/core/adapters"`
+
+How the values of a key are ordered: by number, by code point, or as the ISO
+8601 text of a date or of a date and time.
+
 ### OutputDescription
 
 *interface* · tier: adapters · `import type { OutputDescription } from "@afora/core/adapters"`
@@ -6394,6 +6428,12 @@ An output: its commands, statuses and pipe.
 *const* · tier: adapters · `import { PROBLEM_MEDIA_TYPE } from "@afora/core/adapters"`
 
 The media type of a problem response.
+
+### ParsedWhere
+
+*interface* · tier: adapters · `import type { ParsedWhere } from "@afora/core/adapters"`
+
+A `where` read: every condition of `all` must hold, and one branch of `any`.
 
 ### Problem
 
@@ -6512,6 +6552,14 @@ What `remove` of a provider gets after the id.
 
 What `update` of a provider gets after the data.
 
+### QueryOperator
+
+*type* · tier: adapters · `import type { QueryOperator } from "@afora/core/adapters"`
+
+An operator of a `where`, as a provider lists those it serves in
+`capabilities.operators`. Equality and `in` are not listed: every provider
+serves them.
+
 ### RESERVED_ENTITY_KEYS
 
 *const* · tier: adapters · `import { RESERVED_ENTITY_KEYS } from "@afora/core/adapters"`
@@ -6530,6 +6578,18 @@ The names of the record's own members, and of those every object inherits
 *const* · tier: adapters · `import { ROUTE_OPTION_KEYS } from "@afora/core/adapters"`
 
 The option names of {@link RouteOptions}, for sinks that list their options.
+
+### RangeBound
+
+*interface* · tier: adapters · `import type { RangeBound } from "@afora/core/adapters"`
+
+One end of a range.
+
+### RangeCondition
+
+*interface* · tier: adapters · `import type { RangeCondition } from "@afora/core/adapters"`
+
+A range of the values of a key: at least one end is given.
 
 ### RecordDescription
 
@@ -6720,6 +6780,12 @@ What `verifyWebhook` reads of a request.
 
 One of {@link WEBHOOK_SCHEMES}: how a webhook request is signed.
 
+### WhereReading
+
+*interface* · tier: adapters · `import type { WhereReading } from "@afora/core/adapters"`
+
+How a `where` is read, besides what the entity says.
+
 ### chosenStatusOf
 
 *function* · tier: adapters · `import { chosenStatusOf } from "@afora/core/adapters"`
@@ -6895,7 +6961,8 @@ it cannot use, and when the secret of `{ env }` is missing or shorter than
 Whether `data` is a row of `query`: alive unless `withDeleted`, not expired
 by `expiry` (the key of `context.expiry`) unless `withExpired`, and matching
 `where`, where a missing value (`undefined` or `null`), also inside `in`,
-matches no row.
+matches no row. It reads equality and `in` only: a provider that lists
+`capabilities.operators` uses `rowMatcherOf`.
 
 ### operationRoutes
 
@@ -6909,6 +6976,13 @@ and, over it, per operation id with `route` and `responses`. Throws
 scalar key of the input, or two operations share a method and path. The
 routing of the `openapi` sink and of the sinks that serve HTTP.
 
+### orderKindOf
+
+*const* · tier: adapters · `import { orderKindOf } from "@afora/core/adapters"`
+
+How the values of `key` are ordered in the store; `undefined` for a key
+without an order: a boolean, an enum, or any value that is not a scalar.
+
 ### outputValueOf
 
 *function* · tier: adapters · `import { outputValueOf } from "@afora/core/adapters"`
@@ -6919,11 +6993,22 @@ masked by it, so sensitive values are always masked. A
 status chosen with `withStatus` is not part of the value: a sink that does
 not speak HTTP ignores it.
 
+### parseWhere
+
+*function* · tier: adapters · `import { parseWhere } from "@afora/core/adapters"`
+
+The conditions `where` holds, by key. A value given for a key that holds
+scalars is an operator when it is an object; for any other key an object is
+the value itself.
+
+**Throws** {
+
 ### prepareQuery
 
 *function* · tier: adapters · `import { prepareQuery } from "@afora/core/adapters"`
 
-Validates query structure and optionally normalizes domain values for storage.
+Validates query structure and optionally normalizes domain values for
+storage; `reading` says what of its `where` is not taken as usual.
 
 ### problemOf
 
@@ -6983,6 +7068,14 @@ Why the {@link RouteOptions} (`basePath`, `route`, `responses`,
 `requestId`, `security`) are not valid, naming them `where.<option>`;
 `undefined` when they are. Other keys of `options` are not looked at.
 
+### rowMatcherOf
+
+*function* · tier: adapters · `import { rowMatcherOf } from "@afora/core/adapters"`
+
+Whether a row is one of `query`, as `matchesQuery` says it, with the
+operators of `capabilities.operators` too. The query is read once, for any
+number of rows.
+
 ### sameValue
 
 *function* · tier: adapters · `import { sameValue } from "@afora/core/adapters"`
@@ -7013,7 +7106,8 @@ entity whose `schemaVersion` is lower than the lock's. Empty when it can.
 
 *function* · tier: adapters · `import { selectRows } from "@afora/core/adapters"`
 
-The rows of `query` after ordering, `after`, offset and limit.
+The rows of `query` after ordering, `after`, offset and limit. Without
+`entity`, its `where` is read as `matchesQuery` does: equality and `in` only.
 
 ### sequenceCounterOf
 
@@ -7104,7 +7198,7 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -7137,7 +7231,16 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 166 exports.
+Tier: experimental (may change in any release). 175 exports.
+
+### AccountEmailNotSent
+
+*const* · tier: experimental · `import { AccountEmailNotSent } from "@afora/core/experimental"`
+
+The mail service failed to send a message about an account
+(`passwordResetSend`, `emailVerifySend`), and the job tries again. As in `EmailLinkNotSent`,
+`details.failure` is the name of its error and its numeric code, since the
+message may quote the email, which may have a token.
 
 ### AnyFormula
 
@@ -7300,6 +7403,13 @@ job tries again. `details.failure` is the name of its error, and its code
 when that is a number: the message may quote the email, which has the token
 of the link, so it is left out, and so is the cause.
 
+### EmailNotVerified
+
+*const* · tier: experimental · `import { EmailNotVerified } from "@afora/core/experimental"`
+
+The caller did not prove to have the email of their account: an `access`
+with `verified`, or a `login` with it. A 403.
+
 ### EntityStorageSettings
 
 *interface* · tier: experimental · `import type { EntityStorageSettings } from "@afora/core/experimental"`
@@ -7353,9 +7463,11 @@ What a formula reads of a key of the entity it is applied to: never its values.
 
 ### FormulaOptionSpec
 
-*interface* · tier: experimental · `import type { FormulaOptionSpec } from "@afora/core/experimental"`
+*type* · tier: experimental · `import type { FormulaOptionSpec } from "@afora/core/experimental"`
 
-An option of a formula: a value of `field`.
+An option of a formula: a value of `field`, or the name of a key of the
+entity (`"key"`), or of several (`"keys"`), of one of `kinds`. The keys are
+those of the entity itself, not those its plugins add.
 
 ### FormulaOptionSpecs
 
@@ -7405,6 +7517,33 @@ Where a resource serves the use cases of the formulas of its entity.
 *interface* · tier: experimental · `import type { FormulaPlan } from "@afora/core/experimental"`
 
 What the formulas of an entity give it, in the order it lists them.
+
+### FormulaRequirement
+
+*type* · tier: experimental · `import type { FormulaRequirement } from "@afora/core/experimental"`
+
+What an entity lacks of what a formula requires.
+
+### FormulaRequirementMissing
+
+*const* · tier: experimental · `import { FormulaRequirementMissing } from "@afora/core/experimental"`
+
+An entity lacks what a formula it lists `requires`: `requirement` is the key,
+the record plugin or the unique key, or what its repository has to do.
+`source` is the entity, or the repository.
+
+### FormulaRequirements
+
+*interface* · tier: experimental · `import type { FormulaRequirements } from "@afora/core/experimental"`
+
+What an entity must have for a formula to be applied to it.
+
+### FormulaSensitiveKey
+
+*const* · tier: experimental · `import { FormulaSensitiveKey } from "@afora/core/experimental"`
+
+A formula uses a sensitive key of the entity, and does not say why in its
+`sensitive`: `key` is the key, `where` what uses it, and `source` the entity.
 
 ### FormulaSettings
 
@@ -7596,6 +7735,14 @@ What {@link limitCounterContract} takes besides the counter.
 *interface* · tier: experimental · `import type { MemoryCounterOptions } from "@afora/core/experimental"`
 
 What {@link memoryCounter} takes.
+
+### OpaqueFormulaKey
+
+*const* · tier: experimental · `import { OpaqueFormulaKey } from "@afora/core/experimental"`
+
+A formula reads the kind of a key that is not known, that of an opaque
+property of a spec: what it gives could differ from what the application
+has. `source` is the entity.
 
 ### OutboxEventsOptions
 
@@ -7822,7 +7969,7 @@ What `apiKeyCreate` takes besides the options of `create`. Experimental.
 
 *interface* · tier: experimental · `import type { StdAttemptOptions } from "@afora/core/experimental"`
 
-The option `attempts` of `login` and `emailLinkStart`: how many a caller
+The option `attempts` of `login`, `emailLinkStart` and `passwordResetStart`: how many a caller
 may make in a window of time, before a 429 (`UseCaseLimitReached`).
 Experimental: it may change in any release.
 
@@ -8069,6 +8216,14 @@ mcpTools({}, { authenticator: keys.authenticator({ otherwise: jwt.authenticator(
 A key is read on each call, so one that was revoked stops at once. Throws
 `InvalidOutputStage` for a repository it cannot read keys from.
 
+### checkRepositoryRequirements
+
+*function* · tier: experimental · `import { checkRepositoryRequirements } from "@afora/core/experimental"`
+
+Refuses the repository `source` of an entity whose formulas, those of
+`plan`, require of it what it has not: rows told apart by tenant, or a
+`delete` that keeps them.
+
 ### checkedUseCase
 
 *function* · tier: experimental · `import { checkedUseCase } from "@afora/core/experimental"`
@@ -8236,6 +8391,14 @@ each count on their own, so give them a shared counter instead.
 
 **Throws** {TypeError} when `maxKeys` is not a whole number above 0.
 
+### opaqueFormulaKey
+
+*function* · tier: experimental · `import { opaqueFormulaKey } from "@afora/core/experimental"`
+
+Says that the kind of a key of `Property` is not known, as that of an opaque
+property in a spec: a formula that reads it is refused, since what it gives
+could differ from what the application has.
+
 ### operationNamesOf
 
 *function* · tier: experimental · `import { operationNamesOf } from "@afora/core/experimental"`
@@ -8269,9 +8432,11 @@ so it stores nothing.
 
 Places the use cases and the operations of `plan` in a resource: their
 routes under its path, and their access. The entry of the resource for an
-operation wins over that of the formula; one declaration for all of them
-that differs from that of the formula is refused, since either could let in
-who the other does not.
+operation wins over that of any formula, and that a use case has of its own
+over the one its formula gives the operation it is made as. One declaration
+for all of them that differs from that of a formula is refused, and so are
+two formulas that differ, over an operation or a use case made as it, since
+either could let in who the other does not.
 
 ### recentTracer
 

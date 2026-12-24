@@ -1,5 +1,6 @@
 import type { IdValue } from "../entity/types/id.interface";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
+import type { QueryOperator } from "./conditions";
 import {
 	InvalidRepositoryDeclaration,
 	RepositoryConcurrencyConflict,
@@ -8,7 +9,7 @@ import {
 	TenantMismatch,
 } from "./exceptions";
 import { providerOf } from "./provider";
-import { matchesQuery, nowOf, sameValue, selectRows } from "./query";
+import { matchesQuery, rowMatcherOf, sameValue, selectRows } from "./query";
 import { sequenceCounterOf, sequenceNumberOf } from "./sequence";
 import { ExpectedRow, expectedRowOf, sameStored } from "./stored-row";
 import type {
@@ -26,7 +27,7 @@ import type {
  * The provider of `inMemoryProvider`: it runs transactions, reads by cursor
  * and by group,
  * honors expected versions, increments atomically, leaves expired records
- * out, assigns `Serial` ids and the numbers of sequences, and keeps the
+ * out, serves ranges, assigns `Serial` ids and the numbers of sequences, and keeps the
  * tenants of scoped repositories apart.
  */
 export type InMemoryProvider = IRepositoryProvider & {
@@ -50,8 +51,18 @@ export type InMemoryProvider = IRepositoryProvider & {
 		readonly generatedIds: true;
 		readonly scopes: true;
 		readonly sequences: true;
+		readonly operators: readonly string[];
 	};
 };
+
+const OPERATORS: readonly QueryOperator[] = Object.freeze([
+	"gt",
+	"gte",
+	"lt",
+	"lte",
+	"not",
+	"or",
+]);
 
 type Table = Map<IdValue, RepositoryData>;
 /** By declared name (a string), or by entity class for an entity without one. */
@@ -236,6 +247,7 @@ function scopeOf(
 			generatedIds: true,
 			scopes: true,
 			sequences: true,
+			operators: OPERATORS,
 			// Transactions run one at a time: what one read, no other changes.
 			locks: true,
 			[ExpectedRow]: true,
@@ -246,14 +258,18 @@ function scopeOf(
 					tableOf(context).values(),
 					{ ...query, limit: Math.min(query.limit ?? 1, 1) },
 					context.expiry?.key,
+					context.entity,
 				);
 				return first === undefined ? undefined : copy(first);
 			}),
 		findMany: (context, query = {}) =>
 			whenIdle(() =>
-				selectRows(tableOf(context).values(), query, context.expiry?.key).map(
-					copy,
-				),
+				selectRows(
+					tableOf(context).values(),
+					query,
+					context.expiry?.key,
+					context.entity,
+				).map(copy),
 			),
 		insert: (context, given) =>
 			whenIdle(() => {
@@ -427,11 +443,10 @@ function scopeOf(
 			}),
 		count: (context, query = {}) =>
 			whenIdle(() => {
-				const expiry = context.expiry?.key;
-				const now = expiry === undefined ? 0 : nowOf(query);
+				const matches = rowMatcherOf(context, query);
 				let total = 0;
 				for (const data of tableOf(context).values()) {
-					if (matchesQuery(data, query, expiry, now)) total++;
+					if (matches(data)) total++;
 				}
 				return total;
 			}),

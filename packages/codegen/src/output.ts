@@ -8,6 +8,7 @@ import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { SpecIssue, StageCatalogEntry } from "./spec/types";
 import { checkTeamAuth } from "./team";
+import { checkVerifiedAuth } from "./verify-email";
 
 type Path = readonly (string | number)[];
 
@@ -372,6 +373,7 @@ export function checkOutput(
 				checkAuthShape(entry.sink, entry.options, at, issues);
 				checkApiKeyAuth(entry.options, at, scope, issues);
 				checkTeamAuth(entry.options, spec, at, scope, issues);
+				checkVerifiedAuth(entry.options, at, scope, issues);
 			}
 		}
 	}
@@ -406,11 +408,12 @@ const READ_BY = {
 	check: "the entity of each token",
 	apiKey: "each key",
 	team: "each member",
+	verified: "the account of the caller",
 } as const;
 
 /**
- * `auth_check_without_find_by_id`: an `auth.check`, an `auth.apiKey` or an
- * `auth.team` that names a repository whose `actions` lack the one it is read
+ * `auth_check_without_find_by_id`: an `auth.check`, an `auth.apiKey`, an
+ * `auth.team` or an `auth.verified` that names a repository whose `actions` lack the one it is read
  * with (`findById`, or `findMany` for a team), or one the spec does not declare. The
  * output then fails when it is built. It is a warning, since the hooks of
  * the sink may give the repository.

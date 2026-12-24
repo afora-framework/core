@@ -8,6 +8,7 @@ import type {
 	JoinedProperties,
 } from "../../blueprint/types/blueprint.interface";
 import type {
+	EntityFormulaContext,
 	FormulaEntry,
 	FormulasOption,
 	IFormulaCatalog,
@@ -438,7 +439,10 @@ export type EntityBuilder<
 			NoInfer<Properties>,
 			Derived
 		> &
-		EntityFormulasOption<Applied, Formulas>,
+		EntityFormulasOption<
+			Applied,
+			EntityFormulaContext<Formulas, NoInfer<Properties>>
+		>,
 ) => WithFormulas<Applied> &
 	([Id] extends [IdStrategy]
 		? EntityConstructorWithId<

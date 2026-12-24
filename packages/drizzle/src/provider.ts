@@ -10,10 +10,19 @@ import {
 } from "@afora/core";
 import type {
 	IRepositoryProvider,
+	QueryOperator,
+	RangeBound,
+	RangeCondition,
 	RepositoryContext,
 	RepositoryData,
 } from "@afora/core/adapters";
-import { sequenceCounterOf, sequenceNumberOf } from "@afora/core/adapters";
+import {
+	orderKindOf,
+	type ParsedWhere,
+	parseWhere,
+	sequenceCounterOf,
+	sequenceNumberOf,
+} from "@afora/core/adapters";
 import {
 	and,
 	type Column,
@@ -27,6 +36,7 @@ import {
 	isNull,
 	lt,
 	ne,
+	not,
 	or,
 	type SQL,
 	sql,
@@ -200,6 +210,8 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly generatedIds: true;
 		readonly scopes: true;
 		readonly sequences: true;
+		/** The operators of `where` it serves. */
+		readonly operators: readonly QueryOperator[];
 		/** Not on an asynchronous SQLite driver (libsql), nor on one that runs no transaction (`neon-http`). */
 		readonly locks: boolean;
 	};
@@ -232,6 +244,15 @@ function holdsRows(db: Executor): boolean {
 	return !WITHOUT_TRANSACTIONS.has(session?.[entityKind]);
 }
 
+const OPERATORS: readonly QueryOperator[] = Object.freeze([
+	"gt",
+	"gte",
+	"lt",
+	"lte",
+	"not",
+	"or",
+]);
+
 const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 	Object.freeze({
 		transactions: true,
@@ -244,6 +265,7 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		generatedIds: true,
 		scopes: true,
 		sequences: true,
+		operators: OPERATORS,
 		locks: holdsRows(db),
 	});
 
@@ -555,6 +577,12 @@ function canHold(column: Column, value: unknown): boolean {
 	return value >= -limit && value < limit;
 }
 
+/** Whether `value` has a fraction and `column` holds integers, which Postgres refuses to compare. */
+const isBetweenIntegers = (column: Column, value: unknown): value is number =>
+	typeof value === "number" &&
+	!Number.isInteger(value) &&
+	INTEGER_BITS[column.columnType] !== undefined;
+
 /** The row of `id`: none when the column cannot hold it. */
 const isRow = (column: Column, id: string | number): SQL =>
 	canHold(column, id) ? eq(column, id) : sql`1 = 0`;
@@ -562,12 +590,16 @@ const isRow = (column: Column, id: string | number): SQL =>
 function conditionOf(column: Column, condition: unknown): SQL {
 	// A missing value (`undefined` or `null`), also inside `in`, matches no row,
 	// and neither does one the column cannot hold.
+	const held = (value: unknown) =>
+		!isMissing(value) &&
+		canHold(column, value) &&
+		!isBetweenIntegers(column, value);
 	if (!isIn(condition))
-		return isMissing(condition) || !canHold(column, condition)
-			? sql`1 = 0`
-			: eq(column, toColumn(column, condition));
+		return held(condition)
+			? eq(column, toColumn(column, condition))
+			: sql`1 = 0`;
 	const present = condition.in
-		.filter((value) => !isMissing(value) && canHold(column, value))
+		.filter(held)
 		.map((value) => toColumn(column, value));
 	return present.length > 0 ? inArray(column, present) : sql`1 = 0`;
 }
@@ -618,20 +650,89 @@ function scopeConditionOf(
 		: (or(...given.map((value) => exactly(mapping, column, value))) as SQL);
 }
 
+/** What an end of a range compares with `value`. */
+const SIDES = {
+	lower: { open: ">", closed: ">=" },
+	upper: { open: "<", closed: "<=" },
+} as const;
+
+/**
+ * The rows whose value of `key` is inside `range`; one without a value never
+ * is. Texts compare by code point whatever the column is: a uuid or a `citext`
+ * is compared as its text, and on SQLite a `NOCASE` column byte for byte.
+ */
+function rangeOf(
+	mapping: Mapping,
+	{ entity }: RepositoryContext,
+	key: string,
+	range: RangeCondition,
+): SQL {
+	const column = columnOf(mapping, key);
+	const text = orderKindOf(entity, key) === "text";
+	const endOf = (side: "lower" | "upper", end: RangeBound): SQL => {
+		let { value, inclusive } = end;
+		if (isBetweenIntegers(column, value)) {
+			value = side === "lower" ? Math.ceil(value) : Math.floor(value);
+			inclusive = true;
+		}
+		const operator = SIDES[side][inclusive ? "closed" : "open"];
+		if (!text) return compare(mapping, column, operator, value);
+		if (!mapping.postgres)
+			return sql`${column} ${sql.raw(operator)} ${sql.param(toColumn(column, value), column)} COLLATE BINARY`;
+		return isPgText(column)
+			? compare(mapping, column, operator, value)
+			: sql`CAST(${column} AS text) COLLATE "C" ${sql.raw(operator)} ${value}`;
+	};
+	return and(
+		range.lower && endOf("lower", range.lower),
+		range.upper && endOf("upper", range.upper),
+	) as SQL;
+}
+
+/** Each of `conditions` in SQL: a row must meet them all. */
+function conditionsOf(
+	mapping: Mapping,
+	context: RepositoryContext,
+	conditions: ParsedWhere["all"],
+): SQL[] {
+	return [...conditions].map(([key, condition]) => {
+		const column = columnOf(mapping, key);
+		const matching = (values: unknown): SQL =>
+			key === context.scope?.key
+				? scopeConditionOf(mapping, column, strictly(column, values))
+				: conditionOf(column, values);
+		switch (condition.kind) {
+			case "range":
+				return rangeOf(mapping, context, key, condition);
+			case "nothing":
+				return sql`1 = 0`;
+			case "not":
+				// A row without a value is not one that holds another.
+				return and(
+					isNotNull(column),
+					not(matching({ in: condition.values })),
+				) as SQL;
+			case "in":
+				return matching({ in: condition.values });
+			default:
+				return matching(condition.value);
+		}
+	});
+}
+
 function whereOf(
 	mapping: Mapping,
 	context: RepositoryContext,
 	query: KeysetQuery = {},
 ): SQL | undefined {
-	const parts: (SQL | undefined)[] = [];
-	const scope = context.scope?.key;
-	for (const [key, condition] of Object.entries(query.where ?? {})) {
-		const column = columnOf(mapping, key);
-		parts.push(
-			key === scope
-				? scopeConditionOf(mapping, column, strictly(column, condition))
-				: conditionOf(column, condition),
+	const { all, any } = parseWhere(context.entity, query.where);
+	const parts: (SQL | undefined)[] = conditionsOf(mapping, context, all);
+	if (any !== undefined) {
+		// `false` first, for an `or` of no branch.
+		const branches = any.map((branch) =>
+			and(...conditionsOf(mapping, context, branch)),
 		);
+		parts.push(or(sql`1 = 0`, ...branches));
 	}
 	const deleted = mapping.columns.deletedAt;
 	if (deleted && query.withDeleted !== true) parts.push(isNull(deleted));
@@ -670,9 +771,12 @@ function exactly(mapping: Mapping, column: Column, value: unknown): SQL {
 	) as SQL;
 }
 
+const isPgText = (column: Column): boolean =>
+	/^Pg(Text|Varchar|Char)/.test(column.columnType);
+
 /** A text column compared bytewise on Postgres, whose default collation is the database's. */
 function collate(mapping: Mapping, column: Column): SQL {
-	return mapping.postgres && /^Pg(Text|Varchar|Char)/.test(column.columnType)
+	return mapping.postgres && isPgText(column)
 		? sql`${column} COLLATE "C"`
 		: sql`${column}`;
 }
@@ -707,19 +811,17 @@ function orderOf(mapping: Mapping, query: RepositoryQuery): SQL[] {
 function compare(
 	mapping: Mapping,
 	column: Column,
-	operator: ">" | "<",
+	operator: ">" | ">=" | "<" | "<=",
 	value: unknown,
 ): SQL {
 	if (!canHold(column, value)) {
 		const beyond = value as number | bigint;
-		return (operator === "<" ? beyond > 0 : beyond < 0)
+		return (operator.startsWith("<") ? beyond > 0 : beyond < 0)
 			? isNotNull(column)
 			: sql`1 = 0`;
 	}
 	const bound = sql.param(toColumn(column, value), column);
-	return operator === ">"
-		? sql`${collate(mapping, column)} > ${bound}`
-		: sql`${collate(mapping, column)} < ${bound}`;
+	return sql`${collate(mapping, column)} ${sql.raw(operator)} ${bound}`;
 }
 
 /**

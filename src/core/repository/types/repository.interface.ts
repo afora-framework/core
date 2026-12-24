@@ -20,6 +20,7 @@ import type {
 import type {
 	ProviderCapabilities,
 	ProviderQuery,
+	RepositoryEquality,
 	RepositoryExists,
 	RepositoryExplain,
 	RepositoryFindCursor,
@@ -28,7 +29,6 @@ import type {
 	RepositoryForEachPage,
 	RepositoryIndex,
 	RepositoryQuery,
-	RepositoryWhere,
 } from "./query.interface";
 import type { MigrationJournal, SchemaPlan } from "./schema.interface";
 
@@ -190,8 +190,8 @@ export interface RepositoryPatchOptions<Entity> {
 	 * have no value.
 	 */
 	readonly where?: {
-		readonly [Key in keyof RepositoryWhere<Entity>]?:
-			| RepositoryWhere<Entity>[Key]
+		readonly [Key in keyof RepositoryEquality<Entity>]?:
+			| RepositoryEquality<Entity>[Key]
 			| null
 			| undefined;
 	};

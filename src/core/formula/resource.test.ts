@@ -453,3 +453,151 @@ describe("a formula", () => {
 		expect(formulasOf(entityOf(Fields, { formulas: [right] }))).toHaveLength(1);
 	});
 });
+
+describe("a use case of a formula made by the plugin of a standard operation", () => {
+	const mine = formulaOf("mine", {
+		plugins: [Ownable],
+		operations: { list: { owner: { context: "actorId" } } },
+	});
+	const listed = (options: Record<string, unknown>, more: object = {}) =>
+		formulaOf("listed", {
+			useCases: {
+				listByTitle: {
+					plugin: "list",
+					options,
+					route: { method: "get", path: "/by-title" },
+					access: anyone,
+				},
+			},
+			...more,
+		});
+	const serve = (formulas: readonly AnyFormula[]) => {
+		class Memo extends entityOf(Fields, { name: "Memo", formulas }) {}
+		return commandOf({
+			name: "Desk",
+			useCases: resourceOf(
+				repositoryOf({ entity: Memo, actions, provider: provider() }),
+				{ path: "/memos", actions: ["create"] },
+			),
+		});
+	};
+	const optionsOf = (Desk: ReturnType<typeof serve>) =>
+		useCaseOriginOf(
+			(Desk.useCases as unknown as Record<string, never>).listByTitle as never,
+		)?.options;
+
+	test("has the options another formula adds to the operation (#652)", () => {
+		for (const formulas of [
+			[mine, listed({ where: ["title"] })],
+			[listed({ where: ["title"] }), mine],
+		]) {
+			expect(optionsOf(serve(formulas))).toMatchObject({
+				where: ["title"],
+				owner: { context: "actorId" },
+			});
+		}
+	});
+
+	test("is refused when both set one option, naming both (#652)", () => {
+		const message = refusal(FormulaConflict, () =>
+			serve([mine, listed({ owner: { context: "other" } })]),
+		);
+		expect(message).toContain('"mine"');
+		expect(message).toContain('"listed"');
+		expect(message).toContain("listByTitle.owner");
+	});
+
+	test("with an access of its own that another formula differs from needs the entry of the resource (#653)", () => {
+		const guarded = formulaOf("guarded", {
+			operations: { list: { access: { scopes: ["guarded"] } } },
+		});
+		const accessWith = (formulas: readonly AnyFormula[], access?: object) => {
+			class Memo extends entityOf(Fields, { name: "Memo", formulas }) {}
+			const { useCases } = commandOf({
+				name: "Desk",
+				useCases: resourceOf(
+					repositoryOf({ entity: Memo, actions, provider: provider() }),
+					{ path: "/memos", actions: ["create"], access: access as never },
+				),
+			});
+			return (useCases as unknown as Record<string, { access: unknown }>)
+				.listByTitle?.access;
+		};
+		const open = listed({ where: ["title"] });
+		for (const formulas of [
+			[guarded, open],
+			[open, guarded],
+		]) {
+			const message = refusal(FormulaConflict, () => accessWith(formulas));
+			expect(message).toContain('"guarded"');
+			expect(message).toContain('"listed"');
+			expect(message).toContain('an entry for "listByTitle"');
+			expect(
+				accessWith(formulas, { listByTitle: { scopes: ["own"] } }),
+			).toEqual({ scopes: ["own"] });
+		}
+		// Over the operation of its own formula, that of the use case wins.
+		expect(
+			accessWith([
+				listed({}, { operations: { list: { access: { scopes: ["x"] } } } }),
+			]),
+		).toEqual(anyone);
+	});
+
+	test("two formulas that give one operation another access need the entry of the resource (#653)", () => {
+		const giving = (name: string, access: object) =>
+			formulaOf(name, { operations: { get: { access } } } as never);
+		const serve = (second: object, access?: object) => {
+			class Memo extends entityOf(Fields, {
+				name: "Memo",
+				formulas: [giving("one", { scopes: ["one"] }), giving("two", second)],
+			}) {}
+			const { useCases } = commandOf({
+				name: "Desk",
+				useCases: resourceOf(
+					repositoryOf({ entity: Memo, actions, provider: provider() }),
+					{ path: "/memos", actions: ["get"], access: access as never },
+				),
+			});
+			return (useCases as unknown as Record<string, { access: unknown }>).get
+				?.access;
+		};
+		const message = refusal(FormulaConflict, () =>
+			serve({ scopes: ["other"] }),
+		);
+		expect(message).toContain('"one"');
+		expect(message).toContain('"two"');
+		expect(message).toContain('an entry for "get"');
+		expect(
+			refusal(FormulaConflict, () =>
+				serve({ scopes: ["other"] }, { scopes: ["one"] }),
+			),
+		).toContain('"two"');
+		expect(serve({ scopes: ["other"] }, { get: { scopes: ["own"] } })).toEqual({
+			scopes: ["own"],
+		});
+		expect(serve({ scopes: ["one"] })).toEqual({ scopes: ["one"] });
+	});
+
+	test("keeps its own option over the one its formula adds (#652)", () => {
+		const own = listed(
+			{ where: ["title"] },
+			{ operations: { list: { where: ["createdAt"], maxLimit: 5 } } },
+		);
+		expect(optionsOf(serve([own]))).toMatchObject({
+			where: ["title"],
+			maxLimit: 5,
+		});
+	});
+});
+
+test("a resource that gives no operation of formulas nor its own is refused (#652)", () => {
+	expect(
+		refusal(InvalidFormula, () =>
+			commandOf({
+				name: "Desk",
+				useCases: resourceOf(notes(), { path: "/notes", actions: [] }),
+			}),
+		),
+	).toContain("gives no operation");
+});

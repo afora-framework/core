@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(53);
+		expect(exports.length).toBe(55);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -81,12 +81,16 @@ describe("@afora/core/experimental", () => {
 
 	test("it holds the slicing, the introspection, the deliveries and the types cut before 27.0 (#305)", () => {
 		expect(Object.keys(experimental).sort()).toEqual([
+			"AccountEmailNotSent",
 			"CurrentDelivery",
 			"Delivery",
 			"DeliveryIndexes",
 			"DeliveryRejected",
 			"EmailLinkNotSent",
+			"EmailNotVerified",
 			"FormulaConflict",
+			"FormulaRequirementMissing",
+			"FormulaSensitiveKey",
 			"IdempotencyContractOrder",
 			"IdempotencyKey",
 			"IdempotencyKeyInUse",
@@ -98,6 +102,7 @@ describe("@afora/core/experimental", () => {
 			"InvalidTeamDeclaration",
 			"InvalidWebhookEndpoint",
 			"InvalidWebhookPublisher",
+			"OpaqueFormulaKey",
 			"StdFormulas",
 			"TeamInviteNotSent",
 			"TeamNeedsOwner",
@@ -105,6 +110,7 @@ describe("@afora/core/experimental", () => {
 			"WebhookDeliveryFailed",
 			"WebhookEndpoint",
 			"apiKeysOf",
+			"checkRepositoryRequirements",
 			"checkedUseCase",
 			"deliveriesOf",
 			"deliveryContract",
@@ -118,6 +124,7 @@ describe("@afora/core/experimental", () => {
 			"jobOf",
 			"limitCounterContract",
 			"memoryCounter",
+			"opaqueFormulaKey",
 			"operationNamesOf",
 			"outboxEvents",
 			"placeFormulas",

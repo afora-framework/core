@@ -15,6 +15,10 @@ type Json = Record<string, unknown>;
 export const LINK_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 	emailLinkSend: ["findByEmail", "create", "update"],
 	emailLinkFinish: ["findByDigest", "update"],
+	passwordResetSend: ["findBySlot", "create", "update"],
+	passwordResetFinish: ["findByDigest", "update"],
+	emailVerifySend: ["findBySlot", "create", "update"],
+	emailVerifyFinish: ["findByDigest", "update"],
 };
 
 const NAMES = ["emailLinkStart", "emailLinkSend", "emailLinkFinish"];
@@ -27,11 +31,24 @@ export const isEmailLink = (generic: unknown): boolean =>
 const SENDERS: Readonly<Record<string, string>> = {
 	emailLinkStart: "emailLinkSend",
 	teamInvite: "teamInviteSend",
+	passwordResetStart: "passwordResetSend",
+	passwordResetFinish: "passwordResetSend",
+	emailVerifyStart: "emailVerifySend",
+	changeEmail: "emailVerifySend",
+	register: "emailVerifySend",
 };
 
+/** The job a use case declaration asks for its message: that of `verify` in a `register`. */
+export function linkJobOf({ generic, options }: Json): unknown {
+	if (!isObject(options)) return undefined;
+	if (generic !== "register") return options.job;
+	return isObject(options.verify) ? options.verify.job : undefined;
+}
+
 /** Whether a use case declaration enqueues the job of its option `job`. */
-export const enqueuesLink = ({ generic }: Json): boolean =>
-	Object.hasOwn(SENDERS, String(generic));
+export const enqueuesLink = (spec: Json): boolean =>
+	Object.hasOwn(SENDERS, String(spec.generic)) &&
+	(spec.generic !== "register" || linkJobOf(spec) !== undefined);
 
 /** Whether `generic` sends a link by email, or asks for one: its `job` and its `mail` name declarations. */
 export const sendsLinks = (generic: unknown): boolean =>
@@ -148,7 +165,7 @@ export function checkEmailLink(
 		return;
 	}
 
-	checkLinks(String(generic), options.links, scope, invalid);
+	checkLinks(String(generic), "emailLink", options.links, scope, invalid);
 	checkVerified(options, entity, invalid);
 	if (generic === "emailLinkFinish") {
 		if (!isObject(options.token)) {
@@ -244,11 +261,12 @@ export function checkJob(
 	}
 }
 
-/** Checks the mail service, the page and the text of what sends a link. */
+/** Checks the mail service, the page and the text of what sends a link, or a code, which opens no page. */
 export function checkMessage(
 	options: Json,
 	scope: Scope,
 	invalid: (key: string | undefined, message: string) => void,
+	holds: "{link}" | "{code}" = "{link}",
 ): void {
 	if (
 		typeof options.mail !== "string" ||
@@ -260,7 +278,14 @@ export function checkMessage(
 		);
 	}
 	const { url } = options;
-	if (
+	if (holds === "{code}") {
+		if (url !== undefined) {
+			invalid(
+				"url",
+				'"code" and "url" do not go together: a code opens no page.',
+			);
+		}
+	} else if (
 		!(typeof url === "string" && isPage(url)) &&
 		!(
 			isObject(url) &&
@@ -275,9 +300,12 @@ export function checkMessage(
 	}
 	if (
 		options.text !== undefined &&
-		!(typeof options.text === "string" && options.text.includes("{link}"))
+		!(typeof options.text === "string" && options.text.includes(holds))
 	) {
-		invalid("text", '"text" must be a text with {link}, where the link goes.');
+		invalid(
+			"text",
+			`"text" must be a text with ${holds}, where the ${holds.slice(1, -1)} goes.`,
+		);
 	}
 }
 
@@ -349,8 +377,10 @@ function checkRoute(
 	}
 }
 
-function checkLinks(
+/** Checks the option `links`: a repository of a versioned entity with `plugin`. */
+export function checkLinks(
 	generic: string,
+	plugin: string,
 	links: unknown,
 	scope: Scope,
 	invalid: (key: string, message: string) => void,
@@ -359,7 +389,7 @@ function checkLinks(
 	if (named?.kind !== "repository") {
 		invalid(
 			"links",
-			'"links" must name a declared repository of an entity with the plugin "emailLink".',
+			`"links" must name a declared repository of an entity with the plugin "${plugin}".`,
 		);
 		return;
 	}
@@ -367,13 +397,12 @@ function checkLinks(
 	if (
 		entity?.kind === "entity" &&
 		!(
-			Array.isArray(entity.spec.plugins) &&
-			entity.spec.plugins.includes("emailLink")
+			Array.isArray(entity.spec.plugins) && entity.spec.plugins.includes(plugin)
 		)
 	) {
 		invalid(
 			"links",
-			`"links" names "${named.name}", whose entity "${entity.name}" lacks the plugin "emailLink".`,
+			`"links" names "${named.name}", whose entity "${entity.name}" lacks the plugin "${plugin}".`,
 		);
 		return;
 	}

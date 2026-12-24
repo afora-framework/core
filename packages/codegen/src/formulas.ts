@@ -8,22 +8,36 @@
 import type { AnyRecordClass } from "@afora/core";
 import {
 	type AnyFormula,
+	checkRepositoryRequirements,
 	FormulaConflict,
 	type FormulaEntry,
+	type FormulaKeyKind,
 	type FormulaOrigin,
 	type FormulaPlan,
+	type FormulaRequirement,
+	FormulaRequirementMissing,
+	FormulaSensitiveKey,
 	formulaPlanOf,
 	InvalidFormula,
 	InvalidFormulaOption,
+	OpaqueFormulaKey,
 	operationNamesOf,
 	placeFormulas,
 	StdFormulas,
 	withFormulaIndexes,
 } from "@afora/core/experimental";
+import { catalog } from "./catalog";
 import { useCaseNamesOf } from "./graph";
+import { pointerOf } from "./json-patch";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
-import type { ResolvedSpec, Spec, SpecIssue } from "./spec/types";
+import type {
+	ResolvedSpec,
+	Spec,
+	SpecFix,
+	SpecIssue,
+	SpecPatchOperation,
+} from "./spec/types";
 import { DeclarationBuilder, Unbuildable } from "./validators/build";
 
 type Json = Record<string, unknown>;
@@ -71,6 +85,8 @@ interface Expansion {
 	readonly plain: Path[];
 	/** Standard use cases written by hand that lose the options of a formula, by name; wrong once a command serves them. */
 	readonly losing: Map<string, SpecIssue>;
+	/** The keys formulas use of which the kind and the sensitivity are not known. */
+	readonly unchecked: SpecIssue[];
 }
 
 /** The expansion of a spec, by the object `deriveSpec` gives. */
@@ -177,18 +193,118 @@ const ownOf = (scope: Scope, kind: Decl["kind"]): Decl[] =>
 	);
 
 /** What the core throws for formulas, as an issue at `path`; `undefined` for any other error. */
-function issueOf(error: unknown, path: Path): SpecIssue | undefined {
+function issueOf(
+	error: unknown,
+	path: Path,
+	meant?: { readonly name: unknown; readonly among: Iterable<string> },
+): SpecIssue | undefined {
 	if (error instanceof FormulaConflict) {
 		return issue(path, "formula_conflict", error.message);
 	}
 	if (error instanceof InvalidFormulaOption) {
-		return issue(path, "invalid_formula_option", error.message);
+		return issue(path, "invalid_formula_option", error.message, meant);
 	}
 	if (error instanceof InvalidFormula) {
 		return issue(path, "invalid_formula", error.message);
 	}
+	if (error instanceof FormulaRequirementMissing) {
+		return issue(path, "formula_requirement_missing", error.message);
+	}
+	if (error instanceof FormulaSensitiveKey) {
+		return issue(path, "formula_sensitive_key", error.message);
+	}
+	if (error instanceof OpaqueFormulaKey) {
+		return issue(
+			path,
+			"formula_opaque_key",
+			`${error.message} Declare it in "properties" by what it holds, or write in TypeScript what the formula gives.`,
+		);
+	}
 	return undefined;
 }
+
+/** The formula `error` names, when it names one. */
+const formulaOfError = (error: unknown): string | undefined =>
+	error instanceof FormulaConflict ||
+	error instanceof InvalidFormulaOption ||
+	error instanceof FormulaRequirementMissing ||
+	error instanceof FormulaSensitiveKey ||
+	error instanceof OpaqueFormulaKey
+		? error.details.formula
+		: undefined;
+
+/** Where the formula `name` is in `listed`; -1 when it is not. */
+const entryIndexOf = (
+	listed: readonly unknown[],
+	name: string | undefined,
+): number =>
+	name === undefined
+		? -1
+		: listed.findIndex(
+				(entry) => entry === name || (isObject(entry) && entry.use === name),
+			);
+
+/** A fix someone has to look at: it changes what the entity is. */
+const reviewed = (...ops: SpecPatchOperation[]): SpecFix => ({
+	safety: "review",
+	ops,
+});
+
+/** A field of each kind of key that has one spelling. */
+const FIELD_OF_KIND: Readonly<Partial<Record<FormulaKeyKind, unknown>>> = {
+	text: "text",
+	email: "email",
+	integer: "integer",
+	number: "number",
+	boolean: "boolean",
+	date: "date",
+	dateTime: "dateTime",
+	money: { money: {} },
+};
+
+/** What gives the entity `name`, written as `own`, what a formula requires; `undefined` when nothing does alone. */
+function requirementFix(
+	name: string,
+	own: Json,
+	requirement: FormulaRequirement,
+): SpecFix | undefined {
+	const at = ["entities", name];
+	const listed = (key: "plugins" | "unique", value: string): SpecFix =>
+		reviewed(
+			Array.isArray(own[key])
+				? { op: "add", path: pointerOf([...at, key, "-"]), value }
+				: { op: "add", path: pointerOf([...at, key]), value: [value] },
+		);
+	switch (requirement.kind) {
+		case "plugin":
+			return catalog().recordPlugins.some(
+				(plugin) => plugin.name === requirement.name,
+			)
+				? listed("plugins", requirement.name)
+				: undefined;
+		case "unique":
+			return isObject(own.fields) && Object.hasOwn(own.fields, requirement.name)
+				? listed("unique", requirement.name)
+				: undefined;
+		case "key": {
+			const value = FIELD_OF_KIND[requirement.takes];
+			return requirement.found !== undefined ||
+				value === undefined ||
+				!isObject(own.fields)
+				? undefined
+				: reviewed({
+						op: "add",
+						path: pointerOf([...at, "fields", requirement.name]),
+						value,
+					});
+		}
+		default:
+			return undefined;
+	}
+}
+
+/** The keys formulas use of which a spec does not say enough. */
+type UncheckedKeys = NonNullable<FormulaPlan["unchecked"]>;
 
 /** The `names` of a resource are not those of its operations. */
 class InvalidResourceNames extends Error {}
@@ -202,6 +318,7 @@ class Expander {
 		unserved: new Set(),
 		plain: [],
 		losing: new Map(),
+		unchecked: [],
 	};
 	private readonly scope: Scope;
 	private readonly builder: DeclarationBuilder;
@@ -216,7 +333,7 @@ class Expander {
 	constructor(
 		private readonly draft: FormulaDraft,
 		extended: Readonly<Record<string, ResolvedSpec>>,
-		private readonly catalog: SpecFormulas,
+		private readonly formulas: SpecFormulas,
 	) {
 		this.scope = scopeOf(draft.spec, extended, []);
 		// The class is made as the generated code makes it: by its formulas.
@@ -242,7 +359,7 @@ class Expander {
 		}
 		const entries = listed.flatMap(
 			(entry, index) =>
-				entryOf(entry, [...(path ?? []), index], issues, this.catalog) ?? [],
+				entryOf(entry, [...(path ?? []), index], issues, this.formulas) ?? [],
 		);
 		this.entries.set(spec, entries);
 		return entries;
@@ -266,9 +383,24 @@ class Expander {
 			else if (entries.length > 0) {
 				try {
 					plan = formulaPlanOf(this.builder.declaration(name)) ?? null;
+					if (decl.via === undefined) {
+						this.unchecked(name, own, [
+							...(plan?.unchecked ?? []),
+							...this.viewed(name, plan),
+						]);
+					}
 				} catch (error) {
 					plan = null;
-					this.refuse(error, path, own.formulas as readonly unknown[]);
+					this.refuse(
+						error,
+						path,
+						own.formulas as readonly unknown[],
+						() =>
+							error instanceof FormulaRequirementMissing
+								? requirementFix(name, own, error.details.requirement)
+								: undefined,
+						Object.keys(isObject(own.fields) ? own.fields : {}),
+					);
 				}
 			}
 		}
@@ -276,25 +408,107 @@ class Expander {
 		return plan;
 	}
 
-	/** Tells `error`, at the entry of `listed` it names when it names one. */
-	private refuse(error: unknown, path: Path, listed?: readonly unknown[]) {
-		const named =
-			error instanceof FormulaConflict || error instanceof InvalidFormulaOption
-				? error.details.formula
-				: undefined;
+	/**
+	 * The keys that may be sensitive in the views the formulas of `plan` make
+	 * for the entity `name`. One that is sensitive throws, as it does in an
+	 * application; anything else wrong with a view is told when it is loaded.
+	 */
+	private viewed(name: string, plan: FormulaPlan | null): UncheckedKeys {
+		const keys: UncheckedKeys[number][] = [];
+		for (const part of plan?.parts ?? []) {
+			if (part.kind !== "view") continue;
+			const { formula } = part.origin;
+			try {
+				part.value(this.builder.declaration(name) as never, (key) =>
+					keys.push({ formula, key }),
+				);
+			} catch (error) {
+				if (error instanceof FormulaSensitiveKey) throw error;
+			}
+		}
+		return keys;
+	}
+
+	/** Warns of the keys of the entity `name` that its formulas use and whose kind and sensitivity are not known. */
+	private unchecked(name: string, own: Json, keys: UncheckedKeys): void {
+		const told = new Set<string>();
+		for (const { formula, key } of keys) {
+			const id = `${formula} ${key}`;
+			if (told.has(id)) continue;
+			told.add(id);
+			this.expansion.unchecked.push(
+				issue(
+					[
+						"entities",
+						name,
+						"formulas",
+						entryIndexOf(own.formulas as readonly unknown[], formula),
+					],
+					"formula_key_unchecked",
+					`The formula "${formula}" uses "${key}", an opaque property: its kind, and whether it is sensitive, are checked when the application is loaded, not here.`,
+				),
+			);
+		}
+	}
+
+	/** Refuses the repository `name` for what the formulas of its entity require of it. */
+	private requirements({ name, spec }: Decl): void {
+		if (typeof spec.entity !== "string") return;
+		const plan = this.planOf(spec.entity);
+		if (!plan?.repository) return;
+		const path = ["repositories", name];
+		try {
+			checkRepositoryRequirements(name, spec.entity, plan, {
+				tenant: spec.scope !== undefined,
+				deletion: spec.deletion === "soft" ? "soft" : "hard",
+			});
+		} catch (error) {
+			this.refuse(error, path, undefined, () =>
+				error instanceof FormulaRequirementMissing &&
+				error.details.requirement.kind === "deletion"
+					? reviewed({
+							op: "add",
+							path: pointerOf([...path, "deletion"]),
+							value: "soft",
+						})
+					: undefined,
+			);
+		}
+	}
+
+	/** Tells `error`, at the entry of `listed` it names when it names one, with what `fixOf` gives. */
+	private refuse(
+		error: unknown,
+		path: Path,
+		listed?: readonly unknown[],
+		fixOf?: () => SpecFix | undefined,
+		keys?: readonly string[],
+	) {
 		const index =
-			listed?.findIndex(
-				(entry) => entry === named || (isObject(entry) && entry.use === named),
-			) ?? -1;
+			listed === undefined ? -1 : entryIndexOf(listed, formulaOfError(error));
 		const at = index < 0 ? path : [...path, index];
-		const found = issueOf(
-			error,
+		const entry = listed?.[index];
+		const option =
 			error instanceof InvalidFormulaOption &&
-				isObject(listed?.[index]) &&
-				Object.hasOwn(listed[index], error.details.option)
-				? [...at, error.details.option]
-				: at,
+			isObject(entry) &&
+			Object.hasOwn(entry, error.details.option)
+				? error.details.option
+				: undefined;
+		// An option may name keys of the entity, one of which was misspelled.
+		const named = option === undefined ? [] : [(entry as Json)[option]].flat();
+		const told = issueOf(
+			error,
+			option === undefined ? at : [...at, option],
+			keys === undefined
+				? undefined
+				: {
+						name: named.find((name) => !keys.includes(name as string)),
+						among: keys,
+					},
 		);
+		const fix = fixOf?.();
+		const found =
+			told === undefined || fix === undefined ? told : { ...told, fix };
 		if (found !== undefined) {
 			const written =
 				error instanceof FormulaConflict && error.details.part === "plugin";
@@ -320,6 +534,7 @@ class Expander {
 		for (const { name, spec } of entities) this.plugins(name, spec);
 		for (const repository of ownOf(this.scope, "repository")) {
 			this.indexes(repository);
+			this.requirements(repository);
 		}
 		this.byHand();
 		for (const command of ownOf(this.scope, "command")) {
@@ -567,6 +782,19 @@ class Expander {
 	): void {
 		const { entity, actions } = resource;
 		if (!plan) this.expansion.plain.push(path);
+		if (
+			actions.length === 0 &&
+			!plan?.parts.some(({ kind }) => kind === "useCase")
+		) {
+			this.expansion.issues.push(
+				issue(
+					[...path, "actions"],
+					"invalid_resource",
+					`The resource "${repository}" gives no operation: "actions" is empty, and "${entity}" has no formula that gives a use case. List some, or leave the resource out.`,
+				),
+			);
+			return;
+		}
 		const placed = placeFormulas(
 			plan ?? { formulas: [], parts: [], plugins: {} },
 			{ source: repository, ...resource },
@@ -967,7 +1195,8 @@ export function formulaWarningsOf(
 	if (!isObject(spec) || !isExpanded(spec)) return [];
 	const scope = scopeOf(spec, extended, []);
 	const commands = ownOf(scope, "command");
-	if (commands.length === 0) return [];
+	const unchecked = expansions.get(spec)?.unchecked ?? [];
+	if (commands.length === 0) return [...unchecked];
 	const served = new Set(
 		commands.flatMap(({ spec: { resources } }) =>
 			Object.keys(isObject(resources) ? resources : {}).map(
@@ -983,7 +1212,7 @@ export function formulaWarningsOf(
 			formulas: listed.flatMap((entry) => entryOf(entry, [], []) ?? []),
 		};
 	});
-	return ownOf(scope, "entity").flatMap(
+	const unserved = ownOf(scope, "entity").flatMap(
 		({ name, spec: { formulas: list } }) => {
 			if (!Array.isArray(list) || list.length === 0 || served.has(name)) {
 				return [];
@@ -1002,4 +1231,5 @@ export function formulaWarningsOf(
 					];
 		},
 	);
+	return [...unchecked, ...unserved];
 }

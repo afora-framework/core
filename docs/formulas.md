@@ -61,7 +61,7 @@ The plugins and the use cases stay as they are: an entity that lists `plugins: (
 
 `resourceOf` is the one door for use cases. A command that only reads `Posts` gets none of them, so no route appears that you did not ask for. With `actions: []`, `resourceOf` gives only those of the formulas. The repository declares the actions they need, as for any standard use case: one it lacks throws `UseCaseUnavailable`.
 
-**Access.** An entry of `access` for an operation, as `publish` above, wins over the access of the formula. When `access` is one declaration for every operation and the formula has another, the command is refused and asks for an entry by operation: neither one is chosen for you. An entry that names no operation is refused too, and one that is `undefined` says nothing.
+**Access.** An entry of `access` for an operation, as `publish` above, wins over the access of any formula. When `access` is one declaration for every operation and the formula has another, the command is refused and asks for an entry by operation: neither one is chosen for you. The same goes for two formulas that give one operation a different access. An entry that names no operation is refused too, and one that is `undefined` says nothing.
 
 A formula adds operations you did not write, so none of them is open by silence. When neither the resource nor the formula says who may call one, as with `publish` and `unpublish`, the command is refused and asks for an entry. Write `{ public: true }` if anyone may.
 
@@ -107,7 +107,7 @@ Site.operations; // publish, unpublish, publishNote, unpublishNote
 
 `access` still names each operation as the resource does. Passing the use case on under another key by hand, `publishNote: publish`, is the same.
 
-**Jobs and subscriptions** run a use case of the formula, so one command of the application has to serve it, and only one. An application that no command serves yet can be declared, for another one that `extends` it to serve; `start()` refuses it.
+**Jobs and subscriptions** run a use case of the formula, so one command of the application has to serve it, and only one. An application that no command serves yet can be declared, for another one that `extends` it to serve; `start()`, `deliveries.drain()` and `deliveries.start()` refuse it. Two applications that each serve the same job of one they both extend cannot be extended together, as with any job declared twice.
 
 ## Leaving a part out
 
@@ -130,9 +130,9 @@ A formula never replaces what you wrote. What it gives and something else alread
 
 | What                                                                                                     | When                                                              |
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| A key, a member or a record plugin the entity has; a part, or an option of an operation, of two formulas | `entityOf`                                                        |
+| A key, a member or a record plugin the entity has; a part, or an option of an operation other than `access`, of two formulas | `entityOf`                                                        |
 | An index of the same name, or on the same keys and order                                                 | `repositoryOf`                                                    |
-| An operation or a route of the command, also when the objects are spread                                 | `commandOf`                                                       |
+| An operation or a route of the command, or the access of one operation, also when the objects are spread                                 | `commandOf`                                                       |
 | A use case, a job, a subscription or a view of the same name                                             | `applicationOf`                                                   |
 | An event of the same name                                                                                | The first time the events are read, `applicationOf` at the latest |
 
@@ -177,7 +177,7 @@ new Note({ body: "Hi" }).pin().pinned; // true
 formulasOf(Note); // [{ name: "pinnable", version: "1.0.0" }]
 ```
 
-- **Use cases.** Each is `{ plugin, options?, route?, access? }`. `plugin` is one made by `useCasePluginOf`, or the name of one the command has, as `"publish"`: a name brings no use case into a bundle that only has the entity. The `path` of `route` comes after that of the resource. A use case cannot take the name of an operation of `resourceOf`, nor of a key of `access`.
+- **Use cases.** Each is `{ plugin, options?, route?, access? }`. `plugin` is one made by `useCasePluginOf`, or the name of one the command has, as `"publish"`: a name brings no use case into a bundle that only has the entity. The `path` of `route` comes after that of the resource. A use case cannot take the name of an operation of `resourceOf`, nor of a key of `access`. One made by the plugin of a standard operation, such as a `listByTitle` made by `"list"`, has the options the formulas of the entity add to that operation, so the owner another formula asks for holds there too. Its own options win over those of its own formula. One that it and another formula both set is `FormulaConflict`. An `access` of its own that differs from the one another formula gives that operation is refused too, until the resource has an entry for the use case.
 - **Operations.** `operations: { create: { ... } }` adds options to a standard operation. The resource decides its `route` and `name`. The types of the operation follow the options, as for one written by hand; where the type of the formula does not tell them, its input is not checked by TypeScript, only when it runs.
 - **Events and views** are functions of the class of the entity, since they name it.
 - **Names.** Each part has a name of its own in the formula, whatever its kind, so that `without` can tell it. `keeps` lists those `without` may not drop, each a part the formula gives every entity it is applied to.
@@ -213,6 +213,82 @@ class Song extends entityOf(
 ```
 
 An option missing, unknown or refused by its field throws `InvalidFormulaOption`. `entityBuilderOf` takes a catalog as `formulas`, as it takes `plugins`, for an `entityOf` that picks from yours.
+
+### What it requires
+
+A formula that does not fit every entity says what it needs. An entity that lacks it is refused when it is declared, with `FormulaRequirementMissing`, which names the formula, the entity and the requirement:
+
+```ts
+import { blueprintOf, entityOf, Ownable } from "@afora/core";
+import { formulaOf } from "@afora/core/experimental";
+
+const priced = formulaOf("priced", {
+	requires: { keys: { price: "money" }, plugins: ["ownable"] },
+	indexes: { byOwner: { where: ["ownerId"] } },
+});
+
+class Product extends entityOf(
+	blueprintOf((ctx) => ({ price: ctx.money({ currency: "BRL" }) })),
+	{ plugins: [Ownable], formulas: [priced] },
+) {}
+```
+
+| Requirement | What must be true | Checked by |
+| --- | --- | --- |
+| `keys: { price: "money" }` | The entity, or a plugin of it, has the key, of that kind | `entityOf` |
+| `plugins: ["ownable"]` | It applies the record plugin, by itself or through another formula | `entityOf` |
+| `unique: ["slug"]` | The key is unique | `entityOf` |
+| `tenant: true` | The repository has a `scope` | `repositoryOf` |
+| `deletion: "soft"` | The repository keeps what it deletes | `repositoryOf` |
+
+A key of the identity, such as `id` or `createdAt`, is not one to require: every entity has it.
+
+The kinds are `text`, `email`, `integer`, `number`, `money`, `boolean`, `date`, `dateTime`, `object`, `list`, `record`, `entity` and `other`. An integer is also a `number`, and an email also a `text`.
+
+### Options that name keys
+
+An option of type `"key"` holds the name of a key of the entity, and one of type `"keys"` a list of them, each of one of its `kinds`:
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+import { formulaCatalogOf, formulaOf } from "@afora/core/experimental";
+
+const Formulas = formulaCatalogOf(
+	formulaOf("lookedUp", {
+		options: { by: { type: "keys", kinds: ["text"] } },
+		give: (_model, { by }) => ({
+			indexes: Object.fromEntries(
+				by.map((key) => [`by_${key}`, { where: [key] }]),
+			),
+		}),
+	}),
+);
+
+class City extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text, people: ctx.integer })),
+	{
+		formulas: [Formulas.context.lookedUp({ by: ["name"] })],
+	},
+) {}
+```
+
+A key that does not exist, or is of another kind, is `InvalidFormulaOption`. Picked from the context of an entity builder, `(ctx) => [ctx.lookedUp({ by: ["name"] })]`, it is also a type error. TypeScript tells texts, numbers, amounts of money and booleans apart. A date and an email are texts to it, so one of those in the wrong place is refused only when the entity is declared. The keys are those of the entity itself, not those its plugins add.
+
+### Sensitive keys
+
+A formula that reads, indexes or returns a sensitive key says why, and `describe()` shows it with the formula:
+
+```ts
+import { Authenticatable } from "@afora/core";
+import { formulaOf } from "@afora/core/experimental";
+
+const accounts = formulaOf("accounts", {
+	plugins: [Authenticatable],
+	sensitive: { password: "Signs a person in." },
+});
+```
+
+Without the entry, the formula is refused with `FormulaSensitiveKey`. The check covers its options that name keys, its record plugins, its indexes, jobs, subscriptions and views, also one a view shows under another name, and the options of its use cases and operations. It cannot read code: a `run` function, a plugin of your own or the `from` of an event may use a sensitive key without the formula saying so. Nor does it see an option of a use case named after the key, or a parameter of a route.
 
 ## Seeing what a formula gave
 

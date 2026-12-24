@@ -1122,6 +1122,18 @@ exports[`package mode experience errors 1`] = `
     Type '"missing"' is not assignable to type '"n"'."
 `;
 
+exports[`source mode experience queries with ranges 1`] = `
+"hover L43:7 const ‸recent = await Readings.findMany({
+  const recent: Reading[]
+diagnostics (0)"
+`;
+
+exports[`package mode experience queries with ranges 1`] = `
+"hover L43:7 const ‸recent = await Readings.findMany({
+  const recent: Reading[]
+diagnostics (0)"
+`;
+
 exports[`source mode experience entity with formulas 1`] = `
 "complete L7:34 formulas: (ctx) => [{ use: ctx.‸publishable, without: ["unpublish"] }],
   publishable (property)

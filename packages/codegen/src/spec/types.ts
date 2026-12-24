@@ -493,6 +493,7 @@ export interface RepositoryParentSpec {
 
 /** An index of a repository: the keys matched by equality, and the order. */
 export interface RepositoryIndexSpec {
+	/** The keys matched by equality; `[]` when it only takes a range of `orderBy`. */
 	readonly where: readonly string[];
 	readonly orderBy?: string;
 }
@@ -830,6 +831,8 @@ export type AccessSpec =
 			readonly context?: Readonly<Record<string, string>>;
 			/** The scopes are those the caller holds in the tenant this context key names, or everywhere. */
 			readonly tenant?: { readonly context: string };
+			/** The caller has a verified email. Experimental. */
+			readonly verified?: true;
 	  };
 
 /** One of the `limits` of a use case, as the core declares it. */
@@ -917,6 +920,7 @@ export interface GenericUseCaseSpec {
 	 * Its options, as JSON; exceptions in `errors` by name, or `{ "core": "Name" }`.
 	 * Among them `owner` (`{ key?, context }`, `key: "id"` for an entity that is
 	 * the caller), `relations` (`create`, `register`: `{ <key>: { shared: true } }`)
+	 * `filter` (`list`: optional keys of the input, by equality or `{ key, range: true }`)
 	 * and `maxLimit` (`list`, 100 by default).
 	 */
 	readonly options?: Readonly<Record<string, unknown>>;

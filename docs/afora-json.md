@@ -695,7 +695,63 @@ A repository declares its [indexes](repositories.md#indexes) and what it does wi
 }
 ```
 
-They are generated as `indexes` and `scans` of `repositoryOf`, given by `describe()` and extracted back; normalization leaves out no indexes and `"scans": "allow"`, the default. A key that is not a key of the entity is an `unknown_index_key` issue; a sensitive `orderBy` (a sensitive key may be in `where`), an `orderBy` that is not scalar, a key listed twice, an empty or malformed index and two indexes on the same keys and order are `invalid_index`.
+An index may have an empty `where` when it has an `orderBy`: it then serves [ranges](repositories.md#ranges) of that key alone.
+
+They are generated as `indexes` and `scans` of `repositoryOf`, given by `describe()` and extracted back; normalization leaves out no indexes and `"scans": "allow"`, the default. A key that is not a key of the entity is an `unknown_index_key` issue; a sensitive `orderBy` (a sensitive key may be in `where`), an `orderBy` that is not scalar, a key listed twice, an index with neither a key in `where` nor an `orderBy`, a malformed one and two indexes on the same keys and order are `invalid_index`.
+
+### Ranges in a where
+
+The `where` of a `find` step, and of its `include`, takes a range for a key that has an order, with literals or references as its ends:
+
+<!-- docs:code skip: one step of a steps array, shown alone -->
+```json
+{
+	"find": "orders.findMany",
+	"args": [
+		{
+			"where": {
+				"status": "$input.status",
+				"createdAt": { "gte": "$input.from", "lt": "$input.to" }
+			}
+		}
+	],
+	"as": "found"
+}
+```
+
+A range of a key without an order or of a sensitive one, an operator that does not go with it, a literal that is no date for a key that holds one, and a range in the `where` of a `patch` are `invalid_where`; an end of another type is `type_mismatch`. An end that is missing matches nothing, so `specWarnings` tells an end that is an optional key of the input (`optional_bound`).
+
+A `where` also takes [`or` and `not`](repositories.md#or-and-not): `"or"` is a list of conditions written out, and `{ "not": <value> }` or `{ "not": { "in": [...] } }` goes on a key with one plain value. An `or` that is not a list, an empty branch, an `or` inside another and either of the two in a `patch` are `invalid_where`.
+
+<!-- docs:code skip: one step of a steps array, shown alone -->
+```json
+{
+	"find": "posts.findMany",
+	"args": [
+		{
+			"where": {
+				"or": [{ "authorId": "$context.userId" }, { "public": true }],
+				"status": { "not": "archived" }
+			}
+		}
+	],
+	"as": "found"
+}
+```
+
+Only equality in every branch, or beside the `or`, keeps a read to the rows of its caller. When a write of the spec trades one for a `not`, or for an `or` with a branch open to others, the MCP server tells the guarantee as lost.
+
+For filters a caller may leave out, use the option [`filter`](std-use-cases.md#filters) of the standard `list`:
+
+```json afora:partial
+"useCases": {
+	"ListOrders": {
+		"generic": "list",
+		"repository": "Orders",
+		"options": { "filter": ["status", { "key": "createdAt", "range": true }] }
+	}
+}
+```
 
 ## Parents
 
@@ -1411,7 +1467,7 @@ The use cases that write (all but `get`, `list` and `login`, and those of the [l
 
 They generate `before: checkEntry, after: recordEntry, dependencies: { contentTypes: ContentTypes, logger: Logger }, throws: [ContentTypeNotFound, InvalidJsonData]`, with the functions imported from their module. Extraction needs `useCases.<Name>.before` and `useCases.<Name>.after` in `imports`. A field of any JSON value is `"json"` (`ctx.json`); a property made by `jsonOf({ schema })` is not written in the spec: extraction gives it as an opaque import.
 
-The validator checks that the use case exists (`unknown_generic`), that the repository is declared (`unknown_repository`) and has the actions (`generic_requires_action`), that the entity has the plugins (`generic_requires_plugin`), and the shape of the options and the keys they name (`invalid_generic_option`; `invalid_import` for `before` or `after`, and the issues of a use case's `dependencies` for theirs). It also refuses what the use case would refuse when declared: `owner.key: "id"` on `create` or `register`, `owner` on `restore` without the action `exists`, a `computed` without a `before`, one that names a key twice, an unknown key, one that holds an entity or a list, or one also in `omit` or `values`, a `maxLimit` that is not a whole number above 0, a `where` of `list` that names a key twice, the key of `owner`, a sensitive or optional key, `limit` or `offset`, or one that holds no scalar value, and `relations` on a key that holds no entity (`invalid_generic_option`), and an `update` with no change key an input can take, as for an entity whose only change key is sensitive (the `password` of `authenticatable`: use `changePassword`), or with `owner` on a change key that holds the owner (`generic_unavailable`). What else an option asks of the entity beyond its keys, such as omitting a required key, is checked by the use case itself when the generated code loads, which throws `UseCaseUnavailable`. `extractSpec` gives the declaration back as written, from `describe().useCases.<Name>.generic`, and needs no import mapped, a hashing function included, but for `before` and `after`.
+The validator checks that the use case exists (`unknown_generic`), that the repository is declared (`unknown_repository`) and has the actions (`generic_requires_action`), that the entity has the plugins (`generic_requires_plugin`), and the shape of the options and the keys they name (`invalid_generic_option`; `invalid_import` for `before` or `after`, and the issues of a use case's `dependencies` for theirs). It also refuses what the use case would refuse when declared: `owner.key: "id"` on `create` or `register`, `owner` on `restore` without the action `exists`, a `computed` without a `before`, one that names a key twice, an unknown key, one that holds an entity or a list, or one also in `omit` or `values`, a `maxLimit` that is not a whole number above 0, a `where` of `list` that names a key twice, the key of `owner`, a sensitive or optional key, `limit` or `offset`, or one that holds no scalar value, a `filter` of `list` that names one of those (an optional key is fine), a key of `where` or the scope of the repository, or asks a range of a key without an order, and `relations` on a key that holds no entity (`invalid_generic_option`), and an `update` with no change key an input can take, as for an entity whose only change key is sensitive (the `password` of `authenticatable`: use `changePassword`), or with `owner` on a change key that holds the owner (`generic_unavailable`). What else an option asks of the entity beyond its keys, such as omitting a required key, is checked by the use case itself when the generated code loads, which throws `UseCaseUnavailable`. `extractSpec` gives the declaration back as written, from `describe().useCases.<Name>.generic`, and needs no import mapped, a hashing function included, but for `before` and `after`.
 
 ### Health and readiness
 
@@ -1470,11 +1526,13 @@ An entity lists its [formulas](formulas.md) by name, and a command serves a repo
 `Blog` has `create`, `get`, `list`, `publish` and `unpublish`, each with its route, and `Posts` gets the actions they need. The generated code has `formulas: (ctx) => [ctx.publishable]` in the entity and `...resourceOf(Posts, { ... })(StdUseCases.context)` in the command, and is extracted back as it was written.
 
 - **`formulas`** holds names, or `{ "use": "publishable", "without": ["unpublish"] }` to [leave parts out](formulas.md#leaving-a-part-out), with the options of a formula beside them. Only the formulas of `@afora/core` have a name in a spec. `afora_catalog` lists them.
-- **`resources`** maps a repository to its `path`, the `actions` to give (all five by default; `[]` for those of the formulas alone) and the `access`: one for every operation, or one by operation. A use case a formula adds needs one, `{ "public": true }` if anyone may call it. It works over any repository. Over an entity without formulas it stands for the use cases it gives, `CreatePost`, `GetPost`, and comes back as them. `useCases` may be left out of a command that has `resources`, and adds to them otherwise.
+- **`resources`** maps a repository to its `path`, the `actions` to give (all five by default; `[]` for those of the formulas alone) and the `access`: one for every operation, or one by operation. A resource has to give some operation: empty `actions` with no use case of a formula are refused. A use case a formula adds needs an access, `{ "public": true }` if anyone may call it. It works over any repository. Over an entity without formulas it stands for the use cases it gives, `CreatePost`, `GetPost`, and comes back as them. `useCases` may be left out of a command that has `resources`, and adds to them otherwise.
 - **`names`** of a resource calls an operation something else in the command, for one that serves two entities with the same formula: `"names": { "publish": "publishPage" }`. `access` still names the operation as the resource does.
 - **The use cases of a resource over an entity with formulas** belong to its command. Another declaration that names one is `formula_use_case`: declare a use case of your own, under another name. A standard use case written by hand that would lose the options a formula adds to it is `formula_conflict`.
 
-What a formula gives and the spec already has is `formula_conflict`, at the formula or the resource: a field, a record plugin, an operation, the name of a use case or a route. A spec written out in full, with both a formula and what it gives, has the same issue: `afora_spec_read` with `derived: true` gives the paths of formulas apart, in `given`, and a `spec` that can be written back. The other issues are `unknown_formula`, `invalid_formula`, `invalid_formula_option` and `invalid_resource`. The warning `formula_not_served` tells of an entity whose formulas have use cases that no command serves.
+What a formula gives and the spec already has is `formula_conflict`, at the formula or the resource: a field, a record plugin, an operation, the name of a use case or a route. A spec written out in full, with both a formula and what it gives, has the same issue: `afora_spec_read` with `derived: true` gives the paths of formulas apart, in `given`, and a `spec` that can be written back. A formula also checks the entity it is applied to. What it [requires](formulas.md#what-it-requires) and is not there is `formula_requirement_missing`, at the entry or at the repository, with a `fix` to review when adding a key, a plugin, a unique key or `"deletion": "soft"` is enough. A sensitive key it uses and does not declare is `formula_sensitive_key`. A spec does not say what an opaque property holds, so a formula whose parts depend on its kind is `formula_opaque_key`; one that only requires the kind, or uses the key in an option or a part, gets the warning `formula_key_unchecked`. The application checks the kind when it loads, and whether the property is sensitive by itself.
+
+The other issues are `unknown_formula`, `invalid_formula`, `invalid_formula_option` and `invalid_resource`. The warning `formula_not_served` tells of an entity whose formulas have use cases that no command serves.
 
 ## Routes and access
 
@@ -1511,7 +1569,7 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
 - **Checked against the spec.** For a use case written in the spec, each key a route places must be a key of the input (`setCookie`, of the response), no key may have two places, the `owner` of an access must name an input key and its `context` keys and the one of its `tenant` must be in the context: `invalid_route` and `invalid_access`. For a standard use case only the shape is checked, since its input follows the repository; the generated code checks the rest when it loads.
 - **The route of a sink still wins.** The `route` option of a `hono` (or `fastify`, `express`, `elysia`, `openapi`) stage, by operation id, overrides the method, path, status, `statuses` and `body` (a `delete` that reads a JSON body), as in TypeScript.
 - **Tokens.** `login` and `refresh` take `"token": { "secret": { "env": "JWT_SECRET" }, ... }` in `options`, and a sink `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" } } }`; the secret is always the name of an environment variable (see [Tokens and sessions](auth.md#tokens-and-sessions)). `"versionFrom"` and `"rotate"` in `token` end sessions: `logout` (with `"owner": { "key": "id", "context": "userId" }`) and `changePassword` take `"token": { "versionFrom": "sessionVersion" }` to add 1 to that version (a required integer of the entity, in its `change` and `sensitive`), and the repository lists `increment`. The sink option `"check": { "repository": "Members", "versionFrom": "sessionVersion" }` beside `"jwt"` checks the access token against that version on each request; the repository is the one the application registers under that name (see [Checking the token on each request](auth.md#checking-the-token-on-each-request)). `login`, `refresh` and `logout` take `"sessions": "Devices"`, the name of a repository whose entity has the plugin `"session"` and lists `create`, `findById`, `increment` and `delete` ([Sessions per device](auth.md#sessions-per-device)); the validator refuses another (`invalid_generic_option`), and `extractSpec` writes the name back. A `refresh` needs `"refresh": { "expiresIn": 604800 }` in its `token`, the life in seconds of the refresh token it answers (`invalid_generic_option` at `options.token`); a `login` of the same entity whose `token` has none gets the warning `login_without_refresh_token`. The repository of `check` needs `findById`: one whose written `actions` lack it, or that the spec does not declare, gets the warning `auth_check_without_find_by_id`.
-- **Limiting attempts.** `login` and `emailLinkStart`, experimental, take `"attempts": { "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }` in `options`. The context key is filled by the `context` of the sink. Where the counts live is not in the file: it is `configure({ counter })` ([Limiting attempts](auth.md#limiting-attempts)).
+- **Limiting attempts.** `login`, `emailLinkStart`, `passwordResetStart`, `emailVerifyStart`, `changeEmail` and an `emailVerifyFinish` with `"code": true`, experimental, take `"attempts": { "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }` in `options`. The context key is filled by the `context` of the sink. Where the counts live is not in the file: it is `configure({ counter })` ([Limiting attempts](auth.md#limiting-attempts)).
 - **A link sent by email.** `emailLinkStart`, `emailLinkSend` and `emailLinkFinish`, experimental, take their [options](auth.md#a-link-sent-by-email) as JSON: `"links": "Links"` is the name of a repository whose entity has the plugin `"emailLink"` and `"versioned": true`, `"mail": "mail"` a key of `services`, and `"job": "sendLink"` a key of `jobs` whose `run` is the use case `{ "generic": "emailLinkSend" }`. The validator refuses any other name with `invalid_generic_option`, and with the same code a `create` or a `register` that takes the key of `"verified"` from its input. The cookie is not written in the `route`: the use case adds it, and `extractSpec` leaves it out.
 
   ```json
@@ -1540,6 +1598,8 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
   	}
   }
   ```
+- **A verified email.** `emailVerifyStart`, `emailVerifySend`, `emailVerifyFinish` and `changeEmail`, experimental, take their [options](auth.md#a-verified-email) as JSON, over an entity with the plugins `"authenticatable"` and `"verifiable"` and `"versioned": true`; `register` takes `"verify": { "job" }` and `login` `"verified": true`. A use case with `"access": { "verified": true }` is for a caller whose email is verified, and the sink says who is: `"auth": { "verified": { "repository": "Users" } }`. Without it the warning is `verified_without_accounts`.
+- **A forgotten password.** `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`, experimental, take their [options](auth.md#a-forgotten-password) as JSON: `"links"` names a repository whose entity has the plugin `"accountLink"` and `"versioned": true`, `"mail"` a key of `services`, and `"job"` a key of `jobs` whose `run` is the use case `{ "generic": "passwordResetSend" }`. The entity of the accounts has `"versioned": true`. The validator refuses any other name with `invalid_generic_option`, and with the same code a `login` of the entity whose refresh tokens would outlive a reset.
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.
 
 <!-- card: route-path-status | keywords: route, path, path parameter, {id}, status, 201, 204, method, get, post, patch, delete, url, endpoint, rest | names: Posts=repository, CreatePost=useCase, GetPost=useCase, DeletePost=useCase -->

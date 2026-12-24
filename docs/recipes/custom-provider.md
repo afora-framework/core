@@ -46,8 +46,9 @@ This one delegates to `inMemoryProvider()`. A real provider turns each method in
 
 A store that cannot filter, order or page by itself (a key-value store, a file, a cache) still has to answer `findMany`, `findOne` and `count` as `inMemoryProvider` does, and `providerContract` fails a provider that does not. `@afora/core/adapters` exports the rules `inMemoryProvider` applies, so a provider reads the rows it can reach and leaves the rest to them:
 
-- `selectRows(rows, query, expiry?)` gives the rows of a `ProviderQuery` after `where`, `orderBy`, `after`, `offset` and `limit`, with deleted and expired rows left out unless the query asks for them. `expiry` is `context.expiry?.key`.
-- `matchesQuery(data, query, expiry?, now?)` tells whether one row is a row of the query; it is what `count` needs, since a count takes no order or page.
+- `selectRows(rows, query, expiry?, entity?)` gives the rows of a `ProviderQuery` after `where`, `orderBy`, `after`, `offset` and `limit`, with deleted and expired rows left out unless the query asks for them. `expiry` is `context.expiry?.key`, and `entity` is `context.entity`: with it, the `where` may hold a [range](../repositories.md#ranges).
+- `rowMatcherOf(context, query)` gives a function that tells whether one row is a row of the query; it is what `count` needs, since a count takes no order or page. `matchesQuery(data, query, expiry?, now?)` does it for a `where` of equality and `in` only.
+- `parseWhere(entity, where)` gives the conditions of a `where` by key, `all`, each `{ kind: "equal", value }`, `{ kind: "in", values }`, `{ kind: "range", lower?, upper? }` or `{ kind: "nothing" }`, for a provider that writes them in the language of its store. `orderKindOf(entity, key)` tells how the values of a key are ordered, `"number"`, `"text"`, `"date"` or `"date-time"`, and gives `undefined` for a key that takes no range.
 - `sameValue(a, b)` compares two values the way `where` does (dates by time, arrays and objects by structure, independent of key order), for a provider that checks a unique key itself.
 - `prepareQuery(context, input, map?, options?)` validates a query given to a repository (unknown fields, `limit`, `orderBy`) and throws `InvalidRepositoryQuery`; `map` turns each value into the one the store keeps.
 
@@ -57,25 +58,28 @@ import type {
 	RepositoryContext,
 	RepositoryData,
 } from "@afora/core/adapters";
-import { matchesQuery, selectRows } from "@afora/core/adapters";
+import { rowMatcherOf, selectRows } from "@afora/core/adapters";
 
 // `read` is whatever the store gives for one entity: every row it holds.
 declare function read(context: RepositoryContext): Promise<RepositoryData[]>;
 
 export const rules = {
 	findMany: async (context: RepositoryContext, query: ProviderQuery = {}) =>
-		selectRows(await read(context), query, context.expiry?.key),
+		selectRows(
+			await read(context),
+			query,
+			context.expiry?.key,
+			context.entity,
+		),
 
-	count: async (context: RepositoryContext, query: ProviderQuery = {}) => {
-		const expiry = context.expiry?.key;
-		return (await read(context)).filter((row) =>
-			matchesQuery(row, query, expiry),
-		).length;
-	},
+	count: async (context: RepositoryContext, query: ProviderQuery = {}) =>
+		(await read(context)).filter(rowMatcherOf(context, query)).length,
 };
 ```
 
-A provider that can ask its store for less (an index, a key range) narrows the rows first and hands what is left to `selectRows`, as `@afora/dynamodb` does. The four functions are stable, from `@afora/core/adapters` ([API tiers](../api-tiers.md)).
+With these rules a provider serves every operator of a `where`: say so with `capabilities: { operators: ["gt", "gte", "lt", "lte", "not", "or"] }`. One that reads the conditions itself takes them from `parseWhere(context.entity, query.where)`: every condition of `all` holds, and so does at least one of `any`, the branches of an `or`, when it is there. The repository refuses, before it calls the provider, a query with an operator that is not listed. A provider that reads a range only through an index ordered by its key, and refuses it otherwise, adds `indexedOperators: true`, so that `explain` and `scans: "reject"` agree with it.
+
+A provider that can ask its store for less (an index, a key range) narrows the rows first and hands what is left to `selectRows`, as `@afora/dynamodb` does. The functions come from `@afora/core/adapters`; `rowMatcherOf` and `parseWhere` are experimental, the others stable ([API tiers](../api-tiers.md)).
 
 To publish a provider as a package, `afora new package afora-provider-<name> --kind provider` writes one around these rules, over a `Map`, with `providerContract` already passing and the `"afora"` field that lets a spec name it ([Command line](../cli.md#afora-new-package)).
 

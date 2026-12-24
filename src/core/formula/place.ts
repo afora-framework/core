@@ -5,6 +5,7 @@ import { FORMULA_OPERATIONS } from "./formula";
 import type {
 	FormulaOperation,
 	FormulaOrigin,
+	FormulaPart,
 	FormulaPlan,
 	FormulaUseCase,
 } from "./types/formula.interface";
@@ -133,11 +134,105 @@ const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
+ * Whether `access`, that of a resource, is by operation: it has an entry for
+ * one of `names`. An entry for anything else is then refused, since it would
+ * leave an operation open without a word. @internal
+ */
+export function isAccessByOperation(
+	source: string,
+	access: unknown,
+	names: readonly string[],
+): access is Readonly<Record<string, AccessDeclaration | undefined>> {
+	if (
+		!isObject(access) ||
+		!Object.keys(access).some((key) => names.includes(key))
+	) {
+		return false;
+	}
+	const stray = Object.keys(access).find((key) => !names.includes(key));
+	if (stray !== undefined) {
+		throw new InvalidFormula({
+			source,
+			details: {
+				reason: `the access of the resource names "${stray}", which is not one of its operations (${names.join(", ")})`,
+			},
+		});
+	}
+	return true;
+}
+
+/** The name of the use case plugin `value` is made by. */
+const pluginNameOf = ({ plugin }: FormulaUseCase): string =>
+	typeof plugin === "string" ? plugin : plugin.name;
+
+/**
+ * The options of the use case `part`, with those the formulas add to the
+ * standard operation it is made as (`list`, for one that lists by title). Its
+ * own win over those of its formula; over those of another one, it is refused.
+ */
+function useCaseOptionsOf(
+	source: string,
+	part: Extract<FormulaPart, { readonly kind: "useCase" }>,
+	plan: FormulaPlan,
+): Readonly<Record<string, unknown>> {
+	const own: Readonly<Record<string, unknown>> = part.value.options ?? {};
+	const added: Record<string, unknown> = {};
+	for (const operation of plan.parts) {
+		if (
+			operation.kind !== "operation" ||
+			operation.name !== pluginNameOf(part.value)
+		) {
+			continue;
+		}
+		const { access: _, ...options } = operation.value;
+		for (const [option, value] of Object.entries(options)) {
+			if (!Object.hasOwn(own, option)) {
+				added[option] = value;
+			} else if (operation.origin.formula !== part.origin.formula) {
+				throw new FormulaConflict({
+					source,
+					details: {
+						formula: operation.origin.formula,
+						part: "option",
+						name: `${part.name}.${option}`,
+						owner: `the formula "${part.origin.formula}"`,
+					},
+				});
+			}
+		}
+	}
+	return { ...added, ...own };
+}
+
+/** An access a formula gives to an operation. */
+interface GivenAccess {
+	readonly access: AccessDeclaration;
+	readonly formula: string;
+}
+
+/** The accesses the formulas of `plan` give to the standard operation `name`. */
+const operationAccessOf = (plan: FormulaPlan, name: string): GivenAccess[] =>
+	plan.parts.flatMap((part) =>
+		part.kind === "operation" &&
+		part.name === name &&
+		part.value.access !== undefined
+			? [
+					{
+						access: part.value.access as AccessDeclaration,
+						formula: part.origin.formula,
+					},
+				]
+			: [],
+	);
+
+/**
  * Places the use cases and the operations of `plan` in a resource: their
  * routes under its path, and their access. The entry of the resource for an
- * operation wins over that of the formula; one declaration for all of them
- * that differs from that of the formula is refused, since either could let in
- * who the other does not.
+ * operation wins over that of any formula, and that a use case has of its own
+ * over the one its formula gives the operation it is made as. One declaration
+ * for all of them that differs from that of a formula is refused, and so are
+ * two formulas that differ, over an operation or a use case made as it, since
+ * either could let in who the other does not.
  *
  * @experimental
  */
@@ -152,40 +247,39 @@ export function placeFormulas(
 		...FORMULA_OPERATIONS,
 		...useCases.map(({ name }) => name),
 	];
-	const byOperation =
-		isObject(access) && Object.keys(access).some((key) => names.includes(key));
-	if (byOperation) {
-		const stray = Object.keys(access).find((key) => !names.includes(key));
-		if (stray !== undefined) {
-			throw new InvalidFormula({
-				source,
-				details: {
-					reason: `the access of the resource names "${stray}", which is not one of its operations (${names.join(", ")})`,
-				},
-			});
-		}
+	const byOperation = isAccessByOperation(source, access, names);
+	if (useCases.length === 0 && actions.length === 0) {
+		throw new InvalidFormula({
+			source,
+			details: {
+				reason:
+					"the resource gives no operation: its actions are empty, and its formulas give no use case",
+			},
+		});
 	}
+	const optionsOf = new Map(
+		useCases.map((part) => [part.name, useCaseOptionsOf(source, part, plan)]),
+	);
 
-	const given = new Map<
-		string,
-		{ readonly access: AccessDeclaration; readonly formula: string }
-	>();
+	const given = new Map<string, readonly GivenAccess[]>(
+		useCases.map(({ name, origin, value }) => [
+			name,
+			value.access === undefined
+				? operationAccessOf(plan, pluginNameOf(value))
+				: [
+						{ access: value.access, formula: origin.formula },
+						// It does what the operation does, which another formula guards.
+						...operationAccessOf(plan, pluginNameOf(value)).filter(
+							({ formula }) => formula !== origin.formula,
+						),
+					],
+		]),
+	);
 	const operations: Partial<Record<FormulaOperation, PlacedOperation>> = {};
 	for (const part of plan.parts) {
-		if (part.kind === "useCase" && part.value.access !== undefined) {
-			given.set(part.name, {
-				access: part.value.access,
-				formula: part.origin.formula,
-			});
-		}
 		if (part.kind !== "operation" || !actions.includes(part.name)) continue;
-		const { access: own, ...options } = part.value;
-		if (own !== undefined) {
-			given.set(part.name, {
-				access: own as AccessDeclaration,
-				formula: part.origin.formula,
-			});
-		}
+		const { access: _, ...options } = part.value;
+		given.set(part.name, operationAccessOf(plan, part.name));
 		const before = operations[part.name as FormulaOperation];
 		operations[part.name as FormulaOperation] = {
 			options: { ...before?.options, ...options },
@@ -194,33 +288,45 @@ export function placeFormulas(
 	}
 
 	const accessOf = (operation: string): AccessDeclaration | undefined => {
-		const formula = given.get(operation);
-		if (byOperation) {
-			// An entry left `undefined` says nothing: it takes no access away.
-			return (
-				(Object.hasOwn(access, operation)
-					? (access[operation] as AccessDeclaration | undefined)
-					: undefined) ?? formula?.access
-			);
-		}
-		if (access === undefined) return formula?.access;
-		if (formula !== undefined && textOf(access) !== textOf(formula.access)) {
+		// An entry left empty says nothing: it takes no access away.
+		const entry =
+			byOperation && Object.hasOwn(access, operation)
+				? access[operation]
+				: undefined;
+		if (entry !== undefined && entry !== null) return entry;
+		const [first, ...others] = given.get(operation) ?? [];
+		const refuse = (formula: string, owner: string): never => {
 			throw new FormulaConflict({
 				source,
 				details: {
-					formula: formula.formula,
+					formula,
 					part: "access",
 					name: operation,
-					owner: `the resource, for every operation, and another one (give access by operation, with an entry for "${operation}")`,
+					owner: `${owner}, and another one (give access by operation, with an entry for "${operation}")`,
 				},
 			});
+		};
+		const differs = (one: unknown, { access }: GivenAccess): boolean =>
+			textOf(one) !== textOf(access);
+		if (!byOperation && access !== undefined) {
+			for (const each of first === undefined ? [] : [first, ...others]) {
+				if (differs(access, each)) {
+					refuse(each.formula, "the resource, for every operation");
+				}
+			}
+			return access as AccessDeclaration;
 		}
-		return access as AccessDeclaration;
+		const other = others.find((each) => differs(first?.access, each));
+		if (other !== undefined) {
+			refuse(other.formula, `the formula "${first?.formula}"`);
+		}
+		return first?.access;
 	};
 
 	return {
 		useCases: useCases.map(({ name, origin, value }) => {
-			const { plugin, options = {}, route } = value;
+			const { plugin, route } = value;
+			const options = optionsOf.get(name) ?? {};
 			const allowed = accessOf(name);
 			if (allowed === undefined) {
 				// Its author did not write this operation: it is never open by silence.

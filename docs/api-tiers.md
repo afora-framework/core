@@ -216,7 +216,9 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `apiKeysOf` | value | Reads the keys of `apiKeyCreate` in a sink with no `auth.apiKey`. | With `apiKeyCreate`, once an application has run on them for one minor release without a change. |
 | `ApiKeys`, `ApiKeysOptions` | type | What `apiKeysOf` gives and takes. | With `apiKeysOf`. |
 | `StdApiKeyOptions` | type | The options of `apiKeyCreate`. | With `apiKeysOf`. |
+| `EmailNotVerified` | value | What an `access` or a `login` with `verified` refuses with, a 403. | With `access.verified`. |
 | `EmailLinkNotSent` | value | What the job of `emailLinkSend` fails with. | With `EmailLinkMailer`. |
+| `AccountEmailNotSent` | value | What the jobs of `passwordResetSend` and `emailVerifySend` fail with. | With `EmailLinkMailer`. |
 | `teamOf` | value | Declares a team for the standard use cases of one ([Teams](teams.md)). | The use cases of a team are promoted, once a second application has run on them (#643). |
 | `Team`, `TeamRoles`, `TeamSettings` | type | What `teamOf` takes and gives. | With `teamOf`. |
 | `TeamNeedsOwner`, `TeamInviteNotSent`, `InvalidTeamDeclaration` | value | What the use cases of a team, and `teamOf`, throw. | With `teamOf`. |
@@ -309,7 +311,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `LimitCounterContractOptions` | type | experimental | `@afora/core/experimental` | Options of `limitCounterContract`. |
 | `UseCaseLimit` | type | experimental | `@afora/core/experimental` | One of the `limits` of a use case. |
 | `UseCaseLimitKey` | type | experimental | `@afora/core/experimental` | What a `UseCaseLimit` counts per. |
-| `StdAttemptOptions` | type | experimental | `@afora/core/experimental` | The option `attempts` of `login` and `emailLinkStart`. |
+| `StdAttemptOptions` | type | experimental | `@afora/core/experimental` | The option `attempts` of `login` and of the use cases that send an email or take a code. |
 | `jobOf` | value | experimental | `@afora/core/experimental` | The dependency on a job, whose `enqueue` stores it. |
 | `JobReference` | type | experimental | `@afora/core/experimental` | What `jobOf` gives. |
 | `JobHandle` | type | experimental | `@afora/core/experimental` | The type of `app.jobs.<name>`. |
@@ -751,6 +753,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 
 ## Added after 0.0.9
 
+- **`@afora/core` and `@afora/core/adapters`** (#659): `parseWhere`, `rowMatcherOf`, `orderKindOf` and the types `ParsedWhere`, `Condition`, `RangeCondition`, `RangeBound`, `QueryOperator`, `OrderKind` and `WhereReading`, the conditions of a `where` read once for providers. Experimental: they settle with the other operators of a `where`. In `@afora/core`, the types `RepositoryRange` and `RepositoryNot` (#661), stable, the ends and the value left out a key of a `where` takes.
 - **`@afora/core` and `@afora/core/adapters`** (#417): the exception `InvalidEventPayload` and the types `EventPayload`, `EventPayloadOptions` and `EventPayloadHandlerContext`, for the `payload` of `eventOf`; stable. In `adapters`, the type `EventPayloadDescription`, which `describe()` gives.
 - **`@afora/core` and `@afora/core/adapters`** (#608): the exception `InvalidRepositoryPatch` and the types `RepositoryPatchSet` and `RepositoryPatchOptions`, for the action `patch` of `repositoryOf`; stable, shown in [Repositories](repositories.md#repositories). `IRepositoryProvider` gains the optional `patch` and `ProviderCapabilities` the optional `patch`, with the type `ProviderPatchOptions`; `ProviderCall` gains the operation `"patch"`. The step `patch` is experimental, and so is `RepositoryPatch` (`@afora/core/experimental`). Additive.
 - **`@afora/core` and `@afora/core/client`** (#418): `clearableOf`, the field of an input that `null` clears; stable, since the input of the standard `update` and the generated clients are made of it, shown in [Blueprints](blueprints.md#a-key-that-null-clears). `FieldDescription` of `@afora/core/adapters` gains the optional `clearable`. Additive.
