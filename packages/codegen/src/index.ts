@@ -45,6 +45,7 @@ export {
 	type ReplacedEntry,
 	replacedLine,
 } from "./discover";
+export { type EnvironmentVariable, environmentVariablesOf } from "./env";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
 export { writableSpec } from "./formulas";
 export {
@@ -117,6 +118,7 @@ export type {
 	MoneyOptionsSpec,
 	OutputSpec,
 	PipeEntrySpec,
+	ProbeUseCaseSpec,
 	PropertySpec,
 	ProviderCatalogEntry,
 	ProviderKeySpec,

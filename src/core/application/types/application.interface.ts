@@ -986,6 +986,11 @@ export interface UseCaseDescription {
 		/** The declared index of the repository that serves what it reads, when it says one does. */
 		readonly index?: string;
 	};
+	/** For a probe of `healthCheckOf` or `readinessCheckOf`: which one, and the time limit of readiness. */
+	readonly probe?: {
+		readonly kind: "health" | "ready";
+		readonly timeoutMs?: number;
+	};
 	/** The formula it comes from, or the first that added options to it; present only for one of a formula. @experimental */
 	readonly origin?: FormulaOrigin;
 }

@@ -322,6 +322,14 @@ export function createCompilation(
 		...derivedFrom(target.entity, inputKeys, fixed),
 	];
 	noVerifiedInInput(target, "input", chosen, meta.name);
+	if (
+		chosen.includes("emailVerifiedAt") &&
+		hasPlugin(target.entity, "verifiable")
+	) {
+		target.unavailable(
+			'"emailVerifiedAt" says that the email is proven, which no input does: leave it out with omit: ["emailVerifiedAt"]',
+		);
+	}
 	taken?.(chosen);
 
 	return {

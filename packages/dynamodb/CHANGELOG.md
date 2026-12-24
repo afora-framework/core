@@ -6,6 +6,7 @@
 - A range is read through a declared index ordered by its key, also when another index matches more keys by equality (#659).
 - `startsWith` in a `where`, regardless of case and accents, through an index declared with `startsWith`, whose sort key holds the folded text. A search of a table with items from before the index is refused until `app.migrate` writes them. `contains` is refused with `InvalidRepositoryQuery` before a request is sent. See [Text](README.md#text) (#660).
 - `or` and `not` in a `where` filter what `id`, a unique key or a declared index finds. Alone they are refused with `InvalidRepositoryQuery` before a request is sent, and so are both with `indexes: false` unless beside `id` or a unique key: `explain` gives such a query as a `scan` (#661).
+- The provider has `ping()`, for readiness checks: a `GetItem` of a key no item has (#680).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

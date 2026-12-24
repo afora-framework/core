@@ -7,6 +7,7 @@
 - `startsWith` and `contains` in a `where`, regardless of case and accents, over a column `<column>_folded` that every write keeps. `drizzleTableOf` takes `text`, and an index with `startsWith`. `app.migrate` adds the columns and indexes a table lacks and fills the rows, through `fillText`, and a search is refused until no row lacks its folded text. A table without `text` is declared and written as before, unless one of your own has a text column named `<column>_folded` that no key of the entity uses: the provider now writes it. See [Text](README.md#text) (#660).
 - An integer column of Postgres takes a fraction in a `where` by equality: no row has it, where the query failed before (#661).
 - `drizzleTableOf` makes the index of a repository index with an empty `where` and an `orderBy` (#659).
+- The provider has `ping()`, for readiness checks (#680).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

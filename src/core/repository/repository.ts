@@ -37,7 +37,9 @@ import {
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
 import { guard } from "../exception/guard";
+import { formulaPlanOf } from "../formula/entity";
 import { withFormulaIndexes } from "../formula/indexes";
+import { checkRepositoryRequirements } from "../formula/requirements";
 import { resolveLogger, writeLog } from "../logger/logger";
 import type { Issue } from "../parse/types/parse.interface";
 import { isProperty } from "../property/is-property";
@@ -1548,7 +1550,7 @@ const patch = writeAction(
 		const id = isIdValue(target)
 			? target
 			: storedIdOf(self, ownDataOf(self, target), "patch");
-		const { set, clear } = patchSetOf(context, given);
+		const { set, clear } = patchSetOf(context, given, options);
 		const { where, absent } = patchConditionOf(context, options);
 		assertPatching(context.name, self.provider);
 		const versioned = isVersionedEntityClass(context.entity);
@@ -2344,6 +2346,12 @@ export function repositoryOf<
 		}
 	}
 	const scope = scopeOf(name, entity, settings.scope);
+	checkRepositoryRequirements(
+		name,
+		recordNameOf(entity),
+		formulaPlanOf(entity),
+		{ tenant: scope !== undefined, deletion },
+	);
 	if (
 		scope !== undefined &&
 		(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"

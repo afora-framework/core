@@ -545,6 +545,9 @@ function accessLines(name: string, access: unknown): string[] {
 		...(isObject(access.tenant)
 			? [`access: ${name} in the tenant ${access.tenant.context}`]
 			: []),
+		...(access.verified === true
+			? [`access: ${name} needs a verified email`]
+			: []),
 	];
 }
 
@@ -560,6 +563,9 @@ function ownerLines(name: string, { options }: Json): string[] {
 function signInLines(name: string, { generic, options }: Json): string[] {
 	if (typeof generic !== "string" || !isObject(options)) return [];
 	return [
+		...(generic === "login" && options.verified === true
+			? [`session: ${name} needs a verified email`]
+			: []),
 		...(typeof options.verified === "string"
 			? [`owner: ${name} needs an email proven in ${options.verified}`]
 			: []),
@@ -609,6 +615,29 @@ function livesOf(name: string, { generic, options }: Json): [string, number][] {
 			: [];
 	if (generic === "emailLinkStart") {
 		return life("a link", given.expiresIn ?? DEFAULT_LIFE);
+	}
+	if (generic === "passwordResetStart") {
+		return life(
+			"a link",
+			given.expiresIn === undefined ? DEFAULT_LIFE : secondsOf(given.expiresIn),
+		);
+	}
+	const verifies: Readonly<Record<string, [unknown, number]>> = {
+		emailVerifyStart: [given.expiresIn, 86_400],
+		changeEmail: [given.expiresIn, 3_600],
+		...(isObject(given.verify)
+			? { register: [given.verify.expiresIn, 86_400] }
+			: {}),
+	};
+	const verify = Object.hasOwn(verifies, generic as string)
+		? verifies[generic as string]
+		: undefined;
+	if (verify !== undefined) {
+		const [expiresIn, usual] = verify;
+		return life(
+			"a link",
+			expiresIn === undefined ? usual : secondsOf(expiresIn),
+		);
 	}
 	if (generic === "teamInvite") {
 		return life("an invitation", given.expiresIn ?? INVITATION_LIFE);
@@ -665,16 +694,21 @@ function limitsOf(
 		seconds: secondsOf(window),
 	});
 	const counts = Array.isArray(limits) ? limits.filter(isObject) : [];
+	const pathsOf = ({ by }: Json): unknown[] => [
+		...(by === undefined ? [] : [by].flat()),
+		// The wrong passwords, whoever gives them.
+		...(generic === "changePassword" || generic === "changeEmail"
+			? ["account"]
+			: []),
+	];
 	const perOf = ({ per }: Json) =>
 		(Array.isArray(per) ? [...per].sort() : [per]).join(" and ");
 	return [
 		...(typeof generic === "string" && isObject(attempts)
-			? (Array.isArray(attempts.by) ? attempts.by : [attempts.by]).map(
-					(path): [string, Limit] => [
-						`limit: ${name} by ${path}`,
-						limitOf(attempts),
-					],
-				)
+			? pathsOf(attempts).map((path): [string, Limit] => [
+					`limit: ${name} by ${path}`,
+					limitOf(attempts),
+				])
 			: []),
 		// Several of one key, as a minute and a day, are told apart by their order.
 		...counts.map((limit, index): [string, Limit] => {

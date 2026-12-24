@@ -13,6 +13,7 @@ import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { everyStepOf, isStepOf } from "./nested-steps";
+import { isProbeKind } from "./probes";
 import { isImportObject } from "./provider";
 import { lockOf } from "./read-lock";
 import { scopeOfRepository } from "./repository-scope";
@@ -293,6 +294,12 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 	) {
 		own("create", [...path, "options", "create"]);
 	}
+	if (
+		info.name === "passwordResetFinish" ||
+		info.name === "emailVerifyFinish"
+	) {
+		own("update");
+	}
 	// Its `show` reads the teams of the invitations.
 	if (info.name === "teamInvitations" && stringsOf(options.show).length > 0) {
 		own("findMany", [...path, "options", "show"]);
@@ -406,7 +413,7 @@ function usesIn(scope: Scope): Uses {
 		uses.add(team.invitations, "findCursor", ["useCases", name]);
 	}
 	// `auth.check` of a sink reads the entity of each token, `auth.apiKey` each
-	// key and `auth.team` each member.
+	// key, `auth.team` each member and `auth.verified` the account.
 	for (const output of declsOf(scope, "output").filter(isOwn)) {
 		for (const { auth, path } of authsOf(output)) {
 			for (const { option, repository, action } of repositoriesOfAuth(auth)) {
@@ -1002,7 +1009,9 @@ function noteAccessDecidedInCode(
 			served.push({
 				id: `${name}.${operation}`,
 				tags: [...tagsOf(command.spec), ...tagsOf(useCase.spec)],
-				open: useCase.spec.access === undefined,
+				open:
+					useCase.spec.access === undefined &&
+					!isProbeKind(useCase.spec.generic),
 			});
 		}
 	}

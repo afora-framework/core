@@ -706,6 +706,12 @@ export interface IRepositoryProvider<Environment = unknown> {
 	transaction?<Result>(
 		run: (provider: IRepositoryProvider<Environment>) => Promise<Result>,
 	): Promise<Result>;
+	/**
+	 * Resolves when the store answers and rejects when it does not, with the
+	 * cheapest request it takes. A readiness check (`readinessCheckOf`) calls
+	 * it, with a time limit of its own; a provider without it is not asked.
+	 */
+	ping?(): Promise<void>;
 	/** Releases what the provider holds (connections, files); `app.stop()` calls it. */
 	close?(): void | Promise<void>;
 	/**

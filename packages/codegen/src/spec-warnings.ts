@@ -24,6 +24,7 @@ import {
 	scopesWithoutRole,
 } from "./team-warnings";
 import { unknownHandledOf } from "./try";
+import { unverifiedOutputs } from "./verify-email";
 import { optionalBoundsOf } from "./where-operators";
 
 type Json = Record<string, unknown>;
@@ -427,6 +428,7 @@ export function warningsOf(
 				...loginsWithoutRefresh(scope),
 				...unreadableTokenChecks(scope),
 				...teamAuthWarnings(scope),
+				...unverifiedOutputs(scope),
 				...invitesWithoutLimits(scope),
 				...scopesWithoutRole(scope),
 				...rolesNotRead(scope),

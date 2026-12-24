@@ -831,6 +831,8 @@ export type AccessSpec =
 			readonly context?: Readonly<Record<string, string>>;
 			/** The scopes are those the caller holds in the tenant this context key names, or everywhere. */
 			readonly tenant?: { readonly context: string };
+			/** The caller has a verified email. Experimental. */
+			readonly verified?: true;
 	  };
 
 /** One of the `limits` of a use case, as the core declares it. */
@@ -877,6 +879,32 @@ export interface UseCaseSpec {
 	readonly generic?: undefined;
 	readonly repository?: undefined;
 	readonly options?: undefined;
+}
+
+/**
+ * A standard use case a platform calls, made for no repository:
+ * `"health"` says the process is up (`GET /health`) and `"ready"` asks the
+ * providers of the application (`GET /ready`, 503 when one does not answer).
+ * Both are public unless `access` says otherwise.
+ */
+export interface ProbeUseCaseSpec {
+	readonly generic: "health" | "ready";
+	/** Of `"ready"` only: how long each provider gets to answer, 2000 by default. */
+	readonly options?: { readonly timeoutMs?: number };
+	readonly description?: string;
+	readonly tags?: readonly string[];
+	readonly deprecated?: boolean;
+	readonly route?: RouteSpec;
+	readonly access?: AccessSpec;
+	readonly repository?: undefined;
+	readonly idempotent?: undefined;
+	readonly limits?: undefined;
+	readonly input?: undefined;
+	readonly response?: undefined;
+	readonly context?: undefined;
+	readonly dependencies?: undefined;
+	readonly errors?: undefined;
+	readonly implementation?: undefined;
 }
 
 /**
@@ -1185,7 +1213,7 @@ export interface Spec {
 	readonly repositories?: Readonly<Record<string, RepositorySpec>>;
 	readonly exceptions?: Readonly<Record<string, ExceptionSpec>>;
 	readonly useCases?: Readonly<
-		Record<string, UseCaseSpec | GenericUseCaseSpec>
+		Record<string, UseCaseSpec | GenericUseCaseSpec | ProbeUseCaseSpec>
 	>;
 	readonly commands?: Readonly<Record<string, CommandSpec>>;
 	readonly outputs?: Readonly<Record<string, OutputSpec>>;

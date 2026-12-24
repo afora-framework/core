@@ -261,6 +261,11 @@
 					"type": "recipe"
 				},
 				{
+					"title": "Run in a container",
+					"path": "docs/recipes/container.md",
+					"type": "recipe"
+				},
+				{
 					"title": "Overriding a repository method in a test",
 					"path": "docs/recipes/override-repository-method.md",
 					"type": "recipe"

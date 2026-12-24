@@ -760,6 +760,14 @@ export {
 } from "./std/runtime";
 export { StdStages } from "./std/stages";
 export { StdUseCases } from "./std/use-cases/index";
+export {
+	type HealthCheckClass,
+	type HealthCheckOptions,
+	healthCheckOf,
+	type ReadinessCheckClass,
+	type ReadinessCheckOptions,
+	readinessCheckOf,
+} from "./std/use-cases/probes";
 export type {
 	ArchiveMaker,
 	CreateMaker,

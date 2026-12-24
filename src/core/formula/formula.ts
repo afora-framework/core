@@ -3,6 +3,11 @@ import type { AnyRecordPlugin } from "../record/types/plugin.interface";
 import { Kind } from "../symbols/kind";
 import { isPlain } from "../use-case/steps/references";
 import { InvalidFormula } from "./exceptions";
+import {
+	checkedReasons,
+	checkedRequirements,
+	FORMULA_KEY_KINDS,
+} from "./requirements";
 import type {
 	AnyFormula,
 	FormulaOperation,
@@ -67,6 +72,8 @@ const SETTINGS = [
 	"plugins",
 	"options",
 	"keeps",
+	"requires",
+	"sensitive",
 	"give",
 	"events",
 	...PART_KEYS,
@@ -268,8 +275,18 @@ export function formulaOf<
 				`the option "${option}" must be an identifier other than ${RESERVED_OPTIONS.join(", ")}`,
 			);
 		}
-		if (!isPlain(spec) || spec.type !== "value" || spec.field === undefined) {
-			invalid(`the option "${option}" must be { type: "value", field }`);
+		const known =
+			isPlain(spec) &&
+			(spec.type === "value"
+				? spec.field !== undefined
+				: (spec.type === "key" || spec.type === "keys") &&
+					Array.isArray(spec.kinds) &&
+					spec.kinds.length > 0 &&
+					spec.kinds.every((kind) => FORMULA_KEY_KINDS.includes(kind)));
+		if (!known) {
+			invalid(
+				`the option "${option}" must be { type: "value", field }, or { type: "key" or "keys", kinds } with some of ${FORMULA_KEY_KINDS.join(", ")}`,
+			);
 		}
 	}
 	const parts = checkedParts(settings, invalid);
@@ -296,6 +313,7 @@ export function formulaOf<
 		}
 	}
 
+	const { requires, sensitive } = settings;
 	const formula: AnyFormula = Object.freeze({
 		[Kind]: "formula" as const,
 		name,
@@ -304,6 +322,12 @@ export function formulaOf<
 		plugins: Object.freeze([...plugins]),
 		options: Object.freeze({ ...options }),
 		keeps: Object.freeze([...keeps]),
+		...(requires === undefined
+			? {}
+			: { requires: checkedRequirements(requires, invalid) }),
+		...(sensitive === undefined
+			? {}
+			: { sensitive: checkedReasons(sensitive, invalid) }),
 	});
 	internals.set(formula, {
 		parts,

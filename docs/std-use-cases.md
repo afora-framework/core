@@ -152,6 +152,13 @@ When the entity has [formulas](formulas.md), the result also has their use cases
 | `emailLinkStart`       | `findByEmail`                                                  |                   | `{ email }`                                                                                 | `{ browser }`, sent as a cookie   |
 | `emailLinkSend`        | `findByEmail`; `links` too                                     |                   | the input of its job                                                                        | `{ done }`                        |
 | `emailLinkFinish`      | `findByEmail`; `create` too with `create`; `links` too         |                   | `{ token }`, and the cookie                                                                 | `{ <as>: entity }` and its tokens |
+| `passwordResetStart`   | `findByEmail`                                                  | `authenticatable` | `{ email }`                                                                                 | `{ done }`                        |
+| `passwordResetSend`    | `findByEmail`; `links` too                                     | `authenticatable` | the input of its job                                                                        | `{ done }`                        |
+| `passwordResetFinish`  | `findByEmail`, `patch` or `update`; `links` too                | `authenticatable`, versioned | `{ token, password }`                                                                       | `{ done }`                        |
+| `emailVerifyStart`     | `findByEmail`                                                  | `authenticatable`, `verifiable` | `{ email }`                                                                   | `{ done }`                        |
+| `emailVerifySend`      | `findById`, `findByEmail`; `links` too                         | `authenticatable`, `verifiable` | the input of its job                                                          | `{ done }`                        |
+| `emailVerifyFinish`    | `findById`, `findByEmail`, `patch` or `update`; `links` too | `authenticatable`, `verifiable`, versioned | `{ token }`, or `{ email, code, id? }`                                   | `{ done }`                        |
+| `changeEmail`          | `findById`                                                     | `authenticatable`, `verifiable` | `{ id, currentPassword, email }`                                              | `{ done }`                        |
 | `teamCreate`           | `create`, `findById`                                           |                   | as `create`                                                                                 | `{ <as>: entity }`                |
 | `teamInvite`           | `findById`                                                     |                   | `{ email, role }`                                                                           | `{ <as>: invitation }`            |
 | `teamInviteSend`       | `findById`                                                     |                   | the input of its job                                                                        | `{ done }`                        |
@@ -167,6 +174,10 @@ Those of a team are experimental, and need the option `team`: see [Teams](teams.
 The two of the API keys are experimental, take no hooks, and have options of their own, in [API keys](auth.md#api-keys): `scopes`, `prefix`, `maxLife` and [`team`](teams.md#the-api-keys-of-a-team).
 
 The three of the link sent by email are experimental, and have options of their own: `job`, `links`, `mail`, `url`, `verified` and others, in [A link sent by email](auth.md#a-link-sent-by-email). `emailLinkStart` takes `attempts`, `before`, `dependencies` and `throws`, and neither of the other two takes hooks. A `create` or a `register` of the same entity cannot take the key of `verified` from its input.
+
+The three of a forgotten password are experimental, and have options of their own: `job`, `links`, `token`, `attempts` and others, in [A forgotten password](auth.md#a-forgotten-password). Only `passwordResetStart` takes `before`, `dependencies` and `throws`.
+
+The four of a verified email are experimental, and have options of their own: `job`, `links`, `code`, `attempts` and others, in [A verified email](auth.md#a-verified-email). Only `emailVerifyStart` takes `before`, `dependencies` and `throws`.
 
 A use case whose repository lacks an action, or whose entity lacks a record plugin, is a type error at the call (`MissingRepositoryAction<"update">`, `MissingRecordPlugin<"publishable">`) and throws `UseCaseUnavailable` when the command is declared, with `details.missing`. So does an option the entity cannot satisfy: an unknown key or option, a required key in `omit`, a `set` on a key that is not a change key.
 
@@ -242,7 +253,7 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 | `token: { secret: { env }, ... }`                               | `login`, `refresh`; `logout`, `changePassword` for `versionFrom`              | experimental: the response gains a `token` (and a `refreshToken`, with `refresh`); `versionFrom` and `rotate` end sessions; see [Tokens and sessions](auth.md#tokens-and-sessions)                            |
 | `description`, `tags`, `deprecated`                             | all                                                                           | the metadata of the use case                                                                                                                                                                                  |
 | `limits: [{ max, per, window }]`                                | all                                                                           | experimental: a 429 past `max` calls in the `window`, see [Limiting calls](auth.md#limiting-calls)                                                                                                            |
-| `attempts: { max, window, by }`                                 | `login`, `emailLinkStart`                                                     | experimental: a 429 past `max` attempts in the `window`, by email, by a context key or both, see [Limiting attempts](auth.md#limiting-attempts)                                                               |
+| `attempts: { max, window, by }`                                 | `login`, `emailLinkStart`, `passwordResetStart`, `emailVerifyStart`, `changeEmail`, `emailVerifyFinish` with `code` | experimental: a 429 past `max` attempts in the `window`, by email, by a context key or both, see [Limiting attempts](auth.md#limiting-attempts)                                                               |
 | `errors: { notFound, conflict, invalid, owner }`                | all                                                                           | exception classes thrown in place of `UseCaseEntityNotFound` (404), `UseCaseEntityConflict` (409, `register`), `UseCaseInvalidCredentials` (401, `login`, `changePassword`); `owner` is `notFound` by default |
 | `as`                                                            | all but `list`                                                                | the response key that holds the entity, typed: `{ as: "post" }` gives `{ post }`                                                                                                                              |
 | `owner: { key?, context }`                                      | all but `login`, `refresh`; `logout` with `token.versionFrom` and `key: "id"` | the caller owns the entity, see below; `key: "id"` for an entity that is the caller (not for `create`, `register`)                                                                                            |
@@ -250,6 +261,8 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 | `computed: [...]`                                               | `create`                                                                      | keys the input does not take and `before` (which it needs) gives back, see [Computed keys](#computed-keys)                                                                                                    |
 | `values: { ... }`                                               | `create`, `register`                                                          | values the entity is built with, in place of taking them from the input                                                                                                                                       |
 | `relations: { <key>: { shared: true } }`                        | `create`, `register`                                                          | with `owner`, lets the input name an entity of `<key>` that another owner has, see below                                                                                                                      |
+| `verify: { job, expiresIn? }`                                   | `register`                                                                    | experimental: asks for the link that proves the email, see [A verified email](auth.md#a-verified-email) |
+| `verified: true`                                                | `login`                                                                       | experimental: a 403 (`EmailNotVerified`) until the email is verified, see [A verified email](auth.md#a-verified-email) |
 | `takesTokenKeys: true`                                          | `register`                                                                    | the input may take the keys a token is made from; only with an `access` that asks for `scopes`, see [Tokens and sessions](auth.md#tokens-and-sessions)                                                        |
 | `set: { ... }`                                                  | `publish`, `unpublish`, `archive`, `unarchive`                                | change keys set before the entity is stored, e.g. `{ status: "published" }`                                                                                                                                   |
 | `where: [key, ...]`                                             | `list`                                                                        | keys of the entity matched by equality: each becomes a required key of the input (a path parameter, for a route) and reaches `findPage` as a `where`, see [List by a key](#list-by-a-key)                     |
@@ -681,6 +694,31 @@ The type of `before` is the input and the computed keys, and it cannot give noth
 ## In an application
 
 A command registers the standard use cases it holds, under their names, so they are not listed in `useCases` (see [Applications](applications.md)); their repositories, the repositories of the entities they load and the errors given in options are checked like the dependencies and errors of any use case. Two use cases with the same name, e.g. `ctx.list(Posts)` and `ctx.list(Posts, { owner })`, conflict until one is given a `name`. `describe()` gives each `generic: { name, version, repository, options }`.
+
+## Health and readiness
+
+Two standard use cases are made for no repository: they are what a platform calls ([Run in a container](recipes/container.md)).
+
+```ts
+import { commandOf, healthCheckOf, outputOf, readinessCheckOf } from "@afora/core";
+
+const Probes = commandOf({
+	name: "Probes",
+	useCases: {
+		health: healthCheckOf(),
+		ready: readinessCheckOf({ timeoutMs: 1000 }),
+	},
+});
+const ProbeApi = outputOf({ name: "ProbeApi", commands: [Probes] });
+```
+
+`healthCheckOf` answers `GET /health` with 200 `{ "status": "ok" }` and asks nothing, so a database that is away does not make the platform restart the process.
+
+`readinessCheckOf` answers `GET /ready` with 200 `{ "status": "ready", "failed": [] }`, or 503 `{ "status": "unavailable", "failed": [...] }`. The application that registers it asks each of its providers: the default one (`default`, or its key in `providersOf`), those of `providersOf` (their keys) and one only a repository declares (the name of the repository). Each gets `timeoutMs`, 2000 by default, to answer its `ping`, so a database that hangs does not hang the check, and one still waiting is not asked again. A result is kept for one second. Queues, publishers and services are not checked. The answer has names only, never an error, an address or a credential; the log gets `readiness.failed` with the same names. Before `app.start()` and after `app.stop()` it answers 503 and names `application`.
+
+`drizzleProvider` and `dynamoDbProvider` have a `ping`. A provider without one is not asked, so write it in yours ([`IRepositoryProvider`](reference/api.md)) for readiness to cover it.
+
+Both are public (`access: { "public": true }`) unless `access` says otherwise, so an output with `access: { "required": true }` serves them. They take `name`, `route`, `access`, `description`, `tags` and `deprecated`, and no `limits`. Keep them in a command of their own, outside the context and the middleware of the rest.
 
 ## Limits
 

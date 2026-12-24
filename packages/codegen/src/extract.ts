@@ -25,6 +25,8 @@ import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
+import { isPasswordReset } from "./password-reset";
+import { canonicalProbe } from "./probes";
 import { describedDerive } from "./record-derive";
 import { describedSchedules } from "./schedules";
 import {
@@ -34,6 +36,7 @@ import {
 	type Spec,
 } from "./spec/types";
 import { describedTeams } from "./team";
+import { isEmailVerify } from "./verify-email";
 
 /** What `extractSpec` cannot know from an application. */
 export interface ExtractOptions {
@@ -931,6 +934,19 @@ export function extractSpec(
 		// A standard use case is given back as it was asked for, not as its steps.
 		// One made by a plugin of another catalog cannot be named in a spec:
 		// it is described by its steps, as a use case written by hand.
+		if (value.probe !== undefined) {
+			const { kind, timeoutMs } = value.probe;
+			return canonicalProbe({
+				generic: kind,
+				...(timeoutMs === undefined ? {} : { options: { timeoutMs } }),
+				...(value.description === undefined
+					? {}
+					: { description: value.description }),
+				tags: value.tags,
+				deprecated: value.deprecated,
+				...routing(value),
+			});
+		}
 		if (
 			value.generic !== undefined &&
 			genericUseCase(value.generic.name) !== undefined
@@ -969,9 +985,12 @@ export function extractSpec(
 				...(value.tags.length > 0 ? { tags: [...value.tags] } : {}),
 				...(value.deprecated ? { deprecated: true } : {}),
 				// The class of an email link has the cookie of the browser in its route
-				// too, which no declaration writes: the route is the one it was given.
+				// too, and those of a link have one when none is declared: the route is
+				// the one it was given.
 				...routing(
-					isEmailLink(value.generic.name)
+					isEmailLink(value.generic.name) ||
+						isPasswordReset(value.generic.name) ||
+						isEmailVerify(value.generic.name)
 						? { ...value, route: value.generic.options.route }
 						: value,
 				),
