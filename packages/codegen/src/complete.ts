@@ -270,7 +270,9 @@ function formulaWarnings({ spec, extended }: CompleteSpec): SpecIssue[] {
  * member the scopes of their role;
  * `holds_without_caller`, one whose steps ask for a scope of the caller
  * while its access is absent or public; `unknown_handled_exception`, a name
- * in the `on` of the `catch` of a `try` that no known exception has; and
+ * in the `on` of the `catch` of a `try` that no known exception has;
+ * `json_in_where`, a `json` that is a whole condition of a query, or that may
+ * not fit the key it is compared with; and
  * `read_then_write_without_transaction`: a use case of steps that checks a
  * value a `find` read (with an `ensure` other than `exists` or `absent`,
  * and not an `equals` or `notEquals` against `$context`, an owner check)

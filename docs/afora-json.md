@@ -719,7 +719,7 @@ The `where` of a `find` step, and of its `include`, takes a range for a key that
 }
 ```
 
-A range of a key without an order or of a sensitive one, an operator that does not go with it, a literal that is no date for a key that holds one, and a range in the `where` of a `patch` are `invalid_where`; an end of another type is `type_mismatch`. An end that is missing matches nothing, so `specWarnings` tells an end that is an optional key of the input (`optional_bound`).
+A range of a key without an order or of a sensitive one, an operator that does not go with it, a literal that is no date for a key that holds one, and a range in the `where` of a `patch` are `invalid_where`; an end of another type is `type_mismatch`. An end that is missing matches nothing, so `specWarnings` tells an end that is an optional key of the input (`optional_bound`). It also tells a `json` that is a whole `where`, or whose value may not fit the key it is compared with (`json_in_where`).
 
 A `where` also takes [`or` and `not`](repositories.md#or-and-not): `"or"` is a list of conditions written out, and `{ "not": <value> }` or `{ "not": { "in": [...] } }` goes on a key with one plain value. An `or` that is not a list, an empty branch, an `or` inside another and either of the two in a `patch` are `invalid_where`.
 

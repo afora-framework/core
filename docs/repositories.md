@@ -814,7 +814,7 @@ await Posts.findMany({ where: { status: { not: { in: ["draft", "archived"] } } }
 ```
 
 - **`or` has one level.** A branch takes what a `where` does (values, `in`, ranges, `not`) but another `or`. An entity that meets two branches comes once, in the order of the query. A list with no branches matches nothing, and an empty branch, which would match every entity, throws `InvalidRepositoryQuery`.
-- **`not` takes a key with one plain value**: a text, a number, a boolean, an enum or a date, sensitive ones included. It goes with no other operator on the same key. A value of another type would leave nothing out, so it throws `InvalidRepositoryQuery`, as an end of a [range](#ranges) does; a date with a time is given as in a range, and compared in the form afora writes.
+- **`not` takes a key with one plain value**: a text, a number, a boolean, an enum or a date, sensitive ones included. It goes with no other operator on the same key. A value of another type would leave nothing out, so it throws `InvalidRepositoryQuery`, as an end of a [range](#ranges) does; a date with a time is given as in a range, and leaves out the values stored in the form afora writes and those stored in the very form it was given.
 - **Missing values match nothing**, under `not` too: an entity without a value for the key is not in `{ not: "a" }`, and neither is any entity in `{ not: undefined }` or in `{ not: { in: ["a", undefined] } }`. There is no condition for "has no value" yet, so filter for it in your code.
 - **What a repository keeps out stays out.** The [tenant](#tenants), soft deletion and [expiry](#records-that-expire) hold beside the `or`, whatever its branches say.
 - **A key named `or`** of an entity is that key, and the repository of that entity has no such operator.

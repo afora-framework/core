@@ -41,16 +41,25 @@ const SCAN: RepositoryPlan = Object.freeze({ access: "scan" });
  * that is a `scan` makes the query one, and otherwise `access` is the
  * costliest of `branches`.
  *
- * With `ranges`, an index serves a query with ranges only when it is ordered
+ * With `ranges` as `"none"`, no index serves a query with an operator. With
+ * `ranges`, an index serves a query with ranges only when it is ordered
  * by the key of the only one, and the branches of an `or` are not read one by
  * one. It reads nothing, and expects a query `prepareQuery` checked.
  */
 export function planQuery(
-	repository: PlannedRepository,
+	given: PlannedRepository,
 	{ where, orderBy }: PlannedQuery = {},
 ): RepositoryPlan {
 	const first = orderBy?.[0]?.key;
 	const all = [...(where?.all ?? [])];
+	// Without its indexes, such a provider filters by an operator only what
+	// an id or a unique key finds.
+	const filtered =
+		(where?.any?.length ?? 0) > 0 || all.some(([, { kind }]) => kind === "not");
+	if (given.ranges === "none" && filtered) {
+		return planAll({ unique: given.unique }, all, first);
+	}
+	const repository = given;
 	const plan = planAll(repository, all, first);
 	if (plan !== SCAN || where?.any === undefined) return plan;
 	if (repository.ranges !== undefined && where.any.length > 0) return SCAN;

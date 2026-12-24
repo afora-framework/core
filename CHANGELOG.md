@@ -22,7 +22,7 @@
 
 ### `afora.json`
 
-- The `where` of a `find` step takes ranges, and the standard `list` takes `filter`. `validateSpec` checks the key, the operator and the ends (`invalid_where`, `type_mismatch`), and `specWarnings` tells an end that is an optional key of the input, which matches nothing when it is left out (`optional_bound`) (#659). A `json` of the input, or something inside one, given for a key that holds scalars is a `type_mismatch`: declare the input with the type of the key.
+- The `where` of a `find` step takes ranges, and the standard `list` takes `filter`. `validateSpec` checks the key, the operator and the ends (`invalid_where`, `type_mismatch`), and `specWarnings` tells an end that is an optional key of the input, which matches nothing when it is left out (`optional_bound`) (#659). A `json` of the input, or something inside one, given for a key that holds scalars is a `type_mismatch`: declare the input with the type of the key. `specWarnings` tells a `json` that comes from the context or from the result of a step, one in an `in`, and one that is a whole `where` or the whole `args` (`json_in_where`).
 - The `where` of a `find` step, and of its `include`, takes `or` and `not`, checked by `validateSpec` (`invalid_where`) (#661).
 
 ### Events

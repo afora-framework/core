@@ -1,5 +1,6 @@
 import { fieldsOfDecl } from "./graph";
 import { numericChangeKeysOf } from "./increment";
+import { isDeclaredJson } from "./json-where";
 import type { Field } from "./model";
 import { scopeOfRepository } from "./repository-scope";
 import type { Decl, issue, Scope } from "./scope";
@@ -33,7 +34,13 @@ import {
 } from "./step-types";
 import { isComputedValue, isLiteralEscape, parseReference } from "./use-case";
 import { instanceFieldsOf, isViewValue, sourceOf } from "./views";
-import { checkOperators, conditionsIn, jsonInputOf } from "./where-operators";
+import {
+	checkOperators,
+	conditionsIn,
+	holdsScalar,
+	jsonInputOf,
+	referencesIn,
+} from "./where-operators";
 
 type Json = Readonly<Record<string, unknown>>;
 type Path = readonly (string | number)[];
@@ -55,6 +62,8 @@ interface StepTypesContext {
 		at: Path,
 		meant?: Parameters<typeof issue>[3],
 	) => void;
+	/** Told a condition that is valid and may not be the one its author meant. */
+	readonly warn?: (message: string, at: Path) => void;
 }
 
 const string = typeOfName("string");
@@ -353,17 +362,50 @@ function queryTypesOf(field: StepType, scope: Scope): readonly StepType[] {
 	return [field, field.list ? listOfType(id) : id];
 }
 
-/** Checks that `value`, compared with `key`, is no `json` of the input, which may be an object. */
+/** Tells of `value`, a whole condition of a query, when it is one `json`. */
+function checkWholeWhere(
+	value: unknown,
+	at: Path,
+	context: StepTypesContext,
+): void {
+	if (!isDeclaredJson(value, context)) return;
+	context.warn?.(
+		`"${value}" is json and is taken as it is, so whoever gives it chooses the keys and the operators of the query, and every row they reach. Write the conditions out, each with a value of its own type.`,
+		at,
+	);
+}
+
+/**
+ * Checks that `value`, compared with `key`, is no `json` of the input, which
+ * may be an object. One that comes from elsewhere, or in the list of an `in`,
+ * is told as a warning.
+ */
 function checkComparable(
 	value: unknown,
 	key: string,
 	entity: Decl,
 	at: Path,
-	{ scope, roots, fail }: StepTypesContext,
+	context: StepTypesContext,
 ): void {
+	const { scope, roots, fail } = context;
 	const input = roots.get("input");
 	const given = jsonInputOf(value, { entity, key, scope, input });
-	if (given === undefined) return;
+	if (given === undefined) {
+		if (!holdsScalar(entity, key, scope)) return;
+		const among =
+			isObject(value) && Object.keys(value).join() === "in" ? value.in : value;
+		const json = (Array.isArray(among) ? among : [among])
+			.flatMap(referencesIn)
+			.find((text) => isDeclaredJson(text, context));
+		if (json === undefined) return;
+		context.warn?.(
+			among === value
+				? `"${json}" is json, which may hold an object, and "${key}" is compared with a value: the step fails when it is one. Declare it with the type of "${key}".`
+				: `"${json}" is json, and the "in" of "${key}" takes a list of its values: the step fails with anything else. Declare it as a list of the type of "${key}".`,
+			at,
+		);
+		return;
+	}
 	fail(
 		"type_mismatch",
 		`"${given}" does not fit here: it is json, which may hold an object, and "${key}" is compared with a value. Declare it in the input with the type of "${key}".`,
@@ -433,6 +475,7 @@ function checkWhere(
 	written: boolean,
 	context: StepTypesContext,
 ): void {
+	checkWholeWhere(where, at, context);
 	if (!isObject(where) || isLiteralEscape(where)) return;
 	const known = Object.keys(instanceFieldsOf(entity));
 	for (const { conditions, path } of conditionsIn(where, known)) {
@@ -479,6 +522,7 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 	const entity = entityOf(repository, context);
 	const first = Array.isArray(step.args) ? step.args[0] : undefined;
 	const at = ["args", 0];
+	if (entity !== undefined) checkWholeWhere(step.args, ["args"], context);
 	if (entity !== undefined && first !== undefined) {
 		const key = keyOfRead(action, entity);
 		if (key !== undefined) {
@@ -493,6 +537,7 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 			);
 			checkComparable(first, key, entity, at, context);
 		} else if (typeof first === "string") {
+			checkWholeWhere(first, at, context);
 			// A text that is no reference is told with the query.
 			if (first.startsWith("$"))
 				checkFit(first, maybe(QUERY_TYPE), at, context);
@@ -511,6 +556,7 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 	)) {
 		const child = entityOf(name, context);
 		if (child === undefined || !isObject(options)) continue;
+		checkWholeWhere(options.where, ["include", name, "where"], context);
 		if (!isObject(options.where) || isLiteralEscape(options.where)) continue;
 		const known = Object.keys(instanceFieldsOf(child));
 		for (const { conditions, path } of conditionsIn(options.where, known)) {

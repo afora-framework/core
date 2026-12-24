@@ -324,20 +324,24 @@ function conditionOf(
 		if (isMissingValue(list)) return { kind: "nothing" };
 		if (reading.unknown?.(list)) return { kind: "not", values: [] };
 		if (!Array.isArray(list)) return fail(`"in" of "${key}" takes a list.`);
-		const values = list.map((one) => {
-			if (isMissingValue(one) || reading.unknown?.(one)) return one;
+		const values = list.flatMap((one) => {
+			if (isMissingValue(one) || reading.unknown?.(one)) return [one];
 			const value = map(key, one);
-			if (isMissingValue(value)) return value;
+			if (isMissingValue(value)) return [value];
 			// One of another type would leave nothing out, without a word.
 			const excluded = excludedOf(value, shape);
 			return "expected" in excluded
 				? fail(`"not" of "${key}" takes ${excluded.expected}.`)
-				: excluded.value;
+				: // Equality compares a date and time as it is given, so a row
+					// stored in that form is left out too.
+					typeof value === "string" && value !== excluded.value
+					? [value, excluded.value]
+					: [excluded.value];
 		});
 		// A value that is missing would let through the rows it was to leave out.
 		return values.some(isMissingValue)
 			? { kind: "nothing" }
-			: { kind: "not", values };
+			: { kind: "not", values: [...new Set(values)] };
 	}
 	if (shape.order === undefined) {
 		return fail(`"${key}" has no order, so it takes no range.`);

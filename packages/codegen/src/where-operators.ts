@@ -233,8 +233,12 @@ export function checkOperators(value: unknown, check: OperatorCheck): boolean {
 	return true;
 }
 
+/** Whether an object given for `key` of `entity` in a `where` can only be an operator. */
+export const holdsScalar = (entity: Decl, key: string, scope: Scope): boolean =>
+	orderedOf(fieldOf(entity, key), scope)?.scalar === true;
+
 /** The references a value of a `where` may be: itself, or what a `coalesce` gives. */
-function referencesIn(value: unknown): readonly string[] {
+export function referencesIn(value: unknown): readonly string[] {
 	if (typeof value === "string") return [value];
 	if (!isObject(value)) return [];
 	const given = isObject(value.expr) ? value.expr : value;
@@ -264,7 +268,7 @@ export function jsonInputOf(
 	},
 ): string | undefined {
 	if (input === undefined) return undefined;
-	if (orderedOf(fieldOf(entity, key), scope)?.scalar !== true) return undefined;
+	if (!holdsScalar(entity, key, scope)) return undefined;
 	return referencesIn(value).find((text) => {
 		const [root, ...path] = text.split(".");
 		return (

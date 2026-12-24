@@ -1240,6 +1240,8 @@ export function checkUseCase(
 	scope: Scope,
 	inline: InlineChecker,
 	issues: SpecIssue[],
+	/** Told what is valid, but most likely not what its author meant. */
+	warn?: (message: string, at: Path) => void,
 ): void {
 	const path: Path = ["useCases", decl.name];
 	const { spec } = decl;
@@ -1465,6 +1467,7 @@ export function checkUseCase(
 		errors,
 		issues,
 		inline,
+		...(warn && { warn }),
 	});
 }
 
@@ -1513,6 +1516,7 @@ interface StepsContext {
 	readonly errors: readonly string[];
 	readonly issues: SpecIssue[];
 	readonly inline: InlineChecker;
+	readonly warn?: (message: string, at: Path) => void;
 }
 
 function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
@@ -2516,6 +2520,7 @@ function checkList(
 			: checkStepTypes(kind, step, {
 					...ctx,
 					names: seen,
+					warn: (message, at) => ctx.warn?.(message, [...here, ...at]),
 					fail: (code, message, at, meant) => {
 						if (!wrong.some((path) => isWithin(path, at) || isWithin(at, path)))
 							fail(code, message, at, meant);
