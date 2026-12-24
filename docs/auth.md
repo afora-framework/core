@@ -54,10 +54,11 @@ class PublishPostByDecorator extends useCaseOf({
 | `{ owner: { input } }`            | A caller whose `subject` equals the input key `input` (a scalar key), as its property handles it.            |
 | `{ owner: { input, claim } }`     | A caller whose claim `claim` equals that input key (a tenant, say).                                          |
 | `{ context: { key: … } }`         | Any authenticated caller; the context key is filled from it (see below).                                     |
+| `{ verified: true }`              | A caller whose email is [verified](#a-verified-email). Experimental.                                         |
 
 The options combine, and all of them must hold. `public: true` takes no other option. A declaration that does not fit the input throws `InvalidUseCaseDeclaration` when the use case is declared, as does a class whose `@Access` says something else than the access it already has. `PublishPost.access` is the frozen declaration, `app.describe().useCases.PublishPost.access` and `afora.json` carry it.
 
-**The caller** is a `Principal`: `{ subject, scopes, tenants?, claims? }`. `scopes` are the ones held everywhere, `tenants` those held in each [tenant](#access-per-tenant). The sink that receives a request makes it from the credentials (a bearer token, a cookie) and passes it with the call; see the package of each sink for how it authenticates. A call with no principal is an anonymous one.
+**The caller** is a `Principal`: `{ subject, scopes, tenants?, claims?, emailVerified? }`. `scopes` are the ones held everywhere, `tenants` those held in each [tenant](#access-per-tenant). The sink that receives a request makes it from the credentials (a bearer token, a cookie) and passes it with the call; see the package of each sink for how it authenticates. A call with no principal is an anonymous one.
 
 **`context`** fills keys of the [context](use-cases.md#context-and-metadata) of the call from the caller: `"subject"`, `"scopes"` or `"claims.<name>"`. The value replaces whatever the request sent for that key, so a use case that reads `this.context.userId` reads who was authenticated, never a header a client chose. A key the context of the operation does not declare throws `InvalidOutputStage` when the output is declared. This is also how the ownership of the [standard use cases](std-use-cases.md) is tied to the caller: their `owner: { context: "userId" }` option compares a field of the stored entity with that context key, inside the use case, with the one read it already makes.
 
@@ -215,8 +216,9 @@ The check is made once per operation, when the output is declared, and runs insi
 | A scope is missing (`details.scopes`)                                            | `Forbidden`       | 403    |
 | `access.tenant`, and no tenant in the call, or another one in a use case it runs | `Forbidden`       | 403    |
 | The caller is not the owner                                                      | `Forbidden`       | 403    |
+| `access.verified`, and the email of the caller is not verified                   | `EmailNotVerified` | 403   |
 
-Both are exceptions of the `Output` layer, served as `application/problem+json` like any other; `details.reason` of `Forbidden` is `"scope"`, `"tenant"` or `"owner"` (and `"limit"`, of [Limiting calls](#limiting-calls)). The check comes before the input is validated, so an anonymous caller learns nothing about the input of a protected operation. Over HTTP, who calls is asked before the body is read: without a caller the answer is 401 whatever the body, while scopes, the tenant and the owner are checked once it was read, so a known caller without the scope gets the 400 of a body that is not valid JSON. In these cases the body is read first: on Fastify, whose own 413, 415 and 400 for a body it cannot read come before; on Elysia, for a body that is not `multipart/form-data`; on a route of [`webhooks`](outputs.md#webhooks), whose signature covers the bytes and is checked before the caller; and in an operation whose `invoke` a [transform](outputs.md) wraps or replaces, which asks by itself. Only the owner key is parsed, by its own property, once the caller is authenticated and has the scopes.
+They are exceptions of the `Output` layer, served as `application/problem+json` like any other; `details.reason` of `Forbidden` is `"scope"`, `"tenant"` or `"owner"` (and `"limit"`, of [Limiting calls](#limiting-calls)). The check comes before the input is validated, so an anonymous caller learns nothing about the input of a protected operation. Over HTTP, who calls is asked before the body is read: without a caller the answer is 401 whatever the body, while scopes, the tenant and the owner are checked once it was read, so a known caller without the scope gets the 400 of a body that is not valid JSON. In these cases the body is read first: on Fastify, whose own 413, 415 and 400 for a body it cannot read come before; on Elysia, for a body that is not `multipart/form-data`; on a route of [`webhooks`](outputs.md#webhooks), whose signature covers the bytes and is checked before the caller; and in an operation whose `invoke` a [transform](outputs.md) wraps or replaces, which asks by itself. Only the owner key is parsed, by its own property, once the caller is authenticated and has the scopes.
 
 - **It fails closed.** A sink that passes no principal gets a 401 from every operation with an `access` other than `public`. Adding `access` to a use case served by a sink with no authentication configured closes that operation.
 - **A call in process is trusted.** `new UseCase(input).execute()`, `app.run(...)` and `command.run(...)` are your own code and are not checked: the boundary is the output.
@@ -309,7 +311,7 @@ export const BoxOffice = commandOf({
 
 ## In the OpenAPI document
 
-With `security.schemes` in the options of the sink, an operation with an `access` gets its `security` from the declaration: the `default` scheme, else the only scheme, with the declared `scopes`. `{ public: true }` is `security: []` under a `default`. Each such operation documents a `401`, and a `403` when it declares `scopes` or an `owner`. An operation whose `limits` count per a claim, a key of the input or a key of the context documents a `403` too, also when it is public: a [blank value](#limiting-calls) is refused with one. An entry in `security.operations` still documents an operation by hand, but `false` on an operation with an `access` throws `InvalidOutputStage`: the document would call public what the output refuses.
+With `security.schemes` in the options of the sink, an operation with an `access` gets its `security` from the declaration: the `default` scheme, else the only scheme, with the declared `scopes`. `{ public: true }` is `security: []` under a `default`. Each such operation documents a `401`, and a `403` when it declares `scopes`, an `owner` or `verified`. An operation whose `limits` count per a claim, a key of the input or a key of the context documents a `403` too, also when it is public: a [blank value](#limiting-calls) is refused with one. An entry in `security.operations` still documents an operation by hand, but `false` on an operation with an `access` throws `InvalidOutputStage`: the document would call public what the output refuses.
 
 ## Changing a password
 
@@ -1017,9 +1019,239 @@ Give `login` and `refresh` the same `token.versionFrom`. The page of `url` posts
 ```
 <!-- /card -->
 
+### A verified email
+
+**Experimental.** An account made with `register` has an email nobody proved to have. The record plugin `verifiable` adds the optional key `emailVerifiedAt` and the getter `isEmailVerified`, and four standard use cases set it, with a link or a short code sent to the address:
+
+1. **`emailVerifyStart`** takes `{ email }`, asks a [job](jobs.md) for the message and answers `{ done: true }`.
+2. **`emailVerifySend`** is what that job runs. It makes the token, or the code, stores its digest and sends it, when the email has an account that is not verified yet.
+3. **`emailVerifyFinish`** takes `{ token }` from the page the link opens, or `{ email, code }`, uses it once and answers `{ done: true }`.
+4. **`changeEmail`** takes `{ id, currentPassword, email }`. The account keeps its address until `emailVerifyFinish` gets what was sent to the new one, and a notice goes to the current one.
+
+The plugin is a choice of each entity: `authenticatable` alone adds no key, so an application that does not ask for it has no migration to run. In one that does, the column is optional, and an account stored without it is not verified.
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	repositoryOf,
+	StdUseCases,
+	useCaseOf,
+} from "@afora/core";
+import { deliveriesOf, Delivery } from "@afora/core/experimental";
+import { hono } from "@afora/hono";
+import { Mail } from "@afora/mail";
+import { smtpMail } from "@afora/mail/smtp";
+
+class Reader extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "Reader", plugins: (ctx) => [ctx.authenticatable, ctx.verifiable] },
+) {}
+const Readers = repositoryOf({
+	entity: Reader,
+	actions: ["findById", "findByEmail", "create", "patch"],
+});
+
+// One row for each account and purpose: its last link.
+class EmailLink extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "EmailLink", versioned: true, plugins: (ctx) => [ctx.accountLink] },
+) {}
+const EmailLinks = repositoryOf({
+	entity: EmailLink,
+	actions: ["findBySlot", "findByDigest", "create", "update"],
+});
+
+const SendVerification = StdUseCases.context.emailVerifySend(Readers, {
+	name: "SendVerification",
+	links: EmailLinks,
+	mail: Mail,
+	url: { env: "VERIFY_PAGE" }, // https://app.example/verify
+});
+
+const secret = { env: "JWT_SECRET" } as const;
+const attempts = {
+	max: 5,
+	window: { minutes: 15 },
+	by: ["email", "context.address"],
+} as const;
+
+class Subscribe extends useCaseOf({
+	name: "Subscribe",
+	blueprint: blueprintOf((ctx) => ({ plan: ctx.string })),
+	response: blueprintOf((ctx) => ({ plan: ctx.string })),
+	route: { method: "post", path: "/subscription" },
+	access: { verified: true }, // 403 until the email is verified
+	steps: [{ return: { plan: "$input.plan" } }],
+}) {}
+
+const Accounts = commandOf({
+	name: "Accounts",
+	useCases: (ctx) => ({
+		register: ctx.register(Readers, {
+			omit: ["emailVerifiedAt"],
+			verify: { job: "sendVerification" },
+			route: { method: "post", path: "/readers" },
+			access: { public: true },
+		}),
+		login: ctx.login(Readers, {
+			token: { secret },
+			route: { method: "post", path: "/login" },
+			access: { public: true },
+		}),
+		startVerification: ctx.emailVerifyStart(Readers, {
+			job: "sendVerification",
+			attempts,
+			route: { method: "post", path: "/email/verification" },
+			access: { public: true },
+		}),
+		finishVerification: ctx.emailVerifyFinish(Readers, {
+			links: EmailLinks,
+			route: { method: "post", path: "/email/verified" },
+			access: { public: true },
+		}),
+		changeEmail: ctx.changeEmail(Readers, {
+			job: "sendVerification",
+			attempts,
+			owner: { key: "id", context: "userId" },
+			route: { method: "post", path: "/email" },
+			access: { context: { userId: "subject" } },
+		}),
+		subscribe: Subscribe,
+	}),
+});
+
+const Deliveries = deliveriesOf();
+
+export const App = applicationOf({
+	name: "readers",
+	provider: inMemoryProvider(),
+	entities: { Reader, EmailLink, Delivery },
+	repositories: { Readers, EmailLinks, Deliveries },
+	useCases: { SendVerification },
+	commands: { Accounts },
+	outputs: {
+		Http: outputOf({
+			name: "Http",
+			commands: [Accounts],
+			pipe: [
+				hono({
+					auth: { jwt: { secret }, verified: { repository: "Readers" } },
+					// The header your proxy writes, replacing what the caller sent.
+					context: { headers: { address: "x-real-ip" } },
+				}),
+			],
+		}),
+	},
+	services: {
+		mail: smtpMail({ host: "smtp.example.com", from: "door@app.example" }),
+	},
+	delivery: { repository: Deliveries },
+	jobs: { sendVerification: { run: SendVerification } },
+});
+```
+
+**`access: { verified: true }`** is for a caller whose email is verified. Any other gets a 403, `EmailNotVerified`, a name of its own, so that a client can offer to send the link again. It is checked after the scopes and the owner, and is in the OpenAPI document, in `describe()` and in `afora.json`.
+
+- **The sink says who is verified.** `auth.verified: { repository }` of an HTTP sink names the repository of the accounts, as [`auth.check`](#checking-the-token-on-each-request) does. It reads the account of the caller on each request of an operation that asks, and of no other, so a verification counts at once, with the same token.
+- **It fails closed.** An output that serves such an operation is refused when it is built if nothing says who is verified, or if the entity named lacks the plugin. An account that is gone, a caller with an [API key](#api-keys) and one that nobody vouches for are not verified. An `authenticator` of yours may say it with `emailVerified: true` in the principal; with `auth.verified`, what is stored decides. `mcpTools` has no `auth.verified`: say it in an authenticator.
+- **`login` with `verified: true`** refuses an account with the same 403 until it is verified, and only once the password matched, so it tells nothing to anyone else.
+
+What the link and the code hold to:
+
+- **The answer does not say who has an account.** `emailVerifyStart` reads no account, as the [reset](#a-forgotten-password) does. `changeEmail` answers the same when another account has the new address: the job sends nothing there.
+- **Each works once, for a limited time, and only the last one asked for works.** The database has the SHA-256 of the token or of the code, and no job, log or span has either. A link of a verification does nothing in a change nor in a reset. The refusal is always the same 401 (`UseCaseInvalidCredentials`).
+- **What changed since ends them.** The link of a verification is of the address it was sent to. That of a change ends when the address or the password of the account changes: whoever did not ask for the change cancels it with a new password.
+- **The new address is compared again when it is written.** If another account took it meanwhile, the change is refused and the old address stays.
+- **A code is short, so its tries are few.** With `code: true` in `emailVerifySend` and in `emailVerifyFinish`, the message has six digits. `emailVerifyFinish` then needs `attempts` by `"email"`, with a `max` of 10 at most and a `window` of 15 minutes at least, and a code lives an hour at most. Prefer the link where you can: its token cannot be guessed.
+- **Only these use cases write the key.** An input that takes `emailVerifiedAt` is refused at declaration: leave it out with `omit`. So is an entity with `email` in its `change`, whose address an update could replace. A method of yours that sets `email` must clear `emailVerifiedAt` too.
+
+| Option                         | Of                      | Does                                                                                                                                        |
+| ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verify: { job, expiresIn? }`  | `register`              | asks for the link of the new account                                                                                                        |
+| `verified: true`               | `login`                 | refuses an account whose email is not verified                                                                                              |
+| `job`                          | start and `changeEmail` | the job of the application that runs `emailVerifySend`                                                                                      |
+| `expiresIn`                    | start and `changeEmail` | the life of the link: `{ days: 1 }` by default and 7 days at most for a verification, `{ hours: 1 }` and 1 day at most for a change          |
+| `attempts`                     | start, `changeEmail`, and finish with `code` | required, by `"email"`: how many requests, or tries, are answered in a window of time                                  |
+| `owner`                        | `changeEmail`           | `{ key: "id", context }`: the account is the caller                                                                                         |
+| `links`                        | send and finish         | a repository of an entity with the plugin `accountLink`, `versioned: true` and no other required key; the one of a reset will do             |
+| `code: true`                   | send and finish         | six digits in place of the link                                                                                                             |
+| `mail`, `url`                  | send                    | the mail service and the page, which `code` does not take                                                                                   |
+| `from`, `subject`, `text`      | send                    | the message; `text` has `{link}`, or `{code}`, where it goes                                                                                |
+| `noticeSubject`, `noticeText`  | send                    | the notice to the current address, which opens nothing                                                                                      |
+
+**What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration. Neither a [link to sign in](#a-link-sent-by-email) nor a reset marks the email as verified. A change of email ends no session.
+
+<!-- card: verified-email | keywords: verify email, verified, confirm email, confirmation, emailVerifiedAt, code, change email, new email, activation, EmailNotVerified, 403 | names: User=entity, Link=entity, Users=repository, Links=repository, Register=useCase, StartVerify=useCase, SendVerify=useCase, FinishVerify=useCase -->
+A sink that serves `"access": { "verified": true }` needs `"auth": { "verified": { "repository": "Users" } }` beside its `jwt`. The page of `url` posts the `token` after its `#`. `changeEmail` takes a `job` too.
+
+```json afora:partial
+{
+	"entities": {
+		"User": {
+			"fields": {},
+			"plugins": ["authenticatable", "verifiable"]
+		},
+		"Link": {
+			"fields": {},
+			"plugins": ["accountLink"],
+			"versioned": true
+		}
+	},
+	"repositories": { "Links": { "entity": "Link" } },
+	"services": { "mail": { "import": "./mail.ts#mail" } },
+	"delivery": {},
+	"jobs": { "sendVerify": { "run": "SendVerify" } },
+	"useCases": {
+		"Register": {
+			"generic": "register",
+			"repository": "Users",
+			"options": {
+				"omit": ["emailVerifiedAt"],
+				"verify": { "job": "sendVerify" }
+			},
+			"access": { "public": true }
+		},
+		"StartVerify": {
+			"generic": "emailVerifyStart",
+			"repository": "Users",
+			"options": {
+				"job": "sendVerify",
+				"attempts": {
+					"max": 5,
+					"window": { "minutes": 15 },
+					"by": ["email", "context.address"]
+				}
+			},
+			"access": { "public": true }
+		},
+		"SendVerify": {
+			"generic": "emailVerifySend",
+			"repository": "Users",
+			"options": {
+				"links": "Links",
+				"mail": "mail",
+				"url": "https://app.example/verify"
+			}
+		},
+		"FinishVerify": {
+			"generic": "emailVerifyFinish",
+			"repository": "Users",
+			"options": { "links": "Links" },
+			"access": { "public": true }
+		}
+	}
+}
+```
+<!-- /card -->
+
 ### Limiting attempts
 
-**Experimental.** `login`, `emailLinkStart` and `passwordResetStart` take `attempts`: how many a caller may make in a window of time. Past it the answer is a 429, `UseCaseLimitReached`, until the window ends.
+**Experimental.** `login`, `emailLinkStart`, `passwordResetStart`, `emailVerifyStart`, `changeEmail` and an `emailVerifyFinish` of codes take `attempts`: how many a caller may make in a window of time. Past it the answer is a 429, `UseCaseLimitReached`, until the window ends.
 
 ```ts
 import {

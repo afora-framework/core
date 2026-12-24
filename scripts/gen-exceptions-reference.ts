@@ -62,6 +62,8 @@ const HANDLING: Record<string, string> = {
 	DuplicateOperation: `${DECLARATION} Give each operation its own id.`,
 	Forbidden:
 		"An output answers 403. In your own code, check the scopes or the owner before calling, or let it through.",
+	EmailNotVerified:
+		"An output answers 403. Offer to send the verification again (`emailVerifyStart`), and call once the email is verified.",
 	EntityHoldsFile:
 		"Store where the file went (a URL, a storage key) in the entity, and keep the file in the input of the use case.",
 	ImmutableEntityKey: `${BUG} The identity keys are set by the entity and the repository.`,
@@ -209,7 +211,7 @@ const HANDLING: Record<string, string> = {
 	UseCaseInvalidCredentials:
 		"An output answers 401. Do not tell the caller which part did not match.",
 	UseCaseLimitReached:
-		"An output answers 429 with `Retry-After`. Wait `details.retryAfter` seconds. `details.code` says which limit it was: `too_many_attempts` for the `attempts` of `login`, `emailLinkStart` and `passwordResetStart`, `limit_reached` for the `limits` of a use case.",
+		"An output answers 429 with `Retry-After`. Wait `details.retryAfter` seconds. `details.code` says which limit it was: `too_many_attempts` for the `attempts` of `login` and of the use cases that send an email or take a code, `limit_reached` for the `limits` of a use case.",
 	UseCaseUnavailable: `${DECLARATION} Add the action to the repository, or the record plugin to the entity.`,
 };
 
