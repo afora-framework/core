@@ -84,7 +84,7 @@ export function checkAccountWrite(
 }
 
 /** The use cases that give refresh tokens. */
-const ISSUERS = ["login", "refresh", "emailLinkFinish"];
+const ISSUERS = ["login", "refresh", "emailLinkFinish", "loginVerify"];
 
 /** The token version key of `options.token`, if it names one. */
 const versionKeyOf = ({ options }: Json): unknown =>

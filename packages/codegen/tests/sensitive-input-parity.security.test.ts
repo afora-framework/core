@@ -30,7 +30,7 @@ const accessOf = (name: string): object => {
 	if (["teamInvitations", "teamJoin", "teamCreate"].includes(name)) {
 		return { access: { context: { userId: "subject" } } };
 	}
-	if (isSessions(name) || name === "changeEmail") {
+	if (isSessions(name) || isTotp(name) || name === "changeEmail") {
 		return { access: { context: { userId: "subject" } } };
 	}
 	return name === "apiKeyCreate" || name.startsWith("team") ? { access } : {};
@@ -77,6 +77,12 @@ const ACTIONS = [
 ] as const;
 
 const mine = { key: "subject", context: "userId" };
+const { by: _by, ...tries } = attempts;
+const ofCaller = {
+	factors: "Factors",
+	attempts: tries,
+	owner: { key: "id", context: "userId" },
+};
 
 /** The options of each use case, as a spec gives them; names stand for declarations. */
 const OPTIONS: Record<string, Any> = {
@@ -129,6 +135,11 @@ const OPTIONS: Record<string, Any> = {
 		attempts,
 		owner: { key: "id", context: "userId" },
 	},
+	loginVerify: { factors: "Factors", attempts: tries },
+	totpStart: { ...ofCaller, issuer: "Shop" },
+	totpConfirm: ofCaller,
+	totpStop: ofCaller,
+	totpRecovery: ofCaller,
 	sessionList: { owner: mine },
 	sessionRevoke: { owner: mine },
 	sessionRevokeAll: { owner: mine },
@@ -154,6 +165,11 @@ const ROUTES: Record<string, object> = {
 	emailVerifyStart: { method: "post", path: "/verify" },
 	emailVerifyFinish: { method: "post", path: "/verify/finish" },
 	changeEmail: { method: "post", path: "/email" },
+	loginVerify: { method: "post", path: "/login/verify" },
+	totpStart: { method: "post", path: "/totp" },
+	totpConfirm: { method: "post", path: "/totp/confirm" },
+	totpStop: { method: "post", path: "/totp/stop" },
+	totpRecovery: { method: "post", path: "/totp/codes" },
 };
 /** The keys of an input that are not the entity's, and hold no secret. */
 const OWN: Record<string, readonly string[]> = {
@@ -170,6 +186,7 @@ const OWN: Record<string, readonly string[]> = {
 	teamRemove: ["memberId"],
 };
 const isKeys = (name: string) => name.startsWith("apiKey");
+const isTotp = (name: string) => name.startsWith("totp");
 const isSessions = (name: string) => name.startsWith("session");
 const pluginsOf = (name: string): readonly string[] =>
 	isKeys(name) ? ["apiKey"] : isSessions(name) ? ["session"] : PLUGINS;
@@ -247,6 +264,10 @@ function inCore(
 		entity: entity("AccountLink", ["accountLink"]),
 		actions: ["findBySlot", "findByDigest", "create", "update"],
 	});
+	const Factors = (repositoryOf as Any)({
+		entity: entity("Factor", ["secondFactor"]),
+		actions: ["findBySubject", "findByChallenge", "create", "update"],
+	});
 	const People = repository(Person, []);
 	const Members = (repositoryOf as Any)({
 		entity: Member,
@@ -268,6 +289,7 @@ function inCore(
 		Sessions,
 		Links,
 		AccountLinks,
+		Factors,
 		mail,
 	};
 	if (name.startsWith("team")) {

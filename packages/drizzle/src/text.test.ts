@@ -573,7 +573,7 @@ for (const [name, open] of Object.entries(stores)) {
 			expect(error.details.reason).toContain('no column "name_folded"');
 		});
 
-		it("a table of your own keeps it in <column>_folded, and is refused without (#660)", async () => {
+		it("a table of your own keeps it only for the keys the provider declares (#660)", async () => {
 			const store = await open();
 			const columns = (kind: typeof lite.text | typeof pg.text) => ({
 				id: (kind as typeof lite.text)().primaryKey(),
@@ -602,11 +602,65 @@ for (const [name, open] of Object.entries(stores)) {
 							...(columns(pg.text) as never as Record<string, never>),
 							points: pg.integer(),
 						});
-			const { People } = appOf(providerOn(store, table, {})).repositories;
+			const rows = () =>
+				store.all(
+					"SELECT full_name_folded, secret_folded FROM own ORDER BY id",
+				);
+			// Until the provider declares it, the column is the application's: no
+			// write gives it a folded text, whatever a repository declares.
+			const before = providerOn(store, table, {});
+			for (const options of [{}, undefined]) {
+				const Old = appOf(before, options).repositories.People;
+				const old = await Old.create({ tenant: "t", name: "Ó", points: 1 });
+				await Old.update(old);
+				await Old.patch(old.id, { name: "Ú" });
+				await Old.increment(old.id, { points: 1 });
+				expect(await rows()).toEqual([
+					{ full_name_folded: null, secret_folded: null },
+				]);
+				await store.run("UPDATE own SET full_name_folded = 'mine'");
+				const context = { entity: Person, name: "People" } as never;
+				expect(await before.fillText?.(context)).toBeUndefined();
+				expect((await rows())[0]?.full_name_folded).toBe("mine");
+				if (options === undefined) {
+					const refused = await reasonOf(
+						Old.count({ where: { name: { contains: "e" } } }),
+					);
+					expect(refused).toBeInstanceOf(InvalidRepositoryQuery);
+					expect(refused.details.reason).toContain("drizzleProvider");
+				}
+				await store.run("DELETE FROM own");
+			}
+
+			const { People } = appOf(
+				providerOn(store, table, { text: { Person: ["name"] } }),
+			).repositories;
 			await People.create({ tenant: "t", name: "É", secret: "Shh" });
-			expect(
-				await store.all("SELECT full_name_folded, secret_folded FROM own"),
-			).toEqual([{ full_name_folded: "e", secret_folded: null }]);
+			expect(await rows()).toEqual([
+				{ full_name_folded: "e", secret_folded: null },
+			]);
+			for (const [given, message] of [
+				[["name"], "Expected text"],
+				[{ Other: ["name"] }, "not in tables"],
+				[{ Person: "name" }, "a list of keys"],
+			] as const)
+				expect(() =>
+					providerOn(store, table, { text: given as never }),
+				).toThrow(message);
+			for (const [key, message] of [
+				["other", "no column of the table"],
+				["secret", "sensitive"],
+				["points", "does not hold a text"],
+				["nick", 'no column "nick_folded"'],
+			] as const) {
+				const wrong = await reasonOf(
+					appOf(
+						providerOn(store, table, { text: { Person: [key] } }),
+						{},
+					).repositories.People.count(),
+				);
+				expect(wrong.details.reason).toContain(message);
+			}
 			expect(await People.count({ where: { name: { contains: "e" } } })).toBe(
 				1,
 			);
@@ -615,6 +669,52 @@ for (const [name, open] of Object.entries(stores)) {
 			);
 			expect(error).toBeInstanceOf(InvalidRepositoryQuery);
 			expect(error.details.reason).toContain('no column "nick_folded"');
+		});
+
+		it("a whole update clears a column of no key, by any name, as on 27.1 (#660)", async () => {
+			const store = await open();
+			const textColumn = (store.dialect === "sqlite"
+				? lite.text
+				: pg.text) as unknown as typeof lite.text;
+			const columns = {
+				id: textColumn().primaryKey(),
+				createdAt: textColumn(),
+				updatedAt: textColumn(),
+				name: textColumn(),
+				kept: textColumn("name_folded"),
+				legacy: textColumn(),
+			};
+			await store.run(
+				'CREATE TABLE plain (id text PRIMARY KEY, "createdAt" text, "updatedAt" text, name text, name_folded text, legacy text)',
+			);
+			const table =
+				store.dialect === "sqlite"
+					? lite.sqliteTable("plain", columns)
+					: pg.pgTable("plain", columns as never);
+			class Plain extends entityOf(
+				blueprintOf((ctx) => ({ name: ctx.string })),
+				{ name: "Plain" },
+			) {}
+			const { Plains } = applicationOf({
+				name: "plain",
+				entities: { Plain },
+				repositories: {
+					Plains: repositoryOf({
+						entity: Plain,
+						provider: drizzleProvider({
+							db: store.db,
+							tables: { Plain: table } as never,
+						}),
+						actions: ["create", "update"],
+					}),
+				},
+			}).repositories;
+			const made = await Plains.create({ name: "É" });
+			await store.run("UPDATE plain SET name_folded = 'mine', legacy = 'mine'");
+			await Plains.update(made);
+			expect(
+				await store.all("SELECT name, name_folded, legacy FROM plain"),
+			).toEqual([{ name: "É", name_folded: null, legacy: null }]);
 		});
 
 		it("a repository that searches nothing over the table keeps it too (#660)", async () => {

@@ -151,7 +151,7 @@ function* repositoryPositions(
 	for (const [name, useCase] of entriesOf(spec.useCases)) {
 		const path = ["useCases", name];
 		yield [[...path, "repository"], at(useCase, "repository")];
-		for (const option of ["sessions", "links"]) {
+		for (const option of ["sessions", "links", "factors"]) {
 			yield [[...path, "options", option], at(useCase, "options", option)];
 		}
 	}

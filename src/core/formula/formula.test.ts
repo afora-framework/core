@@ -1017,7 +1017,7 @@ describe("formulaOf and formulaCatalogOf", () => {
 				indexes: { a: { where: ["x"] } },
 			}),
 		).toContain("names two of its parts");
-		expect(refused({ operations: { publish: {} } })).toContain(
+		expect(refused({ operations: { login: {} } })).toContain(
 			"is not an operation of resourceOf",
 		);
 		expect(refused({ operations: { create: { route: {} } } })).toContain(

@@ -214,6 +214,18 @@ type TokenResponse<Options> = Options extends {
 			: unknown)
 	: unknown;
 
+/**
+ * What a sign-in answers: `Answer`, and with the option `factors`, each key
+ * optional and a `challenge` in place of them when the second factor is on.
+ */
+type SignedIn<Options, Answer> = Options extends { readonly factors: object }
+	? {
+			readonly [Key in keyof Answer]: Answer[Key] extends BlueprintField
+				? Optional<Answer[Key]>
+				: never;
+		} & { readonly challenge: Optional<typeof StringProperty> }
+	: Answer;
+
 /** Who owns the entities: the caller, whose id the context gives. */
 export interface StdOwnerOption<Repository> {
 	/**
@@ -1169,6 +1181,13 @@ export type LoginMaker = <
 		readonly attempts?: StdAttemptOptions;
 		/** Refuses with a 403 (`EmailNotVerified`) an account whose email is not proven, once the password matched. Needs the `verifiable` record plugin. Experimental. */
 		readonly verified?: true;
+		/**
+		 * A repository of an entity with the `secondFactor` record plugin,
+		 * `versioned: true`, with `findBySubject` and `update`: an account
+		 * whose second factor is on gets a `challenge` alone, for
+		 * `loginVerify`. Experimental.
+		 */
+		readonly factors?: AnyRepository;
 	} & StdNoHookOptions = None,
 >(
 	repository: Repository &
@@ -1184,7 +1203,10 @@ export type LoginMaker = <
 		readonly email: FieldAt<Props<Repository>, "email">;
 		readonly password: typeof StringProperty;
 	},
-	EntityResponse<Repository, Options> & TokenResponse<Options>,
+	SignedIn<
+		Options,
+		EntityResponse<Repository, Options> & TokenResponse<Options>
+	>,
 	{ readonly repository: Repository },
 	DeviceContext<LoginContext<Repository, Options>, Options>
 >;
@@ -1455,6 +1477,8 @@ export type EmailLinkFinishMaker = <
 			readonly sessions?: AnyRepository;
 			/** The `device` of `login`. */
 			readonly device?: StdSessionDevice;
+			/** The `factors` of `login`: a link proves the mailbox alone. */
+			readonly factors?: AnyRepository;
 			/**
 			 * Makes the entity of an email that has none, with that email and
 			 * these values, and nothing from the caller. Not for an entity
@@ -1476,9 +1500,137 @@ export type EmailLinkFinishMaker = <
 		readonly token: typeof StringProperty;
 		readonly browser: OptionalProperty<typeof StringProperty>;
 	},
+	SignedIn<
+		Options,
+		EntityResponse<Repository, Options> & TokenResponse<Options>
+	>,
+	{ readonly repository: Repository },
+	DeviceContext<OwnerContext<Repository, None>, Options>
+>;
+
+/** The options every use case of a second factor takes. */
+interface SecondFactorOptions extends StdUseCaseOptions {
+	/** The `factors` of `login`; `totpStart` needs `create` too, and `loginVerify` `findByChallenge` in place of `findBySubject`. */
+	readonly factors: AnyRepository;
+	/**
+	 * Refuses with a 429 the wrong codes of an account past `max` in `window`,
+	 * 10 at most in 15 minutes at least. The use cases of an entity share the
+	 * count, which only who gave the password reaches.
+	 */
+	readonly attempts: Pick<StdAttemptOptions, "max" | "window">;
+}
+
+/**
+ * `loginVerify`: uses the challenge of `login` once, with a code of the second
+ * factor or a recovery code, and answers as `login`. Experimental.
+ */
+export type LoginVerifyMaker = <
+	Repository extends AnyRepository,
+	const Options extends SecondFactorOptions & {
+		readonly as?: string;
+		/** The `token` of `login`, with the same `versionFrom`. */
+		readonly token?: StdTokenOptions;
+		/** The `sessions` of `login`. */
+		readonly sessions?: AnyRepository;
+		/** The `device` of `login`. */
+		readonly device?: StdSessionDevice;
+	} & StdNoHookOptions,
+>(
+	repository: SecondFactorTarget<Repository>,
+	options: Options,
+) => StepsUseCaseConstructor<
+	{
+		readonly challenge: typeof StringProperty;
+		readonly code: typeof StringProperty;
+	},
 	EntityResponse<Repository, Options> & TokenResponse<Options>,
 	{ readonly repository: Repository },
 	DeviceContext<OwnerContext<Repository, None>, Options>
+>;
+
+type SecondFactorTarget<Repository> = Repository &
+	UseCaseTarget<Repository, "findById", Authenticatable, "authenticatable">;
+
+/** The options of the use cases the caller has over a second factor. */
+type CallerFactorOptions = SecondFactorOptions & {
+	/** The context key that holds the id of the caller, whose second factor alone it reaches. */
+	readonly owner: { readonly key: "id"; readonly context: string };
+} & StdNoHookOptions;
+
+type WithPassword<Repository> = ById<Repository> & {
+	readonly currentPassword: typeof StringProperty;
+};
+type WithCode<Repository> = WithPassword<Repository> & {
+	readonly code: typeof StringProperty;
+};
+type RecoveryResponse = {
+	readonly recoveryCodes: IBlueprintList<typeof StringProperty>;
+};
+
+/**
+ * `totpStart`: gives a new secret and the `otpauth` address of its QR code,
+ * once, given the password; with a second factor on, a code of it too. It
+ * counts once `totpConfirm` takes a code of it, in 15 minutes. Experimental.
+ */
+export type TotpStartMaker = <
+	Repository extends AnyRepository,
+	const Options extends CallerFactorOptions & {
+		/** The name of the application, which the app with the codes shows. */
+		readonly issuer: string;
+	},
+>(
+	repository: SecondFactorTarget<Repository>,
+	options: Options,
+) => StepsUseCaseConstructor<
+	WithPassword<Repository> & { readonly code: Optional<typeof StringProperty> },
+	{
+		readonly secret: typeof StringProperty;
+		readonly uri: typeof StringProperty;
+	},
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
+/** `totpConfirm`: turns the second factor on with a first code, and gives ten recovery codes, once. Experimental. */
+export type TotpConfirmMaker = <
+	Repository extends AnyRepository,
+	const Options extends CallerFactorOptions,
+>(
+	repository: SecondFactorTarget<Repository>,
+	options: Options,
+) => StepsUseCaseConstructor<
+	ById<Repository> & { readonly code: typeof StringProperty },
+	RecoveryResponse,
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
+/** `totpStop`: turns the second factor off, given the password and a code. Experimental. */
+export type TotpStopMaker = <
+	Repository extends AnyRepository,
+	const Options extends CallerFactorOptions,
+>(
+	repository: SecondFactorTarget<Repository>,
+	options: Options,
+) => StepsUseCaseConstructor<
+	WithCode<Repository>,
+	{ readonly done: typeof BooleanProperty },
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
+/** `totpRecovery`: gives ten new recovery codes in place of all the ones before, given the password and a code. Experimental. */
+export type TotpRecoveryMaker = <
+	Repository extends AnyRepository,
+	const Options extends CallerFactorOptions,
+>(
+	repository: SecondFactorTarget<Repository>,
+	options: Options,
+) => StepsUseCaseConstructor<
+	WithCode<Repository>,
+	RecoveryResponse,
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
 >;
 
 /** The options of a use case that asks a job to write to an account. */
@@ -2199,6 +2351,11 @@ export interface StdUseCaseContext {
 	readonly sessionList: SessionListMaker;
 	readonly sessionRevoke: SessionRevokeMaker;
 	readonly sessionRevokeAll: SessionRevokeAllMaker;
+	readonly loginVerify: LoginVerifyMaker;
+	readonly totpStart: TotpStartMaker;
+	readonly totpConfirm: TotpConfirmMaker;
+	readonly totpStop: TotpStopMaker;
+	readonly totpRecovery: TotpRecoveryMaker;
 	readonly emailLinkStart: EmailLinkStartMaker;
 	readonly emailLinkSend: EmailLinkSendMaker;
 	readonly emailLinkFinish: EmailLinkFinishMaker;
@@ -2266,9 +2423,80 @@ export interface ResourceUseCases<Repository extends AnyRepository> {
 
 /** The use cases a standard formula gives, by the name of their plugin, as `resourceOf` types them. */
 interface FormulaPluginUseCases<Repository extends AnyRepository> {
-	readonly publish: EntityUseCase<Repository, None, ById<Repository>>;
-	readonly unpublish: EntityUseCase<Repository, None, ById<Repository>>;
+	readonly publish: ChangedById<Repository, "publish">;
+	readonly unpublish: ChangedById<Repository, "unpublish">;
+	readonly archive: ChangedById<Repository, "archive">;
+	readonly unarchive: ChangedById<Repository, "unarchive">;
+	readonly tag: EntityUseCase<
+		Repository,
+		FormulaAdded<Repository, "tag">,
+		TagInput<Repository>
+	>;
+	readonly untag: EntityUseCase<
+		Repository,
+		FormulaAdded<Repository, "untag">,
+		TagInput<Repository>
+	>;
+	readonly restore: EntityUseCase<
+		Repository,
+		FormulaAdded<Repository, "restore">,
+		Expected<Repository, ById<Repository>>
+	>;
+	// What `values` of the formula fills is not in its types.
+	readonly register: StepsUseCaseConstructor<
+		// biome-ignore lint/suspicious/noExplicitAny: loose on purpose
+		any,
+		EntityResponse<Repository, None>,
+		{ readonly repository: Repository },
+		OwnerContext<Repository, FormulaAdded<Repository, "register">>
+	>;
+	readonly login: StepsUseCaseConstructor<
+		{
+			readonly email: FieldAt<Props<Repository>, "email">;
+			readonly password: typeof StringProperty;
+		},
+		EntityResponse<Repository, None> & TokensResponse,
+		{ readonly repository: Repository },
+		OwnerContext<Repository, None>
+	>;
+	readonly refresh: StepsUseCaseConstructor<
+		{ readonly refreshToken: typeof StringProperty },
+		TokensResponse,
+		{ readonly repository: Repository },
+		OwnerContext<Repository, None>
+	>;
+	readonly logout: StepsUseCaseConstructor<
+		None,
+		TokensResponse,
+		None,
+		OwnerContext<Repository, None>
+	>;
+	readonly changePassword: EntityUseCase<
+		Repository,
+		{ readonly owner: { readonly key: "id"; readonly context: "userId" } },
+		ChangePasswordInput<Repository>
+	>;
 }
+
+interface TokensResponse extends IBlueprintCollection {
+	readonly token: typeof StringProperty;
+	readonly refreshToken: typeof StringProperty;
+}
+
+/** The options the formulas of the entity add to the use case `Name` of one of them. */
+type FormulaAdded<Repository extends AnyRepository, Name> =
+	FormulaOptionsOf<EntityOfRepository<Repository>, Name> extends infer Options
+		? [Options] extends [never]
+			? None
+			: Options
+		: never;
+
+/** A use case of a formula that takes the id of the entity it changes. */
+type ChangedById<Repository extends AnyRepository, Name> = EntityUseCase<
+	Repository,
+	FormulaAdded<Repository, Name>,
+	ById<Repository>
+>;
 
 /** The name of a use case plugin, given itself or by name. */
 type PluginNameOf<Plugin> = Plugin extends string
