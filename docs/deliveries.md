@@ -109,7 +109,7 @@ A delivery to a publisher this process does not have, as happens while a new ver
 
 `lastError` and the log hold the name and the message of the error, up to 1 KiB, and not the payload. Keep secrets out of the messages your publishers throw.
 
-A publisher that sends to several places, such as [`webhookPublisher`](commands.md#webhooks), gets one delivery for each: the delivery of the event stores them, with the key `<id>:<endpoint>`, and is done. Each is then tried alone, so one that fails does not send again to the others. They have no order between them.
+A publisher that sends to several places, such as [`webhookPublisher`](commands.md#webhooks), gets one delivery for each: the delivery of the event stores them, with the key `<id>:<hash>`, the SHA-256 in hex of the URL or the `id` of the endpoint, and is done. Each is then tried alone, so one that fails does not send again to the others. They have no order between them, and share the places of their queue: slow endpoints delay the others.
 
 ## Order and concurrency
 

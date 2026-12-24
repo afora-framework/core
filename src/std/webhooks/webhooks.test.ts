@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { createContext, runInContext } from "node:vm";
 import { verifyWebhook } from "../../adapters";
+import { lastErrorNoteOf as answerOf } from "../../core/delivery/note";
 import type { JsonValue } from "../../core/json";
 import { signWebhook } from "../../core/output/webhook";
 import { memoryTracer } from "../../core/tracing/tracing";
@@ -429,15 +430,17 @@ describe("the answer to a webhook, over HTTP (#335)", () => {
 
 	test("another status is a failure that keeps the status and the answer (#335)", async () => {
 		const error = await failureOf(to("/refuses"));
-		expect(error.details).toMatchObject({
-			status: 422,
-			answer: "no such order",
-		});
+		expect(error.details).toMatchObject({ status: 422 });
+		expect(answerOf(error)).toBe("no such order");
+		// What logs or prints the exception does not print the answer.
+		expect(Bun.inspect(error) + JSON.stringify(error)).not.toContain(
+			"no such order",
+		);
 	});
 
 	test("an answer is read up to maxBytes, and its first KiB kept (#335)", async () => {
 		const error = await failureOf(to("/big", { maxBytes: 8192 }));
-		expect(error.details.answer).toBe("a".repeat(1024));
+		expect(answerOf(error)).toBe("a".repeat(1024));
 		await to("/big-ok");
 		await Bun.sleep(50);
 		// What the buffers between the two hold, and not a stream without end.
@@ -445,7 +448,30 @@ describe("the answer to a webhook, over HTTP (#335)", () => {
 		await Bun.sleep(100);
 		expect(sent - before).toBeLessThan(4096);
 		const short = await failureOf(to("/big", { maxBytes: 10 }));
-		expect(short.details.answer).toBe("a".repeat(10));
+		expect(answerOf(short)).toBe("a".repeat(10));
+	});
+
+	test("a fetch that ignores the signal is given up on, in its answer too (#335)", async () => {
+		const never = await failureOf(
+			one({ timeout: 30, fetch: () => new Promise(() => {}) }).publish(
+				"orders/o1",
+				event,
+			),
+		);
+		expect(never.message).toContain("did not answer in 30 ms");
+		const stalled = await failureOf(
+			one({
+				timeout: 30,
+				fetch: async () =>
+					new Response(
+						new ReadableStream({ pull: () => new Promise(() => {}) }),
+						{
+							status: 500,
+						},
+					),
+			}).publish("orders/o1", event),
+		);
+		expect(stalled.details.status).toBe(500);
 	});
 
 	test("one that takes too long is a failure, in its answer too (#335)", async () => {
@@ -478,7 +504,8 @@ function shopWith(
 	const Deliveries = deliveriesOf();
 	const Endpoints = repositoryOf({
 		entity: Endpoint as typeof WebhookEndpoint,
-		actions: ["create", "findById", "findMany", "update"],
+		actions: ["create", "findById", "findMany", "update", "delete"],
+		deletion: "hard",
 	});
 	const lines: string[] = [];
 	const tracer = memoryTracer();
@@ -564,7 +591,7 @@ describe("webhookPublisher with the outbox (#335)", () => {
 		expect(new Set(got.map(({ text }) => text)).size).toBe(1);
 	});
 
-	test("one row per endpoint, with the key <id>:<endpoint>: a failure of one does not send again to the other (#335)", async () => {
+	test("one row per endpoint, with a key of <id> and a hash of the URL: a failure of one does not send again to the other (#335)", async () => {
 		const { got, fetch } = recorder(
 			({ url }) => new Response(null, { status: url === A ? 500 : 204 }),
 		);
@@ -575,8 +602,14 @@ describe("webhookPublisher with the outbox (#335)", () => {
 		await drain();
 		const [parent] = (await rows("done")).filter(({ key }) => !key);
 		expect((await rows("pending")).map(({ key }) => key)).toEqual([
-			`${parent?.id}:${A}`,
+			`${parent?.id}:${new Bun.CryptoHasher("sha256").update(A).digest("hex")}`,
 		]);
+		for (const { key } of [
+			...(await rows("pending")),
+			...(await rows("done")),
+		]) {
+			expect(key ?? "").not.toContain("t0ken");
+		}
 		await drain();
 		await drain();
 		expect(got.filter(({ url }) => url === A)).toHaveLength(3);
@@ -608,6 +641,85 @@ describe("webhookPublisher with the outbox (#335)", () => {
 		]) {
 			expect(all).not.toContain(secret);
 		}
+	});
+
+	test("an answer cut in the middle of the token keeps none of it (#335)", async () => {
+		const url = "https://a.example.com/hooks/t0ken-of-a-shop?key=v4lue";
+		for (let maxBytes = 1; maxBytes < 60; maxBytes++) {
+			const error = await failureOf(
+				one({
+					endpoints: { "orders/*": url },
+					maxBytes,
+					fetch: async () =>
+						new Response("Cannot POST /hooks/t0ken-of-a-shop?key=v4lue", {
+							status: 404,
+						}),
+				}).publish("orders/o1", event),
+			);
+			expect(answerOf(error) ?? "").not.toMatch(/t0|v4/);
+		}
+	});
+
+	test("the key of a delivery is short, whatever the URL or the id (#335)", async () => {
+		const { got, fetch } = recorder();
+		const url = `https://a.example.com/${"a".repeat(2000)}`;
+		const { place, drain, rows } = shopWith(() =>
+			one({ endpoints: () => [url, { id: "i".repeat(2000), url: B }], fetch }),
+		);
+		await place();
+		await drain();
+		expect(got).toHaveLength(2);
+		for (const { key } of await rows("done")) {
+			expect((key ?? "").length).toBeLessThan(256);
+		}
+	});
+
+	test("an answer that echoes the request leaves its URL, secret and signature out of lastError, and the log has none of it (#335)", async () => {
+		const url =
+			"https://a.example.com/hooks/t0ken%2Fpart?key=qu%2Fery-t0ken&plain=v4lue#f";
+		const answers = [
+			({ url }: Got) => `Cannot POST ${new URL(url).pathname}`,
+			({ url }: Got) => `Cannot POST ${decodeURIComponent(url)}`,
+			({ url }: Got) => JSON.stringify({ url }).replaceAll("/", "\\/"),
+			({ url }: Got) => [...new URL(url).searchParams.values()].join(" "),
+			({ headers }: Got) => JSON.stringify(headers),
+			() => `your secret is ${SECRET} or ${SECRET.slice(6)}`,
+			// Cut in the middle of the token.
+			({ url }: Got) => `${"-".repeat(1010)} ${url}`,
+			({ url }: Got) => `${"-".repeat(16_350)}${url}`,
+		];
+		const signatures: string[] = [];
+		const { fetch } = recorder((got, count) => {
+			signatures.push(got.headers["webhook-signature"] as string);
+			const answer = answers[count - 1] as (got: Got) => string;
+			return new Response(`refused: ${answer(got)}`, { status: 404 });
+		});
+		const { place, drain, rows, lines, tracer } = shopWith(() =>
+			one({ endpoints: { "orders/*": url }, fetch }),
+		);
+		await place();
+		for (const _ of answers) {
+			await drain();
+			const [row] = await rows("pending");
+			const { lastError = "" } = row ?? {};
+			expect(lastError).toContain("answered 404: refused: ");
+			expect(new TextEncoder().encode(lastError).length).toBeLessThanOrEqual(
+				1024,
+			);
+			for (const secret of [
+				"t0ken",
+				"t0k",
+				"v4lue",
+				SECRET.slice(6),
+				(signatures.at(-1) ?? "").slice(3),
+			]) {
+				expect(lastError).not.toContain(secret);
+			}
+		}
+		const logged = `${lines.join("\n")}${JSON.stringify(tracer.spans)}`;
+		expect(logged).toContain("answered 404");
+		expect(logged).not.toContain("refused: ");
+		expect(logged).not.toContain("t0ken");
 	});
 
 	test("an address that is refused is dead at once (#335)", async () => {
@@ -656,11 +768,17 @@ describe("WebhookEndpoint and webhookEndpointsOf (#335)", () => {
 			"https://localhost",
 			"https://[::ffff:10.0.0.1]",
 			"https://2130706433",
+			"https://user:pass@a.example.com/in",
+			"https://user@a.example.com",
+			"https:/user:pass@a.example.com",
 		]) {
 			const { issues } = WebhookEndpoint.safeParse({ ...input, url });
 			expect([url, issues?.[0]?.path]).toEqual([url, ["url"]]);
 		}
 		class Local extends webhookEndpointOf({ allowPrivate: true }) {}
+		expect(
+			Local.safeParse({ ...input, url: "http://user:pass@localhost" }).issues,
+		).toMatchObject([{ path: ["url"] }]);
 		expect(new Local({ ...input, url: "http://localhost:1" }).active).toBe(
 			true,
 		);
@@ -748,16 +866,31 @@ describe("WebhookEndpoint and webhookEndpointsOf (#335)", () => {
 		expect(by("s2")).toEqual(["https://s2.example.com/"]);
 		expect(by("s3")).toEqual([]);
 
-		// An endpoint that changes hands between two attempts gets nothing more.
+		// The endpoint of s1 changes hands before the next attempt, which is
+		// made and sends nothing: not to its new owner, nor to anyone else.
 		const before = got.length;
-		const [row] = await rows("pending");
-		const moved = (row?.key ?? "").split(":")[1] as string;
-		const s2 = (await Endpoints.findMany({})).find(({ id }) => id !== moved);
-		if (!row || !s2) throw new Error("Expected both.");
-		await Endpoints.create({ ...input, tenant: "s1" } as never);
-		const Rows = webhookEndpointsOf(Endpoints, { tenant: () => "s2" });
-		expect(await Rows("orders/o1", event)).toMatchObject([{ id: s2.id }]);
+		const mine = (await Endpoints.findMany({})).find(({ url }) =>
+			url.includes("s1"),
+		) as WebhookEndpoint;
+		await Endpoints.delete(mine);
+		await Endpoints.create({
+			...input,
+			id: mine.id,
+			url: "https://new-owner.example.com/",
+			tenant: "s2",
+		} as never);
+		expect(await rows("pending")).toHaveLength(1);
+		expect(await drain()).toMatchObject({ done: 0, failed: 0, dead: 1 });
+		const [dead] = await rows("dead");
+		expect(dead?.attempts).toBe(3);
+		expect(dead?.lastError).toContain("no longer takes this event");
 		expect(got).toHaveLength(before);
+		// The new owner gets its own events there.
+		await place("s2");
+		await drain();
+		expect(got.slice(before).map(({ url }) => url)).toContain(
+			"https://new-owner.example.com/",
+		);
 	});
 
 	test("an event that names no tenant is refused, and so are endpoints whose tenant nobody says (#335)", async () => {

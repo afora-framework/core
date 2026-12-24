@@ -28,7 +28,8 @@ export const InvalidWebhookEndpoint = exceptionOf({
 
 /**
  * An endpoint did not take a webhook: it answered with something other than a
- * 2xx, too late or not at all. `details.answer` is the start of what it said.
+ * 2xx, too late or not at all. What it said is not here, since it may repeat the
+ * request: the `lastError` of the delivery keeps the start of it.
  */
 export const WebhookDeliveryFailed = exceptionOf({
 	layer: ExceptionLayers.Event,
@@ -36,12 +37,9 @@ export const WebhookDeliveryFailed = exceptionOf({
 	message: ({
 		host,
 		reason,
-		answer,
 	}: {
 		readonly host: string;
 		readonly reason: string;
 		readonly status?: number;
-		readonly answer?: string;
-	}) =>
-		`The webhook endpoint at "${host}" ${reason}${answer ? `: ${answer}` : "."}`,
+	}) => `The webhook endpoint at "${host}" ${reason}.`,
 });

@@ -16,8 +16,22 @@ import type {
 	WebhookTarget,
 } from "./types/webhooks.interface";
 
-const PublicEndpoint = Url.with({ protocols: ["https:"], hosts: "public" });
-const AnyEndpoint = Url.with({ protocols: ["https:", "http:"] });
+/**
+ * A URL with no `user:password@`, as the parser reads one of `https:` or
+ * `http:`: any slashes of either kind before the host, and the tabs and
+ * newlines it drops.
+ */
+const NO_CREDENTIALS = "^(?![^:]*:(?:[\\t\\n\\r]*[/\\\\])*[^/\\\\?#]*@)";
+
+const PublicEndpoint = Url.with({
+	protocols: ["https:"],
+	hosts: "public",
+	pattern: NO_CREDENTIALS,
+});
+const AnyEndpoint = Url.with({
+	protocols: ["https:", "http:"],
+	pattern: NO_CREDENTIALS,
+});
 
 /** A new secret of the form Standard Webhooks gives: 32 random bytes of Web Crypto. */
 function newWebhookSecret(): string {
@@ -89,7 +103,8 @@ export function webhookEndpointOf({
 /**
  * Where the webhooks of an application go, when its users say so: a URL, the
  * topics it takes and the secret its requests are signed with. A URL that is
- * not `https:` or not public is refused at `url`. The secret is generated and
+ * not `https:`, not public or that holds a user or a password is refused at
+ * `url`. The secret is generated and
  * masked like any sensitive key: give it to its owner once, when the endpoint
  * is made.
  */

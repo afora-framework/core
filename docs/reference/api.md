@@ -7752,7 +7752,8 @@ A mask for values, which have no blueprint to check its keys against.
 *const* · tier: experimental · `import { WebhookDeliveryFailed } from "@afora/core/experimental"`
 
 An endpoint did not take a webhook: it answered with something other than a
-2xx, too late or not at all. `details.answer` is the start of what it said.
+2xx, too late or not at all. What it said is not here, since it may repeat the
+request: the `lastError` of the delivery keeps the start of it.
 
 ### WebhookEndpoint
 
@@ -7760,7 +7761,8 @@ An endpoint did not take a webhook: it answered with something other than a
 
 Where the webhooks of an application go, when its users say so: a URL, the
 topics it takes and the secret its requests are signed with. A URL that is
-not `https:` or not public is refused at `url`. The secret is generated and
+not `https:`, not public or that holds a user or a password is refused at
+`url`. The secret is generated and
 masked like any sensitive key: give it to its owner once, when the endpoint
 is made.
 

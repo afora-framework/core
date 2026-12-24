@@ -1,3 +1,4 @@
+import { sha256Of } from "../auth/secret";
 import type {
 	IEventPublisher,
 	PublishedEvent,
@@ -33,8 +34,8 @@ interface OfEndpoint {
  * every attempt, for a consumer to tell a repeated one.
  *
  * With a publisher of several endpoints, the delivery of the event stores one
- * for each endpoint in `repository`, with the key `<id>:<endpoint>`, and those
- * are sent and retried each on its own. @internal
+ * for each endpoint in `repository`, with the key `<id>:<SHA-256 of the
+ * endpoint>`, and those are sent and retried each on its own. @internal
  */
 export function publishTargetOf(
 	publisher: IEventPublisher,
@@ -77,19 +78,22 @@ export function publishTargetOf(
 			const endpoints = new Set(await each.endpointsOf(topic, event));
 			if (endpoints.size === 0) return;
 			await deliveryWriterOf(repository, undefined, span).write(
-				[...endpoints].map((name) => ({
-					kind: "publish" as const,
-					queue: message.queue,
-					target,
-					payload: {
-						...(payload as object),
-						endpoint: name,
-						occurredAt: message.createdAt,
-					},
-					// Due since the event was stored: this same pass sends it.
-					dueAt: message.createdAt,
-					key: `${id}:${name}`,
-				})),
+				await Promise.all(
+					[...endpoints].map(async (name) => ({
+						kind: "publish" as const,
+						queue: message.queue,
+						target,
+						payload: {
+							...(payload as object),
+							endpoint: name,
+							occurredAt: message.createdAt,
+						},
+						// Due since the event was stored: this same pass sends it.
+						dueAt: message.createdAt,
+						// Of one length, and with no token the URL may hold.
+						key: `${id}:${await sha256Of(name)}`,
+					})),
+				),
 			);
 			return "stored";
 		},

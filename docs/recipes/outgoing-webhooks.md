@@ -101,11 +101,13 @@ export const appWith = (send?: typeof fetch) =>
 	});
 ```
 
-Call `app.deliveries.start()` in a process that stays up, or `app.deliveries.drain()` from a cron. Each endpoint has a delivery of its own, tried up to 10 times with a growing wait, always with the same `webhook-id`. A shop whose system is down does not delay the others, and after 5 deliveries given up on in a row its endpoint is set inactive.
+Call `app.deliveries.start()` in a process that stays up, or `app.deliveries.drain()` from a cron. Each endpoint has a delivery of its own, tried up to 10 times with a growing wait, always with the same `webhook-id`. A failure of one shop does not send again to the others, and after 5 deliveries given up on in a row its endpoint is set inactive.
+
+**Slow endpoints delay the others.** All of them share the places of their queue, 5 per process by default, and each holds one until it answers or `timeout` ends, 10 seconds by default. Give `webhookPublisher` a shorter `timeout`, and the webhooks a queue of their own with more places: `outboxEvents({ publisher: "webhooks", topic: "orders/{id}", queue: "webhooks" })`, and `delivery: { repository: Deliveries, queues: { webhooks: { concurrency: 50 } } }`.
 
 The shop checks the signature with any library of [Standard Webhooks](https://www.standardwebhooks.com) and the secret it was given, and skips an `id` it has already handled.
 
-**The URLs come from your users**, so mind where they lead. A URL that is not `https:` or whose host is written as a private one is refused when it is saved and again when it is called, and redirects are not followed. A public name can still resolve to a private address, which afora does not see: send the requests through a proxy that refuses those, with `fetch`, or from a network that reaches nothing private.
+**The URLs come from your users**, so mind where they lead. A URL that is not `https:`, that holds a user or a password, or whose host is written as a private one is refused when it is saved and again when it is called, and redirects are not followed. A public name can still resolve to a private address, which afora does not see: send the requests through a proxy that refuses those, with `fetch`, or from a network that reaches nothing private.
 
 **The secret is stored as it is**, since each request is signed with it: it is masked in every output, and whoever reads the table can sign for that shop. To change it, set a new one with `change.secret`.
 

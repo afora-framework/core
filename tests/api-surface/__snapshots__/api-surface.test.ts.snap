@@ -6672,7 +6672,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface ValueMask { readonly [key: string]: true | ValueMask | undefined; }",
   ],
   "WebhookDeliveryFailed": [
-    "WebhookDeliveryFailed: import("../../index.js").DeclaredExceptionClass<{ readonly host: string; readonly reason: string; readonly status?: number; readonly answer?: string; }>",
+    "WebhookDeliveryFailed: import("../../index.js").DeclaredExceptionClass<{ readonly host: string; readonly reason: string; readonly status?: number; }>",
   ],
   "WebhookEndpoint": [
     "export declare class WebhookEndpoint extends WebhookEndpoint_base { }",
