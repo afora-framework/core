@@ -102,14 +102,21 @@ export function forwardProvider(
 		});
 	}
 	if (typeof provider.transaction === "function") {
+		// What comes after `run` is of afora's own, and passes as it is.
+		const transaction = (...args: unknown[]) =>
+			(inner.transaction as Callable).apply(provider, args);
 		define("transaction", {
 			value: interceptor
-				? (run: (child: IRepositoryProvider) => Promise<unknown>) =>
-						provider.transaction?.((child) =>
-							run(wrapProvider(child, interceptor)),
+				? (
+						run: (child: IRepositoryProvider) => Promise<unknown>,
+						...rest: unknown[]
+					) =>
+						transaction(
+							(child: IRepositoryProvider) =>
+								run(wrapProvider(child, interceptor)),
+							...rest,
 						)
-				: (run: (child: IRepositoryProvider) => Promise<unknown>) =>
-						provider.transaction?.(run),
+				: transaction,
 		});
 	}
 	if (typeof provider.close === "function") {

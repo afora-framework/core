@@ -7,6 +7,7 @@ import { HEADER_NAME } from "../use-case/route";
 import { takeStatus } from "../use-case/status";
 import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
+import { guardedInvoke, isPrincipal } from "./access";
 import { coerceTextValues } from "./coerce";
 import { contractsDocumentFrom, DEFAULT_CONTRACTS_PATH } from "./contracts";
 import {
@@ -385,7 +386,10 @@ function tokenCheckOf(
 		}
 		if (
 			!isObject(found) ||
-			(found as Readonly<Record<string, unknown>>)[versionFrom] !== claimed
+			(found as Readonly<Record<string, unknown>>)[versionFrom] !== claimed ||
+			// Whatever the repository says of its deletion.
+			((found as Readonly<Record<string, unknown>>).deletedAt ?? undefined) !==
+				undefined
 		) {
 			throw refused();
 		}
@@ -414,7 +418,7 @@ function tokenCheckOf(
  *   `context.variables` (as is); a missing one leaves the key out.
  * - An operation with an `access` other than `public` asks
  *   `settings.authenticator` who calls; without one, or without credentials,
- *   it is a 401.
+ *   it is a 401, before the body is read.
  * - Success is the route status with the response as JSON (sensitive values
  *   masked by `toJSON`), or no body for `204`, plus the `responses` headers.
  *   A use case that returns `withStatus(status, body)` sends the body with
@@ -559,6 +563,8 @@ export function compileRoutes(
 
 		const readsCookies = cookieKeys.length > 0;
 		const authenticates = guarded && authenticator !== undefined;
+		// Not one whose `invoke` a transform replaced: that one decides.
+		const asksCaller = guardedInvoke.has(operation.invoke);
 		const hasContext = operation.context !== undefined;
 		// An input with a file is read from a multipart body when one is sent.
 		const takesFiles = body && fileKeysOf(operation.input).length > 0;
@@ -632,6 +638,11 @@ export function compileRoutes(
 					});
 					// auth.check: the entity of the token, read on each request.
 					if (principal && checkToken) await checkToken(principal);
+				}
+				// `invoke` asks the same: here it comes before the input is read,
+				// so that a caller nobody knows is told nothing about it.
+				if (asksCaller && !isPrincipal(principal)) {
+					throw new Unauthenticated({ source: operation.id });
 				}
 
 				let input: unknown;

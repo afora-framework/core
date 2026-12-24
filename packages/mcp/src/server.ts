@@ -109,34 +109,37 @@ export async function createServer(
 		})),
 	}));
 
-	server.setRequestHandler(CallToolRequestSchema, async (request) => {
-		const tool = tools.find(
-			(candidate) => candidate.name === request.params.name,
-		);
-		if (!tool) {
-			return {
-				isError: true,
-				content: [
-					{ type: "text", text: `Unknown tool "${request.params.name}".` },
-				],
-			};
-		}
-		try {
-			const result = await tool.handle(
-				(request.params.arguments ?? {}) as Record<string, unknown>,
-				project,
+	server.setRequestHandler(
+		CallToolRequestSchema,
+		async (request, { signal }) => {
+			const tool = tools.find(
+				(candidate) => candidate.name === request.params.name,
 			);
-			return {
-				content: [{ type: "text", text: renderResult(result) }],
-			};
-		} catch (error) {
-			const message =
-				error instanceof ToolError || error instanceof Error
-					? error.message
-					: String(error);
-			return { isError: true, content: [{ type: "text", text: message }] };
-		}
-	});
+			if (!tool) {
+				return {
+					isError: true,
+					content: [
+						{ type: "text", text: `Unknown tool "${request.params.name}".` },
+					],
+				};
+			}
+			try {
+				const result = await tool.handle(
+					(request.params.arguments ?? {}) as Record<string, unknown>,
+					{ ...project, signal },
+				);
+				return {
+					content: [{ type: "text", text: renderResult(result) }],
+				};
+			} catch (error) {
+				const message =
+					error instanceof ToolError || error instanceof Error
+						? error.message
+						: String(error);
+				return { isError: true, content: [{ type: "text", text: message }] };
+			}
+		},
+	);
 
 	server.setRequestHandler(ListResourcesRequestSchema, async () => ({
 		resources: RESOURCES.map(({ uri, name, description, mimeType }) => ({

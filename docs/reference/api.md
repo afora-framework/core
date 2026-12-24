@@ -1612,8 +1612,12 @@ A query contains unsupported keys, ordering or pagination.
 
 *const* · tier: stable · `import { InvalidSchemaMigration } from "@afora/core"`
 
-`app.migrate` got invalid options, or names an entity without a
-repository; `source` is the application name.
+`app.migrate` got invalid options, names an entity without a repository,
+or would move the rows of another entity of the application (a name in
+`previousNames`); `source` is the application name. Or a row kept changing
+each time it was about to be rewritten; `source` is then the repository
+name, the rows before it are done, and the fix is to run `app.migrate`
+again.
 
 ### InvalidStoredSchemaVersion
 
@@ -6255,7 +6259,7 @@ only reads, coerces and runs:
   `context.variables` (as is); a missing one leaves the key out.
 - An operation with an `access` other than `public` asks
   `settings.authenticator` who calls; without one, or without credentials,
-  it is a 401.
+  it is a 401, before the body is read.
 - Success is the route status with the response as JSON (sensitive values
   masked by `toJSON`), or no body for `204`, plus the `responses` headers.
   A use case that returns `withStatus(status, body)` sends the body with

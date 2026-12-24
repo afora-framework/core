@@ -15,7 +15,20 @@ class Whoami extends useCaseOf({
 		return { tenant: this.context.tenant };
 	}
 }
-const Api = commandOf({ name: "Api", useCases: { whoami: Whoami } });
+class Note extends useCaseOf({
+	name: "Note",
+	blueprint: blueprintOf((ctx) => ({ text: ctx.optional.string })),
+	response: blueprintOf((ctx) => ({ text: ctx.optional.string })),
+	route: { method: "post", path: "/api/note" },
+}) {
+	override async execute() {
+		return { text: this.input.text };
+	}
+}
+const Api = commandOf({
+	name: "Api",
+	useCases: { whoami: Whoami, note: Note },
+});
 const build = (options: FastifyOptions = {}, hooks?: FastifyHooks) =>
 	outputOf({
 		name: "Api",
@@ -73,6 +86,62 @@ describe("fastify sink: hooks", () => {
 			payload: { a: 1 },
 		});
 		expect(echoed.json()).toEqual({ got: { a: 1 } });
+		await app.close();
+	});
+
+	test("a request Fastify cannot read is a problem with its own status", async () => {
+		const app = build();
+		const json = { "content-type": "application/json" };
+		const send = async (headers: Record<string, string>, payload: string) => {
+			const { statusCode, body } = await app.inject({
+				method: "POST",
+				url: "/api/note",
+				headers,
+				payload,
+			});
+			const { title, status, detail } = JSON.parse(body);
+			expect(status).toBe(statusCode);
+			return { statusCode, title, detail };
+		};
+		expect(await send(json, "x".repeat(2_000_000))).toEqual({
+			statusCode: 413,
+			title: "RequestBodyTooLarge",
+			detail: "The request body is larger than the server takes.",
+		});
+		expect(await send({ "content-type": "xx" }, "{}")).toEqual({
+			statusCode: 415,
+			title: "UnsupportedMediaType",
+			detail: "The content-type of the request is not a media type.",
+		});
+		expect(await send({ ...json, "content-length": "9" }, "{}")).toEqual({
+			statusCode: 400,
+			title: "InvalidRequestBody",
+			detail:
+				"The request body does not have the length of its content-length.",
+		});
+		await app.close();
+	});
+
+	test("an error of a hook that looks like one of Fastify stays a masked 500", async () => {
+		const app = build(
+			{},
+			{
+				middlewares: [
+					async () => {
+						throw Object.assign(new Error("private detail"), {
+							name: "FastifyError",
+							code: "FST_ERR_CTP_BODY_TOO_LARGE",
+							statusCode: 413,
+							status: 413,
+							expose: true,
+						});
+					},
+				],
+			},
+		);
+		const answer = await app.inject({ method: "GET", url: "/whoami" });
+		expect(answer.statusCode).toBe(500);
+		expect(answer.body).not.toContain("private detail");
 		await app.close();
 	});
 

@@ -15,7 +15,7 @@ import type {
 	RepositoryData,
 } from "@afora/core/adapters";
 import { matchesQuery, selectRows } from "@afora/core/adapters";
-import type { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { type DynamoDBClient, GetItemCommand } from "@aws-sdk/client-dynamodb";
 import {
 	BatchGetCommand,
 	DeleteCommand,
@@ -31,6 +31,7 @@ import { type BatchGetPage, batchGetAll, type ItemKey } from "./batch";
 import {
 	byteLength,
 	entityPk,
+	exactNumber,
 	indexPartitionOf,
 	indexSortKeyOf,
 	isPresent,
@@ -39,12 +40,15 @@ import {
 	MAX_SORT_KEY_BYTES,
 	markerOf,
 	markersOf,
+	readNumber,
 	SCOPED_MARKERS,
+	sameRead,
 	scopedMarkersOf,
 	scopedUniquePk,
 	storable,
 	tenantOfMarkers,
 	uniquePk,
+	valueOfAttribute,
 } from "./encoding";
 import { backoffOf, writeFailureOf } from "./errors";
 import {
@@ -306,11 +310,28 @@ function heldMarkers(
 const sameKey = (a: ItemKey | undefined, b: ItemKey | undefined): boolean =>
 	a?.pk === b?.pk && a?.sk === b?.sk;
 
-/** A value the stored data must still hold; with `true`, or lack. */
-type Equal = readonly [key: string, value: unknown, orAbsent?: boolean];
+/**
+ * A value the stored data must still hold; with `true`, or lack. Without a
+ * key, the whole of the data.
+ */
+type Equal = readonly [
+	key: string | undefined,
+	value: unknown,
+	orAbsent?: boolean,
+];
+
+/**
+ * The key of `app.migrate` for a write that expects the row it read, as
+ * `@afora/core` names it: in `capabilities`, and in the options of `update`.
+ */
+const EXPECTED_ROW: unique symbol = Symbol.for(
+	"afora.repository.expectedRow",
+) as never;
 
 /** The condition that the stored row is of the tenant of the call, when it has one. */
-const tenantEqual = ({ scope }: RepositoryContext): readonly Equal[] =>
+const tenantEqual = ({
+	scope,
+}: RepositoryContext): readonly (readonly [string, unknown])[] =>
 	scope?.value === undefined ? [] : [[scope.key, scope.value]];
 
 /** Throws `TenantMismatch` when `data`, a stored row, is of another tenant than the call. */
@@ -407,8 +428,12 @@ function unchanged(
 	if (m !== undefined) values[":m"] = m;
 	equal.forEach(([key, value, orAbsent], index) => {
 		names["#data"] = "data";
-		names[`#e${index}`] = key;
 		values[`:e${index}`] = value;
+		if (key === undefined) {
+			parts.push(`#data = :e${index}`);
+			return;
+		}
+		names[`#e${index}`] = key;
 		// `orAbsent`: a key the item never stored counts as the value.
 		parts.push(
 			orAbsent === true
@@ -955,6 +980,30 @@ export function dynamoDbProvider(
 			if (Item) return Item as EntityItem;
 		}
 		return undefined;
+	}
+
+	/**
+	 * The data stored for `item`, with every digit of its numbers, while it
+	 * reads as `row`. DynamoDB adds in decimal, up to 38 digits, so an
+	 * `increment` may leave more of them than a JavaScript number has, and a
+	 * condition on what was read would never hold.
+	 */
+	async function exactly(
+		{ pk, sk }: EntityItem,
+		row: RepositoryData,
+	): Promise<unknown> {
+		const { Item } = await db.send(
+			new GetItemCommand({
+				TableName,
+				Key: { pk: { S: pk }, sk: { S: sk } },
+				ConsistentRead: true,
+			}),
+		);
+		const data = Item?.data;
+		return data !== undefined &&
+			sameRead(valueOfAttribute(data, readNumber), row)
+			? valueOfAttribute(data, exactNumber)
+			: undefined;
 	}
 
 	const batchGet = (context: RepositoryContext, keys: readonly ItemKey[]) =>
@@ -1850,6 +1899,7 @@ export function dynamoDbProvider(
 			expiry: true,
 			scopes: true,
 			indexes: gsis !== false,
+			[EXPECTED_ROW]: true,
 		}),
 
 		findOne: logged("findOne", async (context, given: ProviderQuery = {}) => {
@@ -1909,17 +1959,36 @@ export function dynamoDbProvider(
 			async (
 				context,
 				data: RepositoryData,
-				options: { readonly expectedVersion?: number } = {},
+				options: {
+					readonly expectedVersion?: number;
+					readonly [EXPECTED_ROW]?: RepositoryData;
+				} = {},
 			) => {
 				const value = storable(data) as Record<string, unknown>;
 				const id = idOf(context, value);
-				const expected = options.expectedVersion;
+				const { expectedVersion: expected, [EXPECTED_ROW]: row } = options;
 				await assertMoved(context);
-				for (let attempt = 1; attempt <= attempts; attempt++) {
+				const conflict = () =>
+					new RepositoryConcurrencyConflict({
+						source: context.name,
+						details: {
+							id,
+							expected: typeof row?.version === "number" ? row.version : 1,
+						},
+					});
+				// `row`, then what is stored for it: the condition of a first write
+				// that failed may be right but for the digits JavaScript leaves out.
+				let held: unknown = row;
+				const passes = row === undefined ? attempts : Math.max(2, attempts);
+				for (let attempt = 1; attempt <= passes; attempt++) {
 					const previous = await getItem(context, id);
 					if (!previous) throw notFound(context, id);
 					assertTenant(context, previous.data);
 					assertMarkers(context, previous);
+					if (row !== undefined && attempt > 1) {
+						held = await exactly(previous, row);
+						if (held === undefined) throw conflict();
+					}
 					const actual = previous.data.version;
 					// An item stored before the entity was versioned holds no
 					// version: it reads back as version 1, so 1 matches it.
@@ -1942,9 +2011,12 @@ export function dynamoDbProvider(
 						...(expected === undefined
 							? []
 							: [["version", expected, expected === 1] as const]),
+						...(row === undefined ? [] : [[undefined, held] as const]),
 					];
 					if (await replace(context, previous, value, equal)) return;
 				}
+				// The caller reads the row again, however few the attempts.
+				if (row !== undefined) throw conflict();
 				exhausted(context, "update");
 			},
 		),
