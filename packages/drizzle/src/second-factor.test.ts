@@ -123,6 +123,23 @@ async function once(provider: Provider) {
 	).rejects.toMatchObject({ name: "UseCaseInvalidCredentials" });
 }
 
+/** Twelve right passwords at once: each gets a challenge, or a 409 to repeat. */
+async function crowded(provider: Provider) {
+	const { Auth, enrol } = build(provider);
+	const { codes, challengeOf } = await enrol();
+	const ends = await Promise.allSettled(
+		Array.from({ length: 12 }, () => challengeOf()),
+	);
+	for (const end of ends) {
+		if (end.status === "rejected") {
+			expect(end.reason.name).toBe("RepositoryConcurrencyConflict");
+		} else expect(end.value).toBeString();
+	}
+	expect(ends.some(({ status }) => status === "fulfilled")).toBe(true);
+	const challenge = await challengeOf();
+	await Auth.run("verify", { challenge, code: codes[0] as string });
+}
+
 /** Two first calls at once make one row, and one secret of the two counts. */
 async function started(provider: Provider) {
 	const { Auth } = build(provider);
@@ -175,6 +192,8 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			});
 		test("a challenge and a recovery code work once, by calls at once (#668)", async () =>
 			once(await providerOf()));
+		test("twelve sign-ins at once end in a challenge or a conflict (#668)", async () =>
+			crowded(await providerOf()));
 		test("two first calls at once leave one secret (#668)", async () =>
 			started(await providerOf()));
 	});

@@ -4,6 +4,7 @@ import { currentTime } from "../../core/clock";
 import { generatesIds } from "../../core/entity/abstract-entity";
 import { derivedSourcesOf } from "../../core/record/derived-keys";
 import { ownInputOf } from "../../core/record/mask";
+import { RepositoryConcurrencyConflict } from "../../core/repository/exceptions";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import {
 	EmailLinkNotSent,
@@ -578,7 +579,7 @@ export const emailLinkFinish = useCasePluginOf<
 				...(sessions ? { sessions } : {}),
 				...(factors ? { factors } : {}),
 			},
-			errors: [invalid],
+			errors: [invalid, ...(factors ? [RepositoryConcurrencyConflict] : [])],
 			steps: [
 				{
 					run: "useLink",

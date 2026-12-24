@@ -15,6 +15,7 @@ import { outputValueOf } from "../../core/output/problem";
 import { isProperty } from "../../core/property/is-property";
 import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { recordedClassOf } from "../../core/record/name";
+import { RepositoryConcurrencyConflict } from "../../core/repository/exceptions";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import { rawTypeOf } from "../../core/schema/schema";
 import {
@@ -1058,6 +1059,7 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 				invalid,
 				...attempts.errors,
 				...(verified ? [EmailNotVerified] : []),
+				...(factors ? [RepositoryConcurrencyConflict] : []),
 			),
 			steps: [
 				...attempts.take,

@@ -5,6 +5,7 @@ import {
 	type HttpRequest,
 	jwtOf,
 	sinkOf,
+	statusOf,
 } from "../../adapters";
 import { stepOf, totpOf } from "../../core/auth/totp";
 import {
@@ -13,15 +14,20 @@ import {
 	blueprintOf,
 	commandOf,
 	configure,
+	type EventDefinition,
 	entityOf,
+	eventOf,
 	inMemoryProvider,
 	memoryTracer,
 	outputOf,
+	type RecordEffects,
+	RepositoryConcurrencyConflict,
 	repositoryOf,
 	resetRuntime,
 	StdUseCases,
 	serviceOf,
 	toOpenAPI,
+	useCaseOf,
 } from "../../index";
 import { manualClock } from "../../testing/index";
 import { Delivery, deliveriesOf } from "../delivery";
@@ -48,7 +54,7 @@ const token = {
 const { versionFrom: _version, ...plainToken } = token;
 
 /** New classes each time: what signs in to an entity is known by its class. */
-function declare() {
+function declare(provider = inMemoryProvider()) {
 	class Member extends entityOf(
 		blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
 		{
@@ -71,7 +77,6 @@ function declare() {
 		blueprintOf(() => ({})),
 		{ name: "Device", plugins: (ctx) => [ctx.session] },
 	) {}
-	const provider = inMemoryProvider();
 	const Members = repositoryOf({
 		entity: Member,
 		provider,
@@ -106,10 +111,16 @@ const capture = sinkOf<
 	build: (operations, _options, context) => ({ operations, context }),
 });
 
-function build({ max = 5 }: { readonly max?: number } = {}) {
+function build({
+	max = 5,
+	provider,
+}: {
+	readonly max?: number;
+	readonly provider?: ReturnType<typeof inMemoryProvider>;
+} = {}) {
 	const clock = manualClock("2027-01-01T09:00:00Z");
 	configure({ clock });
-	const { Members, Factors, Devices } = declare();
+	const { Members, Factors, Devices } = declare(provider);
 	const tries = { ...attempts, max };
 	const mine = { factors: Factors, attempts: tries, owner, access };
 	const Auth = commandOf({
@@ -340,6 +351,181 @@ describe("a sign-in with a second factor (#668)", () => {
 		}
 		clock.advance({ minutes: 15 });
 		await enter(await codeOf(secret));
+	});
+});
+
+test("twelve right passwords at once: each gets a challenge or a 409, and the last given works (#668)", async () => {
+	const { Auth, enrol, codeOf, challengeOf } = build();
+	const { email, secret } = await enrol();
+	const ends = await Promise.allSettled(
+		Array.from({ length: 12 }, () =>
+			Auth.run("login", { email, password: PASSWORD }),
+		),
+	);
+	for (const end of ends) {
+		if (end.status === "rejected") {
+			expect(end.reason.name).toBe("RepositoryConcurrencyConflict");
+			expect(statusOf(end.reason)).toBe(409);
+		} else expect(end.value.challenge).toBeString();
+	}
+	expect(kept(ends)).toBeGreaterThan(0);
+	await Auth.run("verify", {
+		challenge: await challengeOf(),
+		code: await codeOf(secret),
+	});
+});
+
+test("a write that never comes first is a 409 the caller may repeat (#668)", async () => {
+	const base = inMemoryProvider();
+	let busy = false;
+	const provider = {
+		...base,
+		update: async (...args: Parameters<typeof base.update>) => {
+			if (busy) {
+				throw new RepositoryConcurrencyConflict({
+					source: "Factors",
+					details: { id: "1", expected: 1 },
+				});
+			}
+			return base.update(...args);
+		},
+	} as typeof base;
+	const { Auth, enrol } = build({ provider });
+	const { email } = await enrol();
+	busy = true;
+	await expect(
+		Auth.run("login", { email, password: PASSWORD }),
+	).rejects.toMatchObject({ name: "RepositoryConcurrencyConflict" });
+	busy = false;
+	const { challenge } = await Auth.run("login", { email, password: PASSWORD });
+	expect(challenge).toBeString();
+});
+
+describe("a notice of a change (#668)", () => {
+	test("goes out once when it is turned on, replaced or off, and not at a sign-in (#668)", async () => {
+		const clock = manualClock("2027-01-01T09:00:00Z");
+		configure({ clock });
+		class Client extends entityOf(
+			blueprintOf(() => ({})),
+			{ name: "Client", plugins: (ctx) => [ctx.authenticatable] },
+		) {}
+		class Factor extends entityOf(
+			blueprintOf(() => ({})),
+			{
+				name: "Factor",
+				versioned: true,
+				plugins: (ctx) => [ctx.secondFactor],
+				emits: () => [FactorChanged],
+			},
+		) {
+			protected override onSet(): RecordEffects<Factor> {
+				return { confirmedAt: () => this.emit(FactorChanged) };
+			}
+		}
+		const FactorChanged: EventDefinition = eventOf("changed", Factor);
+		const Clients = repositoryOf({
+			entity: Client,
+			actions: ["findById", "findByEmail", "create"],
+		});
+		const Factors = repositoryOf({
+			entity: Factor,
+			actions: ["findBySubject", "findByChallenge", "create", "update"],
+		});
+		const Deliveries = deliveriesOf();
+		const sent: { readonly to: string; readonly text: string }[] = [];
+		const Mail = serviceOf<{
+			send(message: {
+				readonly to: string;
+				readonly text: string;
+			}): Promise<unknown>;
+		}>("mail");
+		class TellOwner extends useCaseOf({
+			name: "TellOwner",
+			blueprint: blueprintOf((ctx) => ({
+				clientId: ctx.id,
+				confirmedAt: ctx.optional.dateTime,
+			})),
+			response: blueprintOf((ctx) => ({ done: ctx.boolean })),
+			dependencies: { clients: Clients, mail: Mail },
+		}) {
+			override async execute({
+				clients = this.dependencies.clients,
+				mail = this.dependencies.mail,
+			} = {}) {
+				const client = await clients.findById(this.input.clientId);
+				if (client) {
+					const text = this.input.confirmedAt ? "on" : "off";
+					await mail.send({ to: client.email, text });
+				}
+				return { done: true };
+			}
+		}
+		const mine = { factors: Factors, attempts, owner };
+		const SignIn = commandOf({
+			name: "SignIn",
+			transaction: true,
+			useCases: (ctx) => ({
+				register: ctx.register(Clients),
+				login: ctx.login(Clients, { factors: Factors }),
+				verify: ctx.loginVerify(Clients, { factors: Factors, attempts }),
+				start: ctx.totpStart(Clients, { ...mine, issuer: "Acme" }),
+				confirm: ctx.totpConfirm(Clients, mine),
+				stop: ctx.totpStop(Clients, mine),
+			}),
+		});
+		const App = applicationOf({
+			name: "App",
+			provider: inMemoryProvider(),
+			entities: { Client, Factor, Delivery },
+			repositories: { Clients, Factors, Deliveries },
+			commands: {
+				SignIn,
+				Notices: commandOf({ name: "Notices", useCases: { tell: TellOwner } }),
+			},
+			services: {
+				mail: () => ({
+					send: async (message: (typeof sent)[number]) => sent.push(message),
+				}),
+			},
+			delivery: { repository: Deliveries },
+			subscriptions: {
+				tellOfFactor: {
+					on: "Factor.changed",
+					run: "Notices.tell",
+					input: {
+						clientId: "$event.subject",
+						confirmedAt: "$event.confirmedAt",
+					},
+				},
+			},
+			runtime: { clock },
+		});
+		const { run } = App.commands.SignIn;
+		const told = async () => {
+			await App.deliveries.drain();
+			return sent.splice(0);
+		};
+		const ana = { email: "ana@x.dev", password: PASSWORD };
+		const { item } = await run("register", ana);
+		const own = { context: { userId: item.id } };
+		const input = { id: item.id, currentPassword: PASSWORD };
+		const codeOf = (secret: string) => {
+			clock.advance({ seconds: 30 });
+			return totpOf(secret, stepOf(clock.now()));
+		};
+		const { secret } = await run("start", input, own);
+		expect(await told()).toEqual([]);
+		await run("confirm", { id: item.id, code: await codeOf(secret) }, own);
+		expect(await told()).toEqual([{ to: ana.email, text: "on" }]);
+		const { challenge = "" } = await run("login", ana);
+		await run("verify", { challenge, code: await codeOf(secret) });
+		expect(await told()).toEqual([]);
+		const code = await codeOf(secret);
+		const next = await run("start", { ...input, code }, own);
+		await run("confirm", { id: item.id, code: await codeOf(next.secret) }, own);
+		expect(await told()).toEqual([{ to: ana.email, text: "on" }]);
+		await run("stop", { ...input, code: await codeOf(next.secret) }, own);
+		expect(await told()).toEqual([{ to: ana.email, text: "off" }]);
 	});
 });
 

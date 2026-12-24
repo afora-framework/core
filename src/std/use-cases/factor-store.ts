@@ -36,7 +36,9 @@ const RECOVERY_CODES = 10;
 /** 80 bits, which no one guesses: a fast digest is enough. */
 const RECOVERY_BYTES = 10;
 const RECOVERY = /^[A-Z2-7]{16}$/;
-const TRIES = 5;
+/** How many times a write is tried when another came first, and the most a try waits, in ms, times its number. */
+const TRIES = 10;
+const WAIT = 10;
 
 /** The row of an account, as the steps change it. */
 export interface Factor extends Row {
@@ -172,6 +174,12 @@ export async function factorOf(
 	return row?.subject === subject ? row : undefined;
 }
 
+/** Writes `values` in the version of `row` that was read. */
+async function write(row: Factor, values: Row, run: RunOptions): Promise<void> {
+	row.keep(values);
+	await rowsIn(run).update(row);
+}
+
 /** Writes `values` in the version of `row` that was read; `false` when another write came first. */
 export async function wroteFactor(
 	row: Factor,
@@ -179,8 +187,7 @@ export async function wroteFactor(
 	run: RunOptions,
 ): Promise<boolean> {
 	try {
-		row.keep(values);
-		await rowsIn(run).update(row);
+		await write(row, values, run);
 		return true;
 	} catch (error) {
 		if (isConflict(error) || isNotFound(error)) return false;
@@ -188,13 +195,28 @@ export async function wroteFactor(
 	}
 }
 
-/** Runs `write` again while another write came first. */
-async function insisting<T>(write: () => Promise<T | undefined>): Promise<T> {
-	for (let left = TRIES; left > 0; left--) {
-		const written = await write();
-		if (written !== undefined) return written;
+/**
+ * Runs `attempt` again, after a short random wait, while another write came
+ * first, and then throws what that write is refused with, which an output
+ * answers with 409: the caller may try again.
+ */
+async function insisting<T>(attempt: () => Promise<T>): Promise<T> {
+	let first: unknown;
+	for (let tries = 1; ; tries++) {
+		try {
+			return await attempt();
+		} catch (error) {
+			const again = isConflict(error) || isTaken(error) || isNotFound(error);
+			// A row that was taken ends the transaction of some stores, which
+			// then refuse any other call: what ended it is what is told.
+			if (!again) throw first ?? error;
+			if (tries >= TRIES) throw error;
+			if (isTaken(error)) first ??= error;
+		}
+		await new Promise<void>((resolve) =>
+			setTimeout(resolve, Math.random() * WAIT * tries),
+		);
 	}
-	throw new Error("The second factor of the account is being changed.");
 }
 
 const digestOfChallenge = (target: UseCaseTargetInfo, challenge: string) =>
@@ -227,18 +249,18 @@ export async function challengeFor(
 	version: string | undefined,
 	run: RunOptions,
 ): Promise<string | undefined> {
-	const given = await insisting(async () => {
+	return insisting(async () => {
 		const row = await factorOf(account, run);
-		if (row?.secret === undefined) return { challenge: undefined };
+		if (row?.secret === undefined) return undefined;
 		const challenge = newSecret();
 		const values = {
 			challenge: await digestOfChallenge(target, challenge),
 			challengeSeal: await challengeSealOf(account, version),
 			challengeUntil: new Date(currentTime() + CHALLENGE_LIFE).toISOString(),
 		};
-		return (await wroteFactor(row, values, run)) ? { challenge } : undefined;
+		await write(row, values, run);
+		return challenge;
 	});
-	return given.challenge;
 }
 
 /** The row `challenge` was given for, while it may be used. */
@@ -323,7 +345,7 @@ export async function pendingFor(
 	code: string | undefined,
 	run: RunOptions,
 ): Promise<string | undefined> {
-	const given = await insisting(async () => {
+	return insisting(async () => {
 		const row = await factorOf(account, run);
 		const pending = randomBase32();
 		const values = {
@@ -332,29 +354,20 @@ export async function pendingFor(
 			pendingUntil: new Date(currentTime() + PENDING_LIFE).toISOString(),
 		};
 		if (!row) {
-			try {
-				await rowsIn(run).create({
-					subject: subjectOf(account),
-					step: 0,
-					...(await noChallenge(target)),
-					...values,
-				});
-				return { pending };
-			} catch (error) {
-				if (isTaken(error)) return undefined;
-				throw error;
-			}
+			await rowsIn(run).create({
+				subject: subjectOf(account),
+				step: 0,
+				...(await noChallenge(target)),
+				...values,
+			});
+			return pending;
 		}
-		if (row.secret === undefined) {
-			return (await wroteFactor(row, values, run)) ? { pending } : undefined;
-		}
-		const used = await useOf(target, row, code ?? "");
-		if (!used) return { pending: undefined };
-		return (await wroteFactor(row, { ...values, ...used }, run))
-			? { pending }
-			: undefined;
+		const used =
+			row.secret === undefined ? {} : await useOf(target, row, code ?? "");
+		if (!used) return undefined;
+		await write(row, { ...values, ...used }, run);
+		return pending;
 	});
-	return given.pending;
 }
 
 const NOT_PENDING = {

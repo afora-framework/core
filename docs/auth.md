@@ -1506,13 +1506,14 @@ export const SignIn = commandOf({
 
 - **A challenge is not a token.** No `access` nor `refresh` takes it. It lives five minutes, works once, and a newer login of the account replaces it. A new password, a new email, a new token version (`token.versionFrom`) and turning the second factor off all cancel it.
 - **A code works once,** and the one of the step before or after is taken too, for a clock that is off by up to 30 seconds. A recovery code works once. Of two calls at the same moment with the same code or challenge, one is accepted: the entity of the factors must be [versioned](entities.md#versioned-entities).
-- **`attempts` is required,** `{ max, window }`, 10 at most in 15 minutes at least. Wrong codes are counted by account, in one count for all the use cases that also ask for the password. Only who gave the password reaches it, so a stranger cannot lock the owner out. Wrong passwords given to `totpStart`, `totpStop` and `totpRecovery` have a count of their own. The default counter is [in the memory of each process](#limiting-attempts): give a shared one to several instances.
+- **`attempts` is required,** `{ max, window }`, 10 at most in 15 minutes at least. Take `max: 5`: a code has a million values and three are taken at a time, so 5 tries in 15 minutes give whoever has the password about 1 chance in 700 in a day, and 10 give twice that. A person rarely mistypes five times. Wrong codes are counted by account, in one count for all the use cases that also ask for the password. Only who gave the password reaches it, so a stranger cannot lock the owner out. Someone who has the password can: they use up the tries, and the owner gets a 429 too. A new password stops them from getting other challenges, but the count runs until its window ends. Wrong passwords given to `totpStart`, `totpStop` and `totpRecovery` have a count of their own. The default counter is [in the memory of each process](#limiting-attempts): give a shared one to several instances.
+- **Many sign-ins of one account at the same moment** write the same row, one after the other. One that never gets its turn is a 409 (`RepositoryConcurrencyConflict`): send it again.
 - **Every refusal of `loginVerify` is the same 401,** `UseCaseInvalidCredentials`: a challenge that ended, a wrong code and a used one are not told apart. Past `max` it is a 429.
 - **Changing the app** is `totpStart` again, with a `code` of the second factor that is on, or a recovery code. The one before works until `totpConfirm` takes a code of the new one, which also replaces the recovery codes.
 - **`totpStart` keeps nothing for a new password.** A secret asked for with the password before cannot be confirmed after it changes.
 - **The answer of `login` has optional keys.** With `factors`, its type and its OpenAPI schema have every key optional, and `challenge`. A client looks at `challenge` first. A route that sets cookies from `token` or `refreshToken` sets none when there is only a challenge: put them in the route of `loginVerify` too.
 
-**Every way in asks for it.** A use case that signs in to the same entity without `factors` is refused at declaration, whichever is declared first.
+**Every way in asks for it.** A use case that signs in to the same entity without `factors` is refused at declaration, whichever is declared first. That sees the use cases of one process only: a second service that signs in to the same accounts needs `factors` too, over the same table.
 
 | Use case                             | With the second factor on                                                                                  |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
@@ -1525,6 +1526,120 @@ export const SignIn = commandOf({
 
 - **Sessions opened before it was on stay open.** End them with [`sessionRevokeAll`](#the-sessions-of-a-caller) and `keepCurrent`, once `totpConfirm` answers.
 - **Who lost the app and the recovery codes** needs a person: delete their row of the factors with a use case of your own, after you know who they are. The next login then asks for the password only.
+
+- **Who has only the password can turn it on** for an account that has it off, and then the owner is asked for codes they do not have. A reset by email leaves it on by design: otherwise a mailbox would be enough to pass it by. So tell the owner of each change, by email, with what to do if it was not them.
+
+**Telling the owner.** Let the entity of the factors raise an event when `confirmedAt` changes: it does when the second factor is turned on, replaced or turned off, and never at a sign-in. A [subscription](subscriptions.md) then sends the message:
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	type EventDefinition,
+	entityOf,
+	eventOf,
+	inMemoryProvider,
+	type RecordEffects,
+	repositoryOf,
+	serviceOf,
+	useCaseOf,
+} from "@afora/core";
+import { Delivery, deliveriesOf } from "@afora/core/experimental";
+
+class Client extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.authenticatable] },
+) {}
+class Factor extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		versioned: true,
+		plugins: (ctx) => [ctx.secondFactor],
+		emits: () => [FactorChanged],
+	},
+) {
+	protected override onSet(): RecordEffects<Factor> {
+		return { confirmedAt: () => this.emit(FactorChanged) };
+	}
+}
+const FactorChanged: EventDefinition = eventOf("changed", Factor);
+
+const Clients = repositoryOf({ entity: Client, actions: ["findById"] });
+const Factors = repositoryOf({
+	entity: Factor,
+	actions: ["findBySubject", "create", "update"],
+});
+const Deliveries = deliveriesOf();
+const Mail = serviceOf<{
+	send(message: { to: string; subject: string; text: string }): Promise<unknown>;
+}>("mail");
+
+class TellOwner extends useCaseOf({
+	name: "TellOwner",
+	blueprint: blueprintOf((ctx) => ({
+		clientId: ctx.id,
+		confirmedAt: ctx.optional.dateTime, // absent when it was turned off
+	})),
+	response: blueprintOf((ctx) => ({ done: ctx.boolean })),
+	dependencies: { clients: Clients, mail: Mail },
+}) {
+	override async execute({
+		clients = this.dependencies.clients,
+		mail = this.dependencies.mail,
+	} = {}) {
+		const client = await clients.findById(this.input.clientId);
+		const state = this.input.confirmedAt ? "on" : "off";
+		await (client &&
+			mail.send({
+				to: client.email,
+				subject: "Your second factor changed",
+				text: `The second factor of your account is now ${state}. If this was not you, write to us.`,
+			}));
+		return { done: true };
+	}
+}
+
+const mine = {
+	factors: Factors,
+	attempts: { max: 5, window: { minutes: 15 } },
+	owner: { key: "id", context: "userId" },
+} as const;
+const Security = commandOf({
+	name: "Security",
+	transaction: true, // the change and its event are stored together
+	useCases: (ctx) => ({
+		start: ctx.totpStart(Clients, { ...mine, issuer: "Acme" }),
+		confirm: ctx.totpConfirm(Clients, mine),
+		stop: ctx.totpStop(Clients, mine),
+	}),
+});
+
+export const App = applicationOf({
+	name: "acme",
+	provider: inMemoryProvider(),
+	entities: { Client, Factor, Delivery },
+	repositories: { Clients, Factors, Deliveries },
+	commands: {
+		Security, // the login goes here too: it writes the factors
+		Notices: commandOf({ name: "Notices", useCases: { tell: TellOwner } }),
+	},
+	services: { mail: () => ({ send: async () => {} }) },
+	delivery: { repository: Deliveries },
+	subscriptions: {
+		tellOfFactor: {
+			on: "Factor.changed",
+			run: "Notices.tell",
+			input: {
+				clientId: "$event.subject",
+				confirmedAt: "$event.confirmedAt",
+			},
+		},
+	},
+});
+```
+
+Every command that writes the factors needs `transaction: true` for it, `login` included. The message goes at least once. New recovery codes raise no event, and `afora.json` has no way to raise one for a change of a single key.
 
 **What it does not do.** There is no `access` that asks for a second factor: a token does not say whether one was used. It has no tenant: the repository of the factors cannot have a [`scope`](repositories.md#tenants), nor its entity `expires`, since a row that is not found would sign in without the code. Deleting an account leaves its row. Passkeys are not covered.
 

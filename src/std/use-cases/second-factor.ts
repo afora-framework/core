@@ -5,6 +5,7 @@ import type { BlueprintField } from "../../core/blueprint/types/blueprint.interf
 import { Logger } from "../../core/logger/logger";
 import { coerceTextValues } from "../../core/output/coerce";
 import { ownInputOf, withSecretKeys } from "../../core/record/mask";
+import { RepositoryConcurrencyConflict } from "../../core/repository/exceptions";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import {
 	UseCaseEntityNotFound,
@@ -175,7 +176,12 @@ function ofCaller(
 			factors,
 			logger: Logger,
 		},
-		errors: distinct(notFound, invalid, UseCaseLimitReached),
+		errors: distinct(
+			notFound,
+			invalid,
+			UseCaseLimitReached,
+			...(verb === "TotpStart" ? [RepositoryConcurrencyConflict] : []),
+		),
 		steps: [
 			...loadSteps(owner, notFound),
 			{ run: "liveAccount", fn: liveOf, args: ["$item"], as: "account" },
