@@ -22,14 +22,15 @@ import { BooleanProperty, StringProperty } from "../properties/primitives";
 import { DateTime } from "../properties/time";
 import { attemptsContextOf, attemptsOf } from "./attempts";
 import {
+	challengedOf,
 	liveOf,
 	type RunOptions,
 	recordVerifier,
 	refuseIdempotent,
-	signedInOf,
 	tokensOf,
 } from "./auth";
 import { builtFrom } from "./derived";
+import { guardDoor } from "./factor-store";
 import {
 	checkMailable,
 	failureOf,
@@ -462,6 +463,7 @@ export const emailLinkFinish = useCasePluginOf<
 			"device",
 			"create",
 			"verified",
+			"factors",
 		]);
 		refuseIdempotent(target, options);
 		checkMailable(target);
@@ -483,7 +485,14 @@ export const emailLinkFinish = useCasePluginOf<
 			UseCaseInvalidCredentials,
 		);
 		const device = deviceOf(target, options, sessions);
-		const signedIn = signedInOf(target, options, tokens, sessions, device);
+		const signedIn = challengedOf(target, options, tokens, sessions, device);
+		const { factors } = signedIn;
+		// A mailbox is one factor: the link asks for the other too.
+		guardDoor(target, meta.name as string, {
+			factors,
+			version: tokens.version?.key,
+			challenges: factors !== undefined,
+		});
 
 		/** Uses the link of `token` once and gives its email; `undefined` for any refusal. */
 		const useLink = async (
@@ -567,6 +576,7 @@ export const emailLinkFinish = useCasePluginOf<
 				repository: target.repository,
 				links,
 				...(sessions ? { sessions } : {}),
+				...(factors ? { factors } : {}),
 			},
 			errors: [invalid],
 			steps: [

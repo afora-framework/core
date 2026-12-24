@@ -1415,6 +1415,178 @@ A sink that serves `"access": { "verified": true }` needs `"auth": { "verified":
 ```
 <!-- /card -->
 
+### A second factor
+
+**Experimental.** An account can ask for a code besides its password: the six digits an authenticator app shows, which change every 30 seconds (TOTP, RFC 6238). With it on, the password alone opens nothing.
+
+1. **`totpStart`** takes `{ id, currentPassword }` and answers `{ secret, uri }`: the secret, and the `otpauth://` address to show as a QR code. It changes nothing yet.
+2. **`totpConfirm`** takes `{ id, code }`, a first code of that secret, within 15 minutes. The second factor is on, and the answer is `{ recoveryCodes }`: ten codes for whoever loses the app. They are shown once.
+3. **`login`** answers `{ challenge }` to an account that has it on, and nothing else: no account, no token, no session.
+4. **`loginVerify`** takes `{ challenge, code }`, with a code of the app or a recovery code, and answers what `login` answers to the others.
+
+`totpRecovery` gives ten new recovery codes in place of the ones before, and `totpStop` turns the second factor off. Both take `{ id, currentPassword, code }`.
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+} from "@afora/core";
+
+class Client extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text })),
+	{ plugins: (ctx) => [ctx.authenticatable] },
+) {}
+const Clients = repositoryOf({
+	entity: Client,
+	provider: inMemoryProvider(),
+	actions: ["findById", "findByEmail"],
+});
+
+// One row for each account: its own table, so no account gets a column.
+class Factor extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "Factor", versioned: true, plugins: (ctx) => [ctx.secondFactor] },
+) {}
+const Factors = repositoryOf({
+	entity: Factor,
+	provider: inMemoryProvider(),
+	actions: ["findBySubject", "findByChallenge", "create", "update"],
+});
+
+const token = { secret: { env: "JWT_SECRET" } } as const;
+const attempts = { max: 5, window: { minutes: 15 } } as const;
+const mine = {
+	factors: Factors,
+	attempts,
+	owner: { key: "id", context: "userId" },
+	access: { context: { userId: "subject" } },
+} as const;
+
+export const SignIn = commandOf({
+	name: "SignIn",
+	useCases: (ctx) => ({
+		login: ctx.login(Clients, {
+			token,
+			factors: Factors,
+			route: { method: "post", path: "/login" },
+			access: { public: true },
+		}),
+		verify: ctx.loginVerify(Clients, {
+			token,
+			factors: Factors,
+			attempts,
+			route: { method: "post", path: "/login/verify" },
+			access: { public: true },
+		}),
+		start: ctx.totpStart(Clients, {
+			...mine,
+			issuer: "Acme", // the name the app shows
+			route: { method: "post", path: "/factor" },
+		}),
+		confirm: ctx.totpConfirm(Clients, {
+			...mine,
+			route: { method: "post", path: "/factor/confirm" },
+		}),
+		codes: ctx.totpRecovery(Clients, {
+			...mine,
+			route: { method: "post", path: "/factor/codes" },
+		}),
+		stop: ctx.totpStop(Clients, {
+			...mine,
+			route: { method: "post", path: "/factor/stop" },
+		}),
+	}),
+});
+```
+
+**The secret is not encrypted in the database.** It has to be read to check a code, so it cannot be a digest. It is `sensitive`: no response, log, trace or `describe()` shows it. But whoever reads the table of the factors, or a backup of it, can make codes, and still needs the password. Keep that table as you keep your other secrets. The recovery codes and the challenge are stored as digests only.
+
+- **A challenge is not a token.** No `access` nor `refresh` takes it. It lives five minutes, works once, and a newer login of the account replaces it. A new password, a new email, a new token version (`token.versionFrom`) and turning the second factor off all cancel it.
+- **A code works once,** and the one of the step before or after is taken too, for a clock that is off by up to 30 seconds. A recovery code works once. Of two calls at the same moment with the same code or challenge, one is accepted: the entity of the factors must be [versioned](entities.md#versioned-entities).
+- **`attempts` is required,** `{ max, window }`, 10 at most in 15 minutes at least. Wrong codes are counted by account, in one count for all the use cases that also ask for the password. Only who gave the password reaches it, so a stranger cannot lock the owner out. Wrong passwords given to `totpStart`, `totpStop` and `totpRecovery` have a count of their own. The default counter is [in the memory of each process](#limiting-attempts): give a shared one to several instances.
+- **Every refusal of `loginVerify` is the same 401,** `UseCaseInvalidCredentials`: a challenge that ended, a wrong code and a used one are not told apart. Past `max` it is a 429.
+- **Changing the app** is `totpStart` again, with a `code` of the second factor that is on, or a recovery code. The one before works until `totpConfirm` takes a code of the new one, which also replaces the recovery codes.
+- **`totpStart` keeps nothing for a new password.** A secret asked for with the password before cannot be confirmed after it changes.
+- **The answer of `login` has optional keys.** With `factors`, its type and its OpenAPI schema have every key optional, and `challenge`. A client looks at `challenge` first. A route that sets cookies from `token` or `refreshToken` sets none when there is only a challenge: put them in the route of `loginVerify` too.
+
+**Every way in asks for it.** A use case that signs in to the same entity without `factors` is refused at declaration, whichever is declared first.
+
+| Use case                             | With the second factor on                                                                                  |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `login`, `emailLinkFinish`           | answer a challenge: a mailbox is one factor, as a password is                                              |
+| `passwordResetFinish`                | sets the password, gives no session and leaves the second factor on: the next login asks for it            |
+| `refresh`                            | goes on with a session that already passed, and asks for nothing                                           |
+| `register`                           | gives no token, and a new account has no second factor                                                     |
+| `apiKeyCreate`                       | is called by someone signed in, and asks for nothing. A key works on its own until it is revoked           |
+| One of yours, or `jwtOf`             | is yours to guard: afora does not know that it signs someone in                                            |
+
+- **Sessions opened before it was on stay open.** End them with [`sessionRevokeAll`](#the-sessions-of-a-caller) and `keepCurrent`, once `totpConfirm` answers.
+- **Who lost the app and the recovery codes** needs a person: delete their row of the factors with a use case of your own, after you know who they are. The next login then asks for the password only.
+
+**What it does not do.** There is no `access` that asks for a second factor: a token does not say whether one was used. It has no tenant: the repository of the factors cannot have a [`scope`](repositories.md#tenants), nor its entity `expires`, since a row that is not found would sign in without the code. Deleting an account leaves its row. Passkeys are not covered.
+
+<!-- card: second-factor | keywords: second factor, two factor, 2fa, mfa, totp, authenticator app, recovery codes, otpauth, qr code | names: Factor=entity, Users=repository, Factors=repository, Login=useCase, LoginVerify=useCase, StartFactor=useCase, ConfirmFactor=useCase -->
+`login` answers `{ challenge }` alone when it is on; `loginVerify` takes it with a `code`. `totpStop` and `totpRecovery` take the options of `totpConfirm`.
+
+```json afora:partial
+{
+	"entities": {
+		"Factor": {
+			"fields": {},
+			"plugins": ["secondFactor"],
+			"versioned": true
+		}
+	},
+	"repositories": { "Factors": { "entity": "Factor" } },
+	"useCases": {
+		"Login": {
+			"generic": "login",
+			"repository": "Users",
+			"options": {
+				"token": { "secret": { "env": "JWT_SECRET" } },
+				"factors": "Factors"
+			},
+			"access": { "public": true }
+		},
+		"LoginVerify": {
+			"generic": "loginVerify",
+			"repository": "Users",
+			"options": {
+				"token": { "secret": { "env": "JWT_SECRET" } },
+				"factors": "Factors",
+				"attempts": { "max": 5, "window": { "minutes": 15 } }
+			},
+			"access": { "public": true }
+		},
+		"StartFactor": {
+			"generic": "totpStart",
+			"repository": "Users",
+			"options": {
+				"factors": "Factors",
+				"attempts": { "max": 5, "window": { "minutes": 15 } },
+				"owner": { "key": "id", "context": "userId" },
+				"issuer": "Acme"
+			},
+			"access": { "context": { "userId": "subject" } }
+		},
+		"ConfirmFactor": {
+			"generic": "totpConfirm",
+			"repository": "Users",
+			"options": {
+				"factors": "Factors",
+				"attempts": { "max": 5, "window": { "minutes": 15 } },
+				"owner": { "key": "id", "context": "userId" }
+			},
+			"access": { "context": { "userId": "subject" } }
+		}
+	}
+}
+```
+<!-- /card -->
+
 ### Limiting attempts
 
 **Experimental.** `login`, `emailLinkStart`, `passwordResetStart`, `emailVerifyStart`, `changeEmail` and an `emailVerifyFinish` of codes take `attempts`: how many a caller may make in a window of time. `changePassword` takes one [of its own](#wrong-passwords-of-an-account). Past it the answer is a 429, `UseCaseLimitReached`, until the window ends.

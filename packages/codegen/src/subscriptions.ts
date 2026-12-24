@@ -754,6 +754,7 @@ function entitiesRaisedBy(command: Decl, scope: Scope): ReadonlySet<string> {
 				? [
 						options.sessions,
 						options.links,
+						options.factors,
 						...(isObject(options.dependencies)
 							? Object.values(options.dependencies)
 							: []),

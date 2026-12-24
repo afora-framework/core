@@ -162,6 +162,11 @@ When the entity has [formulas](formulas.md), the result also has their use cases
 | `sessionList`          | `findPage`, `findById`                                         | `session`, with `expires` | `{ limit?, offset? }`                                                      | `{ items, total, limit, offset }` |
 | `sessionRevoke`        | `findById`, `delete`                                           | `session`         | `{ id }`                                                                                    | `{ done }`                        |
 | `sessionRevokeAll`     | `findMany`, `findById`, `delete`                               | `session`         | `{ keepCurrent? }`                                                                          | `{ revoked }`                     |
+| `loginVerify`          | `findById`                                                     | `authenticatable` | `{ challenge, code }`                                                                       | as `login`                        |
+| `totpStart`            | `findById`                                                     | `authenticatable` | `{ id, currentPassword, code? }`                                                            | `{ secret, uri }`                 |
+| `totpConfirm`          | `findById`                                                     | `authenticatable` | `{ id, code }`                                                                              | `{ recoveryCodes }`               |
+| `totpRecovery`         | `findById`                                                     | `authenticatable` | `{ id, currentPassword, code }`                                                             | `{ recoveryCodes }`               |
+| `totpStop`             | `findById`                                                     | `authenticatable` | `{ id, currentPassword, code }`                                                             | `{ done }`                        |
 | `teamCreate`           | `create`, `findById`                                           |                   | as `create`                                                                                 | `{ <as>: entity }`                |
 | `teamInvite`           | `findById`                                                     |                   | `{ email, role }`                                                                           | `{ <as>: invitation }`            |
 | `teamInviteSend`       | `findById`                                                     |                   | the input of its job                                                                        | `{ done }`                        |
@@ -177,6 +182,8 @@ Those of a team are experimental, and need the option `team`: see [Teams](teams.
 The two of the API keys are experimental, take no hooks, and have options of their own, in [API keys](auth.md#api-keys): `scopes`, `prefix`, `maxLife` and [`team`](teams.md#the-api-keys-of-a-team).
 
 The three of the sessions of a caller are experimental, take no hooks and need `owner: { key: "subject", context }`: see [The sessions of a caller](auth.md#the-sessions-of-a-caller).
+
+The five of a second factor are experimental, take no hooks and need `factors` and `attempts`; `login` and `emailLinkFinish` take `factors` too: see [A second factor](auth.md#a-second-factor).
 
 The three of the link sent by email are experimental, and have options of their own: `job`, `links`, `mail`, `url`, `verified` and others, in [A link sent by email](auth.md#a-link-sent-by-email). `emailLinkStart` takes `attempts`, `before`, `dependencies` and `throws`, and neither of the other two takes hooks. A `create` or a `register` of the same entity cannot take the key of `verified` from its input.
 

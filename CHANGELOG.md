@@ -47,6 +47,8 @@
 - `changePassword` and `passwordResetFinish` take `sessions`, which ends every stored session of the account. Experimental (#669).
 - `changeEmail`, and `changePassword` with `attempts`, need `owner`, since they count the wrong passwords of the account the input names (#669).
 
+- **A second factor:** `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery` keep the codes of an authenticator app (TOTP) and ten recovery codes for an account, in an entity with the new record plugin `secondFactor`. With the option `factors`, `login` and `emailLinkFinish` answer such an account a short-lived challenge and no token, session or account, and `loginVerify` takes it with a code. A use case that signs in to the entity without `factors` is refused at declaration. The secret is sensitive, and not encrypted in the database. Experimental. See [A second factor](docs/auth.md#a-second-factor) (#668).
+
 ### Running in a container (#680)
 - `healthCheckOf` and `readinessCheckOf`, and `"generic": "health"` and `"ready"` in `afora.json`: `GET /health` says the process is up; `GET /ready` asks each provider of the application, with a time limit, and answers 503 with the names of those that did not answer, never an error, an address or a credential. Both are public by default. See [Health and readiness](docs/std-use-cases.md#health-and-readiness).
 - `IRepositoryProvider` has an optional `ping()`, which `drizzleProvider` and `dynamoDbProvider` implement. `describe()` gives `probe` for a use case made by one of the two.
