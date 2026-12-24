@@ -344,7 +344,7 @@ const Account = commandOf({
 });
 ```
 
-`owner: { key: "id", context }` compares the id of the entity with the caller, so a user changes only their own password; the access `context: { userId: "subject" }` fills that context from the token. `change.password` stays on the entity, for a reset flow written by hand (a token sent by email, say).
+`owner: { key: "id", context }` compares the id of the entity with the caller, so a user changes only their own password; the access `context: { userId: "subject" }` fills that context from the token. Someone who forgot the password uses [a link sent by email](#a-forgotten-password).
 
 **Login does not tell which emails exist.** When the email is unknown, `login` still verifies the password given against a hash of a password nobody has, made once by the configured hasher on the first such login (not at import), and answers the same `UseCaseInvalidCredentials`, so the time of the answer is the same for a known and an unknown email. A stored hash the default hasher cannot read gets that answer too, in the same time (see [Runtime](runtime.md#password-hashing)).
 
@@ -819,9 +819,207 @@ It holds the email and not a yes or no, so an account that changes its email is 
 
 **What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration, for the accounts and for the links. The entity of `links` cannot declare `expires`, because its row is used again by the next link of the email: remove old rows yourself, by `expiresAt`. A row has the email of whoever asked, when an email was sent. There is no HTML body and no code to type in place of the link.
 
+### A forgotten password
+
+**Experimental.** Three standard use cases let a person who forgot their password choose another, with a link sent to their email. They are made as those of [the sign-in link](#a-link-sent-by-email) are:
+
+1. **`passwordResetStart`** takes `{ email }`, asks a [job](jobs.md) for the link and answers `{ done: true }`.
+2. **`passwordResetSend`** is what that job runs. It makes the token, stores its digest and sends the link, when the email has an account. It also sends the notice of step 3.
+3. **`passwordResetFinish`** takes `{ token, password }` from the page the link opens. It uses the link once, stores the new password, ends every session of the account and asks the job for a notice to the same address. It answers `{ done: true }` and no token: the person signs in with the new password.
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	repositoryOf,
+	StdUseCases,
+} from "@afora/core";
+import { deliveriesOf, Delivery } from "@afora/core/experimental";
+import { hono } from "@afora/hono";
+import { Mail } from "@afora/mail";
+import { smtpMail } from "@afora/mail/smtp";
+
+class Person extends entityOf(
+	blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
+	{
+		sensitive: ["sessionVersion"], // never an input of update
+		change: ["sessionVersion"],
+		plugins: (ctx) => [ctx.authenticatable],
+	},
+) {}
+const People = repositoryOf({
+	entity: Person,
+	actions: ["findByEmail", "create", "patch"],
+});
+
+// One row for each account: its last link.
+class ResetLink extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "ResetLink", versioned: true, plugins: (ctx) => [ctx.accountLink] },
+) {}
+const ResetLinks = repositoryOf({
+	entity: ResetLink,
+	actions: ["findBySlot", "findByDigest", "create", "update"],
+});
+
+const SendReset = StdUseCases.context.passwordResetSend(People, {
+	name: "SendReset",
+	links: ResetLinks,
+	mail: Mail,
+	url: { env: "RESET_PAGE" }, // https://app.example/reset
+});
+
+const token = {
+	secret: { env: "JWT_SECRET" },
+	refresh: { expiresIn: 60 * 60 * 24 * 30 },
+	versionFrom: "sessionVersion",
+} as const;
+
+const Accounts = commandOf({
+	name: "Accounts",
+	useCases: (ctx) => ({
+		login: ctx.login(People, {
+			token,
+			route: { method: "post", path: "/login" },
+			access: { public: true },
+		}),
+		startReset: ctx.passwordResetStart(People, {
+			job: "sendReset",
+			attempts: {
+				max: 5,
+				window: { minutes: 15 },
+				by: ["email", "context.address"],
+			},
+			route: { method: "post", path: "/password/reset" },
+			access: { public: true },
+		}),
+		finishReset: ctx.passwordResetFinish(People, {
+			links: ResetLinks,
+			token,
+			job: "sendReset",
+			route: { method: "post", path: "/password" },
+			access: { public: true },
+		}),
+	}),
+});
+
+const Deliveries = deliveriesOf();
+
+export const App = applicationOf({
+	name: "accounts",
+	provider: inMemoryProvider(),
+	entities: { Person, ResetLink, Delivery },
+	repositories: { People, ResetLinks, Deliveries },
+	useCases: { SendReset },
+	commands: { Accounts },
+	outputs: {
+		Http: outputOf({
+			name: "Http",
+			commands: [Accounts],
+			// The header your proxy writes, replacing what the caller sent.
+			pipe: [hono({ context: { headers: { address: "x-real-ip" } } })],
+		}),
+	},
+	services: {
+		mail: smtpMail({ host: "smtp.example.com", from: "door@app.example" }),
+	},
+	delivery: { repository: Deliveries },
+	jobs: { sendReset: { run: SendReset } },
+});
+```
+
+The link is the page of `url` with the token after `#token=`, as in the sign-in link. The page reads it, asks for the new password and sends both with a POST.
+
+- **The answer does not say who has an account.** `passwordResetStart` reads no account: it counts the attempt and stores a job, for any email. An account that was deleted, softly too, counts as none, and nothing is sent.
+- **A link works once, for a short time, and only the last one asked for works.** The database has the SHA-256 of the token, and the job has only the email. Of several uses at once, one sets the password. A link that expired, was used, was replaced or was altered gets the same 401 (`UseCaseInvalidCredentials`). A password that breaks the rules is a 400, and leaves the link as it was.
+- **A link is of one account, at the address it was sent to.** If the address of the account changed since, the link does nothing, even when the change comes while the link is used.
+- **Every session opened before ends.** `token` is required, with `versionFrom`: the password and the new token version are stored in one write, so no refresh token issued before refreshes, those of [stored sessions](#sessions-per-device) included. A `login`, `refresh` or `emailLinkFinish` of the same entity whose refresh tokens carry another version, or none, is refused at declaration. An access token stays valid until it expires, unless the sink [checks it on each request](#checking-the-token-on-each-request).
+- **The write checks what was read.** The repository needs `patch`, or `update` when the entity is [versioned](entities.md#versioned-entities).
+- **Requests are limited.** `attempts` is required, by `"email"`: without it, anyone could fill the mailbox of another person. Add the address of the caller, as above ([Limiting attempts](#limiting-attempts)). Every request counts.
+- **`url` is configuration**, a text or the variable that holds it, and never the host of the request.
+- **When the mail service fails**, the job fails with `AccountEmailNotSent` and tries again with a new token, until the link would have expired.
+
+| Option                          | Of               | Does                                                                                                             |
+| ------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `job`                           | start and finish | the job of the application that runs `passwordResetSend`                                                         |
+| `expiresIn`                     | start            | the life of the link, `{ minutes: 15 }` by default, from 1 minute to 1 hour                                      |
+| `attempts`                      | start            | required: how many requests are answered in a window of time                                                     |
+| `before`                        | start            | runs first (after `attempts`), with its `dependencies` and `throws`                                              |
+| `links`                         | send and finish  | a repository of an entity with the plugin `accountLink`, `versioned: true` and no other required key             |
+| `token`                         | finish           | the token options of `login`, or `{ versionFrom }`                                                               |
+| `mail`, `url`                   | send             | the mail service (any service with the `send` of `@afora/mail`) and the page                                     |
+| `from`, `subject`, `text`       | send             | the message; `text` has `{link}` where the link goes                                                             |
+| `noticeSubject`, `noticeText`   | send             | the notice that the password changed, which has no link                                                          |
+
+**What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration. It does not end the API keys an account made. The entity of `links` cannot declare `expires`, because its row is used again by the next link of the account.
+
+<!-- card: password-reset | keywords: forgot password, reset password, password reset, recover, recovery, forgotten, email, link, token | names: User=entity, ResetLink=entity, Users=repository, ResetLinks=repository, StartReset=useCase, SendReset=useCase, FinishReset=useCase -->
+Give `login` and `refresh` the same `token.versionFrom`. The page of `url` posts the `token` after its `#`, with the new password.
+
+```json afora:partial
+{
+	"entities": {
+		"User": {
+			"fields": { "sessionVersion": "integer" },
+			"plugins": ["authenticatable"],
+			"sensitive": ["sessionVersion"],
+			"change": ["sessionVersion"]
+		},
+		"ResetLink": {
+			"fields": {},
+			"plugins": ["accountLink"],
+			"versioned": true
+		}
+	},
+	"repositories": { "ResetLinks": { "entity": "ResetLink" } },
+	"services": { "mail": { "import": "./mail.ts#mail" } },
+	"delivery": {},
+	"jobs": { "sendReset": { "run": "SendReset" } },
+	"useCases": {
+		"StartReset": {
+			"generic": "passwordResetStart",
+			"repository": "Users",
+			"options": {
+				"job": "sendReset",
+				"attempts": {
+					"max": 5,
+					"window": { "minutes": 15 },
+					"by": ["email", "context.address"]
+				}
+			},
+			"access": { "public": true }
+		},
+		"SendReset": {
+			"generic": "passwordResetSend",
+			"repository": "Users",
+			"options": {
+				"links": "ResetLinks",
+				"mail": "mail",
+				"url": "https://app.example/reset"
+			}
+		},
+		"FinishReset": {
+			"generic": "passwordResetFinish",
+			"repository": "Users",
+			"options": {
+				"links": "ResetLinks",
+				"token": { "versionFrom": "sessionVersion" },
+				"job": "sendReset"
+			},
+			"access": { "public": true }
+		}
+	}
+}
+```
+<!-- /card -->
+
 ### Limiting attempts
 
-**Experimental.** `login` and `emailLinkStart` take `attempts`: how many a caller may make in a window of time. Past it the answer is a 429, `UseCaseLimitReached`, until the window ends.
+**Experimental.** `login`, `emailLinkStart` and `passwordResetStart` take `attempts`: how many a caller may make in a window of time. Past it the answer is a 429, `UseCaseLimitReached`, until the window ends.
 
 ```ts
 import {
@@ -888,7 +1086,7 @@ export const Store = applicationOf({
 - **A limit by email alone lets someone lock out another person.** Whoever knows an email can use up its attempts, and its owner gets the 429 too, even with the right password. A limit by address alone does not stop guesses at one account from many addresses. Use both, and leave another way in, such as a link by email.
 - **The address comes from a context key you name.** afora does not guess it from a header, because a caller can send any header. The use case declares the key as a required `text`, and the output fills it: `context: { headers: { address: "x-real-ip" } }` for a header that your proxy always writes, or `variables` for a value that a middleware set. Do not name a header that reaches your server as the caller sent it, `X-Forwarded-For` included: each request would bring a new address. A call without the key, or with a blank one, is a 400, and is never counted with others. One person may hold many IPv6 addresses: give the /64 prefix instead.
 - **The answer does not say who has an account.** An attempt is counted before the account is read. A blocked email gets the same 429 with or without an account, and no password is checked. The email is counted trimmed and in lower case, and per tenant when the repository has a [`scope`](repositories.md#tenants).
-- **A sign-in that succeeds forgives.** The count of its email starts again, and the attempt is taken back from the count of the address. The address does not start again: whoever has an account would sign in to it between two guesses. In `emailLinkStart` every request counts.
+- **A sign-in that succeeds forgives.** The count of its email starts again, and the attempt is taken back from the count of the address. The address does not start again: whoever has an account would sign in to it between two guesses. In `emailLinkStart` and `passwordResetStart` every request counts.
 - **Attempts at the same time cannot pass `max`.** Each is counted before its password is checked. So with `max: 5`, five that are still being checked refuse a sixth, even a right one.
 - **The window is fixed.** It starts at the first attempt, and refused ones do not extend it. Around the end of a window, up to twice `max` can pass in a short time.
 - **One `max` for each thing in `by`.** For a looser limit by address, beside this one, add [`limits`](#limiting-calls), which counts every call: `limits: [{ max: 50, per: "context.address", window: { minutes: 15 } }]`.

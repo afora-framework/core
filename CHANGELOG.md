@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Accounts
+
+- **A forgotten password:** `passwordResetStart`, `passwordResetSend` and `passwordResetFinish` send a link to the address of an account and set a new password with it. The answer is the same for any address, a link works once and for a short time, only its digest is stored, and every session opened before ends. The entity of the links has the new record plugin `accountLink`. Experimental. See [A forgotten password](docs/auth.md#a-forgotten-password) (#666).
+- `AccountEmailNotSent`, in `@afora/core/experimental`, is what the job of a password reset fails with when the mail service does (#666).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The fourth beta of 27.2. Every use case of an application can be a list of steps in one `afora.json`: steps call services, go on after an error, count, change part of an entity and answer with a view, and [`examples/rental`](examples/rental/README.md) is a whole application made that way. Two features come ready to declare: API keys, for the programs that call your API, and teams, with members, roles and invitations by email. A use case can also limit how often it is called, and a transaction can hold a row until it ends. API keys, teams, limits, views, `include` and most of the new steps are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). What behaves differently comes first: some specs and declarations that were accepted are now refused, and some generated code changes.

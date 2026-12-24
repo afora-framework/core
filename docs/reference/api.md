@@ -3279,7 +3279,8 @@ pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
-email; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
+email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
+for a password that was forgotten; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
 `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
 `teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin` for who is
 invited to one.
@@ -7031,7 +7032,16 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 116 exports.
+Tier: experimental (may change in any release). 117 exports.
+
+### AccountEmailNotSent
+
+*const* · tier: experimental · `import { AccountEmailNotSent } from "@afora/core/experimental"`
+
+The mail service failed to send a message about an account
+(`passwordResetSend`), and the job tries again. As in `EmailLinkNotSent`,
+`details.failure` is the name of its error and its numeric code, since the
+message may quote the email, which may have a token.
 
 ### ApiKeys
 
@@ -7533,7 +7543,7 @@ What `apiKeyCreate` takes besides the options of `create`. Experimental.
 
 *interface* · tier: experimental · `import type { StdAttemptOptions } from "@afora/core/experimental"`
 
-The option `attempts` of `login` and `emailLinkStart`: how many a caller
+The option `attempts` of `login`, `emailLinkStart` and `passwordResetStart`: how many a caller
 may make in a window of time, before a 429 (`UseCaseLimitReached`).
 Experimental: it may change in any release.
 

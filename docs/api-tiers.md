@@ -213,6 +213,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `ApiKeys`, `ApiKeysOptions` | type | What `apiKeysOf` gives and takes. | With `apiKeysOf`. |
 | `StdApiKeyOptions` | type | The options of `apiKeyCreate`. | With `apiKeysOf`. |
 | `EmailLinkNotSent` | value | What the job of `emailLinkSend` fails with. | With `EmailLinkMailer`. |
+| `AccountEmailNotSent` | value | What the job of `passwordResetSend` fails with. | With `EmailLinkMailer`. |
 | `teamOf` | value | Declares a team for the standard use cases of one ([Teams](teams.md)). | The use cases of a team are promoted, once a second application has run on them (#643). |
 | `Team`, `TeamRoles`, `TeamSettings` | type | What `teamOf` takes and gives. | With `teamOf`. |
 | `TeamNeedsOwner`, `TeamInviteNotSent`, `InvalidTeamDeclaration` | value | What the use cases of a team, and `teamOf`, throw. | With `teamOf`. |
@@ -282,7 +283,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `LimitCounterContractOptions` | type | experimental | `@afora/core/experimental` | Options of `limitCounterContract`. |
 | `UseCaseLimit` | type | experimental | `@afora/core/experimental` | One of the `limits` of a use case. |
 | `UseCaseLimitKey` | type | experimental | `@afora/core/experimental` | What a `UseCaseLimit` counts per. |
-| `StdAttemptOptions` | type | experimental | `@afora/core/experimental` | The option `attempts` of `login` and `emailLinkStart`. |
+| `StdAttemptOptions` | type | experimental | `@afora/core/experimental` | The option `attempts` of `login`, `emailLinkStart` and `passwordResetStart`. |
 | `jobOf` | value | experimental | `@afora/core/experimental` | The dependency on a job, whose `enqueue` stores it. |
 | `JobReference` | type | experimental | `@afora/core/experimental` | What `jobOf` gives. |
 | `JobHandle` | type | experimental | `@afora/core/experimental` | The type of `app.jobs.<name>`. |
