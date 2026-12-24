@@ -1,3 +1,4 @@
+import type { ParsedWhere } from "./conditions";
 import type {
 	RepositoryIndex,
 	RepositoryOrder,
@@ -6,7 +7,7 @@ import type {
 
 /** What the planner reads of a query: its conditions and its orders. */
 export interface PlannedQuery {
-	readonly where?: Readonly<Record<string, unknown>>;
+	readonly where?: ParsedWhere;
 	readonly orderBy?: readonly RepositoryOrder[];
 }
 
@@ -20,43 +21,45 @@ const ID: RepositoryPlan = Object.freeze({ access: "id" });
 const UNIQUE: RepositoryPlan = Object.freeze({ access: "unique" });
 const SCAN: RepositoryPlan = Object.freeze({ access: "scan" });
 
-function isMembership(value: unknown): boolean {
-	return (
-		typeof value === "object" &&
-		value !== null &&
-		!Array.isArray(value) &&
-		Object.keys(value).length === 1 &&
-		Array.isArray((value as { in?: unknown }).in)
-	);
-}
-
 /**
  * How `query` reaches its rows. A condition on `id`, or on another unique
  * key, by equality or `in` (a batch of key lookups) gives `id` or `unique`.
  * An index whose `where` keys all hold a condition by equality, and whose
  * `orderBy` is the first order of the query (when it has one), gives
- * `index`: the one with the most keys, the first declared on a tie. The rest
- * is a `scan`. It reads nothing, and expects a query `prepareQuery` checked.
+ * `index`: the one with the most keys; on a tie, one ordered by a key the
+ * query asks a range of, then the first declared. An index with no `where`
+ * keys serves only a range of the key it is ordered by. The rest is a `scan`.
+ * It reads nothing, and expects a query `prepareQuery` checked.
  */
 export function planQuery(
 	repository: PlannedRepository,
 	query: PlannedQuery = {},
 ): RepositoryPlan {
-	const where = query.where ?? {};
-	const keys = Object.keys(where);
-	if (keys.includes("id")) return ID;
-	if (keys.some((key) => repository.unique.includes(key))) return UNIQUE;
-	const equal = new Set(keys.filter((key) => !isMembership(where[key])));
+	const looked = new Set<string>();
+	const equal = new Set<string>();
+	const ranged = new Set<string>();
+	for (const [key, { kind }] of query.where?.all ?? []) {
+		if (kind === "range") ranged.add(key);
+		else {
+			looked.add(key);
+			if (kind !== "in") equal.add(key);
+		}
+	}
+	if (looked.has("id")) return ID;
+	if (repository.unique.some((key) => looked.has(key))) return UNIQUE;
 	const first = query.orderBy?.[0]?.key;
-	let best: [string, RepositoryIndex] | undefined;
-	for (const entry of Object.entries(repository.indexes ?? {})) {
-		const [, index] = entry;
-		if (!index.where.every((key) => equal.has(key))) continue;
-		if (first !== undefined && index.orderBy !== first) continue;
-		if (best === undefined || index.where.length > best[1].where.length)
-			best = entry;
+	let best: { readonly name: string; readonly rank: number } | undefined;
+	for (const [name, { where, orderBy }] of Object.entries(
+		repository.indexes ?? {},
+	)) {
+		const inOrder = orderBy !== undefined && ranged.has(orderBy);
+		if (!where.every((key) => equal.has(key))) continue;
+		if (where.length === 0 && !inOrder) continue;
+		if (first !== undefined && orderBy !== first) continue;
+		const rank = where.length * 2 + (inOrder ? 1 : 0);
+		if (best === undefined || rank > best.rank) best = { name, rank };
 	}
 	return best === undefined
 		? SCAN
-		: Object.freeze({ access: "index", index: best[0] });
+		: Object.freeze({ access: "index", index: best.name });
 }

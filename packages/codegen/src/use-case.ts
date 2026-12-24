@@ -62,6 +62,7 @@ import { suggestionOf } from "./suggest";
 import { checkOverMembers, checkTeamUseCase } from "./team";
 import { checkInvitation } from "./team-invitations";
 import { checkTry } from "./try";
+import { checkListFilter } from "./where-operators";
 
 type Path = readonly (string | number)[];
 
@@ -990,6 +991,16 @@ function checkGenericUseCase(
 					}
 				}
 			}
+		}
+		if (key === "filter" && info?.name === "list") {
+			checkListFilter(value, {
+				repository,
+				entity,
+				options,
+				isKey,
+				scope,
+				invalid: (message) => invalid(key, message),
+			});
 		}
 		if (key === "orderBy") {
 			if (

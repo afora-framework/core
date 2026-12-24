@@ -19,11 +19,49 @@ type QueryValue<Entity, Key extends string> = unknown extends Entity
 		? QueryValueOf<EntityValueOf<Entity>[Key]>
 		: unknown;
 
-/** Equality, or membership in a list. Conditions on different keys are ANDed. */
-export type RepositoryWhere<Entity = unknown> = {
+/** Equality, or membership in a list, by key: what every provider serves. */
+export type RepositoryEquality<Entity = unknown> = {
 	readonly [Key in QueryKey<Entity>]?:
 		| QueryValue<Entity, Key>
 		| { readonly in: readonly QueryValue<Entity, Key>[] };
+};
+
+/**
+ * A range of the values of a key: at most one lower end (`gt` or `gte`) and
+ * one upper end (`lt` or `lte`). An end given as `undefined` matches nothing.
+ */
+export interface RepositoryRange<Value> {
+	/** After the value. */
+	readonly gt?: Value;
+	/** The value, or after it. */
+	readonly gte?: Value;
+	/** Before the value. */
+	readonly lt?: Value;
+	/** The value, or before it. */
+	readonly lte?: Value;
+}
+
+/** The operators a key of type `Value` takes: a range for a number or a text of no fixed values. */
+type OperatorsOf<Value> = [Value] extends [number | bigint]
+	? number extends Value
+		? RepositoryRange<Value>
+		: never
+	: [Value] extends [string]
+		? string extends Value
+			? RepositoryRange<Value>
+			: never
+		: never;
+
+/**
+ * What an entity must hold, by key: a value (equality), `{ in: [...] }`, or a
+ * range (`{ gte, lt }`) for a key that has an order (a number, a date, an
+ * amount of one currency, a text). Conditions on different keys are ANDed.
+ */
+export type RepositoryWhere<Entity = unknown> = {
+	readonly [Key in QueryKey<Entity>]?:
+		| QueryValue<Entity, Key>
+		| { readonly in: readonly QueryValue<Entity, Key>[] }
+		| OperatorsOf<NonNullable<QueryValue<Entity, Key>>>;
 };
 
 /** Ordered lexicographically; ties retain provider order. Missing values sort first. */
@@ -120,10 +158,14 @@ export interface ProviderQuery extends RepositoryQuery {
 
 /**
  * An access pattern a repository declares: queries whose `where` holds every
- * key of `where` by equality, and whose first order (if any) is `orderBy`.
+ * key of `where` by equality, and whose first order (if any) is `orderBy`. It
+ * serves a range of `orderBy` too.
  */
 export interface RepositoryIndex<Key extends string = string> {
-	/** The keys the query matches by equality, at least one. */
+	/**
+	 * The keys the query matches by equality; empty for an index that only
+	 * serves ranges of its `orderBy`.
+	 */
 	readonly where: readonly Key[];
 	/** The scalar key the rows are read in order of. */
 	readonly orderBy?: Key;
@@ -281,6 +323,12 @@ export type ProviderDescription =
 
 /** Equality and `in` are mandatory; additional operators are advertised here. */
 export interface ProviderCapabilities {
+	/**
+	 * The operators of `where` the provider serves besides equality and `in`:
+	 * `"gt"`, `"gte"`, `"lt"` and `"lte"`. A query with any other is refused
+	 * with `InvalidRepositoryQuery` before the provider is called. A provider
+	 * reads them with `parseWhere`, or leaves its rows to `rowMatcherOf`.
+	 */
 	readonly operators?: readonly string[];
 	readonly transactions?: boolean;
 	/** Whether `findMany` honors `after` (`ProviderQuery`), which `findCursor` needs. */

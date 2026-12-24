@@ -1,0 +1,253 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+	blueprintOf,
+	entityOf,
+	InvalidRepositoryQuery,
+	inMemoryProvider,
+	repositoryOf,
+} from "@afora/core";
+import type { ProviderQuery, RepositoryContext } from "@afora/core/adapters";
+import { DynamoDBDocumentClient, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { dynamoDbProvider } from "../src/index";
+import {
+	dropTables,
+	endpoint,
+	freshTable,
+	localClient,
+	miniDynamo,
+	recordingClient,
+} from "./support";
+
+afterAll(dropTables);
+
+class Entry extends entityOf(
+	blueprintOf((ctx) => ({
+		slug: ctx.string,
+		kind: ctx.string,
+		title: ctx.optional.string,
+		n: ctx.optional.number,
+		at: ctx.optional.dateTime,
+	})),
+	{ name: "Entry", unique: ["slug"] },
+) {}
+
+const indexes = {
+	byTitle: { where: ["kind"], orderBy: "title" },
+	byN: { where: ["kind"], orderBy: "n" },
+	byKind: { where: ["kind"] },
+	allByN: { where: [], orderBy: "n" },
+} as const;
+const context = {
+	entity: Entry,
+	name: "Entries",
+	unique: ["id", "slug"],
+	indexes,
+	env: {},
+} as unknown as RepositoryContext;
+
+/** More than the 1024 bytes a sort key holds. */
+const LONG = "m".repeat(2000);
+const TITLES = [
+	"",
+	"\u0000",
+	"\u0001",
+	"\u0001a",
+	"\u0002",
+	"\u0003",
+	"a",
+	"a\u0000",
+	"a\u0001b",
+	"ab",
+	"m",
+	"é",
+	"\uffff",
+	"\u{1F600}",
+	"\u{10FFFF}z",
+];
+const NUMBERS = [-1e15, -10, -1.5, -1e-9, 0, 0.25, 9, 10, 1e15];
+
+const stores = [
+	{
+		store: "a DynamoDB in memory",
+		here: true,
+		make: async () => ({ client: miniDynamo().client, table: "t" }),
+	},
+	{
+		store: "DynamoDB Local",
+		here: endpoint !== undefined,
+		make: async () => ({
+			client: DynamoDBDocumentClient.from(localClient, {
+				marshallOptions: { removeUndefinedValues: true },
+			}),
+			table: await freshTable(),
+		}),
+	},
+];
+
+describe.each(stores.filter(({ here }) => here))(
+	"ranges on $store",
+	({ make }) => {
+		test("the sort key keeps every range, in pages and either way (#659)", async () => {
+			const provider = dynamoDbProvider(await make());
+			const memory = inMemoryProvider();
+			const rows = [
+				...TITLES.map((title, i) => ({ title, id: `t${i}` })),
+				...TITLES.map((title, i) => ({ title, id: `z${i}` })),
+				...NUMBERS.map((n, i) => ({ n, id: `n${i}` })),
+				{ id: "none" },
+			].map((row) => ({
+				kind: "k",
+				slug: row.id,
+				createdAt: "2027-01-01T00:00:00.000Z",
+				...row,
+			}));
+			for (const row of rows) {
+				await provider.insert(context, row);
+				await memory.insert(context, row);
+			}
+			const check = async (query: ProviderQuery) => {
+				const [found, expected] = await Promise.all(
+					[provider, memory].map(async (from) => ({
+						where: query.where,
+						after: query.after,
+						ids: (await from.findMany(context, query)).map(({ id }) => id),
+					})),
+				);
+				expect(found).toEqual(expected as never);
+			};
+			for (const [index, key, bounds] of [
+				["byTitle", "title", [...TITLES, LONG]],
+				["byN", "n", [...NUMBERS, 3]],
+			] as const) {
+				for (const [at, bound] of bounds.entries()) {
+					const other = bounds[(at + 3) % bounds.length];
+					for (const range of [
+						{ gt: bound },
+						{ lte: bound },
+						{ gte: bound, lt: other },
+					]) {
+						const where = { kind: "k", [key]: range };
+						const base = { where, index };
+						expect(await provider.count(context, base)).toBe(
+							await memory.count(context, base),
+						);
+						await check({ ...base, orderBy: [{ key }, { key: "id" }] });
+						for (const direction of ["asc", "desc"] as const) {
+							const orderBy = [
+								{ key, direction },
+								{ key: "id", direction },
+							];
+							await check({ ...base, orderBy, limit: 2 });
+							for (const from of [bound, other]) {
+								const after = [from, "t5"];
+								await check({ ...base, orderBy, limit: 3, after });
+							}
+						}
+					}
+				}
+			}
+		});
+
+		test("a repository reads by a range, of an order alone too (#659)", async () => {
+			const Entries = repositoryOf({
+				entity: Entry,
+				provider: dynamoDbProvider(await make()),
+				actions: ["create", "findMany", "findCursor", "count"],
+				indexes,
+				scans: "reject",
+			});
+			for (const n of [1, 2, 3]) {
+				await Entries.create({ slug: `s${n}`, kind: `k${n}`, n });
+			}
+			const where = { n: { gte: 2 } };
+			expect(
+				(await Entries.findMany({ where, orderBy: [{ key: "n" }] })).map(
+					({ n }) => n,
+				),
+			).toEqual([2, 3]);
+			expect(await Entries.count({ where })).toBe(2);
+			// Beside a unique key, a range of any key filters what was found.
+			const slug = { in: ["s1", "s2"] };
+			expect(await Entries.count({ where: { slug, kind: { gt: "k1" } } })).toBe(
+				1,
+			);
+		});
+	},
+);
+
+describe("what a range reads of DynamoDB", () => {
+	const read = async (query: ProviderQuery) => {
+		const { client, queries, commands } = recordingClient();
+		await dynamoDbProvider({ table: "t", client }).findMany(context, query);
+		return { inputs: queries().map(({ input }) => input), commands };
+	};
+
+	test("only the keys between its ends (#659)", async () => {
+		const { inputs, commands } = await read({
+			where: { kind: "k", n: { gte: 1, lt: 2 } },
+			index: "byN",
+			orderBy: [{ key: "n" }],
+			limit: 10,
+		});
+		expect(commands).toHaveLength(1);
+		expect(inputs[0]).toMatchObject({
+			IndexName: "gsi2",
+			KeyConditionExpression: "#pk = :pk AND #sk BETWEEN :first AND :last",
+			ExpressionAttributeNames: { "#pk": "gsi2pk", "#sk": "gsi2sk" },
+		});
+	});
+
+	test("nothing, when no value is between them or one is missing (#659)", async () => {
+		for (const n of [{ gt: 2, lt: 1 }, { gte: undefined }]) {
+			const { commands } = await read({
+				where: { kind: "k", n },
+				index: "byN",
+			} as ProviderQuery);
+			expect(commands).toEqual([]);
+		}
+	});
+
+	test("nothing, for a range it cannot serve: it is refused (#659)", async () => {
+		for (const legacyLayout of [
+			undefined,
+			{ entityPk: () => "OLD", markerSk: (value: unknown) => String(value) },
+		]) {
+			for (const query of [
+				{ where: { n: { gt: 1 } } },
+				{ where: { kind: "k", n: { gt: 1 } }, index: "byKind" },
+				{ where: { kind: "k", n: { gt: 1 } }, index: "byTitle" },
+				{ where: { kind: "k", at: { gt: "2027-01-01T00:00:00Z" } } },
+				{
+					where: { kind: "k", n: { gt: 1 }, title: { gt: "a" } },
+					index: "byN",
+				},
+				{ where: { kind: { in: ["k"] }, n: { gt: 1 } }, index: "byN" },
+			] as ProviderQuery[]) {
+				const { client, commands } = recordingClient();
+				const provider = dynamoDbProvider({
+					table: "t",
+					client,
+					...(legacyLayout && { legacy: legacyLayout }),
+				});
+				for (const method of ["findMany", "findOne", "count"] as const) {
+					await expect(provider[method](context, query)).rejects.toBeInstanceOf(
+						InvalidRepositoryQuery,
+					);
+				}
+				expect(commands).toEqual([]);
+			}
+		}
+	});
+
+	test("without the GSIs, a range is refused too (#659)", async () => {
+		const { client, commands } = recordingClient();
+		const provider = dynamoDbProvider({ table: "t", client, indexes: false });
+		await expect(
+			provider.findMany(context, {
+				where: { kind: "k", n: { gt: 1 } },
+				index: "byN",
+			}),
+		).rejects.toBeInstanceOf(InvalidRepositoryQuery);
+		expect(commands.filter((one) => one instanceof QueryCommand)).toEqual([]);
+	});
+});

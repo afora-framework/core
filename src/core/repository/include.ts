@@ -3,6 +3,7 @@ import type { IdValue } from "../entity/types/id.interface";
 import { Exception } from "../exception/exception";
 import { Kind } from "../symbols/kind";
 import { type ExecutionScope, ScopeKey } from "../use-case/scope";
+import { isComputedValue, isLiteralEscape } from "../use-case/steps/references";
 import {
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
@@ -112,6 +113,12 @@ function hasReference(value: unknown): boolean {
 	return isPlain(value) && Object.values(value).some(hasReference);
 }
 
+/** Whether `value`, in a step, stands for one only known when it runs. */
+const isUnresolved = (value: unknown): boolean =>
+	(typeof value === "string" && value.startsWith("$")) ||
+	isLiteralEscape(value) ||
+	isComputedValue(value);
+
 /**
  * Why `options` cannot be those of an include of `child` under `parent`, if
  * so. With `references`, those of a step: what a reference stands for is
@@ -141,11 +148,17 @@ export function includeRefusal(
 	}
 	const known = (value: unknown) => !(references && hasReference(value));
 	try {
-		prepareQuery(child as Pick<RepositoryContext, "entity" | "name">, {
-			...(references && typeof where === "string" ? {} : { where }),
-			...(known(orderBy) ? { orderBy } : {}),
-			...(known(limit) ? { limit } : {}),
-		});
+		prepareQuery(
+			child as Pick<RepositoryContext, "entity" | "name">,
+			{
+				...(references && typeof where === "string" ? {} : { where }),
+				...(known(orderBy) ? { orderBy } : {}),
+				...(known(limit) ? { limit } : {}),
+			},
+			undefined,
+			undefined,
+			references ? { unknown: isUnresolved } : {},
+		);
 	} catch (error) {
 		if (error instanceof Exception) return error.message;
 		throw error;

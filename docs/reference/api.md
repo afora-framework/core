@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 659 exports.
+Tier: stable. 660 exports.
 
 ### Access
 
@@ -1388,7 +1388,7 @@ A key of the identity of an entity is changed by `set`, or listed in
 The provider of `inMemoryProvider`: it runs transactions, reads by cursor
 and by group,
 honors expected versions, increments atomically, leaves expired records
-out, assigns `Serial` ids and the numbers of sequences, and keeps the
+out, serves ranges, assigns `Serial` ids and the numbers of sequences, and keeps the
 tenants of scoped repositories apart.
 
 ### IncompatibleRecordPlugin
@@ -2643,7 +2643,8 @@ The options of `increment`.
 *interface* · tier: stable · `import type { RepositoryIndex } from "@afora/core"`
 
 An access pattern a repository declares: queries whose `where` holds every
-key of `where` by equality, and whose first order (if any) is `orderBy`.
+key of `where` by equality, and whose first order (if any) is `orderBy`. It
+serves a range of `orderBy` too.
 
 ### RepositoryInstance
 
@@ -2720,6 +2721,13 @@ declared index (named by `index`), or by reading every row (`scan`).
 
 The v2 query shared by providers and typed repository reads.
 
+### RepositoryRange
+
+*interface* · tier: stable · `import type { RepositoryRange } from "@afora/core"`
+
+A range of the values of a key: at most one lower end (`gt` or `gte`) and
+one upper end (`lt` or `lte`). An end given as `undefined` matches nothing.
+
 ### RepositoryScans
 
 *type* · tier: stable · `import type { RepositoryScans } from "@afora/core"`
@@ -2791,7 +2799,9 @@ What `forEachPage` did.
 
 *type* · tier: stable · `import type { RepositoryWhere } from "@afora/core"`
 
-Equality, or membership in a list. Conditions on different keys are ANDed.
+What an entity must hold, by key: a value (equality), `{ in: [...] }`, or a
+range (`{ gte, lt }`) for a key that has an order (a number, a date, an
+amount of one currency, a text). Conditions on different keys are ANDed.
 
 ### RepositoryWrittenOutsideApplication
 
@@ -6066,7 +6076,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 114 exports.
+Tier: adapters. 124 exports.
 
 ### ApplicationDescription
 
@@ -6106,6 +6116,13 @@ What `compileRoutes` takes besides the operations and the options.
 *interface* · tier: adapters · `import type { CompiledRoute } from "@afora/core/adapters"`
 
 One operation, ready to serve: the server routes `method` and `path` to `handle`.
+
+### Condition
+
+*type* · tier: adapters · `import type { Condition } from "@afora/core/adapters"`
+
+What a `where` asks of the value of one key. A row without a value for the
+key meets none of them.
 
 ### Demo
 
@@ -6277,6 +6294,13 @@ a copy with `operationOf`.
 
 Where an operation is served, and how it answers.
 
+### OrderKind
+
+*type* · tier: adapters · `import type { OrderKind } from "@afora/core/adapters"`
+
+How the values of a key are ordered: by number, by code point, or as the ISO
+8601 text of a date or of a date and time.
+
 ### OutputDescription
 
 *interface* · tier: adapters · `import type { OutputDescription } from "@afora/core/adapters"`
@@ -6288,6 +6312,12 @@ An output: its commands, statuses and pipe.
 *const* · tier: adapters · `import { PROBLEM_MEDIA_TYPE } from "@afora/core/adapters"`
 
 The media type of a problem response.
+
+### ParsedWhere
+
+*interface* · tier: adapters · `import type { ParsedWhere } from "@afora/core/adapters"`
+
+A `where` read: every condition must hold.
 
 ### Problem
 
@@ -6406,6 +6436,14 @@ What `remove` of a provider gets after the id.
 
 What `update` of a provider gets after the data.
 
+### QueryOperator
+
+*type* · tier: adapters · `import type { QueryOperator } from "@afora/core/adapters"`
+
+An operator of a `where`, as a provider lists those it serves in
+`capabilities.operators`. Equality and `in` are not listed: every provider
+serves them.
+
 ### RESERVED_ENTITY_KEYS
 
 *const* · tier: adapters · `import { RESERVED_ENTITY_KEYS } from "@afora/core/adapters"`
@@ -6424,6 +6462,18 @@ The names of the record's own members, and of those every object inherits
 *const* · tier: adapters · `import { ROUTE_OPTION_KEYS } from "@afora/core/adapters"`
 
 The option names of {@link RouteOptions}, for sinks that list their options.
+
+### RangeBound
+
+*interface* · tier: adapters · `import type { RangeBound } from "@afora/core/adapters"`
+
+One end of a range.
+
+### RangeCondition
+
+*interface* · tier: adapters · `import type { RangeCondition } from "@afora/core/adapters"`
+
+A range of the values of a key: at least one end is given.
 
 ### RecordDescription
 
@@ -6614,6 +6664,12 @@ What `verifyWebhook` reads of a request.
 
 One of {@link WEBHOOK_SCHEMES}: how a webhook request is signed.
 
+### WhereReading
+
+*interface* · tier: adapters · `import type { WhereReading } from "@afora/core/adapters"`
+
+How a `where` is read, besides what the entity says.
+
 ### chosenStatusOf
 
 *function* · tier: adapters · `import { chosenStatusOf } from "@afora/core/adapters"`
@@ -6789,7 +6845,8 @@ it cannot use, and when the secret of `{ env }` is missing or shorter than
 Whether `data` is a row of `query`: alive unless `withDeleted`, not expired
 by `expiry` (the key of `context.expiry`) unless `withExpired`, and matching
 `where`, where a missing value (`undefined` or `null`), also inside `in`,
-matches no row.
+matches no row. It reads equality and `in` only: a provider that lists
+`capabilities.operators` uses `rowMatcherOf`.
 
 ### operationRoutes
 
@@ -6803,6 +6860,13 @@ and, over it, per operation id with `route` and `responses`. Throws
 scalar key of the input, or two operations share a method and path. The
 routing of the `openapi` sink and of the sinks that serve HTTP.
 
+### orderKindOf
+
+*const* · tier: adapters · `import { orderKindOf } from "@afora/core/adapters"`
+
+How the values of `key` are ordered in the store; `undefined` for a key
+without an order: a boolean, an enum, or any value that is not a scalar.
+
 ### outputValueOf
 
 *function* · tier: adapters · `import { outputValueOf } from "@afora/core/adapters"`
@@ -6813,11 +6877,22 @@ masked by it, so sensitive values are always masked. A
 status chosen with `withStatus` is not part of the value: a sink that does
 not speak HTTP ignores it.
 
+### parseWhere
+
+*function* · tier: adapters · `import { parseWhere } from "@afora/core/adapters"`
+
+The conditions `where` holds, by key. A value given for a key that holds
+scalars is an operator when it is an object; for any other key an object is
+the value itself.
+
+**Throws** {
+
 ### prepareQuery
 
 *function* · tier: adapters · `import { prepareQuery } from "@afora/core/adapters"`
 
-Validates query structure and optionally normalizes domain values for storage.
+Validates query structure and optionally normalizes domain values for
+storage; `reading` says what of its `where` is not taken as usual.
 
 ### problemOf
 
@@ -6877,6 +6952,14 @@ Why the {@link RouteOptions} (`basePath`, `route`, `responses`,
 `requestId`, `security`) are not valid, naming them `where.<option>`;
 `undefined` when they are. Other keys of `options` are not looked at.
 
+### rowMatcherOf
+
+*function* · tier: adapters · `import { rowMatcherOf } from "@afora/core/adapters"`
+
+Whether a row is one of `query`, as `matchesQuery` says it, with the
+operators of `capabilities.operators` too. The query is read once, for any
+number of rows.
+
 ### sameValue
 
 *function* · tier: adapters · `import { sameValue } from "@afora/core/adapters"`
@@ -6907,7 +6990,8 @@ entity whose `schemaVersion` is lower than the lock's. Empty when it can.
 
 *function* · tier: adapters · `import { selectRows } from "@afora/core/adapters"`
 
-The rows of `query` after ordering, `after`, offset and limit.
+The rows of `query` after ordering, `after`, offset and limit. Without
+`entity`, its `where` is read as `matchesQuery` does: equality and `in` only.
 
 ### sequenceCounterOf
 

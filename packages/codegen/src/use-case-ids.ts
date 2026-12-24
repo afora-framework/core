@@ -5,6 +5,7 @@ import { type Scope, scopeOf } from "./scope";
 import { isListResponseSpec, isObject } from "./spec/field";
 import type { Spec, SpecIssue } from "./spec/types";
 import { viewFieldsOf } from "./views";
+import { filterKeysOf } from "./where-operators";
 
 /**
  * The ids on the wire of a use case, by path, each with its wire type. A path
@@ -270,7 +271,12 @@ function genericIdsOf(walk: IdWalk, spec: Json, value: Json): UseCaseIds {
 			generic === "update"
 				? strings(entity.change)
 				: generic === "list"
-					? strings(options.where)
+					? [
+							...strings(options.where),
+							...filterKeysOf(options.filter).flatMap(({ key, range }) =>
+								range ? [] : [key],
+							),
+						]
 					: [];
 		for (const key of keys) {
 			if (key === scopeKey) continue;

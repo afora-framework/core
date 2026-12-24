@@ -9,6 +9,7 @@ import {
 import { derivedFrom, derivedSourcesOf } from "../../core/record/derived-keys";
 import { ownInputOf } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
+import type { Condition } from "../../core/repository/conditions";
 import { ShowsCurrent } from "../../core/repository/current";
 import { planQuery } from "../../core/repository/plan";
 import { inspectRepository } from "../../core/repository/state";
@@ -28,6 +29,7 @@ import type {
 } from "../../core/use-case/use-case";
 import { Integer } from "../properties/primitives";
 import { builtFrom } from "./derived";
+import { listFiltersOf } from "./list-filter";
 import {
 	asOf,
 	capitalize,
@@ -476,19 +478,22 @@ function indexOf(
 	if (indexes === undefined || Object.keys(indexes).length === 0) {
 		return undefined;
 	}
-	const where: Record<string, unknown> = {};
+	const all = new Map<string, Condition>();
 	for (const key of [
 		target.scope?.key,
 		owner?.plan.key,
 		...filters.map((plan) => plan.key),
 	]) {
-		if (key !== undefined) where[key] = true;
+		if (key !== undefined) all.set(key, { kind: "equal", value: true });
 	}
-	if (Object.keys(where).length === 0) return undefined;
+	if (all.size === 0) return undefined;
 	const first = (orderBy as readonly { readonly key: string }[])[0]?.key;
 	const plan = planQuery(
 		{ unique: [], indexes },
-		{ where, ...(first === undefined ? {} : { orderBy: [{ key: first }] }) },
+		{
+			where: { all },
+			...(first === undefined ? {} : { orderBy: [{ key: first }] }),
+		},
 	);
 	return plan.access === "index" ? plan.index : undefined;
 }
@@ -498,7 +503,13 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 	description: "Gives a page of entities: { items, total, limit, offset }.",
 	requires: { actions: ["findPage"] },
 	compile: (target, options) => {
-		checkOptions(target, options, ["owner", "where", "orderBy", "maxLimit"]);
+		checkOptions(target, options, [
+			"owner",
+			"where",
+			"filter",
+			"orderBy",
+			"maxLimit",
+		]);
 		const owner = ownerOf(target, options);
 		const filters = keysOf(target, options, "where");
 		const filtered = new Set<string>();
@@ -533,6 +544,7 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 				);
 			}
 		}
+		const optional = listFiltersOf(target, options, owner, filtered);
 		const {
 			orderBy = [{ key: "createdAt", direction: "desc" }],
 			maxLimit = MAX_LIMIT,
@@ -559,6 +571,7 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 					...Object.fromEntries(
 						filters.map((plan) => [plan.input.key, plan.input.field]),
 					),
+					...optional?.input,
 					limit: optionalOf(Limit),
 					offset: optionalOf(Offset),
 				})),
@@ -572,25 +585,50 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 			...contextOf(owner),
 			dependencies: { repository: target.repository },
 			steps: [
+				...(optional === undefined
+					? []
+					: [
+							{
+								run: "filterPage",
+								// What the use case matches itself comes last: no filter replaces it.
+								fn: (
+									input: Readonly<Record<string, unknown>>,
+									caller?: unknown,
+								) => ({
+									...optional.whereOf(input),
+									...Object.fromEntries(
+										filters.map((plan) => [plan.key, input[plan.input.key]]),
+									),
+									...(owner ? { [owner.plan.key]: caller } : {}),
+								}),
+								args: [
+									"$input",
+									...(owner ? [`$context.${owner.context}`] : []),
+								],
+								as: "where",
+							},
+						]),
 				{
 					find: "repository.findPage",
 					args: [
 						{
-							...(owner || filters.length > 0
-								? {
-										where: {
-											...(owner
-												? { [owner.plan.key]: `$context.${owner.context}` }
-												: {}),
-											...Object.fromEntries(
-												filters.map((plan) => [
-													plan.key,
-													`$input.${plan.input.key}`,
-												]),
-											),
-										},
-									}
-								: {}),
+							...(optional !== undefined
+								? { where: "$where" }
+								: owner || filters.length > 0
+									? {
+											where: {
+												...(owner
+													? { [owner.plan.key]: `$context.${owner.context}` }
+													: {}),
+												...Object.fromEntries(
+													filters.map((plan) => [
+														plan.key,
+														`$input.${plan.input.key}`,
+													]),
+												),
+											},
+										}
+									: {}),
 							orderBy: literal(orderBy),
 							limit: "$input.limit",
 							offset: "$input.offset",

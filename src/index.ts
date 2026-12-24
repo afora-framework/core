@@ -458,6 +458,7 @@ export type {
 	RepositoryPage,
 	RepositoryPlan,
 	RepositoryQuery,
+	RepositoryRange,
 	RepositoryScans,
 	RepositoryWalkOptions,
 	RepositoryWalkPage,

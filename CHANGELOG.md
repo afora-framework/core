@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Repositories
+
+- `where` takes a range on a key that has an order: `{ where: { createdAt: { gte: from, lt: to } } }`, with `gt`, `gte`, `lt` and `lte`, on `findMany`, `findPage`, `findCursor`, `forEachPage`, `count`, `exists`, `explain` and the `where` of an `include`. Numbers compare by value, texts by code point and dates with a time in the form afora writes. A missing value is in no range, and an end that is `undefined` or `null` matches nothing. A key without an order (a boolean, an enum, an object), a sensitive key and an end of another type throw `InvalidRepositoryQuery` before anything is read. A date with a time that was stored in another form than UTC with milliseconds is ordered by its text: see [Ranges](docs/repositories.md#ranges) (#659).
+- An index serves a range of its `orderBy`, and may have an empty `where` for ranges alone: `{ where: [], orderBy: "createdAt" }` (#659).
+- A provider lists the operators it serves in `capabilities.operators`, and the repository refuses the others before it calls it, so a provider written for an earlier version keeps its contract. `providerContract` checks the four when they are listed. `@afora/core/adapters` exports `parseWhere`, `rowMatcherOf` and `orderKindOf` for providers, experimental, and `selectRows` takes the entity as its last parameter (#659).
+- `{ in: "text" }`, with something else than a list, and an object with unknown names on a key that holds a scalar throw `InvalidRepositoryQuery`; `{ in: undefined }` matches nothing (#659).
+
+### Standard use cases
+
+- `list` takes `filter`, the keys a caller may leave out: `{ filter: ["status", { key: "createdAt", range: true }] }` gives the optional inputs `status`, `"createdAt.gte"`, `"createdAt.lt"` and the other two ends, which are query parameters as they are. A filter only narrows what `where`, `owner` and the scope give, and an input that is not declared is a 400 (#659). The contracts of an output and the clients made from them have the same keys; an older `@afora/codegen` refuses contracts with a range, so update it with the server.
+
+### `afora.json`
+
+- The `where` of a `find` step takes ranges, and the standard `list` takes `filter`. `validateSpec` checks the key, the operator and the ends (`invalid_where`, `type_mismatch`), and `specWarnings` tells an end that is an optional key of the input, which matches nothing when it is left out (`optional_bound`) (#659).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The fourth beta of 27.2. Every use case of an application can be a list of steps in one `afora.json`: steps call services, go on after an error, count, change part of an entity and answer with a view, and [`examples/rental`](examples/rental/README.md) is a whole application made that way. Two features come ready to declare: API keys, for the programs that call your API, and teams, with members, roles and invitations by email. A use case can also limit how often it is called, and a transaction can hold a row until it ends. API keys, teams, limits, views, `include` and most of the new steps are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). What behaves differently comes first: some specs and declarations that were accepted are now refused, and some generated code changes.

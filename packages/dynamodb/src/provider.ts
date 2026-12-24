@@ -11,11 +11,15 @@ import {
 import type {
 	IRepositoryProvider,
 	ProviderQuery,
+	QueryOperator,
+	RangeCondition,
 	RepositoryContext,
 	RepositoryData,
 } from "@afora/core/adapters";
 import {
 	matchesQuery,
+	parseWhere,
+	rowMatcherOf,
 	selectRows,
 	sequenceCounterOf,
 	sequenceNumberOf,
@@ -35,6 +39,7 @@ import {
 import { type BatchGetPage, batchGetAll, type ItemKey } from "./batch";
 import {
 	byteLength,
+	compareKeys,
 	counterKey,
 	entityPk,
 	exactNumber,
@@ -48,9 +53,11 @@ import {
 	markersOf,
 	readNumber,
 	SCOPED_MARKERS,
+	type SortKeyRange,
 	sameRead,
 	scopedMarkersOf,
 	scopedUniquePk,
+	sortKeyRangeOf,
 	storable,
 	tenantOfMarkers,
 	uniquePk,
@@ -146,6 +153,11 @@ export type DynamoDbProvider = IRepositoryProvider & {
 		readonly sequences: true;
 		/** `true` unless the option `indexes` is `false`. */
 		readonly indexes: boolean;
+		/**
+		 * The operators of `where` it serves: on the `orderBy` of the declared
+		 * index that serves the query, or beside `id` or a unique key.
+		 */
+		readonly operators: readonly QueryOperator[];
 	};
 	/**
 	 * DynamoDB has no schema to change: this writes the index attributes of
@@ -224,22 +236,66 @@ function isMembership(
 	);
 }
 
+/** The operators of `where` the provider serves. */
+const OPERATORS: readonly QueryOperator[] = Object.freeze([
+	"gt",
+	"gte",
+	"lt",
+	"lte",
+]);
+
+/** A query as it finds its rows: `where` holds the values, by equality and `in`. */
+interface LookupQuery extends ProviderQuery {
+	readonly ranges: ReadonlyMap<string, RangeCondition>;
+	/** The `where` given, which the rows read are filtered by. */
+	readonly asked: ProviderQuery["where"];
+}
+
 /**
  * `query` without the missing values (`undefined` or `null`) of its `in`
- * lists, or `undefined` when a key of `where` is given one: a missing value
- * matches no row.
+ * lists and with its ranges apart, or `undefined` when a key of `where` is
+ * given a missing value, which matches no row.
  */
-function presentQuery(query: ProviderQuery): ProviderQuery | undefined {
-	if (query.where === undefined) return query;
+function presentQuery(
+	{ entity }: RepositoryContext,
+	query: ProviderQuery,
+): LookupQuery | undefined {
+	const ranges = new Map<string, RangeCondition>();
 	const where: Record<string, unknown> = {};
-	for (const [key, condition] of Object.entries(query.where)) {
-		if (!isPresent(condition)) return undefined;
-		where[key] = isMembership(condition)
-			? { in: condition.in.filter(isPresent) }
-			: condition;
+	for (const [key, condition] of parseWhere(entity, query.where).all) {
+		if (condition.kind === "nothing") return undefined;
+		if (condition.kind === "range") ranges.set(key, condition);
+		else
+			where[key] =
+				condition.kind === "in" ? { in: condition.values } : condition.value;
 	}
-	return { ...query, where };
+	return {
+		...query,
+		...(query.where === undefined ? {} : { where }),
+		ranges,
+		asked: query.where,
+	};
 }
+
+/** The rows of `rows` that `query` asks for, ordered and paged. */
+const selected = (
+	context: RepositoryContext,
+	rows: readonly RepositoryData[],
+	{ ranges: _, asked, ...query }: LookupQuery,
+): RepositoryData[] =>
+	selectRows(
+		rows,
+		{ ...query, where: asked },
+		expiryKeyOf(context),
+		context.entity,
+	);
+
+/** Whether a row read is one `query` asks for. */
+const matcherOf = (
+	context: RepositoryContext,
+	{ ranges: _, asked, ...query }: LookupQuery,
+): ((row: RepositoryData) => boolean) =>
+	rowMatcherOf(context, { ...query, where: asked });
 
 /** The key holding the expiry of the entities of `context`, on any version of `@afora/core`. */
 const expiryKeyOf = (context: RepositoryContext): string | undefined =>
@@ -1225,7 +1281,7 @@ export function dynamoDbProvider(
 	 */
 	async function pageInIdOrder(
 		context: RepositoryContext,
-		query: ProviderQuery,
+		query: LookupQuery,
 	): Promise<RepositoryData[] | undefined> {
 		const { limit, after } = query;
 		if (limit === undefined || (query.offset ?? 0) !== 0) return undefined;
@@ -1243,7 +1299,7 @@ export function dynamoDbProvider(
 			return undefined;
 		const rows: RepositoryData[] = [];
 		if (limit <= 0) return rows;
-		const expiry = expiryKeyOf(context);
+		const matches = matcherOf(context, query);
 		let size = limit;
 		let read = 0;
 		let ExclusiveStartKey: Record<string, unknown> | undefined;
@@ -1264,7 +1320,7 @@ export function dynamoDbProvider(
 			);
 			for (const item of page.Items ?? []) {
 				const { data } = item as EntityItem;
-				if (matchesQuery(data, query, expiry)) rows.push(data);
+				if (matches(data)) rows.push(data);
 			}
 			read += page.Items?.length ?? 0;
 			size = nextSize(limit - rows.length, size, read, rows.length);
@@ -1276,8 +1332,10 @@ export function dynamoDbProvider(
 	/** A read through the GSI of a declared index: its partition, or none. */
 	interface Served {
 		readonly index: IndexLayout;
-		/** `undefined` when the values cannot be a key: no item holds them. */
+		/** `undefined` when no item can hold the values, or be in the range. */
 		readonly pk: string | undefined;
+		/** The first and the last sort key a range on the `orderBy` allows. */
+		readonly between?: SortKeyRange;
 	}
 
 	/**
@@ -1287,7 +1345,7 @@ export function dynamoDbProvider(
 	 */
 	function servedBy(
 		context: RepositoryContext,
-		query: ProviderQuery,
+		query: LookupQuery,
 	): Served | undefined {
 		if (query.index === undefined) return undefined;
 		const where = query.where ?? {};
@@ -1298,6 +1356,14 @@ export function dynamoDbProvider(
 		const values = index.where.map((key) => where[key]);
 		if (!values.every((value) => isPresent(value) && !isMembership(value)))
 			return undefined;
+		// A range of the key the index is ordered by, and of no other.
+		const { ranges } = query;
+		const range =
+			index.orderBy === undefined ? undefined : ranges.get(index.orderBy);
+		if (ranges.size !== (range === undefined ? 0 : 1)) return undefined;
+		// Its whole partition, for an index of an order alone, is all the rows.
+		if (index.where.length === 0 && range === undefined) return undefined;
+		const between = range && sortKeyRangeOf(range);
 		const pk = indexPartitionOf(
 			context.name,
 			index.name,
@@ -1306,8 +1372,40 @@ export function dynamoDbProvider(
 		);
 		return {
 			index,
-			pk: byteLength(pk) > MAX_PARTITION_KEY_BYTES ? undefined : pk,
+			pk:
+				byteLength(pk) > MAX_PARTITION_KEY_BYTES ||
+				(between && compareKeys(between.first, between.last) > 0)
+					? undefined
+					: pk,
+			...(between === undefined ? {} : { between }),
 		};
+	}
+
+	/**
+	 * `query` to look its rows up, or `undefined` when no row meets it. A
+	 * range is served by the sort key of an index, or filters the rows an id
+	 * or a unique key finds: any other would read the whole partition, so it is
+	 * refused before anything is read.
+	 */
+	function lookupOf(
+		context: RepositoryContext,
+		given: ProviderQuery,
+	): LookupQuery | undefined {
+		const query = presentQuery(context, given);
+		if (query === undefined || query.ranges.size === 0) return query;
+		const where = query.where ?? {};
+		if (
+			where.id !== undefined ||
+			markedKeyOf(context, where) !== undefined ||
+			servedBy(context, query) !== undefined
+		)
+			return query;
+		throw new InvalidRepositoryQuery({
+			source: context.name,
+			details: {
+				reason: `DynamoDB serves a range (${[...query.ranges.keys()].map((key) => `"${key}"`).join(", ")}) beside "id" or a unique key, or on the orderBy of the declared index that serves the query, with every key of its where given by equality.`,
+			},
+		});
 	}
 
 	/** One page of the GSI of `served`, from `start`, at most `limit` items. */
@@ -1317,14 +1415,26 @@ export function dynamoDbProvider(
 		limit: number | undefined,
 		start: Record<string, unknown> | undefined,
 	) {
-		const { pk: attribute } = gsiAttributes(served.index.gsi);
+		const { pk: attribute, sk } = gsiAttributes(served.index.gsi);
+		const { between } = served;
 		return db.send(
 			new QueryCommand({
 				TableName,
 				IndexName: served.index.gsi,
-				KeyConditionExpression: "#pk = :pk",
-				ExpressionAttributeNames: { "#pk": attribute },
-				ExpressionAttributeValues: { ":pk": served.pk },
+				KeyConditionExpression:
+					between === undefined
+						? "#pk = :pk"
+						: "#pk = :pk AND #sk BETWEEN :first AND :last",
+				ExpressionAttributeNames: {
+					"#pk": attribute,
+					...(between === undefined ? {} : { "#sk": sk }),
+				},
+				ExpressionAttributeValues: {
+					":pk": served.pk,
+					...(between === undefined
+						? {}
+						: { ":first": between.first, ":last": between.last }),
+				},
 				ScanIndexForward: forward,
 				...(limit === undefined ? {} : { Limit: limit }),
 				...(start === undefined ? {} : { ExclusiveStartKey: start }),
@@ -1338,7 +1448,7 @@ export function dynamoDbProvider(
 	/** Every item of the partition of `served` in its GSI; the caller filters them. */
 	async function indexRows(
 		served: Served,
-		query: ProviderQuery,
+		query: LookupQuery,
 	): Promise<RepositoryData[]> {
 		const rows: RepositoryData[] = [];
 		if (served.pk === undefined) return rows;
@@ -1359,12 +1469,14 @@ export function dynamoDbProvider(
 	 * when the query starts at the beginning, or `undefined` when the order of
 	 * the GSI (the `orderBy` of the index, then the id, both one way) is not
 	 * exactly the order of `query`, ties included, or `after` holds no id.
+	 * Outside the range of `served`, it is `null` before its rows and
+	 * `"nothing"` past them.
 	 */
 	function startOf(
 		context: RepositoryContext,
 		served: Served,
-		query: ProviderQuery,
-	): Record<string, unknown> | null | undefined {
+		query: LookupQuery,
+	): Record<string, unknown> | "nothing" | null | undefined {
 		const orders = query.orderBy ?? [];
 		const { orderBy } = served.index;
 		const [first, second] = orders;
@@ -1398,10 +1510,18 @@ export function dynamoDbProvider(
 		const { pk, sk } = gsiAttributes(served.index.gsi);
 		const order =
 			orderBy === undefined ? undefined : storable(after[0] ?? null);
+		const from = indexSortKeyOf(order, id);
+		if (served.between !== undefined) {
+			// DynamoDB refuses a start outside the range of the query.
+			const { first: low, last: high } = served.between;
+			const side =
+				compareKeys(from, low) < 0 ? -1 : compareKeys(from, high) > 0 ? 1 : 0;
+			if (side !== 0) return side < 0 === forwardOf(query) ? null : "nothing";
+		}
 		return {
 			...entityKey(context, id),
 			[pk]: served.pk,
-			[sk]: indexSortKeyOf(order, id),
+			[sk]: from,
 		};
 	}
 
@@ -1414,7 +1534,7 @@ export function dynamoDbProvider(
 	 */
 	async function pageInIndexOrder(
 		context: RepositoryContext,
-		query: ProviderQuery,
+		query: LookupQuery,
 	): Promise<RepositoryData[] | undefined> {
 		const served = servedBy(context, query);
 		if (served === undefined || query.limit === undefined) return undefined;
@@ -1423,8 +1543,9 @@ export function dynamoDbProvider(
 		const offset = query.offset ?? 0;
 		const need = offset + query.limit;
 		const rows: RepositoryData[] = [];
-		if (query.limit <= 0 || served.pk === undefined) return rows;
-		const expiry = expiryKeyOf(context);
+		if (query.limit <= 0 || served.pk === undefined || start === "nothing")
+			return rows;
+		const matches = matcherOf(context, query);
 		let next: Record<string, unknown> | undefined = start ?? undefined;
 		let size = need;
 		let read = 0;
@@ -1432,7 +1553,7 @@ export function dynamoDbProvider(
 			const page = await queryIndex(served, forwardOf(query), size, next);
 			for (const item of page.Items ?? []) {
 				const { data } = item as EntityItem;
-				if (matchesQuery(data, query, expiry)) rows.push(data);
+				if (matches(data)) rows.push(data);
 			}
 			read += page.Items?.length ?? 0;
 			size = nextSize(need - rows.length, size, read, rows.length);
@@ -1449,7 +1570,7 @@ export function dynamoDbProvider(
 	 */
 	async function candidates(
 		context: RepositoryContext,
-		query: ProviderQuery,
+		query: LookupQuery,
 		byIndex = true,
 	): Promise<RepositoryData[]> {
 		const where = query.where ?? {};
@@ -2087,52 +2208,44 @@ export function dynamoDbProvider(
 			scopes: true,
 			sequences: true,
 			indexes: gsis !== false,
+			operators: OPERATORS,
 			[EXPECTED_ROW]: true,
 		}),
 
 		findOne: logged("findOne", async (context, given: ProviderQuery = {}) => {
-			const query = presentQuery(given);
+			const query = lookupOf(context, given);
 			if (query === undefined) return undefined;
 			const one = { ...query, limit: Math.min(query.limit ?? 1, 1) };
 			const current = !(await legacyHolds(context));
 			const [first] =
 				(current ? await pageInIndexOrder(context, one) : undefined) ??
-				selectRows(
-					await candidates(context, one, current),
-					one,
-					expiryKeyOf(context),
-				);
+				selected(context, await candidates(context, one, current), one);
 			return first;
 		}),
 
 		findMany: logged("findMany", async (context, given: ProviderQuery = {}) => {
-			const query = presentQuery(given);
+			const query = lookupOf(context, given);
 			if (query === undefined) return [];
 			// While legacy entities are left, pages read both partitions whole.
 			if (await legacyHolds(context))
-				return selectRows(
+				return selected(
+					context,
 					await candidates(context, query, false),
 					query,
-					expiryKeyOf(context),
 				);
 			return (
 				(await pageInIndexOrder(context, query)) ??
 				(await pageInIdOrder(context, query)) ??
-				selectRows(
-					await candidates(context, query),
-					query,
-					expiryKeyOf(context),
-				)
+				selected(context, await candidates(context, query), query)
 			);
 		}),
 
 		count: logged("count", async (context, given: ProviderQuery = {}) => {
-			const query = presentQuery(given);
+			const query = lookupOf(context, given);
 			if (query === undefined) return 0;
-			const expiry = expiryKeyOf(context);
 			const byIndex = !(await legacyHolds(context));
-			return (await candidates(context, query, byIndex)).filter((data) =>
-				matchesQuery(data, query, expiry),
+			return (await candidates(context, query, byIndex)).filter(
+				matcherOf(context, query),
 			).length;
 		}),
 

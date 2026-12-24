@@ -1,0 +1,302 @@
+import { fieldsOfDecl, rootOf } from "./graph";
+import { type Field, parseFields } from "./model";
+import { everyStepOf } from "./nested-steps";
+import { scopeOfRepository } from "./repository-scope";
+import type { Decl, Scope } from "./scope";
+import { isIdentifier, isObject } from "./spec/field";
+import type { SpecIssue } from "./spec/types";
+import {
+	fieldOf,
+	mayLack,
+	type StepType,
+	shapesOf,
+	typeOfName,
+} from "./step-types";
+import { sensitiveKeysOf } from "./use-case";
+
+type Json = Readonly<Record<string, unknown>>;
+type Path = readonly (string | number)[];
+
+/*
+ * The operators a `where` takes besides equality and `in`: what the core
+ * refuses when the query runs is told here, when the spec is checked.
+ */
+
+const RANGE = ["gt", "gte", "lt", "lte"] as const;
+const PAIRS = [
+	["gt", "gte"],
+	["lt", "lte"],
+] as const;
+const isRangeName = (name: string): boolean =>
+	(RANGE as readonly string[]).includes(name);
+
+/**
+ * Whether `key`, of the fields at `path`, is an end of a range in the input of
+ * a use case (`"total.gte"`): how a contract writes the input of a `list` with
+ * `filter`.
+ */
+export function isRangeInput(key: string, path: Path): boolean {
+	const [name = "", end = "", ...rest] = key.split(".");
+	return (
+		rest.length === 0 &&
+		isIdentifier(name) &&
+		isRangeName(end) &&
+		path.length === 4 &&
+		path[0] === "useCases" &&
+		path[2] === "input"
+	);
+}
+
+/** What the values of a key are to a `where`. */
+interface Ordered {
+	/** An object given for the key can only be an operator. */
+	readonly scalar: boolean;
+	/** What a bound is, for a key whose values have an order. */
+	readonly bound?: StepType;
+	readonly form?: "date" | "dateTime";
+	readonly integer?: boolean;
+}
+
+/** `undefined` when the spec does not tell what `type` holds. */
+function orderedOf(type: StepType, scope: Scope): Ordered | undefined {
+	const [shape] = shapesOf({ types: [type] }, scope) ?? [];
+	if (shape === undefined) return undefined;
+	if (shape.kind !== "scalar") return { scalar: false };
+	if (
+		shape.values !== undefined ||
+		(shape.type !== "string" && shape.type !== "number")
+	) {
+		return { scalar: true };
+	}
+	const root = type.kind === "type" ? rootOf(type.type, scope) : undefined;
+	const std = root?.kind === "std" ? root.info : undefined;
+	const form =
+		std?.name === "date" || std?.name === "dateTime" ? std.name : undefined;
+	return {
+		scalar: true,
+		bound: typeOfName(shape.type),
+		...(form === undefined ? {} : { form }),
+		integer:
+			shape.type === "number" &&
+			(type.kind !== "type" || std?.schemaType === "integer"),
+	};
+}
+
+const FORMS = {
+	date: { pattern: /^\d{4}-\d\d-\d\d$/, told: "a date, YYYY-MM-DD" },
+	dateTime: {
+		pattern: /^\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d.*(?:[Zz]|[+-]\d\d:?\d\d)$/,
+		told: "an ISO 8601 date and time",
+	},
+} as const;
+
+/** What `checkOperators` needs of the check of the step. */
+interface OperatorCheck {
+	readonly entity: Decl;
+	readonly key: string;
+	readonly at: Path;
+	readonly scope: Scope;
+	/** The step takes equality and `in` only, as `patch` does. */
+	readonly equalityOnly: boolean;
+	readonly fail: (code: string, message: string, at: Path) => void;
+	/** Checks a bound against the type it must have. */
+	readonly checkBound: (bound: unknown, type: StepType, at: Path) => void;
+}
+
+/**
+ * Checks `value`, what a `where` holds for a key, when it is an operator.
+ * Gives whether it is one: any other value is compared by equality.
+ */
+export function checkOperators(value: unknown, check: OperatorCheck): boolean {
+	const { entity, key, at, scope, fail } = check;
+	if (!isObject(value)) return false;
+	const names = Object.keys(value);
+	if (!names.some(isRangeName)) return false;
+	const ordered = orderedOf(fieldOf(entity, key), scope);
+	// An object may be the value of any other key.
+	if (ordered?.scalar !== true) return false;
+	const wrong = (message: string, path: Path = []) =>
+		fail("invalid_where", message, [...at, ...path]);
+	const unknown = names.find((name) => !isRangeName(name));
+	if (unknown !== undefined) {
+		wrong(
+			`"${unknown}" does not go with a range of "${key}" (${RANGE.join(", ")}).`,
+			[unknown],
+		);
+	} else if (check.equalityOnly) {
+		wrong(
+			`The where of a patch takes a value or { "in" }, not a range of "${key}".`,
+		);
+	} else if (ordered.bound === undefined) {
+		wrong(`"${key}" has no order, so it takes no range.`);
+	} else if (sensitiveKeysOf(entity, scope).has(key)) {
+		wrong(`"${key}" is sensitive and cannot be in a range.`);
+	} else {
+		const both = PAIRS.find((pair) =>
+			pair.every((name) => Object.hasOwn(value, name)),
+		);
+		if (both) wrong(`"${key}" takes "${both[0]}" or "${both[1]}", not both.`);
+		for (const [name, bound] of Object.entries(value)) {
+			check.checkBound(bound, ordered.bound, [...at, name]);
+			const form = ordered.form && FORMS[ordered.form];
+			if (
+				form !== undefined &&
+				typeof bound === "string" &&
+				!bound.startsWith("$") &&
+				!form.pattern.test(bound)
+			) {
+				wrong(`"${name}" of "${key}" takes ${form.told}.`, [name]);
+			}
+			if (
+				ordered.integer &&
+				typeof bound === "number" &&
+				!Number.isInteger(bound)
+			) {
+				wrong(`"${name}" of "${key}" takes an integer.`, [name]);
+			}
+		}
+	}
+	return true;
+}
+
+/** What `checkListFilter` needs of the check of the use case. */
+interface FilterCheck {
+	readonly repository: Decl | undefined;
+	readonly entity: Decl | undefined;
+	readonly options: Json;
+	readonly isKey: (key: unknown) => boolean;
+	readonly scope: Scope;
+	readonly invalid: (message: string) => void;
+}
+
+/** A key the option `filter` of `list` names, and whether it takes a range. */
+interface FilterKey {
+	readonly key: string;
+	readonly range: boolean;
+}
+
+export function filterKeysOf(filter: unknown): readonly FilterKey[] {
+	const items: readonly unknown[] = Array.isArray(filter) ? filter : [];
+	return items.flatMap((item): FilterKey[] =>
+		typeof item === "string"
+			? [{ key: item, range: false }]
+			: isObject(item) && typeof item.key === "string"
+				? [{ key: item.key, range: true }]
+				: [],
+	);
+}
+
+/** Checks the option `filter` of `list`, as the standard use case does when it is declared. */
+export function checkListFilter(filter: unknown, check: FilterCheck): void {
+	const { repository, entity, options, isKey, scope, invalid } = check;
+	const wellFormed =
+		Array.isArray(filter) &&
+		filter.every((item: unknown) =>
+			isObject(item)
+				? isKey(item.key) &&
+					item.range === true &&
+					Object.keys(item).length === 2
+				: isKey(item),
+		);
+	if (!wellFormed) {
+		invalid(
+			'"filter" must be a list of keys of the entity, or of { "key": a key, "range": true }.',
+		);
+		return;
+	}
+	const owner = isObject(options.owner) ? options.owner : undefined;
+	const where = Array.isArray(options.where) ? options.where : [];
+	const tenant = scopeOfRepository(repository)?.key;
+	const sensitive =
+		entity?.kind === "entity"
+			? sensitiveKeysOf(entity, scope)
+			: new Set<string>();
+	const seen = new Set<string>();
+	for (const { key, range } of filterKeysOf(filter)) {
+		const ordered =
+			entity?.kind === "entity"
+				? orderedOf(fieldOf(entity, key), scope)
+				: undefined;
+		if (seen.has(key)) invalid(`"filter" names "${key}" twice.`);
+		else if (owner && key === (owner.key ?? "ownerId")) {
+			invalid(
+				`"${key}" is the key of "owner", which already matches it with the caller: leave it out of "filter".`,
+			);
+		} else if (key === tenant) {
+			invalid(
+				`"${key}" is the scope key of "${repository?.name}", which every read already matches: leave it out of "filter".`,
+			);
+		} else if (where.includes(key)) {
+			invalid(`"${key}" is in "where", which already matches it.`);
+		} else if (sensitive.has(key)) {
+			invalid(`"${key}" is sensitive, and a caller cannot filter by it.`);
+		} else if (!range && (key === "limit" || key === "offset")) {
+			invalid(
+				`"${key}" would take the input of the page, "limit" and "offset".`,
+			);
+		} else if (ordered?.scalar === false) {
+			invalid(`"${key}" does not hold a scalar value to filter by.`);
+		} else if (range && ordered && ordered.bound === undefined) {
+			invalid(`"${key}" has no order, so it takes no range.`);
+		}
+		seen.add(key);
+	}
+}
+
+/** The fields of the input of `useCase`, written in place or a blueprint. */
+function inputOf(useCase: Decl, scope: Scope): Readonly<Record<string, Field>> {
+	const { input } = useCase.spec;
+	if (typeof input === "string") {
+		const decl = scope.decls.get(input);
+		return (decl && fieldsOfDecl(decl)) ?? {};
+	}
+	return isObject(input) ? (parseFields(input.fields, [], []) ?? {}) : {};
+}
+
+/**
+ * `optional_bound`: an end of a range that is an optional key of the input. A
+ * missing value matches nothing, so a call that leaves it out finds no row,
+ * where its author most likely meant a range open on that side. Only for a
+ * step that always runs: one under a condition may have checked it.
+ */
+export function optionalBoundsOf(scope: Scope): SpecIssue[] {
+	const warnings: SpecIssue[] = [];
+	for (const useCase of scope.decls.values()) {
+		if (useCase.kind !== "useCase" || useCase.via !== undefined) continue;
+		const input = inputOf(useCase, scope);
+		const present = new Set<unknown>();
+		for (const { step, path } of everyStepOf(useCase.spec.implementation)) {
+			if (step.ensure === "exists") present.add(step.value);
+			if (path.length > 2 || step.when !== undefined) continue;
+			const first = Array.isArray(step.args) ? step.args[0] : undefined;
+			if (typeof step.find !== "string" || !isObject(first)) continue;
+			if (!isObject(first.where)) continue;
+			for (const [key, value] of Object.entries(first.where)) {
+				if (!isObject(value) || !Object.keys(value).every(isRangeName))
+					continue;
+				for (const [name, bound] of Object.entries(value)) {
+					const [, given = ""] = /^\$input\.(\w+)$/.exec(String(bound)) ?? [];
+					const field = Object.hasOwn(input, given) ? input[given] : undefined;
+					if (field === undefined || !mayLack(field, scope)) continue;
+					if (present.has(bound)) continue;
+					warnings.push({
+						path: [
+							"useCases",
+							useCase.name,
+							"implementation",
+							...path,
+							"args",
+							0,
+							"where",
+							key,
+							name,
+						],
+						code: "optional_bound",
+						message: `"$input.${given}" is optional, and a missing value matches nothing: without it "${useCase.name}" finds no row, and not a range open on that side. Require it, or use the standard "list" with "filter": [{ "key": "${key}", "range": true }], which leaves out what the call does not give.`,
+					});
+				}
+			}
+		}
+	}
+	return warnings;
+}

@@ -98,6 +98,7 @@ import {
 	useCaseFiles,
 } from "./use-case-files";
 import { checkView, collectionOfDecl } from "./views";
+import { isRangeInput } from "./where-operators";
 
 const TOP_LEVEL_KEYS = [
 	"$schema",
@@ -505,7 +506,7 @@ function checkKeys(
 	const entries = catalog();
 	for (const key of Object.keys(fields)) {
 		const here = [...path, key];
-		if (!isIdentifier(key)) {
+		if (!isIdentifier(key) && !isRangeInput(key, path)) {
 			issues.push(
 				issue(
 					here,
@@ -1094,7 +1095,7 @@ function checkIndexes(
 			!isObject(index) ||
 			Object.keys(index).some((key) => key !== "where" && key !== "orderBy") ||
 			!Array.isArray(index.where) ||
-			index.where.length === 0 ||
+			(index.where.length === 0 && index.orderBy === undefined) ||
 			index.where.some((key) => typeof key !== "string") ||
 			(index.orderBy !== undefined && typeof index.orderBy !== "string")
 		) {
@@ -1102,7 +1103,7 @@ function checkIndexes(
 				issue(
 					here,
 					"invalid_index",
-					'Expected { "where": [keys], "orderBy"?: key }, with at least one key.',
+					'Expected { "where": [keys], "orderBy"?: key }, with a key in where or an orderBy.',
 				),
 			);
 			continue;

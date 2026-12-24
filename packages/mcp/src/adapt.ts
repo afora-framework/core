@@ -293,10 +293,21 @@ function ownerKeyOf(useCase: unknown): string | undefined {
 	return undefined;
 }
 
-/** The keys a use case of the card takes from the entity: the owner and the `where` of a list. */
+/** The keys the caller of a list chooses the rows by: those of its `where` and its `filter`. */
+const keysChosen = (options: unknown): unknown[] => {
+	const where = at(options, "where");
+	const filter = at(options, "filter");
+	return [
+		...(Array.isArray(where) ? where : []),
+		...(Array.isArray(filter) ? filter : []).map((given) =>
+			isObject(given) ? given.key : given,
+		),
+	];
+};
+
+/** The keys a use case of the card takes from the entity: the owner, and those a list is asked by. */
 function keysAsked(useCase: unknown): string[] {
-	const where = at(useCase, "options", "where");
-	return [ownerKeyOf(useCase), ...(Array.isArray(where) ? where : [])].filter(
+	return [ownerKeyOf(useCase), ...keysChosen(at(useCase, "options"))].filter(
 		(key): key is string => isText(key) && key !== "id",
 	);
 }
@@ -989,9 +1000,8 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 					const owners = owned
 						.map(({ other }) => at(other, "options", "owner"))
 						.filter(isObject);
-					const where = at(useCase, "options", "where");
 					const [ownerKey] = keys;
-					if (Array.isArray(where) && where.includes(ownerKey)) {
+					if (keysChosen(at(useCase, "options")).includes(ownerKey)) {
 						refuse(
 							`"${String(ownerKey)}" is the owner, which a caller does not choose`,
 						);
@@ -1156,9 +1166,8 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 				refuse(`who may call "${name}" is for the spec to say`);
 			}
 			const { as: _as, owner: _owner, ...options } = objectAt(given, "options");
-			const where = Array.isArray(options.where) ? options.where : [];
 			const owner = ownerKeyOf(mine);
-			if (owner !== undefined && where.includes(owner)) {
+			if (owner !== undefined && keysChosen(options).includes(owner)) {
 				refuse(`"${owner}" is the owner, which a caller does not choose`);
 			}
 			if (Object.keys(options).length > 0) {

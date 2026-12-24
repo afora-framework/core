@@ -33,6 +33,7 @@ import {
 } from "./step-types";
 import { isComputedValue, isLiteralEscape, parseReference } from "./use-case";
 import { instanceFieldsOf, isViewValue, sourceOf } from "./views";
+import { checkOperators } from "./where-operators";
 
 type Json = Readonly<Record<string, unknown>>;
 type Path = readonly (string | number)[];
@@ -352,12 +353,32 @@ function queryTypesOf(field: StepType, scope: Scope): readonly StepType[] {
 	return [field, field.list ? listOfType(id) : id];
 }
 
-/** Checks the values `where` holds by key: each equal, or `{ in }`. */
+/** Whether `value`, given for `key` in a `where`, is an operator, which is then checked. */
+const isOperator = (
+	value: unknown,
+	key: string,
+	entity: Decl,
+	at: Path,
+	equalityOnly: boolean,
+	context: StepTypesContext,
+): boolean =>
+	checkOperators(value, {
+		entity,
+		key,
+		at: [...at, key],
+		scope: context.scope,
+		equalityOnly,
+		fail: context.fail,
+		checkBound: (bound, type, path) =>
+			checkFit(bound, maybe(type), path, context),
+	});
+
+/** Checks the values `where` holds by key: each equal, `{ in }` or a range. */
 function checkWhere(
 	where: unknown,
 	entity: Decl,
 	at: Path,
-	nullable: boolean,
+	written: boolean,
 	context: StepTypesContext,
 ): void {
 	const { scope } = context;
@@ -366,6 +387,7 @@ function checkWhere(
 	for (const [key, value] of Object.entries(where)) {
 		const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
 		if (field === undefined) continue;
+		if (isOperator(value, key, entity, at, written, context)) continue;
 		const types = queryTypesOf(fieldOf(entity, key), scope);
 		const among =
 			isObject(value) && Object.keys(value).join() === "in"
@@ -386,7 +408,7 @@ function checkWhere(
 			{
 				types,
 				optional: true,
-				nullable: nullable || field.clearable === true,
+				nullable: written || field.clearable === true,
 			},
 			[...at, key],
 			context,
@@ -451,6 +473,16 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 				}
 			}
 			checkWhere(first.where, entity, [...at, "where"], false, context);
+		}
+	}
+	for (const [name, options] of Object.entries(
+		isObject(step.include) ? step.include : {},
+	)) {
+		const child = entityOf(name, context);
+		if (child === undefined || !isObject(options)) continue;
+		if (!isObject(options.where) || isLiteralEscape(options.where)) continue;
+		for (const [key, value] of Object.entries(options.where)) {
+			isOperator(value, key, child, ["include", name, "where"], false, context);
 		}
 	}
 	return typeOfRead(step, action, entity, context);

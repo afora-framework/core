@@ -3,6 +3,12 @@ import { isBlueprintList } from "../blueprint/list";
 import { recordFieldOf } from "../blueprint/record-field";
 import { isBlueprintVariant } from "../blueprint/variant";
 import { currentTime } from "../clock";
+import {
+	holds,
+	normalizedWhere,
+	parseWhere,
+	type WhereReading,
+} from "./conditions";
 import { InvalidRepositoryQuery } from "./exceptions";
 import type {
 	ProviderQuery,
@@ -10,27 +16,19 @@ import type {
 	RepositoryQuery,
 } from "./types/query.interface";
 import type {
+	AnyRepositoryEntity,
 	RepositoryContext,
 	RepositoryData,
 } from "./types/repository.interface";
+import {
+	compareScalars,
+	isMembership,
+	isMissingValue,
+	plain,
+	sameValue,
+} from "./values";
 
-function plain(value: unknown): value is Record<string, unknown> {
-	return (
-		typeof value === "object" &&
-		value !== null &&
-		!Array.isArray(value) &&
-		(Object.getPrototypeOf(value) === Object.prototype ||
-			Object.getPrototypeOf(value) === null)
-	);
-}
-
-export function isMembership(
-	value: unknown,
-): value is { readonly in: readonly unknown[] } {
-	return (
-		plain(value) && Object.keys(value).length === 1 && Array.isArray(value.in)
-	);
-}
+export { isMissingValue, sameValue };
 
 /** The options of a `RepositoryQuery`. */
 const QUERY_OPTIONS = [
@@ -42,12 +40,16 @@ const QUERY_OPTIONS = [
 	"withExpired",
 ];
 
-/** Validates query structure and optionally normalizes domain values for storage. */
+/**
+ * Validates query structure and optionally normalizes domain values for
+ * storage; `reading` says what of its `where` is not taken as usual.
+ */
 export function prepareQuery(
 	context: Pick<RepositoryContext, "entity" | "name">,
 	input: unknown = {},
 	map: (key: string, value: unknown) => unknown = (_key, value) => value,
 	options: readonly string[] = QUERY_OPTIONS,
+	reading: Pick<WhereReading, "equalityOnly" | "unknown"> = {},
 ): RepositoryQuery {
 	const fail = (reason: string): never => {
 		throw new InvalidRepositoryQuery({
@@ -77,17 +79,12 @@ export function prepareQuery(
 	let where: Record<string, unknown> | undefined;
 	if (input.where !== undefined) {
 		if (!plain(input.where)) return fail("Expected where to be an object.");
-		where = Object.fromEntries(
-			Object.entries(input.where).map(([key, value]) => {
-				keyOf(key);
-				return [
-					key,
-					isMembership(value)
-						? { in: value.in.map((item) => map(key, item)) }
-						: map(key, value),
-				];
-			}),
-		);
+		for (const key of Object.keys(input.where)) keyOf(key);
+		where = normalizedWhere(context.entity, input.where, {
+			...reading,
+			source: context.name,
+			map,
+		});
 	}
 	if (input.orderBy !== undefined) {
 		if (!Array.isArray(input.orderBy))
@@ -119,33 +116,6 @@ export function prepareQuery(
 	return { ...input, ...(where ? { where } : {}) } as RepositoryQuery;
 }
 
-/** Whether `value` is missing (`undefined` or `null`), which no row of a `where` matches. */
-export function isMissingValue(value: unknown): value is undefined | null {
-	return value === undefined || value === null;
-}
-
-/** Structural JSON/data equality without depending on object key insertion order. */
-export function sameValue(a: unknown, b: unknown): boolean {
-	if (a === b) return true;
-	if (a instanceof Date || b instanceof Date)
-		return (
-			a instanceof Date && b instanceof Date && a.getTime() === b.getTime()
-		);
-	if (Array.isArray(a) || Array.isArray(b))
-		return (
-			Array.isArray(a) &&
-			Array.isArray(b) &&
-			a.length === b.length &&
-			a.every((value, index) => sameValue(value, b[index]))
-		);
-	if (!plain(a) || !plain(b)) return false;
-	const keys = Object.keys(a);
-	return (
-		keys.length === Object.keys(b).length &&
-		keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]))
-	);
-}
-
 /**
  * Whether the date of `value` is at or before `now`; a missing or unreadable
  * date never expires.
@@ -162,16 +132,32 @@ function isExpired(value: unknown, now: number): boolean {
 }
 
 /** The time of `query.now`, or the current one. */
-export function nowOf(query: ProviderQuery): number {
+function nowOf(query: ProviderQuery): number {
 	const now = query.now === undefined ? Number.NaN : Date.parse(query.now);
 	return Number.isNaN(now) ? currentTime() : now;
+}
+
+/** Whether `data` is alive and not expired, as far as `query` asks. */
+function isLiveRow(
+	data: RepositoryData,
+	query: ProviderQuery,
+	expiry: string | undefined,
+	now: number,
+): boolean {
+	return (
+		(query.withDeleted === true || data.deletedAt === undefined) &&
+		(expiry === undefined ||
+			query.withExpired === true ||
+			!isExpired(data[expiry], now))
+	);
 }
 
 /**
  * Whether `data` is a row of `query`: alive unless `withDeleted`, not expired
  * by `expiry` (the key of `context.expiry`) unless `withExpired`, and matching
  * `where`, where a missing value (`undefined` or `null`), also inside `in`,
- * matches no row.
+ * matches no row. It reads equality and `in` only: a provider that lists
+ * `capabilities.operators` uses `rowMatcherOf`.
  */
 export function matchesQuery(
 	data: RepositoryData,
@@ -180,10 +166,7 @@ export function matchesQuery(
 	now: number = expiry === undefined ? 0 : nowOf(query),
 ): boolean {
 	return (
-		(query.withDeleted === true || data.deletedAt === undefined) &&
-		(expiry === undefined ||
-			query.withExpired === true ||
-			!isExpired(data[expiry], now)) &&
+		isLiveRow(data, query, expiry, now) &&
 		Object.entries(query.where ?? {}).every(([key, value]) =>
 			isMembership(value)
 				? value.in.some(
@@ -195,35 +178,24 @@ export function matchesQuery(
 	);
 }
 
-function codePoints(text: string): number[] {
-	return Array.from(text, (char) => char.codePointAt(0) as number);
-}
-
-function rank(value: unknown): number {
-	return value instanceof Date
-		? 1
-		: ({ number: 0, bigint: 0, string: 2, boolean: 3 }[
-				typeof value as string
-			] ?? 4);
-}
-
-/** Orders two present scalars: numbers numerically, strings by code point. */
-function compareScalars(a: unknown, b: unknown): number {
-	const [left, right] = [rank(a), rank(b)];
-	if (left !== right) return left - right;
-	if (typeof a === "string" && typeof b === "string") {
-		const [x, y] = [codePoints(a), codePoints(b)];
-		for (let index = 0; index < Math.min(x.length, y.length); index++) {
-			const difference = (x[index] as number) - (y[index] as number);
-			if (difference !== 0) return difference;
+/**
+ * Whether a row is one of `query`, as `matchesQuery` says it, with the
+ * operators of `capabilities.operators` too. The query is read once, for any
+ * number of rows.
+ */
+export function rowMatcherOf(
+	{ entity, expiry }: Pick<RepositoryContext, "entity" | "expiry">,
+	query: ProviderQuery,
+): (row: RepositoryData) => boolean {
+	const { all } = parseWhere(entity, query.where);
+	const now = expiry === undefined ? 0 : nowOf(query);
+	return (row) => {
+		if (!isLiveRow(row, query, expiry?.key, now)) return false;
+		for (const [key, condition] of all) {
+			if (!holds(condition, row[key])) return false;
 		}
-		return x.length - y.length;
-	}
-	const [x, y] = [
-		a instanceof Date ? a.getTime() : Number(a),
-		b instanceof Date ? b.getTime() : Number(b),
-	];
-	return x < y ? -1 : x > y ? 1 : 0;
+		return true;
+	};
 }
 
 /** Where `a` goes relative to `b` in `orders`: missing values first when ascending, last when descending. */
@@ -285,17 +257,28 @@ function groupRows(
 		: first;
 }
 
-/** The rows of `query` after ordering, `after`, offset and limit. */
+/**
+ * The rows of `query` after ordering, `after`, offset and limit. Without
+ * `entity`, its `where` is read as `matchesQuery` does: equality and `in` only.
+ */
 export function selectRows(
 	rows: Iterable<RepositoryData>,
 	query: ProviderQuery,
 	expiry?: string,
+	entity?: AnyRepositoryEntity,
 ): RepositoryData[] {
 	const now = expiry === undefined ? 0 : nowOf(query);
-	const ordered = orderRows(
-		[...rows].filter((data) => matchesQuery(data, query, expiry, now)),
-		query,
-	);
+	const matches =
+		entity === undefined
+			? (data: RepositoryData) => matchesQuery(data, query, expiry, now)
+			: rowMatcherOf(
+					{
+						entity,
+						...(expiry === undefined ? {} : { expiry: { key: expiry } }),
+					},
+					query,
+				);
+	const ordered = orderRows([...rows].filter(matches), query);
 	const matched =
 		query.after === undefined
 			? ordered

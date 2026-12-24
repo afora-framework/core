@@ -105,12 +105,25 @@ export {
 	propertyLineageOf,
 } from "./core/property/lineage";
 export { RESERVED_RECORD_KEYS } from "./core/record/abstract-record";
+// For providers that serve the operators of `where` (`capabilities.operators`).
+export {
+	type Condition,
+	type OrderKind,
+	orderKindOf,
+	type ParsedWhere,
+	parseWhere,
+	type QueryOperator,
+	type RangeBound,
+	type RangeCondition,
+	type WhereReading,
+} from "./core/repository/conditions";
 export { providerDescriptionOf } from "./core/repository/provider";
 // For providers that filter, order and page rows themselves (document stores):
 // the same rules as `inMemoryProvider`.
 export {
 	matchesQuery,
 	prepareQuery,
+	rowMatcherOf,
 	sameValue,
 	selectRows,
 } from "./core/repository/query";

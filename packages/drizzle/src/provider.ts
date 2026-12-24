@@ -10,10 +10,18 @@ import {
 } from "@afora/core";
 import type {
 	IRepositoryProvider,
+	QueryOperator,
+	RangeBound,
+	RangeCondition,
 	RepositoryContext,
 	RepositoryData,
 } from "@afora/core/adapters";
-import { sequenceCounterOf, sequenceNumberOf } from "@afora/core/adapters";
+import {
+	orderKindOf,
+	parseWhere,
+	sequenceCounterOf,
+	sequenceNumberOf,
+} from "@afora/core/adapters";
 import {
 	and,
 	type Column,
@@ -200,6 +208,8 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly generatedIds: true;
 		readonly scopes: true;
 		readonly sequences: true;
+		/** The operators of `where` it serves. */
+		readonly operators: readonly QueryOperator[];
 		/** Not on an asynchronous SQLite driver (libsql), nor on one that runs no transaction (`neon-http`). */
 		readonly locks: boolean;
 	};
@@ -232,6 +242,13 @@ function holdsRows(db: Executor): boolean {
 	return !WITHOUT_TRANSACTIONS.has(session?.[entityKind]);
 }
 
+const OPERATORS: readonly QueryOperator[] = Object.freeze([
+	"gt",
+	"gte",
+	"lt",
+	"lte",
+]);
+
 const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 	Object.freeze({
 		transactions: true,
@@ -244,6 +261,7 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		generatedIds: true,
 		scopes: true,
 		sequences: true,
+		operators: OPERATORS,
 		locks: holdsRows(db),
 	});
 
@@ -618,6 +636,50 @@ function scopeConditionOf(
 		: (or(...given.map((value) => exactly(mapping, column, value))) as SQL);
 }
 
+/** What an end of a range compares with `value`. */
+const SIDES = {
+	lower: { open: ">", closed: ">=" },
+	upper: { open: "<", closed: "<=" },
+} as const;
+
+/**
+ * The rows whose value of `key` is inside `range`; one without a value never
+ * is. Texts compare by code point whatever the column is: a uuid or a `citext`
+ * is compared as its text, and on SQLite a `NOCASE` column byte for byte.
+ */
+function rangeOf(
+	mapping: Mapping,
+	{ entity }: RepositoryContext,
+	key: string,
+	range: RangeCondition,
+): SQL {
+	const column = columnOf(mapping, key);
+	const text = orderKindOf(entity, key) === "text";
+	const endOf = (side: "lower" | "upper", end: RangeBound): SQL => {
+		let { value, inclusive } = end;
+		if (
+			typeof value === "number" &&
+			!Number.isInteger(value) &&
+			INTEGER_BITS[column.columnType] !== undefined
+		) {
+			// Between two integers: Postgres takes no fraction for such a column.
+			value = side === "lower" ? Math.ceil(value) : Math.floor(value);
+			inclusive = true;
+		}
+		const operator = SIDES[side][inclusive ? "closed" : "open"];
+		if (!text) return compare(mapping, column, operator, value);
+		if (!mapping.postgres)
+			return sql`${column} ${sql.raw(operator)} ${sql.param(toColumn(column, value), column)} COLLATE BINARY`;
+		return isPgText(column)
+			? compare(mapping, column, operator, value)
+			: sql`CAST(${column} AS text) COLLATE "C" ${sql.raw(operator)} ${value}`;
+	};
+	return and(
+		range.lower && endOf("lower", range.lower),
+		range.upper && endOf("upper", range.upper),
+	) as SQL;
+}
+
 function whereOf(
 	mapping: Mapping,
 	context: RepositoryContext,
@@ -625,8 +687,14 @@ function whereOf(
 ): SQL | undefined {
 	const parts: (SQL | undefined)[] = [];
 	const scope = context.scope?.key;
+	const { all } = parseWhere(context.entity, query.where);
 	for (const [key, condition] of Object.entries(query.where ?? {})) {
 		const column = columnOf(mapping, key);
+		const parsed = all.get(key);
+		if (parsed?.kind === "range") {
+			parts.push(rangeOf(mapping, context, key, parsed));
+			continue;
+		}
 		parts.push(
 			key === scope
 				? scopeConditionOf(mapping, column, strictly(column, condition))
@@ -670,9 +738,12 @@ function exactly(mapping: Mapping, column: Column, value: unknown): SQL {
 	) as SQL;
 }
 
+const isPgText = (column: Column): boolean =>
+	/^Pg(Text|Varchar|Char)/.test(column.columnType);
+
 /** A text column compared bytewise on Postgres, whose default collation is the database's. */
 function collate(mapping: Mapping, column: Column): SQL {
-	return mapping.postgres && /^Pg(Text|Varchar|Char)/.test(column.columnType)
+	return mapping.postgres && isPgText(column)
 		? sql`${column} COLLATE "C"`
 		: sql`${column}`;
 }
@@ -707,19 +778,17 @@ function orderOf(mapping: Mapping, query: RepositoryQuery): SQL[] {
 function compare(
 	mapping: Mapping,
 	column: Column,
-	operator: ">" | "<",
+	operator: ">" | ">=" | "<" | "<=",
 	value: unknown,
 ): SQL {
 	if (!canHold(column, value)) {
 		const beyond = value as number | bigint;
-		return (operator === "<" ? beyond > 0 : beyond < 0)
+		return (operator.startsWith("<") ? beyond > 0 : beyond < 0)
 			? isNotNull(column)
 			: sql`1 = 0`;
 	}
 	const bound = sql.param(toColumn(column, value), column);
-	return operator === ">"
-		? sql`${collate(mapping, column)} > ${bound}`
-		: sql`${collate(mapping, column)} < ${bound}`;
+	return sql`${collate(mapping, column)} ${sql.raw(operator)} ${bound}`;
 }
 
 /**
