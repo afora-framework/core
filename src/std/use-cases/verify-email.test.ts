@@ -101,6 +101,8 @@ function build(
 		readonly update?: boolean;
 		readonly soft?: boolean;
 		readonly startMax?: number;
+		/** `patch` refuses a unique key, as that of DynamoDB. */
+		readonly strictPatch?: boolean;
 		readonly fail?: () => Error | undefined;
 	} = {},
 ) {
@@ -126,6 +128,9 @@ function build(
 		},
 		patch: async (...args: Parameters<NonNullable<typeof base.patch>>) => {
 			await interrupted();
+			if (given.strictPatch && "email" in args[2]) {
+				throw new Error("patch cannot change a unique key");
+			}
 			return base.patch?.(...args);
 		},
 		update: async (...args: Parameters<typeof base.update>) => {
@@ -644,6 +649,15 @@ describe("changeEmail", () => {
 			expect(await built.finish(token)).toBe(REFUSED);
 		});
 	}
+
+	test("moves the address where a patch takes no unique key, as on DynamoDB (#691)", async () => {
+		const built = build({ strictPatch: true });
+		const { id } = await built.signUp("ana@x.dev");
+		const token = await built.askChange(id, "eva@x.dev");
+		expect(await built.finish(token)).toBe("done");
+		expect(await built.emailOf(id)).toBe("eva@x.dev");
+		expect(await built.verifiedAt(id)).toBeDefined();
+	});
 
 	test("answers alike when another account has the address, and sends it nothing (#667)", async () => {
 		const { signUp, change, sentBy, emailOf } = build();

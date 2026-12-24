@@ -471,6 +471,7 @@ export const emailVerifyFinish = useCasePluginOf<
 			checkGuesses(target, options, "a code has a million values");
 		}
 		const updates = accountWriteOf(target) === "update";
+		const updatable = target.actions.includes("update");
 		const invalid = errorOf(
 			target,
 			options,
@@ -505,12 +506,14 @@ export const emailVerifyFinish = useCasePluginOf<
 		): Promise<boolean> => {
 			const account = await accountOf(link, accounts);
 			if (!account) return false;
+			const moves = link.email !== account.email;
 			const set = {
-				...(link.email === account.email ? {} : { email: link.email }),
+				...(moves ? { email: link.email } : {}),
 				emailVerifiedAt: new Date(currentTime()).toISOString(),
 			};
 			try {
-				if (updates) {
+				// A provider may refuse a unique key in a patch, as DynamoDB does.
+				if (updates || (moves && updatable)) {
 					for (const [key, value] of Object.entries(set)) {
 						account.set(key, value);
 					}
