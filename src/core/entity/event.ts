@@ -1,6 +1,14 @@
+import type { IBlueprintCollection } from "../blueprint/types/blueprint.interface";
 import { type ILogger, resolveLogger, silentLogger } from "../logger/logger";
+import { recordStateOf } from "../record/abstract-record";
 import { noteChange } from "../record/changes";
 import { isEntityClass } from "./entity";
+import {
+	type DeclaredPayload,
+	declaredPayloadOf,
+	type EventPayload,
+	type EventPayloadOptions,
+} from "./event-payload";
 
 /** A class made by `entityOf`, including subclasses. */
 export const EntityClassBrand = Symbol("entityClass");
@@ -33,6 +41,11 @@ export interface EventHandlerContext {
 export interface EntityEvent<Entity = object> {
 	readonly name: string;
 	readonly entity: Entity;
+	/**
+	 * The payload the event declares, as it was when the event was emitted;
+	 * absent for an event without one.
+	 */
+	readonly payload?: EventPayload;
 	/** Runs the handler; `logger` replaces the one it would get. */
 	handle(context?: Partial<EventHandlerContext>): Promise<void>;
 }
@@ -91,6 +104,13 @@ const queues = new WeakMap<object, EntityEvent<object>[]>();
 /** How many events were queued, and the place of each among them. */
 let queued = 0;
 const places = new WeakMap<EntityEvent<object>, number>();
+/** The payload of each definition declared with one. */
+const payloads = new WeakMap<EventDefinition, DeclaredPayload>();
+/** The values of the entity as each occurrence with a payload was emitted. */
+const emitted = new WeakMap<
+	EntityEvent<object>,
+	Readonly<Record<string, unknown>>
+>();
 /** Whether a definition was given a handler. */
 const withHandler = new WeakSet<EventDefinition>();
 /** The occurrences whose definition was given a handler. */
@@ -101,7 +121,13 @@ const handled = new WeakSet<EntityEvent<object>>();
  * event only carries the entity, for a policy such as `publishEvents`, and
  * `handle()` does nothing.
  *
- * @throws {TypeError} when `entityClass` is not an entity class, or `handler` is given and is not a function.
+ * Given `{ payload, from, handler }` in place of a handler, the event carries
+ * a payload of its own, which policies and subscriptions give in place of the
+ * entity: `from` takes it from the entity as the event is emitted, and
+ * `payload`, a blueprint, validates it. One it rejects throws
+ * {@link InvalidEventPayload} at `emit`.
+ *
+ * @throws {TypeError} when `entityClass` is not an entity class, `handler` is given and is not a function, or the payload cannot be taken from the entity.
  *
  * @example
  * ```ts
@@ -123,6 +149,12 @@ const handled = new WeakSet<EntityEvent<object>>();
  * const post = new Post({ title: "Hi" });
  * post.publish();
  * for (const event of post.pullEvents()) await event.handle();
+ *
+ * // With a payload: what leaves the process is this, not the whole entity.
+ * const PostRenamed: EventDefinition = eventOf("post.renamed", Post, {
+ * 	payload: blueprintOf((ctx) => ({ id: ctx.id, name: ctx.string })),
+ * 	from: (post) => ({ id: post.id, name: post.title }), // or { name: "title" }
+ * });
  * ```
  */
 export function eventOf<Class extends AnyEntityClass>(
@@ -132,37 +164,84 @@ export function eventOf<Class extends AnyEntityClass>(
 		entity: InstanceType<Class>,
 		context: EventHandlerContext,
 	) => Promise<void>,
+): EventDefinition;
+export function eventOf<
+	Class extends AnyEntityClass,
+	Properties extends IBlueprintCollection,
+>(
+	name: string,
+	entityClass: Class,
+	options: EventPayloadOptions<Class, Properties>,
+): EventDefinition;
+export function eventOf(
+	name: string,
+	entityClass: AnyEntityClass,
+	given?: unknown,
 ): EventDefinition {
 	if (!isEntityClass(entityClass)) {
 		throw new TypeError("An event requires an entity class");
 	}
+	const options =
+		typeof given === "object" && given !== null ? given : undefined;
+	const handler = (
+		options === undefined
+			? given
+			: (options as { readonly handler?: unknown }).handler
+	) as
+		| ((
+				entity: object,
+				context: EventHandlerContext & { readonly payload?: EventPayload },
+		  ) => Promise<void>)
+		| undefined;
 	if (handler !== undefined && typeof handler !== "function") {
 		throw new TypeError(`The handler of event ${name} must be a function`);
 	}
+	const declared =
+		options === undefined
+			? undefined
+			: declaredPayloadOf(name, entityClass, options);
 	const event: EventDefinition = Object.freeze({
 		name,
 		[EventBrand]: true as const,
 	});
 	if (handler) withHandler.add(event);
+	if (declared) payloads.set(event, declared);
 	definitions.set(event, (entity) => {
 		if (!(entity instanceof entityClass)) {
 			throw new TypeError(`Incompatible entity for event ${name}`);
 		}
+		const payload = declared?.of(entity);
 		return Object.freeze({
 			name,
 			entity,
+			...(payload === undefined ? {} : { payload }),
 			async handle(context?: Partial<EventHandlerContext>): Promise<void> {
 				if (!handler) return;
-				await handler(entity as InstanceType<Class>, {
+				await handler(entity, {
 					logger:
 						context?.logger ??
 						resolveLogger(undefined, undefined) ??
 						silentLogger,
+					...(payload === undefined ? {} : { payload }),
 				});
 			},
 		});
 	});
 	return event;
+}
+
+/** The payload `event` was declared with, if any. @internal */
+export function payloadOfEvent(
+	event: EventDefinition,
+): DeclaredPayload | undefined {
+	return payloads.get(event);
+}
+
+/** The values of the entity its payload was taken from, for an event with one. @internal */
+export function emittedStateOf(
+	event: EntityEvent,
+): Readonly<Record<string, unknown>> | undefined {
+	return emitted.get(event);
 }
 
 /** Whether `event` was given a handler by `eventOf`. @internal */
@@ -215,14 +294,30 @@ export function enqueueEvent(
 	event: EventDefinition,
 	first = false,
 ): void {
-	const bind = definitions.get(event);
-	if (!bind) throw new TypeError("Expected an eventOf definition");
-	const occurrence = bind(entity);
-	places.set(occurrence, ++queued);
-	if (withHandler.has(event)) handled.add(occurrence);
+	enqueueAll(entity, [event], first);
+}
+
+/** Queues `events` in order: all of them, or none when the payload of one is invalid. */
+function enqueueAll(
+	entity: object,
+	events: readonly EventDefinition[],
+	first: boolean,
+): void {
+	const occurrences = events.map((event) => {
+		const bind = definitions.get(event);
+		if (!bind) throw new TypeError("Expected an eventOf definition");
+		const occurrence = bind(entity);
+		places.set(occurrence, ++queued);
+		if (withHandler.has(event)) handled.add(occurrence);
+		if (occurrence.payload !== undefined) {
+			emitted.set(occurrence, recordStateOf(entity) ?? {});
+		}
+		return occurrence;
+	});
+	if (occurrences.length === 0) return;
 	const queue = queues.get(entity) ?? [];
-	if (first) queue.unshift(occurrence);
-	else queue.push(occurrence);
+	if (first) queue.unshift(...occurrences);
+	else queue.push(...occurrences);
 	queues.set(entity, queue);
 }
 
@@ -297,10 +392,5 @@ export function enqueueLifecycle(
 	)[EntityEventSettings];
 	const reference = settings?.[cycle];
 	if (reference === undefined) return;
-	const list = definitionsOf(reference);
-	if (first) {
-		for (let index = list.length - 1; index >= 0; index--) {
-			enqueueEvent(entity, list[index] as EventDefinition, true);
-		}
-	} else for (const event of list) enqueueEvent(entity, event);
+	enqueueAll(entity, definitionsOf(reference), first);
 }

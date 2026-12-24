@@ -88,7 +88,7 @@ import {
 import { checkSubscriptions } from "./subscriptions";
 import { checkTeams } from "./team";
 import { urlOptionProblem } from "./url-options";
-import { checkException, checkUseCase } from "./use-case";
+import { checkException, checkUseCase, type InlineChecker } from "./use-case";
 import {
 	classFileIssues,
 	classFiles,
@@ -845,6 +845,7 @@ function checkRecord(
 	decl: Decl,
 	collection: "records" | "entities",
 	scope: Scope,
+	inline: InlineChecker,
 	issues: SpecIssue[],
 ): void {
 	const owner = decl.kind as "record" | "entity";
@@ -906,13 +907,7 @@ function checkRecord(
 	}
 	const identityKeys = owner === "entity" ? identityKeysOf(decl.spec) : [];
 	if (owner === "entity" && decl.spec.events !== undefined) {
-		checkEntityEvents(
-			decl.name,
-			decl.spec.events,
-			[...path, "events"],
-			scope,
-			issues,
-		);
+		checkEntityEvents(decl, [...path, "events"], scope, inline, issues);
 	}
 
 	if (owner === "entity") {
@@ -1812,10 +1807,10 @@ function check(
 				checkFieldsOf(decl, "blueprints", "blueprint", scope, issues);
 				break;
 			case "record":
-				checkRecord(decl, "records", scope, issues);
+				checkRecord(decl, "records", scope, checkInline, issues);
 				break;
 			case "entity":
-				checkRecord(decl, "entities", scope, issues);
+				checkRecord(decl, "entities", scope, checkInline, issues);
 				break;
 			case "environment":
 				checkFieldsOf(decl, "environments", "environment", scope, issues);

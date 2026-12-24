@@ -516,20 +516,45 @@ const Log = Type.Union(
 const StringList = (description: string) =>
 	Type.Array(Type.String(), { description });
 
+const BlueprintRef = Type.Union(
+	[
+		Type.String({
+			pattern: NAME,
+			description: "The name of a declared blueprint.",
+		}),
+		Type.Object({ fields: Fields }, { additionalProperties: false }),
+	],
+	{
+		description:
+			'A blueprint by name ("RegisterInput") or declared in place ({ "fields": {...} }).',
+	},
+);
+
+/** The definition of an event of an entity, `$defs.EntityEvent`. */
 const EntityEvent = Type.Union([
 	Type.String({ pattern: KEY, description: "An event without a handler." }),
 	Type.Object(
 		{
 			name: Type.String({ pattern: KEY }),
 			handler: Type.Optional(ImportRef),
+			payload: Type.Optional(BlueprintRef),
+			from: Type.Optional(
+				Type.Record(Type.String({ pattern: "^.+$" }), Type.String(), {
+					additionalProperties: false,
+					description:
+						'The key of the entity each key of the payload is copied from, or a path inside an object: { "postId": "id" }. A key left out takes the one of its own name.',
+				}),
+			),
 		},
 		{ additionalProperties: false },
 	),
 ]);
 
+const EntityEventRef = Type.Ref("#/$defs/EntityEvent");
+
 const EntityEventList = Type.Union([
-	EntityEvent,
-	Type.Array(EntityEvent, { minItems: 1 }),
+	EntityEventRef,
+	Type.Array(EntityEventRef, { minItems: 1 }),
 ]);
 
 const EntityEvents = Type.Object(
@@ -542,7 +567,7 @@ const EntityEvents = Type.Object(
 	{
 		additionalProperties: false,
 		description:
-			'Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }.',
+			'Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.',
 	},
 );
 
@@ -964,20 +989,6 @@ const RepositoryDeclaration = Type.Object(
 		),
 	},
 	{ additionalProperties: false },
-);
-
-const BlueprintRef = Type.Union(
-	[
-		Type.String({
-			pattern: NAME,
-			description: "The name of a declared blueprint.",
-		}),
-		Type.Object({ fields: Fields }, { additionalProperties: false }),
-	],
-	{
-		description:
-			'A blueprint by name ("RegisterInput") or declared in place ({ "fields": {...} }).',
-	},
 );
 
 const Exception = Type.Object(
@@ -2011,6 +2022,7 @@ export const specSchema = Type.Object(
 		title: "afora.json",
 		$defs: {
 			Field: fieldDefinition,
+			EntityEvent,
 			Step: stepDefinition,
 			StepExpression: stepExpressionDefinition,
 			StepCatch: stepCatchDefinition,

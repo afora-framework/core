@@ -239,9 +239,18 @@ function canonicalRecord(
 			.map(([cycle, list]) => [
 				cycle,
 				list.map((entry) =>
-					entry.handler === undefined
+					entry.handler === undefined && entry.payload === undefined
 						? entry.name
-						: { name: entry.name, handler: { import: entry.handler } },
+						: {
+								name: entry.name,
+								...(entry.handler === undefined
+									? {}
+									: { handler: { import: entry.handler } }),
+								...(entry.payload === undefined
+									? {}
+									: { payload: canonicalBlueprintRef(entry.payload) }),
+								...(entry.from === undefined ? {} : { from: entry.from }),
+							},
 				),
 			]),
 	);
@@ -810,7 +819,14 @@ export function compactSpec(normalized: Spec): Spec {
 		const declared = spec[collection];
 		if (!isObject(declared)) continue;
 		for (const value of Object.values(declared)) {
-			if (isObject(value)) value.fields = compactFields(value.fields);
+			if (!isObject(value)) continue;
+			value.fields = compactFields(value.fields);
+			if (collection !== "entities" || !isObject(value.events)) continue;
+			for (const event of Object.values(value.events).flat()) {
+				if (isObject(event) && isObject(event.payload)) {
+					event.payload.fields = compactFields(event.payload.fields);
+				}
+			}
 		}
 	}
 	for (const view of Object.values(isObject(spec.views) ? spec.views : {})) {

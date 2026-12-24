@@ -1,6 +1,7 @@
 import { optionalPluginKeys } from "./catalog";
 import { checkSameProvider, declaresDelivery } from "./delivery";
 import { eventEntriesOf, eventListsOf } from "./entity-events";
+import { dateOfEvent, payloadFieldsOf } from "./event-payload";
 import {
 	cyclesOf,
 	fieldsOfDecl,
@@ -310,13 +311,27 @@ function holdsMasked(
 	}
 }
 
+/** What the event `name` of `entity` gives at `segment`: a key of the payload it declares, else of the entity. */
+function placeInEvent(
+	entity: Decl,
+	name: string | undefined,
+	segment: string,
+	scope: Scope,
+): readonly Place[] {
+	const payload = payloadFieldsOf(entity, name, scope);
+	return payload === undefined
+		? placeInDecl(entity, segment, scope)
+		: placeIn(payload, segment, scope);
+}
+
 // ---------------------------------------------------------------- one subscription
 
-/** Checks the references of `value`, at `path`, against the keys of `entity`. */
+/** Checks the references of `value`, at `path`, against what the `event` of `entity` gives. */
 function checkReferences(
 	value: unknown,
 	path: Path,
 	entity: Decl | undefined,
+	event: string | undefined,
 	scope: Scope,
 	issues: SpecIssue[],
 ): void {
@@ -335,7 +350,7 @@ function checkReferences(
 				return;
 			}
 			if (entity === undefined) return;
-			let places = placeInDecl(entity, first, scope);
+			let places = placeInEvent(entity, event, first, scope);
 			let at = first;
 			for (const segment of rest) {
 				if (places.length === 0 || places.some(({ masked }) => masked)) break;
@@ -347,7 +362,7 @@ function checkReferences(
 					issue(
 						path,
 						"unknown_key",
-						`"${text}" names "${at}", which the entity "${entity.name}" does not have.`,
+						`"${text}" names "${at}", which ${payloadFieldsOf(entity, event, scope) === undefined ? `the entity "${entity.name}"` : `the payload of "${entity.name}.${event}"`} does not have.`,
 					),
 				);
 			} else if (
@@ -400,26 +415,6 @@ function fieldsFor(
 	return "fields" in target ? target.fields : ofType(target.type);
 }
 
-/**
- * The optional date that every event `name` of `entity` has: `updatedAt` when
- * only a change raises it, and `deletedAt` when only a delete does.
- */
-function dateOfEvent(
-	entity: Decl,
-	name: string | undefined,
-): string | undefined {
-	const raisedBy = Object.entries(eventListsOf(entity.spec.events)).flatMap(
-		([source, events]) =>
-			events.some((event) => event.name === name) ? [source] : [],
-	);
-	if (raisedBy.length !== 1) return undefined;
-	const dates: Readonly<Record<string, string>> = {
-		onUpdate: "updatedAt",
-		onDelete: "deletedAt",
-	};
-	return dates[raisedBy[0] as string];
-}
-
 /** The first reference in `value` to something the event may lack, where `field` requires it. */
 function lackingIn(
 	value: unknown,
@@ -435,12 +430,16 @@ function lackingIn(
 		const [first, ...rest] = reference?.path ?? [];
 		if (reference?.root !== "event" || first === undefined) return undefined;
 		if (!item && isOptional(field, scope)) return undefined;
-		if (rest.length === 0 && first === dateOfEvent(entity, event)) {
+		if (
+			rest.length === 0 &&
+			first === dateOfEvent(entity, event) &&
+			payloadFieldsOf(entity, event, scope) === undefined
+		) {
 			return undefined;
 		}
 		const places = rest.reduce(
 			(found, segment) => follow(found, segment, scope),
-			placeInDecl(entity, first, scope),
+			placeInEvent(entity, event, first, scope),
 		);
 		return places.some(({ absent }) => absent) ? value : undefined;
 	}
@@ -505,7 +504,7 @@ function checkMapping(
 		return;
 	}
 	for (const [key, value] of Object.entries(mapping)) {
-		checkReferences(value, [...path, key], entity, scope, issues);
+		checkReferences(value, [...path, key], entity, event, scope, issues);
 		if (fields !== undefined && !Object.hasOwn(fields, key)) {
 			issues.push(
 				issue(
