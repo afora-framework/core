@@ -115,3 +115,22 @@ test("a card is as written when a branch of its or names a key the spec lacks (#
 	expect(adapted("text")).toBeUndefined();
 	expect(adapted("title")).toContain("title");
 });
+
+test("a search on the owner is no guarantee of it, and beside it changes nothing (#660)", () => {
+	const me = "$context.userId";
+	const equal = notes(me);
+	for (const operator of ["startsWith", "contains"]) {
+		const { lost, added } = guaranteesOf(
+			equal,
+			notesWhere({ ownerId: { [operator]: me, exact: true } }),
+		);
+		expect(lost).toHaveLength(1);
+		expect(added).toEqual([]);
+	}
+	const beside = notesWhere({
+		ownerId: me,
+		text: { contains: "a", exact: true },
+	});
+	expect(validateSpec(beside.spec)).toEqual([]);
+	expect(guaranteesOf(equal, beside)).toEqual({ lost: [], added: [] });
+});

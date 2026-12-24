@@ -161,22 +161,24 @@ function keep(list: unknown): string[] | undefined {
 	return unique.length > 0 ? unique : undefined;
 }
 
-/** The indexes of a repository, by name in order, each with its `where` and `orderBy`; none when empty. */
+/** The indexes of a repository, by name in order, each with its `where` and its `orderBy` or `startsWith`; none when empty. */
 function canonicalIndexes(indexes: unknown): { indexes?: unknown } {
 	if (typeof indexes !== "object" || indexes === null || Array.isArray(indexes))
 		return {};
 	const entries = Object.entries(indexes as Record<string, unknown>)
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 		.map(([name, index]) => {
-			const { where, orderBy } = (index ?? {}) as {
+			const { where, orderBy, startsWith } = (index ?? {}) as {
 				where?: unknown;
 				orderBy?: unknown;
+				startsWith?: unknown;
 			};
 			return [
 				name,
 				{
 					where: Array.isArray(where) ? [...where] : where,
 					...(orderBy === undefined ? {} : { orderBy }),
+					...(startsWith === undefined ? {} : { startsWith }),
 				},
 			];
 		});
@@ -731,6 +733,7 @@ export function normalizeComplete(
 					default: {
 						const relations = keep(value.relations);
 						const environments = keep(value.environments);
+						const text = keep(value.text);
 						return [
 							name,
 							{
@@ -740,6 +743,7 @@ export function normalizeComplete(
 								...(value.deletion === "soft" ? { deletion: "soft" } : {}),
 								...(relations ? { relations } : {}),
 								...(environments ? { environments } : {}),
+								...(text ? { text } : {}),
 								...canonicalIndexes(value.indexes),
 								...(value.scans === "warn" || value.scans === "reject"
 									? { scans: value.scans }

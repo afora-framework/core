@@ -13,6 +13,7 @@ import {
 	typeAt,
 	typeOfName,
 } from "./step-types";
+import { checkTextOperator, isTextOperator } from "./text";
 import { sensitiveKeysOf } from "./use-case";
 
 type Json = Readonly<Record<string, unknown>>;
@@ -50,6 +51,8 @@ export function isRangeInput(key: string, path: Path): boolean {
 
 /** What the values of a key are to a `where`. */
 interface Ordered {
+	/** Its values are texts, of no other form. */
+	readonly text?: boolean;
 	/** An object given for the key can only be an operator. */
 	readonly scalar: boolean;
 	/** What a bound is, for a key whose values have an order. */
@@ -59,7 +62,7 @@ interface Ordered {
 }
 
 /** `undefined` when the spec does not tell what `type` holds. */
-function orderedOf(type: StepType, scope: Scope): Ordered | undefined {
+export function orderedOf(type: StepType, scope: Scope): Ordered | undefined {
 	const [shape] = shapesOf({ types: [type] }, scope) ?? [];
 	if (shape === undefined) return undefined;
 	if (shape.kind !== "scalar") return { scalar: false };
@@ -75,6 +78,7 @@ function orderedOf(type: StepType, scope: Scope): Ordered | undefined {
 		std?.name === "date" || std?.name === "dateTime" ? std.name : undefined;
 	return {
 		scalar: true,
+		text: shape.type === "string" && form === undefined,
 		bound: typeOfName(shape.type),
 		...(form === undefined ? {} : { form }),
 		integer:
@@ -151,6 +155,8 @@ interface OperatorCheck {
 	readonly key: string;
 	readonly at: Path;
 	readonly scope: Scope;
+	/** The repository that is read, when the spec tells it. */
+	readonly repository: Decl | undefined;
 	/** The step takes equality and `in` only, as `patch` does. */
 	readonly equalityOnly: boolean;
 	readonly fail: (code: string, message: string, at: Path) => void;
@@ -168,7 +174,9 @@ export function checkOperators(value: unknown, check: OperatorCheck): boolean {
 	const { entity, key, at, scope, fail } = check;
 	if (!isObject(value)) return false;
 	const names = Object.keys(value);
-	if (!names.some((name) => isRangeName(name) || name === "not")) return false;
+	const text = isTextOperator(names);
+	if (!text && !names.some((name) => isRangeName(name) || name === "not"))
+		return false;
 	const ordered = orderedOf(fieldOf(entity, key), scope);
 	// An object may be the value of any other key.
 	if (ordered?.scalar !== true) return false;
@@ -189,6 +197,10 @@ export function checkOperators(value: unknown, check: OperatorCheck): boolean {
 		} else {
 			check.checkValue(not, [...at, "not"]);
 		}
+		return true;
+	}
+	if (text) {
+		checkTextOperator(value, { ...check, wrong });
 		return true;
 	}
 	const unknown = names.find((name) => !isRangeName(name));
@@ -408,7 +420,8 @@ export function optionalBoundsOf(scope: Scope): SpecIssue[] {
 				if (!isObject(value)) continue;
 				const names = Object.keys(value);
 				const not = names.join() === "not";
-				if (!not && !names.every(isRangeName)) continue;
+				const text = isTextOperator(names);
+				if (!not && !text && !names.every(isRangeName)) continue;
 				for (const [name, bound] of Object.entries(value)) {
 					const [, given = ""] = /^\$input\.(\w+)$/.exec(String(bound)) ?? [];
 					const field = Object.hasOwn(input, given) ? input[given] : undefined;
@@ -428,7 +441,7 @@ export function optionalBoundsOf(scope: Scope): SpecIssue[] {
 							name,
 						],
 						code: "optional_bound",
-						message: `"$input.${given}" is optional, and a missing value matches nothing: without it "${useCase.name}" finds no row, and not ${not ? "all of them" : "a range open on that side"}. ${not ? "Require it, or ask without this condition in a step for that case." : `Require it, or use the standard "list" with "filter": [{ "key": "${key}", "range": true }], which leaves out what the call does not give.`}`,
+						message: `"$input.${given}" is optional, and a missing value matches nothing: without it "${useCase.name}" finds no row, and not ${not || text ? "all of them" : "a range open on that side"}. ${not ? "Require it, or ask without this condition in a step for that case." : text ? `Require it, or use the standard "list" with "search": ["${key}"], which asks nothing when the call leaves it out.` : `Require it, or use the standard "list" with "filter": [{ "key": "${key}", "range": true }], which leaves out what the call does not give.`}`,
 					});
 				}
 			}

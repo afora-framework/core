@@ -267,6 +267,7 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 | `set: { ... }`                                                  | `publish`, `unpublish`, `archive`, `unarchive`                                | change keys set before the entity is stored, e.g. `{ status: "published" }`                                                                                                                                   |
 | `where: [key, ...]`                                             | `list`                                                                        | keys of the entity matched by equality: each becomes a required key of the input (a path parameter, for a route) and reaches `findPage` as a `where`, see [List by a key](#list-by-a-key)                     |
 | `filter: [key, { key, range: true }]`                            | `list`                                                                        | optional keys of the input the caller filters the page by, by equality or by a range, see [Filters](#filters)                                                                                                 |
+| `search: [key, ...]`                                            | `list`                                                                        | the keys the optional input `q` searches a text in, regardless of case and accents, see [Search](#search) |
 | `orderBy: [{ key, direction? }]`                                | `list`                                                                        | the order of the page; newest first (`createdAt` descending) by default                                                                                                                                       |
 | `maxLimit`                                                      | `list`                                                                        | the largest `limit` the input takes, 100 by default; a larger one is `InvalidUseCaseInput` (400, issue `invalid_value`), and the input schema (OpenAPI) says `maximum`                                        |
 | `before: ({ input, entity?, dependencies, context }) => input?` | the use cases that write (all but `get`, `list`, `login`)                     | runs before the write and may give back the input to go on with, see [Before and after](#before-and-after)                                                                                                    |
@@ -505,6 +506,40 @@ The keys of `where` and `owner` always hold: a filter only narrows what they giv
 
 A filter by itself makes no index: with `scans: "reject"`, a call whose keys no [index](repositories.md#indexes) serves is refused, so declare one for the filters you expect.
 
+### Search
+
+`search` names the keys a text of the caller is searched in, regardless of [case and accents](repositories.md#text). Each must be in the `text` of the repository:
+
+```ts
+import { blueprintOf, commandOf, entityOf, repositoryOf } from "@afora/core";
+
+class City extends entityOf(
+	blueprintOf((ctx) => ({
+		country: ctx.string,
+		name: ctx.string,
+		nick: ctx.optional.string,
+	})),
+) {}
+const Cities = repositoryOf({
+	entity: City,
+	actions: ["findPage"],
+	text: ["name", "nick"],
+});
+commandOf({
+	name: "Atlas",
+	useCases: (ctx) => ({
+		list: ctx.list(Cities, { where: ["country"], search: ["name", "nick"] }),
+	}),
+});
+// GET /countries/{country}/cities?q=sao
+```
+
+The input gets an optional `q` of at most 200 characters, and the page has the entities that hold it anywhere in one of the keys. Spaces around it are left out, and a blank one asks nothing, as when `q` is not given. One with nothing but accents is a 400. `where`, `owner`, `filter` and the scope of the repository hold beside it, so a search only narrows the page.
+
+A key that is sensitive, is not in `text`, or is already matched by `where`, `owner` or the scope throws `UseCaseUnavailable` when the use case is declared, and so does a `where` or a `filter` on a key named `q`. An entity with a key named `or` takes one key to search, which `filter` does not name.
+
+No index serves a search: it reads every entity that `where` and `owner` leave, so declare an [index](repositories.md#indexes) for those. `@afora/dynamodb` does not search inside a text, and refuses a call with a `q` before it reads.
+
 <!-- card: list-by-key | keywords: list, pagination, page, limit, offset, maxLimit, where, filter, children of, path parameter, orderBy, total | names: Posts=repository, ListAuthorPosts=useCase -->
 `list` answers `{ items, total, limit, offset }`. A `limit` under 0 or above `maxLimit` (100 by default) is a 400, and so is an `offset` under 0 or above 9007199254740991 (`Number.MAX_SAFE_INTEGER`). Each `where` key is a required input key, so it can be a path parameter.
 
@@ -723,7 +758,7 @@ Both are public (`access: { "public": true }`) unless `access` says otherwise, s
 ## Limits
 
 - No pluralization: `ctx.list(Posts)` is `ListPost`; name it (`{ name: "ListPosts" }`).
-- `list` filters by `owner` and by the keys of `where`, all by equality, and by the optional keys of [`filter`](#filters), and pages by `offset`, at most `maxLimit` entities a page.
+- `list` filters by `owner` and by the keys of `where`, all by equality, and by the optional keys of [`filter`](#filters) and the text of [`search`](#search), and pages by `offset`, at most `maxLimit` entities a page.
 - `restore` does not follow `parents`: the children a soft delete reached stay deleted.
 - A key that holds an entity that may be absent, or a list of entities, is not taken by an input.
 - One behavior per property class: the input of a `Password` is always a plain password.

@@ -741,6 +741,32 @@ A `where` also takes [`or` and `not`](repositories.md#or-and-not): `"or"` is a l
 
 Only equality in every branch, or beside the `or`, keeps a read to the rows of its caller. When a write of the spec trades one for a `not`, or for an `or` with a branch open to others, the MCP server tells the guarantee as lost.
 
+A `where` also searches a [text without case and accents](repositories.md#text), with `{ "startsWith": <text> }` or `{ "contains": <text> }` on a key the repository has in `text`; with `"exact": true` it is compared as it is stored, on any key that holds a text. An index with `"startsWith"` in the place of `"orderBy"` serves the start of one:
+
+```json afora:partial
+"repositories": {
+	"Cities": {
+		"entity": "City",
+		"actions": ["create", "findMany", "findPage"],
+		"text": ["name"],
+		"indexes": { "byName": { "where": ["country"], "startsWith": "name" } }
+	}
+}
+```
+
+<!-- docs:code skip: one step of a steps array, shown alone -->
+```json
+{
+	"find": "cities.findMany",
+	"args": [
+		{ "where": { "country": "BR", "name": { "startsWith": "$input.start" } } }
+	],
+	"as": "found"
+}
+```
+
+A key of `text` that is sensitive, holds no text or is there twice is `invalid_option`, and an index on the start of a key that is not in `text` is `invalid_index`. In a `where`, a search of a key that is not in `text`, of a sensitive one or in a `patch`, and a written text that is empty, has only accents or has more than 200 characters are `invalid_where`. The same from a reference is invalid input (a 400) when the step runs, and a reference that may be left out is told as `optional_bound`.
+
 For filters a caller may leave out, use the option [`filter`](std-use-cases.md#filters) of the standard `list`:
 
 ```json afora:partial
@@ -752,6 +778,8 @@ For filters a caller may leave out, use the option [`filter`](std-use-cases.md#f
 	}
 }
 ```
+
+Its option [`search`](std-use-cases.md#search) gives the caller a text to search for, `q`: `"options": { "search": ["name"] }`, with the keys in the `text` of the repository.
 
 ## Parents
 

@@ -295,6 +295,12 @@ function searchedOf(
 		: { value };
 }
 
+/** What a text has to be to be searched for regardless of case and accents, when `text` is not it. */
+export function searchRefusal(text: string): string | undefined {
+	const searched = searchedOf(text, false);
+	return "expected" in searched ? searched.expected : undefined;
+}
+
 /** The condition `written` asks of `key` of `entity`. */
 function conditionOf(
 	entity: AnyRepositoryEntity,

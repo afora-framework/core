@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applicationOf } from "../../index";
+import { applicationOf, useCaseOf } from "../../index";
 import { blueprintOf } from "../../std/blueprint";
 import { entityOf } from "../../std/entity";
 import { spyProvider } from "../../testing";
@@ -402,5 +402,91 @@ describe("the plan of a search", () => {
 		);
 		expect(planOf({ name, age: { gt: 1 }, city: "x" })).toEqual(scan);
 		expect(planOf({ name, city: "x" }, "none")).toEqual(scan);
+	});
+});
+
+describe("a text in the steps of a use case", () => {
+	const settings = {
+		name: "CountPeople",
+		blueprint: blueprintOf((ctx) => ({
+			text: ctx.optional.string,
+			age: ctx.optional.integer,
+			any: ctx.optional.json,
+		})),
+		response: blueprintOf((ctx) => ({ count: ctx.integer })),
+		strictSteps: true,
+	} as const;
+
+	test("a reference gives the text, and one that cannot be searched is invalid input (#660)", async () => {
+		const spy = spyProvider(inMemoryProvider());
+		const People = peopleOf({ provider: spy });
+		await add(People, "São Paulo", "são", "Rio");
+		class CountPeople extends useCaseOf({
+			...settings,
+			dependencies: { people: People },
+			steps: [
+				{
+					find: "people.count",
+					args: [
+						{
+							where: {
+								or: [
+									{ name: { startsWith: "$input.text" } },
+									{ name: { contains: "$input.text", exact: true } },
+								],
+							},
+						},
+					],
+					as: "count",
+				},
+				{ return: { count: "$count" } },
+			],
+		}) {}
+		const count = async (text?: string) =>
+			(await CountPeople.run({ ...(text !== undefined && { text }) })).count;
+		expect(await count("SAO")).toBe(2);
+		expect(await count("o")).toBe(3);
+		expect(await count()).toBe(0);
+		spy.reset();
+		for (const text of ["", "\u0301", "a".repeat(201), "a\u0000"])
+			await expect(count(text)).rejects.toMatchObject({
+				name: "InvalidUseCaseInput",
+			});
+		expect(spy.calls("Person")).toEqual([]);
+	});
+
+	test("an object of the input is never an operator, and the text is typed (#660)", async () => {
+		const People = peopleOf();
+		const steps = (given: string) =>
+			[
+				{
+					find: "people.count",
+					args: [{ where: { name: given } }],
+					as: "count",
+				},
+				{ return: { count: "$count" } },
+			] as never;
+		const Whole = useCaseOf({
+			...settings,
+			strictSteps: false,
+			dependencies: { people: People },
+			steps: steps("$input.any"),
+		} as never) as unknown as { run(input: object): Promise<unknown> };
+		await expect(Whole.run({ any: { contains: "a" } })).rejects.toMatchObject({
+			name: "InvalidUseCaseInput",
+		});
+		useCaseOf({
+			...settings,
+			dependencies: { people: People },
+			steps: [
+				{
+					find: "people.count",
+					// @ts-expect-error: a number is no text to search for.
+					args: [{ where: { name: { contains: 1 } } }],
+					as: "count",
+				},
+				{ return: { count: "$count" } },
+			],
+		});
 	});
 });

@@ -418,11 +418,13 @@ const isOperator = (
 	value: unknown,
 	key: string,
 	entity: Decl,
+	repository: Decl | undefined,
 	at: Path,
 	equalityOnly: boolean,
 	context: StepTypesContext,
 ): boolean =>
 	checkOperators(value, {
+		repository,
 		entity,
 		key,
 		at: [...at, key],
@@ -471,6 +473,7 @@ function checkEquality(
 function checkWhere(
 	where: unknown,
 	entity: Decl,
+	repository: Decl | undefined,
 	at: Path,
 	written: boolean,
 	context: StepTypesContext,
@@ -482,7 +485,8 @@ function checkWhere(
 		const here = [...at, ...path];
 		for (const [key, value] of Object.entries(conditions)) {
 			if (!known.includes(key)) continue;
-			if (isOperator(value, key, entity, here, written, context)) continue;
+			if (isOperator(value, key, entity, repository, here, written, context))
+				continue;
 			checkEquality(value, key, entity, [...here, key], written, context);
 			checkComparable(value, key, entity, [...here, key], context);
 		}
@@ -548,7 +552,14 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 					checkFit(value, maybe(type), [...at, option], context);
 				}
 			}
-			checkWhere(first.where, entity, [...at, "where"], false, context);
+			checkWhere(
+				first.where,
+				entity,
+				context.dependencies.get(repository),
+				[...at, "where"],
+				false,
+				context,
+			);
 		}
 	}
 	for (const [name, options] of Object.entries(
@@ -562,7 +573,9 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 		for (const { conditions, path } of conditionsIn(options.where, known)) {
 			const here = ["include", name, "where", ...path];
 			for (const [key, value] of Object.entries(conditions)) {
-				if (isOperator(value, key, child, here, false, context)) continue;
+				const repository = context.dependencies.get(name);
+				if (isOperator(value, key, child, repository, here, false, context))
+					continue;
 				checkComparable(value, key, child, [...here, key], context);
 			}
 		}
@@ -734,7 +747,7 @@ function checkAtomicWrite(
 				context,
 			);
 		}
-		checkWhere(step.where, entity, ["where"], true, context);
+		checkWhere(step.where, entity, undefined, ["where"], true, context);
 		return maybeType(type);
 	}
 	for (const [key, value] of Object.entries(isObject(step.by) ? step.by : {})) {

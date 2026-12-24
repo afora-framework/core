@@ -11,6 +11,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `mcpTools` refuses `auth.verified`: say `emailVerified` of the caller in an `authenticator` (#667).
 - `afora_project` gives the `formulas` of an entity, and `afora_catalog` has the section `formulas`. `afora_spec_read` with `derived: true` lists in `given` what formulas give, and leaves it out of `spec`, which can be written back; so does `about` (#652).
 - `afora_project` shows the health and readiness use cases of an application as standard ones (#680).
+- `afora_project` gives the `text` of a repository, and a search in the place of the equality that keeps a read to its caller is told as a guarantee lost (#660).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

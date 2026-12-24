@@ -63,6 +63,7 @@ import {
 import { suggestionOf } from "./suggest";
 import { checkOverMembers, checkTeamUseCase } from "./team";
 import { checkInvitation } from "./team-invitations";
+import { checkListSearch } from "./text";
 import { checkTry } from "./try";
 import { checkVerifyEmail } from "./verify-email";
 import { checkListFilter, keysOfWhere } from "./where-operators";
@@ -1001,6 +1002,17 @@ function checkGenericUseCase(
 			checkListFilter(value, {
 				repository,
 				entity,
+				options,
+				isKey,
+				scope,
+				invalid: (message) => invalid(key, message),
+			});
+		}
+		if (key === "search" && info?.name === "list") {
+			checkListSearch(value, {
+				repository,
+				entity,
+				keys: keys ?? [],
 				options,
 				isKey,
 				scope,

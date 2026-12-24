@@ -21,11 +21,13 @@
 ### Standard use cases
 
 - `list` takes `filter`, the keys a caller may leave out: `{ filter: ["status", { key: "createdAt", range: true }] }` gives the optional inputs `status`, `"createdAt.gte"`, `"createdAt.lt"` and the other two ends, which are query parameters as they are. A filter only narrows what `where`, `owner` and the scope give, and an input that is not declared is a 400 (#659). The contracts of an output and the clients made from them have the same keys; an older `@afora/codegen` refuses contracts with a range, so update it with the server.
+- `list` takes `search`, the keys a text of the caller is searched in: `{ search: ["name"] }` gives the optional input `q`, which finds `"São Paulo"` with `sao`. The keys must be in the `text` of the repository. See [Search](docs/std-use-cases.md#search) (#660).
 
 ### `afora.json`
 
 - The `where` of a `find` step takes ranges, and the standard `list` takes `filter`. `validateSpec` checks the key, the operator and the ends (`invalid_where`, `type_mismatch`), and `specWarnings` tells an end that is an optional key of the input, which matches nothing when it is left out (`optional_bound`) (#659). A `json` of the input, or something inside one, given for a key that holds scalars is a `type_mismatch`: declare the input with the type of the key. `specWarnings` tells a `json` that comes from the context or from the result of a step, one in an `in`, and one that is a whole `where` or the whole `args` (`json_in_where`).
 - The `where` of a `find` step, and of its `include`, takes `or` and `not`, checked by `validateSpec` (`invalid_where`) (#661).
+- A repository takes `text`, an index `startsWith`, the `where` of a `find` step `startsWith` and `contains`, and the standard `list` the option `search`, all checked by `validateSpec` (`invalid_option`, `invalid_index`, `invalid_where`, `invalid_generic_option`) (#660).
 
 ### Events
 
