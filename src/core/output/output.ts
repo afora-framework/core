@@ -2,12 +2,16 @@ import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { Kind } from "../symbols/kind";
 import { isPublicAccess } from "../use-case/access";
+import { isVersionedUseCase } from "../use-case/plugin";
 import { respondedWith } from "../use-case/response";
-import { type CallOrigin, OriginKey, StatusKey } from "../use-case/scope";
+import { type CheckedTenant, OriginKey, StatusKey } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
+import { scopeContextKeysOf } from "../use-case/tenant";
 import type { AnyUseCaseClass } from "../use-case/use-case";
 import { accessGuardOf, guardedInvoke } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
+import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
+import { replacedInvoke } from "./problem";
 import { isStage } from "./stage";
 import type {
 	AnyOutput,
@@ -99,29 +103,44 @@ export function operationOf(
 	});
 }
 
+/** The keys of the context that say in which tenant `UseCase` runs: those of its repositories, and the one its access names. */
+function tenantKeysOf(UseCase: AnyUseCaseClass): readonly string[] {
+	const { tenant } = (UseCase.access ?? {}) as {
+		readonly tenant?: { readonly context?: unknown };
+	};
+	const named = typeof tenant?.context === "string" ? [tenant.context] : [];
+	return [...new Set([...scopeContextKeysOf(UseCase.dependencies), ...named])];
+}
+
 /**
  * `run` with who calls and the native request of `options`, for the
- * factories of services (see `serviceOf`).
+ * factories of services (see `serviceOf`), the key of the call, and the
+ * `tenant` a guard checked, for the use cases of the call.
  */
 function withOrigin(
 	run: { readonly context?: unknown } | undefined,
 	options: OperationCallOptions | undefined,
-):
-	| { readonly context?: unknown; readonly [OriginKey]?: CallOrigin }
-	| undefined {
+	tenant?: CheckedTenant,
+): KeyedRunOptions {
 	if (
 		options === undefined ||
-		(options.principal === undefined && options.native === undefined)
+		(options.principal === undefined &&
+			options.native === undefined &&
+			options.idempotencyKey === undefined)
 	) {
 		return run;
 	}
 	return {
 		...run,
+		...(options.idempotencyKey === undefined
+			? {}
+			: { idempotencyKey: options.idempotencyKey }),
 		[OriginKey]: {
 			...(options.principal === undefined
 				? {}
 				: { principal: options.principal }),
 			...(options.native === undefined ? {} : { native: options.native }),
+			...(tenant === undefined ? {} : { tenant }),
 		},
 	};
 }
@@ -142,7 +161,7 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			},
 		) => Promise<unknown>;
 		// The body, or a view of it by `withStatus` when the use case chose a status.
-		const run = async (
+		const runOnce = async (
 			op: string,
 			input: unknown,
 			options?: { context?: unknown },
@@ -156,11 +175,32 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			});
 			return status === undefined ? value : withStatus(status, value as object);
 		};
+		// With a key, a repeated call gets the answer of the first.
+		const run = UseCase.idempotent
+			? idempotentRunOf(
+					{
+						id,
+						command,
+						input: UseCase.blueprint,
+						context,
+						response: UseCase.response,
+						tenantKeys: tenantKeysOf(UseCase),
+					},
+					runOnce,
+				)
+			: runOnce;
 		// Made once: a call only compares the caller with what was declared.
 		const guard =
 			UseCase.access === undefined
 				? undefined
-				: accessGuardOf(id, UseCase.access, context, UseCase.blueprint);
+				: accessGuardOf(
+						id,
+						UseCase.access,
+						command.context,
+						UseCase.context,
+						UseCase.blueprint,
+						UseCase.dependencies,
+					);
 		const described = Object.freeze({
 			kind: "operation" as const,
 			version: 1 as const,
@@ -179,10 +219,18 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			errors: UseCase.errors,
 			...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
+			...(UseCase.idempotent ? { idempotent: true } : {}),
+			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			meta: Object.freeze({}),
 			invoke: guard
-				? async (input: unknown, options?: OperationCallOptions) =>
-						run(name, input, withOrigin(guard(input, options), options))
+				? async (input: unknown, options?: OperationCallOptions) => {
+						const call = guard(input, options);
+						return run(
+							name,
+							input,
+							withOrigin(call.options, options, call.tenant),
+						);
+					}
 				: // Only what an operation call carries reaches the command: never
 					// what a caller could add to it, such as a `replace`.
 					(input: unknown, options?: OperationCallOptions) =>
@@ -245,6 +293,29 @@ function checkPipe(name: string, pipe: unknown): readonly Stage[] {
 	return Object.freeze([...(stages as Stage[])]);
 }
 
+type RequiredAccess = { readonly required: true } | undefined;
+
+/** The ids of the operations whose use case declared an `access`, before any transform. */
+const declaredAccess = new WeakMap<object, ReadonlySet<string>>();
+
+/** Throws when `access` is required and an operation of `operations` declares none. */
+function checkAccess(
+	name: string,
+	operations: readonly OperationDescriptor[],
+	access: RequiredAccess,
+	declared: ReadonlySet<string>,
+): void {
+	if (access === undefined) return;
+	// What a transform writes as `access` is not enforced: the guard is made
+	// from the use case, so only what the use case declared counts.
+	const open = operations.filter((operation) => !declared.has(operation.id));
+	if (open.length === 0) return;
+	invalid(
+		name || "output",
+		`access.required is set and ${open.map((operation) => `"${operation.id}"`).join(", ")} declare${open.length === 1 ? "s" : ""} no access. Declare it in the use case; { public: true } says anyone may call it.`,
+	);
+}
+
 /** Runs `transforms` over `operations`; `null` removes an operation. */
 function transformed(
 	name: string,
@@ -272,7 +343,7 @@ function transformed(
 			// What a new `invoke` resolves with is masked by the declared
 			// response, even when it is a copy of what the use case gave.
 			const invoke = result.invoke;
-			next.push(
+			const replaced =
 				invoke === operation.invoke
 					? result
 					: Object.freeze({
@@ -287,12 +358,39 @@ function transformed(
 									await invoke.call(this, input, options),
 								);
 							},
-						}),
-			);
+						});
+			// What it gives may hide keys of the response: a problem leaves the
+			// stored entity out.
+			if (invoke !== operation.invoke || replacedInvoke.has(operation)) {
+				replacedInvoke.add(replaced);
+			}
+			next.push(replaced);
 		}
 		current = next;
 	}
 	return Object.freeze([...current]);
+}
+
+/** `{ required: boolean }` read once: a plain object with no other key, own or symbol. */
+function requiredAccessOf(name: string, given: unknown): RequiredAccess {
+	if (given === undefined) return undefined;
+	const proto =
+		typeof given === "object" && given !== null
+			? Object.getPrototypeOf(given)
+			: undefined;
+	if (
+		typeof given !== "object" ||
+		given === null ||
+		(proto !== Object.prototype && proto !== null) ||
+		Reflect.ownKeys(given).some((key) => key !== "required")
+	) {
+		invalid(name, "Expected access to be { required: boolean }.");
+	}
+	const required: unknown = (given as { required?: unknown }).required;
+	if (required !== undefined && typeof required !== "boolean") {
+		invalid(name, "Expected access.required to be a boolean.");
+	}
+	return required ? { required: true } : undefined;
 }
 
 function make(
@@ -301,6 +399,8 @@ function make(
 	operations: readonly OperationDescriptor[],
 	stages: readonly Stage[],
 	statuses: OutputStatuses,
+	access: RequiredAccess,
+	declared: ReadonlySet<string>,
 	repositories?: Readonly<Record<string, unknown>>,
 ): AnyOutput {
 	const context: StageContext = Object.freeze({
@@ -315,6 +415,7 @@ function make(
 		operations,
 		stages,
 		statuses,
+		...(access === undefined ? {} : { access }),
 		build() {
 			if (built) return built.value;
 			const sink = stages.at(-1);
@@ -331,6 +432,7 @@ function make(
 				invalid(name || "output", "Cannot add stages after the sink.");
 			}
 			const ops = transformed(name, operations, next, context);
+			checkAccess(name, ops, access, declared);
 			if (last?.kind === "sink") {
 				return last.build(ops, context);
 			}
@@ -340,10 +442,13 @@ function make(
 				ops,
 				Object.freeze([...stages, ...next]),
 				statuses,
+				access,
+				declared,
 				repositories,
 			);
 		},
 	};
+	declaredAccess.set(output, declared);
 	return Object.freeze(output) as unknown as AnyOutput;
 }
 
@@ -394,12 +499,21 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 	}
 	const context: StageContext = { output: { name, statuses } };
 	const operations = transformed(name, all, stages, context);
+	const access = requiredAccessOf(name, settings.access);
+	const declared = new Set(
+		all
+			.filter((operation) => operation.access !== undefined)
+			.map(({ id }) => id),
+	);
+	checkAccess(name, operations, access, declared);
 	return make(
 		name,
 		Object.freeze(flat),
 		operations,
 		stages,
 		statuses,
+		access,
+		declared,
 	) as unknown as OutputOf<PipeResult<Pipe>>;
 }
 
@@ -435,6 +549,8 @@ export function servedOutputOf(
 		output.operations,
 		output.stages,
 		output.statuses,
+		output.access,
+		declaredAccess.get(output) ?? new Set(),
 		Object.freeze({ ...repositories }),
 	);
 }

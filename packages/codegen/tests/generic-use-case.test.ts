@@ -136,6 +136,7 @@ describe("catalog", () => {
 				"after",
 				"dependencies",
 				"throws",
+				"errors",
 			],
 			ids: { input: ["id"], response: ["item.id"] },
 		});
@@ -185,9 +186,9 @@ describe("catalog", () => {
 					"description",
 					"tags",
 					"deprecated",
-					"errors",
 					"route",
 					"access",
+					"idempotent",
 					...info.options,
 				].sort(),
 			]);

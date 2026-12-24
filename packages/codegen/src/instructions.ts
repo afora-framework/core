@@ -8,7 +8,7 @@
 export const AGENT_STEPS = {
 	what: "afora.json describes the application; never edit its generated code.",
 	create:
-		"New application: afora_catalog, then afora_spec_write with `generate: true`.",
+		"New application: afora_from_contract if the brief has HTTP routes; else afora_catalog, then afora_spec_write with `generate: true`.",
 	change:
 		"Change: afora_spec_read, then afora_spec_upsert with `generate: true`, one declaration per call.",
 	refused: "`written: false`: fix the `issues` and call again.",

@@ -14,6 +14,7 @@ import { isDeclaredException } from "../../exception/exception";
 import { isRepository } from "../../repository/repository";
 import { Kind } from "../../symbols/kind";
 import { InvalidUseCaseStep } from "../exceptions";
+import type { AccessDeclaration } from "../types/access.interface";
 import {
 	isPlain,
 	isStepName,
@@ -29,6 +30,7 @@ export interface StepsDeclaration {
 	readonly context: AnyBlueprint | undefined;
 	readonly dependencies: Readonly<Record<string, unknown>>;
 	readonly errors: readonly unknown[];
+	readonly access?: AccessDeclaration | undefined;
 }
 
 /** The kind of each step, with the fields it requires and those it may add. */
@@ -49,6 +51,10 @@ const SHAPES = {
 	delete: { required: ["delete", "value"], optional: ["as"] },
 	restore: { required: ["restore", "value"], optional: ["as"] },
 	call: { required: ["call", "input"], optional: ["as"] },
+	enqueue: {
+		required: ["enqueue", "input"],
+		optional: ["delay", "at", "key", "as"],
+	},
 	run: { required: ["run", "fn"], optional: ["args", "params", "as"] },
 	return: { required: ["return"], optional: [] },
 } as const;
@@ -67,6 +73,7 @@ const ENSURE_KINDS = new Set([
 	"greaterThan",
 	"true",
 	"false",
+	"holds",
 ]);
 /** The `ensure` kinds that compare `value` with an `other`. */
 const COMPARE_KINDS = new Set([
@@ -77,6 +84,9 @@ const COMPARE_KINDS = new Set([
 	"atLeast",
 	"greaterThan",
 ]);
+/** What `$delivery` holds. */
+const DELIVERY_KEYS = new Set(["id", "attempt"]);
+const DURATION_UNITS = new Set(["days", "hours", "minutes", "seconds"]);
 const READ_ACTION =
 	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|count)$/;
 const WRITE_ACTIONS = new Set([
@@ -98,8 +108,8 @@ const PRIMITIVE_SCHEMA_TYPES = new Set([
 	"null",
 ]);
 
-/** Whether `field` is a property whose values are primitives, which have no keys to follow. */
-function isPrimitiveProperty(field: unknown): boolean {
+/** Whether `field` is a property whose values are primitives, which have no keys to follow. @internal */
+export function isPrimitiveProperty(field: unknown): boolean {
 	const schema = (field as { type?: { schema?: { toString(): string } } })?.type
 		?.schema;
 	if (typeof field !== "function" || schema === undefined) return false;
@@ -247,6 +257,17 @@ export function validateSteps(
 			fail(index, "invalid_reference", `"${root}" is reserved.`);
 			return;
 		}
+		// The delivery the call runs for, unless an earlier step binds the name.
+		if (root === "delivery" && !bound.has(root)) {
+			if (path.length !== 1 || !DELIVERY_KEYS.has(firstKey as string)) {
+				fail(
+					index,
+					"unknown_key",
+					`"${text}" must be $delivery.id or $delivery.attempt.`,
+				);
+			}
+			return;
+		}
 		if (!bound.has(root)) {
 			fail(
 				index,
@@ -293,6 +314,34 @@ export function validateSteps(
 			return;
 		}
 		checkReference(index, target);
+	};
+
+	/** A scope, written or referenced, checked where the use case can read its tenant. */
+	const checkHeld = (index: number, value: unknown): void => {
+		const scope =
+			isPlain(value) && Object.hasOwn(value, "literal") ? value.literal : value;
+		if (typeof scope !== "string" || scope === "") {
+			fail(
+				index,
+				"invalid_step",
+				'ensure "holds" takes a scope: a text, or a reference to one.',
+			);
+		}
+		const { access, context } = declaration;
+		const key =
+			access === undefined || access.public === true
+				? undefined
+				: access.tenant?.context;
+		if (
+			key !== undefined &&
+			!(context && Object.hasOwn(context.properties, key))
+		) {
+			fail(
+				index,
+				"unknown_key",
+				`ensure "holds" reads the tenant from the context key "${key}" (access.tenant), which the use case does not declare in its context.`,
+			);
+		}
 	};
 
 	const repositoryOf = (
@@ -415,6 +464,7 @@ export function validateSteps(
 					);
 				}
 				checkValue(index, record.value, "value");
+				if (record.ensure === "holds") checkHeld(index, record.value);
 				if (record.other !== undefined)
 					checkValue(index, record.other, "other");
 				if (record.details !== undefined) {
@@ -506,6 +556,39 @@ export function validateSteps(
 					);
 				}
 				checkValue(index, record.input, "input");
+				break;
+			}
+			case "enqueue": {
+				if (typeof record.enqueue !== "string" || record.enqueue === "") {
+					fail(index, "invalid_step", "enqueue must be the name of a job.");
+				}
+				if (record.delay !== undefined && record.at !== undefined) {
+					fail(
+						index,
+						"invalid_step",
+						"enqueue takes a delay or a date (at), not both.",
+					);
+				}
+				const { delay } = record;
+				if (
+					delay !== undefined &&
+					!(typeof delay === "string" && delay.startsWith("$")) &&
+					!(
+						isPlain(delay) &&
+						Object.keys(delay).every((unit) => DURATION_UNITS.has(unit))
+					)
+				) {
+					fail(
+						index,
+						"invalid_step",
+						'enqueue.delay must be a duration, e.g. { "minutes": 5 }, or a reference.',
+					);
+				}
+				for (const field of ["input", "delay", "at", "key"]) {
+					if (record[field] !== undefined) {
+						checkValue(index, record[field], field);
+					}
+				}
 				break;
 			}
 			case "run": {

@@ -73,7 +73,7 @@ export const aforaSpecReadTool: ToolDefinition = {
 		return {
 			source: "none",
 			spec: null,
-			note: 'There is no afora.json yet. Read the names you need with afora_catalog { "section": "index" }, then create it with afora_spec_write { "spec": { "version": 1, ... }, "generate": true }.',
+			note: 'There is no afora.json yet. From a brief with HTTP routes, call afora_from_contract with them. Else read the names with afora_catalog, then create it with afora_spec_write { "spec": { "version": 1, ... }, "generate": true }.',
 		};
 	},
 };

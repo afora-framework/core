@@ -423,6 +423,64 @@ export const App`,
 		expect(data.notes).toEqual([]);
 	});
 
+	test("warns about operations with no access even when none declares one, and is quiet for public (#270)", async () => {
+		const shop = (access?: object, outputAccess?: object) => ({
+			version: 1,
+			name: "shop",
+			entities: { Item: { fields: { name: "text" } } },
+			repositories: {
+				Items: { entity: "Item", actions: ["findById", "create"] },
+			},
+			useCases: {
+				AddItem: {
+					generic: "create",
+					repository: "Items",
+					...(access === undefined ? {} : { access }),
+				},
+			},
+			commands: { Catalog: { useCases: { addItem: "AddItem" } } },
+			outputs: {
+				Api: {
+					commands: ["Catalog"],
+					...(outputAccess === undefined ? {} : { access: outputAccess }),
+					pipe: [
+						{
+							sink: "openapi",
+							options: { info: { title: "Shop", version: "1" } },
+						},
+					],
+				},
+			},
+		});
+		const { dir, client } = await setup();
+		await writeFile(join(dir, "afora.json"), JSON.stringify(shop()));
+		const open = await client.call("afora_project");
+		expect(open.data.notes).toEqual([
+			'Output "Api": Catalog.addItem declare no access, so anyone may call them; say { "public": true } where that is meant, or set access: { "required": true } on the output to refuse them.',
+		]);
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify(shop({ public: true })),
+		);
+		const quiet = await client.call("afora_project");
+		expect(quiet.data.notes).toEqual([]);
+		// A select that removes the open operation, or an output that requires access, is not advised.
+		const removed = shop();
+		removed.outputs.Api.pipe.unshift({
+			transform: "select",
+			options: { exclude: ["Catalog.addItem"] },
+		} as never);
+		await writeFile(join(dir, "afora.json"), JSON.stringify(removed));
+		expect((await client.call("afora_project")).data.notes).toEqual([]);
+		const required = shop(undefined, { required: true });
+		await writeFile(join(dir, "afora.json"), JSON.stringify(required));
+		expect(
+			(await client.call("afora_project")).data.notes.filter((note: string) =>
+				note.includes('"required": true'),
+			),
+		).toEqual([]);
+	});
+
 	test("source chooses between the application and afora.json", async () => {
 		const { dir, client } = await setup(
 			{ "src/app.ts": APP_TS },
@@ -593,6 +651,170 @@ export const App = applicationOf({ name: "sites", entities: { Page }, repositori
 		]);
 	}, 30_000);
 
+	test("the subscriptions are shown, and compared in drift (#202)", async () => {
+		const { dir, client } = await setup(
+			{
+				"src/app.ts": `import { applicationOf, blueprintOf, commandOf, entityOf, eventOf, inMemoryProvider, repositoryOf, useCaseOf } from "@afora/core";
+import { Delivery, deliveriesOf } from "@afora/core/experimental";
+class Payment extends entityOf(blueprintOf((ctx) => ({ amount: ctx.integer })), { onCreate: () => Paid }) {}
+const Paid = eventOf("paid", Payment);
+const Deliveries = deliveriesOf();
+class Notify extends useCaseOf({
+	name: "Notify",
+	blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+	response: blueprintOf((ctx) => ({ ok: ctx.boolean })),
+}) {
+	async execute() { return { ok: true }; }
+}
+const Desk = commandOf({ name: "Desk", useCases: { notify: Notify } });
+export const App = applicationOf({
+	name: "shop",
+	provider: inMemoryProvider(),
+	entities: { Payment, Delivery },
+	repositories: { Deliveries },
+	commands: { Desk },
+	delivery: { repository: Deliveries },
+	subscriptions: { notifyOnPaid: { on: "Payment.paid", run: "Desk.notify", input: { id: "$event.id" } } },
+});
+`,
+			},
+			{ app: "src/app.ts#App" },
+		);
+		const notifyOnPaid = {
+			on: "Payment.paid",
+			run: "Desk.notify",
+			input: { id: "$event.id" },
+		};
+		const spec = {
+			version: 1,
+			name: "shop",
+			provider: "inMemory",
+			delivery: {},
+			subscriptions: { notifyOnPaid },
+			entities: {
+				Payment: {
+					fields: { amount: "integer" },
+					events: { onCreate: "paid" },
+				},
+			},
+			useCases: {
+				Notify: {
+					input: { fields: { id: "string" } },
+					response: { fields: { ok: "boolean" } },
+					implementation: { import: "../app#Notify" },
+				},
+			},
+			commands: { Desk: { useCases: { notify: "Notify" } } },
+		};
+		const write = (value: unknown) =>
+			writeFile(join(dir, "afora.json"), JSON.stringify(value));
+		await write(spec);
+		for (const source of ["app", "file"]) {
+			const { data } = await client.call("afora_project", { source });
+			expect(data.subscriptions).toEqual([
+				{ name: "notifyOnPaid", ...notifyOnPaid },
+			]);
+			expect(data.drift.differences).toEqual([]);
+		}
+		const queue = "mail";
+		await write({
+			...spec,
+			subscriptions: { notifyOnPaid: { ...notifyOnPaid, queue } },
+		});
+		const changed = await client.call("afora_project");
+		expect(changed.data.drift.differences).toEqual([
+			`The subscription "notifyOnPaid" is ${JSON.stringify({ name: "notifyOnPaid", ...notifyOnPaid })} in the application and ${JSON.stringify({ name: "notifyOnPaid", ...notifyOnPaid, queue })} in afora.json.`,
+		]);
+		const { subscriptions: _subscriptions, ...without } = spec;
+		await write(without);
+		const gone = await client.call("afora_project");
+		expect(gone.data.drift.differences).toEqual([
+			'The subscription "notifyOnPaid" is in the application and not in afora.json.',
+		]);
+		const file = await client.call("afora_project", { source: "file" });
+		expect(file.data).not.toHaveProperty("subscriptions");
+	}, 30_000);
+
+	test("the queues, the jobs and the schedules are shown, and compared in drift (#486) (#198)", async () => {
+		const { dir, client } = await setup(
+			{
+				"src/app.ts": `import { applicationOf, blueprintOf, inMemoryProvider, useCaseOf } from "@afora/core";
+import { Delivery, deliveriesOf } from "@afora/core/experimental";
+const Deliveries = deliveriesOf();
+const Send = useCaseOf({
+	name: "Send",
+	blueprint: blueprintOf((ctx) => ({ to: ctx.string })),
+	response: blueprintOf(() => ({})),
+	steps: [{ return: {} }],
+});
+export const App = applicationOf({
+	name: "mail",
+	provider: inMemoryProvider(),
+	entities: { Delivery },
+	repositories: { Deliveries },
+	useCases: { Send },
+	delivery: { repository: Deliveries },
+	queues: { mail: { concurrency: 2 } },
+	jobs: { send: { run: Send, queue: "mail", lease: { minutes: 1 } } },
+	schedules: { weekly: { job: "send", cron: "0 9 * * MON", input: { to: "all" } } },
+});
+`,
+			},
+			{ app: "src/app.ts#App" },
+		);
+		const spec = {
+			version: 1,
+			name: "mail",
+			provider: "inMemory",
+			delivery: {},
+			queues: { mail: { concurrency: 2 } },
+			jobs: { send: { run: "Send", queue: "mail", lease: { minutes: 1 } } },
+			schedules: {
+				weekly: { job: "send", cron: "0 9 * * MON", input: { to: "all" } },
+			},
+			useCases: {
+				Send: {
+					input: { fields: { to: "string" } },
+					response: { fields: {} },
+					implementation: { steps: [{ return: {} }] },
+				},
+			},
+		};
+		const write = (value: unknown) =>
+			writeFile(join(dir, "afora.json"), JSON.stringify(value));
+		await write(spec);
+		const aboutJobs = (differences: string[]) =>
+			differences.filter((line) => /^The (queue|job|schedule) /.test(line));
+		for (const source of ["app", "file"]) {
+			const { data } = await client.call("afora_project", { source });
+			expect(data.queues).toEqual([{ name: "mail", concurrency: 2 }]);
+			expect(data.jobs).toEqual([
+				{ name: "send", run: "Send", queue: "mail", lease: { minutes: 1 } },
+			]);
+			expect(data.schedules).toEqual([
+				{
+					name: "weekly",
+					job: "send",
+					cron: "0 9 * * MON",
+					input: { to: "all" },
+				},
+			]);
+			expect(aboutJobs(data.drift.differences)).toEqual([]);
+		}
+		await write({
+			...spec,
+			jobs: { send: { run: "Send" } },
+			schedules: {
+				weekly: { job: "send", cron: "0 8 * * MON", input: { to: "all" } },
+			},
+		});
+		const { data } = await client.call("afora_project");
+		expect(aboutJobs(data.drift.differences)).toEqual([
+			'The job "send" is {"name":"send","run":"Send","queue":"mail","lease":{"minutes":1}} in the application and {"name":"send","run":"Send"} in afora.json.',
+			'The schedule "weekly" is {"name":"weekly","job":"send","cron":"0 9 * * MON","input":{"to":"all"}} in the application and {"name":"weekly","job":"send","cron":"0 8 * * MON","input":{"to":"all"}} in afora.json.',
+		]);
+	}, 30_000);
+
 	test("drift is left out with only one of them, and an application that fails does not hide the file", async () => {
 		const only = await setup(
 			{ "src/app.ts": APP_TS },
@@ -632,14 +854,15 @@ export const App = applicationOf({ name: "sites", entities: { Page }, repositori
 		const guide = (
 			await client.client.readResource({ uri: "afora://spec/guide" })
 		).contents[0] as { text: string };
-		// The guide indexes these sections of the page afora_docs serves as agent-guide.
+		// The guide names the sections no card stands for, of the page afora_docs serves as agent-guide.
+		expect(guide.text).toContain("`agent-guide#steps-or-code`");
+		expect(guide.text).toContain("`agent-guide#a-project-written-in-code`");
 		const page = await client.call("afora_docs", { name: "agent-guide" });
 		for (const section of [
 			"Steps or code",
 			"A project written in code",
 			"Routes and access",
 		]) {
-			expect(guide.text).toContain(section);
 			expect(page.data.text).toContain(`## ${section}`);
 		}
 	});

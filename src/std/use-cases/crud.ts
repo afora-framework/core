@@ -1,7 +1,11 @@
 import { listOf } from "../../core/blueprint/list";
 import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
-import { generatesIds } from "../../core/entity/abstract-entity";
+import {
+	generatesIds,
+	isVersionedEntityClass,
+} from "../../core/entity/abstract-entity";
+import { ShowsCurrent } from "../../core/repository/current";
 import { planQuery } from "../../core/repository/plan";
 import { inspectRepository } from "../../core/repository/state";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
@@ -41,6 +45,7 @@ import {
 	ownerOf,
 	type Step,
 	valuesOf,
+	versionOf,
 } from "./shared";
 import type {
 	CreateMaker,
@@ -532,13 +537,17 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			}
 			steps.push({ change: "$item", key: plan.key, value, ifPresent: true });
 		}
+		const meta = metaOf(target, options, "Update");
+		const version = versionOf(target);
 		return {
-			...metaOf(target, options, "Update"),
+			...meta,
+			...version.settings,
 			blueprint: fields(() => ({
 				id: idOf(target),
 				...Object.fromEntries(
 					plans.map((plan) => [plan.input.key, optionalOf(plan.input.field)]),
 				),
+				...version.input,
 			})),
 			response: fields(() => ({ [asOf(target, options)]: target.entity })),
 			...contextOf(owner),
@@ -551,6 +560,9 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			steps: [
 				...loadSteps(owner, notFound),
 				...hooks.before("$item"),
+				// After `before`, which may refuse the call whatever its version,
+				// and before the changes, so a conflict gives the entity as stored.
+				...version.steps,
 				...steps,
 				{ update: "repository", value: "$item", as: "saved" },
 				...hooks.after("$saved"),
@@ -572,14 +584,61 @@ const remove = useCasePluginOf<"delete", DeleteMaker>("delete", {
 			"Delete",
 			[],
 			() => ({
-				steps: [{ delete: "repository", value: "$item", as: "deleted" }],
+				steps: [
+					// A versioned entity: the repository removes only the version
+					// asked for, even when another write comes in between.
+					isVersionedEntityClass(target.entity)
+						? {
+								run: "deleteVersion",
+								fn: deleteVersion,
+								args: ["$item", "$input.version"],
+								as: "deleted",
+							}
+						: { delete: "repository", value: "$item", as: "deleted" },
+				],
 				result: "$deleted",
 			}),
+			true,
 			true,
 		),
 });
 
+/** Deletes `entity` with the repository of the call, at `version` when one is given. */
+function deleteVersion(
+	entity: unknown,
+	version: number | undefined,
+	{
+		dependencies,
+	}: { readonly dependencies: Readonly<Record<string, unknown>> },
+): unknown {
+	const repository = dependencies.repository as {
+		delete(entity: unknown, options?: { readonly version: number }): unknown;
+	};
+	return version === undefined
+		? repository.delete(entity)
+		: repository.delete(entity, { version });
+}
+
 export { remove as delete_ };
+
+/** Restores the entity of `id` with the repository of the call, at `version` when one is given. */
+function restoreVersion(
+	id: unknown,
+	version: number | undefined,
+	{
+		dependencies,
+	}: { readonly dependencies: Readonly<Record<string, unknown>> },
+): unknown {
+	const repository = dependencies.repository as {
+		restore(
+			id: unknown,
+			options?: { readonly version: number; readonly [ShowsCurrent]?: true },
+		): unknown;
+	};
+	return version === undefined
+		? repository.restore(id)
+		: repository.restore(id, { version, [ShowsCurrent]: true });
+}
 
 /** Brings back a soft-deleted entity. */
 export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
@@ -634,9 +693,12 @@ export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 				{ ensure: "true", value: "$owned", error: notFound },
 			);
 		}
+		const meta = metaOf(target, options, "Restore");
+		const version = versionOf(target);
 		return {
-			...metaOf(target, options, "Restore"),
-			blueprint: fields(() => ({ id: idOf(target) })),
+			...meta,
+			...version.settings,
+			blueprint: fields(() => ({ id: idOf(target), ...version.input })),
 			response: fields(() => ({ [asOf(target, options)]: target.entity })),
 			...contextOf(owner),
 			dependencies: joinDependencies(
@@ -651,7 +713,15 @@ export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 			steps: [
 				...hooks.before(),
 				...checks,
-				{ restore: "repository", value: id, as: "item" },
+				// The repository reads the deleted entity, so it compares the version.
+				version.settings.versioned
+					? {
+							run: "restoreVersion",
+							fn: restoreVersion,
+							args: [id, "$input.version"],
+							as: "item",
+						}
+					: { restore: "repository", value: id, as: "item" },
 				...hooks.after("$item"),
 				{ return: { [asOf(target, options)]: "$item" } },
 			],

@@ -221,6 +221,9 @@ function accessLabelOf(access: unknown): string | undefined {
 	const parts: string[] = [];
 	const scopes = stringsOf(access.scopes);
 	if (scopes.length > 0) parts.push(`scopes ${scopes.join(" ")}`);
+	if (isObject(access.tenant)) {
+		parts.push(`tenant ${String(access.tenant.context)}`);
+	}
 	if (access.owner !== undefined) parts.push("owner");
 	return parts.length > 0 ? parts.join(", ") : "authenticated";
 }
@@ -360,7 +363,24 @@ function eventsOfEntity(
 	return found;
 }
 
-function eventsGraph(scope: Scope): Graph {
+/** The `subscriptions` of the spec and of those it extends. */
+function subscriptionsIn(
+	spec: unknown,
+	extended: Readonly<Record<string, ResolvedSpec>> = {},
+): Record<string, unknown> {
+	return Object.assign(
+		{},
+		...Object.values(extended).map((resolved) =>
+			subscriptionsIn(resolved.spec, resolved.extends),
+		),
+		isObject(spec) && isObject(spec.subscriptions) ? spec.subscriptions : {},
+	);
+}
+
+function eventsGraph(
+	scope: Scope,
+	subscriptions: Record<string, unknown>,
+): Graph {
 	const nodes = new Map<string, Node>();
 	const edges: Edge[] = [];
 	const add = (shape: Shape, key: string, label: string) => {
@@ -449,6 +469,22 @@ function eventsGraph(scope: Scope): Graph {
 				...(topic ? { label: topic } : {}),
 			});
 		}
+	}
+	// The operation each subscription runs, drawn with its name.
+	for (const [name, subscription] of Object.entries(subscriptions)) {
+		if (!isObject(subscription)) continue;
+		const { on, run } = subscription;
+		if (typeof on !== "string" || typeof run !== "string") continue;
+		const [entity] = on.split(".");
+		const event = (raised.get(String(entity)) ?? []).find(
+			(one) => `${entity}.${one.name}` === on,
+		);
+		const [command = run] = run.split(".");
+		edges.push({
+			from: event?.id ?? add("event", on, on),
+			to: add("command", command, command),
+			label: `${name}: ${run.slice(command.length + 1)}`,
+		});
 	}
 	return { kind: "flow", nodes: [...nodes.values()], edges };
 }
@@ -601,8 +637,8 @@ function plantUmlOf(graph: Graph): string {
  *   uses: repositories, other use cases, environments, services and the
  *   errors it throws.
  * - `events`: the events of the entities, the commands that run them (by
- *   their `events` policy) and the publishers those publish to. A spec
- *   without events gives an empty diagram.
+ *   their `events` policy), the publishers those publish to and the
+ *   operations the `subscriptions` run. A spec without events gives an empty diagram.
  *
  * It reads the normalized spec (what `normalizeSpec` gives) and the
  * declarations of the specs it extends, so a spec and the extraction of the
@@ -635,7 +671,7 @@ export function diagramOf(spec: Spec, options: DiagramOptions = {}): string {
 			? entitiesGraph(scope)
 			: view === "operations"
 				? operationsGraph(scope)
-				: eventsGraph(scope);
+				: eventsGraph(scope, subscriptionsIn(normalized, extended));
 	const ordered: Graph = {
 		kind: graph.kind,
 		nodes: [...graph.nodes].sort((a, b) =>

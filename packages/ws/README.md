@@ -79,6 +79,10 @@ export const App = applicationOf({
 ← { "id": 3, "problem": { "type": "urn:afora:exception:InvalidUseCaseInput", "status": 400, "issues": [...], ... } }
 ```
 
+An operation declared `idempotent` takes `"idempotencyKey"` beside `op`: the same message sent again with it gets the first answer, also from another socket or instance ([Idempotency](../../docs/idempotency.md)).
+
+A standard `update`, `delete` or `restore` of a versioned entity takes the `version` it expects in `input`; when another one is stored, the problem has the entity in `current` ([The version a change expects](../../docs/std-use-cases.md#the-version-a-change-expects)).
+
 The push goes to every socket subscribed to the topic, including the one that made the call, after the call succeeded and committed.
 
 ## Adapters
@@ -205,7 +209,7 @@ Invalid options throw `InvalidOutputStage` when the stage is made.
 
 - **Calls.** `op` is an operation id. The input is validated by the operation (a 400 problem with `issues`), the response goes through `outputValueOf` (sensitive values masked), and an error is `problemOf` with the status of `statusOf` and the output `statuses`; a 5xx says `"Internal error."` unless `debug` is on or the output declares the exception. An unknown `op` is a 404 `NotFound` problem.
 - **`id`** is a non-empty string or a number, echoed in the reply; `null` when the request had none.
-- **Invalid messages.** Text that is not UTF-8 or JSON, a frame that is not an object, an unknown key, not exactly one of `op`, `subscribe` and `unsubscribe`, `input` without `op`, a `subscribe` or `unsubscribe` topic over 512 bytes (UTF-8), or a message over `maxMessageBytes`: a 400 problem `InvalidWsMessage`, whose `detail` says why.
+- **Invalid messages.** Text that is not UTF-8 or JSON, a frame that is not an object, an unknown key, not exactly one of `op`, `subscribe` and `unsubscribe`, `input` or `idempotencyKey` without `op`, an `idempotencyKey` that is not a text or is sent to an operation that is not `idempotent`, a `subscribe` or `unsubscribe` topic over 512 bytes (UTF-8), or a message over `maxMessageBytes`: a 400 problem `InvalidWsMessage`, whose `detail` says why.
 - **Subscriptions.** A topic must match `subscriptions.topics`, then `authorize(topic, values)` of the session, if given (ownership, roles): otherwise a 403 `WsTopicForbidden`. A session holds at most 1000 topics, since a pattern such as `posts/*` matches endless ones: past that, a new topic is a 403 `WsTopicForbidden` too, until the session unsubscribes from one. Subscribing again to a topic it holds answers `subscribed` and does not count twice. A topic is at most 512 bytes (UTF-8): a longer one is a 400 `InvalidWsMessage`, before `subscriptions.topics` and `authorize` are asked, so a session holds at most 1000 × 512 bytes of topics. Publishing is done by the server (`publishEvents`, `hub.publish`), never by a client; an event published to a longer topic reaches no one. A session without a hub, or `handle`, answers a 501 `WsSubscriptionsUnavailable`. The output `statuses` can change these three statuses.
 - **Never throws.** `session.message` catches everything and answers a problem; a socket whose `send` throws is dropped by the hub.
 

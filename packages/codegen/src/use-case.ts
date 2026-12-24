@@ -7,11 +7,14 @@ import {
 } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { fieldsOfDecl, flagOf } from "./graph";
+import { checkIdempotent } from "./idempotency";
+import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
 import {
 	checkGenericScope,
 	checkScopeContext,
+	checkTenantAccess,
 	scopeOfRepository,
 } from "./repository-scope";
 import { checkAccess, checkRoute } from "./route";
@@ -40,6 +43,10 @@ const STEP_SHAPES = {
 	delete: { required: ["delete", "value"], optional: ["as"] },
 	restore: { required: ["restore", "value"], optional: ["as"] },
 	call: { required: ["call", "input"], optional: ["as"] },
+	enqueue: {
+		required: ["enqueue", "input"],
+		optional: ["delay", "at", "key", "as"],
+	},
 	run: { required: ["run", "fn"], optional: ["args", "params", "as"] },
 	return: { required: ["return"], optional: [] },
 } as const;
@@ -78,7 +85,7 @@ const QUERY_ACTION_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 };
 const isRef = (value: unknown): value is string =>
 	typeof value === "string" && value.startsWith("$");
-const WRITE_ACTIONS = new Set([
+export const WRITE_ACTIONS: ReadonlySet<string> = new Set([
 	"create",
 	"update",
 	"delete",
@@ -94,7 +101,7 @@ const isStepName = (value: unknown): value is string =>
 	typeof value === "string" && IDENTIFIER.test(value);
 
 /** Splits `$root.a.0.b`; `undefined` when `text` is not a well-formed reference. */
-function parseReference(
+export function parseReference(
 	text: string,
 ): { root: string; path: string[] } | undefined {
 	if (!text.startsWith("$")) return undefined;
@@ -131,13 +138,13 @@ function referenceMeant(
 			};
 }
 
-const isLiteralEscape = (value: unknown): boolean =>
+export const isLiteralEscape = (value: unknown): boolean =>
 	isObject(value) &&
 	Object.keys(value).length === 1 &&
 	Object.hasOwn(value, "literal");
 
 /** Visits the references of a value; reports what cannot be a value. */
-function walkValue(
+export function walkValue(
 	value: unknown,
 	onReference: (text: string) => void,
 	onIssue: (code: "invalid_value" | "invalid_reference", text: string) => void,
@@ -381,7 +388,7 @@ function entityHoldingKeysOf(decl: Decl, scope: Scope): Set<string> {
 }
 
 /** The sensitive keys of an entity declaration: its option, its properties and its plugins'. */
-function sensitiveKeysOf(decl: Decl, scope: Scope): Set<string> {
+export function sensitiveKeysOf(decl: Decl, scope: Scope): Set<string> {
 	const sensitive = new Set<string>(
 		Array.isArray(decl.spec.sensitive)
 			? decl.spec.sensitive.filter(
@@ -471,6 +478,7 @@ function checkGenericUseCase(
 		"deprecated",
 		"route",
 		"access",
+		"idempotent",
 	];
 	for (const key of Object.keys(spec)) {
 		if (!allowed.includes(key)) {
@@ -492,7 +500,9 @@ function checkGenericUseCase(
 	}
 	if (spec.access !== undefined) {
 		checkAccess(spec.access, [...path, "access"], {}, issues);
+		checkTenantAccess(decl, scope, issues);
 	}
+	checkIdempotent(spec, path, scope, [], issues);
 	const names = catalog().useCases.map((useCase) => useCase.name);
 	const info =
 		typeof spec.generic === "string" ? genericUseCase(spec.generic) : undefined;
@@ -604,7 +614,7 @@ function checkGenericUseCase(
 		);
 	}
 	if (options === undefined) return;
-	const known = ["errors", ...(info?.options ?? [])];
+	const known = info?.options ?? [];
 	const keys = entity?.kind === "entity" ? entityKeysOf(entity) : undefined;
 	const isKey = (key: unknown): boolean =>
 		typeof key === "string" && (keys === undefined || keys.includes(key));
@@ -954,9 +964,10 @@ function checkGenericUseCase(
 }
 
 /**
- * The \`dependencies\` of a use case, \`key -> name\` of a declared use case,
- * repository or environment, of a service, or \`"Logger"\`: gives the valid
- * declarations by key (services and \`Logger\` are not declarations).
+ * The `dependencies` of a use case, `key -> name` of a declared use case,
+ * repository or environment, of a service, of a job (`"jobs.<name>"`),
+ * `"Logger"` or `"CurrentDelivery"`: gives the valid declarations by key (the
+ * others are not declarations).
  */
 function checkDependencies(
 	decl: Decl,
@@ -977,6 +988,7 @@ function checkDependencies(
 		);
 		return dependencies;
 	}
+	const ofJobs = scope.jobs.size > 0 ? '"jobs.<name>", ' : "";
 	for (const [key, name] of Object.entries(value)) {
 		const here = [...path, key];
 		if (!isIdentifier(key)) {
@@ -994,6 +1006,10 @@ function checkDependencies(
 		) {
 			continue;
 		}
+		// The core's `CurrentDelivery`; a step reads `$delivery`.
+		if (name === "CurrentDelivery" && target === undefined) continue;
+		// A job: a step enqueues by its name, with no dependency.
+		if (scope.jobs.has(jobNameOf(name) ?? "")) continue;
 		// The repository `delivery` generates: no step reads it either.
 		if (name === "Deliveries" && target === undefined && scope.delivery) {
 			continue;
@@ -1008,8 +1024,8 @@ function checkDependencies(
 					here,
 					target ? "wrong_kind" : "unknown_dependency",
 					target
-						? `"${name}" is a ${target.kind}; a dependency is a use case, a repository, an environment, a service or "Logger".`
-						: `"${String(name)}" is not a declared use case, repository or environment, a key of "services", nor "Logger".`,
+						? `"${name}" is a ${target.kind}; a dependency is a use case, a repository, an environment, a service, ${ofJobs}"Logger" or "CurrentDelivery".`
+						: `"${String(name)}" is not a declared use case, repository or environment, a key of "services", ${ofJobs}"Logger" nor "CurrentDelivery".`,
 					target
 						? undefined
 						: {
@@ -1019,7 +1035,9 @@ function checkDependencies(
 										.filter((decl) => DEPENDENCY_KINDS.has(decl.kind))
 										.map((decl) => decl.name),
 									...scope.serviceNames.keys(),
+									...[...scope.jobs.keys()].map(jobDependencyOf),
 									"Logger",
+									"CurrentDelivery",
 								],
 							},
 				),
@@ -1106,6 +1124,8 @@ export function checkUseCase(
 		"deprecated",
 		"route",
 		"access",
+		"idempotent",
+		"versioned",
 		"input",
 		"response",
 		"context",
@@ -1179,7 +1199,10 @@ export function checkUseCase(
 	}
 	if (spec.access !== undefined) {
 		checkAccess(spec.access, [...path, "access"], known, issues);
+		checkTenantAccess(decl, scope, issues);
 	}
+	checkIdempotent(spec, path, scope, [inputFields, contextFields], issues);
+	checkVersioned(spec, path, inputFields, issues);
 
 	const dependencies = checkDependencies(
 		decl,
@@ -1307,7 +1330,12 @@ export function isContractUseCase(decl: Decl): boolean {
 }
 
 const INDEX = /^(?:0|[1-9][0-9]*)$/;
-const PRIMITIVE_SCHEMAS = new Set(["string", "number", "integer", "boolean"]);
+export const PRIMITIVE_SCHEMAS = new Set([
+	"string",
+	"number",
+	"integer",
+	"boolean",
+]);
 
 /**
  * The first segment of `path` that a value of `fields` cannot hold, or
@@ -1330,7 +1358,7 @@ function missingIn(
 }
 
 /** The keys of a record or entity besides its fields: identity keys and those of its plugins. */
-function followedKeysOf(decl: Decl): string[] {
+export function followedKeysOf(decl: Decl): string[] {
 	return [
 		...(decl.kind === "entity" ? identityKeysOf(decl.spec) : []),
 		...(Array.isArray(decl.spec.plugins)
@@ -1484,6 +1512,17 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 										.filter(([, decl]) => decl?.kind === "environment")
 										.map(([name]) => name),
 								),
+					);
+				}
+				return;
+			}
+			// The delivery the call runs for, unless an earlier step binds the name.
+			if (root === "delivery" && !bound.has(root)) {
+				if (path.length !== 1 || (first !== "id" && first !== "attempt")) {
+					fail(
+						"unknown_key",
+						`"${text}" must be $delivery.id or $delivery.attempt.`,
+						key,
 					);
 				}
 				return;
@@ -1856,6 +1895,19 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 					);
 				}
 				checkValue(step.value, "value");
+				if (step.ensure === "holds") {
+					const held =
+						isObject(step.value) && Object.hasOwn(step.value, "literal")
+							? step.value.literal
+							: step.value;
+					if (typeof held !== "string" || held === "") {
+						fail(
+							"invalid_step",
+							'ensure "holds" takes a scope: a text, or a reference to one.',
+							"value",
+						);
+					}
+				}
 				if (step.other !== undefined) checkValue(step.other, "other");
 				if (step.details !== undefined) checkValue(step.details, "details");
 				break;
@@ -1954,6 +2006,9 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				checkValue(step.input, "input");
 				break;
 			}
+			case "enqueue":
+				checkEnqueue(step, scope, fail, checkValue);
+				break;
 			case "run": {
 				const runName = step.run;
 				if (!isStepName(runName) || runs.has(runName)) {
@@ -2037,6 +2092,36 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				"missing_return",
 				"The steps must end with return.",
 			),
+		);
+	}
+}
+
+/**
+ * Checks the `versioned` of a written use case at `path`: a boolean, true
+ * only on a contract whose input has the key `version`, when the spec tells.
+ */
+function checkVersioned(
+	spec: Readonly<Record<string, unknown>>,
+	path: readonly (string | number)[],
+	input: Readonly<Record<string, unknown>> | undefined,
+	issues: SpecIssue[],
+): void {
+	const { versioned } = spec;
+	if (versioned === undefined || versioned === false) return;
+	const invalid = (message: string) =>
+		issues.push(issue([...path, "versioned"], "invalid_versioned", message));
+	if (versioned !== true) {
+		invalid('"versioned" must be true or false.');
+		return;
+	}
+	if (spec.implementation !== undefined) {
+		invalid(
+			'Only a contract (a use case without "implementation") declares it: the standard update, delete and restore of a versioned entity take the version by themselves.',
+		);
+	}
+	if (input !== undefined && !Object.hasOwn(input, "version")) {
+		invalid(
+			'A versioned contract takes the version it expects: its input needs the key "version".',
 		);
 	}
 }

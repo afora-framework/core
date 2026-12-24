@@ -21,6 +21,8 @@ import {
 	type Root,
 	rootOf,
 } from "./graph";
+import { checkIdempotency } from "./idempotency";
+import { checkJobs } from "./jobs";
 import {
 	checkEnum,
 	checkFile,
@@ -49,6 +51,7 @@ import {
 import { checkRemotes } from "./remotes";
 import { checkRepositoryScope } from "./repository-scope";
 import { isRooted } from "./rooted";
+import { checkSchedules } from "./schedules";
 import {
 	checkEnvironmentNames,
 	type Decl,
@@ -70,6 +73,7 @@ import {
 	type SpecIssue,
 	type StageCatalogEntry,
 } from "./spec/types";
+import { checkSubscriptions } from "./subscriptions";
 import { checkException, checkUseCase } from "./use-case";
 import {
 	classFileIssues,
@@ -92,6 +96,11 @@ const TOP_LEVEL_KEYS = [
 	"trace",
 	"publishers",
 	"delivery",
+	"idempotency",
+	"queues",
+	"jobs",
+	"schedules",
+	"subscriptions",
 	"services",
 	"remotes",
 	...COLLECTIONS,
@@ -1743,6 +1752,10 @@ function check(
 		issues,
 	);
 	checkDelivery(input, scope, issues);
+	checkIdempotency(input, scope, issues);
+	checkJobs(input, scope, issues);
+	checkSchedules(input, scope, issues);
+	checkSubscriptions(input, scope, issues);
 	checkRemotes(
 		input.remotes,
 		(name) => scope.decls.has(name),

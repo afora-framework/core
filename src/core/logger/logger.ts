@@ -350,12 +350,41 @@ export function logFailure(
 		logger[unexpected ? "error" : "warn"](event, {
 			...fields,
 			exception: exception
-				? exception.toJSON()
+				? withoutCurrent(exception.toJSON())
 				: { message: errorMessageOf(error) },
 		});
 	} catch {
 		// Logging is bookkeeping.
 	}
+}
+
+/**
+ * `json` without the `current` of a problem in the details of any frame: a
+ * failed contract call keeps the problem the server answered, whose
+ * `current` is an entity, which a log does not write.
+ */
+function withoutCurrent<Json extends object>(json: Json): Json {
+	const frameOf = (frame: unknown): unknown => {
+		const details = (frame as { details?: unknown }).details;
+		const problem = (details as { problem?: unknown } | undefined)?.problem;
+		if (
+			typeof problem !== "object" ||
+			problem === null ||
+			!Object.hasOwn(problem, "current")
+		) {
+			return frame;
+		}
+		const { current: _current, ...rest } = problem as Record<string, unknown>;
+		return {
+			...(frame as object),
+			details: { ...(details as object), problem: rest },
+		};
+	};
+	const { trace } = json as { trace?: unknown };
+	return {
+		...(frameOf(json) as Json),
+		...(Array.isArray(trace) ? { trace: trace.map(frameOf) } : {}),
+	};
 }
 
 /** Writes one line; a logger that throws never breaks the call it logs. */

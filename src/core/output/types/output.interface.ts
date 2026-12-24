@@ -22,11 +22,14 @@ export type OutputStatuses = Readonly<Record<string, number>>;
  * (`null` or absent for an anonymous caller). An operation with an `access`
  * checks the principal before it runs. `native` is the native request of the
  * sink (e.g. the Hono context), given to the factories of services.
+ * `idempotencyKey` is the key the caller sent, which only an `idempotent`
+ * operation reads.
  */
 export interface OperationCallOptions {
 	readonly context?: unknown;
 	readonly principal?: Principal | null;
 	readonly native?: unknown;
+	readonly idempotencyKey?: string;
 }
 
 /**
@@ -60,6 +63,10 @@ export interface OperationDescriptor {
 	readonly route?: RouteDeclaration;
 	/** Who may call it, as the use case declares (`access` or `@Access`), if it does. */
 	readonly access?: AccessDeclaration;
+	/** Present when a call repeated with the same `idempotencyKey` is answered once. */
+	readonly idempotent?: true;
+	/** Present when its optional input `version` is the one the stored entity must have: `If-Match` over HTTP. */
+	readonly versioned?: true;
 	/** Set by transforms; `{}` initially. */
 	readonly meta: Readonly<Record<string, unknown>>;
 	/**
@@ -242,6 +249,11 @@ export interface OutputSettings<Pipe extends readonly Stage[]> {
 	readonly commands: OutputApplication | readonly OutputSource[];
 	/** HTTP-style status by exception name. */
 	readonly statuses?: OutputStatuses;
+	/**
+	 * With `required: true`, an operation with no `access` makes the
+	 * declaration throw `InvalidOutputStage`; `{ public: true }` says anyone.
+	 */
+	readonly access?: { readonly required?: boolean };
 	readonly pipe?: Pipe;
 }
 
@@ -254,6 +266,8 @@ export interface OutputOf<Result = never> {
 	readonly operations: readonly OperationDescriptor[];
 	readonly stages: readonly Stage[];
 	readonly statuses: OutputStatuses;
+	/** Present, with `required: true`, when every operation must declare an `access`. */
+	readonly access?: { readonly required: true };
 	/** The result of the sink (memoized); throws when the pipe has no sink. */
 	build(): Result;
 	/** The result of the sink when the last stage is one, else a new, unnamed output. */
@@ -278,6 +292,11 @@ export interface Problem {
 		readonly code: string;
 		readonly message: string;
 	}[];
+	/**
+	 * The entity as stored now, masked: only when a standard use case met
+	 * another `version` than the one the call expects.
+	 */
+	readonly current?: unknown;
 	/** Only with `debug`. */
 	readonly trace?: string;
 }
@@ -286,11 +305,13 @@ export interface Problem {
  * What `problemOf` takes: the HTTP `status` of the problem, `debug`, which
  * adds the `trace` and the real `detail` of a 5xx, and what the output
  * declares (`statuses`, the `operation` and its `errors`): the `detail` of a
- * declared exception is kept at any status.
+ * declared exception is kept at any status. `current: false` leaves the
+ * entity of a version conflict out, for a caller its success gives none.
  */
 export interface ProblemOptions {
 	readonly status: number;
 	readonly debug?: boolean;
 	readonly statuses?: OutputStatuses;
 	readonly operation?: Pick<OperationDescriptor, "errors">;
+	readonly current?: boolean;
 }

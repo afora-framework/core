@@ -74,7 +74,7 @@ What the declarations already say does not have to be written again. `check`, `g
 | An exception in the `statuses` of an output | The `status` (400 to 599) of the exception | `PostNotFound`: 404 |
 
 - **What you write wins.** A value in the file is never changed or completed: a repository with `actions` has those and no others. A spec that was valid in 27.1 derives nothing and generates the same code.
-- **An output with no `commands` serves every use case of the spec that no command holds,** except one that others call and that has no `route`. It serves nothing else: not a command the spec declares, and not a use case of a spec it extends. To choose what is served, list `commands`. So removing a declared command may publish the use cases it held.
+- **An output with no `commands` serves every use case of the spec that no command holds,** except one that others call, or that a job runs by its name, and that has no `route`. It serves nothing else: not a command the spec declares, and not a use case of a spec it extends. To choose what is served, list `commands`: such an output serves only those, and nothing is derived for it, so every use case to serve goes in a command it lists (`use_case_not_served` notes one that is in none). So removing a declared command may publish the use cases it held.
 - **Read the notes.** They come beside the warnings, in the command line, in the answers of the MCP tools and in the receipt. `served_without_access` names each use case such an output serves with no `access`, so nothing checks who calls it; `"access": { "public": true }` says it is meant, and silences it. When nothing in the spec speaks of access or auth, there is one note on the output, naming them all. The other notes are mostly about what is not served ([Notes](reference/spec-issue-codes.md#notes)).
 - **Some `actions` have to be written.** Code does not show which methods it calls, so a repository that a use case in code or with a `run` step depends on lists its `actions`, and so does one that nothing uses (`invalid_option` at its `actions`).
 - **Listing a derived command of a spec you extend** serves what that spec gains later. Its operations with no `access` are noted in your spec too, where the output lists the command.
@@ -353,6 +353,83 @@ A command's `events` can name an event policy of the catalog with JSON options, 
 
 A use case of the same spec can name `Deliveries` in its `dependencies`, for its code to read; no step can use it, and it holds the events of [every tenant](deliveries.md#where-they-are-stored). What the spec does not tell is checked when the application is declared, with `InvalidCommandDeclaration`: the provider of an inherited repository or `delivery`, and whether a policy given with `--policies` stores deliveries, and so needs `transaction` and `delivery`.
 
+## Jobs and queues
+
+`jobs` (experimental) names use cases that run later, through the deliveries of the application, and `queues` says how many run at once ([Jobs](jobs.md)). Both need the top-level `delivery` (`missing_delivery`):
+
+```json
+{
+	"provider": "inMemory",
+	"delivery": {},
+	"queues": { "emails": { "concurrency": 5 } },
+	"jobs": {
+		"sendReceipt": {
+			"run": "Orders.receipt",
+			"queue": "emails",
+			"maxAttempts": 5,
+			"lease": { "minutes": 2 },
+			"backoff": { "first": { "seconds": 30 }, "factor": 2, "max": { "hours": 1 } },
+			"context": { "actor": "system" }
+		}
+	}
+}
+```
+
+`run` is the name of a use case, or `<Command>.<operation>`. A queue other than `default` and `events` has to be in `queues` or in `delivery.queues`, here or in a spec this one extends. `context` has to hold what the context requires, since a job has no user. `"$input.<key>"` takes a required key of the input, such as the tenant: `"context": { "projectId": "$input.projectId" }`. Whoever enqueues the job [chooses that value](jobs.md#who-it-runs-as), so it must come from a checked context. `{ "literal": "$5" }` is a text that starts with `$`.
+
+A step stores a job by its name, with a `delay` or a date (`at`) and a `key` that keeps it from being stored twice. `as` binds `{ id, stored }`:
+
+```json
+{ "enqueue": "sendReceipt", "input": { "orderId": "$input.orderId" }, "delay": { "minutes": 5 }, "key": "$input.orderId" }
+```
+
+In a command with `"transaction": true` the job is stored in the transaction of the call, so the repositories of the command need the provider of `delivery` (`invalid_delivery`).
+
+Code written by hand names the job in its `dependencies`, `{ "receipts": "jobs.sendReceipt" }`, generated as `jobOf("sendReceipt", SendReceipt)`, and calls `receipts.enqueue(input, options)`. It cannot name a job that leads back to the use case itself (`cycle`); a step can. `"CurrentDelivery"` is the dependency that tells which delivery the use case runs for, and steps read `$delivery.id` and `$delivery.attempt`.
+
+When an output leaves `commands` out, a use case that a job runs by its name is not served, unless it has a `route`. Put it in a command to serve it.
+
+## Schedules
+
+`schedules` (experimental) enqueues a job of `jobs` by itself ([Schedules](schedules.md)), `every` so often or by a `cron` expression, in UTC:
+
+```json
+{
+	"schedules": {
+		"nightly": { "job": "cleanup", "cron": "0 3 * * *", "input": { "days": 30 } },
+		"poll": { "job": "sync", "every": { "minutes": 5 } }
+	}
+}
+```
+
+`input` is the same for every run, and has to hold what the use case of the job requires (`missing_schedule_input`). Its keys are checked here, and its values only when the application is declared: `{ "days": "x" }` for an integer passes `validateSpec`, and `applicationOf` refuses it. `every` goes from one minute to 365 days, and an expression that never happens is refused (`invalid_schedule`). A schedule may name a job of a spec this one extends. Nothing ticks unless the [deliveries run](schedules.md#running).
+
+## Subscriptions
+
+`subscriptions` (experimental) runs an operation when an event is raised, through the deliveries of the application ([Subscriptions](subscriptions.md)). It needs the top-level `delivery`, and `"transaction": true` on each command that may raise the event:
+
+```json
+{
+	"delivery": {},
+	"subscriptions": {
+		"confirmOnPaid": {
+			"on": "Payment.paid",
+			"run": "Bookings.confirm",
+			"input": { "bookingId": "$event.bookingId" },
+			"context": { "shopId": "$event.shopId" }
+		}
+	},
+	"commands": {
+		"Cashier": { "useCases": { "pay": "CreatePayment" }, "transaction": true },
+		"Bookings": { "useCases": { "confirm": "ConfirmBooking" } }
+	}
+}
+```
+
+`"$event.<key>"` is a key of the entity that raised the event, also inside a record or a list (`$event.address.city`); `{ "literal": "$5" }` is a text that starts with `$`. `context` gives what no user does, such as the tenant of a [scoped repository](#tenants). `queue` is `"default"` unless said. Keep a name between deploys: it is stored with each delivery.
+
+The validator checks what the application does: the entity, the event, the command and the operation exist (`unknown_entity`, `unknown_event`, `unknown_command`, `unknown_operation`), the input and the context have the required keys, no sensitive value is taken from the event, nor one it may lack for a required key (`invalid_subscription`), the commands have a transaction (`subscription_requires_transaction`), and no operations start one another without end (`subscription_cycle`). Left to the application, when it is declared: whether a constant is a value the operation takes, and the keys of an operation made by a standard use case. An entity with a [class written by hand](#entities-with-methods) may raise an event that its `events` do not name, which is the warning `subscription_event_undeclared`.
+
 ## Services
 
 A use case that needs what is not a repository (a cache, a storage, a client of another API) names a service in its `dependencies`, a key of the top-level `services`, whose value is the factory written by hand that makes it once per call (see [Services](use-cases.md#services)):
@@ -537,7 +614,9 @@ A repository whose rows belong to many tenants names, in `scope`, the key of its
 
 Every read gives only the rows of the tenant of the call, `create` fills the key, a write never reaches the row of another tenant, and a unique key holds inside each tenant. The tenant comes from the context of the use case, which a route fills from the caller with `"access": { "context": { "site": "claims.site" } }`. A call made in process gives it in its options (`{ context: { site } }` of `App.commands.Site.run`); a command that declares a `context` has the key in it too.
 
-Take the tenant from the token. A sink can also give a context key from a header (`"context": { "headers": { "site": "x-site" } }`), and then whoever sends the request chooses the tenant: an operation that reaches a scoped repository so, with no `access.context` for the key, gets the warning `tenant_from_header`. It is right only behind a gateway that always sets the header.
+Take the tenant from the token. A sink can also give a context key from a header (`"context": { "headers": { "site": "x-site" } }`), and then whoever sends the request chooses the tenant: an operation that reaches a scoped repository so, with no `access.context` for the key, gets the warning `tenant_from_header`. It is right behind a gateway that always sets the header, or when the access checks the caller in that tenant, which gives no warning: `"access": { "scopes": ["pages:write"], "tenant": { "context": "site" } }`.
+
+The scopes are then the ones the caller holds in that tenant or everywhere ([Access per tenant](auth.md#access-per-tenant)). `tenant` needs `scopes`, and a context key the use case declares (`invalid_access`). `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" }, "tenants": "sites" } }` in the options of the sink names the claim that holds them. A step asks for one more scope with `{ "ensure": "holds", "value": "pages:publish", "error": "MayNotPublish" }`, in the same tenant; the use case needs a non-public `access`, if only `{}`, or the warning `holds_without_caller` is given.
 
 - `key` is a required key of the entity holding a text or a number, its own or of a plugin (`ownerId`), not an identity key: else `invalid_scope`, or `unknown_scope_key` for a key the entity does not have. Two repositories of an entity cannot have scopes of different keys (`invalid_scope`). `context` is an identifier.
 - A use case that depends on the repository, on one that lists it in `relations`, or on a use case that does, declares the context key as a required one: else `missing_scope_context`.
@@ -547,6 +626,24 @@ Take the tenant from the token. A sink can also give a context key from a header
 - The provider must keep tenants apart (`capabilities.scopes`), as `inMemory` and those of `@afora/drizzle` and `@afora/dynamodb` do. A spec does not say what a provider can do, so one that does not is refused when the application is declared, or when it starts for a provider made on start. With a provider whose tables are generated, the table gets the key of the scope (`drizzleTableOf(Page, { scope: "siteId" })`). What holds the provider by its own reference, such as a service written by hand, reaches the rows of every tenant.
 
 It is generated as `scope` of `repositoryOf`, given by `describe()` and extracted back. The [tenant recipe](recipes/tenant-uniqueness.md) shows a whole example.
+
+## Required access
+
+An output takes `"access": { "required": true }`. Every operation it serves must then have a use case that declares an `access`, as `outputOf` checks in code ([Access](auth.md#refusing-an-operation-with-no-access)):
+
+```json afora:partial
+{
+	"outputs": {
+		"Api": {
+			"commands": ["Catalog"],
+			"access": { "required": true },
+			"pipe": [{ "sink": "hono" }]
+		}
+	}
+}
+```
+
+A use case of a command, declared or derived, with no `access` is the error `access_required`, at the entry of `commands` that serves it (at the use case, for a command derived from it); `"access": { "public": true }` says anyone may call it. The note `served_without_access` is not given for such an output, as it is an error there. A `select` in the pipe is read from its options (`tags`, `operations`, `exclude`), and the operations it removes do not count. A pipe with another transform, or an `import` that may be a transform, cannot be read: nothing is refused, the note `access_decided_in_code` says the generated `outputOf` decides when the application loads, and it throws there if a use case with no `access` is kept. The setting is in the schema, generated, extracted back and given by `describe()`, and a spec without it behaves as before. `afora_project` warns about operations with no access even when no use case declares one.
 
 ## Records that expire
 
@@ -559,8 +656,8 @@ An entity (not a record) declares when its records expire with `expires`, genera
 
 `after` is a non-empty duration (`days`, `hours`, `minutes`, `seconds`, each a positive number) from `createdAt`, kept in an `expiresAt` identity key, so no field may be named `expiresAt` (`identity_key`). `at` names a `dateTime` or `date` field of the entity (optional or not); a record without a value never expires. Anything else is an `invalid_expires` issue. Repositories of the entity leave expired records out of every read unless `withExpired: true` (see [Repositories](repositories.md#records-that-expire)), and need a provider with `capabilities.expiry` (`"inMemory"` and `drizzle` have it).
 
-<!-- card: owner-check-in-steps | keywords: steps, equals, $context, context, userId, forbidden, only the organizer, another user, ensure equals, 404, access, owner check in steps | names: Event=entity, Events=repository, GetOwnedEvent=useCase, EventNotFound=exception, Api=output, Blog=command -->
-In steps an owner check is `ensure equals` of the stored owner and `$context.userId`, with the error of a missing entity. It answers 422 unless `statuses` maps it to 404, as below.
+<!-- card: owner-check-in-steps | keywords: steps, equals, $context, context, userId, forbidden, only the organizer, another user, ensure equals, 404, access, owner check in steps | names: Event=entity, Events=repository, GetOwnedEvent=useCase, EventNotFound=exception -->
+In steps an owner check is `ensure equals` of the stored owner and `$context.userId`, with the error of a missing entity. The `status` of the exception is what it answers, 422 without one.
 
 ```json afora:partial
 {
@@ -621,28 +718,11 @@ In steps an owner check is `ensure equals` of the stored owner and `$context.use
 			}
 		}
 	},
-	"outputs": {
-		"Api": {
-			"commands": [
-				"Blog"
-			],
-			"statuses": {
-				"EventNotFound": 404
-			},
-			"pipe": [
-				{
-					"sink": "hono",
-					"options": {
-						"auth": {
-							"jwt": {
-								"secret": {
-									"env": "JWT_SECRET"
-								}
-							}
-						}
-					}
-				}
-			]
+	"exceptions": {
+		"EventNotFound": {
+			"layer": "use-case",
+			"message": "No such event.",
+			"status": 404
 		}
 	}
 }
@@ -677,21 +757,11 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 
 `check`, `generate` and the MCP tools warn when it is not so: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. A `call` is followed into a use case of steps or a standard one; code and a `run` function are not read. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
 
-<!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum, oversell, transaction | names: Events=repository, Ticket=entity, Tickets=repository, BuyTicket=useCase, TicketCommands=command, EventNotFound=exception, EventSoldOut=exception -->
-A limit is `find <repo>.count` (a repository that lists its `actions` needs `count`) and `ensure lessThan` the capacity, held by `transaction: true`. Give both errors a `status`, or they are 422.
+<!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum, oversell, transaction | names: Events=repository, Ticket=entity, Tickets=repository, BuyTicket=useCase, EventNotFound=exception, EventSoldOut=exception -->
+A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transaction: a derived command gets it where the provider isolates, and one you write sets `transaction: true`. Give both errors a `status`, or they are 422.
 
 ```json afora:partial
 {
-	"repositories": {
-		"Tickets": {
-			"entity": "Ticket",
-			"actions": [
-				"findById",
-				"create",
-				"count"
-			]
-		}
-	},
 	"useCases": {
 		"BuyTicket": {
 			"input": {
@@ -765,14 +835,6 @@ A limit is `find <repo>.count` (a repository that lists its `actions` needs `cou
 				]
 			}
 		}
-	},
-	"commands": {
-		"TicketCommands": {
-			"transaction": true,
-			"useCases": {
-				"buy": "BuyTicket"
-			}
-		}
 	}
 }
 ```
@@ -780,7 +842,7 @@ A limit is `find <repo>.count` (a repository that lists its `actions` needs `cou
 
 ## When steps are not enough
 
-Steps are a sequence with no branching, no loops and no expressions (see [what steps will never have](use-cases.md#what-steps-will-never-have)). When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change. Ordering checks are not expressions: `ensure` compares two values.
+Steps are a sequence with no branching, no loops and no expressions (see [what steps have, and when to write code](use-cases.md#what-steps-have-and-when-to-write-code)). When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change. Ordering checks are not expressions: `ensure` compares two values.
 
 `Reserve` takes stock away from an item, and fits in steps:
 
@@ -991,7 +1053,7 @@ It generates `export const CreatePost = StdUseCases.context.create(Posts, { name
 
 `create` also takes `computed`, a list of keys of the entity the input does not take, which its `before` gives back (see [Computed keys](std-use-cases.md#computed-keys)).
 
-The use cases that write (all but `get`, `list` and `login`) take the [hooks](std-use-cases.md#before-and-after) too: `before` and `after` are imports, as the `fn` of a `run` step, `dependencies` name declared use cases, repositories, environments or `"Logger"`, as those of a use case written in the spec, and `throws` lists exceptions as `errors` does (a name, or `{ "core": "Name" }`):
+The use cases that write (all but `get`, `list` and `login`) take the [hooks](std-use-cases.md#before-and-after) too: `before` and `after` are imports, as the `fn` of a `run` step, `dependencies` name declared use cases, repositories, environments, a job (`"jobs.<name>"`), `"CurrentDelivery"` or `"Logger"`, as those of a use case written in the spec, and `throws` lists exceptions as `errors` does (a name, or `{ "core": "Name" }`):
 
 ```json afora:useCases
 "CreateEntry": {
@@ -1042,7 +1104,7 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
 - **Extracted from either form.** `extractSpec` reads what the class declares, whether it was written with the `route` setting or with `@Route` (and `access` or `@Access`). So a hand-written class may keep its decorators: its generated base carries the same declaration, and declaring the same route or access twice is accepted. A different one throws `InvalidUseCaseDeclaration` when the module loads.
 - **A body on `delete`.** `"route": { "method": "delete", "path": "/subscriptions", "body": true }` reads the input keys with no other place from a JSON body instead of the query; `body` on another method is an `invalid_route` issue.
 - **A status chosen at run time.** `"route": { "method": "get", "path": "/health", "statuses": [503] }` declares the other statuses the use case may answer with, each with the same response; an entry that is not a 2xx with a body (not `204` or `205`), a 4xx or a 5xx, that is `400` or `500` (kept for problems), a duplicate or the route `status` is an `invalid_route` issue. The status itself is chosen with `withStatus(503, body)`, in a hand-written `execute` or in the function of a `run` step whose result the `return` step gives (see [A status chosen at run time](use-cases.md#a-status-chosen-at-run-time)).
-- **Checked against the spec.** For a use case written in the spec, each key a route places must be a key of the input (`setCookie`, of the response), no key may have two places, the `owner` of an access must name an input key and its `context` keys must be in the context: `invalid_route` and `invalid_access`. For a standard use case only the shape is checked, since its input follows the repository; the generated code checks the rest when it loads.
+- **Checked against the spec.** For a use case written in the spec, each key a route places must be a key of the input (`setCookie`, of the response), no key may have two places, the `owner` of an access must name an input key and its `context` keys and the one of its `tenant` must be in the context: `invalid_route` and `invalid_access`. For a standard use case only the shape is checked, since its input follows the repository; the generated code checks the rest when it loads.
 - **The route of a sink still wins.** The `route` option of a `hono` (or `fastify`, `express`, `elysia`, `openapi`) stage, by operation id, overrides the method, path, status, `statuses` and `body` (a `delete` that reads a JSON body), as in TypeScript.
 - **Tokens.** `login` and `refresh` take `"token": { "secret": { "env": "JWT_SECRET" }, ... }` in `options`, and a sink `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" } } }`; the secret is always the name of an environment variable (see [Tokens and sessions](auth.md#tokens-and-sessions)). `"versionFrom"` and `"rotate"` in `token` end sessions: `logout` (with `"owner": { "key": "id", "context": "userId" }`) and `changePassword` take `"token": { "versionFrom": "sessionVersion" }` to add 1 to that version (a required integer of the entity, in its `change` and `sensitive`), and the repository lists `increment`. The sink option `"check": { "repository": "Members", "versionFrom": "sessionVersion" }` beside `"jwt"` checks the access token against that version on each request; the repository is the one the application registers under that name (see [Checking the token on each request](auth.md#checking-the-token-on-each-request)). `login`, `refresh` and `logout` take `"sessions": "Devices"`, the name of a repository whose entity has the plugin `"session"` and lists `create`, `findById`, `increment` and `delete` ([Sessions per device](auth.md#sessions-per-device)); the validator refuses another (`invalid_generic_option`), and `extractSpec` writes the name back. A `refresh` needs `"refresh": { "expiresIn": 604800 }` in its `token`, the life in seconds of the refresh token it answers (`invalid_generic_option` at `options.token`).
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.
@@ -1116,6 +1178,27 @@ A `{name}` segment of a route path is a scalar key of the input, read from the p
 }
 ```
 <!-- /card -->
+
+### Idempotent use cases
+
+`"idempotent": true` on a use case answers a call sent again with the same `Idempotency-Key` once (experimental, see [Idempotency](idempotency.md)). The top-level `idempotency` says where the answers are kept:
+
+```json afora:partial
+{
+	"idempotency": { "provider": "main", "retention": { "days": 1 } },
+	"useCases": {
+		"CreateOrder": {
+			"generic": "create",
+			"repository": "Orders",
+			"idempotent": true
+		}
+	}
+}
+```
+
+`idempotency` generates the repository `IdempotencyKeys` and registers it with the entity `IdempotencyKey`, so no declaration may take either name (`name_collision`), and a catalog provider that makes tables gets one for it. `provider` is a key of `providers`; `"idempotency": {}` uses the provider of the application. For a command with `"transaction": true` it has to be the provider of its repositories (`invalid_idempotency`). `retention` goes from one minute to 100 years, one day by default. A spec inherits the `idempotency` of one it extends, and has only one (`idempotency_conflict`). Extraction gives both keys back.
+
+A use case that reads with `get`, sets cookies, takes a sensitive value or gives tokens cannot be idempotent (`invalid_idempotent`). A sensitive value inside a record or a nested blueprint is found when the use case is declared, not by the validator.
 
 ## Catalogs: providers, stages, event policies and services
 

@@ -17,6 +17,8 @@ import {
 	verifyCommand,
 } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
+import { isCurrentDeliveryDeclaration } from "../delivery/current";
+import { ApplicationJobsKey, isJobReference } from "../delivery/job";
 import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import {
 	EntityIdStrategy,
@@ -112,7 +114,7 @@ import {
 	checkTracer,
 	type ITracer,
 } from "../tracing/tracing";
-import { useCaseOriginOf } from "../use-case/plugin";
+import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { responsePropertiesOf } from "../use-case/response";
 import {
 	type ApplicationReplacements,
@@ -144,6 +146,21 @@ import {
 	UnregisteredRepositoryDependency,
 	UnregisteredUseCaseDependency,
 } from "./exceptions";
+import {
+	type ApplicationIdempotency,
+	bindIdempotentOperations,
+	checkIdempotencyReplaced,
+	idempotencyDescriptionOf,
+	idempotencyOf,
+	setIdempotency,
+} from "./idempotency";
+import {
+	type ApplicationJobs,
+	jobRunnerOf,
+	jobsDescriptionOf,
+	jobsOf,
+	setJobs,
+} from "./jobs";
 import { isLock, migrateApplication } from "./migrate";
 import {
 	type ApplicationDelivery,
@@ -161,6 +178,13 @@ import {
 	slotsOf,
 } from "./providers";
 import { setStartedApplication, startedApplication } from "./registry";
+import {
+	type ApplicationSchedules,
+	schedulerOf,
+	schedulesDescriptionOf,
+	schedulesOf,
+	setSchedules,
+} from "./schedules";
 import { schemaLockOf, schemaLockProblemsOf } from "./schema";
 import {
 	checkCapabilities,
@@ -175,6 +199,15 @@ import {
 	releaseProvider,
 	startDeferred,
 } from "./start";
+import {
+	type ApplicationSubscriptions,
+	applicationSubscriptionsOf,
+	setSubscriptions,
+	subscribeCommand,
+	subscriptionTargets,
+	warnUndeclaredEvents,
+	withSubscriptionQueues,
+} from "./subscriptions";
 import type {
 	AnyApplication,
 	ApplicationCollectionKey,
@@ -185,6 +218,9 @@ import type {
 	FieldDescription,
 	FieldsDescription,
 	IApplication,
+	InheritedCommands,
+	InheritedJobs,
+	InheritedSchedules,
 	MergedCollections,
 	MergedServices,
 	PropertyDescription,
@@ -194,6 +230,11 @@ import type {
 	RecordDescription,
 	UseCaseDescription,
 } from "./types/application.interface";
+import type { JobCollection, JobHandles } from "./types/jobs.interface";
+import type {
+	ScheduleCollection,
+	ScheduleHandles,
+} from "./types/schedules.interface";
 
 const KEYS = [
 	"properties",
@@ -944,17 +985,22 @@ function validateUseCases(
 		for (const [key, dependency] of Object.entries(UseCase.dependencies)) {
 			// `Logger` is the core's own: nothing to register. A service is
 			// bound by name in `services`.
-			const found = isLoggerDeclaration(dependency)
-				? true
-				: isService(dependency)
-					? Object.hasOwn(services, dependency.name)
-					: isUseCaseClass(dependency)
-						? useCases.has(dependency)
-						: isEnvironment(dependency)
-							? environments.has(dependency)
-							: repositories.has(
-									(inspectRepository(dependency) as RepositoryInspection).state,
-								);
+			const found =
+				isLoggerDeclaration(dependency) ||
+				isCurrentDeliveryDeclaration(dependency) ||
+				// Checked with the jobs, by name.
+				isJobReference(dependency)
+					? true
+					: isService(dependency)
+						? Object.hasOwn(services, dependency.name)
+						: isUseCaseClass(dependency)
+							? useCases.has(dependency)
+							: isEnvironment(dependency)
+								? environments.has(dependency)
+								: repositories.has(
+										(inspectRepository(dependency) as RepositoryInspection)
+											.state,
+									);
 			if (!found) {
 				throw new UnregisteredUseCaseDependency({
 					source,
@@ -1317,6 +1363,10 @@ function describeRegistry(
 	runtime: RuntimeServices | undefined,
 	replaced: Replaced | undefined,
 	delivery: ApplicationDelivery | undefined,
+	subscriptions: ApplicationSubscriptions | undefined,
+	idempotency: ApplicationIdempotency | undefined,
+	jobs: ApplicationJobs,
+	schedules: ApplicationSchedules,
 ): ApplicationDescription {
 	const scope: Scope = {
 		properties: referencesOf(registry, "properties"),
@@ -1355,6 +1405,8 @@ function describeRegistry(
 	// The classes and dependencies among the options of a plugin, by name; the rest as it is.
 	const describeOption = (value: unknown): unknown => {
 		if (isLoggerDeclaration(value)) return "Logger";
+		if (isCurrentDeliveryDeclaration(value)) return "CurrentDelivery";
+		if (isJobReference(value)) return value.name;
 		if (isService(value)) return value.name;
 		if (isUseCaseClass(value)) return useCaseRefs.get(value);
 		if (isEnvironment(value)) return environmentRefs.get(value);
@@ -1490,6 +1542,14 @@ function describeRegistry(
 		...(delivery === undefined
 			? {}
 			: { delivery: deliveryDescriptionOf(delivery) }),
+		...(subscriptions === undefined
+			? {}
+			: { subscriptions: subscriptions.described }),
+		...(idempotency === undefined
+			? {}
+			: { idempotency: idempotencyDescriptionOf(idempotency) }),
+		...jobsDescriptionOf(jobs),
+		...schedulesDescriptionOf(schedules),
 		...(Object.keys(services).length === 0
 			? {}
 			: {
@@ -1578,6 +1638,8 @@ function describeRegistry(
 				deprecated: UseCase.deprecated,
 				...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 				...(UseCase.access === undefined ? {} : { access: UseCase.access }),
+				...(UseCase.idempotent ? { idempotent: true } : {}),
+				...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 				input: fieldsDescriptionOf(UseCase.blueprint.properties, scope),
 				...(isBlueprintList(UseCase.response)
 					? {
@@ -1613,28 +1675,32 @@ function describeRegistry(
 						key,
 						isLoggerDeclaration(dependency)
 							? { kind: "logger", ref: "Logger" }
-							: isService(dependency)
-								? { kind: "service", ref: dependency.name }
-								: isUseCaseClass(dependency)
-									? {
-											kind: "use-case",
-											ref: useCaseRefs.get(dependency) as string,
-										}
-									: isEnvironment(dependency)
-										? {
-												kind: "environment",
-												ref: environmentRefs.get(dependency) as string,
-											}
-										: {
-												kind: "repository",
-												ref: repositories.get(
-													(
-														inspectRepository(
-															dependency,
-														) as RepositoryInspection
-													).state,
-												) as string,
-											},
+							: isCurrentDeliveryDeclaration(dependency)
+								? { kind: "delivery", ref: "CurrentDelivery" }
+								: isJobReference(dependency)
+									? { kind: "job", ref: dependency.name }
+									: isService(dependency)
+										? { kind: "service", ref: dependency.name }
+										: isUseCaseClass(dependency)
+											? {
+													kind: "use-case",
+													ref: useCaseRefs.get(dependency) as string,
+												}
+											: isEnvironment(dependency)
+												? {
+														kind: "environment",
+														ref: environmentRefs.get(dependency) as string,
+													}
+												: {
+														kind: "repository",
+														ref: repositories.get(
+															(
+																inspectRepository(
+																	dependency,
+																) as RepositoryInspection
+															).state,
+														) as string,
+													},
 					]),
 				),
 				implementation: describeImplementation(UseCase),
@@ -1687,6 +1753,7 @@ function describeRegistry(
 				name: output.outputName,
 				commands: output.commands.map((command) => command.commandName),
 				statuses: output.statuses,
+				...(output.access === undefined ? {} : { access: output.access }),
 				pipe: output.stages.map((stage) => stageDescriptionOf(stage)),
 			};
 		}),
@@ -1791,6 +1858,8 @@ export function applicationOf<
 		never
 	>,
 	Services extends ServiceFactories = Record<never, never>,
+	const Jobs extends JobCollection = Record<never, never>,
+	const Schedules extends ScheduleCollection = Record<never, never>,
 >(
 	settings: ApplicationSettings<
 		Name,
@@ -1807,7 +1876,9 @@ export function applicationOf<
 			outputs: Outputs;
 			exceptions: Exceptions;
 		},
-		Services
+		Services,
+		Jobs,
+		Schedules
 	>,
 ): IApplication<
 	Name,
@@ -1826,7 +1897,10 @@ export function applicationOf<
 		},
 		Extended
 	>,
-	MergedServices<Services, Extended>
+	MergedServices<Services, Extended>,
+	JobHandles<Jobs, Commands & InheritedCommands<Extended>> &
+		InheritedJobs<Extended>,
+	ScheduleHandles<Schedules> & InheritedSchedules<Extended>
 > {
 	const { name } = settings ?? {};
 	if (typeof name !== "string" || name === "") {
@@ -2043,12 +2117,44 @@ export function applicationOf<
 		extended,
 		registry.repositories.values(),
 	);
+	const subscriptions = applicationSubscriptionsOf(
+		name,
+		settings.subscriptions,
+		extended,
+		{
+			entities: registry.entities,
+			commands: registry.commands,
+			delivery: delivery !== undefined,
+		},
+	);
+	const idempotency = idempotencyOf(
+		name,
+		settings.idempotency,
+		extended,
+		registry.repositories.values(),
+	);
+	const jobs = jobsOf({
+		source: name,
+		jobs: settings.jobs,
+		queues: settings.queues,
+		delivery,
+		extended,
+		useCases: registry.useCases.values(),
+		commands: registry.commands.values(),
+	});
+	const schedules = schedulesOf({
+		source: name,
+		schedules: settings.schedules,
+		extended,
+		jobs: jobs.jobs,
+	});
 	// What it replaces, made by `app.with`: its own and inherited.
 	const replaced = replacedOf(
 		extended,
 		(settings as { readonly [ReplacedKey]?: Replaced })[ReplacedKey],
 	);
 	checkDeliveryReplaced(name, delivery, replaced?.repositories);
+	checkIdempotencyReplaced(name, idempotency, replaced?.repositories);
 	const replacedEnvironments = new Map<
 		object,
 		Readonly<Record<string, unknown>>
@@ -2091,6 +2197,7 @@ export function applicationOf<
 		runtime !== undefined ||
 		hasPublishers ||
 		delivery !== undefined ||
+		idempotency !== undefined ||
 		hasServices ||
 		replaced !== undefined;
 
@@ -2204,6 +2311,24 @@ export function applicationOf<
 		return false;
 	};
 
+	// What stores and runs its jobs, over the use cases and commands bound below.
+	const runner =
+		delivery === undefined || jobs.jobs.size === 0
+			? undefined
+			: jobRunnerOf({
+					source: name,
+					jobs: jobs.jobs,
+					repository: boundByState.get(delivery.state) as DeliveryRepository,
+					runtime,
+					boundUseCase: (useCase) =>
+						boundUseCaseOf.get(useCase) as AnyUseCaseClass,
+					boundCommand: (command) => boundCommandOf.get(command) as AnyCommand,
+				});
+	const scheduler =
+		runner === undefined || schedules.size === 0
+			? undefined
+			: schedulerOf(schedules, runner, runtime);
+
 	// A use case is bound once: a subclass whose dependencies are the bound
 	// repositories and the bound use cases, never mutating the declared class.
 	const boundUseCases = new Map<AnyUseCaseClass, AnyUseCaseClass>();
@@ -2236,6 +2361,8 @@ export function applicationOf<
 					? bindUseCase(dependency)
 					: isEnvironment(dependency) ||
 							isLoggerDeclaration(dependency) ||
+							isCurrentDeliveryDeclaration(dependency) ||
+							isJobReference(dependency) ||
 							isService(dependency)
 						? dependency
 						: (boundByState.get(
@@ -2271,6 +2398,10 @@ export function applicationOf<
 		if (test?.strict)
 			Object.defineProperty(Bound, StrictWritesKey, {
 				value: () => runningStrictWrites,
+			});
+		if (runner)
+			Object.defineProperty(Bound, ApplicationJobsKey, {
+				value: runner.enqueue,
 			});
 		if (hasServices)
 			Object.defineProperty(Bound, ApplicationServicesKey, { value: services });
@@ -2316,7 +2447,21 @@ export function applicationOf<
 			rebuilt,
 			delivery && (boundByState.get(delivery.state) as object),
 		);
-		if (bindsProviders || delivery !== undefined) verifyCommand(rebuilt);
+		subscribeCommand(
+			name,
+			rebuilt,
+			subscriptions,
+			delivery && (boundByState.get(delivery.state) as object),
+		);
+		bindIdempotentOperations(
+			rebuilt,
+			idempotency,
+			idempotency && (boundByState.get(idempotency.state) as object),
+			name,
+		);
+		if (bindsProviders || delivery !== undefined || idempotency !== undefined) {
+			verifyCommand(rebuilt);
+		}
 		if (hasPublishers) bindPublishers(rebuilt, publishers);
 		boundCommandOf.set(entry.value, rebuilt);
 		commands[entry.name] = rebuilt;
@@ -2336,6 +2481,7 @@ export function applicationOf<
 						(command) => boundCommandOf.get(command) as AnyCommand,
 					),
 					statuses: declared.statuses,
+					...(declared.access === undefined ? {} : { access: declared.access }),
 					pipe: declared.stages,
 				});
 		// A sink that names a repository (auth.check) reads the one this
@@ -2358,8 +2504,15 @@ export function applicationOf<
 					source: name,
 					repository: boundByState.get(delivery.state) as DeliveryRepository,
 					retention: delivery.retentionMs,
-					declared: delivery.queues,
+					declared: withSubscriptionQueues(subscriptions, jobs.settings),
+					...(scheduler === undefined
+						? {}
+						: { beforeDrain: scheduler.beforeDrain }),
 					publishers,
+					targets: {
+						subscription: subscriptionTargets(subscriptions, commands),
+						...(runner === undefined ? {} : { job: runner.targetOf }),
+					},
 					commands: [...registry.commands.values()].map(
 						(entry) => entry.value as AnyCommand,
 					),
@@ -2438,6 +2591,7 @@ export function applicationOf<
 		if (isLogFactory(declaredLog)) {
 			log?.set(checkLogSettings(await declaredLog.create(context)));
 		}
+		warnUndeclaredEvents(subscriptions, logger);
 		for (const instance of allProviders) {
 			if (!isDeferredProvider(instance)) continue;
 			const made = (await startDeferred(
@@ -2531,6 +2685,8 @@ export function applicationOf<
 		logger: logger ?? silentLogger,
 		context,
 		deliveries,
+		jobs: runner?.handles ?? Object.freeze({}),
+		schedules: scheduler?.handles ?? Object.freeze({}),
 		...(logger ? { [ApplicationLoggerKey]: logger } : {}),
 		...(tracer ? { [ApplicationTracerKey]: tracer } : {}),
 		...(hasPublishers ? { [ApplicationPublishersKey]: publishers } : {}),
@@ -2672,6 +2828,7 @@ export function applicationOf<
 				replacedRepositories.set(entry.key, { name: key, value: fake });
 			}
 			checkDeliveryReplaced(name, delivery, replacedRepositories);
+			checkIdempotencyReplaced(name, idempotency, replacedRepositories);
 			checkComplete(name, options, given.repositories, (key) => {
 				if (!registry.repositories.has(key)) {
 					unregistered(`repository "${key}"`);
@@ -2793,6 +2950,10 @@ export function applicationOf<
 				runtime,
 				replaced,
 				delivery,
+				subscriptions,
+				idempotency,
+				jobs,
+				schedules,
 			),
 		get started() {
 			return started;
@@ -2927,6 +3088,10 @@ export function applicationOf<
 	if (replaced !== undefined) replacedSettings.set(application, replaced);
 	if (test !== undefined) testSettings.set(application, test);
 	setDelivery(application, delivery);
+	setSubscriptions(application, subscriptions);
+	setIdempotency(application, idempotency);
+	setJobs(application, jobs);
+	setSchedules(application, schedules);
 	publisherOrigins.set(application, Object.freeze(origins));
 	serviceSettings.set(application, services);
 	serviceOrigins.set(application, Object.freeze(serviceFrom));

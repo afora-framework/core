@@ -6,12 +6,40 @@
  * `docs/api-tiers.md`.
  */
 
+// promote when: with `jobOf`, what a tool checks an `every` or a `cron` by.
+export { scheduleProblemOf } from "./core/application/schedules";
 // promote when: with `outboxEvents`, the `delivery` of an application and how
 // `describe` gives it.
+// promote when: with the `delivery` of an application, once the declared
+// payload of an event (#417) is what `$event` reads.
+// promote when: with `idempotent`, the `idempotency` of an application and
+// how `describe` gives it.
 export type {
 	DeliveryDescription,
 	DeliverySettings,
+	IdempotencyDescription,
+	IdempotencySettings,
+	SubscriptionDescription,
+	SubscriptionSettings,
 } from "./core/application/types/application.interface";
+// promote when: with `jobOf`, the `jobs` and `queues` of an application and how
+// `describe` gives them.
+export type {
+	JobCollection,
+	JobDescription,
+	JobSettings,
+	QueueDescription,
+	QueueSettings,
+} from "./core/application/types/jobs.interface";
+// promote when: with `jobOf`, the `schedules` of an application, how `describe`
+// gives them and what `app.schedules` holds.
+export type {
+	ScheduleCollection,
+	ScheduleDescription,
+	ScheduleHandle,
+	ScheduleSettings,
+	ScheduleTiming,
+} from "./core/application/types/schedules.interface";
 // promote when: an example or a package uses slicing, and the selector (a
 // mask, a blueprint or a record class) has not changed for one release.
 export { sliceOf, sliceValue } from "./core/blueprint/slice";
@@ -25,6 +53,20 @@ export type {
 // promote when: with `outboxEvents`, what the `inTransaction` of a policy
 // made by `eventPolicyOf` gets.
 export type { CommandTransactionInfo } from "./core/command/types/command.interface";
+// promote when: with the jobs and subscriptions that read it.
+export {
+	CurrentDelivery,
+	type CurrentDeliveryDeclaration,
+	type CurrentDeliveryInfo,
+} from "./core/delivery/current";
+// promote when: another backend of the queues and the jobs of `@afora/mvc` are
+// built on the jobs without a change to their shape.
+export {
+	type JobEnqueueOptions,
+	type JobHandle,
+	type JobReference,
+	jobOf,
+} from "./core/delivery/job";
 // promote when: with `outboxEvents`, what `info.deliveries` takes and gives.
 export type {
 	DeliveryDraft,
@@ -46,6 +88,12 @@ export type {
 	OutboxEventsOptions,
 	PublishedDelivery,
 } from "./core/event-policy/types/event-policy.interface";
+// promote when: with `idempotencyKeysOf`, what a call with a key is refused with.
+export {
+	IdempotencyKeyInUse,
+	IdempotencyKeyReused,
+	InvalidIdempotencyKey,
+} from "./core/output/exceptions";
 // promote when: a package (codegen, mcp) reads the origin of a use case class
 // instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";
@@ -106,9 +154,18 @@ export type {
 // instances on a Postgres server has run in CI for one minor release without
 // a change to the stored shape.
 export { Delivery, DeliveryIndexes, deliveriesOf } from "./std/delivery";
+// promote when: two instances on a Postgres server have run it in CI for one
+// minor release without a change to the stored shape.
+export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";
 // promote when: with `Delivery`, to `@afora/core/testing`, once a provider
 // outside this repository runs it.
 export {
 	type DeliveryContractOptions,
 	deliveryContract,
 } from "./testing/delivery-contract";
+// promote when: with `idempotencyKeysOf`, to `@afora/core/testing`.
+export {
+	type IdempotencyContractOptions,
+	IdempotencyContractOrder,
+	idempotencyContract,
+} from "./testing/idempotency-contract";

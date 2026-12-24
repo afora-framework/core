@@ -48,7 +48,7 @@ Dependencies default to `{}`. Each dependency function creates a fresh child, re
 
 Events from managed children move to the parent when each child finishes, including on failure and when the parent's response omits the child result. Then the validated parent response is traversed through declared records, entities, nested blueprints and lists. Repeated object references are visited once; separately emitted duplicate events are preserved. Child events follow completion order, followed by remaining response events. No handlers run automatically. `pullEvents()` immediately drains the queue, which remains available after failure. Invalid responses are not drained. Overrides contribute events from their returned entities; hidden operations inside an override must expose their events separately.
 
-In an application with a `log`, each execution, each repository call made through it and a failure, once, are logged. A use case that logs itself declares `Logger` as a dependency (`dependencies: { logger: Logger }`) and gets an `ILogger`, which `execute` can replace like any dependency; see [Logging](logging.md). A cache, a storage or a client of another API is a dependency too, a service the application gives per call: see [Services](#services).
+In an application with a `log`, each execution, each repository call made through it and a failure, once, are logged. A use case that logs itself declares `Logger` as a dependency (`dependencies: { logger: Logger }`) and gets an `ILogger`, which `execute` can replace like any dependency; see [Logging](logging.md). `jobOf("sendReceipt", SendReceipt)` is the dependency on a [job](jobs.md), whose `enqueue` runs a use case later, and `CurrentDelivery` tells which delivery a use case runs for; both are experimental. A cache, a storage or a client of another API is a dependency too, a service the application gives per call: see [Services](#services).
 
 ## Run and replace
 
@@ -351,6 +351,8 @@ const todos = await api.ListTodos();
 - **The response.** An answer with the status of the route, or one of its `statuses`, is parsed with the response blueprint (or list) of the contract. A value that does not fit throws `InvalidBlueprintValue` with its `issues`, so nothing unchecked is returned. A `204` route resolves with `undefined`. A key the route sends as a cookie (`setCookie`) leaves the body, so the client parses the response without it and the result has no such key, in its type too; the browser keeps the cookie.
 - **Errors.** A problem whose `type` (`urn:afora:exception:<Name>`) names a class of the contract `errors` is raised as that class (`instanceof` holds), with the `detail` of the problem as its `message`. Its `details` hold only `{ issues? }`: the `issues` of the problem when it carries a list of them, and nothing else, since the other `details` of the exception are not sent. Read them as `details.issues`, not as the details the class declares. Any other answer is a `ContractCallFailed` (layer `interface`), with the `status` and, when the server sent one, the `problem`: a `ContractProblem`, whose `type` and `title` are checked strings and whose other fields (`status`, `detail`, `layer`, `issues`, `trace`) are kept only when they have their type. A transport that fails gives the same exception, with the error as its `cause` and no `status`.
 - **Aborting.** Each call takes an optional second argument, `{ signal }`: `api.AddTodo(input, { signal })`. The signal is handed to the transport in `TransportRequest`, and both transports pass it on, to `fetch` and to the `Request` of the handler. A call whose signal is already aborted is a `ContractCallFailed` before any request, with the reason as its `cause`.
+- **The version it expects.** A contract with `versioned: true` takes the version of the entity it changes, as its input `version` (which it must have) and, for the server, as `If-Match` ([The version a change expects](std-use-cases.md#the-version-a-change-expects)). It is what the served contracts say of the standard `update`, `delete` and `restore` of a versioned entity; the client sends `version` in the input.
+- **Repeating a call.** A contract with `idempotent: true` sends the header `Idempotency-Key` with each call: a new random key, or the `idempotencyKey` of the second argument, to repeat a call whose answer was lost ([Idempotency](idempotency.md)). Giving one to another contract throws `InvalidClientDeclaration`.
 - **Transports.** `fetchTransport({ baseUrl, fetch?, headers? })` sends each request with `fetch` (the global one unless given), to `baseUrl` joined with the path of the route. `headers` are sent with every request: an object, or a function called for each request, which is the place for a token that changes. Header names are compared in lower case: a header the route sets wins over the transport's, except `cookie`, where the cookies of both are sent. `handlerTransport(handler, { baseUrl?, headers? })` calls `handler.fetch(request)` in the same process, without a socket. The handler can be a Hono app, such as an output built by the `hono` sink, or anything that answers a `Request` with a `Response`. A transport is any object with `send(request)`: the request is a `TransportRequest` (`contract`, `method`, `path` with the query, `headers`, `body`, `signal`), and the answer is a `Response`; anything else is a `ContractCallFailed`.
 - **What it refuses.** A contract without a `route` or without a `path` cannot be called: the default path of a sink names the command, which a contract does not know. The types refuse it, and at run time `clientOf` throws `InvalidClientDeclaration`. An input that holds a file (`fileOf`) is not sent by `clientOf` yet, since it only sends JSON.
 
@@ -529,7 +531,7 @@ The types are `RemoteService<Contracts>` (the declaration, its `contracts` and i
 
 ## Steps
 
-Instead of writing `execute`, a use case can declare `steps`: plain data that the use case interprets. The class is concrete, so it needs no body, and `describe()` reports the steps (a hand-written `execute` is `{ kind: "opaque" }`). Steps are a sequence, with no branching, loops or expressions; a rule that needs them is written in code (see [What steps will never have](#what-steps-will-never-have)).
+Instead of writing `execute`, a use case can declare `steps`: plain data that the use case interprets. The class is concrete, so it needs no body, and `describe()` reports the steps (a hand-written `execute` is `{ kind: "opaque" }`). Steps are a sequence, with no branching, loops or expressions; a rule that needs them is written in code (see [What steps have, and when to write code](#what-steps-have-and-when-to-write-code)).
 
 ```ts
 import {
@@ -640,13 +642,14 @@ class HashOnly extends useCaseOf({
 | Step                                                   | Does                                                                                                                                                                               | Result (`as`) |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | `{ find: "<repo>.<action>", args?, as? }`              | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count` (not `forEachPage`)                                                               | its result    |
-| `{ ensure, value, other?, error, details? }`           | `ensure` is `exists`, `absent`, `true`, `false`, `equals`, `notEquals` (structural equality as in queries), `lessThan`, `atMost`, `atLeast` or `greaterThan` (order; see below); the six comparisons require `other`, the rest refuse it; on failure throws `new error({ source, details })` | none          |
+| `{ ensure, value, other?, error, details? }`           | `ensure` is `exists`, `absent`, `true`, `false`, `equals`, `notEquals` (structural equality as in queries), `lessThan`, `atMost`, `atLeast` or `greaterThan` (order; see below), or `holds` (a [scope of the caller](#a-scope-of-the-caller)); the six comparisons require `other`, the rest refuse it; on failure throws `new error({ source, details })` | none          |
 | `{ build: Class, values, as }`                         | `new Class(values)`, a record or entity                                                                                                                                            | the instance  |
 | `{ change: "$ref", key, value, ifPresent?, as? }`      | `record.change[key](value)`; `key` must be a change key; with `ifPresent: true` the step is skipped when `value` is `undefined` (a partial update)                                 | the record    |
 | `{ invoke: "$ref", method, args?, as? }`               | a public method of a record or entity (`publish`, `verifyPassword`...), awaited                                                                                                    | its result    |
 | `{ create \| update \| delete: "<repo>", value, as? }` | the repository action of that name                                                                                                                                                 | its result    |
 | `{ restore: "<repo>", value, as? }`                    | the `restore` action of a repository with soft deletion: `value` is the deleted entity or its id                                                                                   | the entity    |
 | `{ call: "<useCase>", input, as? }`                    | the use case dependency: validated child, inherited context, events moved up                                                                                                       | its response  |
+| `{ enqueue: "<job>", input, delay?, at?, key?, as? }` | stores a [job](jobs.md) of the application (experimental), in the transaction of the call when it has one; a `delay`, `at` or `key` given as a reference must hold a value | `{ id, stored }` |
 | `{ run: "<name>", fn, args?, params?, as? }`           | `await fn(...args, { context, dependencies })`, the dependencies as the call resolved them (overrides included); `name` is unique in the use case; see `params` below              | its result    |
 | `{ return: value }`                                    | the response, validated by the response blueprint; required, last, once                                                                                                            | none          |
 
@@ -660,7 +663,20 @@ class HashOnly extends useCaseOf({
 
 The check alone does not stop two concurrent calls from reading the same count; run the use case in a command with `transaction: true` (see [Commands](commands.md)).
 
+**The delivery.** In a use case run by a [job](jobs.md), `$delivery.id` and `$delivery.attempt` are those of the delivery. They are `undefined` when the use case was called in another way, so ensure one `exists` before a step that requires it. An earlier step that binds `as: "delivery"` takes the name.
+
 `useCaseOf` validates the steps at declaration and throws `InvalidUseCaseStep` (`UseCase` layer, `details: { index, reason, code }`) for an unknown or malformed step, a bad or repeated `as`, a reference to an unbound name, a `$context` without a declared context, a path of `$input` or `$context` the blueprint lacks at any depth (`$input.address.zipp`, `$input.tags.first`, `$input.name.length` below a string; a list has its indices and its `length`, a number, as in `$input.tags.length`; below a key of a record that its blueprint lacks but its class has, such as a getter, the path is not followed), an unknown repository, action, use case or environment, a `find` of a write action, a `build` that is not a record class, an `ensure.error` missing from `errors`, a `change.key` that is not a change key of the class `build` made, and a missing, repeated or misplaced `return`. A `change` or `invoke` on something that is not a record, or on a member it lacks, throws `InvalidUseCaseStep` with the `index` while the steps run. In an application, the classes of `build` and `ensure.error` must be registered (`UnregisteredApplicationReference`); `describe()` gives `implementation: { kind: "steps", steps }` with them by name (`"User"`, `"UserAlreadyExists"`, or `{ core: "RepositoryUniqueViolation" }` for an exported exception) and `run.fn` as `{ kind: "opaque" }` (its `params` by their fields, as the `input` of a use case). A subclass that overrides `execute` is hand-written, so it is `{ kind: "opaque" }`.
+
+#### A scope of the caller
+
+`ensure: "holds"` passes when the caller has the scope `value`, a text or a reference to one: in the tenant of the call when the use case declares [`access.tenant`](auth.md#access-per-tenant), or everywhere; only everywhere without it. It is for a check that `access`, made before anything is read, cannot make:
+
+<!-- docs:code skip: one step of a steps array, shown alone -->
+```ts
+{ ensure: "holds", value: "entries:publish", error: MayNotPublish },
+```
+
+The caller is the one an output gives. With none (a job, `command.run` or `execute` in process, an anonymous call) the step fails with its `error`, and so does a reference whose value is not a text. A sink authenticates only an operation that declares a non-public `access`, so a use case an output serves needs one for the step to pass: `access: {}`, any authenticated caller, is enough. In `afora.json` the warning `holds_without_caller` says when it is missing. A use case run by a `call` asks for the same caller, by its own `access`. With `access.tenant`, the use case must declare that context key.
 
 ### Strict steps
 
@@ -688,7 +704,7 @@ class StrictRegister extends useCaseOf({
 - the `args` of `find`, `invoke` and `run` must fit the parameters of the repository method, the record method and the function (for `run`, without the `{ context, dependencies }` the interpreter adds); the `values` of `build` the input of the record class, keys included (a missing key or one it does not declare is an error); the `value` of `change` the change key, and of `create`, `update`, `delete` and `restore` the repository method; the `input` of `call` the input of the use case;
 - `invoke.method` must be a public method of the record, and `change.key` one of its change keys;
 - the `return` must fit what the response blueprint takes, keys included (a missing key, a value of another type, or a result that may be `undefined` is an error);
-- the values of `ensure` and `details` are checked as references only.
+- the values of `ensure` and `details` are checked as references only, but for the `value` of `holds`, which must be a text.
 
 A reference that does not fit is reported with the references that would (`'"$input.emial"' is not assignable to type '"$input.name" | "$input.email" | ...'`), and the editor offers them inside a `"$"` string. When no reference in scope fits, the error names the type that is taken (`Type 'string' is not assignable to type 'number'`); when a reference only fails because it may be `undefined` (the result of a `find` before an `ensure: "exists"`), the references offered include the hint `"$found.email may be undefined: ensure it exists first"`. A path through a value that may be `undefined` (the result of `findByEmail`, an optional key) resolves to a possibly `undefined` value, as `followPath` reads it. A list index is typed as the item. Paths are offered three keys deep below their root.
 
@@ -703,11 +719,13 @@ Checking costs the editor about 11,000 more type instantiations per edit (20%) o
 
 So write hand-written steps with `strictSteps: true`. The code generated from `afora.json` always declares it, and there the spec is the source: rename the key in `afora.json`, and `afora-codegen check` reports every reference that still names the old key. This is a known cost of steps against a hand-written `execute`, whose property accesses the editor renames; afora does not ship a language service plugin or typed references for it, so that steps stay the same plain data in TypeScript, in `afora.json` and in `describe()`.
 
-### What steps will never have
+### What steps have, and when to write code
 
 Steps are for a rule that is a sequence: read, check, build, change, store, call and return, in order. Each step names declared things (a repository action, a record class, an exception, a dependency) and values that are references or literals, so the whole rule is data that a spec, a reviewer or an agent can govern: `useCaseOf` and the `afora.json` validator check every name and path, `describe()` reports the rule, and [`afora.json`](afora-json.md) generates it and extracts it back unchanged.
 
-Steps have no branching (`if`, `switch`), no loops (`forEach`, `while`) and no expressions (operators, interpolation, conditions on values), and will not get them. Each would turn the list into a small programming language inside JSON, with its own scoping, evaluation order and errors, that the validator, the types of [strict steps](#strict-steps) and the round trip would all have to follow. And from 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version. The vocabulary is the table above. Ordering checks are not expressions: `ensure` compares two values, as `equals` does.
+The vocabulary is the table above. It has no branching (`if`, `switch`), no loops (`forEach`, `while`) and no expressions (operators, interpolation, conditions on values). Ordering checks are not expressions: `ensure` compares two values, as `equals` does. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
+
+Forms for conditions, cases, lists and retries are planned. They are not part of the vocabulary yet, and will start as experimental ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). Their meaning (scope, order of evaluation, errors) will come from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
 
 What does not fit leaves the steps in one of two ways, and neither changes the declaration:
 
@@ -715,6 +733,31 @@ What does not fit leaves the steps in one of two ways, and neither changes the d
 - **A rule that branches, loops over a list with effects, or reads better as code**: implement the use case in code. In TypeScript, the class drops `steps` and overrides `execute`. In `afora.json`, `implementation` becomes `{ "import": "../handlers/reserve#Reserve" }`: the generator writes `export abstract class ReserveBase extends useCaseOf({...}) {}` with the same declaration (in `reserve.use-case.ts`), and the hand-written `Reserve` extends it and implements `execute`. The input, response, context, dependencies, errors, route and access stay declared, so the response is still validated, the errors are still listed, and every use case that depends on it stays as it is, a steps use case that `call`s it included. [When steps are not enough](afora-json.md#when-steps-are-not-enough) shows the move, before and after.
 
 Bending a rule into steps with flags and `ensure` tricks to avoid code is not the intent: a use case implemented in code is the supported way out, not a failure of the spec.
+
+### Running on the step engine
+
+A plain list of steps is interpreted by `@afora/core`. `stepsOf`, from `@afora/core/steps`, gives the same list to run on a step engine, [`@esteira/core`](https://www.npmjs.com/package/@esteira/core):
+
+```ts
+import { blueprintOf, useCaseOf } from "@afora/core";
+import { stepsOf } from "@afora/core/steps";
+
+class Greet extends useCaseOf({
+	name: "Greet",
+	blueprint: blueprintOf((ctx) => ({ name: ctx.text })),
+	response: blueprintOf((ctx) => ({ name: ctx.string })),
+	strictSteps: true,
+	steps: stepsOf([{ return: { name: "$input.name" } }]),
+}) {}
+```
+
+- **The use case is the same.** The validation at declaration, `strictSteps`, `describe()`, the response, the errors with their details and trace frames, the events, the transaction, the overrides of `execute` and the spans do not change. The engine adds no error and no span of its own, and captures no value. When a `run` step calls a pipe of your own and it fails, `failureOf` of `@esteira/core` describes the outer pipe, the one of the use case; give it `error.cause` when what your pipe threw was not an afora exception, since the use case wraps it.
+- **Today there is no need to choose it.** It runs the vocabulary above and nothing more. It is the base for the forms to come; a plain list keeps working with no new import.
+- **The choice belongs to the list.** Nothing is registered when the entry is imported, and a copy (`[...steps]`) is a plain list again. `afora.json` has no field for it: the generated code declares plain lists, and extraction gives the same steps for both.
+- **Only this entry loads the engine**, about 28 kB gzipped by itself. An application that does not import `@afora/core/steps` does not ship it, although the package is installed with `@afora/core`.
+- **With `stepsOf`, the editor helps less.** It does not know the dependencies of the use case, so it does not complete their names, and a wrong one is reported on `steps`, not on the step.
+
+The entry is experimental (see [API tiers](api-tiers.md)).
 
 ## Plugins
 

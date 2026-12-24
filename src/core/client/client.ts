@@ -23,8 +23,10 @@ import type {
 
 const ACCEPT = "application/json, application/problem+json";
 
-/** The options of one call: the `signal` that aborts it. */
-type CallOptions = { readonly signal?: AbortSignal } | undefined;
+/** The options of one call: the `signal` that aborts it, and its key. */
+type CallOptions =
+	| { readonly signal?: AbortSignal; readonly idempotencyKey?: string }
+	| undefined;
 const PROBLEM_TYPE = "urn:afora:exception:";
 /**
  * Path values the URL parser would not keep as one segment: `""` joins the
@@ -43,6 +45,9 @@ const DOT_SEGMENTS: ReadonlySet<string> = new Set(["", ".", ".."]);
  *   the route reads from the query, headers and cookies go there, and the
  *   other keys go to the query of a `get` (or a `delete` without
  *   `body: true`) and to the JSON body of the other methods.
+ * - A call of an `idempotent` contract carries the header
+ *   `Idempotency-Key`: the `idempotencyKey` of its options, else a new one,
+ *   so a transport may send the same request again.
  * - An answer with the status of the route, or one of its `statuses`, is the
  *   response; a `204` route resolves with `undefined`.
  * - A problem whose `type` names an exception of the contract `errors` is
@@ -155,6 +160,15 @@ function callOf(
 
 	return async (input: unknown = {}, options: CallOptions = {}) => {
 		const signal = options?.signal;
+		const given = options?.idempotencyKey;
+		if (given !== undefined && !contract.idempotent) {
+			throw new InvalidClientDeclaration({
+				source: contract.name,
+				details: {
+					reason: `${contract.name} is not idempotent: the server would run a repeated call again, whatever its idempotencyKey.`,
+				},
+			});
+		}
 		blueprint.parse(input);
 		const values = input as Readonly<Record<string, unknown>>;
 
@@ -169,6 +183,7 @@ function callOf(
 		const sent: Record<string, string> = sendsBody
 			? { accept: ACCEPT, "content-type": "application/json" }
 			: { accept: ACCEPT };
+		if (contract.idempotent) sent["idempotency-key"] = given ?? newKey();
 		const body: Record<string, unknown> = {};
 		for (const [key, value] of Object.entries(values)) {
 			if (placed.has(key)) continue;
@@ -250,6 +265,13 @@ function callOf(
 	};
 }
 
+/** 128 random bits as text. `crypto.randomUUID` is not there on a page served over plain HTTP. */
+function newKey(): string {
+	return [...crypto.getRandomValues(new Uint8Array(16))]
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("");
+}
+
 /**
  * The response `clientOf` parses with: the response of the contract, without
  * the keys the route sends as cookies (`setCookie`), since the server takes
@@ -326,10 +348,8 @@ async function problemOf(
 		return undefined;
 	}
 	if (typeof body !== "object" || body === null) return undefined;
-	const { type, title, status, detail, layer, issues, trace } = body as Record<
-		string,
-		unknown
-	>;
+	const { type, title, status, detail, layer, issues, current, trace } =
+		body as Record<string, unknown>;
 	if (typeof type !== "string" || typeof title !== "string") return undefined;
 	return {
 		type,
@@ -338,6 +358,7 @@ async function problemOf(
 		...(typeof detail === "string" ? { detail } : {}),
 		...(typeof layer === "string" ? { layer } : {}),
 		...(Array.isArray(issues) ? { issues } : {}),
+		...(current === undefined ? {} : { current }),
 		...(typeof trace === "string" ? { trace } : {}),
 	};
 }

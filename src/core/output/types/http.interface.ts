@@ -87,6 +87,8 @@ export interface HttpOptions extends RouteOptions {
 		readonly jwt: DescribedJwtOptions & {
 			readonly header?: string;
 			readonly cookie?: string;
+			/** The claim that holds the scopes of the caller in each tenant (`Principal.tenants`). */
+			readonly tenants?: string;
 		};
 		readonly check?: {
 			/** The name of the repository of the entity, as the application registers it. */

@@ -1226,7 +1226,9 @@ describe("on SQLite", () => {
 		for (const db of ["memory", "sqlite"] as const) {
 			const mcp = await connectMcp(dir, db);
 			try {
-				const catalog = await mcp.callTool("afora_catalog", {});
+				const catalog = await mcp.callTool("afora_catalog", {
+					section: "providers",
+				});
 				expect(catalog.isError).toBe(false);
 				expect(catalog.text.includes("@afora/drizzle")).toBe(db === "sqlite");
 			} finally {
@@ -1681,7 +1683,7 @@ describe("--context cold (#462)", () => {
 			resolve("../../.github/workflows/eval-agent-built.yml"),
 			"utf8",
 		);
-		expect(workflow).toContain("options: [full, lean, code, cold]");
+		expect(workflow).toContain("options: [full, lean, code, cold, contract]");
 	});
 
 	test("the cold prompt holds the brief and one line, and the system prompt is what the server says of itself (#462)", async () => {

@@ -46,6 +46,7 @@ import {
 	ScopeKey,
 	scopedProvider,
 } from "../use-case/scope";
+import { assertVersion, ShowsCurrent } from "./current";
 import { decodeCursor, encodeCursor } from "./cursor";
 import {
 	InvalidRepositoryDeclaration,
@@ -1413,8 +1414,16 @@ async function cascadeOf(
 	}
 }
 
-/** Destroys `entity` and stores it so: hard or soft as the repository deletes. */
-async function deleteStored(self: Internal, entity: unknown): Promise<void> {
+/**
+ * Destroys `entity` and stores it so: hard or soft as the repository deletes.
+ * A hard delete with `expected` removes only the row stored at that version,
+ * on a provider that checks versions.
+ */
+async function deleteStored(
+	self: Internal,
+	entity: unknown,
+	expected?: number,
+): Promise<void> {
 	const destroyable = entity as {
 		readonly isDeleted: boolean;
 		destroy(): void;
@@ -1423,12 +1432,21 @@ async function deleteStored(self: Internal, entity: unknown): Promise<void> {
 	if (stateOf(self).deletion === "soft") {
 		await writeEntity(self, entity, "delete");
 	} else {
-		await self.provider.remove(self.context, self.dataOf(entity).id as IdValue);
+		const id = self.dataOf(entity).id as IdValue;
+		if (
+			expected !== undefined &&
+			self.provider.capabilities?.versioning === true
+		) {
+			await self.provider.remove(self.context, id, {
+				expectedVersion: expected,
+			});
+		} else await self.provider.remove(self.context, id);
 	}
 }
 
-const remove = writeAction(async (self, target: unknown) => {
+const remove = writeAction(async (self, target: unknown, options: unknown) => {
 	const { context } = self;
+	const { version } = (options ?? {}) as { readonly version?: number };
 	let entity = target;
 	if (isIdValue(target)) {
 		const data = await rowToWrite(self, target);
@@ -1440,6 +1458,9 @@ const remove = writeAction(async (self, target: unknown) => {
 		}
 		entity = await self.hydrate(data);
 	}
+	if (version !== undefined) {
+		assertVersion(context.name, entity as object, version);
+	}
 	const data = ownDataOf(self, entity);
 	// Checked before `destroy`, which would change the entity for nothing.
 	const id = storedIdOf(self, data, "delete");
@@ -1449,6 +1470,22 @@ const remove = writeAction(async (self, target: unknown) => {
 	const state = stateOf(self);
 	const plan: Cascade[] = [];
 	if (state.children !== undefined && state.children.length > 0) {
+		// The version of the row as stored, compared before any child is
+		// deleted: the entity given may be older than it.
+		if (version !== undefined && entity === target) {
+			const stored = await rowToWrite(self, id);
+			if (stored === undefined) {
+				throw new RepositoryEntityNotFound({
+					source: context.name,
+					details: { id },
+				});
+			}
+			assertVersion(
+				context.name,
+				(await self.hydrate(stored)) as object,
+				version,
+			);
+		}
 		await cascadeOf(
 			context.name,
 			state,
@@ -1461,7 +1498,7 @@ const remove = writeAction(async (self, target: unknown) => {
 			for (const child of entities) await deleteStored(view, child);
 		}
 	}
-	await deleteStored(self, entity);
+	await deleteStored(self, entity, version);
 	// Their events go up with the entity deleted, after its own.
 	for (const { entities } of plan) {
 		for (const child of entities) moveEntityEvents(child, entity as object);
@@ -1469,8 +1506,9 @@ const remove = writeAction(async (self, target: unknown) => {
 	return entity;
 });
 
-const restore = writeAction(async (self, target: unknown) => {
+const restore = writeAction(async (self, target: unknown, options: unknown) => {
 	const { context } = self;
+	const { version } = (options ?? {}) as { readonly version?: number };
 	const id = isIdValue(target)
 		? target
 		: storedIdOf(self, self.dataOf(target), "restore");
@@ -1480,6 +1518,14 @@ const restore = writeAction(async (self, target: unknown) => {
 			source: context.name,
 			details: { id },
 		});
+	}
+	if (version !== undefined) {
+		assertVersion(
+			context.name,
+			(await self.hydrate(data)) as object,
+			version,
+			(options as { readonly [ShowsCurrent]?: unknown })[ShowsCurrent] === true,
+		);
 	}
 	if (data.deletedAt === undefined) return self.hydrate(data);
 	// Written back in the current shape, as any write is.

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
 	blueprintOf,
 	entityOf,
+	RepositoryConcurrencyConflict,
 	RepositoryUniqueViolation,
 	repositoryOf,
 	Serial,
@@ -97,6 +98,39 @@ describe.skipIf(!endpoint)("DynamoDB provider contract", () => {
 });
 
 describe.skipIf(!endpoint)("DynamoDB provider", () => {
+	test("a hard delete removes only the version it expects (#371)", async () => {
+		const provider = dynamoDbProvider({ table: await freshTable(), client });
+		class Note extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{ name: "Note", change: ["title"], versioned: true },
+		) {}
+		const Notes = repositoryOf({
+			entity: Note,
+			provider,
+			actions: ["create", "findById", "update", "delete"],
+		});
+		const conflict = async (call: Promise<unknown>) =>
+			expect(
+				await call.then(
+					() => undefined,
+					(error: unknown) => error,
+				),
+			).toBeInstanceOf(RepositoryConcurrencyConflict);
+		const { id } = await Notes.create(new Note({ title: "A" }));
+		const read = (await Notes.findById(id)) as Note;
+		await Notes.update(((await Notes.findById(id)) as Note).change.title("B"));
+		// Read at version 1, stored at version 2 since: the item stays.
+		await conflict(Notes.delete(read, { version: 1 }));
+		await conflict(
+			provider.remove((Notes as unknown as { context: never }).context, id, {
+				expectedVersion: 1,
+			}),
+		);
+		expect((await Notes.findById(id))?.title).toBe("B");
+		await Notes.delete(id, { version: 2 });
+		expect(await Notes.findById(id)).toBeUndefined();
+	});
+
 	class Account extends entityOf(
 		blueprintOf((ctx) => ({
 			email: ctx.string,

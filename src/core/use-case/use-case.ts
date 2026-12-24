@@ -12,8 +12,24 @@ import type {
 import { isBlueprintVariant, variantOfValue } from "../blueprint/variant";
 import { isContract } from "../contract/contract";
 import type { UseCaseContract } from "../contract/types/contract.interface";
+import {
+	type CurrentDeliveryDeclaration,
+	type CurrentDeliveryInfo,
+	isCurrentDeliveryDeclaration,
+	isCurrentDeliveryInfo,
+} from "../delivery/current";
+import {
+	isJobHandle,
+	isJobReference,
+	type JobEnqueueOptions,
+	type JobHandleOf,
+	type JobReference,
+	jobEnqueuerOf,
+} from "../delivery/job";
+import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
 import { isEntity } from "../entity/entity";
 import type { EntityEvent } from "../entity/event";
+import { keepEventStates } from "../entity/event-state";
 import {
 	type AnyEnvironment,
 	type EnvironmentValue,
@@ -42,17 +58,30 @@ import {
 import { parseField } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
-import { InvalidRepositoryDeclaration } from "../repository/exceptions";
+import { keepConflictFrame } from "../repository/current";
+import {
+	InvalidRepositoryDeclaration,
+	TenantMismatch,
+} from "../repository/exceptions";
 import { AbstractRepository, isRepository } from "../repository/repository";
 import {
 	actionGetters,
 	findState,
+	type RepositoryState,
 	repositoryDeclarationOf,
 	type StrictWritesHolder,
 	StrictWritesKey,
 } from "../repository/state";
-import { scopeKeysOf, scopeLostBy } from "../repository/tenant";
-import type { AnyRepository } from "../repository/types/repository.interface";
+import {
+	assertTenant,
+	scopeKeysOf,
+	scopeLostBy,
+	tenantOf,
+} from "../repository/tenant";
+import type {
+	AnyRepository,
+	RepositoryData,
+} from "../repository/types/repository.interface";
 import {
 	ApplicationRuntimeKey,
 	type RuntimeHolder,
@@ -69,11 +98,13 @@ import {
 	startSpan,
 } from "../tracing/tracing";
 import { accessDeclarationOf } from "./access";
+import { assertTenantOfCall, rememberCaller } from "./caller";
 import {
 	ServiceNotBound,
 	ServiceOutsideExecution,
 	UnusedUseCaseReplacement,
 } from "./exceptions";
+import { idempotentDeclarationOf } from "./idempotent-input";
 import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
@@ -100,12 +131,19 @@ import {
 	serviceFactoriesOf,
 } from "./service";
 import { takeStatus } from "./status";
+import type { Step } from "./steps/actions";
+import {
+	type CompiledSteps,
+	StepsEngineKey,
+	stepsEngineOf,
+} from "./steps/engine";
+import { setStepHost } from "./steps/host";
 import { freezeData } from "./steps/references";
 import { executeSteps } from "./steps/run";
 import type { CheckedSteps } from "./steps/types/check.interface";
 import type { UseCaseStep } from "./steps/types/steps.interface";
 import { validateSteps } from "./steps/validate";
-import { missingScopeContext } from "./tenant";
+import { missingScopeContext, tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
@@ -125,6 +163,8 @@ export interface AnyUseCaseClass {
 	readonly route: RouteDeclaration | undefined;
 	/** Who may call it, if it says so (see `AccessDeclaration`). */
 	readonly access: AccessDeclaration | undefined;
+	/** Whether a call repeated with the same key is answered once. */
+	readonly idempotent: boolean;
 	new (
 		// biome-ignore lint/suspicious/noExplicitAny: heterogeneous concrete UseCase constructors
 		input: any,
@@ -142,14 +182,16 @@ export type AnyExceptionClass = DeclaredExceptionClass<any>;
 
 /**
  * What a use case can depend on: another use case, a repository made by
- * `repositoryOf`, an environment made by `environmentOf`, `Logger`, or a
- * service made by `serviceOf`.
+ * `repositoryOf`, an environment made by `environmentOf`, `Logger`, a job
+ * made by `jobOf`, or a service made by `serviceOf`.
  */
 export type UseCaseDependency =
 	| AnyUseCaseClass
 	| AnyRepository
 	| AnyEnvironment
 	| LoggerDeclaration
+	| CurrentDeliveryDeclaration
+	| JobReference
 	| AnyService;
 
 /**
@@ -218,9 +260,13 @@ export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass
 		? EnvironmentValue<Dependency>
 		: Dependency extends LoggerDeclaration
 			? ILogger
-			: Dependency extends ServiceDeclaration<infer Value>
-				? Value
-				: Dependency;
+			: Dependency extends CurrentDeliveryDeclaration
+				? CurrentDeliveryInfo | undefined
+				: Dependency extends JobReference<infer UseCase>
+					? JobHandleOf<UseCase>
+					: Dependency extends ServiceDeclaration<infer Value>
+						? Value
+						: Dependency;
 
 /**
  * A collection of dependencies as a use case receives them: each one as {@link
@@ -363,6 +409,17 @@ export interface UseCaseSettings<
 	 * `execute` or `command.run`, is trusted and not checked.
 	 */
 	readonly access?: AccessDeclaration;
+	/**
+	 * `true` answers a call repeated with the same key once: the caller sends
+	 * the header `Idempotency-Key` (or `idempotencyKey` in a WebSocket
+	 * message), and a repeat gets the stored answer without running the use
+	 * case again. The application says where the answers are kept, in its
+	 * `idempotency`. Not for an input that holds a sensitive value, nor for a
+	 * route that sets cookies. `false` by default.
+	 *
+	 * @experimental
+	 */
+	readonly idempotent?: boolean;
 }
 
 /** `UseCaseSettings` with the `steps` that are its `execute`. */
@@ -459,6 +516,8 @@ const CONTRACT_SETTINGS = [
 	"blueprint",
 	"response",
 	"route",
+	"idempotent",
+	"versioned",
 	"description",
 	"tags",
 	"deprecated",
@@ -495,6 +554,7 @@ export const InvalidUseCaseDependencies = exceptionOf({
 interface RuntimeDeclaration extends Declaration {
 	readonly useCaseName: string;
 	readonly context: AnyBlueprint | undefined;
+	readonly steps?: unknown;
 }
 interface ExecutionState {
 	readonly context: object | undefined;
@@ -527,12 +587,23 @@ function loggerOfCall(state: ExecutionState): ILogger | undefined {
 }
 const states = new WeakMap<object, ExecutionState>();
 
+/** Stores a job of the application that bound the use case, in the scope of the call. */
+async function enqueueJob(
+	state: ExecutionState,
+	source: string,
+	job: string,
+	input: unknown,
+	options: JobEnqueueOptions | undefined,
+): Promise<DeliveryReceipt> {
+	return jobEnqueuerOf(state.owner, source)(job, input, options, state.scope);
+}
+
 /**
  * `: "user.email" must match format "email" (and 2 more).` for the first of
  * `issues`, or `.` when there are none: the end of the message of an
- * invalid input, context or response.
+ * invalid input, context or response. @internal
  */
-function issuesSummaryOf(issues: readonly Issue[]): string {
+export function issuesSummaryOf(issues: readonly Issue[]): string {
 	const [first] = issues;
 	if (first === undefined) return ".";
 	const path = first.path.join(".");
@@ -540,7 +611,8 @@ function issuesSummaryOf(issues: readonly Issue[]): string {
 	return `: ${path === "" ? "" : `"${path}" `}${first.message}${more}.`;
 }
 
-function invalidValue(
+/** Throws what an invalid input, context or response of `source` is. @internal */
+export function invalidUseCaseValue(
 	issues: readonly Issue[],
 	source: string,
 	phase: string,
@@ -560,18 +632,111 @@ function invalidValue(
 	});
 }
 
-/** Drains entities by their declared shape, without serialization or snapshots. */
+/** The scoped repositories a use case reaches, by its class. */
+const scopedRepositories = new WeakMap<object, readonly RepositoryState[]>();
+
+/**
+ * The repositories with a `scope` that `owner` reaches: its dependencies,
+ * those of the use cases it calls, and their relations and children.
+ */
+function scopedRepositoriesOf(owner: object): readonly RepositoryState[] {
+	const known = scopedRepositories.get(owner);
+	if (known !== undefined) return known;
+	const seen = new Set<unknown>();
+	const found: RepositoryState[] = [];
+	const add = (state: RepositoryState | undefined): void => {
+		if (state === undefined || seen.has(state)) return;
+		seen.add(state);
+		if (state.scope !== undefined) found.push(state);
+		for (const related of state.relations.values()) add(related);
+		for (const child of state.children ?? []) add(findState(child.repository));
+	};
+	const visit = (UseCase: object): void => {
+		if (seen.has(UseCase)) return;
+		seen.add(UseCase);
+		const { dependencies } = UseCase as Partial<RuntimeDeclaration>;
+		for (const dependency of Object.values(dependencies ?? {})) {
+			if (isRepository(dependency)) add(findState(dependency));
+			else if (typeof dependency === "function") visit(dependency);
+		}
+	};
+	visit(owner);
+	scopedRepositories.set(owner, found);
+	return found;
+}
+
+/**
+ * Throws `TenantMismatch` when `entity`, kept with an event, is not of the
+ * tenant of the call: what the event starts would run in another one.
+ * `collector` is the repository whose call collected it, when one did.
+ */
+function assertEventTenant(
+	entity: object,
+	state: ExecutionState,
+	collector: RepositoryState | undefined,
+): void {
+	// The repository that collected it, else the last one that wrote it: an
+	// unscoped repository of its class says no tenant.
+	const writer = collector ?? lastWriters.get(entity);
+	const repositories =
+		writer !== undefined && entity instanceof writer.entity
+			? [writer]
+			: scopedRepositoriesOf(state.owner).filter(
+					(repository) => entity instanceof repository.entity,
+				);
+	for (const repository of repositories) {
+		try {
+			assertTenant(
+				repository.name,
+				tenantOf(repository, repositoryScopeOf(state)),
+				entity as RepositoryData,
+			);
+		} catch (error) {
+			if (!(error instanceof TenantMismatch)) throw error;
+			throw new TenantMismatch({
+				source: repository.name,
+				details: error.details,
+				message: `"${repository.name}" refused to store an event of an entity whose "${error.details.key}" is not the one of the call.`,
+			});
+		}
+	}
+}
+
+/** The repository whose call last took the events of each entity. */
+const lastWriters = new WeakMap<object, RepositoryState>();
+
+/**
+ * Takes the events of `entity`. When the command will store one, the entity
+ * is kept as it is now, since it may change before the call ends, and has to
+ * be of the tenant of the call.
+ */
+function takeEvents(
+	entity: { pullEvents(): EntityEvent[] },
+	state: ExecutionState,
+	collector?: RepositoryState,
+): void {
+	const pulled = entity.pullEvents();
+	const stores = state.scope?.storesEvent;
+	if (stores !== undefined) {
+		keepEventStates(pulled, stores, (raised) =>
+			assertEventTenant(raised, state, collector),
+		);
+	}
+	state.events.push(...pulled);
+}
+
+/** Drains entities by their declared shape. */
 function collectEvents(
 	blueprint: AnyUseCaseResponse,
 	value: unknown,
-	events: EntityEvent[],
+	state: ExecutionState,
 ): void {
 	const visited = new WeakSet<object>();
 	const visit = (field: BlueprintField, current: unknown): void => {
 		if (typeof current !== "object" || current === null || visited.has(current))
 			return;
 		visited.add(current);
-		if (isEntity(current)) events.push(...current.pullEvents());
+		if (isEntity(current)) takeEvents(current, state);
 		if (isBlueprintList(field)) {
 			for (const item of current as unknown[]) visit(field.item, item);
 			return;
@@ -600,11 +765,13 @@ function collectEvents(
 function pullEntities(
 	value: unknown,
 	Entity: abstract new (...args: never[]) => object,
-	events: EntityEvent[],
+	state: ExecutionState,
+	repository: RepositoryState | undefined,
 ): void {
 	for (const item of Array.isArray(value) ? value : [value]) {
 		if (isEntity(item) && item instanceof Entity) {
-			events.push(...item.pullEvents());
+			if (repository !== undefined) lastWriters.set(item, repository);
+			takeEvents(item, state, repository);
 		}
 	}
 }
@@ -767,6 +934,7 @@ function bindRepository(
 ): object {
 	const Entity = repository.entity;
 	const repositoryName = recordNameOf(Entity);
+	const declared = findState(repository);
 	const bound: Record<string, unknown> = Object.create(null);
 	// What the methods of the repository get as `this`: the bound methods, and the
 	// repository for the rest, as the receiver, so that its getters see the view.
@@ -831,8 +999,8 @@ function bindRepository(
 				useCase: source,
 				ms: elapsed(started),
 			});
-			for (const arg of args) pullEntities(arg, Entity, state.events);
-			pullEntities(result, Entity, state.events);
+			for (const arg of args) pullEntities(arg, Entity, state, declared);
+			pullEntities(result, Entity, state, declared);
 			return result;
 		};
 		calls[name] = call;
@@ -852,8 +1020,7 @@ function bindRepository(
 	}
 	bound.entity = Entity;
 	bound.actions = repository.actions;
-	const declared = findState(repository)?.scope;
-	if (declared !== undefined) bound.scope = declared;
+	if (declared?.scope !== undefined) bound.scope = declared.scope;
 	return Object.freeze(bound);
 }
 
@@ -931,6 +1098,11 @@ function serviceOfCall(
 function isOverrideOf(dependency: UseCaseDependency, value: unknown): boolean {
 	if (isService(dependency)) return value !== undefined;
 	if (isLoggerDeclaration(dependency)) return isLogger(value);
+	if (isCurrentDeliveryDeclaration(dependency)) {
+		// `undefined` is what it gives outside a delivery.
+		return value === undefined || isCurrentDeliveryInfo(value);
+	}
+	if (isJobReference(dependency)) return isJobHandle(value);
 	if (isRepository(dependency) || isEnvironment(dependency)) {
 		return typeof value === "object" && value !== null && !Array.isArray(value);
 	}
@@ -987,6 +1159,8 @@ function replacementKeyOf(dependency: unknown): object | undefined {
 	if (isRepository(dependency)) return repositoryDeclarationOf(dependency);
 	return isEnvironment(dependency) ||
 		isLoggerDeclaration(dependency) ||
+		isCurrentDeliveryDeclaration(dependency) ||
+		isJobReference(dependency) ||
 		isService(dependency)
 		? (dependency as object)
 		: undefined;
@@ -1001,6 +1175,8 @@ function replacementNameOf(dependency: UseCaseDependency): string {
 	}
 	if (isService(dependency)) return `the service "${dependency.name}"`;
 	if (isLoggerDeclaration(dependency)) return "Logger";
+	if (isCurrentDeliveryDeclaration(dependency)) return "CurrentDelivery";
+	if (isJobReference(dependency)) return `the job "${dependency.name}"`;
 	return `the environment of ${Object.keys(
 		(dependency as AnyEnvironment).blueprint.properties,
 	).join(", ")}`;
@@ -1133,7 +1309,7 @@ export abstract class AbstractUseCase<
 		const declaration = this.constructor as unknown as RuntimeDeclaration;
 		const source = declaration.useCaseName;
 		const parsed = declaration.blueprint.safeParse(input);
-		if (parsed.issues) invalidValue(parsed.issues, source, "input");
+		if (parsed.issues) invalidUseCaseValue(parsed.issues, source, "input");
 		this.input = parsed.value as BlueprintValue<Input>;
 		const options = args[0] as
 			| { context?: unknown; [ScopeKey]?: ExecutionScope }
@@ -1155,8 +1331,10 @@ export abstract class AbstractUseCase<
 				"blueprint",
 				true,
 			);
-			if (checked.issues) invalidValue(checked.issues, source, "context");
+			if (checked.issues)
+				invalidUseCaseValue(checked.issues, source, "context");
 			context = checked.value as object;
+			assertTenantOfCall(source, scope?.origin?.tenant, context);
 		}
 		// `context` is typed by `UseCaseConstructor`, which knows the declaration.
 		Object.defineProperty(this, "context", {
@@ -1175,6 +1353,7 @@ export abstract class AbstractUseCase<
 				details: { reason: "Implement execute as a prototype method." },
 			});
 		}
+		rememberCaller(this, scope?.origin?.principal);
 		const state: ExecutionState = {
 			context,
 			scope,
@@ -1217,6 +1396,23 @@ export abstract class AbstractUseCase<
 				Object.defineProperty(state.dependencies, key, {
 					get: () => loggerOfCall(state) ?? silentLogger,
 					enumerable: true,
+				});
+				continue;
+			}
+			if (isCurrentDeliveryDeclaration(dependency)) {
+				Object.defineProperty(state.dependencies, key, {
+					get: () => state.scope?.delivery,
+					enumerable: true,
+				});
+				continue;
+			}
+			if (isJobReference(dependency)) {
+				const { name } = dependency;
+				state.dependencies[key] = Object.freeze({
+					enqueue: async (value?: unknown, options?: JobEnqueueOptions) => {
+						if (!state.active) throw new InvalidUseCaseDependencies({ source });
+						return enqueueJob(state, source, name, value, options);
+					},
 				});
 				continue;
 			}
@@ -1336,7 +1532,12 @@ export abstract class AbstractUseCase<
 						);
 						continue;
 					}
-					if (isLoggerDeclaration(dependency) || isService(dependency)) {
+					if (
+						isLoggerDeclaration(dependency) ||
+						isCurrentDeliveryDeclaration(dependency) ||
+						isJobReference(dependency) ||
+						isService(dependency)
+					) {
 						dependencies[key] = substitute;
 						continue;
 					}
@@ -1355,7 +1556,8 @@ export abstract class AbstractUseCase<
 						if (!state.active) throw new InvalidUseCaseDependencies({ source });
 						const childSource = Child.useCaseName;
 						const input = Child.blueprint.safeParse(value);
-						if (input.issues) invalidValue(input.issues, childSource, "input");
+						if (input.issues)
+							invalidUseCaseValue(input.issues, childSource, "input");
 						const given = await guard(
 							{ layer: ExceptionLayers.UseCase, source: childSource },
 							() => (substitute as (input: unknown) => unknown)(input.value),
@@ -1366,8 +1568,8 @@ export abstract class AbstractUseCase<
 							takeStatus(given).body,
 						);
 						if (output.issues)
-							invalidValue(output.issues, childSource, "response");
-						collectEvents(Child.response, output.value, state.events);
+							invalidUseCaseValue(output.issues, childSource, "response");
+						collectEvents(Child.response, output.value, state);
 						return output.value;
 					};
 				}
@@ -1387,6 +1589,13 @@ export abstract class AbstractUseCase<
 					(resolved as Record<string, unknown>)[key] = await value;
 				}
 				state.resolved = Object.freeze(resolved);
+				if (declaration.steps !== undefined) {
+					setStepHost(this, {
+						delivery: state.scope?.delivery,
+						enqueue: (name, value, options) =>
+							enqueueJob(state, source, name, value, options),
+					});
+				}
 				return implementation.call(
 					this,
 					state.resolved as DependencyOverrides<Dependencies>,
@@ -1399,12 +1608,16 @@ export abstract class AbstractUseCase<
 						span === undefined
 							? perform()
 							: runInSpan(tracer as ITracer, span, perform),
-				);
+				).catch((error: unknown) => {
+					keepConflictFrame(error);
+					throw error;
+				});
 				// The view `withStatus` made carries the status of this call.
 				const { status, body } = takeStatus(returned);
 				const parsed = parseResponse(declaration.response, body);
-				if (parsed.issues) invalidValue(parsed.issues, source, "response");
-				collectEvents(declaration.response, parsed.value, state.events);
+				if (parsed.issues)
+					invalidUseCaseValue(parsed.issues, source, "response");
+				collectEvents(declaration.response, parsed.value, state);
 				writeLog(loggerOfCall(state), "debug", "use-case", {
 					useCase: source,
 					outcome: "ok",
@@ -1505,6 +1718,8 @@ type UseCaseStatics<
 	readonly route: RouteDeclaration | undefined;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access: AccessDeclaration | undefined;
+	/** Whether a call repeated with the same key is answered once, from the `idempotent` setting. */
+	readonly idempotent: boolean;
 	/**
 	 * Runs a new instance and gives its response:
 	 * `new UseCase(input, { context }).execute(dependencies)`, with every
@@ -1722,7 +1937,7 @@ function settingsOfContract(
 		}
 	}
 	const { name, blueprint, response, route } = contract;
-	const { description, tags, deprecated, errors } = contract;
+	const { description, tags, deprecated, errors, idempotent } = contract;
 	return {
 		...(implementation as object),
 		name,
@@ -1733,6 +1948,7 @@ function settingsOfContract(
 		tags,
 		deprecated,
 		errors,
+		idempotent,
 	};
 }
 
@@ -1823,10 +2039,21 @@ function declareUseCase(
 	if (settings.access !== undefined) {
 		const declared = accessDeclarationOf(settings.access, blueprint);
 		access = typeof declared === "string" ? invalidSetting(declared) : declared;
+		const tenant = tenantAccessIssue(access, dependencies);
+		if (tenant !== undefined) invalidSetting(tenant);
 	}
+	const declaredIdempotent = idempotentDeclarationOf(settings.idempotent, {
+		blueprint,
+		context,
+		route,
+	});
+	const idempotent =
+		typeof declaredIdempotent === "string"
+			? invalidSetting(declaredIdempotent)
+			: declaredIdempotent;
 	if (settings.steps !== undefined) {
 		validateSteps(
-			{ name, blueprint, context, dependencies, errors },
+			{ name, blueprint, context, dependencies, errors, access },
 			settings.steps,
 		);
 	}
@@ -1853,6 +2080,7 @@ function declareUseCase(
 		]) as readonly AnyExceptionClass[];
 		static readonly route = route;
 		static readonly access = access;
+		static readonly idempotent = idempotent;
 		static run(input: unknown = {}, options?: unknown): Promise<unknown> {
 			// biome-ignore lint/complexity/noThisInStatic: the class it is called on, a subclass
 			return runUseCase(this as unknown as AnyUseCaseClass, input, options);
@@ -1860,9 +2088,14 @@ function declareUseCase(
 	}
 	Object.defineProperty(DeclaredUseCase, "name", { value: name });
 	if (settings.steps !== undefined) {
-		Object.defineProperty(DeclaredUseCase, "steps", {
-			value: freezeData(settings.steps),
-		});
+		const steps = freezeData(settings.steps) as readonly Step[];
+		Object.defineProperty(DeclaredUseCase, "steps", { value: steps });
+		const engine = stepsEngineOf(settings.steps);
+		if (engine !== undefined) {
+			Object.defineProperty(DeclaredUseCase, StepsEngineKey, {
+				value: { steps, run: engine(name, steps) } satisfies CompiledSteps,
+			});
+		}
 		Object.defineProperty(DeclaredUseCase.prototype, "execute", {
 			value: executeSteps,
 			writable: true,
@@ -1879,6 +2112,8 @@ function isDependency(value: unknown): value is UseCaseDependency {
 		isRepository(value) ||
 		isEnvironment(value) ||
 		isLoggerDeclaration(value) ||
+		isCurrentDeliveryDeclaration(value) ||
+		isJobReference(value) ||
 		isService(value)
 	);
 }

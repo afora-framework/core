@@ -1,5 +1,10 @@
 # Changelog
 
+## 27.2.0-beta.2 — 2026-12-21
+
+- A message takes `idempotencyKey` beside `op`, for an operation declared `idempotent`: the same call sent again gets the first answer (#371).
+- A standard `update`, `delete` or `restore` of a versioned entity takes the `version` it expects, and the problem of a stale one has the entity as stored now in `current` (#371).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 A candidate of 27.2.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).

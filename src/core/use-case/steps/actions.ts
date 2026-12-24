@@ -1,0 +1,310 @@
+import { isRecordClass } from "../../blueprint/record-field";
+import type { AnyBlueprint } from "../../blueprint/types/blueprint.interface";
+import type { JobEnqueueOptions } from "../../delivery/job";
+import type { Issue } from "../../parse/types/parse.interface";
+import { sameValue } from "../../repository/query";
+import { InvalidUseCaseStep } from "../exceptions";
+import type { StepHost } from "./host";
+
+/** A step as `useCaseOf` checked it. */
+export type Step = Readonly<Record<string, unknown>>;
+type Method = (...args: unknown[]) => unknown;
+
+/** The members no `invoke` may call: the ones a record keeps protected, and those of every object. */
+const FORBIDDEN_METHODS = new Set([
+	"set",
+	"emit",
+	"constructor",
+	"__proto__",
+	"hasOwnProperty",
+	"isPrototypeOf",
+	"propertyIsEnumerable",
+	"toLocaleString",
+	"valueOf",
+	"__defineGetter__",
+	"__defineSetter__",
+	"__lookupGetter__",
+	"__lookupSetter__",
+]);
+
+type Ordering = "lessThan" | "atMost" | "atLeast" | "greaterThan";
+
+/** Whether an ordering `ensure` passes, from the sign of `value - other`. */
+const ORDERINGS: { readonly [Kind in Ordering]: (sign: number) => boolean } = {
+	lessThan: (sign) => sign < 0,
+	atMost: (sign) => sign <= 0,
+	atLeast: (sign) => sign >= 0,
+	greaterThan: (sign) => sign > 0,
+};
+
+/** The point in order of an operand: a finite number, or the time of a valid `Date`. */
+function orderOf(operand: unknown): number | undefined {
+	if (typeof operand === "number") {
+		return Number.isFinite(operand) ? operand : undefined;
+	}
+	if (operand instanceof Date) {
+		const time = operand.getTime();
+		return Number.isNaN(time) ? undefined : time;
+	}
+	return undefined;
+}
+
+/** The sign of `value - other`, or `undefined` when they are not two numbers or two `Date`s. */
+function compared(value: unknown, other: unknown): number | undefined {
+	if (value instanceof Date !== other instanceof Date) return undefined;
+	const left = orderOf(value);
+	const right = orderOf(other);
+	if (left === undefined || right === undefined) return undefined;
+	return Math.sign(left - right);
+}
+
+function isRecordInstance(value: unknown): value is Record<string, unknown> {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		isRecordClass((value as { constructor?: unknown }).constructor)
+	);
+}
+
+/**
+ * The `args` of a `run` checked by its `params`: each against the key of the
+ * blueprint at its position, given to the function as the keys handled them.
+ */
+function parsedArgs(
+	params: AnyBlueprint,
+	args: readonly unknown[],
+	invalid: (reason: string, code: string, issues?: readonly Issue[]) => never,
+): unknown[] {
+	const keys = Object.keys(params.properties);
+	if (args.length !== keys.length) {
+		invalid(
+			`run.params declares ${keys.length} parameter(s), args gave ${args.length}.`,
+			"invalid_args",
+		);
+	}
+	const result = params.safeParse(
+		Object.fromEntries(keys.map((key, at) => [key, args[at]])),
+	);
+	if (result.issues) {
+		const [first] = result.issues;
+		const more =
+			result.issues.length > 1 ? ` (and ${result.issues.length - 1} more)` : "";
+		return invalid(
+			`the argument "${first?.path.join(".")}" ${first?.message}${more}.`,
+			"invalid_args",
+			result.issues,
+		);
+	}
+	const value = result.value as Record<string, unknown>;
+	return keys.map((key) => value[key]);
+}
+
+/** What a step reads while it runs: the same for whatever runs the list. */
+export interface StepFrame {
+	readonly useCaseName: string;
+	readonly context: unknown;
+	/** The dependencies as `execute` resolved them. */
+	readonly dependencies: Readonly<Record<string, unknown>>;
+	/** The value of a reference, a literal or a mapping, in the scope of the step. */
+	readonly value: (raw: unknown) => unknown;
+	/** What an `enqueue` step stores a job with (see `stepHostOf`). */
+	readonly enqueue: StepHost["enqueue"] | undefined;
+	/** Whether the caller holds a scope, in the tenant of `access.tenant` when the use case declares it. */
+	readonly holds: (scope: unknown) => boolean;
+}
+
+/**
+ * Runs `step`, at `index` of its list, and gives what its `as` binds, in an
+ * object: a promise that resolves with a record would call a `then` of it.
+ * Every step but `return`, which ends the list and belongs to what runs it.
+ */
+export async function runStep(
+	step: Step,
+	index: number,
+	{ useCaseName, context, dependencies, value, enqueue, holds }: StepFrame,
+): Promise<{ readonly result: unknown }> {
+	const invalid = (
+		reason: string,
+		code = "invalid_target",
+		issues?: readonly Issue[],
+	): never => {
+		throw new InvalidUseCaseStep({
+			source: useCaseName,
+			details: { index, reason, code, ...(issues ? { issues } : {}) },
+		});
+	};
+	const list = (raw: unknown): unknown[] => {
+		if (raw === undefined) return [];
+		const resolved = value(raw);
+		if (!Array.isArray(resolved)) invalid("args must resolve to a list.");
+		return resolved as unknown[];
+	};
+	const target = (field: string): Record<string, unknown> => {
+		const resolved = value(step[field]);
+		if (!isRecordInstance(resolved)) {
+			invalid(`${field} must reference a record or entity.`);
+		}
+		return resolved as Record<string, unknown>;
+	};
+
+	if (Object.hasOwn(step, "find")) {
+		const [repository, action] = (step.find as string).split(".") as [
+			string,
+			string,
+		];
+		const methods = dependencies[repository] as Record<string, Method>;
+		return {
+			result: await (methods[action] as Method).call(
+				methods,
+				...list(step.args),
+			),
+		};
+	}
+	if (Object.hasOwn(step, "ensure")) {
+		const subject = value(step.value);
+		let passed: boolean;
+		switch (step.ensure) {
+			case "exists":
+				passed = subject !== undefined && subject !== null;
+				break;
+			case "absent":
+				passed = subject === undefined || subject === null;
+				break;
+			case "true":
+				passed = subject === true;
+				break;
+			case "false":
+				passed = subject === false;
+				break;
+			case "holds":
+				passed = holds(subject);
+				break;
+			case "equals":
+				passed = sameValue(subject, value(step.other));
+				break;
+			case "notEquals":
+				passed = !sameValue(subject, value(step.other));
+				break;
+			case "lessThan":
+			case "atMost":
+			case "atLeast":
+			case "greaterThan": {
+				const order = compared(subject, value(step.other));
+				if (order === undefined) {
+					invalid(
+						`ensure "${String(step.ensure)}" compares two finite numbers or two Dates.`,
+						"invalid_comparison",
+					);
+				}
+				passed = ORDERINGS[step.ensure as Ordering](order as number);
+				break;
+			}
+			default:
+				passed = false;
+		}
+		if (!passed) {
+			const Thrown = step.error as new (init: {
+				source: string;
+				details?: unknown;
+				message?: string;
+			}) => Error;
+			const init = {
+				source: useCaseName,
+				...(step.details === undefined ? {} : { details: value(step.details) }),
+			};
+			let raised: Error;
+			try {
+				raised = new Thrown(init);
+			} catch {
+				// An exception whose message reads keys from `details` (e.g.
+				// `RepositoryEntityNotFound`) still raises itself when `ensure`
+				// gave none, rather than turning into an UnexpectedError 500.
+				raised = new Thrown({ ...init, message: Thrown.name });
+			}
+			throw raised;
+		}
+		return { result: undefined };
+	}
+	if (Object.hasOwn(step, "build")) {
+		const Built = step.build as new (values: unknown) => object;
+		return { result: new Built(value(step.values)) };
+	}
+	if (Object.hasOwn(step, "change")) {
+		const record = target("change");
+		const namespace = record.change as Record<string, Method> | undefined;
+		const key = step.key as string;
+		if (
+			typeof namespace !== "object" ||
+			namespace === null ||
+			typeof namespace[key] !== "function"
+		) {
+			invalid(`"${key}" is not a change key of the record.`);
+		}
+		const changed = value(step.value);
+		if (step.ifPresent !== true || changed !== undefined) {
+			await (namespace as Record<string, Method>)[key]?.(changed);
+		}
+		return { result: record };
+	}
+	if (Object.hasOwn(step, "invoke")) {
+		const record = target("invoke");
+		const method = step.method as string;
+		if (FORBIDDEN_METHODS.has(method) || typeof record[method] !== "function") {
+			invalid(`"${method}" is not a public method of the record.`);
+		}
+		return {
+			result: await (record[method] as Method).apply(record, list(step.args)),
+		};
+	}
+	if (Object.hasOwn(step, "call")) {
+		const child = dependencies[step.call as string] as Method;
+		return { result: await child(value(step.input)) };
+	}
+	if (Object.hasOwn(step, "enqueue")) {
+		const given = (field: "delay" | "at" | "key"): unknown => {
+			if (step[field] === undefined) return undefined;
+			const resolved = value(step[field]);
+			// A key that is not there would store the job twice.
+			if (resolved === undefined || resolved === null || resolved === "") {
+				invalid(`enqueue.${field} resolved to nothing.`);
+			}
+			return resolved;
+		};
+		const key = given("key");
+		const options = {
+			delay: given("delay"),
+			at: given("at"),
+			key: typeof key === "number" ? String(key) : key,
+		} as JobEnqueueOptions;
+		return {
+			result: await (enqueue as StepHost["enqueue"])(
+				step.enqueue as string,
+				value(step.input),
+				options,
+			),
+		};
+	}
+	if (Object.hasOwn(step, "run")) {
+		const fn = step.fn as Method;
+		const args = list(step.args);
+		return {
+			result: await fn(
+				...(step.params === undefined
+					? args
+					: parsedArgs(step.params as AnyBlueprint, args, invalid)),
+				{ context, dependencies },
+			),
+		};
+	}
+	// create, update, delete or restore
+	const action = ["create", "update", "delete", "restore"].find((kind) =>
+		Object.hasOwn(step, kind),
+	) as string;
+	const methods = dependencies[step[action] as string] as Record<
+		string,
+		Method
+	>;
+	return {
+		result: await (methods[action] as Method).call(methods, value(step.value)),
+	};
+}

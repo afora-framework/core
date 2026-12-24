@@ -1,15 +1,26 @@
+import type { CurrentDeliveryInfo } from "../delivery/current";
+import type { EntityEvent } from "../entity/event";
 import type { ILogger } from "../logger/logger";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import type { ITracer, ITraceSpan } from "../tracing/tracing";
 import type { Principal } from "./types/access.interface";
 
+/** The tenant an output checked the caller in: a context key, and its value once handled. */
+export interface CheckedTenant {
+	readonly key: string;
+	readonly value: unknown;
+}
+
 /**
  * What the caller of a command gives beyond its input and context: who calls
- * and the native request of the sink. Read by the factories of services.
+ * and the native request of the sink. Read by the factories of services, and
+ * the caller by the steps that check a scope (`ensure: "holds"`).
  */
 export interface CallOrigin {
 	readonly principal?: Principal | null;
 	readonly native?: unknown;
+	/** The tenant of the call, which every use case it runs must work in (see `assertTenantOfCall`). */
+	readonly tenant?: CheckedTenant;
 }
 
 /**
@@ -40,8 +51,15 @@ export interface ExecutionScope {
 	readonly services?: Map<string, Promise<unknown>>;
 	/** The context of the call (that of the command), for the factories of services. */
 	readonly context?: unknown;
-	/** Who calls and the native request, for the factories of services. */
+	/** Who calls and the native request, when an output runs the command. */
 	readonly origin?: CallOrigin;
+	/** The delivery the call runs for, read by the `CurrentDelivery` dependency. */
+	readonly delivery?: CurrentDeliveryInfo;
+	/**
+	 * Whether the command will store an event: its entity is then kept as it
+	 * is when the event is collected. Absent when the command stores none.
+	 */
+	readonly storesEvent?: (event: EntityEvent) => boolean;
 	/**
 	 * What the `replace` of the call gives in place of each declaration, by
 	 * the declaration it replaces (see `replacementKeyOf`): every use case
@@ -63,11 +81,26 @@ export const ScopeKey: unique symbol = Symbol("afora.use-case.scope");
 export const OriginKey: unique symbol = Symbol("afora.call.origin");
 
 /**
+ * Key of the options of `command.run` that carries the delivery the call
+ * runs for. Not exported by the package: only the engine of an application
+ * gives it.
+ */
+export const CurrentDeliveryKey: unique symbol = Symbol("afora.call.delivery");
+
+/**
  * Key of the options of `command.run` that takes a function to call with
  * the status the use case chose with `withStatus`, if it chose one: how an
  * output learns it. Not exported by the package.
  */
 export const StatusKey: unique symbol = Symbol("afora.call.status");
+
+/**
+ * Key of the options of `command.run` that takes a function to call with
+ * what the use case gave (a `CallOutcome`), after its events are stored and
+ * before its transaction commits: what it throws rolls the call back. Not
+ * exported by the package.
+ */
+export const SettleKey: unique symbol = Symbol("afora.call.settle");
 
 /**
  * What an application made by `app.with` (or extending one) replaces for

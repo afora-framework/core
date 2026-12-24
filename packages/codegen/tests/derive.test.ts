@@ -17,6 +17,7 @@ import {
 	specWarnings,
 	validateSpec,
 } from "../src";
+import { KIND_OF } from "../src/spec/types";
 import { blogSpec, quickstartSpec, ticketSalesSpec } from "./fixtures";
 import { makeProject, removeProject } from "./project";
 
@@ -435,6 +436,149 @@ describe("derived commands", () => {
 		]);
 	});
 
+	describe("use_case_not_served: what would be derived, when every output lists its commands (#466)", () => {
+		const unserved = (spec: Draft, extended?: Record<string, ResolvedSpec>) =>
+			derive(spec, extended)
+				.notes.filter(({ code }) => code === "use_case_not_served")
+				.map(({ path }) => path.join("."));
+		const route = { method: "post", path: "/posts" };
+		/** A command written for one use case, and the output that lists only it: no use case has a route, as the guide teaches. */
+		const sales = (change: (spec: Draft) => void = () => {}) =>
+			bare((spec) => {
+				spec.useCases.AddAuthor = limited;
+				spec.commands = {
+					Sales: { transaction: true, useCases: { add: "AddAuthor" } },
+				};
+				spec.outputs.Api.commands = ["Sales"];
+				change(spec);
+			});
+
+		test("is told at the use case, and nothing is derived for it (#466)", () => {
+			const { spec, notes } = derive(sales());
+			expect(unserved(sales())).toEqual([
+				"useCases.CreatePost",
+				"useCases.ReadPost",
+			]);
+			expect(notes[0]?.message).toContain(
+				"an output that lists commands serves only those",
+			);
+			expect(Object.keys(spec.commands ?? {})).toEqual(["Sales"]);
+			expect(validateSpec(sales() as Spec, {}, options)).toEqual([]);
+		});
+
+		test("tells the events, posts and tickets that a command written for the sale leaves out (#466)", () => {
+			const spec: Draft = {
+				version: 1,
+				provider: { import: "../provider.ts#provider" },
+				entities: {
+					Event: { fields: { name: "text", capacity: "integer" } },
+					Post: { fields: { title: "text" } },
+					Ticket: { fields: { eventId: "id" } },
+				},
+				repositories: {
+					Events: { entity: "Event" },
+					Posts: { entity: "Post" },
+					Tickets: { entity: "Ticket" },
+				},
+				exceptions: { SoldOut: { layer: "use-case", status: 409 } },
+				useCases: {
+					CreateEvent: { generic: "create", repository: "Events" },
+					ListEvents: { generic: "list", repository: "Events" },
+					CreatePost: { generic: "create", repository: "Posts" },
+					BuyTicket: {
+						input: { fields: { eventId: "id" } },
+						response: { fields: { ticket: "Ticket" } },
+						dependencies: { events: "Events", tickets: "Tickets" },
+						errors: ["SoldOut"],
+						implementation: {
+							steps: [
+								{
+									find: "events.findById",
+									args: ["$input.eventId"],
+									as: "event",
+								},
+								{ ensure: "exists", value: "$event", error: "SoldOut" },
+								{ find: "tickets.count", as: "sold" },
+								{
+									ensure: "lessThan",
+									value: "$sold",
+									other: "$event.capacity",
+									error: "SoldOut",
+								},
+								{
+									create: "tickets",
+									value: { eventId: "$input.eventId" },
+									as: "ticket",
+								},
+								{ return: { ticket: "$ticket" } },
+							],
+						},
+					},
+				},
+				commands: {
+					Sales: { transaction: true, useCases: { buy: "BuyTicket" } },
+				},
+				outputs: { Api: { commands: ["Sales"], pipe: [{ sink: "openapi" }] } },
+			};
+			expect(validateSpec(spec as Spec, {}, options)).toEqual([]);
+			const left = [
+				"useCases.CreateEvent",
+				"useCases.ListEvents",
+				"useCases.CreatePost",
+			];
+			expect(unserved(spec)).toEqual(left);
+			// With the name the derived command would have, too.
+			spec.commands = { EventCommands: spec.commands.Sales };
+			spec.outputs.Api.commands = ["EventCommands"];
+			expect(unserved(spec)).toEqual(left);
+		});
+
+		test("one that others call is told only when its route says it is served (#466)", () => {
+			const called = (change: (spec: Draft) => void = () => {}) =>
+				unserved(
+					sales((spec) => {
+						spec.useCases.ReadPost.dependencies.create = "CreatePost";
+						change(spec);
+					}),
+				);
+			expect(called()).toEqual(["useCases.ReadPost"]);
+			expect(
+				called((spec) => {
+					spec.useCases.CreatePost.route = route;
+				}),
+			).toEqual(["useCases.CreatePost", "useCases.ReadPost"]);
+		});
+
+		test("is not told in a command, of a contract, with no output or where one derives (#466)", () => {
+			const quiet: ((spec: Draft) => void)[] = [
+				(spec) => {
+					spec.commands.Writing = {
+						useCases: { create: "CreatePost", read: "ReadPost" },
+					};
+				},
+				(spec) => {
+					const { dependencies, implementation, ...contract } =
+						spec.useCases.ReadPost;
+					spec.useCases.ReadPost = { ...contract, route };
+					delete spec.useCases.CreatePost;
+				},
+				(spec) => {
+					delete spec.outputs;
+				},
+				(spec) => {
+					spec.outputs.Public = { pipe: [] };
+				},
+			];
+			for (const change of quiet) expect(unserved(sales(change))).toEqual([]);
+		});
+
+		test("is not told of any recorded run or example (#466)", () => {
+			for (const [path, spec] of [...runs, ...examples]) {
+				expect([path, unserved(spec)]).toEqual([path, []]);
+			}
+		});
+	});
+
 	test("two open outputs serve the same commands, which the notes say (#466)", () => {
 		const { spec, notes } = derive(
 			bare((spec) => {
@@ -824,6 +968,42 @@ describe("served_without_access", () => {
 			({ code, path }) => `${code}@${path.join(".")}`,
 		);
 
+	test("an output that requires an access with a pipe that is code is told it is decided there (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		spec.outputs.Api.pipe = [{ import: "../s#keep" }];
+		expect(noted(spec)).toEqual(["access_decided_in_code@outputs.Api"]);
+	});
+
+	test("the note of a pipe that is code leaves out what a select before it removed (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		spec.outputs.Api.pipe = [
+			{ transform: "select", options: { exclude: ["PurgeCommands.purge"] } },
+			{ import: "../s#keep" },
+		];
+		const all = derive(spec).notes.filter(
+			({ code }) => code === "access_decided_in_code",
+		);
+		const text = all.map(({ message }) => message).join(" ");
+		expect(text).not.toContain("Purge");
+	});
+
+	test("an output that requires an access refuses a derived use case at the use case (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		const found = validateSpec(spec as never).filter(
+			({ code }) => code === "access_required",
+		);
+		expect(found.map(({ path }) => path.join("."))).toEqual(["useCases.Purge"]);
+	});
+
+	test("is not told by an output that requires an access: it is an error there (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		expect(noted(spec)).toEqual([]);
+	});
+
 	test("is told of a use case with a route when another says its access (#466)", () => {
 		expect(noted(open(true))).toEqual(["served_without_access@useCases.Purge"]);
 	});
@@ -1006,6 +1186,22 @@ const canonical = (spec: Draft): Draft => {
 	return out;
 };
 
+/** What the recorded calls of a run leave in `afora.json`, for one that kept no copy of it. */
+function writtenBy(run: string): Draft | undefined {
+	const calls: Draft[] = readSpec(`${run}/tool-calls.json`) as Draft[];
+	let spec: Draft | undefined;
+	for (const { tool, arguments: args } of calls) {
+		if (tool === "afora_spec_write") spec = structuredClone(args.spec);
+		if (!spec || !/^afora_spec_(?:upsert|remove)$/.test(tool)) continue;
+		const collection = Object.entries(KIND_OF).find(
+			([, kind]) => kind === args.kind,
+		)?.[0] as string;
+		spec[collection] = { ...spec[collection], [args.name]: args.declaration };
+		if (tool === "afora_spec_remove") delete spec[collection][args.name];
+	}
+	return spec;
+}
+
 describe("the recorded runs", () => {
 	test("the run left out is refused, and only for its query (#459)", () => {
 		const spec = JSON.parse(
@@ -1020,11 +1216,53 @@ describe("the recorded runs", () => {
 	});
 
 	test("derive(minimize(spec)) equals normalize(spec) for every run (#466)", () => {
-		for (const [path, spec] of runs) {
-			expect([path, canonical(derivedOf(minimize(spec)))]).toEqual([
-				path,
+		const folder = "examples/agent-built/runs";
+		const kept = new Map(runs);
+		const unwritten: string[] = [];
+		let smaller = 0;
+		for (const run of readdirSync(join(root, folder)).sort()) {
+			if (run === REFUSED) continue;
+			const path = `${folder}/${run}`;
+			const spec = kept.get(`${path}/afora.json`) ?? writtenBy(path);
+			if (spec === undefined) {
+				unwritten.push(run);
+				continue;
+			}
+			expect([run, validateSpec(spec as Spec, {}, options)]).toEqual([run, []]);
+			const minimal = minimize(spec);
+			expect([run, canonical(derivedOf(minimal))]).toEqual([
+				run,
 				canonical(spec),
 			]);
+			if (JSON.stringify(minimal).length < JSON.stringify(spec).length) {
+				smaller++;
+			}
+		}
+		// Two runs stopped before they wrote a spec: there is nothing to check.
+		expect(unwritten).toEqual([
+			"2026-12-15T03-30-32-claude-sonnet-5-5-b3-memory-5",
+			"2026-12-15T03-31-23-claude-sonnet-5-5-b2-memory-4",
+		]);
+		// The others list actions nothing in their spec uses, which are theirs to keep.
+		expect(smaller).toBeGreaterThan(runs.length / 2);
+	});
+
+	test("every derived value is in the spec and comes from a part of it, for every run (#466)", () => {
+		for (const [path, spec] of runs) {
+			const { spec: complete, derived } = derive(strip(spec));
+			expect([path, derived.length > 0]).toEqual([path, true]);
+			for (const { path: at, value, from } of derived) {
+				expect([path, at, valueAt(complete as Draft, at)]).toEqual([
+					path,
+					at,
+					value,
+				]);
+				expect([path, at, from.length > 0]).toEqual([path, at, true]);
+				for (const origin of from) {
+					const there = valueAt(complete as Draft, origin) !== undefined;
+					expect([path, at, origin, there]).toEqual([path, at, origin, true]);
+				}
+			}
 		}
 	});
 

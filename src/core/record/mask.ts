@@ -102,7 +102,21 @@ function maskField(
 			return sensitive ? maskAll(json) : json;
 		}
 	}
-	if (recordFieldOf(field)) {
+	const record = recordFieldOf(field);
+	if (record) {
+		// Not a record but its JSON: a stored answer that a transform copied.
+		if (typeof (value as { toJSON?: unknown } | null)?.toJSON !== "function") {
+			if (typeof value !== "object" || value === null) return value;
+			const { blueprint } = record.record;
+			return sensitive
+				? maskAll(value)
+				: maskCollection(
+						blueprint.properties,
+						value as Readonly<Record<string, unknown>>,
+						sensitiveKeysOf(blueprint),
+						true,
+					);
+		}
 		const json = (value as { toJSON(): unknown }).toJSON();
 		return sensitive ? maskAll(json) : json;
 	}

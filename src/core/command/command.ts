@@ -1,6 +1,12 @@
 import { isBlueprint } from "../blueprint/is-blueprint";
 import type { IBlueprintCollection } from "../blueprint/types/blueprint.interface";
 import { boundDeliveries, deliveriesIn } from "../delivery/bound";
+import type { CurrentDeliveryInfo } from "../delivery/current";
+import {
+	holdsDeliveries,
+	subscriptionsOfCommand,
+} from "../delivery/subscribed";
+import type { DeliveryDraft } from "../delivery/types/delivery.interface";
 import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import type { EntityEvent } from "../entity/event";
 import {
@@ -41,9 +47,11 @@ import { isUseCaseCatalog } from "../use-case/plugin-catalog";
 import {
 	applicationReplacementsOf,
 	type CallOrigin,
+	CurrentDeliveryKey,
 	type ExecutionScope,
 	OriginKey,
 	ScopeKey,
+	SettleKey,
 	StatusKey,
 } from "../use-case/scope";
 import { serviceFactoriesOf } from "../use-case/service";
@@ -64,6 +72,7 @@ import {
 	InvalidCommandEnvironment,
 	UnknownCommandOperation,
 } from "./exceptions";
+import { boundIdempotency, type CallOutcome } from "./idempotency";
 import type {
 	AnyCommand,
 	CommandBuilder,
@@ -105,14 +114,14 @@ export function commandTransactionProvider(
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /**
- * The providers of every repository the use cases reach, and of `deliveries`,
- * with the names of the repositories. With `declared`, only the providers the repositories
+ * The providers of every repository the use cases reach, and of those `bound`
+ * to the command, with the names of the repositories. With `declared`, only the providers the repositories
  * declared: the others are bound later by an application.
  */
 function repositoryProvidersOf(
 	useCases: CommandUseCases,
 	declared: boolean,
-	deliveries: object | undefined,
+	bound: readonly (object | undefined)[],
 ): Map<IRepositoryProvider, string[]> {
 	const providers = new Map<IRepositoryProvider, string[]>();
 	const seen = new Set<unknown>();
@@ -148,8 +157,10 @@ function repositoryProvidersOf(
 		}
 	};
 	for (const UseCase of Object.values(useCases)) visit(UseCase);
-	const stored = findState(deliveries);
-	if (stored) add(stored);
+	for (const repository of bound) {
+		const stored = findState(repository);
+		if (stored) add(stored);
+	}
 	return providers;
 }
 
@@ -162,9 +173,9 @@ function transactionProviderOf(
 	name: string,
 	useCases: CommandUseCases,
 	declared = false,
-	deliveries?: object,
+	bound: readonly (object | undefined)[] = [],
 ): IRepositoryProvider | undefined {
-	const providers = repositoryProvidersOf(useCases, declared, deliveries);
+	const providers = repositoryProvidersOf(useCases, declared, bound);
 	const invalid = (reason: string, repositories: readonly string[]): never => {
 		throw new InvalidCommandDeclaration({
 			source: name,
@@ -419,15 +430,22 @@ function declareCommand<
 	const providerOfCall = (): IRepositoryProvider | undefined => {
 		if (!transaction) return undefined;
 		if (resolved === undefined) {
+			// Those of its event policy, of the jobs its use cases enqueue or of
+			// the subscriptions to what it may raise.
 			const deliveries =
-				inTransaction === undefined ? undefined : boundDeliveries(command);
+				subscriptionsOfCommand(command)?.stores === false
+					? undefined
+					: boundDeliveries(command);
 			if (inTransaction !== undefined && deliveries === undefined) {
 				invalid(
 					`The event policy ${(events as { readonly name: string }).name} stores deliveries: run the command of an application that declares delivery (applicationOf({ delivery })).`,
 				);
 			}
 			resolved = {
-				provider: transactionProviderOf(source, useCases, false, deliveries),
+				provider: transactionProviderOf(source, useCases, false, [
+					deliveries,
+					boundIdempotency(command)?.repository,
+				]),
 			};
 		}
 		return resolved.provider;
@@ -439,8 +457,9 @@ function declareCommand<
 	 * Steps 1 to 5: validates, runs (in a transaction if declared) and drains
 	 * the events. With a tracer, the span of the call starts before the
 	 * validation; `keepSpan` leaves it open on success for `run`, which ends it
-	 * after the policy. With `applies`, what the policy stores in the
-	 * transaction is written before the commit: `execute` applies no policy.
+	 * after the policy. With `applies`, what the policy and the subscriptions
+	 * store in the transaction is written before the commit: `execute` applies
+	 * no policy. `late` are the deliveries of subscriptions no transaction holds.
 	 */
 	const perform = async (
 		op: string,
@@ -451,6 +470,8 @@ function declareCommand<
 					env?: unknown;
 					replace?: unknown;
 					[OriginKey]?: CallOrigin;
+					[CurrentDeliveryKey]?: CurrentDeliveryInfo;
+					[SettleKey]?: (outcome: CallOutcome) => Promise<void>;
 			  }
 			| undefined,
 		keepSpan: boolean,
@@ -459,6 +480,7 @@ function declareCommand<
 		value: unknown;
 		status: number | undefined;
 		events: EntityEvent[];
+		late: readonly DeliveryDraft[];
 		context: unknown;
 		env: () => Readonly<Record<string, unknown>>;
 		logger: ILogger;
@@ -529,11 +551,23 @@ function declareCommand<
 					: overrides.byEnvironment;
 			// The services of the call, made once for every use case it runs.
 			const services = serviceFactoriesOf(UseCase) !== undefined;
+			const delivery = options?.[CurrentDeliveryKey];
+			const subscribed = subscriptionsOfCommand(command);
+			const storesEvent = !applies
+				? undefined
+				: inTransaction !== undefined
+					? () => true
+					: subscribed?.hears;
+			// Who calls: for the services, and for the steps that check a scope.
+			const origin = options?.[OriginKey];
 			if (
 				!environmentsOfCall &&
 				!logger &&
 				!tracer &&
 				!services &&
+				!delivery &&
+				!storesEvent &&
+				!origin &&
 				!replacements
 			) {
 				return scope;
@@ -545,15 +579,10 @@ function declareCommand<
 				...(environmentsOfCall ? { environments: environmentsOfCall } : {}),
 				...(logger ? { logger } : {}),
 				...(tracer ? { tracer, ...(span ? { span } : {}) } : {}),
-				...(services
-					? {
-							services: new Map(),
-							context: callContext,
-							...(options?.[OriginKey] === undefined
-								? {}
-								: { origin: options[OriginKey] }),
-						}
-					: {}),
+				...(delivery ? { delivery } : {}),
+				...(storesEvent ? { storesEvent } : {}),
+				...(origin ? { origin } : {}),
+				...(services ? { services: new Map(), context: callContext } : {}),
 			};
 		};
 		const env = () =>
@@ -587,7 +616,24 @@ function declareCommand<
 					}) as CommandTransactionInfo,
 				);
 			}
-			return { value, status: executionStatusOf(useCase), events };
+			let late = applies
+				? (subscriptionsOfCommand(command)?.draftsOf(events, op) ?? [])
+				: [];
+			if (late.length > 0 && holdsDeliveries(command, scope)) {
+				await deliveriesIn(
+					boundDeliveries(command) as DeliveryRepository,
+					scope,
+				).write(late);
+				late = [];
+			}
+			const status = executionStatusOf(useCase);
+			await options?.[SettleKey]?.({
+				value,
+				status,
+				transaction: declared,
+				logger,
+			});
+			return { value, status, events, late };
 		};
 		const provider = providerOfCall();
 		const started = clock();
@@ -671,6 +717,7 @@ function declareCommand<
 				value,
 				status,
 				events: raised,
+				late,
 				context: callContext,
 				env,
 				logger,
@@ -686,6 +733,7 @@ function declareCommand<
 			const call = {
 				operation: op,
 				raised,
+				late,
 				context: callContext,
 				env,
 				logger,
@@ -787,18 +835,81 @@ function eventInfoOf(
 	};
 }
 
-/** Step 6: what the command does with the events of a call that succeeded. */
+/** What the steps after a call that succeeded read of it. */
+interface SucceededCall {
+	readonly operation: string;
+	readonly raised: readonly EntityEvent[];
+	readonly late: readonly DeliveryDraft[];
+	readonly context: unknown;
+	readonly env: () => Readonly<Record<string, unknown>>;
+	readonly logger: ILogger;
+}
+
+/**
+ * Step 6: stores the deliveries no transaction held, then applies the event
+ * policy. Each runs even when the other fails, and what failed is thrown.
+ */
 async function applyPolicy(
 	command: AnyCommand,
 	policy: CommandEvents,
 	onEventError: CommandEventErrorHandler | undefined,
-	call: {
-		readonly operation: string;
-		readonly raised: readonly EntityEvent[];
-		readonly context: unknown;
-		readonly env: () => Readonly<Record<string, unknown>>;
-		readonly logger: ILogger;
-	},
+	call: SucceededCall,
+): Promise<void> {
+	const { operation, raised, late } = call;
+	if (late.length === 0) {
+		return handleEvents(command, policy, onEventError, call);
+	}
+	const source = `${command.commandName}.${operation}`;
+	const subscriptions = [...new Set(late.map(({ target }) => target))];
+	writeLog(call.logger, "warn", "subscription-not-atomic", {
+		command: source,
+		subscriptions,
+	});
+	let failure: { readonly cause: unknown } | undefined;
+	// First, so that a handler that fails leaves the subscriptions stored.
+	try {
+		await deliveriesIn(
+			boundDeliveries(command) as DeliveryRepository,
+			undefined,
+		).write(late);
+	} catch (cause) {
+		failure = { cause };
+	}
+	if (failure === undefined) {
+		return handleEvents(command, policy, onEventError, call);
+	}
+	let { cause } = failure;
+	let handled = policy === "manual" ? 0 : raised.length;
+	let remaining = raised.length - handled;
+	try {
+		await handleEvents(command, policy, onEventError, call);
+	} catch (error) {
+		cause = new AggregateError(
+			[cause, error],
+			"The deliveries could not be stored, and the event policy failed.",
+		);
+		({ handled, remaining } = (
+			error as {
+				readonly details: {
+					readonly handled: number;
+					readonly remaining: number;
+				};
+			}
+		).details);
+	}
+	throw new CommandEventFailed({
+		source,
+		cause,
+		details: { operation, handled, remaining, subscriptions },
+	});
+}
+
+/** What the event policy of the command does with the events of a call; fails with `CommandEventFailed`. */
+async function handleEvents(
+	command: AnyCommand,
+	policy: CommandEvents,
+	onEventError: CommandEventErrorHandler | undefined,
+	call: SucceededCall,
 ): Promise<void> {
 	const { operation, raised } = call;
 	const source = `${command.commandName}.${operation}`;

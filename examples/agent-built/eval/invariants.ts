@@ -11,6 +11,10 @@
  * described without listing the guarantees: the same checks apply.
  */
 
+import { BRIEF_VERSIONS, type BriefVersion, briefEntry } from "./briefs.ts";
+
+export { BRIEF_VERSIONS, BRIEFS_TEXT, type BriefVersion } from "./briefs.ts";
+
 /** A fetch-like handler: `app.fetch` of a Hono app, or anything with that shape. */
 export type Handler = (request: Request) => Response | Promise<Response>;
 
@@ -25,9 +29,6 @@ export const INVARIANTS = {
 export type Invariant = keyof typeof INVARIANTS;
 export const INVARIANT_IDS = Object.keys(INVARIANTS) as Invariant[];
 
-/** The versions of the brief: BRIEF.v1.md, BRIEF.md and BRIEF.v3.md. */
-export type BriefVersion = 1 | 2 | 3;
-export const BRIEF_VERSIONS: readonly BriefVersion[] = [1, 2, 3];
 export const CURRENT_BRIEF: BriefVersion = 2;
 
 /** Whether `value` names a version of the brief. */
@@ -36,9 +37,8 @@ export const isBriefVersion = (value: unknown): value is BriefVersion =>
 
 /** The invariants a run of this version of the brief is checked for. */
 export function invariantsOf(brief: BriefVersion): Invariant[] {
-	return brief === 1
-		? INVARIANT_IDS.filter((id) => id !== "ownership")
-		: INVARIANT_IDS;
+	const { without = [] } = briefEntry(brief);
+	return INVARIANT_IDS.filter((id) => !without.includes(id));
 }
 
 /**
@@ -181,6 +181,27 @@ export async function evaluate(
 	brief: BriefVersion = CURRENT_BRIEF,
 	{ checks: version = CURRENT_CHECKS }: EvaluateOptions = {},
 ): Promise<Evaluation> {
+	const { scenario } = briefEntry(brief);
+	const checks = scenario
+		? await scenario(handler, { checks: version })
+		: await ticketsScenario(handler, brief, version);
+	const passed = Object.fromEntries(
+		invariantsOf(brief).map((id) => {
+			const own = checks.filter((c) => c.invariant === id);
+			// An invariant a scenario of its own never probed was not seen to hold.
+			const probed = scenario === undefined || own.length > 0;
+			return [id, probed && own.every((c) => c.ok)];
+		}),
+	) as Partial<Record<Invariant, boolean>>;
+	return { brief, checks, passed };
+}
+
+/** The probes of the tickets API of briefs 1 to 3. */
+async function ticketsScenario(
+	handler: Handler,
+	brief: BriefVersion,
+	version: ChecksVersion,
+): Promise<readonly Check[]> {
 	// briefs 2 and 3 share the contract: tokens and owners
 	const v2 = brief >= 2;
 	/** Whether the event belongs to the organizer `id`, as this version of the checks reads it. */
@@ -855,13 +876,7 @@ export async function evaluate(
 		);
 	}
 
-	const passed = Object.fromEntries(
-		invariantsOf(brief).map((id) => [
-			id,
-			checks.filter((c) => c.invariant === id).every((c) => c.ok),
-		]),
-	) as Partial<Record<Invariant, boolean>>;
-	return { brief, checks, passed };
+	return checks;
 }
 
 /** What a response shows of a secret: a password sent, a hash, or a secret key that is not masked. */

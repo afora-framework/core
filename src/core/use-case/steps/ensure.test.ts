@@ -8,14 +8,14 @@ import {
 	inMemoryProvider,
 	RepositoryEntityNotFound,
 	repositoryOf,
-	useCaseOf,
 } from "../../../index";
 import { isDeclaredException } from "../../exception/exception";
 import {
 	InvalidCredentials,
 	invalidStep,
+	RUNNERS,
+	type StepsRunner,
 	sample,
-	stepsCase,
 	UserAlreadyExists,
 } from "./steps.fixtures";
 
@@ -25,36 +25,36 @@ const Code = exceptionOf({
 	message: ({ code }: { code: number }) => `code ${code}`,
 });
 
-/** A use case that ensures `kind` of `value` (and `other`) and returns; `$nothing` is `undefined`. */
-function ensuring(
-	kind: string,
-	value: unknown,
-	other?: unknown,
-	extra: object = {},
-) {
-	return stepsCase({
-		errors: [InvalidCredentials, Code],
-		steps: [
-			{ run: "nothing", fn: () => undefined, as: "nothing" },
-			{
-				ensure: kind,
-				value,
-				...(other === undefined ? {} : { other }),
-				error: InvalidCredentials,
-				...extra,
-			},
-			{ return: {} },
-		],
-	});
-}
-
-const passes = async (Case: ReturnType<typeof ensuring>) =>
+const passes = async (Case: ReturnType<StepsRunner["stepsCase"]>) =>
 	(await new Case(sample).execute().then(
 		() => true,
 		() => false,
 	)) as boolean;
 
-describe("ensure", () => {
+describe.each(RUNNERS)("ensure, on %s", (_, { useCaseOf, stepsCase }) => {
+	/** A use case that ensures `kind` of `value` (and `other`) and returns; `$nothing` is `undefined`. */
+	function ensuring(
+		kind: string,
+		value: unknown,
+		other?: unknown,
+		extra: object = {},
+	) {
+		return stepsCase({
+			errors: [InvalidCredentials, Code],
+			steps: [
+				{ run: "nothing", fn: () => undefined, as: "nothing" },
+				{
+					ensure: kind,
+					value,
+					...(other === undefined ? {} : { other }),
+					error: InvalidCredentials,
+					...extra,
+				},
+				{ return: {} },
+			],
+		});
+	}
+
 	test("exists and absent treat undefined and null alike", async () => {
 		expect(await passes(ensuring("exists", "$input.name"))).toBe(true);
 		expect(await passes(ensuring("exists", "$nothing"))).toBe(false);
@@ -179,7 +179,7 @@ describe("ensure", () => {
 		});
 
 		test("ensure ordering kind with a non-comparable operand throws InvalidUseCaseStep invalid_comparison (#426)", async () => {
-			const thrown = async (Case: ReturnType<typeof ensuring>) =>
+			const thrown = async (Case: ReturnType<StepsRunner["stepsCase"]>) =>
 				new Case(sample).execute().then(
 					() => undefined,
 					(error) => error,

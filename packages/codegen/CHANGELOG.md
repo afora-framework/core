@@ -1,5 +1,24 @@
 # Changelog
 
+## 27.2.0-beta.2 — 2026-12-21
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- A job or a subscription whose use case requires a context key its command does not hand it is `missing_job_context` or `invalid_subscription`, and a `lease` or `backoff` duration over 100 years is `invalid_job` (#486, #202).
+- An `access.tenant` whose context key is not the one of the scoped repositories the use case reaches, or a use case reaching repositories scoped by two keys, is the issue `invalid_access`, as the core refuses it (#363).
+- `queues` and `jobs` in `afora.json`, the step `enqueue`, `$delivery` in steps, and the dependencies `"jobs.<name>"` and `"CurrentDelivery"`, all experimental, are validated, generated and extracted back (#486). Issues: `invalid_job`, `invalid_queue`, `job_conflict`, `missing_job_context`, `queue_conflict`, `sensitive_job_input`, `unknown_job` and `unknown_queue`. The types `JobSpec`, `QueueSpec` and `DurationSpec` are exported.
+- `schedules` in `afora.json`, experimental, is validated, generated and extracted back (#198). Issues: `invalid_schedule`, `missing_schedule_input`, `schedule_conflict` and `unknown_job`. The type `ScheduleSpec` is exported.
+- A use case that a job runs by its name is left out of the derived commands unless it has a `route` (`internal_use_case`). The note is also given for the use cases of a command that only subscriptions run, in place of `command_not_served` (#202).
+- The `access` of a use case takes `tenant: { context }`, beside `scopes`, and `ensure` takes `holds`, a scope of the caller (#363). Both round-trip. `tenant_from_header` is not given when the access checks the caller in that tenant. The new warning `holds_without_caller` is for an operation whose steps use `holds` while its access is absent or public.
+- `subscriptions` in `afora.json` (`{ "<name>": { "on", "run", "input"?, "context"?, "queue"? } }`, experimental): the operations that run when an event is raised. Validated, generated, extracted back and drawn in the diagram of events. New issue codes: `invalid_subscription`, `subscription_conflict`, `subscription_cycle`, `subscription_requires_transaction`, `unknown_event` and `unknown_operation`, and the warning `subscription_event_undeclared`. `SubscriptionSpec` is exported (#202).
+- `deriveSpec` and `checkSpec` give the note `use_case_not_served`: a use case that no command holds, when every output lists its `commands`, unless others call it and it has no `route` (#466).
+- `compileContract` compiles an HTTP contract into declarations, assumptions and questions; `InvalidContract` is a contract past its limits. The instructions `init` writes name `afora_from_contract` for a brief with HTTP routes (#467).
+- `compileContract` names every piece of a contract in an assumption, a question or `left`, and reads routes in lists, headings and tables with more columns (#467).
+- `compileContract` refuses a default outside the values of its key, finds secret names whatever separates their words, and keeps what a long quoted text says of a guarantee past the cut (#467).
+- `compileContract` tells each default of the line of an entity, or asks about one that does not fit its type; a cut quote says how much was cut (#467).
+- `catalog().useCases` lists `errors` among the `options` of each (#466).
+- `idempotent` on a use case and the top-level `idempotency` are validated, generated and extracted back (#371). Issues: `idempotency_conflict`, `invalid_idempotency`, `invalid_idempotent` and `missing_idempotency`.
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

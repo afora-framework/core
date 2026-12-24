@@ -150,7 +150,7 @@ export async function handler(_event: unknown, context: Context) {
 
 `repositoryOf({ entity, actions, deletion: "hard" | "soft" })` defaults to `"hard"`: deletion physically removes the stored row. With `"soft"`, deletion persists `deletedAt` through the provider's `update`. Finds and counts exclude these rows; unique values remain occupied. A relation pointing to a soft-deleted entity still loads it, deleted (`isDeleted` is true and it no longer changes): an order keeps its deleted product. Soft reads send `withDeleted: false` to the provider, and soft `delete` requires `update` instead of `remove`. `app.describe()` includes each repository's resolved `deletion` mode.
 
-The `restore` action brings a soft-deleted entity back: `await Posts.restore(post)` (or its id) reads the row with deleted ones included, clears `deletedAt`, stamps `updatedAt` and saves it through the provider's `update`, which must therefore clear a value that is left out. It gives a new entity, alive; the deleted instance stays as it is. An entity that is not deleted is given as it is stored, and an unknown id throws `RepositoryEntityNotFound`. Listing `restore` without `deletion: "soft"` throws `InvalidRepositoryDeclaration`.
+The `restore` action brings a soft-deleted entity back: `await Posts.restore(post)` (or its id) reads the row with deleted ones included, clears `deletedAt`, stamps `updatedAt` and saves it through the provider's `update`, which must therefore clear a value that is left out. It gives a new entity, alive; the deleted instance stays as it is. An entity that is not deleted is given as it is stored, and an unknown id throws `RepositoryEntityNotFound`. For a versioned entity, `restore(post, { version })` restores only that version, and throws `RepositoryConcurrencyConflict` for another; `delete(post, { version })` does the same. Listing `restore` without `deletion: "soft"` throws `InvalidRepositoryDeclaration`.
 
 **Concurrency.** `update` reads nothing: it writes the value the entity holds, so when two use cases load the same entity, change it and save it, the second write silently replaces the first. An entity declared with `versioned: true` (see [Entities](entities.md#versioned-entities)) prevents that with optimistic concurrency: it has a `version`, 1 when created, and `update` writes only when the stored `version` is still the one the entity was read with, storing the next one and moving the entity's `version` to it. When someone else wrote the entity in between, `update` throws `RepositoryConcurrencyConflict` (Repository layer, `details: { id, expected, actual? }`), which an output answers with 409; read the entity again and retry, or report the conflict.
 
@@ -175,7 +175,7 @@ await Docs.update(a!.change.title("A")); // stored as version 2; a.version is 2
 await Docs.update(b!.change.title("B")); // throws RepositoryConcurrencyConflict
 ```
 
-A soft `delete` and `restore` write through `update`, so they check and bump the version too, and so does `increment`. The provider must check versions, `capabilities.versioning` (`inMemoryProvider` and `@afora/drizzle` do): it gets `{ expectedVersion }` as the third argument of `update` and compares it in the same atomic step as the write. A versioned entity whose provider does not throws `InvalidRepositoryDeclaration` on its first write, not when declared, since the provider of an application may only be known once it starts. The check covers the time between the read and the write of one process; a version a client sends back (an HTTP `If-Match`) is up to the use case, which can compare it with the one it loads.
+A soft `delete` and `restore` write through `update`, so they check and bump the version too, and so does `increment`. The provider must check versions, `capabilities.versioning` (`inMemoryProvider` and `@afora/drizzle` do): it gets `{ expectedVersion }` as the third argument of `update` and compares it in the same atomic step as the write. A versioned entity whose provider does not throws `InvalidRepositoryDeclaration` on its first write, not when declared, since the provider of an application may only be known once it starts. The check covers the time between the read and the write of one process; a version a client sends back (an HTTP `If-Match`) is an input of the standard use cases ([The version a change expects](std-use-cases.md#the-version-a-change-expects)); a use case written by hand compares it with the one it loads.
 
 **Increment.** `increment(idOrEntity, deltas, options?)` adds numbers to keys of the stored entity in one atomic write, so concurrent calls lose nothing (an `update` would read, add and write, and two calls would lose one increment). It takes only keys of the entity's `change` list that hold a number, checked by type and at runtime (`InvalidRepositoryIncrement`, with an issue for each key, answered with 400), stamps `updatedAt`, bumps the `version` of a versioned entity, queues `onUpdate` and gives the entity as stored.
 
@@ -224,6 +224,7 @@ import type {
 	ProviderIncrementOptions,
 	ProviderMigrationResult,
 	ProviderQuery,
+	ProviderRemoveOptions,
 	ProviderUpdateOptions,
 	RepositoryContext,
 	RepositoryData,
@@ -250,7 +251,11 @@ interface Provider<Environment = unknown> {
 		data: RepositoryData,
 		options?: ProviderUpdateOptions, // { expectedVersion?: number }, capabilities.versioning
 	): Promise<void>;
-	remove(context: RepositoryContext<Environment>, id: IdValue): Promise<void>;
+	remove(
+		context: RepositoryContext<Environment>,
+		id: IdValue,
+		options?: ProviderRemoveOptions, // { expectedVersion?: number }, capabilities.versioning
+	): Promise<void>;
 	count(
 		context: RepositoryContext<Environment>,
 		query?: ProviderQuery,
@@ -277,7 +282,7 @@ interface Provider<Environment = unknown> {
 
 `context.name` is `<entity name>Repository`, and a provider that keeps one table or collection for each entity keys it by that name or by `recordNameOf(context.entity)`, not by `context.entity.name`: the name of a class changes when the code is minified, and the name declared with `entityOf(blueprint, { name: "User" })` does not (see [Records](records.md)).
 
-A provider that sets `capabilities.versioning` honors `options.expectedVersion` on `update`: it writes only when the stored `version` equals it, in the same atomic step, and throws `RepositoryConcurrencyConflict` otherwise (`RepositoryEntityNotFound` still for an unknown id). One that sets `capabilities.atomic` has `increment`: it adds each delta to its key (a missing value counts as 0) and stores `options.set` (the repository sends `updatedAt`) in one atomic write on a row that is not soft-deleted, and gives the row as stored; when the id holds none it inserts `options.create` as it is, or throws `RepositoryEntityNotFound` without it, and an insert that races with another one still adds the deltas. For an entity that expires (`context.expiry`), a row expired at `options.now` counts as absent, and `create` replaces it. A versioned entity's `version` is one of the deltas, so an increment makes a later `update` with the old version conflict.
+A provider that sets `capabilities.versioning` honors `options.expectedVersion` on `update`: it writes only when the stored `version` equals it, in the same atomic step, and throws `RepositoryConcurrencyConflict` otherwise (`RepositoryEntityNotFound` still for an unknown id). A hard `delete` with a version gives it to `remove` the same way; a provider whose `remove` does not read it removes the row whatever its version, as before. One that sets `capabilities.atomic` has `increment`: it adds each delta to its key (a missing value counts as 0) and stores `options.set` (the repository sends `updatedAt`) in one atomic write on a row that is not soft-deleted, and gives the row as stored; when the id holds none it inserts `options.create` as it is, or throws `RepositoryEntityNotFound` without it, and an insert that races with another one still adds the deltas. For an entity that expires (`context.expiry`), a row expired at `options.now` counts as absent, and `create` replaces it. A versioned entity's `version` is one of the deltas, so an increment makes a later `update` with the old version conflict.
 
 A provider that sets `capabilities.generatedIds` assigns the ids of entities declared with `Serial` ([Entities](entities.md#ids-the-database-assigns)): `create` gives `insert` the row without `id`, and the provider stores it with the id the database assigns (an auto-increment, `serial` or identity column) and gives it back as `{ id }`, a number. Every other insert has an `id` and gives nothing. A repository with `create` over a provider without the capability throws `UnsupportedIdentity` (when declared, when an application binds it, or on `app.start()` for a provider made on start), and so does `create` when the provider gives no id.
 
@@ -617,6 +622,8 @@ await AuditEvents.count({ withExpired: true }); // every stored event
 - Writes do not look at the date: `update` and `delete` of an expired entity you hold work as for any other, but `delete(id)` and `restore(id)` read the row first, so an expired one is not found (`RepositoryEntityNotFound`).
 - The provider must leave expired records out, `capabilities.expiry` (`inMemoryProvider` and `@afora/drizzle` do); otherwise every read throws `InvalidRepositoryQuery`. Writes work without it.
 - Records are only left out, not removed: purge them in the database (a TTL, a scheduled `DELETE`).
+
+The keys of [idempotent operations](idempotency.md) are records of this kind, in a repository of their own.
 
 ## Reading older rows
 

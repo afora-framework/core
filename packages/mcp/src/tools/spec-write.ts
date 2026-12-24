@@ -16,7 +16,7 @@ import {
 export const aforaSpecWriteTool: ToolDefinition = {
 	name: "afora_spec_write",
 	description:
-		"Replaces the whole afora.json with `spec`; an invalid spec is not written. Use it to create the spec in one go, set its top-level keys (provider, providers, services, log, publishers, delivery) or save one from afora_extract; with `path`, it replaces a spec the root extends.",
+		"Replaces the whole afora.json with `spec`; an invalid spec is not written. Use it to create the spec in one go, set its top-level keys (provider, providers, services, log, publishers, delivery, queues, jobs, schedules) or save one from afora_extract; with `path`, it replaces a spec the root extends.",
 	inputSchema: {
 		type: "object",
 		properties: {

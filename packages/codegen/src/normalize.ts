@@ -5,7 +5,10 @@ import { eventListsOf } from "./entity-events";
 import { canonicalExpires } from "./entity-expires";
 import { canonicalEntitySchema } from "./entity-schema";
 import { flagOf } from "./graph";
+import { canonicalIdempotency } from "./idempotency";
+import { canonicalJobs } from "./jobs";
 import { type Field, parseField } from "./model";
+import { canonicalSchedules } from "./schedules";
 import { type Scope, scopeOf } from "./scope";
 import { isListResponseSpec, isObject } from "./spec/field";
 import {
@@ -17,6 +20,7 @@ import {
 	type Spec,
 	type SpecIssue,
 } from "./spec/types";
+import { canonicalSubscriptions } from "./subscriptions";
 import { errorNameOf } from "./use-case";
 
 type Json = Record<string, unknown>;
@@ -365,9 +369,9 @@ function canonicalGenericOptions(options: Json): Json {
 }
 
 /**
- * The `route` and `access` of a use case as `useCaseOf` keeps them: the
+ * The `route`, `access` and `idempotent` of a use case as `useCaseOf` keeps them: the
  * method and the header names in lower case, the keys in one order, and no
- * `public: false`.
+ * `public: false` nor `idempotent: false`.
  */
 function canonicalRouting(value: Json): Json {
 	const out: Json = {};
@@ -406,8 +410,15 @@ function canonicalRouting(value: Json): Json {
 						...(access.context === undefined
 							? {}
 							: { context: access.context }),
+						...(access.tenant === undefined ? {} : { tenant: access.tenant }),
 					};
 	} else if (access !== undefined) out.access = access;
+	if (value.idempotent !== undefined && value.idempotent !== false) {
+		out.idempotent = value.idempotent;
+	}
+	if (value.versioned !== undefined && value.versioned !== false) {
+		out.versioned = value.versioned;
+	}
 	return out;
 }
 
@@ -513,6 +524,9 @@ function canonicalOutput(value: Json): Json {
 		...(isObject(value.statuses) && Object.keys(value.statuses).length > 0
 			? { statuses: { ...value.statuses } }
 			: {}),
+		...(isObject(value.access) && value.access.required === true
+			? { access: { required: true } }
+			: {}),
 		pipe: Array.isArray(value.pipe) ? value.pipe.map(canonicalPipeEntry) : [],
 	};
 }
@@ -587,6 +601,12 @@ export function normalizeComplete(
 	}
 	const delivery = canonicalDelivery(spec.delivery);
 	if (delivery !== undefined) out.delivery = delivery;
+	const idempotency = canonicalIdempotency(spec.idempotency);
+	if (idempotency !== undefined) out.idempotency = idempotency;
+	Object.assign(out, canonicalJobs(spec), canonicalSchedules(spec));
+	Object.assign(out, canonicalJobs(spec));
+	const subscriptions = canonicalSubscriptions(spec.subscriptions);
+	if (subscriptions !== undefined) out.subscriptions = subscriptions;
 	// Services by name in order; a service of the catalog without empty options.
 	if (isObject(spec.services) && Object.keys(spec.services).length > 0) {
 		out.services = Object.fromEntries(

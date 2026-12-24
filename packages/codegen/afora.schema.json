@@ -337,7 +337,206 @@
 				}
 			},
 			"additionalProperties": false,
-			"description": "Where outboxEvents stores events; provider is a key of providers."
+			"description": "Where outboxEvents and subscriptions store events; provider is a key of providers."
+		},
+		"idempotency": {
+			"type": "object",
+			"properties": {
+				"provider": {
+					"type": "string"
+				},
+				"retention": {
+					"type": "object",
+					"patternProperties": {
+						"^(days|hours|minutes|seconds)$": {
+							"type": "number",
+							"exclusiveMinimum": 0
+						}
+					},
+					"additionalProperties": false,
+					"minProperties": 1,
+					"description": "1 minute to 100 years; default 1 day."
+				}
+			},
+			"additionalProperties": false,
+			"description": "Where idempotent use cases keep answers; provider is a key of providers."
+		},
+		"queues": {
+			"type": "object",
+			"patternProperties": {
+				"^.+$": {
+					"type": "object",
+					"properties": {
+						"concurrency": {
+							"type": "integer",
+							"minimum": 1
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"additionalProperties": false,
+			"description": "How many jobs of each run at once per process; default 5."
+		},
+		"jobs": {
+			"type": "object",
+			"patternProperties": {
+				"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+					"type": "object",
+					"required": ["run"],
+					"properties": {
+						"run": {
+							"type": "string",
+							"description": "A use case, or \"<Command>.<operation>\"."
+						},
+						"queue": {
+							"type": "string",
+							"default": "default"
+						},
+						"maxAttempts": {
+							"type": "integer",
+							"minimum": 1,
+							"default": 10
+						},
+						"lease": {
+							"type": "object",
+							"patternProperties": {
+								"^(days|hours|minutes|seconds)$": {
+									"type": "number",
+									"exclusiveMinimum": 0
+								}
+							},
+							"additionalProperties": false,
+							"minProperties": 1,
+							"description": "The longest one attempt takes; default 5 minutes."
+						},
+						"backoff": {
+							"type": "object",
+							"properties": {
+								"first": {
+									"type": "object",
+									"patternProperties": {
+										"^(days|hours|minutes|seconds)$": {
+											"type": "number",
+											"exclusiveMinimum": 0
+										}
+									},
+									"additionalProperties": false,
+									"minProperties": 1,
+									"description": "Default 10 seconds."
+								},
+								"factor": {
+									"type": "number",
+									"minimum": 1,
+									"default": 2
+								},
+								"max": {
+									"type": "object",
+									"patternProperties": {
+										"^(days|hours|minutes|seconds)$": {
+											"type": "number",
+											"exclusiveMinimum": 0
+										}
+									},
+									"additionalProperties": false,
+									"minProperties": 1,
+									"description": "Default 1 hour."
+								}
+							},
+							"additionalProperties": false
+						},
+						"context": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"description": "The context of a run, which no user gives; \"$input.<key>\" takes a required key of the input."
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"additionalProperties": false,
+			"description": "Use cases run later, by name. Needs delivery. The step \"enqueue\", or a dependency \"jobs.<name>\" in code, asks for one."
+		},
+		"schedules": {
+			"type": "object",
+			"patternProperties": {
+				"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+					"type": "object",
+					"required": ["job"],
+					"properties": {
+						"job": {
+							"type": "string",
+							"description": "A key of jobs."
+						},
+						"every": {
+							"type": "object",
+							"patternProperties": {
+								"^(days|hours|minutes|seconds)$": {
+									"type": "number",
+									"exclusiveMinimum": 0
+								}
+							},
+							"additionalProperties": false,
+							"minProperties": 1,
+							"description": "1 minute to 365 days, counted from 1970 in UTC."
+						},
+						"cron": {
+							"type": "string",
+							"description": "Five fields, in UTC: \"0 3 * * *\"."
+						},
+						"input": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"description": "The input of every run."
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"additionalProperties": false,
+			"description": "When jobs are enqueued by themselves: every or cron."
+		},
+		"subscriptions": {
+			"type": "object",
+			"patternProperties": {
+				"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+					"type": "object",
+					"required": ["on", "run"],
+					"properties": {
+						"on": {
+							"type": "string",
+							"description": "\"<Entity>.<event>\"."
+						},
+						"run": {
+							"type": "string",
+							"description": "\"<Command>.<operation>\"."
+						},
+						"input": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							}
+						},
+						"context": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							}
+						},
+						"queue": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"additionalProperties": false,
+			"description": "Operations run when an event is raised, by name (kept between deploys): { \"confirmOnPaid\": { \"on\": \"Payment.paid\", \"run\": \"Bookings.confirm\", \"input\": { \"paymentId\": \"$event.id\" } } }. \"$event.<key>\" is a key of the entity; context is written the same way. Needs delivery, and transaction: true on the commands that raise the event."
 		},
 		"services": {
 			"type": "object",
@@ -1826,7 +2025,7 @@
 					"properties": {
 						"layer": {
 							"type": "string",
-							"description": "One of the exception layers: schema, property, blueprint, record, entity, use-case, repository, environment, event, command, application, output, interface, service (see afora_catalog)."
+							"description": "One of: schema, property, blueprint, record, entity, use-case, repository, environment, event, command, application, output, interface, service."
 						},
 						"message": {
 							"type": "string",
@@ -2106,6 +2305,18 @@
 														}
 													},
 													"description": "Context keys filled from the caller, over what the request sent: \"subject\", \"scopes\" or \"claims.<name>\"."
+												},
+												"tenant": {
+													"type": "object",
+													"required": ["context"],
+													"properties": {
+														"context": {
+															"type": "string",
+															"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+														}
+													},
+													"additionalProperties": false,
+													"description": "The scopes may be held in the tenant this context key gives, or everywhere. Needs scopes."
 												}
 											},
 											"additionalProperties": false,
@@ -2113,6 +2324,16 @@
 										}
 									],
 									"description": "Who may call the use case through an output, enforced before it runs: a caller without it gets a 401 or a 403. Without access, nothing is checked."
+								},
+								"idempotent": {
+									"type": "boolean",
+									"default": false,
+									"description": "A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency."
+								},
+								"versioned": {
+									"type": "boolean",
+									"default": false,
+									"description": "Only on a contract with an input version: it also takes that version as If-Match."
 								},
 								"input": {
 									"anyOf": [
@@ -2210,7 +2431,7 @@
 											"type": "string"
 										}
 									},
-									"description": "Key -> name of a declared use case, repository or environment, a key of \"services\", or \"Logger\"."
+									"description": "Key -> name of a declared use case, repository or environment, a key of \"services\", \"jobs.<name>\", \"CurrentDelivery\" or \"Logger\"."
 								},
 								"errors": {
 									"type": "array",
@@ -2304,9 +2525,13 @@
 																			{
 																				"type": "string",
 																				"const": "false"
+																			},
+																			{
+																				"type": "string",
+																				"const": "holds"
 																			}
 																		],
-																		"description": "What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). The comparing kinds require `other`; the others refuse it."
+																		"description": "What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). `holds`: the caller has the scope `value`, in the tenant of `access.tenant` or everywhere. The comparing kinds require `other`; the others refuse it."
 																	},
 																	"value": {
 																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
@@ -2504,6 +2729,33 @@
 															},
 															{
 																"type": "object",
+																"required": ["enqueue", "input"],
+																"properties": {
+																	"enqueue": {
+																		"type": "string",
+																		"description": "A key of jobs."
+																	},
+																	"input": {
+																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+																	},
+																	"delay": {
+																		"description": "{ \"minutes\": 5 }. Not with at."
+																	},
+																	"at": {
+																		"description": "A date with its offset."
+																	},
+																	"key": {
+																		"description": "Stores it once per key."
+																	},
+																	"as": {
+																		"type": "string",
+																		"description": "Binds the result."
+																	}
+																},
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
 																"required": ["run", "fn"],
 																"properties": {
 																	"run": {
@@ -2582,7 +2834,7 @@
 																"additionalProperties": false
 															}
 														],
-														"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, run or return (exactly one, last)."
+														"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run or return (exactly one, last)."
 													},
 													"minItems": 1
 												}
@@ -2602,7 +2854,7 @@
 											"additionalProperties": false
 										}
 									],
-									"description": "{ \"steps\": [...] } (complete, no hand-written file) or { \"import\": \"./file.ts#Class\" } (a class extending the generated <Name>Base). Without it, the use case is a contract (contractOf): what a client calls, which no command runs."
+									"description": "Omitted, the use case is a contract (contractOf): what a client calls, which no command runs. { \"steps\": [...] } (complete, no hand-written file) or { \"import\": \"./file.ts#Class\" } (a class extending the generated <Name>Base)."
 								}
 							},
 							"additionalProperties": false
@@ -2625,7 +2877,7 @@
 									"patternProperties": {
 										"^[A-Za-z_$][A-Za-z0-9_$]*$": {}
 									},
-									"description": "Its options: \"as\" (the response key), \"owner\" ({ \"key\"?, \"context\" }; \"key\": \"id\" for an entity that is the caller, not for create and register), \"errors\" ({ \"notFound\" | \"conflict\" | \"invalid\" | \"owner\": an exception name }), and per use case \"omit\", \"values\", \"relations\" (create and register: { <key>: { \"shared\": true } } lets the input name an entity of another owner), \"takesTokenKeys\" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), \"set\", \"computed\" (create: a list of keys of the entity that the input does not take and that \"before\", which it needs, gives back; they may be required keys of the entity), \"where\" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), \"orderBy\", \"maxLimit\" (list: the largest limit, 100 by default), and \"token\" for login and refresh ({ \"secret\": { \"env\": \"NAME\" }, \"issuer\"?, \"audience\"?, \"expiresIn\"?, \"algorithm\"?, \"refresh\"?: { \"expiresIn\" }, \"scopes\"?, \"scopesFrom\"?, \"claims\"?, \"versionFrom\"?, \"rotate\"? }: login then answers a token; \"versionFrom\" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; \"rotate\": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { \"versionFrom\" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs \"owner\": { \"key\": \"id\", \"context\" }), \"sessions\" for login, refresh and logout (the name of a repository of an entity with the plugin \"session\", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); those that write also take \"before\" and \"after\" ({ \"import\": \"./file.ts#function\" }, run before and after the write), \"dependencies\" (key -> name of a use case, repository or environment, for them) and \"throws\" (the exceptions they throw, as in \"errors\")."
+									"description": "\"errors\" ({ \"notFound\" | \"conflict\" | \"invalid\" | \"owner\": an exception name }) and those of each in afora_catalog useCases: \"as\" (the response key), \"owner\" ({ \"key\"?, \"context\" }; \"key\": \"id\" for an entity that is the caller, not for create and register), and per use case \"omit\", \"values\", \"relations\" (create and register: { <key>: { \"shared\": true } } lets the input name an entity of another owner), \"takesTokenKeys\" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), \"set\", \"computed\" (create: a list of keys of the entity that the input does not take and that \"before\", which it needs, gives back; they may be required keys of the entity), \"where\" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), \"orderBy\", \"maxLimit\" (list: the largest limit, 100 by default), and \"token\" for login and refresh ({ \"secret\": { \"env\": \"NAME\" }, \"issuer\"?, \"audience\"?, \"expiresIn\"?, \"algorithm\"?, \"refresh\"?: { \"expiresIn\" }, \"scopes\"?, \"scopesFrom\"?, \"claims\"?, \"versionFrom\"?, \"rotate\"? }: login then answers a token; \"versionFrom\" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; \"rotate\": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { \"versionFrom\" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs \"owner\": { \"key\": \"id\", \"context\" }), \"sessions\" for login, refresh and logout (the name of a repository of an entity with the plugin \"session\", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); those that write also take \"before\" and \"after\" ({ \"import\": \"./file.ts#function\" }, run before and after the write), \"dependencies\" (key -> name of a use case, repository or environment, for them) and \"throws\" (the exceptions they throw, as in \"errors\")."
 								},
 								"description": {
 									"type": "string"
@@ -2879,6 +3131,18 @@
 														}
 													},
 													"description": "Context keys filled from the caller, over what the request sent: \"subject\", \"scopes\" or \"claims.<name>\"."
+												},
+												"tenant": {
+													"type": "object",
+													"required": ["context"],
+													"properties": {
+														"context": {
+															"type": "string",
+															"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+														}
+													},
+													"additionalProperties": false,
+													"description": "The scopes may be held in the tenant this context key gives, or everywhere. Needs scopes."
 												}
 											},
 											"additionalProperties": false,
@@ -2886,6 +3150,11 @@
 										}
 									],
 									"description": "Who may call the use case through an output, enforced before it runs: a caller without it gets a 401 or a 403. Without access, nothing is checked."
+								},
+								"idempotent": {
+									"type": "boolean",
+									"default": false,
+									"description": "A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency."
 								}
 							},
 							"additionalProperties": false,
@@ -3054,6 +3323,16 @@
 								}
 							},
 							"description": "HTTP-style status by exception name (declared or exported by @afora/core)."
+						},
+						"access": {
+							"type": "object",
+							"properties": {
+								"required": {
+									"type": "boolean",
+									"description": "With true, an operation whose use case declares no access is refused (access_required); { \"public\": true } says anyone may call it."
+								}
+							},
+							"additionalProperties": false
 						},
 						"pipe": {
 							"type": "array",

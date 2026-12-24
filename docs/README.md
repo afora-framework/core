@@ -105,6 +105,10 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Environments](environments.md)                      | Validated environment variables.                                                                           |
 | [Exceptions](exceptions.md)                          | Layers, `trace`, `guard`.                                                                                  |
 | [Deliveries](deliveries.md)                          | `app.deliveries`: running what is stored, retries, the lease, at least once, stopping. Experimental.       |
+| [Idempotency](idempotency.md)                        | `idempotent` and `Idempotency-Key`: a call sent again gets the first answer. Experimental.                 |
+| [Subscriptions](subscriptions.md)                    | `subscriptions`: an operation that runs when an event is raised, `$event`, what is checked. Experimental.  |
+| [Jobs](jobs.md)                                      | `jobs` and `queues`: running a use case later, `enqueue`, keys, delays, retries. Experimental.             |
+| [Schedules](schedules.md)                            | `schedules`: enqueuing a job by `every` or `cron`, in UTC, once per tick. Experimental.                    |
 | [Logging](logging.md)                                | `log` and log providers, the `Logger` dependency, `logFrom`; what afora logs.                              |
 | [Tracing](tracing.md)                                | `trace` and `@afora/otel`: the spans afora makes, their attributes, no value in any span.                  |
 | [Standard Schema](standard-schema.md)                | Hono, tRPC, TanStack Form, `safeParse`, `stripUndeclared`.                                                 |
@@ -157,6 +161,7 @@ Every export belongs to a tier, and the tier says where to import it from. [API 
 | adapters     | `@afora/core/adapters`     | Plumbing for sinks, providers and code generators: `IRepositoryProvider`, `sinkOf`, `problemOf`, `statusOf`, the `app.describe()` types. | yes    |
 | testing      | `@afora/core/testing`      | `providerContract` and `memoryPublisher`, for packages that implement a provider or a publisher.                                         | yes    |
 | experimental | `@afora/core/experimental` | Slicing, use case introspection such as `useCaseTargetOf`, and types cut before 27.0.                                                    | no     |
+| experimental | `@afora/core/steps`        | `stepsOf`, which runs the steps of a use case on a step engine.                                                                          | no     |
 | internal     | not exported               | Base classes (`AbstractEntity`...), runtime guards, constants of a rule.                                                                 | no     |
 
 Only stable (with its client entry), adapters and testing are the contract of [VERSIONING.md](../VERSIONING.md): before 27.0 a break there is marked **Breaking.** in the CHANGELOG with a Migration block (before and after), and from 27.0 on it waits for the next year's major. Experimental exports may change in any release, and internal code is not the API. Application code needs only `@afora/core`.

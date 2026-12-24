@@ -846,6 +846,17 @@ export const register = useCasePluginOf<"register", RegisterMaker>("register", {
 	},
 });
 
+/** Refuses `idempotent` for a use case that gives tokens: its answer would be stored. */
+function refuseIdempotent(
+	target: UseCaseTargetInfo,
+	options: Readonly<Record<string, unknown>>,
+): void {
+	if (options.idempotent !== true) return;
+	target.unavailable(
+		"idempotent stores the answer, and this one holds tokens: it cannot be idempotent",
+	);
+}
+
 /** Gives the authenticatable entity of an email, when the password matches. */
 export const login = useCasePluginOf<"login", LoginMaker>("login", {
 	description:
@@ -853,6 +864,7 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 	...authenticatable(["findByEmail"]),
 	compile: (target, options) => {
 		checkOptions(target, options, ["as", "token", "sessions"]);
+		refuseIdempotent(target, options);
 		const sessions = sessionsOf(target, options);
 		const tokens = tokensOf(target, options, "Login", sessions);
 		const invalid = errorOf(
@@ -1102,6 +1114,7 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 	requires: { actions: ["findById"] },
 	compile: (target, options) => {
 		checkOptions(target, options, ["token", "sessions"]);
+		refuseIdempotent(target, options);
 		const sessions = sessionsOf(target, options);
 		const tokens = tokensOf(target, options, "Refresh", sessions);
 		if (!tokens?.refresh) {
@@ -1200,6 +1213,7 @@ export const logout = useCasePluginOf<"logout", LogoutMaker>("logout", {
 		"Gives an empty token and refresh token: a route whose setCookie sends them removes the cookies. With token.versionFrom, it first adds 1 to the token version of the caller, so that no refresh token issued before refreshes; an access token stays valid until it expires. With sessions, it takes the refresh token and ends its session only. Experimental.",
 	compile: (target, options) => {
 		checkOptions(target, options, ["token", "owner", "sessions"]);
+		refuseIdempotent(target, options);
 		const sessions = sessionsOf(target, options);
 		const version = versionOptionOf(target, options, "logout");
 		const owner = version ? ownerOf(target, options) : undefined;

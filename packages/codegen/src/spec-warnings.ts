@@ -8,6 +8,7 @@ import { ENSURE_KINDS } from "./ensure-kinds";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
 import type { ResolvedSpec, SpecIssue } from "./spec/types";
+import { undeclaredEventsOf } from "./subscriptions";
 
 type Json = Record<string, unknown>;
 
@@ -192,11 +193,23 @@ function effectsOfSteps(
 	};
 }
 
+/** The context key whose tenant the caller must hold scopes in, when `access` asks for it. */
+function checkedTenantOf(access: unknown): unknown {
+	return isObject(access) &&
+		access.public !== true &&
+		Array.isArray(access.scopes) &&
+		access.scopes.length > 0 &&
+		isObject(access.tenant)
+		? access.tenant.context
+		: undefined;
+}
+
 /**
  * `tenant_from_header`: an operation that reaches a scoped repository, served
  * by a sink whose `context.headers` gives the context key of the scope, when
- * the `access.context` of the use case does not give it from the caller.
- * Whoever sends the request then chooses the tenant. It is right behind a
+ * the `access.context` of the use case does not give it from the caller and
+ * its `access.tenant` does not ask for scopes held in that tenant.
+ * Whoever sends the request then chooses the tenant, unchecked. It is right behind a
  * gateway that sets the header, so it is a warning.
  */
 function tenantsFromHeaders(
@@ -226,15 +239,61 @@ function tenantsFromHeaders(
 				const { access } = useCase.spec;
 				const filled =
 					isObject(access) && isObject(access.context) ? access.context : {};
+				const checked = checkedTenantOf(access);
 				const key = [...tenantContextsOf(useCase, scope)].find(
-					(found) => headers.has(found) && !Object.hasOwn(filled, found),
+					(found) =>
+						headers.has(found) &&
+						!Object.hasOwn(filled, found) &&
+						found !== checked,
 				);
 				const path = ["commands", held.name, "useCases", operation];
 				if (key === undefined || warnings.has(path.join("."))) continue;
 				warnings.set(path.join("."), {
 					path,
 					code: "tenant_from_header",
-					message: `"${useCase.name}" works in the tenant of the context key "${key}", which "${output}" takes from the header "${headers.get(key)}", so whoever sends the request chooses the tenant. Take it from the token: set "access": { "context": { "${key}": "claims.${key}" } } on "${useCase.name}", with the claim that holds it. Keep the header only behind a gateway that always sets it.`,
+					message: `"${useCase.name}" works in the tenant of the context key "${key}", which "${output}" takes from the header "${headers.get(key)}", so whoever sends the request chooses the tenant. Take it from the token: set "access": { "context": { "${key}": "claims.${key}" } } on "${useCase.name}", with the claim that holds it, or check the caller in it with "scopes" and "tenant": { "context": "${key}" }. Keep the header only behind a gateway that always sets it.`,
+				});
+			}
+		}
+	}
+	return [...warnings.values()];
+}
+
+/**
+ * `holds_without_caller`: an operation an output serves whose own steps ask
+ * for a scope of the caller (`ensure: "holds"`), when its use case has no
+ * `access` or a public one. The sinks authenticate only what declares an
+ * access, so the step never has a caller and always fails.
+ */
+function holdsWithoutCaller(
+	input: Json,
+	extended: Readonly<Record<string, ResolvedSpec>>,
+): SpecIssue[] {
+	if (!isObject(input.outputs)) return [];
+	const scope = scopeOf(input, extended, []);
+	const warnings = new Map<string, SpecIssue>();
+	for (const spec of Object.values(input.outputs)) {
+		if (!isObject(spec) || !Array.isArray(spec.commands)) continue;
+		for (const command of spec.commands) {
+			const held = scope.decls.get(String(command));
+			if (held?.kind !== "command" || !isObject(held.spec.useCases)) continue;
+			for (const [operation, name] of Object.entries(held.spec.useCases)) {
+				const useCase = scope.decls.get(String(name));
+				if (useCase?.kind !== "useCase") continue;
+				const { access, implementation } = useCase.spec;
+				if (isObject(access) && access.public !== true) continue;
+				const steps = isObject(implementation) ? implementation.steps : [];
+				if (
+					!Array.isArray(steps) ||
+					!steps.some((step) => isObject(step) && step.ensure === "holds")
+				) {
+					continue;
+				}
+				const path = ["commands", held.name, "useCases", operation];
+				warnings.set(path.join("."), {
+					path,
+					code: "holds_without_caller",
+					message: `"${useCase.name}" asks for a scope of the caller (ensure holds), and ${isObject(access) ? "its access is public" : "it has no access"}, so no output authenticates the call and the step always fails. Set "access": {} on "${useCase.name}", which asks for any authenticated caller, or list the "scopes" it needs.`,
 				});
 			}
 		}
@@ -249,7 +308,19 @@ export function warningsOf(
 ): SpecIssue[] {
 	const warnings: SpecIssue[] = [];
 	try {
-		if (isObject(input)) warnings.push(...tenantsFromHeaders(input, extended));
+		if (isObject(input)) {
+			warnings.push(
+				...tenantsFromHeaders(input, extended),
+				...holdsWithoutCaller(input, extended),
+			);
+		}
+	} catch {
+		// As below.
+	}
+	try {
+		if (isObject(input)) {
+			warnings.push(...undeclaredEventsOf(input, scopeOf(input, extended, [])));
+		}
 	} catch {
 		// As below.
 	}
@@ -266,7 +337,7 @@ export function warningsOf(
 				warnings.push({
 					path: ["commands", command, "useCases", operation],
 					code: "read_then_write_without_transaction",
-					message: `"${name}" checks a value it read (ensure ${found.ensure}) and then writes (${found.write}), and the command "${command}" does not set "transaction": true, so two concurrent calls can both pass the check. Set "transaction": true on "${command}": in memory and on a synchronous SQLite driver its calls then run one at a time. On Postgres and MySQL a limit needs a unique key, or a use case written in code.`,
+					message: `"${name}" checks a value it read (ensure ${found.ensure}) and then writes (${found.write}), and the command "${command}" does not set "transaction": true, so two concurrent calls can both pass the check. Set "transaction": true on "${command}": in memory and on a synchronous SQLite driver its calls then run one at a time. On Postgres and MySQL a limit needs a unique key, or a use case written in code. An output that lists commands serves only those: if you write "${command}" for this, put every other use case it serves in a command it lists too.`,
 				});
 			}
 		}

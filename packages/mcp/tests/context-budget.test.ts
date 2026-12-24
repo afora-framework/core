@@ -19,17 +19,24 @@ const BUDGET = {
 	tools: {
 		// Raised from 110 on purpose: `section` and `name` (phase 3) let an agent
 		// read the catalog by section instead of whole, which saves far more.
-		afora_catalog: 230,
+		// Lowered from 230 (#466).
+		afora_catalog: 220,
 		afora_schema: 140,
 		// Raised from 140 on purpose: `derived` (#466) shows what a spec leaves out,
 		// which is about a sixth of it, when an agent has to see it.
 		afora_spec_read: 170,
+		// A route table in, a draft of the spec out (#467).
+		afora_from_contract: 155,
 		afora_project: 275,
 		afora_extract: 220,
 		afora_spec_validate: 240,
 		// Raised from 300 and 210 on purpose: `generate` (phase 4) writes and
 		// generates in one call, which saves a turn of every tool definition.
-		afora_spec_upsert: 340,
+		// Lowered from 340: it no longer sends an agent to a page of the docs (#466).
+		// Raised from 328 on purpose: `draft`, `answers` and `upserts` write what
+		// afora_from_contract compiled, in place of a spec of about 700 tokens (#467).
+		// Raised from 390 with `replace` of afora_spec_upsert (#467).
+		afora_spec_upsert: 414,
 		afora_spec_remove: 265,
 		afora_spec_write: 250,
 		afora_generate: 215,
@@ -42,45 +49,85 @@ const BUDGET = {
 	// AGENTS.md and the Cursor rule, and say which call to make for a new
 	// application and for a change. The guide shrank by as much, so the lean
 	// call costs what it did.
-	instructions: 122,
+	// Raised from 122 with afora_from_contract in the line on a new application (#467).
+	instructions: 137,
 	/**
 	 * The instructions of a server started with `--app`: one sentence more,
 	 * telling an agent to write TypeScript and not an afora.json.
 	 */
-	instructionsWithApp: 150,
+	// Raised from 150 with the same line (#467).
+	instructionsWithApp: 165,
 	resources: {
 		// Lowered from 40_000 and 8_800: the JSON resources carry no indentation (#464).
 		// Raised from 18_500 with the scope of a repository (#352).
-		"afora://spec/schema": 18_600,
-		"afora://catalog": 6_100,
+		// Raised once, to 21_000, for the whole of 27.2.0 beta 2: jobs, queues,
+		// schedules, subscriptions, idempotency and tenant access enter the schema.
+		// Agents read the outline of a spec and not the schema since #466.
+		"afora://spec/schema": 21_000,
+		// Raised from 6_100 with the kind `holds` (#363).
+		// Raised from 6_110 with the record plugin of a login, whose `generation` is sensitive (27.1.0-rc.3).
+		"afora://catalog": 6_112,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
 		// every project, so a spec project pays these tokens too.
 		// Raised from 1_680 with the list of cards (#465): a card asked for by its
 		// id costs about 300 tokens, the page it stands for thousands.
-		"afora://spec/guide": 1_960,
+		// Lowered from 1_960: no table of pages, and an example without what is derived (#466).
+		// Raised from 1_850: an output that lists `commands` serves only those (#466).
+		// Raised from 1_865: `idempotency` among the top-level keys (#371).
+		// Raised from 1_865 with the keys queues and jobs (#486).
+		// Raised from 1_870: the three keys together (#371, #486).
+		"afora://spec/guide": 1_875,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).
 	// Raised from 2_710 with `derived` of afora_spec_read (#466).
-	totalTools: 2_740,
+	// Lowered from 2_740 with the descriptions of the tools (#466).
+	// Raised from 2_730 with afora_from_contract and the draft of afora_spec_upsert:
+	// a brief with a route table then takes about 3 requests where it took 26 (#467).
+	// Raised from 2_940 with `replace` of afora_spec_upsert (#467).
+	totalTools: 2_972,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).
 	// Raised from 10_820 with `derived` of afora_spec_read (#466).
-	firstCall: 10_850,
+	// Lowered from 10_850 with the guide (#466).
+	// Raised from 10_735 with the guide and `errors` in the options of the catalog (#466).
+	// Raised from 10_790 with the kind `holds` in the catalog (#363).
+	// Raised from 10_820 with the guide (#371).
+	// Raised from 10_820 with the keys queues and jobs (#486).
+	// Raised from 10_830 with the guide (#371, #486).
+	// Raised from 10_820 with afora_from_contract (#467).
+	// Raised from 11_050 with `replace` of afora_spec_upsert (#467).
+	// Raised from 11_084 with the guide of #371, merged.
+	// Raised from 11_088 with the catalog (27.1.0-rc.3).
+	firstCall: 11_091,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
 	// Raised from 4_490 with the list of cards in the guide (#465).
 	// Raised from 4_780 with `derived` of afora_spec_read (#466).
-	leanCall: 4_810,
+	// Lowered from 4_810 with the guide (#466).
+	// Raised from 4_695 with the guide (#466).
+	// Raised from 4_710 with the guide (#371).
+	// Raised from 4_710 with the keys queues and jobs (#486).
+	// Raised from 4_720 with the guide (#371, #486).
+	// Raised from 4_710 with afora_from_contract (#467).
+	// Raised from 4_940 with `replace` of afora_spec_upsert (#467).
+	// Raised from 4_975 with the guide of #371, merged.
+	leanCall: 4_979,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
 	// Raised from 4_820 with `derived` of afora_spec_read (#466).
-	leanCallWithApp: 4_850,
+	// Lowered from 4_850 with the guide (#466).
+	// Raised from 4_735 with the guide (#466).
+	// Raised from 4_750 with the guide (#371, #486).
+	// Raised from 4_750 with afora_from_contract (#467).
+	// Raised from 4_970 with `replace` of afora_spec_upsert (#467).
+	// Raised from 5_005 with the guide of #371, merged.
+	leanCallWithApp: 5_007,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -198,18 +245,35 @@ describe("the context the server costs an agent on a project written in code (--
 const SAMPLE_BUDGET = {
 	// Lowered from 9_850, 420, 100, 950 and 230: results carry no indentation (#464).
 	calls: {
-		afora_catalog: 6_560,
+		// Lowered from 6_560: the names by section (#466). The whole of it is `section: "all"`.
+		// Raised from 705: `errors` beside each, and how to get the whole (#466).
+		afora_catalog: 745,
+		// Raised from 6_600 with the same entry (27.1.0-rc.3).
+		'afora_catalog {"section":"all"}': 6_601,
 		'afora_catalog {"section":"index"}': 260,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
 		afora_spec_read: 120,
+		// The shape of the largest kind, and one of three pages a search finds (#466).
+		// Raised from 1_470 with `access.tenant`, the kind `holds` (#363) and `idempotent` (#371).
+		// Raised from 1_520 with the step enqueue (#486).
+		// Raised from 1_540 with `versioned` on a contract (#371).
+		'afora_schema {"kind":"useCase"}': 1_570,
+		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
-	/** The lean call, then the whole catalog read through afora_catalog. */
+	/** The lean call, then what afora_catalog answers with no arguments. */
 	// Lowered from 14_300 with the catalog (#464).
 	// Raised from 11_000 with the scope of a repository (#352).
 	// Raised from 11_020 with the list of cards in the guide (#465).
 	// Raised from 11_310 with `derived` of afora_spec_read (#466).
-	leanCallWithCatalog: 11_335,
+	// Lowered from 11_335: the names and not the whole catalog (#466).
+	// Raised from 5_400 with both (#466).
+	// Raised from 5_455 with the keys queues and jobs (#486).
+	// Raised from 5_460 with the guide (#371, #486).
+	// Raised from 5_455 with afora_from_contract (#467).
+	// Raised from 5_680 with `replace` of afora_spec_upsert (#467).
+	// Raised from 5_716 with the guide of #371, merged.
+	leanCallWithCatalog: 5_720,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

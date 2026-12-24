@@ -7,6 +7,7 @@ import type {
 import { findState } from "../repository/state";
 import { scopeKeysOf } from "../repository/tenant";
 import { isOptionalField } from "./target";
+import type { AccessDeclaration } from "./types/access.interface";
 import type { UseCaseCollection } from "./use-case";
 
 /** A context key the scope of a repository needs, and the dependency that brings it. */
@@ -48,6 +49,38 @@ function scopeContextOf(
 	};
 	visit(dependencies);
 	return required;
+}
+
+/** The context keys that say in which tenant a use case with `dependencies` works. @internal */
+export function scopeContextKeysOf(
+	dependencies: UseCaseCollection,
+): readonly string[] {
+	return [...scopeContextOf(dependencies).keys()];
+}
+
+/**
+ * Why the `access.tenant` of `access` cannot be the tenant of a use case with
+ * `dependencies`: the caller is checked in the tenant of `tenant.context`, so
+ * the scoped repositories the use case reaches (its own, those of their
+ * relations and of the use cases it calls) must read the same context key.
+ * `undefined` when they do, or when it reaches none.
+ */
+export function tenantAccessIssue(
+	access: AccessDeclaration | undefined,
+	dependencies: UseCaseCollection,
+): string | undefined {
+	const { tenant } = (access ?? {}) as {
+		readonly tenant?: { readonly context: string };
+	};
+	if (tenant === undefined) return undefined;
+	const keys = scopeContextKeysOf(dependencies);
+	if (keys.length === 0) return undefined;
+	const named = keys.map((key) => `"${key}"`).join(" and ");
+	if (keys.length > 1) {
+		return `access.tenant checks the caller in one tenant, but the scoped repositories this use case reaches read it from the context keys ${named}: give them one context key.`;
+	}
+	if (keys[0] === tenant.context) return undefined;
+	return `access.tenant reads the tenant from the context key "${tenant.context}", but the scoped repositories this use case reaches read it from ${named}: name that key.`;
 }
 
 /**

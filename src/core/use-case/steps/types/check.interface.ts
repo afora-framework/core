@@ -20,6 +20,8 @@ import type {
 	IBlueprint,
 	IBlueprintCollection,
 } from "../../../blueprint/types/blueprint.interface";
+import type { CurrentDeliveryInfo } from "../../../delivery/current";
+import type { DeliveryReceipt } from "../../../delivery/types/delivery.interface";
 import type {
 	AnyEnvironment,
 	EnvironmentValue,
@@ -101,7 +103,15 @@ export type StepReferenceType<Scope, Reference> = [Reference] extends [
 			? Rest extends [string, ...string[]]
 				? Walk<Get<Scope, Root>, Rest>
 				: never
-			: Walk<Get<Scope, Root>, Rest>
+			: Root extends "delivery"
+				? // The delivery of the call, unless a step binds the name.
+					Walk<
+						Root extends keyof Scope
+							? Scope[Root]
+							: CurrentDeliveryInfo | undefined,
+						Rest
+					>
+				: Walk<Get<Scope, Root>, Rest>
 		: never
 	: never;
 
@@ -386,6 +396,18 @@ type ValueStep<Step, Field, Expected, Result, Scope> = [
 	Result,
 ];
 
+/** An `ensure` of a scope of the caller, whose `value` is a text. */
+type HoldsStep<Step, Scope> = [
+	{
+		readonly [Key in keyof Step]: Key extends "value"
+			? StepValueCheck<Step[Key], string, Scope>
+			: Key extends "details"
+				? StepValueCheck<Step[Key], unknown, Scope>
+				: Step[Key];
+	},
+	unknown,
+];
+
 type InvokeStep<Step, Record, Scope> = [Record] extends [never]
 	? ValueStep<Step, "invoke", object, unknown, Scope>
 	: [Step] extends [{ readonly method: infer Method }]
@@ -492,14 +514,24 @@ type CheckStep<Step, Dependencies, Scope, Response> = [Step] extends [
 													unknown,
 													Scope
 												>
-											: // ensure: references only
-												ValueStep<
-													Step,
-													"value" | "other" | "details",
-													unknown,
-													unknown,
-													Scope
-												>;
+											: [Step] extends [{ readonly enqueue: unknown }]
+												? ValueStep<
+														Step,
+														"input" | "delay" | "at" | "key",
+														unknown,
+														DeliveryReceipt,
+														Scope
+													>
+												: [Step] extends [{ readonly ensure: "holds" }]
+													? HoldsStep<Step, Scope>
+													: // ensure: references only
+														ValueStep<
+															Step,
+															"value" | "other" | "details",
+															unknown,
+															unknown,
+															Scope
+														>;
 
 /** What the response `Response` takes (the fields of a blueprint, or a list), or anything when it is not known. */
 type ResponseInput<Response> = [Response] extends [IBlueprintCollection]
@@ -526,7 +558,12 @@ type ScopeAfter<Step, Result, Scope> = [Step] extends [
 			]
 		? Name extends keyof Scope
 			? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]> }
-			: Scope
+			: Name extends `delivery.${string}`
+				? // One value of the delivery is there when the call runs for one.
+					"delivery" extends keyof Scope
+					? Scope
+					: Scope & { readonly delivery: CurrentDeliveryInfo }
+				: Scope
 		: Scope;
 
 /** The steps folded in order, each checked against the scope the earlier ones built. */

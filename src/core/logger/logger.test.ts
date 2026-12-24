@@ -398,3 +398,43 @@ describe("the logger in events", () => {
 		expect(lines).toEqual(["notify"]);
 	});
 });
+
+describe("what a failure logs", () => {
+	test("a failed contract call is logged without the entity of its problem (#371)", async () => {
+		const { ContractCallFailed } = await import("../../index");
+		const { logFailure } = await import("./logger");
+		const lines: unknown[] = [];
+		const capture = (_event: string, fields: unknown) => lines.push(fields);
+		const logger = {
+			debug: capture,
+			info: capture,
+			warn: capture,
+			error: capture,
+		} as unknown as ILogger;
+		const failed = new ContractCallFailed({
+			source: "Pages",
+			details: {
+				status: 409,
+				problem: {
+					type: "urn:afora:exception:RepositoryConcurrencyConflict",
+					title: "RepositoryConcurrencyConflict",
+					status: 409,
+					current: { id: "a", secret: "BOB-PRIVATE" },
+				},
+			},
+		} as never);
+		logFailure(
+			logger,
+			"use-case",
+			{},
+			failed.propagate({
+				layer: ExceptionLayers.UseCase,
+				source: "Caller",
+			}),
+		);
+		const text = JSON.stringify(lines);
+		expect(text).toContain("RepositoryConcurrencyConflict");
+		expect(text).not.toContain("BOB-PRIVATE");
+		expect(text).not.toContain("current");
+	});
+});

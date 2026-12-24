@@ -86,12 +86,17 @@ export type StepCompareKind =
 	| "atLeast"
 	| "greaterThan";
 
-/** What an `ensure` checks. */
+/**
+ * What an `ensure` checks. `holds` asks whether the caller has the scope
+ * `value`: in the tenant of the call when the use case declares
+ * `access.tenant`, everywhere otherwise. Without a caller it fails.
+ */
 export type StepEnsureKind =
 	| "exists"
 	| "absent"
 	| "true"
 	| "false"
+	| "holds"
 	| StepCompareKind;
 
 /**
@@ -110,7 +115,7 @@ export type UseCaseStep<
 			readonly as?: string;
 	  }
 	| {
-			readonly ensure: "exists" | "absent" | "true" | "false";
+			readonly ensure: "exists" | "absent" | "true" | "false" | "holds";
 			readonly value: StepValue;
 			readonly other?: undefined;
 			readonly error: AnyExceptionClass;
@@ -169,6 +174,19 @@ export type UseCaseStep<
 	| {
 			readonly call: UseCaseKeys<Dependencies>;
 			readonly input: StepValue;
+			readonly as?: string;
+	  }
+	| {
+			/** The name of a job of the application: stored, and run later. */
+			readonly enqueue: string;
+			readonly input: StepValue;
+			/** How long it waits: `{ minutes: 5 }`. Not with `at`. */
+			readonly delay?: StepValue;
+			/** When it may run: a date with its offset. Not with `delay`. */
+			readonly at?: StepValue;
+			/** Stores it once: not again while one of the same key is stored. */
+			readonly key?: StepValue;
+			/** Binds `{ id, stored }`. */
 			readonly as?: string;
 	  }
 	| {
@@ -241,6 +259,14 @@ export type UseCaseStepDescription =
 			readonly as?: string;
 	  }
 	| { readonly call: string; readonly input: StepValue; readonly as?: string }
+	| {
+			readonly enqueue: string;
+			readonly input: StepValue;
+			readonly delay?: StepValue;
+			readonly at?: StepValue;
+			readonly key?: StepValue;
+			readonly as?: string;
+	  }
 	| {
 			readonly run: string;
 			readonly fn: { readonly kind: "opaque" };

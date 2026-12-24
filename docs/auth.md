@@ -50,13 +50,14 @@ class PublishPostByDecorator extends useCaseOf({
 | `{ public: true }`            | Anyone, said on purpose: the document marks the operation as public.                              |
 | `{}`                          | Any authenticated caller.                                                                         |
 | `{ scopes: [...] }`           | A caller that has **all** the scopes.                                                             |
+| `{ scopes, tenant: { context } }` | A caller that has all the scopes in the tenant of the call, or everywhere (see [below](#access-per-tenant)). |
 | `{ owner: { input } }`        | A caller whose `subject` equals the input key `input` (a scalar key), as its property handles it. |
 | `{ owner: { input, claim } }` | A caller whose claim `claim` equals that input key (a tenant, say).                               |
 | `{ context: { key: … } }`     | Any authenticated caller; the context key is filled from it (see below).                          |
 
 The options combine, and all of them must hold. `public: true` takes no other option. A declaration that does not fit the input throws `InvalidUseCaseDeclaration` when the use case is declared, as does a class whose `@Access` says something else than the access it already has. `PublishPost.access` is the frozen declaration, `app.describe().useCases.PublishPost.access` and `afora.json` carry it.
 
-**The caller** is a `Principal`: `{ subject, scopes, claims? }`. The sink that receives a request makes it from the credentials (a bearer token, a cookie) and passes it with the call; see the package of each sink for how it authenticates. A call with no principal is an anonymous one.
+**The caller** is a `Principal`: `{ subject, scopes, tenants?, claims? }`. `scopes` are the ones held everywhere, `tenants` those held in each [tenant](#access-per-tenant). The sink that receives a request makes it from the credentials (a bearer token, a cookie) and passes it with the call; see the package of each sink for how it authenticates. A call with no principal is an anonymous one.
 
 **`context`** fills keys of the [context](use-cases.md#context-and-metadata) of the call from the caller: `"subject"`, `"scopes"` or `"claims.<name>"`. The value replaces whatever the request sent for that key, so a use case that reads `this.context.userId` reads who was authenticated, never a header a client chose. A key the context of the operation does not declare throws `InvalidOutputStage` when the output is declared. This is also how the ownership of the [standard use cases](std-use-cases.md) is tied to the caller: their `owner: { context: "userId" }` option compares a field of the stored entity with that context key, inside the use case, with the one read it already makes.
 
@@ -91,6 +92,123 @@ Without `access` anyone may call; `{ "public": true }` says so on purpose, `{}` 
 ```
 <!-- /card -->
 
+## Access per tenant
+
+The same person may edit one project and only read another. `tenants` of the caller holds the scopes of each tenant, and `access.tenant` names the context key that gives the tenant of the call:
+
+```ts
+import { blueprintOf, commandOf, entityOf, repositoryOf } from "@afora/core";
+
+class Entry extends entityOf(
+	blueprintOf((ctx) => ({ projectId: ctx.string, title: ctx.text })),
+) {}
+const Entries = repositoryOf({
+	entity: Entry,
+	actions: ["create", "findPage"],
+	scope: { key: "projectId", context: "projectId" },
+});
+
+const tenant = { context: "projectId" } as const;
+export const Newsroom = commandOf({
+	name: "Newsroom",
+	useCases: (ctx) => ({
+		list: ctx.list(Entries, { access: { scopes: ["entries:read"], tenant } }),
+		create: ctx.create(Entries, { access: { scopes: ["entries:write"], tenant } }),
+	}),
+});
+
+// What an authenticator gives for someone who writes in one project and reads in another.
+export const ana = {
+	subject: "ana",
+	scopes: [],
+	tenants: {
+		news: ["entries:read", "entries:write"],
+		docs: ["entries:read"],
+	},
+};
+```
+
+- **Each scope counts when it is held everywhere or in that tenant.** A caller with `entries:write` in `scopes` writes in every project, and one whose `tenants` does not list the project has only their `scopes`.
+- **The tenant checked is the tenant of the data.** It is the value a [scoped repository](repositories.md#tenants) reads from the same context key, after the context handles it: with a `ctx.slug` key, `My Site` is checked as `my-site`. The keys of `tenants` are compared as they were issued, so the authenticator gives them in that form. A number is compared as text. Declare the key with the same property in every use case of a call: one whose context turns the value into another tenant is refused before it runs, with the same 403 as a call that names none. Only the use cases of the call are compared: one built with `new`, or run with `run`, inside `execute` starts a call of its own and is not, so declare it in `dependencies`. A service that depends on the tenant reads the context of the command, so the command declares the key with the same property.
+- **A call that names no tenant is refused,** with a 403 (`details.reason` is `"tenant"`), even for a caller who holds the scopes everywhere.
+- **`tenant` needs `scopes`.** Without one it throws `InvalidUseCaseDeclaration`: it says where the scopes are held, and does not ask for a membership. For that, give every member of a tenant a scope, such as `project:member`, and ask for it.
+- **The context of the operation declares the key,** or the output throws `InvalidOutputStage`, as for `context`.
+- **It is the key of the scoped repositories the use case reaches,** its own, those of their relations and those of the use cases it calls: another key throws `InvalidUseCaseDeclaration`. A use case that reaches repositories scoped by two different context keys cannot use `access.tenant`, since the caller is checked in one tenant: give those repositories the same context key, or split the use case so that each part reaches one key and checks its own tenant. A use case that reaches no scoped repository may name any key. In `afora.json` it is the issue `invalid_access`.
+
+The tenant may then come from a header or a path the client chooses, since the caller is checked in it. An authenticator written by hand returns `tenants`. With `auth.jwt`, `tenants` names the claim that holds them, `{ "<tenant>": [scopes] }`: a token without the claim holds scopes in no tenant, and one whose claim has another shape is a 401. `login` issues the claim from a key of the entity with `token.claims`, as any other.
+
+For a check that depends on a row, a step asks for one more scope with [`ensure: "holds"`](use-cases.md#a-scope-of-the-caller).
+
+<!-- card: tenant-access | keywords: tenant, per tenant, per project, role, roles, editor, member, membership, permission, scopes, workspace, organization, access.tenant, 403, forbidden | names: Entry=entity, Entries=repository, ListEntries=useCase, CreateEntry=useCase -->
+`access.tenant` checks `scopes` in the tenant of the call, the context key that scopes the repository, or everywhere. A token holds them in the claim `auth.jwt.tenants` of the sink names: `{ "<tenant>": [scopes] }`.
+
+```json afora:partial
+{
+	"entities": {
+		"Entry": {
+			"fields": {
+				"projectId": "string",
+				"title": "text"
+			}
+		}
+	},
+	"repositories": {
+		"Entries": {
+			"entity": "Entry",
+			"scope": {
+				"key": "projectId",
+				"context": "projectId"
+			}
+		}
+	},
+	"useCases": {
+		"ListEntries": {
+			"generic": "list",
+			"repository": "Entries",
+			"access": {
+				"scopes": [
+					"entries:read"
+				],
+				"tenant": {
+					"context": "projectId"
+				}
+			}
+		},
+		"CreateEntry": {
+			"generic": "create",
+			"repository": "Entries",
+			"access": {
+				"scopes": [
+					"entries:write"
+				],
+				"tenant": {
+					"context": "projectId"
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
+## Refusing an operation with no access
+
+An operation with no `access` is open, and forgetting the declaration opens it. `outputOf` takes `access: { required: true }` to make that an error:
+
+<!-- docs:code skip: a fragment, over a command Notes and the hono sink -->
+```ts
+const Api = outputOf({
+	name: "Api",
+	commands: [Notes],
+	access: { required: true },
+	pipe: [hono()],
+});
+```
+
+When an operation of the output declares no `access`, `outputOf` throws `InvalidOutputStage`, and its `details.reason` names every such operation. `{ public: true }` is how to say that anyone may call it. The default does not change: without the setting nothing is refused, and the option is a choice of the output, not of a sink, so `hono`, `websocket`, `mcpTools` and any other sink are covered.
+
+The check runs on the operations that are left after the transforms of the pipe, and only what the use case declared counts. One that a transform removes (`select`, say) does not count. A transform cannot add an operation, and an `access` it writes on an operation whose use case declared none does not count either, since the guard is made from the use case: that operation is undeclared. `.pipe(...)` on a declared output keeps the requirement and checks the operations it makes, with or without a sink; an output that an application serves again keeps it too, and `app.describe().outputs.<name>.access` shows `{ required: true }`. The requirement covers operations only. The topics of a WebSocket sink are not operations: they rely on `topics` and `authorize`, which the setting does not check. In `afora.json` it is the `access` of the output ([Required access](afora-json.md#required-access)).
+
 ## Enforcement
 
 The check is made once per operation, when the output is declared, and runs inside `invoke` of the [operation](outputs.md), so every sink enforces it: `hono`, `websocket`, `mcpTools` and any sink written later.
@@ -99,24 +217,22 @@ The check is made once per operation, when the output is declared, and runs insi
 | -------------------------------------- | ----------------- | ------ |
 | No caller, or credentials not accepted | `Unauthenticated` | 401    |
 | A scope is missing (`details.scopes`)  | `Forbidden`       | 403    |
+| `access.tenant`, and no tenant in the call, or another one in a use case it runs | `Forbidden` | 403 |
 | The caller is not the owner            | `Forbidden`       | 403    |
 
-Both are exceptions of the `Output` layer, served as `application/problem+json` like any other; `details.reason` of `Forbidden` is `"scope"` or `"owner"`. The check comes before the input is validated, so an anonymous caller learns nothing about the input of a protected operation. Over HTTP, who calls is asked before the body is read: without a caller the answer is 401 whatever the body, while scopes and the owner are checked once it was read, so a known caller without the scope gets the 400 of a body that is not valid JSON. In these cases the body is read first: on Fastify, whose own 413, 415 and 400 for a body it cannot read come before; on Elysia, for a body that is not `multipart/form-data`; on a route of [`webhooks`](outputs.md#webhooks), whose signature covers the bytes and is checked before the caller; and in an operation whose `invoke` a [transform](outputs.md) wraps or replaces, which asks by itself. Only the owner key is parsed, by its own property, once the caller is authenticated and has the scopes.
+Both are exceptions of the `Output` layer, served as `application/problem+json` like any other; `details.reason` of `Forbidden` is `"scope"`, `"tenant"` or `"owner"`. The check comes before the input is validated, so an anonymous caller learns nothing about the input of a protected operation. Over HTTP, who calls is asked before the body is read: without a caller the answer is 401 whatever the body, while scopes, the tenant and the owner are checked once it was read, so a known caller without the scope gets the 400 of a body that is not valid JSON. In these cases the body is read first: on Fastify, whose own 413, 415 and 400 for a body it cannot read come before; on Elysia, for a body that is not `multipart/form-data`; on a route of [`webhooks`](outputs.md#webhooks), whose signature covers the bytes and is checked before the caller; and in an operation whose `invoke` a [transform](outputs.md) wraps or replaces, which asks by itself. Only the owner key is parsed, by its own property, once the caller is authenticated and has the scopes.
 
 - **It fails closed.** A sink that passes no principal gets a 401 from every operation with an `access` other than `public`. Adding `access` to a use case served by a sink with no authentication configured closes that operation.
 - **A call in process is trusted.** `new UseCase(input).execute()`, `app.run(...)` and `command.run(...)` are your own code and are not checked: the boundary is the output.
 - **The `statuses` of an output** can still change the status of either exception, by name.
 
-<!-- card: jwt-auth-on-sink | keywords: jwt, bearer, token, auth, secret, JWT_SECRET, sink, hono, authorization header, 401, unauthenticated, expired, HS256, authenticate | names: Api=output, Blog=command -->
+<!-- card: jwt-auth-on-sink | keywords: jwt, bearer, token, auth, secret, JWT_SECRET, sink, hono, authorization header, 401, unauthenticated, expired, HS256, authenticate | names: Api=output -->
 A sink reads a bearer token with `auth.jwt`; its `secret` is the name of an environment variable holding at least 32 characters. A route with an `access` and no valid token is a 401.
 
 ```json afora:partial
 {
 	"outputs": {
 		"Api": {
-			"commands": [
-				"Blog"
-			],
 			"pipe": [
 				{
 					"sink": "hono",

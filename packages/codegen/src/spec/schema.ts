@@ -520,20 +520,92 @@ const EntityEvents = Type.Object(
 
 const DurationAmount = Type.Optional(Type.Number({ exclusiveMinimum: 0 }));
 
+const Duration = (description: string) =>
+	Type.Record(
+		Type.String({ pattern: "^(days|hours|minutes|seconds)$" }),
+		Type.Number({ exclusiveMinimum: 0 }),
+		{ additionalProperties: false, minProperties: 1, description },
+	);
+
+const Queues = Type.Record(
+	Type.String({ pattern: "^.+$" }),
+	Type.Object(
+		{ concurrency: Type.Optional(Type.Integer({ minimum: 1 })) },
+		{ additionalProperties: false },
+	),
+	{
+		additionalProperties: false,
+		description: "How many jobs of each run at once per process; default 5.",
+	},
+);
+
+const Jobs = Type.Record(
+	Type.String({ pattern: KEY }),
+	Type.Object(
+		{
+			run: Type.String({
+				description: 'A use case, or "<Command>.<operation>".',
+			}),
+			queue: Type.Optional(Type.String({ default: "default" })),
+			maxAttempts: Type.Optional(Type.Integer({ minimum: 1, default: 10 })),
+			lease: Type.Optional(
+				Duration("The longest one attempt takes; default 5 minutes."),
+			),
+			backoff: Type.Optional(
+				Type.Object(
+					{
+						first: Type.Optional(Duration("Default 10 seconds.")),
+						factor: Type.Optional(Type.Number({ minimum: 1, default: 2 })),
+						max: Type.Optional(Duration("Default 1 hour.")),
+					},
+					{ additionalProperties: false },
+				),
+			),
+			context: Type.Optional(
+				Type.Record(Type.String(), Type.Unknown(), {
+					description:
+						'The context of a run, which no user gives; "$input.<key>" takes a required key of the input.',
+				}),
+			),
+		},
+		{ additionalProperties: false },
+	),
+	{
+		additionalProperties: false,
+		description:
+			'Use cases run later, by name. Needs delivery. The step "enqueue", or a dependency "jobs.<name>" in code, asks for one.',
+	},
+);
+
+const Schedules = Type.Record(
+	Type.String({ pattern: KEY }),
+	Type.Object(
+		{
+			job: Type.String({ description: "A key of jobs." }),
+			every: Type.Optional(
+				Duration("1 minute to 365 days, counted from 1970 in UTC."),
+			),
+			cron: Type.Optional(
+				Type.String({ description: 'Five fields, in UTC: "0 3 * * *".' }),
+			),
+			input: Type.Optional(
+				Type.Record(Type.String(), Type.Unknown(), {
+					description: "The input of every run.",
+				}),
+			),
+		},
+		{ additionalProperties: false },
+	),
+	{
+		additionalProperties: false,
+		description: "When jobs are enqueued by themselves: every or cron.",
+	},
+);
+
 const Delivery = Type.Object(
 	{
 		provider: Type.Optional(Type.String()),
-		retention: Type.Optional(
-			Type.Record(
-				Type.String({ pattern: "^(days|hours|minutes|seconds)$" }),
-				Type.Number({ exclusiveMinimum: 0 }),
-				{
-					additionalProperties: false,
-					minProperties: 1,
-					description: "1 day to 100 years; default 7.",
-				},
-			),
-		),
+		retention: Type.Optional(Duration("1 day to 100 years; default 7.")),
 		queues: Type.Optional(
 			Type.Record(
 				Type.String({ pattern: "^.+$" }),
@@ -548,7 +620,48 @@ const Delivery = Type.Object(
 	{
 		additionalProperties: false,
 		description:
-			"Where outboxEvents stores events; provider is a key of providers.",
+			"Where outboxEvents and subscriptions store events; provider is a key of providers.",
+	},
+);
+
+const Subscriptions = Type.Record(
+	Type.String({ pattern: KEY }),
+	Type.Object(
+		{
+			on: Type.String({ description: '"<Entity>.<event>".' }),
+			run: Type.String({ description: '"<Command>.<operation>".' }),
+			input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+			context: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+			queue: Type.Optional(Type.String({ minLength: 1 })),
+		},
+		{ additionalProperties: false },
+	),
+	{
+		additionalProperties: false,
+		description:
+			'Operations run when an event is raised, by name (kept between deploys): { "confirmOnPaid": { "on": "Payment.paid", "run": "Bookings.confirm", "input": { "paymentId": "$event.id" } } }. "$event.<key>" is a key of the entity; context is written the same way. Needs delivery, and transaction: true on the commands that raise the event.',
+	},
+);
+
+const Idempotency = Type.Object(
+	{
+		provider: Type.Optional(Type.String()),
+		retention: Type.Optional(
+			Type.Record(
+				Type.String({ pattern: "^(days|hours|minutes|seconds)$" }),
+				Type.Number({ exclusiveMinimum: 0 }),
+				{
+					additionalProperties: false,
+					minProperties: 1,
+					description: "1 minute to 100 years; default 1 day.",
+				},
+			),
+		),
+	},
+	{
+		additionalProperties: false,
+		description:
+			"Where idempotent use cases keep answers; provider is a key of providers.",
 	},
 );
 
@@ -784,7 +897,7 @@ const Exception = Type.Object(
 	{
 		layer: Type.String({
 			description:
-				"One of the exception layers: schema, property, blueprint, record, entity, use-case, repository, environment, event, command, application, output, interface, service (see afora_catalog).",
+				"One of: schema, property, blueprint, record, entity, use-case, repository, environment, event, command, application, output, interface, service.",
 		}),
 		message: Type.Optional(
 			Type.String({ description: 'The message. "<Name>." when omitted.' }),
@@ -843,10 +956,11 @@ const Step = Type.Union(
 						Type.Literal("greaterThan"),
 						Type.Literal("true"),
 						Type.Literal("false"),
+						Type.Literal("holds"),
 					],
 					{
 						description:
-							"What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). The comparing kinds require `other`; the others refuse it.",
+							"What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). `holds`: the caller has the scope `value`, in the tenant of `access.tenant` or everywhere. The comparing kinds require `other`; the others refuse it.",
 					},
 				),
 				value: StepValue,
@@ -932,6 +1046,23 @@ const Step = Type.Union(
 		),
 		Type.Object(
 			{
+				enqueue: Type.String({ description: "A key of jobs." }),
+				input: StepValue,
+				delay: Type.Optional(
+					Type.Unknown({ description: '{ "minutes": 5 }. Not with at.' }),
+				),
+				at: Type.Optional(
+					Type.Unknown({ description: "A date with its offset." }),
+				),
+				key: Type.Optional(
+					Type.Unknown({ description: "Stores it once per key." }),
+				),
+				as: StepAs,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
 				run: Type.String({ description: "A name, unique in the use case." }),
 				fn: ImportRef,
 				args: StepArgs,
@@ -944,7 +1075,7 @@ const Step = Type.Union(
 	],
 	{
 		description:
-			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, run or return (exactly one, last).",
+			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run or return (exactly one, last).",
 	},
 );
 
@@ -1100,6 +1231,16 @@ const UseCaseAccess = Type.Union(
 						},
 					),
 				),
+				tenant: Type.Optional(
+					Type.Object(
+						{ context: Type.String({ pattern: KEY }) },
+						{
+							additionalProperties: false,
+							description:
+								"The scopes may be held in the tenant this context key gives, or everywhere. Needs scopes.",
+						},
+					),
+				),
 			},
 			{
 				additionalProperties: false,
@@ -1113,6 +1254,12 @@ const UseCaseAccess = Type.Union(
 			"Who may call the use case through an output, enforced before it runs: a caller without it gets a 401 or a 403. Without access, nothing is checked.",
 	},
 );
+
+const UseCaseIdempotent = Type.Boolean({
+	default: false,
+	description:
+		"A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency.",
+});
 
 const GenericUseCaseDeclaration = Type.Object(
 	{
@@ -1128,7 +1275,7 @@ const GenericUseCaseDeclaration = Type.Object(
 		options: Type.Optional(
 			Type.Record(Type.String({ pattern: KEY }), Type.Unknown(), {
 				description:
-					'Its options: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), "errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
+					'"errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
 			}),
 		),
 		description: Type.Optional(Type.String()),
@@ -1136,6 +1283,7 @@ const GenericUseCaseDeclaration = Type.Object(
 		deprecated: Type.Optional(Type.Boolean({ default: false })),
 		route: Type.Optional(UseCaseRoute),
 		access: Type.Optional(UseCaseAccess),
+		idempotent: Type.Optional(UseCaseIdempotent),
 	},
 	{
 		additionalProperties: false,
@@ -1151,6 +1299,14 @@ const WrittenUseCaseDeclaration = Type.Object(
 		deprecated: Type.Optional(Type.Boolean({ default: false })),
 		route: Type.Optional(UseCaseRoute),
 		access: Type.Optional(UseCaseAccess),
+		idempotent: Type.Optional(UseCaseIdempotent),
+		versioned: Type.Optional(
+			Type.Boolean({
+				default: false,
+				description:
+					"Only on a contract with an input version: it also takes that version as If-Match.",
+			}),
+		),
 		input: BlueprintRef,
 		response: Type.Union([BlueprintRef, FieldRef], {
 			description:
@@ -1160,7 +1316,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 		dependencies: Type.Optional(
 			Type.Record(Type.String({ pattern: KEY }), Type.String(), {
 				description:
-					'Key -> name of a declared use case, repository or environment, a key of "services", or "Logger".',
+					'Key -> name of a declared use case, repository or environment, a key of "services", "jobs.<name>", "CurrentDelivery" or "Logger".',
 			}),
 		),
 		errors: Type.Optional(
@@ -1179,7 +1335,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 				],
 				{
 					description:
-						'{ "steps": [...] } (complete, no hand-written file) or { "import": "./file.ts#Class" } (a class extending the generated <Name>Base). Without it, the use case is a contract (contractOf): what a client calls, which no command runs.',
+						'Omitted, the use case is a contract (contractOf): what a client calls, which no command runs. { "steps": [...] } (complete, no hand-written file) or { "import": "./file.ts#Class" } (a class extending the generated <Name>Base).',
 				},
 			),
 		),
@@ -1286,6 +1442,19 @@ const OutputDeclaration = Type.Object(
 					"HTTP-style status by exception name (declared or exported by @afora/core).",
 			}),
 		),
+		access: Type.Optional(
+			Type.Object(
+				{
+					required: Type.Optional(
+						Type.Boolean({
+							description:
+								'With true, an operation whose use case declares no access is refused (access_required); { "public": true } says anyone may call it.',
+						}),
+					),
+				},
+				{ additionalProperties: false },
+			),
+		),
 		pipe: Type.Array(PipeEntry, {
 			description: "Transforms, then at most one sink as the last stage.",
 		}),
@@ -1333,6 +1502,11 @@ export const specSchema = Type.Object(
 		),
 		publishers: Type.Optional(Publishers),
 		delivery: Type.Optional(Delivery),
+		idempotency: Type.Optional(Idempotency),
+		queues: Type.Optional(Queues),
+		jobs: Type.Optional(Jobs),
+		schedules: Type.Optional(Schedules),
+		subscriptions: Type.Optional(Subscriptions),
 		services: Type.Optional(Services),
 		remotes: Type.Optional(Remotes),
 		properties: Type.Optional(

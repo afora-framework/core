@@ -539,6 +539,25 @@ function strictly(column: Column, condition: unknown): unknown {
 	return isMissing(condition) || fits(column, condition) ? condition : null;
 }
 
+/**
+ * The condition on the key of a scope: its values compared byte for byte
+ * (see `exactly`), so that a column that compares loosely does not match
+ * the rows of another tenant.
+ */
+function scopeConditionOf(
+	mapping: Mapping,
+	column: Column,
+	condition: unknown,
+): SQL {
+	// A missing value, also inside `in`, matches no row, as in `conditionOf`.
+	const given = (isIn(condition) ? condition.in : [condition]).filter(
+		(value) => !isMissing(value),
+	);
+	return given.length === 0
+		? sql`1 = 0`
+		: (or(...given.map((value) => exactly(mapping, column, value))) as SQL);
+}
+
 function whereOf(
 	mapping: Mapping,
 	context: RepositoryContext,
@@ -550,7 +569,7 @@ function whereOf(
 		const column = columnOf(mapping, key);
 		parts.push(
 			key === scope
-				? conditionOf(column, strictly(column, condition))
+				? scopeConditionOf(mapping, column, strictly(column, condition))
 				: conditionOf(column, condition),
 		);
 	}
@@ -565,6 +584,26 @@ function whereOf(
 		parts.push(or(isNull(column), gt(column, toColumn(column, now))));
 	}
 	return and(...parts);
+}
+
+/**
+ * `column` equals the text `value`, and byte for byte: on Postgres as text in the
+ * collation "C" (so `citext` and a nondeterministic collation compare
+ * exactly), on SQLite in the binary collation (so `NOCASE` does). A uuid
+ * column and any other value are compared as `eq` does.
+ */
+function exactly(mapping: Mapping, column: Column, value: unknown): SQL {
+	if (!fits(column, value)) return sql`1 = 0`;
+	// A uuid is equal by value, whatever the case of its text.
+	if (typeof value !== "string" || column.getSQLType() === "uuid")
+		return eq(column, toColumn(column, value));
+	// The plain equality first, which an index of the column serves.
+	return and(
+		eq(column, value),
+		mapping.postgres
+			? sql`CAST(${column} AS text) COLLATE "C" = ${value}`
+			: sql`${column} = ${value} COLLATE BINARY`,
+	) as SQL;
 }
 
 /** A text column compared bytewise on Postgres, whose default collation is the database's. */
@@ -1108,11 +1147,14 @@ function providerOver(
 				}
 				return dataFromRow(stored);
 			}),
-		remove: (context, id) =>
+		remove: (context, id, options = {}) =>
 			guarded(context, "remove", async () => {
 				const mapping = mappingOf(settings, context);
 				const column = columnOf(mapping, "id");
 				const tenant = tenantOf(context, mapping);
+				const { expectedVersion: expected } = options;
+				const version =
+					expected === undefined ? undefined : versionOf(context, mapping);
 				if (tenant) {
 					const [before] = (await exec
 						.select({ tenant: tenant.selected })
@@ -1124,17 +1166,44 @@ function providerOver(
 				}
 				const removed = await exec
 					.delete(mapping.table)
-					.where(and(isRow(column, id), tenant?.guard))
+					.where(
+						and(
+							isRow(column, id),
+							tenant?.guard,
+							// A row stored before the entity was versioned has no
+							// version (null): it reads back as version 1.
+							version === undefined
+								? undefined
+								: expected === 1
+									? or(eq(version, 1), isNull(version))
+									: eq(version, expected),
+						),
+					)
 					.returning({ id: column });
 				if (removed.length > 0) return;
-				if (tenant) {
+				if (tenant || version) {
 					const [stored] = (await exec
-						.select({ tenant: tenant.selected })
+						.select({
+							...(version ? { version } : {}),
+							...(tenant ? { tenant: tenant.selected } : {}),
+						})
 						.from(mapping.table)
 						.where(isRow(column, id))
-						.limit(1)) as { tenant?: unknown }[];
-					if (stored && tenant.refuses(stored.tenant))
+						.limit(1)) as { version?: unknown; tenant?: unknown }[];
+					if (stored && tenant?.refuses(stored.tenant))
 						throw tenant.mismatch(id);
+					if (stored && version) {
+						throw new RepositoryConcurrencyConflict({
+							source: context.name,
+							details: {
+								id,
+								expected: expected as number,
+								...(typeof stored.version === "number"
+									? { actual: stored.version }
+									: {}),
+							},
+						});
+					}
 				}
 				throw notFound(context, id);
 			}),

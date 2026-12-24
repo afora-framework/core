@@ -6,6 +6,7 @@
  */
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
+import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { isImportObject } from "./provider";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
@@ -22,6 +23,7 @@ import {
 	type SpecIssue,
 } from "./spec/types";
 import { warningsOf } from "./spec-warnings";
+import { runBySubscriptions } from "./subscriptions";
 import { isContractUseCase, isGeneric } from "./use-case";
 
 type Json = Record<string, unknown>;
@@ -526,7 +528,9 @@ function isolates(
 	options: CodegenOptions,
 ): boolean {
 	// Its provider is the one of `delivery`, which may be another.
-	if (reachesDeliveries(useCases, scope)) return false;
+	if (reachesDeliveries(useCases, scope) || enqueuesJobs(useCases, scope)) {
+		return false;
+	}
 	const instances = new Map<string, unknown>();
 	for (const repository of repositoriesReached(useCases, scope)) {
 		if (!isOwn(repository)) return false;
@@ -553,12 +557,44 @@ function isolates(
 }
 
 /**
+ * The own use cases in no command, a contract aside: those an output with no
+ * `commands` serves, and the `internal` ones, which others call or a job runs,
+ * and whose `route` does not say that they are served too.
+ */
+function useCasesToServe(scope: Scope): {
+	served: Decl[];
+	internal: { readonly name: string; readonly why: string }[];
+} {
+	const useCases = declsOf(scope, "useCase");
+	const held = new Set(
+		declsOf(scope, "command").flatMap(({ spec }) => namesIn(spec.useCases)),
+	);
+	const called = new Set(useCases.flatMap(calledBy));
+	const served: Decl[] = [];
+	const ofJobs = useCasesOfJobs(scope);
+	const internal: { name: string; why: string }[] = [];
+	for (const useCase of useCases) {
+		const { name, spec } = useCase;
+		if (!isOwn(useCase) || isContractUseCase(useCase) || held.has(name)) {
+			continue;
+		}
+		if (spec.route !== undefined) served.push(useCase);
+		else if (called.has(name)) {
+			internal.push({ name, why: "called by another use case" });
+		} else if (ofJobs.has(name)) internal.push({ name, why: "run by a job" });
+		else served.push(useCase);
+	}
+	return { served, internal };
+}
+
+/**
  * The commands of an output that leaves `commands` out, which no valid spec
  * did before they were derived: without such an output, use cases in no
  * command stay so. Every own use case that no command holds goes to
  * `<Entity>Commands`, or `AppCommands` when it is about no one entity, and
  * the output serves those commands only: nothing the author declared and did
- * not list. What is left out is in the notes.
+ * not list. What is left out is in the notes. When every output lists its
+ * commands none is derived, and the notes say what would have been served.
  */
 function deriveCommands(
 	draft: Draft,
@@ -569,45 +605,62 @@ function deriveCommands(
 	const outputs = declsOf(before, "output").filter(isOwn);
 	const open = outputs.filter(({ spec }) => spec.commands === undefined);
 	const { commands } = draft.spec;
-	if (open.length === 0 || (commands !== undefined && !isObject(commands))) {
-		return;
-	}
+	if (commands !== undefined && !isObject(commands)) return;
 	const note = (path: Path, code: string, message: string): void => {
 		draft.notes.push(issue(path, code, message));
 	};
+	const { served, internal } = useCasesToServe(before);
+	if (open.length === 0) {
+		for (const { name } of outputs.length === 0 ? [] : served) {
+			note(
+				["useCases", name],
+				"use_case_not_served",
+				`"${name}" is in no command, so nothing serves it: an output that lists commands serves only those, and none is derived for it. Put "${name}" in a command that an output lists.`,
+			);
+		}
+		return;
+	}
 
 	const listed = new Set(
 		outputs.flatMap(({ spec }) => stringsOf(spec.commands)),
 	);
-	for (const { name } of declsOf(before, "command").filter(isOwn)) {
+	const subscribed = runBySubscriptions(before, draft.spec);
+	for (const { name, spec } of declsOf(before, "command").filter(isOwn)) {
 		if (listed.has(name)) continue;
+		const operations = Object.entries(
+			isObject(spec.useCases) ? spec.useCases : {},
+		);
+		if (
+			operations.length > 0 &&
+			operations.every(([operation]) => subscribed.has(`${name}.${operation}`))
+		) {
+			for (const useCase of new Set(operations.map(([, held]) => held))) {
+				note(
+					["useCases", String(useCase)],
+					"internal_use_case",
+					`"${useCase}" is run by a subscription, and no output lists its command "${name}", so it is not served. List "${name}" in the "commands" of an output to serve it.`,
+				);
+			}
+			continue;
+		}
 		note(
 			["commands", name],
 			"command_not_served",
-			`No output lists the command "${name}", and an output without "commands" serves only derived ones. List it in the "commands" of an output to serve it.`,
+			`No output lists the command "${name}", and an output without "commands" serves only derived ones. To serve it, list it in the "commands" of an output. An output that lists commands serves only those, so put every other use case it serves in a command it lists too.`,
 		);
 	}
 
-	const useCases = declsOf(before, "useCase");
-	const held = new Set(
-		declsOf(before, "command").flatMap(({ spec }) => namesIn(spec.useCases)),
-	);
-	const internal = new Set(useCases.flatMap(calledBy));
+	for (const { name, why } of internal) {
+		note(
+			["useCases", name],
+			"internal_use_case",
+			`"${name}" is ${why} and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
+		);
+	}
 	const entityOf = entityFinder(before);
 	const groups = new Map<string, string[]>();
-	for (const useCase of useCases) {
-		const { name, spec } = useCase;
-		if (!isOwn(useCase) || isContractUseCase(useCase) || held.has(name)) {
-			continue;
-		}
-		if (internal.has(name) && spec.route === undefined) {
-			note(
-				["useCases", name],
-				"internal_use_case",
-				`"${name}" is called by another use case and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
-			);
-			continue;
-		}
+	for (const useCase of served) {
+		const { name } = useCase;
 		// No entity is named "App": the name is reserved.
 		const command = `${entityOf(useCase) ?? "App"}Commands`;
 		// Another name would move the path of its operations, so none is made up.
@@ -682,11 +735,68 @@ function deriveCommands(
 	}
 }
 
+/** Whether the pipe has a stage the spec cannot read: a transform other than `select`, or an import. */
+export function pipeIsCode(pipe: unknown): boolean {
+	return (
+		Array.isArray(pipe) &&
+		pipe.some(
+			(entry) =>
+				!isObject(entry) ||
+				"import" in entry ||
+				("transform" in entry && entry.transform !== "select"),
+		)
+	);
+}
+
+/** The operations a pipe of `select` stages keeps, or undefined when a stage is code. */
+export function selectedBy(
+	pipe: unknown,
+	operations: readonly { id: string; tags: readonly string[] }[],
+	/** Stop at the first stage that is code, keeping what the selects before it kept. */
+	untilCode = false,
+): readonly { id: string }[] | undefined {
+	let kept = operations;
+	if (!Array.isArray(pipe)) return kept;
+	for (const entry of pipe) {
+		if (isObject(entry) && "sink" in entry) continue;
+		if (!isObject(entry) || entry.transform !== "select") {
+			if (untilCode) return kept;
+			return undefined;
+		}
+		const { options } = entry;
+		const list = (key: string): readonly string[] | undefined | null => {
+			const value = isObject(options) ? options[key] : undefined;
+			if (value === undefined) return undefined;
+			return Array.isArray(value) && value.every((v) => typeof v === "string")
+				? (value as string[])
+				: null;
+		};
+		const [tags, ids, exclude] = [
+			list("tags"),
+			list("operations"),
+			list("exclude"),
+		];
+		if (tags === null || ids === null || exclude === null) return undefined;
+		kept = kept.filter(
+			(operation) =>
+				(tags === undefined ||
+					tags.some((tag) => operation.tags.includes(tag))) &&
+				(ids === undefined || ids.includes(operation.id)) &&
+				!exclude?.includes(operation.id),
+		);
+	}
+	return kept;
+}
+
 /**
  * The commands `deriveSpec` made, by identity: a spec that extends theirs gets
  * it complete, where nothing else tells them from those an author declared.
  */
 const derivedCommands = new WeakSet<object>();
+
+/** Whether `spec` is a command `deriveSpec` made. */
+export const isDerivedCommand = (spec: object): boolean =>
+	derivedCommands.has(spec);
 
 /**
  * `served_without_access`, for every operation a derived command serves with
@@ -703,6 +813,13 @@ function noteServedWithoutAccess(draft: Draft): void {
 		declsOf(scope, "output").some((output) => authsOf(output).length > 0);
 	const told = new Set<string>();
 	for (const output of declsOf(scope, "output").filter(isOwn)) {
+		// An output that requires an access refuses them (`access_required`),
+		// unless its pipe is code, which only the generated `outputOf` reads.
+		if (isObject(output.spec.access) && output.spec.access.required === true) {
+			if (pipeIsCode(output.spec.pipe))
+				noteAccessDecidedInCode(draft, scope, output);
+			continue;
+		}
 		const open: string[] = [];
 		for (const [index, name] of stringsOf(output.spec.commands).entries()) {
 			const command = declOf(scope, name, "command");
@@ -740,6 +857,49 @@ function noteServedWithoutAccess(draft: Draft): void {
 			),
 		);
 	}
+}
+
+/**
+ * `access_decided_in_code`: an output with `access: { "required": true }`
+ * whose pipe has a stage the spec cannot read serves a use case with no
+ * `access`; the generated `outputOf` decides when the application loads.
+ */
+function noteAccessDecidedInCode(
+	draft: Draft,
+	scope: Scope,
+	output: Decl,
+): void {
+	const served: { id: string; tags: string[]; open: boolean }[] = [];
+	for (const name of stringsOf(output.spec.commands)) {
+		const command = declOf(scope, name, "command");
+		if (command === undefined || !isObject(command.spec.useCases)) continue;
+		for (const [operation, held] of Object.entries(command.spec.useCases)) {
+			const useCase = declOf(scope, held, "useCase");
+			if (useCase === undefined) continue;
+			const tagsOf = (spec: Json) =>
+				Array.isArray(spec.tags) ? (spec.tags as string[]) : [];
+			served.push({
+				id: `${name}.${operation}`,
+				tags: [...tagsOf(command.spec), ...tagsOf(useCase.spec)],
+				open: useCase.spec.access === undefined,
+			});
+		}
+	}
+	// What a `select` before the first stage that is code removes is not served.
+	const kept = new Set(
+		(selectedBy(output.spec.pipe, served, true) ?? served).map(({ id }) => id),
+	);
+	const open = served
+		.filter(({ id, open }) => open && kept.has(id))
+		.map(({ id }) => `"${id}"`);
+	if (open.length === 0) return;
+	draft.notes.push(
+		issue(
+			["outputs", output.name],
+			"access_decided_in_code",
+			`The output requires an access and its pipe has a stage the spec cannot read, so ${open.join(", ")} (no "access") are checked when the application loads, which throws if the stage keeps them. Say their "access" to be sure.`,
+		),
+	);
 }
 
 // ------------------------------------------------------------------ statuses
@@ -789,8 +949,9 @@ function deriveStatuses(draft: Draft): void {
  *   is known to isolate;
  * - the `statuses` of an output, from the `status` of the exceptions.
  *
- * `notes` says what the author should know of the commands derived: what they
- * leave out, and what they serve with no `access`.
+ * `notes` says what the author should know of what is served: what the derived
+ * commands leave out or serve with no `access`, and, when every output
+ * lists its commands, a use case that no command holds.
  *
  * What the spec gives always wins. It is pure, changes nothing of its input
  * and never throws: what it cannot read stays as it was, for `validateSpec`

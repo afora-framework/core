@@ -11,6 +11,7 @@ Every export of `@afora/core` belongs to one tier. The tier says where it is imp
 | adapters     | `@afora/core/adapters`     | yes      | The plumbing for authors of sinks, providers and code generators: the provider SPI, `sinkOf`, `problemOf`, `statusOf`, the route helpers, the `app.describe()` types, reserved keys.                   |
 | testing      | `@afora/core/testing`      | yes      | The contract kits (`providerContract`, `httpProviderContract`, `propertyContract`, `useCasePluginContract`, `serviceContract`) and `memoryPublisher`, which packages test against, `manualClock`, `testApplicationOf`, test data and assertions on events.                                                                   |
 | experimental | `@afora/core/experimental` | no       | Features that may change in any release: slicing, use case introspection, types cut before 27.0. Each says what would promote it.                                                                     |
+| experimental | `@afora/core/steps`        | no       | `stepsOf`, which runs the steps of a use case on a step engine. The only entry that loads `@esteira/core`. |
 | internal     | nowhere                    | no       | Machinery of the core: base classes, runtime guards, constants of a rule. No longer exported.                                                                                                          |
 
 - **Application code needs only `@afora/core`.** The adapters entry exists so that the main entry stays a surface a reader can hold in their head; nothing in it is needed to declare a domain, run it or serve it with a companion package.
@@ -20,7 +21,7 @@ Every export of `@afora/core` belongs to one tier. The tier says where it is imp
 - **One name, one entry.** No name is exported by two entries. A package that needs both kinds imports from both: `import { ExceptionLayers } from "@afora/core"` and `import { sinkOf } from "@afora/core/adapters"`. The one exception is `@afora/core/client`, which re-exports part of `@afora/core` as it is.
 - **The client entry.** `@afora/core/client` exports `blueprintOf`, `listOf`, `optionalOf`, `variantOf`, `enumOf`, `propertyOf`, `exceptionOf`, `ExceptionLayers`, `InvalidBlueprintValue`, `contractOf`, `isContract`, `InvalidContractDeclaration`, `recordJsonOf`, `InvalidRecordJson`, `clientOf`, `fetchTransport`, `handlerTransport`, `ContractCallFailed`, `InvalidClientDeclaration` and the types `StandardSchemaV1`, `Issue`, `IssueCode`, `ParseResult`, `AnyParsable`, the contract types (`UseCaseContract`, `AnyContract`, `ContractSettings`, `ContractInput`, `ContractResponse`, `ContractMethod`, `ContractPath`, `ContractRouteOf`), `RecordJsonBlueprint`, `ResponseOf`, `ResponseValue`, `UseCaseOutput`, `RouteDeclaration`, `RouteMethod`, `RouteSuccessStatus`, and the client types (`ClientOf`, `Transport`, `TransportRequest`, `FetchTransportOptions`, `HandlerTransportOptions`, `ContractProblem`): what an interface needs to declare blueprints, parse values and call use cases through their contracts ([Contracts](use-cases.md#contracts)). They are the objects of `@afora/core` (the same `Std`, the same symbols), so a blueprint made from either entry is accepted by the other and a project can share its blueprints between the API and the interface. The entry reaches none of the code of records, entities, repositories, the execution of use cases, commands, outputs, logging, tracing or OpenAPI, even before a bundler drops unused modules (`src/client.test.ts` walks its imports and names the leaf modules of those folders it shares: the check of a declared name, the id strategy of `Id` with its exception, the check of the route of a contract, and `recordJsonOf` with its exception); `bun run bench:guard` holds the size of a bundle that validates one object through it (`SIZE_LIMITS` in `bench/guard.limits.ts`). Most of that size is TypeBox: a bundler that drops unused modules already leaves the server modules out of a bundle that imports `@afora/core` (see [Performance](performance.md)).
 - **The entries share module state.** `dist/` has one module per module of `src/`, transpiled and not bundled (`scripts/build.ts`), and every entry imports the same files, so a class, a symbol or a registry is the same object whichever entry it comes from (`bun run smoke` checks it on Node). With `"sideEffects": false` in `package.json`, a bundler keeps only the modules an application imports.
-- **`bun run test:api` snapshots each entry.** A change to the snapshot of `@afora/core`, `/client`, `/adapters` or `/testing` is a change to the contract; one to `/experimental` is reviewed but is not.
+- **`bun run test:api` snapshots each entry.** A change to the snapshot of `@afora/core`, `/client`, `/adapters` or `/testing` is a change to the contract; one to `/experimental` or `/steps` is reviewed but is not.
 
 ## Deciding a tier
 
@@ -236,10 +237,15 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `DeliveryWriter`                   | type  | experimental | `@afora/core/experimental` | The type of `info.deliveries`.                                                                                         |
 | `DeliveryDescription`              | type  | experimental | `@afora/core/experimental` | How `app.describe()` gives `delivery`.                                                                                 |
 | `DeliverySettings`                 | type  | experimental | `@afora/core/experimental` | The `delivery` of `applicationOf`.                                                                                     |
+| `SubscriptionSettings` | type | experimental | `@afora/core/experimental` | One of the `subscriptions` of `applicationOf`. |
+| `SubscriptionDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a subscription. |
 | `Delivery` | value | experimental | `@afora/core/experimental` | What an application has to deliver: an entity, one row per destination. |
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
 | `DeliveryRejected` | value | experimental | `@afora/core/experimental` | What a publisher throws when an event can never be published. |
+| `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
+| `CurrentDeliveryInfo` | type | experimental | `@afora/core/experimental` | What `CurrentDelivery` gives: the id and the attempt. |
+| `CurrentDeliveryDeclaration` | type | experimental | `@afora/core/experimental` | The type of `CurrentDelivery`. |
 | `InvalidDeliveryRequest` | value | experimental | `@afora/core/experimental` | What `app.deliveries` throws for a call it cannot serve. |
 | `DeliveryEngine` | type | experimental | `@afora/core/experimental` | The type of `app.deliveries`. |
 | `DeliveryReport` | type | experimental | `@afora/core/experimental` | What `drain` gives. |
@@ -249,6 +255,34 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `DeliveryQueueSettings` | type | experimental | `@afora/core/experimental` | How many deliveries of a queue run at once. |
 | `deliveryContract` | value | experimental | `@afora/core/experimental` | Contract kit of the deliveries over a provider. Not in `@afora/core/testing`, whose exports follow semver: its cases rest on experimental names. |
 | `DeliveryContractOptions` | type | experimental | `@afora/core/experimental` | Options of `deliveryContract`. |
+| `IdempotencyKey` | value | experimental | `@afora/core/experimental` | A key a caller sent and the answer it got: an entity. |
+| `idempotencyKeysOf` | value | experimental | `@afora/core/experimental` | The repository of `IdempotencyKey`. |
+| `IdempotencySettings` | type | experimental | `@afora/core/experimental` | The `idempotency` of `applicationOf`. |
+| `IdempotencyDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives `idempotency`. |
+| `InvalidIdempotencyKey` | value | experimental | `@afora/core/experimental` | The 400 of a key that cannot be one. |
+| `IdempotencyKeyReused` | value | experimental | `@afora/core/experimental` | The 422 of a key sent with another input. |
+| `IdempotencyKeyInUse` | value | experimental | `@afora/core/experimental` | The 409 of a key whose first call still runs. |
+| `idempotencyContract` | value | experimental | `@afora/core/experimental` | Contract kit of idempotent operations over a provider. |
+| `IdempotencyContractOptions` | type | experimental | `@afora/core/experimental` | Options of `idempotencyContract`. |
+| `IdempotencyContractOrder` | value | experimental | `@afora/core/experimental` | The entity the cases of `idempotencyContract` write. |
+| `jobOf` | value | experimental | `@afora/core/experimental` | The dependency on a job, whose `enqueue` stores it. |
+| `JobReference` | type | experimental | `@afora/core/experimental` | What `jobOf` gives. |
+| `JobHandle` | type | experimental | `@afora/core/experimental` | The type of `app.jobs.<name>`. |
+| `JobEnqueueOptions` | type | experimental | `@afora/core/experimental` | Options of `enqueue`. |
+| `JobCollection` | type | experimental | `@afora/core/experimental` | The `jobs` of `applicationOf`. |
+| `JobSettings` | type | experimental | `@afora/core/experimental` | One job of `applicationOf`. |
+| `JobDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a job. |
+| `QueueSettings` | type | experimental | `@afora/core/experimental` | One queue of `applicationOf`. |
+| `QueueDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a queue. |
+| `scheduleProblemOf` | value | experimental | `@afora/core/experimental` | Says why an `every` or a `cron` cannot tick, for a tool that checks a declaration. |
+| `ScheduleCollection` | type | experimental | `@afora/core/experimental` | The `schedules` of `applicationOf`. |
+| `ScheduleSettings` | type | experimental | `@afora/core/experimental` | One schedule of `applicationOf`. |
+| `ScheduleTiming` | type | experimental | `@afora/core/experimental` | The `every` or `cron` of a schedule. |
+| `ScheduleDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a schedule. |
+| `ScheduleHandle` | type | experimental | `@afora/core/experimental` | The type of `app.schedules.<name>`. |
+| `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
+| `CurrentDeliveryDeclaration` | type | experimental | `@afora/core/experimental` | The type of `CurrentDelivery`. |
+| `CurrentDeliveryInfo` | type | experimental | `@afora/core/experimental` | What `CurrentDelivery` gives. |
 | `eventPolicyOf`                    | value | stable       | `@afora/core`              | Reader path: [Commands (event policies)](commands.md).                                                                 |
 | `InvalidEventPolicy`               | value | stable       | `@afora/core`              | Exception users catch ([Commands (event policies)](commands.md)).                                                      |
 | `PublisherNotBound`                | value | stable       | `@afora/core`              | Exception users catch ([Commands (event policies)](commands.md)).                                                      |
@@ -721,10 +755,15 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `DeliveryWriter`           | type  | The type of `info.deliveries`.                                                                                        | With `outboxEvents`.                                                                                                              |
 | `DeliveryDescription`      | type  | How `app.describe()` gives `delivery`.                                                                                | With `outboxEvents`.                                                                                                              |
 | `DeliverySettings`         | type  | The `delivery` of `applicationOf`.                                                                                    | With `outboxEvents`.                                                                                                              |
+| `SubscriptionSettings` | type | One of the `subscriptions` of `applicationOf`. | With the `delivery` of an application, once the declared payload of an event (#417) is what `$event` reads. |
+| `SubscriptionDescription` | type | How `app.describe()` gives a subscription. | With `SubscriptionSettings`. |
 | `Delivery` | value | What an application has to deliver: an entity, one row per destination. | The outbox, jobs and schedules run on it, and two instances against a Postgres server have run in CI for a minor release without a change to the stored shape. |
 | `DeliveryIndexes` | value | The index the engine reads `Delivery` by, for `drizzleTableOf`. | With `Delivery`. |
 | `deliveriesOf` | value | The repository of `Delivery`. | With `Delivery`. |
 | `DeliveryRejected` | value | What a publisher throws when an event can never be published. | With `Delivery`. |
+| `CurrentDelivery` | value | The dependency that tells a use case which delivery it runs for. | With the jobs and subscriptions that read it. |
+| `CurrentDeliveryInfo` | type | What `CurrentDelivery` gives: the id and the attempt. | With `CurrentDelivery`. |
+| `CurrentDeliveryDeclaration` | type | The type of `CurrentDelivery`. | With `CurrentDelivery`. |
 | `InvalidDeliveryRequest` | value | What `app.deliveries` throws for a call it cannot serve. | With `Delivery`. |
 | `DeliveryEngine` | type | The type of `app.deliveries`. | With `Delivery`. |
 | `DeliveryReport` | type | What `drain` gives. | With `Delivery`. |
@@ -734,6 +773,34 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `DeliveryQueueSettings` | type | How many deliveries of a queue run at once. | With `Delivery`. |
 | `deliveryContract` | value | Contract kit of the deliveries over a provider. Not in `@afora/core/testing`, whose exports follow semver: its cases rest on experimental names. | With `Delivery`, to `@afora/core/testing`, once a provider outside this repository runs it. |
 | `DeliveryContractOptions` | type | Options of `deliveryContract`. | With `deliveryContract`. |
+| `IdempotencyKey` | value | A key a caller sent and the answer it got: an entity. | Two instances on a Postgres server have run it in CI for one minor release without a change to the stored shape. |
+| `idempotencyKeysOf` | value | The repository of `IdempotencyKey`. | With `IdempotencyKey`. |
+| `IdempotencySettings` | type | The `idempotency` of `applicationOf`. | With `IdempotencyKey`. |
+| `IdempotencyDescription` | type | How `app.describe()` gives `idempotency`. | With `IdempotencyKey`. |
+| `InvalidIdempotencyKey` | value | The 400 of a key that cannot be one. | With `IdempotencyKey`. |
+| `IdempotencyKeyReused` | value | The 422 of a key sent with another input. | With `IdempotencyKey`. |
+| `IdempotencyKeyInUse` | value | The 409 of a key whose first call still runs. | With `IdempotencyKey`. |
+| `idempotencyContract` | value | Contract kit of idempotent operations over a provider. | With `IdempotencyKey`, to `@afora/core/testing`. |
+| `IdempotencyContractOptions` | type | Options of `idempotencyContract`. | With `idempotencyContract`. |
+| `IdempotencyContractOrder` | value | The entity the cases of `idempotencyContract` write. | With `idempotencyContract`. |
+| `jobOf` | value | The dependency on a job, whose `enqueue` stores it. | The queues have another backend, and the jobs of `@afora/mvc` are built on it without a change to its shape. |
+| `JobReference` | type | What `jobOf` gives. | With `jobOf`. |
+| `JobHandle` | type | The type of `app.jobs.<name>`. | With `jobOf`. |
+| `JobEnqueueOptions` | type | Options of `enqueue`. | With `jobOf`. |
+| `JobCollection` | type | The `jobs` of `applicationOf`. | With `jobOf`. |
+| `JobSettings` | type | One job of `applicationOf`. | With `jobOf`. |
+| `JobDescription` | type | How `app.describe()` gives a job. | With `jobOf`. |
+| `QueueSettings` | type | One queue of `applicationOf`. | With `jobOf`. |
+| `QueueDescription` | type | How `app.describe()` gives a queue. | With `jobOf`. |
+| `scheduleProblemOf` | value | Says why an `every` or a `cron` cannot tick, for a tool that checks a declaration. | With `jobOf`. |
+| `ScheduleCollection` | type | The `schedules` of `applicationOf`. | With `jobOf`. |
+| `ScheduleSettings` | type | One schedule of `applicationOf`. | With `jobOf`. |
+| `ScheduleTiming` | type | The `every` or `cron` of a schedule. | With `jobOf`. |
+| `ScheduleDescription` | type | How `app.describe()` gives a schedule. | With `jobOf`. |
+| `ScheduleHandle` | type | The type of `app.schedules.<name>`. | With `jobOf`. |
+| `CurrentDelivery` | value | The dependency that tells a use case which delivery it runs for. | With `jobOf`. |
+| `CurrentDeliveryDeclaration` | type | The type of `CurrentDelivery`. | With `CurrentDelivery`. |
+| `CurrentDeliveryInfo` | type | What `CurrentDelivery` gives. | With `CurrentDelivery`. |
 | `useCaseOriginOf`          | value | Introspection of use case plugins; its info holds live objects. `app.describe()` covers it.                           | A package (codegen, mcp) reads the origin of a use case class instead of `app.describe()`.                                        |
 | `UseCaseOriginInfo`        | type  | Type of `useCaseOriginOf`.                                                                                            | With `useCaseOriginOf`.                                                                                                           |
 | `useCaseTargetOf`          | value | Introspection of use case plugins; plugins get the target in `compile`.                                               | A use case plugin outside the core needs the target outside `compile`, and its second parameter (`source`) has been reviewed.     |
@@ -751,6 +818,12 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `RepositoryIncrement`      | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `RepositoryRestore`        | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `RepositoryUpdate`         | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
+
+## `@afora/core/steps`
+
+| Export    | Kind  | Tier         | Reason                                                                                                                                    | Promote when                                                                                                         |
+| --------- | ----- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `stepsOf` | value | experimental | Runs a list of steps on `@esteira/core` ([why](use-cases.md#running-on-the-step-engine)). An entry of its own, so that no other loads it. | The forms that need the engine have shipped in one minor release without a change to what `stepsOf` takes and gives. |
 
 ## `@afora/core/testing`
 
