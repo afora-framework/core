@@ -217,8 +217,10 @@ function dependenciesOf(decl: Decl, scope: Scope): string[] {
 		// `logout` reads its repository only to end the sessions of a version.
 		...(typeof spec.repository === "string" &&
 		(spec.generic !== "logout" || token.versionFrom !== undefined) &&
-		// `emailLinkStart` reads nothing.
-		spec.generic !== "emailLinkStart"
+		// These read nothing.
+		spec.generic !== "emailLinkStart" &&
+		spec.generic !== "passwordResetStart" &&
+		spec.generic !== "emailVerifyStart"
 			? [spec.repository]
 			: []),
 		...stringsIn([options.sessions, options.links]),

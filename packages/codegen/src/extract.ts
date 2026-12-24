@@ -25,6 +25,7 @@ import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
+import { isPasswordReset } from "./password-reset";
 import { describedDerive } from "./record-derive";
 import { describedSchedules } from "./schedules";
 import {
@@ -34,6 +35,7 @@ import {
 	type Spec,
 } from "./spec/types";
 import { describedTeams } from "./team";
+import { isEmailVerify } from "./verify-email";
 
 /** What `extractSpec` cannot know from an application. */
 export interface ExtractOptions {
@@ -969,9 +971,12 @@ export function extractSpec(
 				...(value.tags.length > 0 ? { tags: [...value.tags] } : {}),
 				...(value.deprecated ? { deprecated: true } : {}),
 				// The class of an email link has the cookie of the browser in its route
-				// too, which no declaration writes: the route is the one it was given.
+				// too, and those of a link have one when none is declared: the route is
+				// the one it was given.
 				...routing(
-					isEmailLink(value.generic.name)
+					isEmailLink(value.generic.name) ||
+						isPasswordReset(value.generic.name) ||
+						isEmailVerify(value.generic.name)
 						? { ...value, route: value.generic.options.route }
 						: value,
 				),

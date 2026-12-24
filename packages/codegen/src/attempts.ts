@@ -1,6 +1,6 @@
 /**
- * The option `attempts` of `login` and `emailLinkStart`: how many a caller
- * may make in a window of time. The rules are those the core holds at
+ * The option `attempts` of `login` and of the use cases that send an email or
+ * take a code: how many a caller may make in a window of time. The rules are those the core holds at
  * declaration, told before anything is generated.
  */
 import { durationProblem } from "./delivery";
@@ -31,6 +31,16 @@ export function windowProblem(window: unknown): string | undefined {
 	return seconds < 1 || seconds > LONGEST
 		? "A window lasts from 1 second to 366 days."
 		: undefined;
+}
+
+/** Why the `attempts` of `changePassword` is refused, or `undefined`: it counts by the account alone. */
+export function passwordAttemptsProblem(attempts: unknown): string | undefined {
+	return isObject(attempts) && Object.hasOwn(attempts, "by")
+		? '"attempts" of "changePassword" is { "max", "window" }: it counts the wrong passwords of the account.'
+		: attemptsProblem(
+				isObject(attempts) ? { ...attempts, by: "email" } : attempts,
+				undefined,
+			);
 }
 
 /** Why `attempts` is refused, or `undefined`; `tenant` is the context key of the scope of the repository. */

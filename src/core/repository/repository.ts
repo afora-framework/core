@@ -1534,7 +1534,7 @@ const patch = writeAction(
 		const id = isIdValue(target)
 			? target
 			: storedIdOf(self, ownDataOf(self, target), "patch");
-		const { set, clear } = patchSetOf(context, given);
+		const { set, clear } = patchSetOf(context, given, options);
 		const { where, absent } = patchConditionOf(context, options);
 		assertPatching(context.name, self.provider);
 		const versioned = isVersionedEntityClass(context.entity);

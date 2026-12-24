@@ -567,6 +567,19 @@ class Expander {
 	): void {
 		const { entity, actions } = resource;
 		if (!plan) this.expansion.plain.push(path);
+		if (
+			actions.length === 0 &&
+			!plan?.parts.some(({ kind }) => kind === "useCase")
+		) {
+			this.expansion.issues.push(
+				issue(
+					[...path, "actions"],
+					"invalid_resource",
+					`The resource "${repository}" gives no operation: "actions" is empty, and "${entity}" has no formula that gives a use case. List some, or leave the resource out.`,
+				),
+			);
+			return;
+		}
 		const placed = placeFormulas(
 			plan ?? { formulas: [], parts: [], plugins: {} },
 			{ source: repository, ...resource },
