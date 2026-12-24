@@ -116,7 +116,7 @@ export function stateOf(repository: object): RepositoryState {
 }
 
 /** The key holding the date at which the entities of `entity` expire, if they do. */
-function expiryKeyOf(entity: object): string | undefined {
+export function expiryKeyOf(entity: object): string | undefined {
 	const expires = (
 		entity as { readonly [EntitySettings]?: EntityStorageSettings }
 	)[EntitySettings]?.expires;
