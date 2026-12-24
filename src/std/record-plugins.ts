@@ -11,6 +11,12 @@ import { blueprintOf } from "./blueprint";
 import { idKeyOf, OwnerId } from "./properties/identity";
 import { Password } from "./properties/password";
 
+/** The unique key of the link of an account for one purpose; as JSON, `a:b` and `c` are not `a` and `b:c`. @internal */
+export const accountSlotOf = (
+	purpose: string,
+	subject: string | number,
+): string => JSON.stringify([purpose, idKeyOf(subject)]);
+
 /** The current date and time, as `DateTime` accepts it. */
 const now = (): string => new Date(currentTime()).toISOString();
 
@@ -223,6 +229,45 @@ const EmailLink: IRecordPlugin<typeof EmailLinkRecord, "emailLink"> =
 	);
 
 /**
+ * The last link sent to an account for one `purpose` (a password reset): the
+ * account (`subject`), the `email` it was sent to, the `digest` of its token,
+ * when it was asked for and expires, and its `uses`. An account has one row
+ * for each purpose (`slot`, derived). The entity of the repository given as
+ * `links` to `passwordResetSend` and `passwordResetFinish` has it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class AccountLinkRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		purpose: ctx.string,
+		subject: OwnerId,
+		slot: ctx.string,
+		email: ctx.email,
+		digest: ctx.string,
+		requestedAt: ctx.dateTime,
+		expiresAt: ctx.dateTime,
+		uses: ctx.integer,
+	})),
+	{
+		unique: ["slot", "digest"],
+		sensitive: ["digest"],
+		change: ["email", "digest", "requestedAt", "expiresAt", "uses"],
+		derive: {
+			slot: ({ purpose, subject }) => accountSlotOf(purpose, subject),
+		},
+	},
+) {}
+
+/** The last link sent to an account, for `links`. */
+const AccountLink: IRecordPlugin<typeof AccountLinkRecord, "accountLink"> =
+	keepPluginKeys(
+		recordPluginOf("accountLink", AccountLinkRecord, {
+			description:
+				"The last link sent to an account for one purpose, stored as a digest: for the option links of a password reset.",
+		}),
+	);
+
+/**
  * Who is in a team: the team, the account, its role and `membership`, which
  * names both, so that an account is once in a team whatever repository
  * stores it. `role` has no `change`, so no input takes it: `assignRole` sets
@@ -349,6 +394,7 @@ export interface StdPlugins {
 	readonly authenticatable: typeof Authenticatable;
 	readonly session: typeof Session;
 	readonly emailLink: typeof EmailLink;
+	readonly accountLink: typeof AccountLink;
 	readonly teamMember: typeof TeamMember;
 	readonly teamInvitation: typeof TeamInvitation;
 	readonly apiKey: typeof ApiKey;
@@ -368,6 +414,7 @@ export const StdRecordPlugins: IRecordPluginCatalog<Readonly<StdPlugins>> =
 		Authenticatable,
 		Session,
 		EmailLink,
+		AccountLink,
 		TeamMember,
 		TeamInvitation,
 		ApiKey,

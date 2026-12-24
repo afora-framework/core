@@ -131,6 +131,19 @@ export const EmailLinkNotSent = exceptionOf({
 });
 
 /**
+ * The mail service failed to send a message about an account
+ * (`passwordResetSend`), and the job tries again. As in `EmailLinkNotSent`,
+ * `details.failure` is the name of its error and its numeric code, since the
+ * message may quote the email, which may have a token.
+ */
+export const AccountEmailNotSent = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "AccountEmailNotSent",
+	message: ({ failure }: { readonly failure: string }) =>
+		`The mail service did not send the message about the account: ${failure}.`,
+});
+
+/**
  * The `replace` of a call (`UseCase.run`, `app.run`, `command.run` or
  * `command.execute`) names declarations that no use case it runs declares,
  * past those it replaces: a renamed or removed dependency is not silently

@@ -983,7 +983,7 @@ export type RegisterMaker = <
 >;
 
 /**
- * The option `attempts` of `login` and `emailLinkStart`: how many a caller
+ * The option `attempts` of `login`, `emailLinkStart` and `passwordResetStart`: how many a caller
  * may make in a window of time, before a 429 (`UseCaseLimitReached`).
  * Experimental: it may change in any release.
  */
@@ -1268,6 +1268,136 @@ export type EmailLinkFinishMaker = <
 		readonly browser: OptionalProperty<typeof StringProperty>;
 	},
 	EntityResponse<Repository, Options> & TokenResponse<Options>,
+	{ readonly repository: Repository }
+>;
+
+/** The options of a use case that asks a job to write to an account. */
+interface AccountLinkStart<
+	Dependencies extends UseCaseCollection,
+	By extends StdAttemptOptions["by"],
+> {
+	/**
+	 * The life of the link, from 1 minute to 1 hour.
+	 *
+	 * @default { minutes: 15 }
+	 */
+	readonly expiresIn?: EntityDuration;
+	/** Refuses with a 429 the requests past `max` in `window`; `by` has `"email"`. Every request counts. */
+	readonly attempts: StdAttemptOptions & { readonly by: By };
+	/** Repositories, use cases or environments `before` uses, by name. */
+	readonly dependencies?: Dependencies;
+	/** Runs before the link is asked for; it knows no more of the account than the caller does. */
+	readonly before?: (
+		args: StdHookArgs<
+			{ readonly email: string },
+			DependencyFunctions<Dependencies>,
+			unknown
+		>,
+	) => HookResult<{ readonly email: string }, never>;
+	/** Exceptions (made by `exceptionOf`) `before` may throw. */
+	readonly throws?: readonly AnyExceptionClass[];
+	readonly after?: never;
+}
+
+/**
+ * `passwordResetStart`: takes an email and asks the job for a link that sets
+ * a new password. The same answer for any email. Experimental.
+ */
+export type PasswordResetStartMaker = <
+	Repository extends AnyRepository,
+	const Dependencies extends UseCaseCollection = None,
+	const By extends StdAttemptOptions["by"] = never,
+>(
+	repository: Repository &
+		UseCaseTarget<
+			Repository,
+			"findByEmail",
+			Authenticatable,
+			"authenticatable"
+		>,
+	options: StdUseCaseOptions &
+		AccountLinkStart<Dependencies, By> & {
+			/** The name of the job of the application that runs `passwordResetSend`. */
+			readonly job: string;
+		},
+) => StepsUseCaseConstructor<
+	{ readonly email: FieldAt<Props<Repository>, "email"> },
+	{ readonly done: typeof BooleanProperty },
+	Dependencies,
+	AttemptContext<
+		Repository,
+		AttemptKey<By extends readonly unknown[] ? By[number] : By>
+	>
+>;
+
+/**
+ * `passwordResetSend`: the run of the job of `passwordResetStart` and
+ * `passwordResetFinish`, which sends the link, and the notice once the
+ * password changed. Experimental.
+ */
+export type PasswordResetSendMaker = <Repository extends AnyRepository>(
+	repository: Repository &
+		UseCaseTarget<
+			Repository,
+			"findByEmail",
+			Authenticatable,
+			"authenticatable"
+		>,
+	options: Omit<StdUseCaseOptions, "route"> & {
+		/** A repository of an entity with the `accountLink` record plugin, `versioned: true`, with `findBySlot`, `create` and `update`. */
+		readonly links: AnyRepository;
+		/** The mail service, as `Mail` of `@afora/mail`. */
+		readonly mail: ServiceDeclaration<EmailLinkMailer>;
+		/** The page the link opens, which gets the token after `#token=`: an absolute URL, or the variable that holds it. */
+		readonly url: string | { readonly env: string };
+		readonly from?: string;
+		readonly subject?: string;
+		/** The text of the message, with `{link}` where the link goes. */
+		readonly text?: string;
+		/** The subject of the notice that the password changed. */
+		readonly noticeSubject?: string;
+		/** The text of that notice, which has no link. */
+		readonly noticeText?: string;
+		readonly route?: never;
+	} & StdNoHookOptions,
+) => StepsUseCaseConstructor<
+	{
+		readonly email: typeof Email;
+		readonly requestedAt: OptionalProperty<typeof DateTime>;
+		readonly expiresAt: OptionalProperty<typeof DateTime>;
+		readonly changedAt: OptionalProperty<typeof DateTime>;
+	},
+	{ readonly done: typeof BooleanProperty },
+	{ readonly repository: Repository }
+>;
+
+/**
+ * `passwordResetFinish`: uses a link once, stores the new password and ends
+ * every session of the account. Needs `patch`, or `update` on a versioned
+ * entity. Experimental.
+ */
+export type PasswordResetFinishMaker = <Repository extends AnyRepository>(
+	repository: Repository &
+		UseCaseTarget<
+			Repository,
+			"findByEmail",
+			Authenticatable,
+			"authenticatable"
+		>,
+	options: StdUseCaseOptions & {
+		/** A repository of an entity with the `accountLink` record plugin, `versioned: true`, with `findByDigest` and `update`. */
+		readonly links: AnyRepository;
+		/** The token options of `login`, or `{ versionFrom }`: the token version it adds 1 to, so that no refresh token issued before refreshes. */
+		readonly token: TokenVersionOption;
+		/** The job of `passwordResetStart`, which also sends the notice. */
+		readonly job: string;
+	} & StdNoHookOptions,
+) => StepsUseCaseConstructor<
+	{
+		readonly token: typeof StringProperty;
+		readonly password: typeof PlainPassword;
+	},
+	{ readonly done: typeof BooleanProperty },
 	{ readonly repository: Repository }
 >;
 
@@ -1690,6 +1820,9 @@ export interface StdUseCaseContext {
 	readonly emailLinkStart: EmailLinkStartMaker;
 	readonly emailLinkSend: EmailLinkSendMaker;
 	readonly emailLinkFinish: EmailLinkFinishMaker;
+	readonly passwordResetStart: PasswordResetStartMaker;
+	readonly passwordResetSend: PasswordResetSendMaker;
+	readonly passwordResetFinish: PasswordResetFinishMaker;
 	readonly apiKeyCreate: ApiKeyCreateMaker;
 	readonly apiKeyRevoke: ApiKeyRevokeMaker;
 	readonly teamCreate: TeamCreateMaker;

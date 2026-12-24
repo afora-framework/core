@@ -81,6 +81,7 @@ describe("@afora/core/experimental", () => {
 
 	test("it holds the slicing, the introspection, the deliveries and the types cut before 27.0 (#305)", () => {
 		expect(Object.keys(experimental).sort()).toEqual([
+			"AccountEmailNotSent",
 			"CurrentDelivery",
 			"Delivery",
 			"DeliveryIndexes",

@@ -12,6 +12,11 @@ import {
 	unpublish,
 	untag,
 } from "./lifecycle";
+import {
+	passwordResetFinish,
+	passwordResetSend,
+	passwordResetStart,
+} from "./password-reset";
 import { teamCreate, teamRemove, teamRole } from "./team";
 import {
 	teamInvitations,
@@ -29,7 +34,8 @@ import type { StdUseCasePlugins } from "./types";
  * with those record plugins; `register`, `login` and `changePassword`
  * for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
  * `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
- * email; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
+ * email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
+ * for a password that was forgotten; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
  * `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
  * `teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin` for who is
  * invited to one.
@@ -57,6 +63,9 @@ export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
 	emailLinkStart,
 	emailLinkSend,
 	emailLinkFinish,
+	passwordResetStart,
+	passwordResetSend,
+	passwordResetFinish,
 	apiKeyCreate,
 	apiKeyRevoke,
 	teamCreate,

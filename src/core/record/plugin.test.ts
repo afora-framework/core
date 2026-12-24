@@ -395,6 +395,7 @@ test("the written type of the standard plugins names those of the catalog", () =
 			authenticatable: true,
 			session: true,
 			emailLink: true,
+			accountLink: true,
 			teamMember: true,
 			teamInvitation: true,
 			apiKey: true,

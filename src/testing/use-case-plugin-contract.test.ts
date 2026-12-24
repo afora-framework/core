@@ -98,6 +98,29 @@ const Links = repositoryOf({
 	actions: ["findByEmail", "findByDigest", "create", "update"],
 	provider: inMemoryProvider(),
 });
+class AccountLink extends entityOf(
+	blueprintOf(() => ({})),
+	{ versioned: true, plugins: (ctx) => [ctx.accountLink] },
+) {}
+const AccountLinks = repositoryOf({
+	entity: AccountLink,
+	actions: ["findBySlot", "findByDigest", "create", "update"],
+	provider: inMemoryProvider(),
+});
+class Holder extends entityOf(
+	blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
+	{
+		sensitive: ["sessionVersion"],
+		change: ["sessionVersion"],
+		plugins: (ctx) => [ctx.authenticatable],
+	},
+) {}
+const holders = () =>
+	repositoryOf({
+		entity: Holder,
+		actions: ["findByEmail", "patch"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
 class Key extends entityOf(
 	blueprintOf((ctx) => ({ name: ctx.string })),
 	{ versioned: true, plugins: (ctx) => [ctx.apiKey] },
@@ -210,6 +233,34 @@ const settings: Record<
 		options: [{ links: Links, mail: Mail, url: "https://app.example/enter" }],
 	},
 	emailLinkFinish: { target: readers, options: [{ links: Links, token }] },
+	passwordResetStart: {
+		target: holders,
+		options: [
+			{
+				job: "sendReset",
+				attempts: { max: 5, window: { minutes: 15 }, by: "email" },
+			},
+		],
+		missing: plains,
+	},
+	passwordResetSend: {
+		target: holders,
+		options: [
+			{ links: AccountLinks, mail: Mail, url: "https://app.example/reset" },
+		],
+		missing: plains,
+	},
+	passwordResetFinish: {
+		target: holders,
+		options: [
+			{
+				links: AccountLinks,
+				token: { versionFrom: "sessionVersion" },
+				job: "sendReset",
+			},
+		],
+		missing: plains,
+	},
 	apiKeyCreate: {
 		target: keys,
 		options: [{ access: { scopes: ["admin"] }, scopes: ["posts:read"] }],
@@ -240,10 +291,11 @@ const forOneRepository = (runner: ContractRunner): ContractRunner => ({
 });
 
 /**
- * The contract registers no jobs, and `emailLinkStart` and `teamInvite` enqueue
+ * The contract registers no jobs, and the use cases named in `ENQUEUE` enqueue
  * one: that one case is left out here, and the tests of each register and
  * describe it.
  */
+const ENQUEUE = ["emailLinkStart", "passwordResetStart", "passwordResetFinish"];
 const withoutRegistration: ContractRunner = {
 	...runner,
 	it: (name, body) => {
@@ -266,7 +318,7 @@ describe("useCasePluginContract: every plugin of StdUseCases passes (#323)", () 
 				? forOneRepository(
 						plugin.name === "teamInvite" ? withoutRegistration : runner,
 					)
-				: plugin.name === "emailLinkStart"
+				: ENQUEUE.includes(plugin.name)
 					? withoutRegistration
 					: runner,
 			plugin,

@@ -228,6 +228,43 @@ function versionOf(
 	return { key: versionFrom, rotate: rotate === true };
 }
 
+/**
+ * By entity, the token version key of each use case that gives refresh tokens
+ * (`undefined` when they carry none), and of each password reset, which ends
+ * the tokens issued before through that key: one that does not carry it would
+ * outlive the reset.
+ */
+const issuedVersions = new WeakMap<object, Map<string, string | undefined>>();
+const resetVersions = new WeakMap<object, Map<string, string | undefined>>();
+
+/**
+ * Records `key`, the token version of `by`, and throws `UseCaseUnavailable`
+ * when a refresh token of the entity does not carry the one a password reset
+ * adds 1 to, whichever is declared first.
+ */
+export function endedByReset(
+	target: UseCaseTargetInfo,
+	side: "issues" | "resets",
+	key: string | undefined,
+	by: string,
+): void {
+	const [own, other] =
+		side === "issues"
+			? [issuedVersions, resetVersions]
+			: [resetVersions, issuedVersions];
+	const entity = recordedClassOf(target.entity);
+	const clash = [...(other.get(entity) ?? [])].find(([, held]) => held !== key);
+	if (clash) {
+		const [issuer, reset, version] =
+			side === "issues" ? [by, clash[0], clash[1]] : [clash[0], by, key];
+		target.unavailable(
+			`${reset} ends the sessions of an account through its token version "${version}", which the refresh tokens of ${issuer} do not carry: give both the same token.versionFrom`,
+		);
+	}
+	const recorded = own.get(entity) ?? new Map<string, string | undefined>();
+	own.set(entity, recorded.set(by, key));
+}
+
 /** What a `run` step gives its function after the args: the bound dependencies of the call. */
 export interface RunOptions {
 	readonly dependencies: Readonly<Record<string, unknown>>;
@@ -503,10 +540,11 @@ const closeSessionOf =
  * the token options of `login` (checked as such), or `{ versionFrom }`
  * alone. `undefined` without the option.
  */
-function versionOptionOf(
+export function versionOptionOf(
 	target: UseCaseTargetInfo,
 	options: Options,
 	verb: string,
+	needsIncrement = true,
 ): TokenVersion | undefined {
 	const given = options.token;
 	if (given === undefined) return undefined;
@@ -529,7 +567,7 @@ function versionOptionOf(
 			`the option token of ${verb} is for token.versionFrom, the token version it adds 1 to`,
 		);
 	}
-	if (!target.actions.includes("increment")) {
+	if (needsIncrement && !target.actions.includes("increment")) {
 		return target.unavailable(
 			'with token.versionFrom, it needs the action "increment", which adds 1 to the token version',
 		);
@@ -645,6 +683,14 @@ export function tokensOf(
 		],
 		metaOf(target, options, verb).name,
 	);
+	if (refresh !== undefined) {
+		endedByReset(
+			target,
+			"issues",
+			version?.key,
+			metaOf(target, options, verb).name as string,
+		);
+	}
 	// With sessions, the steps give the session after the entity; without, the
 	// second argument is the options of the `run` step, never a session.
 	const issue = async (
@@ -836,11 +882,10 @@ export const register = useCasePluginOf<"register", RegisterMaker>("register", {
 export function refuseIdempotent(
 	target: UseCaseTargetInfo,
 	options: Readonly<Record<string, unknown>>,
+	why = "idempotent stores the answer, and this one holds tokens",
 ): void {
 	if (options.idempotent !== true) return;
-	target.unavailable(
-		"idempotent stores the answer, and this one holds tokens: it cannot be idempotent",
-	);
+	target.unavailable(`${why}: it cannot be idempotent`);
 }
 
 /**
