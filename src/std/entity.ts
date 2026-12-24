@@ -4,6 +4,7 @@ import { entityBuilderOf } from "../core/entity/entity";
 import { vouching } from "../core/entity/trust";
 import type { EntityBuilder } from "../core/entity/types/entity.interface";
 import type { StoredFields } from "../core/property/types/property-options.interface";
+import { type StdFormulaContext, StdFormulas } from "./formulas/index";
 import { Id } from "./properties/identity";
 import { CreatedAt, DeletedAt, ExpiresAt, UpdatedAt } from "./properties/time";
 import { type StdPlugins, StdRecordPlugins } from "./record-plugins";
@@ -82,7 +83,11 @@ function idNow(): string {
  * user.destroy().isDeleted; // true
  * ```
  */
-export const entityOf: EntityBuilder<StdIdentity, StdPlugins> = entityBuilderOf(
+export const entityOf: EntityBuilder<
+	StdIdentity,
+	StdPlugins,
+	StdFormulaContext
+> = entityBuilderOf(
 	vouching(
 		{
 			identity: Identity,
@@ -90,6 +95,7 @@ export const entityOf: EntityBuilder<StdIdentity, StdPlugins> = entityBuilderOf(
 			now,
 			expiresAt: ExpiresAt,
 			plugins: [StdRecordPlugins],
+			formulas: StdFormulas,
 		},
 		// The default id is a UUID v7 in lower case and `toISOString` a date and
 		// time, which `Id` and `CreatedAt` keep as they are.

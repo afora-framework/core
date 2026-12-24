@@ -1,7 +1,22 @@
+import { formulaPlanOf } from "../core/formula/entity";
+import { InvalidFormula } from "../core/formula/exceptions";
+import { placeFormulas } from "../core/formula/place";
+import {
+	type ResourceBatch,
+	withResourceBatch,
+} from "../core/formula/resource";
+import type { FormulaPlan } from "../core/formula/types/formula.interface";
+import { recordNameOf } from "../core/record/name";
+import { findState } from "../core/repository/state";
 import type { AnyRepository } from "../core/repository/types/repository.interface";
+import { formulaUseCaseOf, useCaseOriginOf } from "../core/use-case/plugin";
 import type { AccessDeclaration } from "../core/use-case/types/access.interface";
 import type { RouteSettings } from "../core/use-case/types/route.interface";
+import type { AnyUseCaseClass } from "../core/use-case/use-case";
+import { StdUseCases } from "./use-cases/index";
 import type {
+	FormulaOperationName,
+	FormulaOperations,
 	ResourceAction,
 	ResourceOptions,
 	ResourceUseCases,
@@ -32,6 +47,99 @@ function routeOf(action: ResourceAction, path: string): RouteSettings {
 	}
 }
 
+type Make = (repository: AnyRepository, options: object) => AnyUseCaseClass;
+
+/**
+ * The class `make` gives for `options` with the name it has by default among
+ * them, for a standard use case: written out, as generated code does, the
+ * same declaration is the same in `describe()`.
+ */
+function named(
+	make: (options: Readonly<Record<string, unknown>>) => AnyUseCaseClass,
+	options: Readonly<Record<string, unknown>>,
+): AnyUseCaseClass {
+	const UseCase = make(options);
+	const plugin = useCaseOriginOf(UseCase)?.plugin;
+	return options.name === undefined &&
+		plugin !== undefined &&
+		(StdUseCases.list as readonly unknown[]).includes(plugin)
+		? make({ name: UseCase.useCaseName, ...options })
+		: UseCase;
+}
+
+/** The use cases of a resource over an entity with formulas, those of `plan` included. */
+function withFormulas(
+	repository: AnyRepository,
+	options: ResourceOptions,
+	actions: readonly ResourceAction[],
+	plan: FormulaPlan,
+	ctx: StdUseCaseContext,
+): object {
+	const source = findState(repository)?.name ?? recordNameOf(repository.entity);
+	const { path, access } = options;
+	const placed = placeFormulas(plan, { source, path, access, actions });
+	const useCases: Record<string, AnyUseCaseClass> = {};
+	const given: Record<string, ResourceBatch["given"][string]> = {};
+	for (const action of actions) {
+		const allowed = placed.accessOf(action);
+		const added = placed.operations[action];
+		const UseCase = named(
+			(settings) => (ctx[action] as unknown as Make)(repository, settings),
+			{
+				...added?.options,
+				route: routeOf(action, path),
+				...(allowed === undefined ? {} : { access: allowed }),
+			},
+		);
+		useCases[action] = UseCase;
+		if (added !== undefined) {
+			given[action] = { useCase: UseCase, origins: added.origins, added: true };
+		}
+	}
+	for (const {
+		name,
+		plugin,
+		origin,
+		options,
+		route,
+		access,
+	} of placed.useCases) {
+		const make =
+			typeof plugin === "string"
+				? (ctx as unknown as Readonly<Record<string, unknown>>)[plugin]
+				: plugin.make;
+		const UseCase = named(
+			(settings) => {
+				const made = formulaUseCaseOf(make, repository, settings, {
+					...origin,
+					useCase: name,
+				});
+				if (made !== undefined) return made;
+				throw new InvalidFormula({
+					source: origin.formula,
+					details: {
+						reason: `its use case "${name}" is made by "${String(plugin)}", which the command has no plugin for`,
+					},
+				});
+			},
+			{
+				...options,
+				...(route === undefined ? {} : { route }),
+				...(access === undefined ? {} : { access }),
+			},
+		);
+		useCases[name] = UseCase;
+		given[name] = { useCase: UseCase, origins: [origin], added: false };
+	}
+	return withResourceBatch(useCases, {
+		repository,
+		path,
+		actions,
+		...(access === undefined ? {} : { access }),
+		given,
+	});
+}
+
 /**
  * The use cases of a CRUD resource over `repository`, for the `useCases` of
  * `commandOf`: the standard `create`, `get`, `list`, `update` and `delete`,
@@ -53,6 +161,10 @@ function routeOf(action: ResourceAction, path: string): RouteSettings {
  * `UseCaseUnavailable` when the command is declared. For anything else an
  * operation needs (`omit`, `owner`, hooks), write that one with `ctx` and
  * spread the rest: `(ctx) => ({ ...resourceOf(Posts, options)(ctx), create: ctx.create(Posts, { ... }) })`.
+ *
+ * The use cases the formulas of the entity give (`formulas` of `entityOf`)
+ * come with them, under `path` and with their access; `actions: []` gives only
+ * those.
  */
 export function resourceOf<
 	Repository extends AnyRepository,
@@ -65,10 +177,11 @@ export function resourceOf<
 	],
 >(
 	repository: Repository,
-	options: ResourceOptions<Actions>,
+	options: ResourceOptions<Actions, FormulaOperationName<Repository>>,
 ): (
 	ctx: StdUseCaseContext,
-) => Pick<ResourceUseCases<Repository>, Actions[number]> {
+) => Pick<ResourceUseCases<Repository>, Actions[number]> &
+	FormulaOperations<Repository> {
 	const actions = options.actions ?? ACTIONS;
 	const { access } = options;
 	const byAction =
@@ -80,6 +193,13 @@ export function resourceOf<
 		byAction
 			? (access as Partial<Record<ResourceAction, AccessDeclaration>>)[action]
 			: (access as AccessDeclaration | undefined);
+	type Given = Pick<ResourceUseCases<Repository>, Actions[number]> &
+		FormulaOperations<Repository>;
+	const plan = formulaPlanOf(repository.entity);
+	if (plan !== undefined) {
+		return (ctx) =>
+			withFormulas(repository, options, actions, plan, ctx) as Given;
+	}
 	return (ctx) => {
 		const useCases: Record<string, unknown> = {};
 		for (const action of actions) {
@@ -93,6 +213,6 @@ export function resourceOf<
 				...(declared === undefined ? {} : { access: declared }),
 			});
 		}
-		return useCases as Pick<ResourceUseCases<Repository>, Actions[number]>;
+		return useCases as Given;
 	};
 }

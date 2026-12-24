@@ -10,6 +10,7 @@ import { useCaseTargetOf } from "./target";
 import { withScopeContext } from "./tenant";
 import type {
 	AnyUseCasePlugin,
+	FormulaUseCaseOrigin,
 	IUseCasePlugin,
 	UseCaseMaker,
 	UseCaseOriginInfo,
@@ -21,6 +22,32 @@ import { type AnyUseCaseClass, useCaseOf } from "./use-case";
 const UseCaseOrigin = Symbol("useCaseOrigin");
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** What makes the use case of a formula, by the `make` of its plugin. */
+const formulaMakers = new WeakMap<
+	object,
+	(
+		repository: unknown,
+		options: unknown,
+		formula: FormulaUseCaseOrigin,
+	) => AnyUseCaseClass
+>();
+
+/**
+ * The use case `make`, that of a plugin, gives for `repository` and
+ * `options`, with the formula it comes from as its origin; `undefined` when
+ * `make` is not of a plugin. @internal
+ */
+export function formulaUseCaseOf(
+	make: unknown,
+	repository: AnyRepository,
+	options: Readonly<Record<string, unknown>>,
+	formula: FormulaUseCaseOrigin,
+): AnyUseCaseClass | undefined {
+	return typeof make === "function"
+		? formulaMakers.get(make)?.(repository, options, formula)
+		: undefined;
+}
 
 /** Numbers given to the classes and functions among options, to tell two options apart. */
 const identities = new WeakMap<object, number>();
@@ -141,7 +168,11 @@ export function useCasePluginOf<
 
 	const made = new WeakMap<object, Map<string, AnyUseCaseClass>>();
 
-	const make = (repository: unknown, given?: unknown): AnyUseCaseClass => {
+	const make = (
+		repository: unknown,
+		given?: unknown,
+		formula?: FormulaUseCaseOrigin,
+	): AnyUseCaseClass => {
 		if (!isRepository(repository)) {
 			return invalid("it makes a use case for a repository of repositoryOf");
 		}
@@ -157,7 +188,11 @@ export function useCasePluginOf<
 			classes = new Map();
 			made.set(info.state, classes);
 		}
-		const key = keyOf(options);
+		// The class of a formula is not the one written by hand with its options.
+		const key =
+			formula === undefined
+				? keyOf(options)
+				: `${formula.formula}.${formula.useCase} ${keyOf(options)}`;
 		const known = classes.get(key);
 		if (known) return known;
 
@@ -224,19 +259,24 @@ export function useCasePluginOf<
 				...(index === undefined ? {} : { index }),
 				...(versioned === true ? { versioned } : {}),
 				...(postOnly === true ? { postOnly } : {}),
+				...(formula === undefined ? {} : { formula }),
 			}),
 		});
 		classes.set(key, UseCase);
 		return UseCase;
 	};
 
+	// The formula is no argument of a caller.
+	const called = (repository: unknown, given?: unknown) =>
+		make(repository, given);
+	formulaMakers.set(called, make);
 	const plugin: IUseCasePlugin<Name, Make> = Object.freeze({
 		[Kind]: "use-case-plugin" as const,
 		name,
 		version,
 		...(description === undefined ? {} : { description }),
 		requires,
-		make: make as unknown as Make,
+		make: called as unknown as Make,
 		toJSON: () => ({
 			kind: "use-case-plugin" as const,
 			name,

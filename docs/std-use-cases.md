@@ -127,6 +127,8 @@ useCases: (ctx) => ({
 }),
 ```
 
+When the entity has [formulas](formulas.md), the result also has their use cases, each with its route.
+
 ## The use cases
 
 `id` is the `id` field of the entity, and `<as>` the response key (`item` by default).

@@ -130,6 +130,31 @@ post./*@hover*/reviewer;
 `,
 	},
 	{
+		name: "entity with formulas",
+		perf: true,
+		code: `import { blueprintOf, entityOf, repositoryOf, resourceOf, StdUseCases } from "@afora/core";
+
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, body: ctx.text })),
+	{
+		change: ["title"],
+		formulas: (ctx) => [{ use: ctx./*@complete*/publishable, without: ["unpublish"] }],
+	},
+) {}
+
+const /*@hover*/post = new Post({ title: "Hi", body: "..." });
+post.publish()./*@hover*/publishedAt;
+
+const Posts = repositoryOf({ entity: Post, actions: ["findById", "create", "update"] });
+const useCases = resourceOf(Posts, {
+	path: "/posts",
+	actions: ["create"],
+	access: { publish: { scopes: ["posts:publish"] } },
+})(StdUseCases.context);
+useCases./*@complete*/publish;
+`,
+	},
+	{
 		name: "repository",
 		perf: true,
 		code: `import { blueprintOf, entityOf, repositoryOf } from "@afora/core";

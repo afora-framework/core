@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Formulas: one declaration gives an entity all a behavior needs.** `entityOf(blueprint, { formulas: (ctx) => [ctx.publishable] })` applies the record plugin, and `resourceOf` over a repository of the entity serves `publish` and `unpublish`, with their routes. A formula made by `formulaOf` holds record plugins, use cases with route and access, options of the standard operations, indexes, events, jobs, subscriptions and views; `{ use, without: ["unpublish"] }` leaves parts out. What a formula gives and something else already has is refused with `FormulaConflict`, which names the formula, and `app.describe()` says which formula gave each part. An application without formulas is described as before. Experimental. See [Formulas](docs/formulas.md) (#652).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The fourth beta of 27.2. Every use case of an application can be a list of steps in one `afora.json`: steps call services, go on after an error, count, change part of an entity and answer with a view, and [`examples/rental`](examples/rental/README.md) is a whole application made that way. Two features come ready to declare: API keys, for the programs that call your API, and teams, with members, roles and invitations by email. A use case can also limit how often it is called, and a transaction can hold a row until it ends. API keys, teams, limits, views, `include` and most of the new steps are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). What behaves differently comes first: some specs and declarations that were accepted are now refused, and some generated code changes.

@@ -20,6 +20,7 @@ import type {
 } from "../../core/entity/types/entity.interface";
 import type { IdStrategy } from "../../core/entity/types/id.interface";
 import type { EntityVersion } from "../../core/entity/version";
+import type { FormulaUseCasesOf } from "../../core/formula/types/formula.interface";
 import type { OptionalProperty } from "../../core/property/types/optional-property.type";
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
 import type {
@@ -41,12 +42,14 @@ import type { ServiceDeclaration } from "../../core/use-case/service";
 import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
 import type { UseCaseLimit } from "../../core/use-case/types/limits.interface";
 import type {
+	EntityOfRepository,
 	IUseCasePlugin,
 	UseCaseTarget,
 } from "../../core/use-case/types/plugin.interface";
 import type { RouteSettings } from "../../core/use-case/types/route.interface";
 import type {
 	AnyExceptionClass,
+	AnyUseCaseClass,
 	DependencyFunctions,
 	StepsUseCaseConstructor,
 	UseCaseCollection,
@@ -1745,9 +1748,65 @@ export interface ResourceUseCases<Repository extends AnyRepository> {
 	>;
 }
 
+/** The use cases a standard formula gives, by the name of their plugin, as `resourceOf` types them. */
+interface FormulaPluginUseCases<Repository extends AnyRepository> {
+	readonly publish: EntityUseCase<Repository, None, ById<Repository>>;
+	readonly unpublish: EntityUseCase<Repository, None, ById<Repository>>;
+}
+
+/** The name of a use case plugin, given itself or by name. */
+type PluginNameOf<Plugin> = Plugin extends string
+	? Plugin
+	: Plugin extends { readonly name: infer Name }
+		? Name
+		: never;
+
+type FormulasOfRepository<Repository> = FormulaUseCasesOf<
+	EntityOfRepository<Repository>
+>;
+
+/** A function of each use case given, for the intersection of what the formulas give. */
+type ServedByFormula<
+	Repository extends AnyRepository,
+	UseCases,
+> = UseCases extends unknown
+	? (
+			served: {
+				readonly [Operation in keyof UseCases]: PluginNameOf<
+					UseCases[Operation]
+				> extends infer Name extends keyof FormulaPluginUseCases<Repository>
+					? FormulaPluginUseCases<Repository>[Name]
+					: AnyUseCaseClass;
+			},
+		) => void
+	: never;
+
+/**
+ * The use cases `resourceOf` gives for the formulas of the entity, by
+ * operation: nothing for an entity without any. @experimental
+ */
+export type FormulaOperations<Repository extends AnyRepository> = [
+	FormulasOfRepository<Repository>,
+] extends [never]
+	? unknown
+	: ServedByFormula<Repository, FormulasOfRepository<Repository>> extends (
+				served: infer Served,
+			) => void
+		? Served
+		: never;
+
+/** The names of those use cases. @experimental */
+export type FormulaOperationName<Repository> =
+	FormulasOfRepository<Repository> extends infer UseCases
+		? UseCases extends unknown
+			? Extract<keyof UseCases, string>
+			: never
+		: never;
+
 /** The options of `resourceOf`. */
 export interface ResourceOptions<
 	Actions extends readonly ResourceAction[] = readonly ResourceAction[],
+	Given extends string = never,
 > {
 	/** The path of the collection, e.g. `"/posts"`; one entity is at `{path}/{id}`. */
 	readonly path: string;
@@ -1756,9 +1815,10 @@ export interface ResourceOptions<
 	/**
 	 * Who may call: one declaration for every operation, or one per operation
 	 * (`{ create: { scopes: ["posts:write"] }, get: { public: true } }`; an
-	 * operation left out declares none).
+	 * operation left out declares none). The use cases of the formulas of the
+	 * entity are operations too: an entry wins over the access of the formula.
 	 */
 	readonly access?:
 		| AccessDeclaration
-		| { readonly [Action in ResourceAction]?: AccessDeclaration };
+		| { readonly [Action in ResourceAction | Given]?: AccessDeclaration };
 }

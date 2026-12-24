@@ -62,6 +62,10 @@ export const EntityIdStrategy = Symbol("entityIdStrategy");
 
 /** The unique keys of a class made by `entityOf`, as `options.unique` lists them. */
 export const EntityUniqueKeys = Symbol("entityUniqueKeys");
+/** What a class made by `entityOf` lists in `formulas`; one without any has none. */
+export const EntityFormulas = Symbol("entityFormulas");
+/** What the formulas of a class give it, resolved: the plan every builder reads. @internal */
+export const EntityFormulaPlan = Symbol("entityFormulaPlan");
 /** The storage options of an entity class (`versioned`, `expires`). */
 export const EntitySettings = Symbol("entitySettings");
 
