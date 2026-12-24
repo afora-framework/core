@@ -683,6 +683,7 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			useCase.repository,
 			at(useCase, "options", "sessions"),
 			at(useCase, "options", "links"),
+			at(useCase, "options", "factors"),
 			...Object.values(objectAt(useCase, "dependencies")),
 		]) {
 			const found = scope.get(String(name));

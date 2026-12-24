@@ -33,10 +33,13 @@ export function windowProblem(window: unknown): string | undefined {
 		: undefined;
 }
 
-/** Why the `attempts` of `changePassword` is refused, or `undefined`: it counts by the account alone. */
-export function passwordAttemptsProblem(attempts: unknown): string | undefined {
+/** Why the `attempts` of `changePassword`, or of what takes the code of a second factor, is refused, or `undefined`: it counts by the account alone. */
+export function accountAttemptsProblem(
+	generic: string,
+	attempts: unknown,
+): string | undefined {
 	return isObject(attempts) && Object.hasOwn(attempts, "by")
-		? '"attempts" of "changePassword" is { "max", "window" }: it counts the wrong passwords of the account.'
+		? `"attempts" of "${generic}" is { "max", "window" }: it counts by account.`
 		: attemptsProblem(
 				isObject(attempts) ? { ...attempts, by: "email" } : attempts,
 				undefined,

@@ -6,6 +6,7 @@ import {
 	VERSION_CLAIM,
 } from "../../core/auth/jwt";
 import { fieldOf } from "../../core/blueprint/callable";
+import { optionalOf } from "../../core/blueprint/optional";
 import { Exception } from "../../core/exception/exception";
 import type { JsonValue } from "../../core/json";
 import { coerceTextValues } from "../../core/output/coerce";
@@ -14,6 +15,7 @@ import { outputValueOf } from "../../core/output/problem";
 import { isProperty } from "../../core/property/is-property";
 import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { recordedClassOf } from "../../core/record/name";
+import { RepositoryConcurrencyConflict } from "../../core/repository/exceptions";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import { rawTypeOf } from "../../core/schema/schema";
 import {
@@ -35,6 +37,12 @@ import { currentHasher, type PasswordHasher, uuidv7 } from "../runtime";
 import { attemptsContextOf, attemptsOf, passwordAttemptsOf } from "./attempts";
 import { createCompilation } from "./crud";
 import { derivedNote } from "./derived";
+import {
+	CHANGE_ACTIONS,
+	challengeFor,
+	factorsOf,
+	guardDoor,
+} from "./factor-store";
 import { deviceOf, type SessionDevice } from "./session-device";
 import {
 	endedSessionsOf,
@@ -917,6 +925,68 @@ export function signedInOf(
 	};
 }
 
+/**
+ * What a sign-in with the option `factors` answers, and its last steps: those
+ * of `signedInOf` for an account whose second factor is off, and for one where
+ * it is on, a challenge alone. The account is not shown, nor a session opened,
+ * before `loginVerify` takes the challenge with a code.
+ */
+export function challengedOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+	tokens: ReturnType<typeof tokensOf>,
+	sessions: AnyRepository | undefined,
+	device: SessionDevice,
+): ReturnType<typeof signedInOf> & {
+	readonly factors: AnyRepository | undefined;
+} {
+	const factors = factorsOf(target, options, CHANGE_ACTIONS);
+	const version = tokens?.version?.key;
+	if (!factors) {
+		return {
+			...signedInOf(target, options, tokens, sessions, device),
+			factors,
+		};
+	}
+	const as = asOf(target, options);
+	const keys = [
+		as,
+		...(tokens ? ["token"] : []),
+		...(tokens?.refresh ? ["refreshToken"] : []),
+		"challenge",
+	];
+	if (new Set(keys).size !== keys.length) {
+		target.unavailable(
+			`the option as cannot be "${as}", a key of the answer with the option factors`,
+		);
+	}
+	const open = openSessionWith(device);
+	const signIn = async (
+		item: Readonly<Record<string, unknown>>,
+		run: RunOptions & { readonly context: unknown },
+	) => {
+		const challenge = await challengeFor(target, item, version, run);
+		if (challenge !== undefined) return { challenge };
+		const session = sessions ? await open(item, run) : undefined;
+		return { [as]: item, ...(await tokens?.issue(item, session)) };
+	};
+	return {
+		factors,
+		response: fields(() => ({
+			[as]: optionalOf(target.entity as never),
+			...(tokens ? { token: optionalOf(StringProperty) } : {}),
+			...(tokens?.refresh ? { refreshToken: optionalOf(StringProperty) } : {}),
+			challenge: optionalOf(StringProperty),
+		})),
+		steps: [
+			{ run: "signIn", fn: signIn, args: ["$item"], as: "answer" },
+			{
+				return: Object.fromEntries(keys.map((key) => [key, `$answer.${key}`])),
+			},
+		],
+	};
+}
+
 /** The option `verified` of login, checked: whether it refuses an account whose email is not proven. */
 function verifiedLoginOf(
 	target: UseCaseTargetInfo,
@@ -933,7 +1003,7 @@ function verifiedLoginOf(
 /** Gives the authenticatable entity of an email, when the password matches. */
 export const login = useCasePluginOf<"login", LoginMaker>("login", {
 	description:
-		"Gives the authenticatable entity of an email when the password matches, with a token (and a refresh token) for it when the option token is given; with the option sessions, it stores a session for the device, which the refresh token names; with attempts, it refuses the attempts past a limit.",
+		"Gives the authenticatable entity of an email when the password matches, with a token (and a refresh token) for it when the option token is given; with the option sessions, it stores a session for the device, which the refresh token names; with attempts, it refuses the attempts past a limit; with factors, it answers a challenge in place of them for an account whose second factor is on.",
 	...authenticatable(["findByEmail"]),
 	compile: (target, options) => {
 		checkOptions(target, options, [
@@ -943,6 +1013,7 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 			"device",
 			"attempts",
 			"verified",
+			"factors",
 		]);
 		const verified = verifiedLoginOf(target, options);
 		refuseIdempotent(target, options);
@@ -955,8 +1026,14 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 			UseCaseInvalidCredentials,
 		);
 		const device = deviceOf(target, options, sessions);
-		const signedIn = signedInOf(target, options, tokens, sessions, device);
+		const signedIn = challengedOf(target, options, tokens, sessions, device);
+		const { factors } = signedIn;
 		const meta = metaOf(target, options, "Login");
+		guardDoor(target, meta.name as string, {
+			factors,
+			version: tokens?.version?.key,
+			challenges: factors !== undefined,
+		});
 		const attempts = attemptsOf(target, options, meta.name as string);
 		if (tokens) recordVerifier(sessions, target, tokens.verifyRefresh);
 		return {
@@ -975,12 +1052,14 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 			dependencies: {
 				repository: target.repository,
 				...(sessions ? { sessions } : {}),
+				...(factors ? { factors } : {}),
 				...attempts.dependencies,
 			},
 			errors: distinct(
 				invalid,
 				...attempts.errors,
 				...(verified ? [EmailNotVerified] : []),
+				...(factors ? [RepositoryConcurrencyConflict] : []),
 			),
 			steps: [
 				...attempts.take,

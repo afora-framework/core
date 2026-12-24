@@ -804,7 +804,7 @@ Since 27.2.0-beta.5 (#669), the sessions of `login`, `refresh` and `logout` foll
 - **The claims:** `sid` in both tokens, `gen` and `jti` in the refresh token, `ver` in both with `versionFrom`. `token.claims` fills the access token, so it is refused where it would name one that token carries: `sid` with `sessions`, and `ver` with `versionFrom`. Without them, those two are yours to name, and so are `gen` and `jti` always. A token is otherwise opaque to a client.
 - **What they do:** one session for each login; a refresh token works once, with no grace window, so a client that sends one again because it lost the answer is signed out too; one used again ends its session, in a transaction too; `logout` takes the refresh token, ends that session alone and answers empty tokens whatever it was given. The refusal is `UseCaseInvalidCredentials`.
 
-It does not cover `attempts`, `verified` and `device` of `login`, `sessions` of `changePassword`, `passwordResetFinish` and `emailLinkFinish`, the plugin `sessionDevice`, `sessionList`, `sessionRevoke` and `sessionRevokeAll`, nor `auth.check`: all of them are experimental.
+It does not cover `attempts`, `verified`, `device` and `factors` of `login`, `sessions` of `changePassword`, `passwordResetFinish` and `emailLinkFinish`, the plugin `sessionDevice`, `sessionList`, `sessionRevoke` and `sessionRevokeAll`, nor `auth.check`: all of them are experimental.
 
 ## `@afora/core/experimental`
 
