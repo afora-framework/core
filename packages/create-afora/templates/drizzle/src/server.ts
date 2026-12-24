@@ -1,11 +1,13 @@
-import { App } from "./domain";
+import { App, api } from "./api.ts";
+import { shutdownOn } from "./shutdown.ts";
 
-await App.start();
-
-/** The output Api of afora.json: an HTTP API on Hono, with its OpenAPI document. */
-export const api = App.outputs.Api.build();
+export { api };
 
 if (import.meta.main) {
 	const server = Bun.serve({ fetch: api.fetch });
+	shutdownOn(
+		() => server.stop(),
+		() => App.stop(),
+	);
 	console.log(`Serving ${server.url}openapi.json`);
 }

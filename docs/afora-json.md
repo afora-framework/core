@@ -1394,6 +1394,25 @@ They generate `before: checkEntry, after: recordEntry, dependencies: { contentTy
 
 The validator checks that the use case exists (`unknown_generic`), that the repository is declared (`unknown_repository`) and has the actions (`generic_requires_action`), that the entity has the plugins (`generic_requires_plugin`), and the shape of the options and the keys they name (`invalid_generic_option`; `invalid_import` for `before` or `after`, and the issues of a use case's `dependencies` for theirs). It also refuses what the use case would refuse when declared: `owner.key: "id"` on `create` or `register`, `owner` on `restore` without the action `exists`, a `computed` without a `before`, one that names a key twice, an unknown key, one that holds an entity or a list, or one also in `omit` or `values`, a `maxLimit` that is not a whole number above 0, a `where` of `list` that names a key twice, the key of `owner`, a sensitive or optional key, `limit` or `offset`, or one that holds no scalar value, and `relations` on a key that holds no entity (`invalid_generic_option`), and an `update` with no change key an input can take, as for an entity whose only change key is sensitive (the `password` of `authenticatable`: use `changePassword`), or with `owner` on a change key that holds the owner (`generic_unavailable`). What else an option asks of the entity beyond its keys, such as omitting a required key, is checked by the use case itself when the generated code loads, which throws `UseCaseUnavailable`. `extractSpec` gives the declaration back as written, from `describe().useCases.<Name>.generic`, and needs no import mapped, a hashing function included, but for `before` and `after`.
 
+### Health and readiness
+
+`"generic": "health"` and `"ready"` are the standard use cases made for no repository (`healthCheckOf` and `readinessCheckOf`, [Health and readiness](std-use-cases.md#health-and-readiness)):
+
+```json afora
+{
+	"version": 1,
+	"name": "probed",
+	"useCases": {
+		"Health": { "generic": "health" },
+		"Ready": { "generic": "ready", "options": { "timeoutMs": 1000 } }
+	},
+	"commands": { "Probes": { "useCases": { "health": "Health", "ready": "Ready" } } },
+	"outputs": { "ProbeApi": { "commands": ["Probes"], "pipe": [{ "sink": "hono" }] } }
+}
+```
+
+They serve `GET /health` and `GET /ready`, public, unless `route` or `access` say otherwise. `options.timeoutMs`, of `ready` only, is 1 to 60000, 2000 by default. They take `description`, `tags`, `deprecated`, `route` and `access`; a `repository`, `limits` or `idempotent` is an issue.
+
 ## Routes and access
 
 A use case in `afora.json` takes the same `route` and `access` as in TypeScript (see [Routes](use-cases.md#routes) and [Access](auth.md)), beside its description:

@@ -67,12 +67,16 @@
 					{ "return": { "user": "$saved" } }
 				]
 			}
-		}
+		},
+		"Health": { "generic": "health" },
+		"Ready": { "generic": "ready" }
 	},
 	"commands": {
-		"Accounts": { "useCases": { "register": "Register" }, "transaction": true }
+		"Accounts": { "useCases": { "register": "Register" }, "transaction": true },
+		"Probes": { "useCases": { "health": "Health", "ready": "Ready" } }
 	},
 	"outputs": {
+		"ProbeApi": { "commands": ["Probes"], "pipe": [{ "sink": "hono" }] },
 		"Api": {
 			"commands": ["Accounts"],
 			"statuses": { "UserAlreadyExists": 409 },

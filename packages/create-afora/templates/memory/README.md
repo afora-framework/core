@@ -13,7 +13,7 @@ bun run start       # the API on http://localhost:3000 (POST /api/users, GET /op
 - `afora.json` is the domain: the entity, the repository, the use case and its steps, the command and the HTTP output. Its `$schema` gives completion and checks in an editor.
 - `src/domain/` is generated from it by `bun run generate` (`afora generate`). Do not edit it: change `afora.json`, then generate again.
 - `src/hash-password.ts` is the one step written in code; `afora.json` imports it.
-- `src/server.ts` serves the output `Api`.
+- `src/api.ts` builds the output `Api` with the probes, `src/server.ts` serves it on Bun and `src/shutdown.ts` ends it on a signal.
 - `tests/accounts.test.ts` runs the API through `testApplicationOf`, on a store of its own, and `Register` through `execute` with a repository method replaced.
 
 ## Scripts
@@ -25,6 +25,10 @@ bun run start       # the API on http://localhost:3000 (POST /api/users, GET /op
 | `bun run typecheck` | type-checks the project                                                                          |
 | `bun run test`      | the tests                                                                                        |
 | `bun run start`     | the server                                                                                       |
+
+## In a container
+
+`docker build -t app .`, then `docker run -p 3000:3000 app`: the image runs on Bun, as a user that is not root. `Dockerfile.node` is the same on Node (`docker build -f Dockerfile.node .`). `GET /health` says the process is up and `GET /ready` that its providers answer; on SIGTERM the server ends the open requests, stops the application and exits (`SHUTDOWN_TIMEOUT_MS`, 10000 by default). See [Run in a container](https://github.com/afora-framework/core/blob/main/docs/recipes/container.md).
 
 ## Next
 

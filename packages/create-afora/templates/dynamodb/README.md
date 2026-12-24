@@ -31,6 +31,10 @@ bun run start       # the API on http://localhost:3000
 | `bun run test`      | the tests, on DynamoDB Local                                                                     |
 | `bun run start`     | the server                                                                                       |
 
+## In a container
+
+`docker build -t app .`, then `docker run -p 3000:3000 app`: the image runs on Bun, as a user that is not root. `Dockerfile.node` is the same on Node (`docker build -f Dockerfile.node .`). In production the table, region and credentials come from `TABLE_NAME` and the defaults of the AWS SDK; `docker run … bun scripts/create-table.ts` creates the table. `GET /health` says the process is up and `GET /ready` that its providers answer; on SIGTERM the server ends the open requests, stops the application and exits (`SHUTDOWN_TIMEOUT_MS`, 10000 by default). See [Run in a container](https://github.com/afora-framework/core/blob/main/docs/recipes/container.md).
+
 ## Next
 
 The format of `afora.json` is in [afora.json](https://github.com/afora-framework/core/blob/main/docs/afora-json.md), the provider and its single-table layout in [@afora/dynamodb](https://github.com/afora-framework/core/tree/main/packages/dynamodb#readme), and the command line in [Command line](https://github.com/afora-framework/core/blob/main/docs/cli.md).
