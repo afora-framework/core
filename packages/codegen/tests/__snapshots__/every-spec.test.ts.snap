@@ -1,0 +1,30 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`every afora.json of the repository generates the code it did before formulas (#652) 1`] = `
+{
+  "bench/aot/afora.json": "1e9d8b6b86c8a356b320dbcb806bdc27cb4cb945080fa9bf365315b5f0bedb39",
+  "bench/aot/realistic/afora.json": "7dbbe628650cd1e9c034d04eb9d91e60d0682a28f5c7407550c6ec429f8ac96c",
+  "examples/agent-built/afora.json": "c2fa0892f156d3fc43fa5eec1eb92737969cac61f3446df3f6b6c38796ebb51b",
+  "examples/agent-built/runs/*": "117: ea11865f3434b10a82f361fff98f70302e7dd59b1319954ded9b952a4c06eb4e",
+  "examples/blog/afora.json": "8d442f7206e5b1cb29950676e391af61af9a080cdcb912cc3fa619aa759d383e",
+  "examples/interop/quickstart.afora.json": "5bfbc169f2d9dbabbce1e30e20b27bad5338c4284f943a1c9af83632efa390ad",
+  "examples/rental/afora.json": "3f243e6a8103f3b1bd89340b0389bfa590ee56f88d65ff45002612ac9dbf7377",
+  "examples/team/afora.json": "e9320a301a80a86c25fba90978d62ae1af61b71cce3e5fe5fa6ba2c2b91d58ac",
+  "packages/create-afora/templates/drizzle/afora.json": "77d5350066f8dffaf551bcf0bec18616b5189bb33df8ea028ea2ad752adfcf79",
+  "packages/create-afora/templates/dynamodb/afora.json": "f9be221891c10289c9752c464ba8ae25d803b6b1894739fca7345badb3cea0dc",
+  "packages/create-afora/templates/memory/afora.json": "5bfbc169f2d9dbabbce1e30e20b27bad5338c4284f943a1c9af83632efa390ad",
+  "tests/conformance/specs/shapes.afora.json": "9b28a40a1670b556c19b959e32755f6c91b9f7dfcc244a8a6a5ba89dd3d381bb",
+  "tests/conformance/specs/std.afora.json": "6e078c4416891cf5547599b37da9e585370a2f5ae8d290cef7ba956d9a38a04e",
+}
+`;
+
+exports[`every afora.json of the repository is described as it was before formulas (#652) 1`] = `
+{
+  "bench/aot/afora.json": "4d845469b4f3c10ee0158e530aec70c9b40b0a0896747ac0c849d3db746c72d5",
+  "bench/aot/realistic/afora.json": "518f465e613839bb76a88facaf0353d18a17ef0bb2ebdb2b3db2a9c2014739be",
+  "examples/agent-built/afora.json": "5534aff525cf0f3c021027b01a5bea1e9f7486aee02da76e889d8cf354cbed32",
+  "examples/agent-built/runs/*": "116: fe0db7f71b141ae5a3f65a2f93f31358d2f97643758bd25f2afa3f93a6715ae9",
+  "tests/conformance/specs/shapes.afora.json": "81f71980bc2de1f71855a20aa3c6ba39186b38bbe65efecbb58f68f052f3ba81",
+  "tests/conformance/specs/std.afora.json": "2469f7fc9c2c3179e37c4a92d81fcd74e915b64cb24392ac665b2ce0be6244dd",
+}
+`;

@@ -143,6 +143,11 @@
 					"path": "docs/std-use-cases.md",
 					"type": "concept"
 				},
+				{
+					"title": "Formulas",
+					"path": "docs/formulas.md",
+					"type": "concept"
+				},
 				{ "title": "Outputs", "path": "docs/outputs.md", "type": "concept" },
 				{
 					"title": "HTTP providers",

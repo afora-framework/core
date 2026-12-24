@@ -37,6 +37,7 @@ const CEILING: Record<string, number> = {
 	"bare blueprint": 36_400,
 	"quick start": 43_400,
 	entity: 48_800,
+	"entity with formulas": 64_750,
 	repository: 49_200,
 	"named providers": 46_600,
 	"use case": 48_400,
