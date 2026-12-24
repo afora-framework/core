@@ -93,7 +93,7 @@ const BUDGET = {
 		// Raised with the record plugin of the members of a team (#643).
 		// Raised with `teams` and the use cases that name one (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-		"afora://catalog": 7_490,
+		"afora://catalog": 7_500,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -138,7 +138,7 @@ const BUDGET = {
 	// Raised with the record plugin of the members of a team (#643).
 	// Raised with `teams` and the use cases that name one (#643).
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	firstCall: 12_475,
+	firstCall: 12_485,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -312,7 +312,7 @@ const SAMPLE_BUDGET = {
 		// Raised with the record plugin of the members of a team (#643).
 		// Raised with `teams` and the use cases that name one (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-		'afora_catalog {"section":"all"}': 7_985,
+		'afora_catalog {"section":"all"}': 7_995,
 		'afora_catalog {"section":"index"}': 260,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,

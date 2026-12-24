@@ -168,12 +168,18 @@ export type {
 	EventHandlerContext,
 } from "./core/entity/event";
 export { eventOf } from "./core/entity/event";
+export type {
+	EventPayload,
+	EventPayloadHandlerContext,
+	EventPayloadOptions,
+} from "./core/entity/event-payload";
 export {
 	DeletedEntity,
 	EntityHoldsFile,
 	ImmutableEntityKey,
 	InvalidEntityExpiry,
 	InvalidEntitySchemaVersion,
+	InvalidEventPayload,
 	InvalidIdStrategy,
 	InvalidSequence,
 	ReservedEntityKey,

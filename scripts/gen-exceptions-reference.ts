@@ -93,6 +93,8 @@ const HANDLING: Record<string, string> = {
 		"Send a key of 1 to 255 visible ASCII characters, 16 at least when the caller is not authenticated, e.g. a UUID.",
 	InvalidDeliveryRequest:
 		"Fix the call to `app.deliveries`: the message says what it expected. `retry` and `discard` take a dead delivery only.",
+	InvalidEventPayload:
+		"Fix the `from` of the event, or the value it reads: the issues say which key of the payload does not fit. Nothing was changed.",
 	InvalidEventPolicy: DECLARATION,
 	InvalidFile: INPUT,
 	InvalidFileOptions: DECLARATION,
