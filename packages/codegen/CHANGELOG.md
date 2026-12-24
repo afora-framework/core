@@ -15,6 +15,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The standard use cases `emailVerifyStart`, `emailVerifySend`, `emailVerifyFinish` and `changeEmail`, the record plugin `verifiable`, `verify` of `register`, `verified` of `login`, `access.verified` and `auth.verified` of a sink, all experimental, are validated, generated and extracted back. The warning `verified_without_accounts` tells of an output that asks for a verified email and does not say who has one (#667).
 - `changePassword` takes `attempts: { max, window }`, experimental: validated, generated and extracted back (#667).
 - The standard use cases `sessionList`, `sessionRevoke` and `sessionRevokeAll`, the record plugin `sessionDevice`, `device` of `login` and `emailLinkFinish`, and `sessions` of `changePassword` and `passwordResetFinish`, all experimental, are validated (`invalid_generic_option`), generated and extracted back. `changeEmail`, and `changePassword` with `attempts`, need `owner` (#669).
+- The standard use cases `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery`, the record plugin `secondFactor`, and `factors` of `login` and `emailLinkFinish`, all experimental, are validated (`invalid_generic_option`), generated and extracted back (#668).
 - `"generic": "health"` and `"ready"`: the standard use cases made for no repository, checked, generated and extracted back (#680).
 - `afora-codegen env` and `environmentVariablesOf`: the environment variables a spec declares, never their values (#680).
 

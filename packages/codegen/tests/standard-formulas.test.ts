@@ -135,6 +135,10 @@ describe("the standard formulas in afora.json", () => {
 		sessionRevoke: "the sessions of the caller: their owner key is `subject`",
 		sessionRevokeAll:
 			"the sessions of the caller: their owner key is `subject`",
+		totpStart: "the second factor of the caller",
+		totpConfirm: "the second factor of the caller",
+		totpStop: "the second factor of the caller",
+		totpRecovery: "the second factor of the caller",
 	};
 
 	test("ownable guards every standard use case that takes an owner, but for those said here (#655)", () => {
