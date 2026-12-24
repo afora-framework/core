@@ -5,6 +5,8 @@
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - An event of an entity takes `payload` and `from` in `afora.json`: checked (`invalid_event_payload`), generated and extracted back. `$event` of a subscription is checked against the payload (#417).
+- **`formulas` of an entity and `resources` of a command,** experimental: validated (`unknown_formula`, `invalid_formula`, `invalid_formula_option`, `invalid_resource`, `formula_conflict`, `formula_use_case`), generated as `formulas` and `resourceOf`, and extracted back. The warning `formula_not_served` tells of use cases of a formula that no command serves. `catalog()` lists the `formulas`, and a `DerivedValue` has the `origin` of what a formula gives. `names` of a resource calls an operation something else, for a command that serves two entities with the same formula. `writableSpec` gives a derived spec without what its formulas give (#652).
+- **Type change:** `CommandSpec.useCases` is optional, for a command that has only `resources`. Code that reads it has to take `undefined` (#652).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

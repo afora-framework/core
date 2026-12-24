@@ -138,6 +138,10 @@ A formula never replaces what you wrote. What it gives and something else alread
 
 You can still write a standard operation by hand and spread the rest, `{ ...resourceOf(Posts, options)(ctx), create: ctx.create(Posts, { ... }) }`, unless a formula adds options to that operation. They would be lost without a word, so a command with such an operation written by hand is refused, with or without a `resourceOf` beside it. Leave the options out of the entity first, with `{ use, without: ["create"] }`, which `keeps` of the formula can forbid. The same goes for a use case of a formula. A use case you write with `useCaseOf` is yours: a formula does not reach it.
 
+## In afora.json
+
+`"formulas": ["publishable"]` in an entity and `"resources"` in a command say the same in a spec. See [Formulas and resources](afora-json.md#formulas-and-resources).
+
 ## Declaring a formula
 
 ```ts

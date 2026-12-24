@@ -6711,8 +6711,20 @@ exports[`experimental entry (not contract) 1`] = `
   "FormulaOrigin": [
     "export interface FormulaOrigin { readonly formula: string; readonly version: string; }",
   ],
+  "FormulaPart": [
+    "export type FormulaPart = { readonly [PartKind in keyof FormulaPartValues]: { readonly kind: PartKind; readonly name: string; readonly origin: FormulaOrigin; readonly kept: boolean; readonly value: FormulaPartValues[PartKind]; }; }[keyof FormulaPartValues];",
+  ],
+  "FormulaPartValues": [
+    "export interface FormulaPartValues { readonly useCase: FormulaUseCase; readonly operation: Readonly<Record<string, unknown>>; readonly index: RepositoryIndex; readonly events: NonNullable<FormulaParts["events"]>; readonly job: Omit<JobSettings, "run"> & { readonly run: string; }; readonly subscription: SubscriptionSettings; readonly view: (entity: FormulaEntity) => AnyBlueprint; }",
+  ],
   "FormulaParts": [
     "export interface FormulaParts { readonly useCases?: Readonly<Record<string, FormulaUseCase>>; readonly operations?: { readonly [Operation in FormulaOperation]?: Readonly<Record<string, unknown>>; }; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly events?: (entity: FormulaEntity) => EntityEvents; readonly jobs?: Readonly<Record<string, Omit<JobSettings, "run"> & { readonly run: string; }>>; readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>; readonly views?: Readonly<Record<string, (entity: FormulaEntity) => AnyBlueprint>>; }",
+  ],
+  "FormulaPlace": [
+    "export interface FormulaPlace { readonly source: string; readonly path: string; readonly access?: unknown; readonly actions: readonly string[]; }",
+  ],
+  "FormulaPlan": [
+    "export interface FormulaPlan { readonly formulas: readonly FormulaDescriptor[]; readonly parts: readonly FormulaPart[]; readonly plugins: Readonly<Record<string, FormulaOrigin>>; }",
   ],
   "FormulaSettings": [
     "export interface FormulaSettings<Plugins extends readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs, Given extends FormulaParts> extends FormulaParts { readonly version?: string; readonly description?: string; readonly plugins?: Plugins; readonly options?: Options; readonly keeps?: readonly string[]; readonly give?: (model: FormulaModel, options: FormulaOptionValues<Options>) => Given; }",
@@ -6797,6 +6809,15 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "OutboxEventsOptions": [
     "export interface OutboxEventsOptions { readonly publisher: string; readonly topic: string; readonly events?: readonly string[]; readonly handle?: boolean; readonly queue?: string; }",
+  ],
+  "PlacedFormulas": [
+    "export interface PlacedFormulas { readonly useCases: readonly PlacedUseCase[]; readonly operations: Readonly<Partial<Record<FormulaOperation, PlacedOperation>>>; routeOf(operation: FormulaOperation): RouteSettings; accessOf(operation: string): AccessDeclaration | undefined; }",
+  ],
+  "PlacedOperation": [
+    "export interface PlacedOperation { readonly options: Readonly<Record<string, unknown>>; readonly origins: readonly FormulaOrigin[]; }",
+  ],
+  "PlacedUseCase": [
+    "export interface PlacedUseCase { readonly name: string; readonly plugin: FormulaUseCase["plugin"]; readonly options: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access: AccessDeclaration; readonly origin: FormulaOrigin; }",
   ],
   "PublishedDelivery": [
     "export interface PublishedDelivery { readonly id: string; readonly attempt: number; }",
@@ -6981,6 +7002,9 @@ exports[`experimental entry (not contract) 1`] = `
   "formulaOf": [
     "export declare function formulaOf<const Name extends string, const Plugins extends readonly AnyRecordPlugin[] = readonly [ ], const Options extends FormulaOptionSpecs = Record<never, never>, const Parts extends FormulaParts = Record<never, never>, const Given extends FormulaParts = Record<never, never>>(name: Name, settings: FormulaSettings<Plugins, Options, Given> & Parts): IFormula<Name, Plugins, Options, Parts & Given>;",
   ],
+  "formulaPlanOf": [
+    "export declare function formulaPlanOf(entity: unknown): FormulaPlan | undefined;",
+  ],
   "formulasOf": [
     "export declare function formulasOf(entity: unknown): readonly FormulaDescriptor[];",
   ],
@@ -6999,8 +7023,14 @@ exports[`experimental entry (not contract) 1`] = `
   "memoryCounter": [
     "export declare function memoryCounter(options?: MemoryCounterOptions): LimitCounter;",
   ],
+  "operationNamesOf": [
+    "export declare function operationNamesOf(names: unknown, operations: readonly string[], invalid: (reason: string) => never): Readonly<Record<string, string>>;",
+  ],
   "outboxEvents": [
     "outboxEvents: import("./types/event-policy.interface.js").EventPolicyFactory<OutboxEventsOptions>",
+  ],
+  "placeFormulas": [
+    "export declare function placeFormulas(plan: FormulaPlan, { source, path, access, actions }: FormulaPlace): PlacedFormulas;",
   ],
   "recentTracer": [
     "export declare function recentTracer(options?: RecentTracerOptions): RecentTracer;",
@@ -7025,6 +7055,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "useCaseTargetOf": [
     "export declare function useCaseTargetOf(repository: AnyRepository, source?: string): UseCaseTargetInfo;",
+  ],
+  "withFormulaIndexes": [
+    "export declare function withFormulaIndexes(source: string, entity: unknown, declared: unknown): unknown;",
   ],
 }
 `;
@@ -10690,6 +10723,51 @@ exports[`afora.json schema 1`] = `
               ],
               "type": "object",
             },
+            "resources": {
+              "description": "Repository -> { "path": "/posts" }: create, get, list, update and delete over it with their routes, and the use cases of the formulas of its entity. Experimental.",
+              "patternProperties": {
+                "^[A-Z][A-Za-z0-9]*$": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "access": {
+                      "description": "One for every operation, or one by operation: { "publish": { "scopes": ["posts:publish"] } }.",
+                      "type": "object",
+                    },
+                    "actions": {
+                      "description": "All by default; [] gives only the operations of the formulas.",
+                      "items": {
+                        "enum": [
+                          "create",
+                          "get",
+                          "list",
+                          "update",
+                          "delete",
+                        ],
+                      },
+                      "type": "array",
+                      "uniqueItems": true,
+                    },
+                    "names": {
+                      "additionalProperties": {
+                        "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+                        "type": "string",
+                      },
+                      "description": "Operation -> its name in the command.",
+                      "type": "object",
+                    },
+                    "path": {
+                      "pattern": "^/",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "path",
+                  ],
+                  "type": "object",
+                },
+              },
+              "type": "object",
+            },
             "tags": {
               "description": "Tags, for documentation.",
               "items": {
@@ -10703,7 +10781,7 @@ exports[`afora.json schema 1`] = `
               "type": "boolean",
             },
             "useCases": {
-              "description": "Operation name -> name of a declared use case (e.g. { "register": "Register" }).",
+              "description": "Operation name -> name of a declared use case (e.g. { "register": "Register" }). Required without "resources".",
               "minProperties": 1,
               "patternProperties": {
                 "^[A-Za-z_$][A-Za-z0-9_$]*$": {
@@ -10713,9 +10791,6 @@ exports[`afora.json schema 1`] = `
               "type": "object",
             },
           },
-          "required": [
-            "useCases",
-          ],
           "type": "object",
         },
       },
@@ -10906,6 +10981,39 @@ exports[`afora.json schema 1`] = `
                 },
               },
               "type": "object",
+            },
+            "formulas": {
+              "description": "Entities only: behaviors, each a record plugin with its use cases, routes and indexes: ["publishable"]. The "resources" of a command serve them. Experimental.",
+              "items": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  {
+                    "additionalProperties": true,
+                    "description": "{ "use": "publishable", "without": ["unpublish"] }, with the options of the formula beside them.",
+                    "properties": {
+                      "use": {
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      "without": {
+                        "description": "The parts of the formula to leave out.",
+                        "items": {
+                          "type": "string",
+                        },
+                        "type": "array",
+                      },
+                    },
+                    "required": [
+                      "use",
+                    ],
+                    "type": "object",
+                  },
+                ],
+              },
+              "type": "array",
             },
             "id": {
               "anyOf": [
@@ -11933,6 +12041,39 @@ exports[`afora.json schema 1`] = `
                 },
               },
               "type": "object",
+            },
+            "formulas": {
+              "description": "Entities only: behaviors, each a record plugin with its use cases, routes and indexes: ["publishable"]. The "resources" of a command serve them. Experimental.",
+              "items": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  {
+                    "additionalProperties": true,
+                    "description": "{ "use": "publishable", "without": ["unpublish"] }, with the options of the formula beside them.",
+                    "properties": {
+                      "use": {
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      "without": {
+                        "description": "The parts of the formula to leave out.",
+                        "items": {
+                          "type": "string",
+                        },
+                        "type": "array",
+                      },
+                    },
+                    "required": [
+                      "use",
+                    ],
+                    "type": "object",
+                  },
+                ],
+              },
+              "type": "array",
             },
             "id": {
               "anyOf": [

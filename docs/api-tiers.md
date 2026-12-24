@@ -262,6 +262,8 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `InvalidFormula`, `InvalidFormulaOption`, `FormulaConflict` | value | What a formula, or an entity that lists one, is refused with. | With `formulaOf`. |
 | `FormulaSettings`, `FormulaParts`, `FormulaUseCase`, `FormulaEntity`, `FormulaOptionSpec`, `FormulaOptionSpecs`, `FormulaOptionValues`, `FormulaModel`, `FormulaModelKey`, `FormulaKeyKind` | type | What `formulaOf` takes, and what `give` reads. | With `formulaOf`. |
 | `IFormula`, `AnyFormula`, `IFormulaUse`, `IFormulaCatalog`, `FormulaEntry`, `StdFormulasByName`, `StdFormulaContext` | type | What `formulaOf`, a catalog and `formulas` of `entityOf` are typed with. | With `formulaOf`. |
+| `formulaPlanOf`, `placeFormulas`, `withFormulaIndexes` | value | What the formulas of an entity give it, and where a resource and a repository put it, for codegen. | With `formulaOf`, to `@afora/core/adapters`. |
+| `FormulaPlan`, `FormulaPart`, `FormulaPartValues`, `FormulaPlace`, `PlacedFormulas`, `PlacedUseCase`, `PlacedOperation` | type | What those take and give. | With `formulaPlanOf`. |
 | `FormulaDescriptor`, `FormulaOrigin` | type | How `formulasOf` and `app.describe()` give a formula. | With `formulaOf`. |
 | `checkedUseCase` | value | experimental | `@afora/core/experimental` | Refuses a use case class that differs from its spec; called by the `application.ts` of `@afora/codegen`. |
 | `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |

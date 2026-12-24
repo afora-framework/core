@@ -7083,7 +7083,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 142 exports.
+Tier: experimental (may change in any release). 153 exports.
 
 ### AnyFormula
 
@@ -7321,12 +7321,36 @@ What a formula with `Options` is called with, and what its `give` reads.
 
 The formula a part of an application comes from, in `describe()`.
 
+### FormulaPart
+
+*type* · tier: experimental · `import type { FormulaPart } from "@afora/core/experimental"`
+
+A part a formula gives an entity.
+
+### FormulaPartValues
+
+*interface* · tier: experimental · `import type { FormulaPartValues } from "@afora/core/experimental"`
+
+The kinds of parts of a formula, but for its record plugins.
+
 ### FormulaParts
 
 *interface* · tier: experimental · `import type { FormulaParts } from "@afora/core/experimental"`
 
 What a formula gives besides its record plugins. Every name is given once in
 a formula, whatever its part, so that `without` can tell it.
+
+### FormulaPlace
+
+*interface* · tier: experimental · `import type { FormulaPlace } from "@afora/core/experimental"`
+
+Where a resource serves the use cases of the formulas of its entity.
+
+### FormulaPlan
+
+*interface* · tier: experimental · `import type { FormulaPlan } from "@afora/core/experimental"`
+
+What the formulas of an entity give it, in the order it lists them.
 
 ### FormulaSettings
 
@@ -7510,6 +7534,24 @@ What {@link memoryCounter} takes.
 *interface* · tier: experimental · `import type { OutboxEventsOptions } from "@afora/core/experimental"`
 
 The options of the `outboxEvents` policy.
+
+### PlacedFormulas
+
+*interface* · tier: experimental · `import type { PlacedFormulas } from "@afora/core/experimental"`
+
+What the formulas of an entity give a resource.
+
+### PlacedOperation
+
+*interface* · tier: experimental · `import type { PlacedOperation } from "@afora/core/experimental"`
+
+What the formulas add to a standard operation of a resource.
+
+### PlacedUseCase
+
+*interface* · tier: experimental · `import type { PlacedUseCase } from "@afora/core/experimental"`
+
+A use case of a formula, as a resource serves it.
 
 ### PublishedDelivery
 
@@ -7993,6 +8035,12 @@ class Note extends entityOf(blueprintOf((ctx) => ({ body: ctx.text })), {
 new Note({ body: "Hi" }).pin().pinned; // true
 ```
 
+### formulaPlanOf
+
+*function* · tier: experimental · `import { formulaPlanOf } from "@afora/core/experimental"`
+
+What the formulas of `entity`, a class made by `entityOf`, give it; `undefined` without any.
+
 ### formulasOf
 
 *function* · tier: experimental · `import { formulasOf } from "@afora/core/experimental"`
@@ -8062,6 +8110,14 @@ each count on their own, so give them a shared counter instead.
 
 **Throws** {TypeError} when `maxKeys` is not a whole number above 0.
 
+### operationNamesOf
+
+*function* · tier: experimental · `import { operationNamesOf } from "@afora/core/experimental"`
+
+The operation a command has for each of `operations`, those a resource
+gives: itself, or what `names` calls it. A name for none of them, one that
+is not an identifier, and one of two operations are refused with `invalid`.
+
 ### outboxEvents
 
 *const* · tier: experimental · `import { outboxEvents } from "@afora/core/experimental"`
@@ -8080,6 +8136,16 @@ the provider of the others. After the commit each event runs its own
 handler, unless `handle: false`; one that fails stops the call with
 `CommandEventFailed`, and the deliveries stay. `execute` applies no policy,
 so it stores nothing.
+
+### placeFormulas
+
+*function* · tier: experimental · `import { placeFormulas } from "@afora/core/experimental"`
+
+Places the use cases and the operations of `plan` in a resource: their
+routes under its path, and their access. The entry of the resource for an
+operation wins over that of the formula; one declaration for all of them
+that differs from that of the formula is refused, since either could let in
+who the other does not.
 
 ### recentTracer
 
@@ -8171,6 +8237,14 @@ What a use case plugin reads of `repository`: its entity, its actions and
 a plan of every key, to derive blueprints and steps from. `source` names
 who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 `repository` was not made by `repositoryOf`.
+
+### withFormulaIndexes
+
+*function* · tier: experimental · `import { withFormulaIndexes } from "@afora/core/experimental"`
+
+The indexes `declared` for the repository `source` with those the formulas
+of `entity` give. One of a name, or of the keys and order, of another is
+refused.
 
 ## @afora/core/steps
 
