@@ -14,7 +14,7 @@ interface Side {
 }
 
 /** A formula a write adds, or changes: what to read first, what it gives, and what stored rows lack. */
-interface FormulaTold
+export interface FormulaTold
 	extends Pick<FormulaPreview, "entity" | "formula" | "version"> {
 	readonly attention?: readonly string[];
 	readonly gives: readonly string[];
