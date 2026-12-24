@@ -5,11 +5,8 @@ import {
 	includeRefusal,
 	lacksGroups,
 } from "../../repository/include";
-import {
-	boundEntityOf,
-	findState,
-	type RepositoryState,
-} from "../../repository/state";
+import { keyReaderOf } from "../../repository/key-reader";
+import { findState, type RepositoryState } from "../../repository/state";
 import type { AnyUseCaseClass } from "../use-case";
 import type { Step } from "./actions";
 import type { ExpressionPath } from "./expression";
@@ -91,7 +88,7 @@ export function includeOptionsOf(
 				name,
 				{
 					...(resolvedQuery(
-						boundEntityOf(dependencies[name]),
+						keyReaderOf(dependencies[name]),
 						options,
 						resolver,
 					) as object),

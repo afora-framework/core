@@ -6,6 +6,7 @@ import { isProperty } from "../property/is-property";
 import { recordNameOf } from "../record/name";
 import { rawTypeOf } from "../schema/schema";
 import { InvalidRepositoryQuery } from "./exceptions";
+import type { KeyReader } from "./key-reader";
 import type { ProviderQuery } from "./types/query.interface";
 import type { AnyRepositoryEntity } from "./types/repository.interface";
 import {
@@ -147,16 +148,6 @@ export const holdsIntegers = (
 	key: string,
 ): boolean => shapeOf(entity, key).integer;
 
-/** Whether `key` holds scalars, so that an object given for it can only be an operator. */
-export const isScalarKey = (
-	entity: AnyRepositoryEntity,
-	key: string,
-): boolean => shapeOf(entity, key).scalar;
-
-/** Whether `name` is an operator that takes an end of a range. */
-export const isRangeOperator = (name: string): boolean =>
-	(RANGE_OPERATORS as readonly string[]).includes(name);
-
 /** How a `where` is read, besides what the entity says. */
 export interface WhereReading {
 	/** The name of the repository, for the source of the exception. */
@@ -202,18 +193,6 @@ function boundOf(
 				: { value: date.toISOString() };
 		}
 	}
-}
-
-/** What an end of a range of `key` has to be, when `value` is not one; nothing for a key without an order. */
-export function boundRefusal(
-	entity: AnyRepositoryEntity,
-	key: string,
-	value: unknown,
-): string | undefined {
-	const shape = shapeOf(entity, key);
-	if (shape.order === undefined) return undefined;
-	const bound = boundOf(value, shape);
-	return "expected" in bound ? bound.expected : undefined;
 }
 
 /** The condition `written` asks of `key` of `entity`. */
@@ -339,6 +318,27 @@ export function parseWhere(
 		),
 	};
 }
+
+/** What the steps of a use case ask of the keys of `entity`. */
+export const keyReaderFor = (entity: AnyRepositoryEntity): KeyReader => ({
+	keys: () => Object.keys(fieldsOf(entity)),
+	isScalar: (key) => shapeOf(entity, key).scalar,
+	boundRefusal: (key, value) => {
+		const shape = shapeOf(entity, key);
+		if (shape.order === undefined) return undefined;
+		const bound = boundOf(value, shape);
+		return "expected" in bound ? bound.expected : undefined;
+	},
+	takes: (key, value) => {
+		try {
+			parseWhere(entity, { [key]: value });
+			return true;
+		} catch (error) {
+			if (error instanceof InvalidRepositoryQuery) return false;
+			throw error;
+		}
+	},
+});
 
 /** `condition` as a `where` writes it. */
 function writtenOf(condition: Condition): unknown {

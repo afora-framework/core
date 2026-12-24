@@ -1,13 +1,5 @@
 import type { Issue } from "../../parse/types/parse.interface";
-import {
-	boundRefusal,
-	isRangeOperator,
-	isScalarKey,
-	parseWhere,
-} from "../../repository/conditions";
-import { InvalidRepositoryQuery } from "../../repository/exceptions";
-import { boundEntityOf } from "../../repository/state";
-import type { AnyRepositoryEntity } from "../../repository/types/repository.interface";
+import { type KeyReader, keyReaderOf } from "../../repository/key-reader";
 import {
 	isComputedValue,
 	isLiteralEscape,
@@ -32,13 +24,15 @@ export interface WhereResolver {
 	readonly refuse: (issues: readonly Issue[]) => never;
 }
 
+const RANGE: ReadonlySet<string> = new Set(["gt", "gte", "lt", "lte"]);
+
 /** Whether `raw` is only known when the step runs. */
 const isDynamic = (raw: unknown): boolean =>
 	(typeof raw === "string" && raw.startsWith("$")) || isComputedValue(raw);
 
-/** What `raw`, given for `key` in a `where` of `entity`, compares with. */
+/** What `raw`, given for `key` in a `where` of the entity of `reader`, compares with. */
 export function resolvedCondition(
-	entity: AnyRepositoryEntity,
+	reader: KeyReader,
 	key: string,
 	raw: unknown,
 	{ value, refuse }: WhereResolver,
@@ -58,7 +52,7 @@ export function resolvedCondition(
 		]);
 	};
 	const resolved = value(raw);
-	const scalar = isScalarKey(entity, key);
+	const scalar = reader.isScalar(key);
 	const items = (list: readonly unknown[], at: unknown) => {
 		if (scalar && list.some(isPlain)) fail(at, "must hold values, not objects");
 	};
@@ -70,13 +64,9 @@ export function resolvedCondition(
 			return resolved;
 		}
 		if (scalar) return fail(raw, "must be a value, not an object");
-		try {
-			parseWhere(entity, { [key]: resolved });
-		} catch (error) {
-			if (!(error instanceof InvalidRepositoryQuery)) throw error;
-			fail(raw, "is no value of the key");
-		}
-		return resolved;
+		return reader.takes(key, resolved)
+			? resolved
+			: fail(raw, "is no value of the key");
 	}
 	if (!scalar || !isPlain(raw) || isLiteralEscape(raw) || !isPlain(resolved))
 		return resolved;
@@ -86,8 +76,8 @@ export function resolvedCondition(
 		if (name === "in") {
 			if (Array.isArray(given)) items(given, inner);
 			else if (isDynamic(inner)) fail(inner, "must be a list");
-		} else if (isRangeOperator(name) && isDynamic(inner)) {
-			const expected = boundRefusal(entity, key, given);
+		} else if (RANGE.has(name) && isDynamic(inner)) {
+			const expected = reader.boundRefusal(key, given);
 			if (expected !== undefined) fail(inner, `must be ${expected}`);
 		}
 	}
@@ -96,7 +86,7 @@ export function resolvedCondition(
 
 /** `where`, as a step writes it, resolved. One that is itself a reference is what it gives. */
 function resolvedWhere(
-	entity: AnyRepositoryEntity,
+	reader: KeyReader,
 	where: unknown,
 	resolver: WhereResolver,
 ): unknown {
@@ -105,19 +95,19 @@ function resolvedWhere(
 	return Object.fromEntries(
 		Object.entries(where).map(([key, raw]) => [
 			key,
-			resolvedCondition(entity, key, raw, resolver),
+			resolvedCondition(reader, key, raw, resolver),
 		]),
 	);
 }
 
 /** The options of a query as a step writes them, resolved. */
 export function resolvedQuery(
-	entity: AnyRepositoryEntity | undefined,
+	reader: KeyReader | undefined,
 	query: unknown,
 	resolver: WhereResolver,
 ): unknown {
 	if (
-		entity === undefined ||
+		reader === undefined ||
 		!isPlain(query) ||
 		isLiteralEscape(query) ||
 		isComputedValue(query) ||
@@ -127,7 +117,7 @@ export function resolvedQuery(
 	const { where, ...options } = query as Json;
 	return {
 		...(resolver.value(options) as object),
-		where: resolvedWhere(entity, where, resolver),
+		where: resolvedWhere(reader, where, resolver),
 	};
 }
 
@@ -140,23 +130,25 @@ export function resolvedArgs(
 	args: readonly unknown[],
 	resolver: WhereResolver,
 ): unknown[] {
-	const entity = boundEntityOf(repository);
+	const reader = keyReaderOf(repository);
 	const [first, ...others] = args;
-	if (entity === undefined || args.length === 0)
+	if (reader === undefined || args.length === 0)
 		return args.map((raw) => resolver.value(raw));
 	const name = KEYED.exec(action)?.[1];
 	const key =
 		name === undefined
 			? undefined
-			: Object.keys(entity.blueprint.properties).find(
-					(one) => `${one.charAt(0).toUpperCase()}${one.slice(1)}` === name,
-				);
+			: reader
+					.keys()
+					.find(
+						(one) => `${one.charAt(0).toUpperCase()}${one.slice(1)}` === name,
+					);
 	return [
 		name === undefined
-			? resolvedQuery(entity, first, resolver)
+			? resolvedQuery(reader, first, resolver)
 			: key === undefined
 				? resolver.value(first)
-				: resolvedCondition(entity, key, first, resolver),
+				: resolvedCondition(reader, key, first, resolver),
 		...others.map((raw) => resolver.value(raw)),
 	];
 }

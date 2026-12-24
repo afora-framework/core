@@ -1,8 +1,9 @@
 import { isOptionalField } from "../../blueprint/is-optional";
 import type { BlueprintField } from "../../blueprint/types/blueprint.interface";
 import { recordNameOf } from "../../record/name";
+import { keyReaderOf } from "../../repository/key-reader";
 import { isPatchKey } from "../../repository/patch";
-import { boundEntityOf, findState } from "../../repository/state";
+import { findState } from "../../repository/state";
 import { isLiteralEscape, isPlain } from "./references";
 import { resolvedCondition, type WhereResolver } from "./where";
 
@@ -76,14 +77,14 @@ function conditionOf(
 	repository: unknown,
 	resolver: WhereResolver,
 ): Record<string, unknown> {
-	const entity = boundEntityOf(repository);
+	const reader = keyReaderOf(repository);
 	return Object.fromEntries(
 		Object.entries(where).map(([key, raw]) => {
 			if (isWrittenNull(raw)) return [key, null];
 			const resolved =
-				entity === undefined
+				reader === undefined
 					? resolver.value(raw)
-					: resolvedCondition(entity, key, raw, resolver);
+					: resolvedCondition(reader, key, raw, resolver);
 			const none =
 				resolved === undefined ||
 				resolved === null ||
