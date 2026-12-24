@@ -20,7 +20,20 @@ class Whoami extends useCaseOf({
 		return { tenant: this.context.tenant, note: this.input.note };
 	}
 }
-const Api = commandOf({ name: "Api", useCases: { whoami: Whoami } });
+class ReadNote extends useCaseOf({
+	name: "ReadNote",
+	blueprint: blueprintOf((ctx) => ({ slug: ctx.string })),
+	response: blueprintOf((ctx) => ({ slug: ctx.string })),
+	route: { method: "get", path: "/notes/{slug}" },
+}) {
+	override async execute() {
+		return { slug: this.input.slug };
+	}
+}
+const Api = commandOf({
+	name: "Api",
+	useCases: { whoami: Whoami, read: ReadNote },
+});
 const build = (options: ExpressOptions = {}, hooks?: ExpressHooks) =>
 	outputOf({
 		name: "Api",
@@ -282,6 +295,34 @@ describe("express sink: hooks", () => {
 			body: JSON.stringify({ note: "n" }),
 		});
 		expect(await parsed.json()).toEqual({ note: "n" });
+	});
+
+	test("a path that is not valid percent-encoded text is a 400 problem", async () => {
+		const answer = await call(build(), "/notes/%E0%A4%A", {});
+		expect(answer.status).toBe(400);
+		expect(await answer.json()).toEqual({
+			layer: "output",
+			type: "urn:afora:exception:InvalidRequestPath",
+			title: "InvalidRequestPath",
+			status: 400,
+			detail: "The path of the request is not valid percent-encoded text.",
+		});
+	});
+
+	test("an error of a middleware that looks like one of Express stays a masked 500", async () => {
+		const like = { status: 400, statusCode: 400, expose: true };
+		for (const error of [
+			Object.assign(new Error("private detail"), like, { name: "URIError" }),
+			new URIError("private detail"),
+		]) {
+			const app = build(
+				{},
+				{ middlewares: [(_request, _response, next) => next(error)] },
+			);
+			const answer = await call(app, "/notes/a", {});
+			expect(answer.status).toBe(500);
+			expect(await answer.text()).not.toContain("private detail");
+		}
 	});
 
 	test("options are checked, and hooks are not described", () => {

@@ -908,19 +908,48 @@ function isPlainObject(
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Whether `field` is a property holding a number. */
-function isNumericField(field: BlueprintField | undefined): boolean {
-	if (field === undefined) return false;
+/** What `increment` reads of the schema of a number. */
+interface NumberSchema {
+	readonly type: "number" | "integer";
+	readonly multipleOf?: number;
+}
+
+/** The schema of `field` when it is a property holding a number. */
+function numberSchemaOf(
+	field: BlueprintField | undefined,
+): NumberSchema | undefined {
+	if (field === undefined) return undefined;
 	const property = fieldOf(field);
-	if (!isProperty(property)) return false;
-	const { type } = rawTypeOf(property.type.schema) as { type?: unknown };
-	return type === "number" || type === "integer";
+	if (!isProperty(property)) return undefined;
+	const schema = rawTypeOf(property.type.schema) as { type?: unknown };
+	return schema.type === "number" || schema.type === "integer"
+		? (schema as NumberSchema)
+		: undefined;
+}
+
+/**
+ * Why `delta` cannot be added to a key of `schema`, if it cannot: the sum
+ * would be a value the entity refuses, in a row no read could give back. A
+ * minimum or a maximum depends on what is stored, which is not known here. A
+ * fractional `multipleOf` is not checked: the difference of two decimals the
+ * key holds, as 1.01 - 1, is rarely an exact multiple.
+ */
+function deltaIssueOf(
+	{ type, multipleOf }: NumberSchema,
+	delta: number,
+): string | undefined {
+	if (type === "integer" && !Number.isInteger(delta)) {
+		return "Expected an integer.";
+	}
+	return Number.isInteger(multipleOf) && delta % (multipleOf as number) !== 0
+		? `Expected a multiple of ${multipleOf}.`
+		: undefined;
 }
 
 /**
  * `deltas`, checked: each key is a number in the `change` list of the
- * entity, each value a finite number. Throws `InvalidRepositoryIncrement`
- * with an issue for each that is not.
+ * entity, each value a finite number that the key can hold a sum of. Throws
+ * `InvalidRepositoryIncrement` with an issue for each that is not.
  */
 function deltasOf(
 	context: RepositoryContext,
@@ -945,7 +974,10 @@ function deltasOf(
 	>;
 	const issues: Issue[] = [];
 	for (const [key, value] of Object.entries(deltas as object)) {
-		if (!change.includes(key) || !isNumericField(properties[key])) {
+		const schema = change.includes(key)
+			? numberSchemaOf(properties[key])
+			: undefined;
+		if (schema === undefined) {
 			issues.push({
 				code: "undeclared_key",
 				path: [key],
@@ -959,6 +991,11 @@ function deltasOf(
 				message: "Expected a finite number.",
 				source,
 			});
+		} else {
+			const message = deltaIssueOf(schema, value);
+			if (message !== undefined) {
+				issues.push({ code: "invalid_value", path: [key], message, source });
+			}
 		}
 	}
 	if (issues.length > 0) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 27.1.0-rc.3 — 2026-12-23
+
+- `verifyWebhook` of the Stripe adapter gives no event for one of the other mode than the secret key (SEC-74). See the [root CHANGELOG](../../CHANGELOG.md).
+- `stripe` refuses, when it is made, a secret key that a header does not take, and `apiPix` such an access token; the errors do not hold them (SEC-75).
+- A Stripe subscription that is `incomplete_expired` is `cancelled`, no longer `incomplete`.
+
 ## 27.1.0-rc.2 — 2026-12-22
 
 A candidate of 27.1.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).

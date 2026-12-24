@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.1.0-rc.3 — 2026-12-23
+
+- The tools that write take turns on a project and write nothing for a call cancelled meanwhile; `afora_spec_upsert` and `afora_spec_remove` refuse a spec file that changed on disk since they read it; `afora_spec_remove` looks only at the declarations of the spec. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.2 — 2026-12-22
 
 A candidate of 27.1.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).

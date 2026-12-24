@@ -1,4 +1,5 @@
 import { currencyDecimals, type MoneyValue } from "@afora/core";
+import { headerValueOf } from "../checks";
 import {
 	InvalidPaymentDeclaration,
 	InvalidPaymentRequest,
@@ -165,6 +166,17 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 			},
 		});
 	}
+	const secretKey = headerValueOf(options.secretKey);
+	if (secretKey === undefined) {
+		throw new InvalidPaymentDeclaration({
+			source: NAME,
+			details: {
+				reason:
+					"The secret key of stripe has a line break inside, or another character a header does not take.",
+			},
+		});
+	}
+	const mode = /^[rs]k_(live|test)_/.exec(secretKey)?.[1];
 	const base = withoutTrailingSlashes(
 		options.apiBase ?? "https://api.stripe.com",
 	);
@@ -187,7 +199,7 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 		idempotencyKey?: string,
 	): Promise<Json> {
 		const headers: Record<string, string> = {
-			authorization: `Bearer ${options.secretKey}`,
+			authorization: `Bearer ${secretKey}`,
 		};
 		if (fields !== undefined) {
 			headers["content-type"] = "application/x-www-form-urlencoded";
@@ -307,7 +319,8 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 			status:
 				status === "active" || status === "trialing"
 					? "active"
-					: status === "canceled"
+					: // One whose first payment never came is over too.
+						status === "canceled" || status === "incomplete_expired"
 						? "cancelled"
 						: "incomplete",
 		};
@@ -425,16 +438,30 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 				: {
 						async verifyWebhook(webhook) {
 							await verifiedOrThrow(NAME, scheme, secrets, webhook);
-							return eventsOf(jsonBodyOf(NAME, webhook));
+							return eventsOf(jsonBodyOf(NAME, webhook), mode);
 						},
 					}),
 		},
 	});
 }
 
-/** The normalized events of a Stripe event; one the contract has no type for gives none. */
-function eventsOf(body: unknown): readonly PaymentEvent[] {
+/**
+ * The normalized events of a Stripe event; one the contract has no type for
+ * gives none, and so does one of the other mode than the key (`mode`, when
+ * the key says it): an endpoint can receive the events of both.
+ */
+function eventsOf(
+	body: unknown,
+	mode: string | undefined,
+): readonly PaymentEvent[] {
 	const event = objectOf(body);
+	if (
+		mode !== undefined &&
+		typeof event.livemode === "boolean" &&
+		event.livemode !== (mode === "live")
+	) {
+		return [];
+	}
 	const object = objectOf(objectOf(event.data).object);
 	const id = String(event.id ?? "");
 	const reference =
