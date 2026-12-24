@@ -454,6 +454,39 @@ const ORDINARY: [string, (after: Any) => void, ((both: Any) => void)?][] = [
 			s.commands.Blog.useCases.health = "Health";
 		},
 	],
+	[
+		"actions grown on a repository",
+		(s) => s.repositories.Posts.actions.push("update"),
+	],
+	[
+		"a status for a new exception",
+		(s) => {
+			s.exceptions.Spare = { layer: "application", message: "spare" };
+			s.outputs.Api.statuses = { Spare: 418 };
+		},
+	],
+	[
+		"a property nothing old reaches",
+		(s) => (s.properties = { Code: { base: "string" } }),
+	],
+	[
+		"an index added",
+		(s) => (s.repositories.Posts.indexes = { byTitle: { where: ["title"] } }),
+	],
+	[
+		"a new service only a new operation uses",
+		(s) => {
+			s.services = { audit: { import: "./audit.ts#audit" } };
+			s.useCases.Audit = {
+				access: { scopes: ["audit:write"] },
+				input: { fields: { id: "string" } },
+				response: { fields: { id: "string" } },
+				dependencies: { audit: "audit" },
+				implementation: { import: "./handlers.ts#Audit" },
+			};
+			s.commands.Blog.useCases.audit = "Audit";
+		},
+	],
 ];
 
 const dirs: string[] = [];
@@ -621,4 +654,339 @@ test.each([
 	const effects = diffApi(before, after).changes.map((change) => change.effect);
 	expect(effects).toContain(effect as never);
 	if (effect === "unknown") expect(effects).not.toContain("weaker");
+});
+
+// A new operation that asks who calls is the most ordinary change of all.
+const guarded = { scopes: ["posts:peek"], context: { teamId: "claims.team" } };
+
+const peek = (s: Any, access: unknown, useCase = "Peek") => {
+	s.useCases.Peek = {
+		generic: "get",
+		repository: "Posts",
+		route: { method: "get", path: "/peek/{id}" },
+		...(access === undefined ? {} : { access }),
+	};
+	s.commands.Blog.useCases.peek = useCase;
+};
+
+/** A guarded operation with declarations only it reaches. */
+const peekAtNotes = (s: Any) => {
+	s.entities.Memo = { fields: { text: "string" } };
+	s.views.MemoView = { of: "Memo", fields: { text: "$.text" } };
+	s.repositories.Memos = { entity: "Memo", actions: ["findById"] };
+	s.useCases.ReadMemo = {
+		access: { scopes: ["memos:read"] },
+		input: { fields: { id: "string" } },
+		response: "MemoView",
+		dependencies: { memos: "Memos" },
+		implementation: {
+			steps: [
+				{ find: "memos.findById", args: ["$input.id"], as: "memo" },
+				{ ensure: "exists", value: "$memo", error: "NotYours" },
+				{ return: "$memo" },
+			],
+		},
+		errors: ["NotYours"],
+	};
+	s.commands.Blog.useCases.readMemo = "ReadMemo";
+};
+
+describe("--fail-on weaker, on a new operation", () => {
+	const run = async (
+		change: (after: Any) => void,
+		both: (spec: Any) => void = () => {},
+	) => {
+		const before = base();
+		const after = base();
+		both(before);
+		both(after);
+		change(after);
+		return gate(before, after);
+	};
+
+	test.each([
+		["a guarded one", (s: Any) => peek(s, guarded)],
+		["a guarded one over new declarations", peekAtNotes],
+	])(
+		"exits 0 on %s, and says its access (#273)",
+		async (_, change) => {
+			const { code, said } = await run(change);
+			expect({ code, said: code === 0 ? "" : said }).toEqual({
+				code: 0,
+				said: "",
+			});
+			expect(said).toContain("added, access restricted");
+			expect(said).toContain("scopes");
+		},
+		60_000,
+	);
+
+	const unserved = (s: Any) => {
+		s.useCases.Peek = {
+			generic: "get",
+			repository: "Posts",
+			access: guarded,
+		};
+	};
+	test.each([
+		["a public one", (s: Any) => peek(s, { public: true }), undefined],
+		["one with no access", (s: Any) => peek(s, undefined), undefined],
+		[
+			"one that serves a use case that was not served",
+			(s: Any) => (s.commands.Blog.useCases.peek = "Peek"),
+			unserved,
+		],
+	])(
+		"exits 1 on %s (#273)",
+		async (_, change, both) => {
+			expect((await run(change, both)).code).toBe(1);
+		},
+		60_000,
+	);
+
+	test.each(["subscription", "job", "schedule"])(
+		"an added %s stays unknown, it runs without a caller (#273)",
+		async (kind) => {
+			const { said, code } = await run(
+				(s) => {
+					if (kind === "subscription") s.subscriptions = told("Tasks.tidy");
+					else s.jobs = { ...s.jobs, Sweep: { run: "Tidy" } };
+					if (kind === "schedule") {
+						s.schedules = { Nightly: { job: "Sweep", every: { days: 1 } } };
+					}
+				},
+				(s) => {
+					stored(s);
+					if (kind === "schedule") s.jobs = { Sweep: { run: "Tidy" } };
+				},
+			);
+			expect(code).toBe(1);
+			expect(said).toContain("unknown");
+		},
+		60_000,
+	);
+});
+
+test.each([
+	["was not served", undefined, { scopes: ["a"] }, "unknown"],
+	[
+		"was served with a stronger access",
+		"Api",
+		{ scopes: ["a", "b"] },
+		"weaker",
+	],
+	["was served with the same access", "Api", { scopes: ["a"] }, "neutral"],
+])(
+	"a new operation that calls a use case that %s is %s (#273)",
+	(_, served, access, effect) => {
+		const side = (added: boolean) => ({
+			value: {
+				name: "a",
+				useCases: {
+					Purge: { access },
+					...(added
+						? {
+								Peek: {
+									access: { scopes: ["a"] },
+									dependencies: {
+										purge: { kind: "useCase", ref: "Purge" },
+									},
+								},
+							}
+						: {}),
+				},
+				commands: {
+					Blog: {
+						operations: {
+							...(served ? { purge: { ref: "Purge" } } : {}),
+							...(added ? { peek: { ref: "Peek" } } : {}),
+						},
+					},
+				},
+				outputs: { Api: { commands: ["Blog"], pipe: [] } },
+			},
+		});
+		const found = diffApi(side(false), side(true)).changes.find(
+			(change) => change.name === "Blog.peek",
+		);
+		expect(found?.effect).toBe(effect as never);
+	},
+);
+
+/** A `describe()` output with what a test adds. */
+const app = (over: Record<string, unknown> = {}) => ({
+	value: {
+		name: "a",
+		entities: { Post: { fields: {} } },
+		repositories: {},
+		useCases: {},
+		commands: {},
+		outputs: {},
+		...over,
+	},
+});
+
+const served = (
+	operations: Record<string, string>,
+	useCases: Record<string, unknown>,
+	outputs: Record<string, unknown> = {
+		Api: { commands: ["Blog"], pipe: [] },
+	},
+) =>
+	app({
+		useCases,
+		commands: {
+			Blog: {
+				operations: Object.fromEntries(
+					Object.entries(operations).map(([key, ref]) => [key, { ref }]),
+				),
+			},
+		},
+		outputs,
+	});
+
+const scoped = { entity: "Post", scope: { key: "teamId", context: "teamId" } };
+const child = {
+	entity: "Note",
+	parents: { postId: { repository: "Posts", onDelete: "cascade" } },
+};
+const a = { access: { scopes: ["a"] } };
+const calling = {
+	...a,
+	dependencies: { purge: { kind: "useCase", ref: "Purge" } },
+};
+const twoOutputs = (second: string[]) => ({
+	Api: { commands: ["Blog"], pipe: [] },
+	Web: { commands: second, pipe: [] },
+});
+const coded = {
+	Api: {
+		commands: ["Blog"],
+		pipe: [{ kind: "transform", name: "custom" }],
+	},
+};
+
+test.each([
+	[
+		"a repository without the scope another of its entity has",
+		"unknown",
+		app({ repositories: { Posts: scoped } }),
+		app({ repositories: { Posts: scoped, All: { entity: "Post" } } }),
+	],
+	[
+		"a repository with parents added",
+		"unknown",
+		app({ repositories: { Posts: { entity: "Post" } } }),
+		app({ repositories: { Posts: { entity: "Post" }, Notes: child } }),
+	],
+	[
+		"a repository with parents removed",
+		"unknown",
+		app({ repositories: { Posts: { entity: "Post" }, Notes: child } }),
+		app({ repositories: { Posts: { entity: "Post" } } }),
+	],
+	[
+		"a repository added with its parent",
+		"neutral",
+		app(),
+		app({ repositories: { Posts: { entity: "Post" }, Notes: child } }),
+	],
+	[
+		"an old use case now served by an output it was not in",
+		"unknown",
+		served({ purge: "Purge" }, { Purge: a }, twoOutputs([])),
+		app({
+			...served({ purge: "Purge" }, { Purge: a }).value,
+			commands: {
+				Blog: { operations: { purge: { ref: "Purge" } } },
+				Other: { operations: { purge2: { ref: "Purge" } } },
+			},
+			outputs: twoOutputs(["Other"]),
+		}),
+	],
+	[
+		"calling a use case served with an owner",
+		"weaker",
+		served(
+			{ purge: "Purge" },
+			{ Purge: { access: { scopes: ["a"], owner: { input: "id" } } } },
+		),
+		served(
+			{ purge: "Purge", peek: "Peek" },
+			{
+				Purge: { access: { scopes: ["a"], owner: { input: "id" } } },
+				Peek: calling,
+			},
+		),
+	],
+	[
+		"calling a use case served with the owner option",
+		"unknown",
+		served(
+			{ purge: "Purge" },
+			{ Purge: { ...a, generic: { name: "delete", options: { owner: {} } } } },
+		),
+		served(
+			{ purge: "Purge", peek: "Peek" },
+			{
+				Purge: { ...a, generic: { name: "delete", options: { owner: {} } } },
+				Peek: calling,
+			},
+		),
+	],
+	[
+		"calling a use case served with limits",
+		"unknown",
+		served({ purge: "Purge" }, { Purge: { ...a, limits: [{ max: 1 }] } }),
+		served(
+			{ purge: "Purge", peek: "Peek" },
+			{ Purge: { ...a, limits: [{ max: 1 }] }, Peek: calling },
+		),
+	],
+	[
+		"a tag where a stage is code",
+		"unknown",
+		served({ get: "Get" }, { Get: a }, coded),
+		served({ get: "Get" }, { Get: { ...a, tags: ["web"] } }, coded),
+	],
+	[
+		"a context requirement gained",
+		"unknown",
+		served({ get: "Get" }, { Get: a }),
+		served(
+			{ get: "Get" },
+			{ Get: { access: { scopes: ["a"], context: { teamId: "c" } } } },
+		),
+	],
+])("%s is %s (#273)", (_, effect, before, after) => {
+	const effects = diffApi(before, after).changes.map((change) => change.effect);
+	if (effect === "neutral") {
+		expect(effects.filter((found) => found !== "neutral")).toEqual([]);
+	} else expect(effects).toContain(effect as never);
+});
+
+test.each([
+	["a view that becomes a list of it", "PostView", "PostView[]"],
+	[
+		"a text that becomes json",
+		{ fields: { title: "string" } },
+		{ fields: { title: "json" } },
+	],
+	[
+		"a value that becomes a list",
+		{ fields: { title: "string" } },
+		{ fields: { title: "string[]" } },
+	],
+])("a response: %s is unknown (#273)", (_, old, next) => {
+	const side = (response: unknown) => {
+		const spec = base();
+		spec.useCases.Read.response = response;
+		return { value: spec };
+	};
+	const found = diffApi(side(old), side(next)).changes.filter(
+		(change) => change.name === "Blog.read",
+	);
+	expect(found.map((change) => change.detail).join("\n")).toContain(
+		"the shape of",
+	);
 });

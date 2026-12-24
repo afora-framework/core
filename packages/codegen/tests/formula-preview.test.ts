@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StdFormulas } from "@afora/core/experimental";
 import {
+	apiDiffFails,
 	checkSpec,
 	diffApi,
 	explainEntity,
@@ -311,8 +312,8 @@ describe("a formula in afora diff", () => {
 		const { changes } = diff(specWith([]), applied("publishable"));
 		expect(changes.map(({ name, detail }) => `${name}: ${detail}`)).toEqual([
 			"entities.Item.formulas.publishable: formula added: it gives publishedAt, Desk.publish, Desk.unpublish",
-			"Desk.publish: added, access restricted",
-			"Desk.unpublish: added, access restricted",
+			'Desk.publish: added, access restricted {"context":{"userId":"subject"}}',
+			'Desk.unpublish: added, access restricted {"context":{"userId":"subject"}}',
 		]);
 		const [one, other] = await Promise.all(
 			[specWith([]), applied("publishable")].map(async (spec) => {
@@ -325,6 +326,12 @@ describe("a formula in afora diff", () => {
 			diff(one, other).changes.map(({ name, detail }) => `${name}: ${detail}`),
 		).toEqual(changes.map(({ name, detail }) => `${name}: ${detail}`));
 	}, 60_000);
+
+	test("an added formula still fails the gate: it may give more than operations (#687)", () => {
+		expect(
+			apiDiffFails(diff(specWith([]), applied("publishable")), "weaker"),
+		).toBe(true);
+	});
 
 	test("what else changed in the entity and the command is still told (#687)", () => {
 		const after = applied("publishable");
