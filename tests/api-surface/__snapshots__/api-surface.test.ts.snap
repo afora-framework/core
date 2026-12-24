@@ -8638,6 +8638,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) METHODS": [
     "METHODS: readonly [ "get", "post", "put", "patch", "delete" ]",
   ],
+  "(internal) MakeProvider": [
+    "type MakeProvider = () => IRepositoryProvider | Promise<IRepositoryProvider>;",
+  ],
   "(internal) Masked": [
     "export type Masked<Value> = Value extends null | undefined ? Value : Value extends readonly (infer Item)[] ? Masked<Item>[] : Value extends object ? { readonly [Key in keyof Value]: Masked<Value[Key]>; } : string;",
   ],
@@ -9256,6 +9259,33 @@ exports[`testing entry (contract) 1`] = `
   "FactoryInput": [
     "export type FactoryInput<Class extends AnyRecordClass> = ConstructorParameters<Class>[0];",
   ],
+  "FaultyProvider": [
+    "export interface FaultyProvider<Provider extends IRepositoryProvider> { readonly provider: Provider; readonly happened: Promise<void>; }",
+  ],
+  "Guarantee": [
+    "export interface Guarantee { readonly id: string; readonly states: string; readonly docs: string; readonly needs?: readonly (keyof ProviderCapabilities)[]; readonly limits?: string; readonly checks: readonly GuaranteeCheck[]; }",
+  ],
+  "GuaranteeBroken": [
+    "GuaranteeBroken: import("../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+  ],
+  "GuaranteeCheck": [
+    "export interface GuaranteeCheck { readonly id: string; readonly kind: "concurrency" | "failure"; readonly holds: string; readonly careless: string; readonly needs?: readonly (keyof ProviderCapabilities)[]; run(world: GuaranteeWorld): Promise<void>; }",
+  ],
+  "GuaranteeCheckReport": [
+    "export interface GuaranteeCheckReport { readonly id: string; readonly state: "holds" | "not-offered" | "broken" | "blind"; readonly reason?: string; }",
+  ],
+  "GuaranteeEntity": [
+    "export interface GuaranteeEntity { readonly name: string; readonly entity: AnyRepositoryEntity; readonly scope?: string; readonly indexes?: Readonly<Record<string, { readonly where: readonly string[]; readonly orderBy?: string; }>>; }",
+  ],
+  "GuaranteeReport": [
+    "export interface GuaranteeReport { readonly id: string; readonly state: "holds" | "limited" | "not-offered" | "broken"; readonly checks: readonly GuaranteeCheckReport[]; }",
+  ],
+  "GuaranteeWorld": [
+    "export interface GuaranteeWorld { readonly provider: IRepositoryProvider; readonly callers: number; readonly careless: boolean; }",
+  ],
+  "GuaranteesOptions": [
+    "export interface GuaranteesOptions { readonly callers?: number; readonly only?: readonly string[]; }",
+  ],
   "HttpProviderContractSettings": [
     "export interface HttpProviderContractSettings<Server> { sink(options: HttpOptions, hooks: { readonly authenticator?: Authenticator; }): SinkStage<Server, HttpOptions>; fetch(server: Server, request: Request): Response | Promise<Response>; close?(server: Server): void | Promise<void>; }",
   ],
@@ -9274,8 +9304,14 @@ exports[`testing entry (contract) 1`] = `
   "ProviderContractOptions": [
     "export interface ProviderContractOptions { readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly operators?: readonly string[]; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly patchUniqueKeys?: boolean; readonly expiry?: boolean; readonly generatedIds?: boolean; readonly scopes?: boolean; readonly sequences?: boolean; readonly schemaEvolution?: boolean; readonly schemaVersionKey?: boolean; readonly journal?: boolean; }",
   ],
+  "ProviderFault": [
+    "export interface ProviderFault { readonly at: "before-commit" | "after-commit" | "mid-batch"; readonly as?: "stop" | "error"; readonly on?: (write: ProviderWrite) => boolean; readonly nth?: number; }",
+  ],
   "ProviderSpy": [
     "export interface ProviderSpy { calls(entity?: string | AnyRepositoryEntity, operation?: ProviderOperation): readonly SpiedCall[]; fail(entity: string | AnyRepositoryEntity, operation: ProviderOperation, error: unknown, options?: { readonly times?: number; }): void; reset(): void; }",
+  ],
+  "ProviderWrite": [
+    "export interface ProviderWrite { readonly operation: Exclude<ProviderOperation, "findOne" | "findMany" | "count" | "migrate">; readonly entity: string; readonly args: readonly unknown[]; }",
   ],
   "RaisedEvent": [
     "export interface RaisedEvent { readonly name: string; readonly topic?: string; readonly payload: unknown; }",
@@ -9316,6 +9352,18 @@ exports[`testing entry (contract) 1`] = `
   "factoryOf": [
     "export declare function factoryOf<Class extends AnyRecordClass>(Class: Class, defaults?: FactoryDefaults<Class>): Factory<Class>;",
   ],
+  "faultyProvider": [
+    "export declare function faultyProvider<Provider extends IRepositoryProvider>(provider: Provider, fault: ProviderFault): FaultyProvider<Provider>;",
+  ],
+  "guaranteeEntities": [
+    "guaranteeEntities: readonly GuaranteeEntity[]",
+  ],
+  "guarantees": [
+    "guarantees: readonly Guarantee[]",
+  ],
+  "guaranteesContract": [
+    "export declare function guaranteesContract({ describe, it, expect }: ContractRunner, makeProvider: MakeProvider, options?: GuaranteesOptions): void;",
+  ],
   "httpProviderContract": [
     "export declare function httpProviderContract<Server>(name: string, settings: HttpProviderContractSettings<Server>, runner: ContractRunner): void;",
   ],
@@ -9330,6 +9378,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "providerContract": [
     "export declare function providerContract(runner: ContractRunner, makeProvider: () => IRepositoryProvider | Promise<IRepositoryProvider>, options?: ProviderContractOptions): void;",
+  ],
+  "runGuarantees": [
+    "export declare function runGuarantees(makeProvider: MakeProvider, options?: GuaranteesOptions): Promise<GuaranteeReport[]>;",
   ],
   "sequence": [
     "export declare function sequence<Value>(fn: (n: number) => Value): Sequence<Value>;",
