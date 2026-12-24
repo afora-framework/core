@@ -830,6 +830,8 @@ export type AccessSpec =
 			readonly context?: Readonly<Record<string, string>>;
 			/** The scopes are those the caller holds in the tenant this context key names, or everywhere. */
 			readonly tenant?: { readonly context: string };
+			/** The caller has a verified email. Experimental. */
+			readonly verified?: true;
 	  };
 
 /** One of the `limits` of a use case, as the core declares it. */

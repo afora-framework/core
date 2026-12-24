@@ -5,7 +5,11 @@
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - `afora_project` gives the `payloads` of an entity: the events that carry one, with its blueprint or its keys (#417).
-- `afora_project` gives the `formulas` of an entity, and `afora_catalog` has the section `formulas`. `afora_spec_read` with `derived: true` lists in `given` what formulas give, and leaves it out of `spec`, which can be written back (#652).
+- The `guarantees` of a change have the life of the link and the `attempts` of `passwordResetStart`, and `afora_docs` has the card `password-reset` (#666).
+- `access.verified` and `verified` of `login` are in the `guarantees` of a change, with the life of the links of a verification, and `afora_docs` has the card `verified-email` (#667).
+- The limits of a change have the count of wrong passwords by account, of `changeEmail` and `changePassword` (#667).
+- `mcpTools` refuses `auth.verified`: say `emailVerified` of the caller in an `authenticator` (#667).
+- `afora_project` gives the `formulas` of an entity, and `afora_catalog` has the section `formulas`. `afora_spec_read` with `derived: true` lists in `given` what formulas give, and leaves it out of `spec`, which can be written back; so does `about` (#652).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

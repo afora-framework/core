@@ -406,6 +406,70 @@ describe("mistakes", () => {
 		).toEqual([]);
 	});
 
+	test("a resource that gives no operation is refused (#652)", () => {
+		const at = "commands.Blog.resources.Posts.actions";
+		const nothing = { path: "/posts", actions: [] };
+		const repositories = {
+			Posts: { entity: "Post", actions: ["findById", "update"] },
+		};
+		expect(
+			issuesOf({
+				entities: post({}),
+				repositories,
+				...served(nothing),
+			}),
+		).toContainEqual([at, "invalid_resource"]);
+		expect(
+			issuesOf({
+				entities: post({
+					formulas: [{ use: "publishable", without: ["publish", "unpublish"] }],
+				}),
+				repositories,
+				...served(nothing),
+			}),
+		).toContainEqual([at, "invalid_resource"]);
+	});
+
+	test("the options of two formulas meet in a use case, and one they both set is refused (#652)", () => {
+		const owned = formulaOf("owned", {
+			operations: { list: { owner: { context: "me" } } },
+		});
+		const listed = (options: Record<string, unknown>) =>
+			formulaOf("listed", {
+				useCases: {
+					byTitle: { plugin: "list", options, access: { public: true } },
+				},
+			});
+		const expanded = (options: Record<string, unknown>) => {
+			const formulas = { owned, listed: listed(options) };
+			const set: [string, unknown][] = [];
+			const draft = {
+				spec: blog({
+					entities: post({ formulas: ["owned", "listed"] }),
+					...served({ path: "/posts", actions: ["get"] }),
+				}) as unknown as Record<string, unknown>,
+				set: (path: readonly (string | number)[], value: unknown) => {
+					set.push([path.join("."), value]);
+				},
+			};
+			expandFormulas(draft, {}, { formulas, context: formulas });
+			return { set, issues: withFormulaIssues(draft.spec, []) };
+		};
+		const { set, issues } = expanded({ where: ["title"] });
+		expect(issues).toEqual([]);
+		expect(set.map(([, value]) => value)).toContainEqual(
+			expect.objectContaining({
+				generic: "list",
+				options: { owner: { context: "me" }, where: ["title"] },
+			}),
+		);
+		const [conflict] = expanded({ owner: { context: "you" } }).issues;
+		expect(conflict?.path.join(".")).toBe("commands.Blog.resources.Posts");
+		expect(conflict?.code).toBe("formula_conflict");
+		expect(conflict?.message).toContain('"owned"');
+		expect(conflict?.message).toContain('"listed"');
+	});
+
 	test("a use case of a resource cannot be used by its name elsewhere (#652)", () => {
 		expect(
 			issuesOf(
@@ -633,6 +697,27 @@ describe("round trip", () => {
 		expect(Object.keys(back.useCases ?? {})).toEqual(["ReadNote"]);
 		expect(generate(back)).toEqual(generate(spec));
 	}, 60_000);
+
+	test("a job runs an operation of a formula that a spec it extends serves (#652)", () => {
+		const base = blog({ outputs: undefined });
+		for (const spec of [base, deriveSpec(base).spec]) {
+			const more = {
+				version: 1,
+				name: "more",
+				provider: "inMemory",
+				delivery: {},
+				extends: ["../base"],
+				jobs: { release: { run: "Blog.publish" } },
+			} as unknown as Spec;
+			expect(validateSpec(more, { "../base": { spec } })).toEqual([]);
+			expect(
+				validateSpec(
+					{ ...more, jobs: { release: { run: "Blog.publsh" } } } as Spec,
+					{ "../base": { spec } },
+				)[0]?.suggestion,
+			).toBe("Blog.publish");
+		}
+	});
 
 	test("a spec that extends one serves the formulas of its entity (#652)", async () => {
 		const { spec: base } = deriveSpec({

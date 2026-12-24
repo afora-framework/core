@@ -216,7 +216,9 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `apiKeysOf` | value | Reads the keys of `apiKeyCreate` in a sink with no `auth.apiKey`. | With `apiKeyCreate`, once an application has run on them for one minor release without a change. |
 | `ApiKeys`, `ApiKeysOptions` | type | What `apiKeysOf` gives and takes. | With `apiKeysOf`. |
 | `StdApiKeyOptions` | type | The options of `apiKeyCreate`. | With `apiKeysOf`. |
+| `EmailNotVerified` | value | What an `access` or a `login` with `verified` refuses with, a 403. | With `access.verified`. |
 | `EmailLinkNotSent` | value | What the job of `emailLinkSend` fails with. | With `EmailLinkMailer`. |
+| `AccountEmailNotSent` | value | What the jobs of `passwordResetSend` and `emailVerifySend` fail with. | With `EmailLinkMailer`. |
 | `teamOf` | value | Declares a team for the standard use cases of one ([Teams](teams.md)). | The use cases of a team are promoted, once a second application has run on them (#643). |
 | `Team`, `TeamRoles`, `TeamSettings` | type | What `teamOf` takes and gives. | With `teamOf`. |
 | `TeamNeedsOwner`, `TeamInviteNotSent`, `InvalidTeamDeclaration` | value | What the use cases of a team, and `teamOf`, throw. | With `teamOf`. |
@@ -309,7 +311,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `LimitCounterContractOptions` | type | experimental | `@afora/core/experimental` | Options of `limitCounterContract`. |
 | `UseCaseLimit` | type | experimental | `@afora/core/experimental` | One of the `limits` of a use case. |
 | `UseCaseLimitKey` | type | experimental | `@afora/core/experimental` | What a `UseCaseLimit` counts per. |
-| `StdAttemptOptions` | type | experimental | `@afora/core/experimental` | The option `attempts` of `login` and `emailLinkStart`. |
+| `StdAttemptOptions` | type | experimental | `@afora/core/experimental` | The option `attempts` of `login` and of the use cases that send an email or take a code. |
 | `jobOf` | value | experimental | `@afora/core/experimental` | The dependency on a job, whose `enqueue` stores it. |
 | `JobReference` | type | experimental | `@afora/core/experimental` | What `jobOf` gives. |
 | `JobHandle` | type | experimental | `@afora/core/experimental` | The type of `app.jobs.<name>`. |

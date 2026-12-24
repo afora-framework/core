@@ -267,7 +267,8 @@ function formulaWarnings({ spec, extended }: CompleteSpec): SpecIssue[] {
  * an `auth.team` with no `auth.jwt`; `team_invite_without_limits`, a
  * `teamInvite` with no `limits`; `team_scope_without_role`, a scope asked for
  * in a team that no role has; `team_roles_not_read`, a sink that gives no
- * member the scopes of their role;
+ * member the scopes of their role; `verified_without_accounts`, a sink that
+ * serves an `access.verified` and does not say who has a verified email;
  * `holds_without_caller`, one whose steps ask for a scope of the caller
  * while its access is absent or public; `unknown_handled_exception`, a name
  * in the `on` of the `catch` of a `try` that no known exception has; and

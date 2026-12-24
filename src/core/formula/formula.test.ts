@@ -915,6 +915,14 @@ describe("an application with an entity that has formulas", () => {
 		expect(last.describe().jobs).toEqual(jobs);
 		await expect(base.start()).rejects.toBeInstanceOf(InvalidFormula);
 	});
+
+	test("the deliveries of an application with one unserved are refused too (#652)", async () => {
+		const unserved = build({}, false);
+		await expect(unserved.deliveries.drain()).rejects.toBeInstanceOf(
+			InvalidFormula,
+		);
+		expect(() => unserved.deliveries.start()).toThrow(InvalidFormula);
+	});
 });
 
 describe("describe()", () => {

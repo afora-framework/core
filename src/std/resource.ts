@@ -1,6 +1,7 @@
 import { formulaPlanOf } from "../core/formula/entity";
 import { InvalidFormula } from "../core/formula/exceptions";
 import {
+	isAccessByOperation,
 	operationNamesOf,
 	placeFormulas,
 	resourceRouteOf,
@@ -193,15 +194,6 @@ export function resourceOf<
 ) => NamedOperations<ResourceOperations<Repository, Actions[number]>, Names> {
 	const actions = options.actions ?? ACTIONS;
 	const { access } = options;
-	const byAction =
-		access !== undefined &&
-		Object.keys(access).some((key) =>
-			(ACTIONS as readonly string[]).includes(key),
-		);
-	const accessOf = (action: ResourceAction): AccessDeclaration | undefined =>
-		byAction
-			? (access as Partial<Record<ResourceAction, AccessDeclaration>>)[action]
-			: (access as AccessDeclaration | undefined);
 	type Given = NamedOperations<
 		ResourceOperations<Repository, Actions[number]>,
 		Names
@@ -211,12 +203,13 @@ export function resourceOf<
 		return (ctx) =>
 			withFormulas(repository, options, actions, plan, ctx) as Given;
 	}
+	const source = findState(repository)?.name ?? recordNameOf(repository.entity);
 	const operationOf = operationNamesOf(options.names, actions, (reason) => {
-		throw new InvalidFormula({
-			source: findState(repository)?.name ?? recordNameOf(repository.entity),
-			details: { reason },
-		});
+		throw new InvalidFormula({ source, details: { reason } });
 	});
+	const byAction = isAccessByOperation(source, access, ACTIONS);
+	const accessOf = (action: ResourceAction): AccessDeclaration | undefined =>
+		byAction ? access[action] : (access as AccessDeclaration | undefined);
 	return (ctx) => {
 		const useCases: Record<string, unknown> = {};
 		for (const action of actions) {
