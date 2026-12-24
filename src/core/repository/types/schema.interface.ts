@@ -159,7 +159,8 @@ export interface EntityMigrationReport {
 	readonly alreadyApplied: boolean;
 	/**
 	 * What of the plan the provider left undone, one sentence each (a removed
-	 * key whose column it did not find, for instance). Absent when nothing was.
+	 * key whose column it did not find, for instance), and in `check` why
+	 * `apply` would refuse. Absent when nothing was.
 	 */
 	readonly notes?: readonly string[];
 	/**

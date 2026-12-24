@@ -1,3 +1,4 @@
+import { clearableOf } from "../../core/blueprint/clearable";
 import { listOf } from "../../core/blueprint/list";
 import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
@@ -5,6 +6,9 @@ import {
 	generatesIds,
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
+import { derivedFrom, derivedSourcesOf } from "../../core/record/derived-keys";
+import { ownInputOf } from "../../core/record/mask";
+import { hasPlugin } from "../../core/record/plugin";
 import { ShowsCurrent } from "../../core/repository/current";
 import { planQuery } from "../../core/repository/plan";
 import { inspectRepository } from "../../core/repository/state";
@@ -23,6 +27,7 @@ import type {
 	UseCaseDependency,
 } from "../../core/use-case/use-case";
 import { Integer } from "../properties/primitives";
+import { builtFrom } from "./derived";
 import {
 	asOf,
 	capitalize,
@@ -57,13 +62,26 @@ import type {
 } from "./types";
 import { noVerifiedInInput } from "./verified";
 
+/** What a use case makes itself of the entity it creates, by `checks`: no input gives it. */
+interface Made {
+	/** The keys of the entity it gives, each a reference. */
+	readonly values: Readonly<Record<string, unknown>>;
+	/** What the input takes in their place. */
+	readonly input: Readonly<Record<string, BlueprintField>>;
+	readonly response: Readonly<Record<string, BlueprintField>>;
+	readonly returned: Readonly<Record<string, unknown>>;
+	/** The steps that run once the entity is stored, as `$item`. */
+	readonly after: readonly Step[];
+}
+
 /**
  * The declaration of `create` and of `register`, which adds `checks` and
  * their errors: an input of the keys of the entity, the entity built from
  * it and stored. The option `before` runs first, and the steps after it read
  * the input it gives; `checks` read it under `$input` all the same, rooted
- * by the function given. `taken` gets the keys of the entity the input
- * gives, before the compilation is made.
+ * by the function given. `taken` gets the keys of the entity the caller
+ * chooses, before the compilation is made: those the input gives, and those
+ * the entity derives from them.
  */
 export function createCompilation(
 	target: UseCaseTargetInfo,
@@ -73,7 +91,16 @@ export function createCompilation(
 	errors: readonly AnyExceptionClass[] = [],
 	taken?: (keys: readonly string[]) => void,
 	extraOptions: readonly string[] = [],
+	made: Made = { values: {}, input: {}, response: {}, returned: {}, after: [] },
 ): UseCaseCompilation {
+	if (
+		hasPlugin(target.entity, "apiKey") &&
+		!Object.hasOwn(made.values, "digest")
+	) {
+		target.unavailable(
+			"its entity is an API key, whose digest and scopes no input may give: use apiKeyCreate",
+		);
+	}
 	checkOptions(target, options, [
 		...extraOptions,
 		"as",
@@ -92,11 +119,21 @@ export function createCompilation(
 	const path = String(
 		(options.route as { readonly path?: unknown } | undefined)?.path ?? "",
 	);
+	/**
+	 * Whether the input may leave out the key of `plan` because the entity
+	 * derives it. An entity a key holds is loaded by its id, so it is taken.
+	 */
+	const derivedKeys = derivedSourcesOf(target.entity);
+	const derives = (plan: UseCaseFieldPlan): boolean =>
+		derivedKeys.has(plan.key) &&
+		plan.kind !== "entity" &&
+		plan.kind !== "entity-list";
 	const defaults: Readonly<Record<string, unknown>> = Object.fromEntries(
 		target.fields
 			.filter(
 				(plan) =>
 					inputDefaultOf(plan) !== undefined &&
+					!derives(plan) &&
 					!omitted.includes(plan) &&
 					!computed.includes(plan) &&
 					!Object.hasOwn(constants, plan.key) &&
@@ -148,7 +185,7 @@ export function createCompilation(
 		}
 	}
 
-	const input: Record<string, BlueprintField> = {};
+	const input: Record<string, BlueprintField> = { ...made.input };
 	const values: Record<string, unknown> = {};
 	const dependencies: Record<string, UseCaseDependency> = {
 		repository: target.repository,
@@ -201,6 +238,10 @@ export function createCompilation(
 
 	for (const plan of target.fields) {
 		const { key } = plan;
+		if (Object.hasOwn(made.values, key)) {
+			values[key] = made.values[key];
+			continue;
+		}
 		// The tenant is that of the call, whatever the input says.
 		if (key === target.scope?.key) {
 			if (
@@ -239,7 +280,7 @@ export function createCompilation(
 		const unloadable =
 			plan.kind === "entity-list" || (plan.kind === "entity" && plan.optional);
 		if (omitted.includes(plan) || unloadable) {
-			if (!plan.optional) {
+			if (!plan.optional && !derives(plan)) {
 				target.unavailable(
 					unloadable
 						? `"${key}" holds a list of entities, which the input cannot take; give it in values`
@@ -250,7 +291,8 @@ export function createCompilation(
 		}
 		take(
 			plan.input.key,
-			Object.hasOwn(defaults, key)
+			Object.hasOwn(defaults, key) ||
+				(derives(plan) && !path.includes(`{${key}}`))
 				? optionalOf(plan.input.field)
 				: plan.input.field,
 		);
@@ -271,13 +313,22 @@ export function createCompilation(
 		}
 	}
 	const meta = metaOf(target, options, verb);
-	noVerifiedInInput(target, "input", inputKeys, meta.name);
-	taken?.(inputKeys);
+	// What the use case sets stays as it is, though it may be absent.
+	const fixed = Object.keys(values).filter((key) => !inputKeys.includes(key));
+	const chosen = [
+		...inputKeys,
+		...derivedFrom(target.entity, inputKeys, fixed),
+	];
+	noVerifiedInInput(target, "input", chosen, meta.name);
+	taken?.(chosen);
 
 	return {
 		...meta,
 		blueprint: fields(() => input),
-		response: fields(() => ({ [asOf(target, options)]: target.entity })),
+		response: fields(() => ({
+			[asOf(target, options)]: target.entity,
+			...made.response,
+		})),
 		...contextOf(owner),
 		dependencies: joinDependencies(target, dependencies, hooks),
 		errors: distinct(...used),
@@ -296,10 +347,20 @@ export function createCompilation(
 			...hooks.before(),
 			...checks(hooks.input),
 			...steps,
-			{ build: target.entity, values, as: "built" },
+			// A derived key the entity refuses is told as the input it comes from.
+			derivedKeys.size > 0
+				? {
+						run: "buildEntity",
+						fn: (given: Readonly<Record<string, unknown>>) =>
+							builtFrom(target, given, meta.name, fixed),
+						args: [values],
+						as: "built",
+					}
+				: { build: target.entity, values, as: "built" },
 			{ create: "repository", value: "$built", as: "item" },
+			...made.after,
 			...hooks.after("$item"),
-			{ return: { [asOf(target, options)]: "$item" } },
+			{ return: { [asOf(target, options)]: "$item", ...made.returned } },
 		],
 	};
 }
@@ -381,7 +442,9 @@ export const create = useCasePluginOf<"create", CreateMaker>("create", {
 	description:
 		"Builds an entity from the input (its keys, less the identity; an entity it holds by id) and stores it.",
 	requires: { actions: ["create"] },
-	compile: (target, options) => createCompilation(target, options, "Create"),
+	compile: (target, options) => {
+		return createCompilation(target, options, "Create");
+	},
 });
 
 /** Gives the entity of an id. */
@@ -490,13 +553,16 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 		return {
 			...metaOf(target, options, "List"),
 			...(index === undefined ? {} : { index }),
-			blueprint: fields(() => ({
-				...Object.fromEntries(
-					filters.map((plan) => [plan.input.key, plan.input.field]),
-				),
-				limit: optionalOf(Limit),
-				offset: optionalOf(Offset),
-			})),
+			// The keys of `where` are the entity's, and none is sensitive.
+			blueprint: ownInputOf(
+				fields(() => ({
+					...Object.fromEntries(
+						filters.map((plan) => [plan.input.key, plan.input.field]),
+					),
+					limit: optionalOf(Limit),
+					offset: optionalOf(Offset),
+				})),
+			),
 			response: fields(() => ({
 				items: listOf(target.entity),
 				total: Integer,
@@ -545,6 +611,12 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 	},
 });
 
+/** `convert`, for a key `null` clears: that is no value to convert. */
+const clearing =
+	(convert: (value: unknown) => unknown) =>
+	(value: unknown): unknown =>
+		value === null ? value : convert(value);
+
 /** Changes the keys the input gives, of those the entity lets change. */
 export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 	description:
@@ -592,13 +664,21 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			if (plan.convert) {
 				steps.push({
 					run: `convert${capitalize(plan.key)}`,
-					fn: plan.convert,
+					fn: plan.optional ? clearing(plan.convert) : plan.convert,
 					args: [given],
 					as: `${plan.key}Converted`,
 				});
 				value = `$${plan.key}Converted`;
 			}
-			steps.push({ change: "$item", key: plan.key, value, ifPresent: true });
+			steps.push({
+				change: "$item",
+				key: plan.key,
+				value,
+				ifPresent: true,
+				// `null` clears an optional key; for a required one it is a value
+				// like any other, which its property refuses.
+				...(plan.optional ? { clear: "null" } : {}),
+			});
 		}
 		const meta = metaOf(target, options, "Update");
 		const version = versionOf(target);
@@ -608,7 +688,12 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			blueprint: fields(() => ({
 				id: idOf(target),
 				...Object.fromEntries(
-					plans.map((plan) => [plan.input.key, optionalOf(plan.input.field)]),
+					plans.map((plan) => [
+						plan.input.key,
+						plan.optional
+							? clearableOf(plan.input.field)
+							: optionalOf(plan.input.field),
+					]),
 				),
 				...version.input,
 			})),

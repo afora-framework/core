@@ -31,8 +31,19 @@ export function markSensitiveKeys(
 ): void {
 	if (sensitive.length === 0) return;
 	const known = sensitiveByBlueprint.get(blueprint) ?? [];
+	if (sensitive.every((key) => known.includes(key))) return;
 	sensitiveByBlueprint.set(blueprint, [...new Set([...known, ...sensitive])]);
+	version += 1;
 }
+
+let version = 0;
+
+/**
+ * A number that changes when a blueprint gets sensitive keys, so that what
+ * was decided from `sensitiveKeysOf` is decided again.
+ * @internal
+ */
+export const sensitiveVersion = (): number => version;
 
 /**
  * The keys the records of `blueprint` declare `sensitive`, which a value of
@@ -42,15 +53,71 @@ export function markSensitiveKeys(
  * @internal
  */
 export function sensitiveKeysOf(blueprint: object): readonly string[] {
-	const own = sensitiveByBlueprint.get(blueprint) ?? [];
+	return notedKeysOf(sensitiveByBlueprint, blueprint);
+}
+
+/** The keys `notes` has of `blueprint` and, of those it still has, of its sources. */
+function notedKeysOf(
+	notes: WeakMap<object, readonly string[]>,
+	blueprint: object,
+): readonly string[] {
+	const own = notes.get(blueprint) ?? [];
 	const sources = blueprintSourcesOf(blueprint);
 	if (sources.length === 0) return own;
 	const properties =
 		(blueprint as { readonly properties?: object }).properties ?? {};
 	const inherited = sources
-		.flatMap(sensitiveKeysOf)
+		.flatMap((source) => notedKeysOf(notes, source))
 		.filter((key) => Object.hasOwn(properties, key));
 	return inherited.length === 0 ? own : [...new Set([...own, ...inherited])];
+}
+
+/** The secret keys of the input of each standard use case, by its blueprint. */
+const secretByInput = new WeakMap<object, readonly string[]>();
+
+/** The inputs of standard use cases whose keys are not those of the entity. */
+const ownInputs = new WeakSet<object>();
+
+/**
+ * Notes that `keys` of `blueprint`, the input of a use case, are secret, and
+ * gives `blueprint`: none is stored by a job, a limit or an idempotent call.
+ * It is told apart from what a record declares `sensitive`: an input is not
+ * masked, nor described otherwise, for it.
+ * @internal
+ */
+export function withSecretKeys<Blueprint extends object>(
+	blueprint: Blueprint,
+	keys: readonly string[],
+): Blueprint {
+	if (keys.length > 0) {
+		const known = secretByInput.get(blueprint) ?? [];
+		secretByInput.set(blueprint, [...new Set([...known, ...keys])]);
+	}
+	return blueprint;
+}
+
+/**
+ * Notes that the keys of `blueprint`, the input of a use case, are its own: one
+ * named as a key of the entity is another thing (the `limit` of a page, the
+ * email of a guest), so it is not secret for what the entity declares. Only
+ * those in `secrets` are. Gives `blueprint`.
+ * @internal
+ */
+export function ownInputOf<Blueprint extends object>(
+	blueprint: Blueprint,
+	secrets: readonly string[] = [],
+): Blueprint {
+	ownInputs.add(blueprint);
+	return withSecretKeys(blueprint, secrets);
+}
+
+/** Whether the keys of `blueprint` were noted by `ownInputOf`. @internal */
+export const isOwnInput = (blueprint: object): boolean =>
+	ownInputs.has(blueprint);
+
+/** The keys `withSecretKeys` noted of `blueprint`, or of what it was derived from. @internal */
+export function secretKeysOf(blueprint: object): readonly string[] {
+	return notedKeysOf(secretByInput, blueprint);
 }
 
 /**
@@ -60,7 +127,7 @@ export function sensitiveKeysOf(blueprint: object): readonly string[] {
  * record keeps only inside an object of a class) is one `MASK`, so the walk
  * stays within the stack.
  */
-function maskAll(value: unknown, depth = 0): unknown {
+export function maskAll(value: unknown, depth = 0): unknown {
 	if (value === undefined || value === null) return value;
 	if (typeof value !== "object") return MASK;
 	if (depth >= MAX_VALUE_DEPTH) return MASK;

@@ -15,6 +15,8 @@ interface FieldModifiers {
 	readonly optional?: boolean;
 	/** A list of the type; `true` is an unbounded list. */
 	readonly list?: boolean | ListBounds;
+	/** The key also takes `null`, which clears it: only in the input of a use case, or a blueprint. */
+	readonly clearable?: boolean;
 }
 
 /** A field naming a type: a Std property (`email`) or a declaration (`Age`, `Address`, `User`). */
@@ -163,6 +165,11 @@ export interface RecordSpec {
 	readonly sensitive?: readonly string[];
 	readonly unique?: readonly string[];
 	readonly change?: readonly string[];
+	/**
+	 * Keys filled when a new value leaves them out, each with the key it is
+	 * copied from, or a path inside an object: `{ slug: "title" }`.
+	 */
+	readonly derive?: Readonly<Record<string, string>>;
 	/** Names of the Std record plugins (`authenticatable`...). */
 	readonly plugins?: readonly string[];
 	/** Entities only: the events each lifecycle cycle raises, and those its methods raise (`emits`). */
@@ -368,6 +375,14 @@ export interface ServiceCatalogEntry {
 	 * spec against. Without it, any JSON object is taken.
 	 */
 	readonly options?: Readonly<Record<string, unknown>>;
+	/**
+	 * The methods of its value a `service` step may call, each with how many
+	 * arguments it takes, or the fewest and the most: `{ "put": [2, 3] }`.
+	 * Without it, `check` does not know them. Experimental.
+	 */
+	readonly methods?: Readonly<
+		Record<string, number | readonly [fewest: number, most: number]>
+	>;
 }
 
 /** What codegen needs besides the spec. */
@@ -448,7 +463,11 @@ export interface ExceptionSpec {
 /** A blueprint by name, or declared in place. */
 export type BlueprintRefSpec = string | { readonly fields: FieldsSpec };
 
-/** A value of a step: a `$reference`, a JSON literal (`{ "literal": x }` escapes a `$`) or a mapping. */
+/**
+ * A value of a step: a `$reference` (`$now` is the time of the call), a JSON
+ * literal (`{ "literal": x }` escapes a `$`), a mapping, or one computed from
+ * others, `{ "expr": <expression> }` (experimental).
+ */
 export type StepValueSpec = unknown;
 
 /** A core exception named in a step: `{ "core": "RepositoryUniqueViolation" }`. */
@@ -480,7 +499,8 @@ export type StepExpressionSpec =
 	| { readonly or: readonly StepOperandSpec[] }
 	| { readonly not: StepOperandSpec }
 	| { readonly exists: StepOperandSpec }
-	| { readonly coalesce: readonly StepOperandSpec[] };
+	| { readonly coalesce: readonly StepOperandSpec[] }
+	| { readonly concat: readonly StepOperandSpec[] };
 
 /**
  * What the errors of a step become: the name of an exception, to one the use
@@ -502,11 +522,44 @@ export interface StepRetrySpec {
 	readonly when: readonly string[];
 }
 
+/**
+ * What follows an error of the list of a `try`: the first entry whose `on`
+ * and `when` match runs its `steps`, with `{ name }` of the error in `as`.
+ *
+ * @experimental
+ */
+export interface StepHandlerSpec {
+	readonly on?: readonly string[];
+	readonly when?: StepExpressionSpec;
+	readonly as?: string;
+	readonly steps: readonly StepSpec[];
+}
+
+/**
+ * What a `find` loads with each entity: the children of a repository
+ * dependency whose `parents` name the repository read, or their number.
+ *
+ * @experimental
+ */
+export interface StepIncludeSpec {
+	readonly where?: StepValueSpec;
+	readonly orderBy?: StepValueSpec;
+	/** At most this many of each entity. */
+	readonly limit?: StepValueSpec;
+	readonly count?: true;
+	/** The key that holds the parent, when several do. */
+	readonly by?: string;
+}
+
 /** One step of the DSL, as JSON: see `docs/plans/T15-design.md`. With `when`, it runs only if the expression is `true`. */
 export type StepSpec =
 	| {
 			readonly find: string;
 			readonly args?: readonly StepValueSpec[] | string;
+			/** By repository dependency; the result is then `{ entity, <dependency> }`. */
+			readonly include?: Readonly<Record<string, StepIncludeSpec>>;
+			/** Holds the row until the transaction of the command ends; only for `findBy<Key>`. */
+			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatchSpec;
 			readonly retry?: StepRetrySpec;
@@ -538,6 +591,17 @@ export type StepSpec =
 			readonly key: string;
 			readonly value: StepValueSpec;
 			readonly ifPresent?: boolean;
+			readonly clear?: "null" | "empty";
+			readonly trim?: boolean;
+			readonly as?: string;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			readonly change: string;
+			readonly from: StepValueSpec;
+			readonly keys: readonly string[];
+			readonly clear?: "null" | "empty";
+			readonly trim?: boolean;
 			readonly as?: string;
 			readonly when?: StepExpressionSpec;
 	  }
@@ -581,8 +645,45 @@ export type StepSpec =
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
+			/** Adds to number keys of a stored entity in one atomic write. Experimental. */
+			readonly increment: string;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValueSpec;
+			/** What to add to each key: a number, or a reference to one. */
+			readonly by: { readonly [key: string]: StepValueSpec };
+			/** The entity to create when the id holds none. */
+			readonly create?: StepValueSpec;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** Stores keys of an entity in one atomic write that does not read it first. Experimental. */
+			readonly patch: string;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValueSpec;
+			/** The value of each change key it stores; `null` clears an optional one. */
+			readonly set: { readonly [key: string]: StepValueSpec };
+			/** What the stored entity must hold, and `null` for a key with no value. */
+			readonly where?: { readonly [key: string]: StepValueSpec };
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
 			readonly call: string;
 			readonly input: StepValueSpec;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** `"<service>.<method>"`. Experimental. */
+			readonly service: string;
+			readonly args?: readonly StepValueSpec[] | string;
 			readonly as?: string;
 			readonly catch?: StepCatchSpec;
 			readonly retry?: StepRetrySpec;
@@ -608,6 +709,8 @@ export type StepSpec =
 			readonly args?: readonly StepValueSpec[] | string;
 			/** Checks the `args` when the step runs: each against the field at its position. */
 			readonly params?: BlueprintRefSpec;
+			/** The field the result is, checked when the step runs; without it, nothing is known of the result. */
+			readonly returns?: FieldSpec;
 			readonly as?: string;
 			readonly catch?: StepCatchSpec;
 			readonly retry?: StepRetrySpec;
@@ -625,6 +728,12 @@ export type StepSpec =
 			/** The most items: with more, the step throws before it runs any. */
 			readonly limit?: number;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** Steps that may fail; in a transaction, what they did is undone when they do. */
+			readonly try: readonly StepSpec[];
+			readonly catch: readonly StepHandlerSpec[];
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
@@ -676,6 +785,18 @@ export type AccessSpec =
 			readonly tenant?: { readonly context: string };
 	  };
 
+/** One of the `limits` of a use case, as the core declares it. */
+interface LimitSpec {
+	readonly max: number;
+	/**
+	 * `"subject"`, `"claims.<name>"`, `"context.<key>"` or `"input.<key>"`; a
+	 * list is one count for the values together.
+	 */
+	readonly per: string | readonly string[];
+	/** `{ "minutes": 15 }`: 1 second to 366 days. */
+	readonly window: DurationSpec;
+}
+
 export interface UseCaseSpec {
 	readonly description?: string;
 	readonly tags?: readonly string[];
@@ -684,6 +805,8 @@ export interface UseCaseSpec {
 	readonly access?: AccessSpec;
 	/** A repeated call with the same key is answered once. Needs the top-level `idempotency`. */
 	readonly idempotent?: boolean;
+	/** How many times it may be called in a window of time, before a 429. Experimental. */
+	readonly limits?: readonly LimitSpec[];
 	readonly input: BlueprintRefSpec;
 	/**
 	 * A blueprint, or a list written as a field: `"Article[]"`,
@@ -732,6 +855,8 @@ export interface GenericUseCaseSpec {
 	readonly access?: AccessSpec;
 	/** A repeated call with the same key is answered once. Needs the top-level `idempotency`. */
 	readonly idempotent?: boolean;
+	/** How many times it may be called in a window of time, before a 429. Experimental. */
+	readonly limits?: readonly LimitSpec[];
 	/** Only a use case written in the spec has them (`UseCaseSpec`). */
 	readonly input?: undefined;
 	readonly response?: undefined;
@@ -802,6 +927,29 @@ export type ScheduleSpec = {
 	| { readonly every: DurationSpec; readonly cron?: undefined }
 	| { readonly cron: string; readonly every?: undefined }
 );
+
+/** Who is in a tenant and with which role (`teamOf`), for the standard use cases of a team. Experimental. */
+export interface TeamSpec {
+	/** The repository of the tenant, without a `scope`, as the other two. */
+	readonly teams: string;
+	/** The repository of the members, of an entity with the plugin `teamMember`. */
+	readonly members: string;
+	readonly accounts: string;
+	/** The context key that says the team of a call. */
+	readonly context: string;
+	/** The scopes of each role, by its name. */
+	readonly roles: Readonly<Record<string, readonly string[]>>;
+	/** The role that owns, which holds every scope of the others. */
+	readonly owner: string;
+	/** The scope that manages the members and invites. */
+	readonly manage: string;
+	/** The scoped repository of the API keys that end with who made them. */
+	readonly keys?: string;
+	/** The repository of the invitations, of an entity with the plugin `teamInvitation`, without a `scope`. */
+	readonly invitations?: string;
+	/** The key of the accounts that holds their proven email. */
+	readonly verified?: string;
+}
 
 /** The operation that runs when an event is published. */
 export interface SubscriptionSpec {
@@ -900,6 +1048,34 @@ export interface RemoteSpec {
 	readonly description?: string;
 }
 
+/**
+ * A field of a view: a path of its source (`"$.author.name"`), another view
+ * of a value there or of each item of a list, or what a function gives.
+ */
+type ViewFieldSpec =
+	| string
+	| { readonly view: string; readonly of: string }
+	| {
+			/** The name of the function, unique in the view. */
+			readonly run: string;
+			readonly fn: ImportRef;
+			/** Paths of the source, or JSON values. */
+			readonly args?: readonly unknown[];
+			/** The blueprint of the arguments, one field each, in order. */
+			readonly params?: string | { readonly fields: FieldsSpec };
+			readonly returns: FieldSpec;
+	  };
+
+/** What a response shows of an entity, a record or a blueprint (`viewOf`). */
+export interface ViewSpec {
+	readonly of: string;
+	/** For a source that is what a read with `include` gives: the entity of the children, or `{ count: true }`, by name. */
+	readonly include?: Readonly<
+		Record<string, string | { readonly count: true }>
+	>;
+	readonly fields: Readonly<Record<string, ViewFieldSpec>>;
+}
+
 /** The afora.json document. */
 export interface Spec {
 	readonly $schema?: string;
@@ -925,6 +1101,8 @@ export interface Spec {
 	readonly queues?: Readonly<Record<string, QueueSpec>>;
 	readonly jobs?: Readonly<Record<string, JobSpec>>;
 	readonly schedules?: Readonly<Record<string, ScheduleSpec>>;
+	/** The teams that the standard use cases `team*` name, by PascalCase name. */
+	readonly teams?: Readonly<Record<string, TeamSpec>>;
 	/** The operations that run when an event is raised (`applicationOf({ subscriptions })`), by name; they need `delivery`. */
 	readonly subscriptions?: Readonly<Record<string, SubscriptionSpec>>;
 	readonly idempotency?: IdempotencySpec;
@@ -945,6 +1123,8 @@ export interface Spec {
 	readonly blueprints?: Readonly<Record<string, BlueprintSpec>>;
 	readonly records?: Readonly<Record<string, RecordSpec>>;
 	readonly entities?: Readonly<Record<string, RecordSpec>>;
+	/** What a response shows of an entity, a record or a blueprint (`viewOf`), by name: a blueprint wherever one is named. */
+	readonly views?: Readonly<Record<string, ViewSpec>>;
 	readonly environments?: Readonly<Record<string, EnvironmentSpec>>;
 	readonly repositories?: Readonly<Record<string, RepositorySpec>>;
 	readonly exceptions?: Readonly<Record<string, ExceptionSpec>>;
@@ -1028,6 +1208,7 @@ export const COLLECTIONS = [
 	"blueprints",
 	"records",
 	"entities",
+	"views",
 	"environments",
 	"repositories",
 	"exceptions",
@@ -1055,6 +1236,8 @@ export const KIND_OF: Readonly<Record<CollectionKey, DeclKind>> = {
 	blueprints: "blueprint",
 	records: "record",
 	entities: "entity",
+	// A view is the blueprint of what it gives.
+	views: "blueprint",
 	environments: "environment",
 	repositories: "repository",
 	exceptions: "exception",

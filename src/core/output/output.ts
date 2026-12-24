@@ -1,6 +1,8 @@
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
+import { resolveLogger } from "../logger/logger";
+import { ApplicationRuntimeKey, type RuntimeHolder } from "../runtime-scope";
 import { Kind } from "../symbols/kind";
 import {
 	type ITracer,
@@ -8,7 +10,9 @@ import {
 	resolveTracer,
 	traced,
 } from "../tracing/tracing";
-import { isPublicAccess } from "../use-case/access";
+import { isPrincipal, isPublicAccess, isTenantValue } from "../use-case/access";
+import { UseCaseLimitReached } from "../use-case/exceptions";
+import { useCaseLimitsOf } from "../use-case/limits";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { respondedWith } from "../use-case/response";
 import {
@@ -16,6 +20,8 @@ import {
 	type CheckedTenant,
 	OriginKey,
 	StatusKey,
+	TenantScopesKey,
+	type TenantScopesReader,
 } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
@@ -23,6 +29,7 @@ import type { AnyUseCaseClass } from "../use-case/use-case";
 import { accessGuardOf, guardedInvoke } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
 import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
+import { limitGuardOf } from "./limits";
 import { replacedInvoke } from "./problem";
 import { isStage } from "./stage";
 import type {
@@ -165,6 +172,28 @@ function withSpanOf(
 	return span === undefined ? run : { ...run, [CallerSpanKey]: span };
 }
 
+/**
+ * The options of a call with the scopes its caller holds in the tenant it
+ * names, read by the sink that has `auth.team`. The guard, the limits and the
+ * use case get the same caller.
+ */
+async function withTenantScopes(
+	{ tenantOf }: ReturnType<typeof accessGuardOf>,
+	options:
+		| (OperationCallOptions & {
+				readonly [TenantScopesKey]?: TenantScopesReader;
+		  })
+		| undefined,
+): Promise<OperationCallOptions | undefined> {
+	const read = options?.[TenantScopesKey];
+	const principal = options?.principal;
+	if (!read || !tenantOf || !isPrincipal(principal)) return options;
+	const { value } = tenantOf(principal, options?.context);
+	return isTenantValue(value)
+		? { ...options, principal: await read(principal, value as string | number) }
+		: options;
+}
+
 /** The options of a call as an output that traces it gives them. */
 type TracedCallOptions = OperationCallOptions & {
 	readonly [CallerSpanKey]?: ITraceSpan;
@@ -265,6 +294,18 @@ function operationsOfCommand(
 						UseCase.blueprint,
 						UseCase.dependencies,
 					);
+		const limits = useCaseLimitsOf(UseCase);
+		const limit =
+			limits === undefined
+				? undefined
+				: limitGuardOf(id, {
+						limits,
+						access: UseCase.access,
+						contexts: [command.context, UseCase.context],
+						input: UseCase.blueprint,
+						runtime: (UseCase as RuntimeHolder)[ApplicationRuntimeKey],
+						logger: () => resolveLogger(undefined, UseCase),
+					});
 		const described = Object.freeze({
 			kind: "operation" as const,
 			version: 1 as const,
@@ -280,9 +321,13 @@ function operationsOfCommand(
 			input: UseCase.blueprint,
 			response: UseCase.response,
 			...(context ? { context } : {}),
-			errors: UseCase.errors,
+			errors:
+				limit === undefined || UseCase.errors.includes(UseCaseLimitReached)
+					? UseCase.errors
+					: Object.freeze([...UseCase.errors, UseCaseLimitReached]),
 			...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
+			...(limits === undefined ? {} : { limits }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
@@ -293,8 +338,14 @@ function operationsOfCommand(
 				name,
 				UseCase,
 				guard
-					? async (input, options, span) => {
-							const call = guard(input, options);
+					? async (input, given, span) => {
+							const options = await withTenantScopes(guard, given);
+							const call = guard.check(input, options);
+							await limit?.({
+								input,
+								context: call.options?.context,
+								principal: options?.principal,
+							});
 							return run(
 								name,
 								input,
@@ -306,8 +357,13 @@ function operationsOfCommand(
 						}
 					: // Only what an operation call carries reaches the command: never
 						// what a caller could add to it, such as a `replace`.
-						(input, options, span) =>
-							run(
+						async (input, options, span) => {
+							await limit?.({
+								input,
+								context: options?.context,
+								principal: options?.principal,
+							});
+							return run(
 								name,
 								input,
 								withSpanOf(
@@ -316,7 +372,8 @@ function operationsOfCommand(
 										: withOrigin({ context: options.context }, options),
 									span,
 								),
-							),
+							);
+						},
 			),
 		});
 		if (UseCase.access !== undefined && !isPublicAccess(UseCase.access)) {
@@ -622,7 +679,7 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 
 /**
  * Whether a stage of `output` names a repository in its options (the
- * `auth.check` of the HTTP sinks), which the application that serves it
+ * `auth.check`, `auth.apiKey` and `auth.team` of the HTTP sinks), which the application that serves it
  * then gives it.
  */
 export function readsRepositories(output: AnyOutput): boolean {
@@ -632,7 +689,13 @@ export function readsRepositories(output: AnyOutput): boolean {
 		return (
 			typeof auth === "object" &&
 			auth !== null &&
-			(auth as { readonly check?: unknown }).check !== undefined
+			Object.values(auth).some(
+				(option) =>
+					typeof option === "object" &&
+					option !== null &&
+					(option as { readonly repository?: unknown }).repository !==
+						undefined,
+			)
 		);
 	});
 }

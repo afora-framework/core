@@ -15,11 +15,11 @@ An issue whose fix is known also has `fix`: `{ safety, ops }`, where `ops` is a 
 
 When the spec is still invalid once repaired, nothing is written, and the issues are told with the names and paths of the spec as it was sent: those the repair fixes, then those that are left. A fix marked `"safe"` can be left for the next write to apply.
 
-`name_collision` has a fix when one of the declarations is a repository of the spec: the repository `Posts` becomes `PostsRepository`, in `repositories` and in every reference to it (`relations`, `parents`, the `repository` and `sessions` of a standard use case, `dependencies`, and the `auth.check` of an output). The repository is the one renamed because its name stays inside the generated code: its rows are stored by its entity, and a use case calls it by the key of its `dependencies`, which is kept. The name of a command is in its default route, the ids of its operations and the keys of `route`, and the name of an entity is in its table, so neither is ever renamed. The fix is to review when:
+`name_collision` has a fix when one of the declarations is a repository of the spec: the repository `Posts` becomes `PostsRepository`, in `repositories` and in every reference to it (`relations`, `parents`, the repositories of a team, the `repository` and `sessions` of a standard use case, `dependencies`, and the `auth.check`, `auth.apiKey` and `auth.team` of an output). The repository is the one renamed because its name stays inside the generated code: its rows are stored by its entity, and a use case calls it by the key of its `dependencies`, which is kept. The name of a command is in its default route, the ids of its operations and the keys of `route`, and the name of an entity is in its table, so neither is ever renamed. The fix is to review when:
 
 - a dependency could mean the other declaration (a use case or an environment has the name too);
 - the name is in options the generator passes on without reading, as a value or a key, such as those of a stage or a provider;
-- the `auth.check` of an output names the repository, since that name may also be a key of the `repositories` given to the sink in code;
+- the `auth.check` or `auth.apiKey` of an output names the repository, since that name may also be a key of the `repositories` given to the sink in code;
 - an extended spec has a repository of that name;
 - the project already has the repository, which code written by hand may import (the MCP tools check it).
 
@@ -63,6 +63,7 @@ There is no fix when no repository is involved, or when the new name is already 
 | `invalid_field`             | A field is not a type name (with optional `[]` and `?`) or an object with exactly one of `type`, `enum`, `file`, `money`, `sequence`, `fields` or `variant`; also a bad `optional`, `fill` or `renamedFrom`. |
 | `invalid_fields`            | `fields` is not an object of fields by key.                                                                                       |
 | `invalid_file`              | A `file` field is malformed (`types`, `maxBytes` or `name`), or a file is used where it cannot be (for example as a unique key).  |
+| `invalid_derive`            | `derive` is not an object of keys, names an identity key or a sequence, derives a key from itself or in a cycle, reads through a list or a variant, or copies a sensitive value into a key that is not `sensitive`. |
 | `invalid_key`               | A field key is not an identifier (letters, digits, `_` or `$`, not starting with a digit).                                        |
 | `invalid_list`              | `list` is not `true` or an object of `minItems` and `maxItems`, an option is not a non-negative integer, or `minItems` is above `maxItems`. |
 | `invalid_money`             | A `money` field is malformed: its `currency` is not an ISO 4217 code (or a list of them), `nonNegative` is not a boolean, or no amount is accepted. |
@@ -116,6 +117,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `missing_relation`         | The repository's entity holds an entity (in its fields, or inside the records, blueprints, nested objects and variants they hold) whose repository is not listed in `relations`. |
 | `parent_cycle`             | `parents` make a loop of repositories; a delete walks parents to children, so they cannot loop.                                        |
 | `provider_conflict`        | Two specs joined by `extends` declare a provider of the same key that is not the same provider.                                        |
+| `patch_unavailable`        | `patch` is listed but the entity has no change key it could write, or has `upgrade`.                                                   |
 | `restore_needs_soft`       | `restore` is listed but the repository does not have `"deletion": "soft"`.                                                             |
 | `unknown_entity`           | The `entity` of a repository is not a declared entity.                                                                                 |
 | `unknown_index_key`        | An index names a key the entity does not have.                                                                                         |
@@ -148,6 +150,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `invalid_dependencies`     | `dependencies` is not an object of key to declaration name.                                                                   |
 | `invalid_generic_option`   | An option of a standard use case is not valid for it; the message says which.                                                 |
 | `invalid_idempotent`       | `idempotent` is not a boolean, or the use case cannot be: it reads with `get`, sets cookies, takes a sensitive value, or takes or gives a password or a token. |
+| `invalid_limits`           | `limits` is not a list of `{ max, per, window }`, one of them is malformed or repeated, or a `per` names a key that is missing, optional, not scalar or sensitive, or a caller without an `access` that asks for one. |
 | `invalid_route`            | A `route` is not `{ method, path?, status?, statuses?, query?, headers?, cookie?, setCookie?, body? }` or one of its values is malformed. |
 | `missing_scope_context`    | A use case depends on a repository with a `scope`, directly, through its `relations` or through a use case it calls, or deletes the parent of one, and does not declare its context key as a required key. |
 | `unknown_blueprint`        | A name given as a blueprint is not a declared blueprint.                                                                      |
@@ -159,16 +162,24 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 
 | Code                   | When                                                                                                                             |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_args`         | The `args` of a `run` step are not as many as the `params` it declares.                                                          |
-| `invalid_change_key`   | A `change` step names a key that is not a change key of the record or entity it changes.                                         |
+| `invalid_args`         | The `args` of a `run` step are not as many as the `params` it declares, or those of a `find` are not what its action takes, such as `withDeleted` in a `findById`. |
+| `invalid_change_key`   | A `change` step names a key that is not a change key of the record or entity it changes, built or found, or the `by` of an `increment` one that is not a number in the `change` list of the entity.                                         |
 | `invalid_class`        | A `build` step does not name a declared record or entity.                                                                        |
 | `invalid_import`       | An `import` is not `{ "import": "./file.ts#name" }` (module, `#`, exported name), for example the `fn` of a `run` step, an event handler, a service, a publisher or a schema upgrade. |
+| `invalid_include`      | The `include` of a `find` step names a repository whose `parents` do not name the one read, or has an option it does not take or a wrong value, or the read gives no entity (`count`, `exists`). |
+| `invalid_view`         | A [view](../afora-json.md#views) has a field of no known form, a nested view of something its path does not hold, a sensitive value given to a function, an `include` that is wrong, or gives more than can be checked: 10,000 fields, with those of the records and blueprints in it, 64 levels, or 100,000 fields in all the views the spec declares (those of the specs it extends do not count). |
+| `unknown_path`         | A path of a view names a key its source does not have, or is not a path (`$.author.name`).                                        |
+| `unknown_view`         | A field of a view names a view that is not declared.                                                                             |
+| `invalid_lock`         | The `lock` of a `find` step is not `true`, or its action is not `findBy<Key>`, which reads one row. |
 | `invalid_reference`    | A string starting with `$` is not a valid reference, `$context` is used by a use case with no context, or the root is reserved.  |
 | `invalid_expression`   | An [expression](../use-cases.md#expressions) of a step has an unknown operator, operands the operator does not take, or more levels or nodes than allowed. |
-| `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`, or a `cases` has no list, or lists that do not go together, or an `each` has no steps, a `limit` that is not a positive integer, or `collect` without `as`, or a `catch` or a `retry` is malformed or out of its bounds. |
+| `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`, or a `cases` has no list, or lists that do not go together, or an `each` has no steps, a `limit` that is not a positive integer, or `collect` without `as`, or a `catch` or a `retry` is malformed or out of its bounds, or a `try` has no steps, or an entry of its `catch` no `steps`, or one for every error is not the last. |
 | `invalid_step_name`    | The name a step binds (`as`, or the name of a `run`) is not an identifier, is reserved, or is bound twice.                       |
 | `invalid_value`        | A value of a step holds something other than JSON values and references.                                                         |
-| `misplaced_return`     | `return` is not the last step, or appears more than once without a `when`, or a step follows a `cases` in which every list returns. |
+| `type_mismatch` | A value of a step does not fit where it is given: it is of another type, it may be missing where a value is needed, or an object lacks a key. The message says what it is and what is taken. See [The types of the steps](../afora-json.md#the-types-of-the-steps). |
+| `unknown_method` | A `service` step names a method that the catalog entry of the service does not have in its `methods`, or an `invoke` one that its record does not have. |
+| `lock_without_transaction` | A `find` step with `lock` may be reached by a command without `"transaction": true`, or by a job that runs the use case with no command: nothing would hold the row. |
+| `misplaced_return`     | `return` is not the last step, or appears more than once without a `when`, or a step follows a `cases` or a `try` in which every list returns. |
 | `missing_return`       | `steps` is empty or does not end with a `return` without `when`, or with a `cases` in which every list returns. |
 | `retry_after_write`    | A command with `"transaction": true` may reach a step with `retry` after a write, where a step cannot run again. |
 | `run_without_params`   | A `run` step gives `args` without `params`, the blueprint that names them.                                                       |
@@ -177,7 +188,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `unknown_action`       | A step calls an action the repository does not have, or `find` names an action that is not a read (including `forEachPage`, which cannot be a step); also an unknown action in `actions` of a repository. |
 | `unknown_dependency`   | A step names a repository, use case or environment that is not a dependency of the use case.                                     |
 | `unknown_job` | An `enqueue` step, or a schedule, names a job that is not in `jobs`. |
-| `unknown_key`          | A key is not valid where it stands (the message lists the valid ones), for any object of the spec; in a reference, the name is not declared by the input or the context. |
+| `unknown_key`          | A key is not valid where it stands (the message lists the valid ones), for any object of the spec; in a reference, the input, the context or the result of the step it reads has no such key. |
 | `unknown_step`         | A step is not an object or is of no known kind.                                                                                  |
 | `write_in_find`        | A `find` step calls a write action (such as `create` or `update`); `find` only reads.                                            |
 
@@ -197,6 +208,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_queue` | `queues` is not settings by name, or a `concurrency` is not a whole number of at least 1. |
 | `invalid_schedule` | A schedule is not `{ job, input? }` with either `every` or `cron`, its `every` is not from one minute to 365 days in whole seconds, or its `cron` cannot be read or never happens. |
 | `invalid_subscription` | A subscription is not `{ on, run, input?, context?, queue? }`, its `input` or `context` lacks a required key, or it takes from the event a sensitive value, or one it may lack for a required key. |
+| `invalid_team` | A team is not `{ teams, members, accounts, context, roles, owner, manage, keys?, invitations?, verified? }`, a repository or the entity of its members, invitations or keys cannot keep its rules, the role that owns lacks a scope, or the entity has two teams. |
 | `job_conflict` | Two jobs have one name, across the spec and those it extends. |
 | `invalid_use_cases`                   | `useCases` is missing or is not a non-empty object of operation name to use case name.                                    |
 | `job_conflict` | Two jobs have one name, across the spec and those it extends. |
@@ -240,7 +252,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_commands`    | The `commands` of an output are not a non-empty list of command names, or are left out where no command can be derived. The message lists the declared commands. |
 | `invalid_pipe`        | `pipe` is missing or is not a list of stages (it may be empty).                                             |
 | `invalid_stage`       | A stage is not `{ "transform" }`, `{ "sink" }` or `{ "import" }` with `options?`.                           |
-| `invalid_stage_options` | The `options` of a stage are not a JSON object (no functions or imports), or its `auth.check` names a repository with a `scope`. |
+| `invalid_stage_options` | The `options` of a stage are not a JSON object (no functions or imports), or the `auth` of an HTTP sink is not one it takes, or its `auth.check` or `auth.apiKey` names a repository with a `scope`, or its `auth.apiKey` one of an entity without the plugin `apiKey`, or it lacks the `tenant` the keys belong to. |
 | `invalid_status`      | The status of an exception in `statuses` is not an integer from 400 to 599.                                 |
 | `invalid_statuses`    | `statuses` is not a map of exception name to status.                                                        |
 | `sink_not_last`       | A sink is not the last stage of the pipe.                                                                   |
@@ -295,12 +307,13 @@ These come from generating the validators or the client of a spec, not from chec
 
 ## Errors while the steps run
 
-The validator checks the steps, not the values they will get. A few things can only fail when a use case of steps runs: it then throws `InvalidUseCaseStep` (the `use-case` layer) with `details: { index, reason, code }`, `index` being the step. `invalid_comparison` and `invalid_target` never come back from `afora_spec_validate`. `invalid_args` does, as an issue (above), when the `args` of a `run` are a list of another length than its `params`; here it is what the validator cannot see: `args` that resolve to a list only when the step runs, and values a parameter rejects.
+The validator checks the steps, not the values they will get. A few things can only fail when a use case of steps runs: it then throws `InvalidUseCaseStep` (the `use-case` layer) with `details: { index, reason, code }`, `index` being the step. `invalid_comparison`, `invalid_result` and `invalid_target` never come back from `afora_spec_validate`. `invalid_args` does, as an issue (above), when the `args` of a `run` are a list of another length than its `params`; here it is what the validator cannot see: `args` that resolve to a list only when the step runs, and values a parameter rejects.
 
 | Code                 | When                                                                                                                                       |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `invalid_args`       | The args of a `run` do not match its `params`: another number of values, or a value a parameter rejects (its issues are in `details.issues`). |
 | `invalid_comparison` | An ordering `ensure` (`lessThan`, `atMost`, `atLeast`, `greaterThan`) got values that are not two finite numbers or two Dates.              |
+| `invalid_result`     | What the function of a `run` gave does not match its `returns` (the issues are in `details.issues`). |
 | `invalid_target`     | `args` did not resolve to a list, or the target of a `change` or `invoke` is not a record, or lacks the change key or public method named. |
 
 ## Warnings
@@ -312,15 +325,22 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 | `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, itself or through a `call` to a use case of steps or a standard one, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
 | `subscription_event_undeclared` | A subscription listens to an event that its entity, with a class written by hand, does not name in `events`. It is stored after the commit, and a misspelled one never runs. |
 | `holds_without_caller` | An output serves an operation whose own steps ask for a scope of the caller (`ensure: "holds"`), and its use case has no `access`, or a public one. No sink authenticates the call, so the step always fails. `"access": {}` is enough. |
+| `unknown_handled_exception` | A name in the `on` of the `catch` of a `try` is not an exception of the spec, of the core or of a package of afora, so the entry may be for nothing. Right when code throws it: declare it in `exceptions`. |
 | `login_without_refresh_token` | A standard `login` has a `token` without `refresh`, while a `refresh` of the same entity exists: that login answers no refresh token, so there is nothing to exchange. Give both the same `token`, with `"refresh": { "expiresIn": 604800 }`. |
-| `auth_check_without_find_by_id` | The `auth.check` of a sink names a repository whose `actions` lack `findById`, written, or derived in a spec this one extends, or one the spec does not declare, so the output fails when it is built (`InvalidOutputStage`). Right only when the hooks of the sink give the repository. |
-| `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace and its `access.tenant` does not check, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
+| `previous_name_in_use` | An entity has a name another one lists in `previousNames`, and both have a repository on the same provider: `app.migrate` refuses to apply, since it would move the rows of one to the other. In a rename, remove the old entity, migrate, then remove the name; if they are two entities, remove the name. |
+| `auth_check_without_find_by_id` | The `auth.check` or `auth.apiKey` of a sink names a repository whose `actions` lack `findById`, or its `auth.team` one that lacks `findMany`, written, or derived in a spec this one extends, or one the spec does not declare, so the output fails when it is built (`InvalidOutputStage`). Right only when the hooks of the sink give the repository. |
+| `team_without_authentication` | The `auth.team` of a sink reads the role of who calls, and there is no `auth.jwt` to say who that is. Right only when the hooks of the sink give an authenticator. |
+| `team_invite_without_limits` | A `teamInvite` has no `limits`, so it sends an email for each call, to any address its caller names ([Teams](../teams.md#inviting)). |
+| `team_scope_without_role` | A use case asks for a scope in a team (`access.scopes` with `tenant`), or its `apiKeyCreate` lists one, that no role of the team has. The message has the nearest name. Right only for a scope that a token holds everywhere, such as that of who runs the platform. |
+| `team_roles_not_read` | A sink reads tokens and serves operations that ask for scopes in a team, and has neither `auth.team` nor `auth.jwt.tenants`, so every member gets a 403 ([Teams](../teams.md#the-role-in-the-rest-of-the-api)). |
+| `team_without_keys` | An output takes API keys (`auth.apiKey`) and reads the members of a team (`auth.team`) that has no `keys`, so the keys of a member who is removed go on working ([Teams](../teams.md#the-api-keys-of-a-team)). |
+| `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace and its `access.tenant` does not check, nor the use case itself as those of a team do, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
 
 `afora_project` also gives advice, as `{ path, code, message }` apart from the warnings: `scans_allowed` (a repository that lists, with `scans: "allow"` and no `indexes`), `update_not_versioned` (a repository with `update` whose entity is not `versioned`) and `use_case_wraps_client` (a hand-written use case that only wraps a client, which a `serviceOf` fits better).
 
 ## Notes
 
-A note has the shape of an issue and is about what the outputs serve: the commands derived for one that leaves `commands` out ([what you can leave out](../afora-json.md#what-you-can-leave-out)), or what no command holds when every output lists its own. It never makes a spec invalid. `afora check` prints notes with the warnings; the MCP tools give them as `notes`, only when there are any.
+A note has the shape of an issue and is about what the outputs serve: the commands derived for one that leaves `commands` out ([what you can leave out](../afora-json.md#what-you-can-leave-out)), what no command holds when every output lists its own, or an access that may lack an owner. It never makes a spec invalid. `afora check` prints notes with the warnings; the MCP tools give them as `notes`, only when there are any.
 
 | Code | When |
 | --- | --- |
@@ -328,6 +348,7 @@ A note has the shape of an issue and is about what the outputs serve: the comman
 | `derived_commands_shared` | Several outputs leave `commands` out, and each serves every derived command. List `commands` where they should differ. |
 | `derived_name_taken` | The spec, or one it extends, already uses the name a derived command would take (`PostCommands`), so the use cases it would hold are not served. Put them in a command of another name and list it in an output, or rename a declaration of yours. |
 | `access_decided_in_code` | An output with `access: { "required": true }` has a stage in its pipe that the spec cannot read (a transform other than `select`, or an `import`) and serves a use case with no `access`. The generated `outputOf` decides when the application loads, and throws if the stage keeps it. |
-| `internal_use_case` | A use case that others call, or that a job runs by its name, has no `route`, so it is not served. Give it a `route` to serve it. Or only subscriptions run its command, which no output lists: list the command to serve it. |
+| `internal_use_case` | A use case that others call has no `route`, so it is not served. Give it a `route` to serve it. One that a job runs is left out with no warning. Or only subscriptions run its command, which no output lists: list the command to serve it. |
+| `owner_not_declared` | An output serves, to any authenticated caller, a use case that reaches an entity with an owner, and nothing in the spec compares that owner with the caller. An entity has an owner when it has the plugin `ownable`, or when a standard use case declares an `owner` for it. A standard use case that takes `owner` and has none is told: declare it. So is one of steps that finds the entity (`findById`), or writes it (`increment`, `delete`, `restore`, or a `patch` whose `where` does not ask for the owner), by an id of its input: compare its owner with the caller in an `ensure`, `{ "ensure": "equals", "value": "$doc.ownerId", "other": "$context.userId" }`. In steps, `"access": { "owner": { "input": "userId" } }` is not enough: it proves that `userId` is the caller, not that the row is theirs, so compare the row with `$input.userId`. Nor is a check of the caller alone, one of the tenant alone, or a `find` whose result nothing checks. When reaching it is meant, as for an administrator, give its `access` the `scopes` it asks for: that silences the note. A `findBy<Key>` and a `findMany` of the steps have no note, and what a hand-written `execute`, a `before` or a service does cannot be read, so it has none either: check those yourself. |
 | `served_without_access` | An operation is served by a derived command with no `access`, so nothing checks who calls it (an output with `access.required` gets the error `access_required` instead). When some use case of the spec, or of one it extends, declares an `access`, or a sink has `options.auth`, there is a note for each, at its use case, or at the entry of `commands` for a derived command of an extended spec. When nothing speaks of access or auth there is one, at the output, naming the operations. Say the `access` of the use case: `{ "public": true }` where anyone may call it. |
 | `use_case_not_served` | A use case is in no command, and every output lists its `commands`, so nothing serves it: an output that lists commands serves only those, and none is derived for it. Put it in a command that an output lists. It is told of each use case that would be served if an output left `commands` out: not of one that others call, or that a job runs by its name, and that has no `route`, nor of one with no `implementation` (a contract). |

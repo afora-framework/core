@@ -124,6 +124,12 @@ No entity has the id, or it is soft-deleted or expired. An output answers 404.
 
 The entity is `versioned` and someone wrote it between your read and your `update`. Read it again and retry, or report the conflict (an output answers 409). See [Entities](entities.md#versioned-entities).
 
+### RepositoryDeadlock
+
+> `The database ended this call: it and another waited for rows the other held.`
+
+Two calls locked or wrote the same rows in opposite orders, and the database ended this one. Nothing of its transaction is stored. Take the rows in one order, or run the call again. See [Lock a row](repositories.md#lock-a-row).
+
 ### InvalidRepositoryCursor
 
 `findCursor` got an `after` that is not a cursor it gave, or one made for another `orderBy` or `where`. Pass back the `next` of the page before, with the same query. An output answers 400. See the [cursor recipe](recipes/cursor-pagination.md).
@@ -200,7 +206,7 @@ See [Files](std-properties.md#files) and [Outputs](outputs.md).
 
 ## Issue codes of `safeParse`
 
-`required`, `invalid_type`, `invalid_value`, `undeclared_key`, `too_few_items`, `too_many_items`, `not_record`. They are part of the contract, and a new one is additive: keep a fallback for codes you do not know. See [Standard Schema](standard-schema.md).
+`required`, `invalid_type`, `invalid_value`, `private_host`, `undeclared_key`, `too_few_items`, `too_many_items`, `not_record`. They are part of the contract, and a new one is additive: keep a fallback for codes you do not know. See [Standard Schema](standard-schema.md).
 
 ## afora-codegen and afora-mcp
 

@@ -341,6 +341,26 @@ describe("SEC-105: beside another connection that writes the SQLite file", () =>
 			close();
 		});
 
+	test("the transaction of a command holds nobody back until it writes", async () => {
+		const { client, watched, refused, close } = open();
+		const provider = watched(
+			drizzleProvider({
+				db: drizzleSqlite(client),
+				tables: { Wallet: liteWallet },
+			}) as IRepositoryProvider,
+		);
+		const context = {
+			entity: Wallet,
+			name: "WalletRepository",
+			unique: ["id"],
+		};
+		await provider.transaction?.((tx) =>
+			tx.findOne(context as unknown as RepositoryContext, { where: { id: a } }),
+		);
+		expect(refused()).toBe(0);
+		close();
+	});
+
 	test("inside a transaction of the client it is a savepoint of it", async () => {
 		const { client, close } = open();
 		const options = {
@@ -408,6 +428,7 @@ for (const kind of ["PgRemoteSession", "PrismaPgSession"])
 			repositories: { Wallets },
 			provider,
 		});
+		expect(provider.capabilities.locks).toBe(false);
 		await app.migrate({ mode: "apply" });
 		const { rows } = await client.query(
 			"SELECT balance, label, schema_version FROM wallet",

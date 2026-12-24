@@ -117,7 +117,7 @@ In a command with `transaction: true`, the first two store the job in the transa
 
 `app.jobs` is never part of a transaction. Do not call it inside one: use `jobOf`. With a provider that runs one transaction at a time, as `inMemoryProvider` does, neither the call nor the transaction would end.
 
-The input is stored as JSON, in clear, so a job whose use case takes a sensitive key, at any depth, is refused when the application is declared. Enqueue the id of what holds the value.
+The input is stored as JSON, in clear, so a job whose use case takes a sensitive key, at any depth, is refused when the application is declared. A standard use case takes those the entity declares, and `login`, `changePassword`, `refresh` and `logout` take a password or a token. An input that has keys of its own, as the `limit` of `list` or the `email` and `role` of `teamInvite`, is not refused for a key the entity calls the same. Enqueue the id of what holds the value. The job of `emailLinkSend` is the exception: its input keeps the email it sends to, also when the entity declares `email` sensitive.
 
 ## Running
 

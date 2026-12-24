@@ -1,7 +1,10 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import {
 	blueprintOf,
+	entityOf,
 	environmentOf,
+	inMemoryProvider,
+	repositoryOf,
 	type StepReferencesOf,
 	type StepReferenceType,
 	type StepValueCheck,
@@ -165,6 +168,68 @@ describe("strictSteps", () => {
 		// @ts-expect-error: a method is not a path of a record
 		const method: StepReferencesOf<Scope> = "$saved.greet";
 		expect([name, tag, email, nope, strings, method]).toHaveLength(6);
+	});
+
+	test("a run whose function has a parameter after the args takes what is added there (#610)", async () => {
+		const label = (title: string, loud = false) =>
+			loud ? title.toUpperCase() : title;
+		const withOptions = (title: string, _options?: { loud?: boolean }) => title;
+		const withRest = (...titles: string[]) => titles.join();
+		const inTenant = (
+			title: string,
+			{ context }: { context: { tenant: string } },
+		) => `${title}@${context.tenant}`;
+		const base = {
+			blueprint: SignUp,
+			response: blueprintOf((ctx) => ({ text: ctx.string })),
+			context: Tenant,
+			strictSteps: true,
+		} as const;
+		const sizeOf = (_title: string, extra: Record<string, unknown>) =>
+			Object.keys(extra).length;
+		const args = ["$input.name"] as const;
+		class Right extends useCaseOf({
+			...base,
+			name: "Right",
+			steps: [
+				{ run: "tenant", fn: inTenant, args: ["$input.name"], as: "a" },
+				{ run: "label", fn: label, args: ["$a", true], as: "b" },
+				{ run: "wrapped", fn: (text: string) => label(text), args: ["$b"] },
+				{ run: "size", fn: sizeOf, args: ["$b"] },
+				{ run: "all", fn: (...all: unknown[]) => all.length, args: ["$b"] },
+				{ return: { text: "$b" } },
+			],
+		}) {}
+		const { text } = await new Right(
+			{
+				name: "Ana",
+				email: "ana@example.com",
+				plainPassword: "secret",
+				age: 30,
+				address: { zip: "1" },
+				tags: [],
+			},
+			{ context: { tenant: "acme" } },
+		).execute();
+		expect(text).toBe("ANA@ACME");
+		// Declared, not called.
+		const declare = () =>
+			useCaseOf({
+				...base,
+				name: "Wrong",
+				steps: [
+					// @ts-expect-error: loud would get { context, dependencies }
+					{ run: "label", fn: label, args },
+					// @ts-expect-error: and so would the options, which share no key with it
+					{ run: "options", fn: withOptions, args: ["$input.name"] },
+					// @ts-expect-error: and the rest
+					{ run: "rest", fn: withRest, args: ["$input.name"] },
+					// @ts-expect-error: and a parameter with no arg
+					{ run: "greet", fn: greet, args: ["$input.name"] },
+					{ return: { text: "$input.name" } },
+				],
+			});
+		expect(declare).toBeFunction();
 	});
 
 	test("TypeScript rejects wrong references, args and values", () => {
@@ -463,6 +528,60 @@ describe("strictSteps", () => {
 			],
 		});
 		expect(typeof declared).toBe("function");
+	});
+
+	test("the id of an owner is taken where a step looks up or parses an id (#610)", async () => {
+		class Doc extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{
+				plugins: (ctx) => [ctx.ownable],
+			},
+		) {}
+		const Docs = repositoryOf({
+			entity: Doc,
+			actions: ["findById", "create"],
+			provider: inMemoryProvider(),
+		});
+		const text = (value: string) => value;
+		const Asked = blueprintOf((ctx) => ({ id: ctx.string }));
+		class OwnerOf extends useCaseOf({
+			name: "OwnerOf",
+			blueprint: Asked,
+			response: blueprintOf((ctx) => ({ ownerId: ctx.string })),
+			dependencies: { docs: Docs, users: Users },
+			errors: [InvalidCredentials],
+			strictSteps: true,
+			steps: [
+				{ find: "docs.findById", args: ["$input.id"], as: "doc" },
+				{ ensure: "exists", value: "$doc", error: InvalidCredentials },
+				{ find: "users.findById", args: ["$doc.ownerId"], as: "owner" },
+				{ return: { ownerId: "$doc.ownerId" } },
+			],
+		}) {}
+		const stored = await Docs.create(new Doc({ title: "a", ownerId: "ana" }));
+		expect(await new OwnerOf({ id: stored.id }).execute()).toEqual({
+			ownerId: "ana",
+		});
+		// A number, the id of another strategy, is refused where a text is parsed.
+		const other = await Docs.create(new Doc({ title: "a", ownerId: 7 }));
+		await expect(new OwnerOf({ id: other.id }).execute()).rejects.toThrow();
+		useCaseOf({
+			name: "Functions",
+			blueprint: Asked,
+			response: Empty,
+			dependencies: { docs: Docs, users: Users },
+			errors: [InvalidCredentials],
+			strictSteps: true,
+			steps: [
+				{ find: "docs.findById", args: ["$input.id"], as: "doc" },
+				// @ts-expect-error: doc may be undefined without an ensure
+				{ find: "users.findById", args: ["$doc.ownerId"], as: "early" },
+				{ ensure: "exists", value: "$doc", error: InvalidCredentials },
+				// @ts-expect-error: a function gets the value as it is, which may be a number
+				{ run: "text", fn: text, args: ["$doc.ownerId"], as: "read" },
+				{ return: {} },
+			],
+		});
 	});
 
 	test("without strictSteps, references are checked only at declaration", () => {

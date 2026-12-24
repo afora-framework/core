@@ -1,3 +1,4 @@
+import { apiKeyOriginOf } from "../auth/api-key";
 import {
 	isTenantsClaim,
 	jwtOf,
@@ -20,11 +21,18 @@ import { isPrincipal } from "../use-case/access";
 import { IDEMPOTENCY_HEADER } from "../use-case/idempotent";
 import { respondedWith, responseJsonOf } from "../use-case/response";
 import { HEADER_NAME } from "../use-case/route";
-import { CallerSpanKey } from "../use-case/scope";
+import { CallerSpanKey, TenantScopesKey } from "../use-case/scope";
 import { takeStatus } from "../use-case/status";
 import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
 import { guardedInvoke } from "./access";
+import {
+	apiKeyAuthenticatorOf,
+	apiKeyOptionIssue,
+	namedRepository,
+	schemesOfAuth,
+	withAlternatives,
+} from "./api-key-auth";
 import { coerceTextValues } from "./coerce";
 import { contractsDocumentFrom, DEFAULT_CONTRACTS_PATH } from "./contracts";
 import { etagKeyOf, etagOf, ifMatchOf } from "./etag";
@@ -57,6 +65,7 @@ import {
 import { tracerOfOperation } from "./output";
 import { outputValueOf, PROBLEM_MEDIA_TYPE, problemOf } from "./problem";
 import { statusOf } from "./status";
+import { teamAuthOf, teamOptionIssue } from "./team-auth";
 import type {
 	Authenticator,
 	CompiledRoute,
@@ -105,6 +114,11 @@ export const HTTP_OPTION_KEYS = [
 	"auth",
 	"webhooks",
 ] as const;
+
+/** The options of `auth` that say who calls, at least one of which is there. */
+const AUTHENTICATES = ["jwt", "apiKey"];
+/** Every option of `auth`: the others apply to who was authenticated. */
+const AUTH_KEYS = [...AUTHENTICATES, "check", "team"];
 
 /**
  * Why the {@link HttpOptions} are not valid, naming them `where.<option>`;
@@ -165,10 +179,22 @@ export function httpOptionsIssue(
 	if (auth !== undefined) {
 		if (
 			!isObject(auth) ||
-			!Object.hasOwn(auth, "jwt") ||
-			Object.keys(auth).some((key) => key !== "jwt" && key !== "check")
+			// The hooks may say who calls for `auth.team`: known with the routes.
+			[...AUTHENTICATES, "team"].every((key) => auth[key] === undefined) ||
+			Object.keys(auth).some((key) => !AUTH_KEYS.includes(key))
 		) {
-			return `Expected ${where}.auth to be { jwt: { secret, ... }, check?: { repository, versionFrom } }.`;
+			return `Expected ${where}.auth to be { jwt: { secret, ... }, check?: { repository, versionFrom }, apiKey?: { repository, header?, tenant? }, team?: { repository } }, with jwt, apiKey or both.`;
+		}
+		if (auth.team !== undefined) {
+			const bad = teamOptionIssue(auth, `${where}.auth`);
+			if (bad) return bad;
+		}
+		if (auth.apiKey !== undefined) {
+			const bad = apiKeyOptionIssue(auth.apiKey, `${where}.auth.apiKey`);
+			if (bad) return bad;
+		}
+		if (auth.check !== undefined && auth.jwt === undefined) {
+			return `${where}.auth.check checks the tokens of ${where}.auth.jwt, which is not there.`;
 		}
 		if (auth.check !== undefined) {
 			const { check } = auth;
@@ -185,14 +211,17 @@ export function httpOptionsIssue(
 				return `Expected ${where}.auth.check to be { repository, versionFrom }: the name of the repository of the entity the tokens are for, and the key of its token version.`;
 			}
 		}
-		const bad = jwtOptionsIssue(
-			auth.jwt,
-			`${where}.auth.jwt`,
-			["header", "cookie", "tenants"],
-			true,
-		);
+		const bad =
+			auth.jwt === undefined
+				? undefined
+				: jwtOptionsIssue(
+						auth.jwt,
+						`${where}.auth.jwt`,
+						["header", "cookie", "tenants"],
+						true,
+					);
 		if (bad) return bad;
-		const { header, cookie, tenants } = auth.jwt as Obj;
+		const { header, cookie, tenants } = (auth.jwt ?? {}) as Obj;
 		if (tenants !== undefined && !isTenantsClaim(tenants)) {
 			return `Expected ${where}.auth.jwt.tenants to be the name of a claim that is not registered.`;
 		}
@@ -371,12 +400,7 @@ function tokenCheckOf(
 	const check = options.auth?.check;
 	if (check === undefined) return undefined;
 	const { repository: name, versionFrom } = check;
-	const among = (repositories?: Readonly<Record<string, unknown>>) =>
-		repositories !== undefined && Object.hasOwn(repositories, name)
-			? repositories[name]
-			: undefined;
-	const repository = (among(settings.repositories) ??
-		among(context.repositories)) as
+	const repository = namedRepository(name, context, settings) as
 		| { readonly findById?: (id: unknown) => Promise<unknown> }
 		| undefined;
 	if (typeof repository?.findById !== "function") {
@@ -460,7 +484,8 @@ interface RequestTrace {
  *   that status, when the route declares it (its status or one of its
  *   `statuses`); any other is an `UndeclaredStatus`, a masked 500.
  *   Errors are `application/problem+json`, with the status of `statusOf`
- *   (the output `statuses` first). `requestId` puts the request id on every
+ *   (the output `statuses` first), and `Retry-After` when a limit was
+ *   reached. `requestId` puts the request id on every
  *   result, `notFound` and `failure` included.
  * - `docs.path` serves the `openapi` document of the same operations, and
  *   `contracts.path` their contracts (`contractsDocumentOf`).
@@ -481,7 +506,7 @@ export function compileRoutes(
 	const { output } = context;
 	// The hook of the sink, else the token the options describe.
 	let authenticator = settings.authenticator;
-	if (!authenticator && options.auth) {
+	if (!authenticator && options.auth?.jwt) {
 		const { header, cookie, tenants, ...jwt } = options.auth.jwt;
 		authenticator = jwtOf(jwt).authenticator({
 			...(header === undefined ? {} : { header }),
@@ -489,7 +514,22 @@ export function compileRoutes(
 			...(tenants === undefined ? {} : { tenants }),
 		});
 	}
+	if (!settings.authenticator && options.auth?.apiKey) {
+		authenticator = apiKeyAuthenticatorOf(
+			options.auth.apiKey,
+			authenticator,
+			context,
+			settings,
+		);
+	}
 	const checkToken = tokenCheckOf(options, context, settings);
+	const teamAuth = teamAuthOf(
+		operations,
+		options,
+		context,
+		settings,
+		authenticator !== undefined,
+	);
 	const routes = operationRoutes(operations, options, source);
 	const debug = options.debug === true;
 	const maxParts = options.maxParts ?? DEFAULT_MAX_PARTS;
@@ -526,12 +566,20 @@ export function compileRoutes(
 		body: unknown,
 		status: number,
 		request: Pick<HttpRequest, "header"> | undefined,
-	): HttpResult => ({
-		status,
-		headers: headersOf(problemHeaders, request),
-		cookies: NO_COOKIES,
-		body: JSON.stringify(body),
-	});
+	): HttpResult => {
+		const { retryAfter } = body as { readonly retryAfter?: number };
+		return {
+			status,
+			headers: headersOf(
+				retryAfter === undefined
+					? problemHeaders
+					: { ...problemHeaders, "retry-after": String(retryAfter) },
+				request,
+			),
+			cookies: NO_COOKIES,
+			body: JSON.stringify(body),
+		};
+	};
 	const fail = (
 		error: unknown,
 		operation: OperationDescriptor | undefined,
@@ -601,6 +649,8 @@ export function compileRoutes(
 
 		const readsCookies = cookieKeys.length > 0;
 		const authenticates = guarded && authenticator !== undefined;
+		// Not one whose `invoke` a transform replaced: that one decides.
+		const asksCaller = guardedInvoke.has(operation.invoke);
 		// A route that reads the header into a key of its own keeps it.
 		const matches =
 			operation.versioned === true &&
@@ -610,8 +660,6 @@ export function compileRoutes(
 		)
 			? undefined
 			: etagKeyOf(operation.response);
-		// Not one whose `invoke` a transform replaced: that one decides.
-		const asksCaller = guardedInvoke.has(operation.invoke);
 		const hasContext = operation.context !== undefined;
 		// An input with a file is read from a multipart body when one is sent.
 		const takesFiles = body && fileKeysOf(operation.input).length > 0;
@@ -694,8 +742,13 @@ export function compileRoutes(
 						operation,
 						native: request.native,
 					});
-					// auth.check: the entity of the token, read on each request.
-					if (principal && checkToken) await checkToken(principal);
+					// auth.check: the entity of the token, read on each request. An
+					// API key was read as it is now.
+					if (principal && checkToken && !apiKeyOriginOf(principal)) {
+						await checkToken(principal);
+					}
+					// auth.team: only the store says what a caller holds in a tenant.
+					if (principal && teamAuth) principal = teamAuth.strip(principal);
 				}
 				// `invoke` asks the same: here it comes before the input is read,
 				// so that a caller nobody knows is told nothing about it.
@@ -866,6 +919,9 @@ export function compileRoutes(
 					if (idempotencyKey !== undefined) call = { ...call, idempotencyKey };
 				}
 
+				if (teamAuth && guarded) {
+					call = { ...call, [TenantScopesKey]: teamAuth.read } as typeof call;
+				}
 				if (tracing) {
 					call = { ...call, [CallerSpanKey]: tracing.span } as typeof call;
 				}
@@ -978,29 +1034,22 @@ export function compileRoutes(
 		for (const key of ROUTE_OPTION_KEYS) {
 			if (options[key] !== undefined) routing[key] = options[key];
 		}
-		// The token of `auth` is the scheme of the document, unless it declares its own.
-		if (options.auth && routing.security === undefined) {
-			const { header, cookie } = options.auth.jwt;
-			routing.security = {
-				schemes:
-					cookie !== undefined && header === undefined
-						? { session: { type: "apiKey", in: "cookie", name: cookie } }
-						: header !== undefined && header.toLowerCase() !== "authorization"
-							? { token: { type: "apiKey", in: "header", name: header } }
-							: {
-									bearer: {
-										type: "http",
-										scheme: "bearer",
-										bearerFormat: "JWT",
-									},
-								},
-			};
+		// What `auth` takes is in the document, unless it declares its own schemes.
+		const schemes =
+			options.auth && routing.security === undefined
+				? schemesOfAuth(options.auth)
+				: {};
+		const [first] = Object.keys(schemes);
+		if (first !== undefined) {
+			routing.security = { schemes: { [first]: schemes[first] } };
 		}
-		const document = openapi({
+		const built = openapi({
 			info,
 			...(servers ? { servers } : {}),
 			...(routing as RouteOptions),
 		}).build(operations, context);
+		const document =
+			first === undefined ? built : withAlternatives(built, first, schemes);
 		const served =
 			Object.keys(webhooks).length > 0
 				? withWebhooks(document, webhooks, routes)

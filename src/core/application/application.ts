@@ -1,5 +1,6 @@
 import type { TSchema } from "typebox";
 import { fieldOf } from "../blueprint/callable";
+import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { isRecordClass, recordFieldOf } from "../blueprint/record-field";
@@ -57,6 +58,7 @@ import {
 	isDeclaredException,
 } from "../exception/exception";
 import { isExportedException } from "../exception/exported";
+import { memoryCounter } from "../limits/counter";
 import {
 	ApplicationLoggerKey,
 	applicationLogger,
@@ -77,6 +79,7 @@ import { stageDescriptionOf } from "../output/stage";
 import type { AnyOutput } from "../output/types/output.interface";
 import { isProperty } from "../property/is-property";
 import { type PropertyLineage, propertyLineageOf } from "../property/lineage";
+import { derivedKeysOf } from "../record/derived-keys";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
 import { pluginsOf } from "../record/plugin";
 import { RepositoryDeleteRestricted } from "../repository/exceptions";
@@ -96,6 +99,7 @@ import {
 	providerOfRepository,
 	type RepositoryChild,
 	type RepositoryInspection,
+	repositoryDeclarationOf,
 	type StrictWrites,
 	StrictWritesKey,
 	setRepositoryChildren,
@@ -108,17 +112,23 @@ import type { SchemaMigrationOptions } from "../repository/types/schema.interfac
 import {
 	ApplicationRuntimeKey,
 	applicationRuntimeOf,
+	CountingApplicationKey,
+	DefaultCounterKey,
 	type RuntimeServices,
 	runtimeServicesProblem,
 } from "../runtime-scope";
 import { rawTypeOf } from "../schema/schema";
 import type { ISchema } from "../schema/types/schema.interface";
 import { Kind } from "../symbols/kind";
+import { teamsDescriptionOf, teamsIn } from "../team/describe";
+import { bindKeysOfTeam } from "../team/keys";
+import { isTeam, teamOfMembers } from "../team/registry";
 import {
 	ApplicationTracerKey,
 	checkTracer,
 	type ITracer,
 } from "../tracing/tracing";
+import { useCaseLimitsOf } from "../use-case/limits";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { responsePropertiesOf } from "../use-case/response";
 import {
@@ -133,13 +143,17 @@ import {
 	type ServiceFactory,
 } from "../use-case/service";
 import { describeSteps } from "../use-case/steps/describe";
+import { boundIncludeRefusal, includesOf } from "../use-case/steps/includes";
+import { locksOf } from "../use-case/steps/locks";
 import { everyStep, exceptionsOf } from "../use-case/steps/nested";
 import { interpretedStepsOf } from "../use-case/steps/run";
+import { viewsIn } from "../use-case/steps/views";
 import {
 	type AnyUseCaseClass,
 	isUseCaseClass,
 	markBoundUseCase,
 } from "../use-case/use-case";
+import { viewDefinitionOf } from "../view/definition";
 import { applicationDeliveriesOf, withoutDeliveries } from "./deliveries";
 import {
 	ApplicationAlreadyStarted,
@@ -162,6 +176,7 @@ import {
 } from "./idempotency";
 import {
 	type ApplicationJobs,
+	checkTeamJobs,
 	jobRunnerOf,
 	jobsDescriptionOf,
 	jobsOf,
@@ -194,6 +209,8 @@ import {
 import { schemaLockOf, schemaLockProblemsOf } from "./schema";
 import {
 	checkCapabilities,
+	checkIncludes,
+	checkLocks,
 	checkTransactions,
 	closeAll,
 	deferredEnvironments,
@@ -235,12 +252,14 @@ import type {
 	ProviderReference,
 	RecordDescription,
 	UseCaseDescription,
+	ViewDescription,
 } from "./types/application.interface";
 import type { JobCollection, JobHandles } from "./types/jobs.interface";
 import type {
 	ScheduleCollection,
 	ScheduleHandles,
 } from "./types/schedules.interface";
+import { blueprintKeyOf, unregisteredInView, viewDescriptionOf } from "./views";
 
 const KEYS = [
 	"properties",
@@ -654,7 +673,7 @@ function keyOf(collection: ApplicationCollectionKey, value: unknown): object {
 		case "properties":
 			return fieldOf(value as BlueprintField) as object;
 		case "blueprints":
-			return (value as AnyBlueprint).properties;
+			return blueprintKeyOf(value as AnyBlueprint);
 		case "repositories":
 			return (inspectRepository(value) as RepositoryInspection).state;
 		default:
@@ -923,6 +942,41 @@ function validate(source: string, registry: Registry): void {
 	}
 }
 
+/** Checks that what each view is made of is registered: what describes it, by name. */
+function validateViews(source: string, registry: Registry): void {
+	const registered = new Set<object>(
+		(["blueprints", "records", "entities"] as const).flatMap((collection) =>
+			[...registry[collection].values()].map((entry) => entry.key),
+		),
+	);
+	for (const entry of registry.blueprints.values()) {
+		const definition = viewDefinitionOf(entry.value);
+		const missing = definition && unregisteredInView(definition, registered);
+		if (missing === undefined) continue;
+		throw new UnregisteredApplicationReference({
+			source,
+			details: { holder: `view "${entry.name}"`, reference: missing },
+		});
+	}
+}
+
+/** `{ view }` for the blueprint of a view, else nothing. */
+function describedView(
+	blueprint: unknown,
+	scope: Scope,
+): { readonly view?: ViewDescription } {
+	const view = viewDescriptionOf(blueprint, {
+		nameOf: (key) =>
+			(scope.entities.get(key) ??
+				scope.records.get(key) ??
+				scope.blueprints.get(key)) as string,
+		field: (field) => fieldDescriptionOf(field, scope),
+		fields: (params) =>
+			fieldsDescriptionOf((params as AnyBlueprint).properties, scope),
+	});
+	return view === undefined ? {} : { view };
+}
+
 /** Checks that every environment of every command is registered (its use cases are registered with it). */
 function validateCommands(source: string, registry: Registry): void {
 	const environments = new Set(
@@ -972,6 +1026,18 @@ function validateOutputs(source: string, registry: Registry): void {
 	}
 }
 
+/** Whether `UseCase` counts its calls: one with `limits`, or a standard one with `attempts`. */
+const countsCalls = (UseCase: AnyUseCaseClass): boolean =>
+	useCaseLimitsOf(UseCase) !== undefined ||
+	useCaseOriginOf(UseCase)?.options.attempts !== undefined;
+
+/** Whether `UseCase`, or one it depends on, counts its calls. */
+const reachesCounted = (UseCase: AnyUseCaseClass): boolean =>
+	countsCalls(UseCase) ||
+	Object.values(UseCase.dependencies).some(
+		(dependency) => isUseCaseClass(dependency) && reachesCounted(dependency),
+	);
+
 /** Checks the use cases of the resolved set: dependencies, records and errors. */
 function validateUseCases(
 	source: string,
@@ -988,6 +1054,13 @@ function validateUseCases(
 	const repositories = known("repositories");
 	const environments = known("environments");
 	const exceptions = known("exceptions");
+	const blueprints = known("blueprints");
+	teamsIn(registry.useCases.values(), (name) => {
+		throw new InvalidApplicationDeclaration({
+			source,
+			details: { reason: `Two teams are named "${name}": rename one of them.` },
+		});
+	});
 	for (const entry of registry.useCases.values()) {
 		const UseCase = entry.value as AnyUseCaseClass;
 		for (const [key, dependency] of Object.entries(UseCase.dependencies)) {
@@ -1063,6 +1136,13 @@ function validateUseCases(
 						holder,
 						reference: `${isEntityClass(step.build) ? "entity" : "record"} "${recordNameOf(step.build as object)}"`,
 					},
+				});
+			}
+			for (const view of viewsIn(step.return)) {
+				if (blueprints.has(blueprintKeyOf(view))) continue;
+				throw new UnregisteredApplicationReference({
+					source,
+					details: { holder, reference: "a view, in blueprints" },
 				});
 			}
 			for (const Thrown of exceptionsOf(
@@ -1165,6 +1245,10 @@ function propertyDescriptionOf(
 }
 
 function fieldDescriptionOf(field: unknown, scope: Scope): FieldDescription {
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) {
+		return { ...fieldDescriptionOf(cleared, scope), clearable: true };
+	}
 	if (isProperty(field)) {
 		const real = fieldOf(field);
 		const ref = scope.properties.get(real as object);
@@ -1182,7 +1266,7 @@ function fieldDescriptionOf(field: unknown, scope: Scope): FieldDescription {
 		};
 	}
 	if (isBlueprint(field)) {
-		const ref = scope.blueprints.get(field.properties);
+		const ref = scope.blueprints.get(blueprintKeyOf(field));
 		return ref === undefined
 			? {
 					kind: "blueprint",
@@ -1255,6 +1339,22 @@ function idDescriptionOf(entity: unknown): Pick<RecordDescription, "id"> {
 	};
 }
 
+/** `{ derive }` of a record declared with some, a function as opaque, else nothing. */
+function deriveDescriptionOf(
+	Record: unknown,
+): Pick<RecordDescription, "derive"> {
+	const own = derivedKeysOf(Record)?.own;
+	if (own === undefined || own.size === 0) return {};
+	return {
+		derive: Object.fromEntries(
+			[...own].map(([key, source]) => [
+				key,
+				typeof source === "string" ? source : { kind: "opaque" as const },
+			]),
+		),
+	};
+}
+
 function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 	const Record = entry.value as {
 		readonly blueprint: AnyBlueprint;
@@ -1312,6 +1412,7 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 			change: own(Record.options.change),
 		},
 		plugins,
+		...deriveDescriptionOf(Record),
 		...(Object.keys(events).length > 0 ? { events } : {}),
 		...(expires === undefined ? {} : { expires }),
 		...(entry.collection === "entities" ? idDescriptionOf(Record) : {}),
@@ -1405,6 +1506,9 @@ function describeRegistry(
 								(blueprint as AnyBlueprint).properties,
 								scope,
 							),
+						returns: (field) => fieldDescriptionOf(field, scope),
+						view: (view) =>
+							scope.blueprints.get(blueprintKeyOf(view)) as string,
 					}),
 				} as const);
 	};
@@ -1414,6 +1518,7 @@ function describeRegistry(
 		if (isCurrentDeliveryDeclaration(value)) return "CurrentDelivery";
 		if (isJobReference(value)) return value.name;
 		if (isService(value)) return value.name;
+		if (isTeam(value)) return value.name;
 		if (isUseCaseClass(value)) return useCaseRefs.get(value);
 		if (isEnvironment(value)) return environmentRefs.get(value);
 		if (isRepository(value)) {
@@ -1474,7 +1579,7 @@ function describeRegistry(
 			const ref =
 				blueprint === undefined
 					? undefined
-					: scope.blueprints.get(blueprint.properties);
+					: scope.blueprints.get(blueprintKeyOf(blueprint));
 			if (ref !== undefined) refs[key] = ref;
 		}
 		return Object.keys(refs).length === 0 ? {} : { refs };
@@ -1556,6 +1661,7 @@ function describeRegistry(
 			: { idempotency: idempotencyDescriptionOf(idempotency) }),
 		...jobsDescriptionOf(jobs),
 		...schedulesDescriptionOf(schedules),
+		...teamsDescriptionOf(teamsIn(registry.useCases.values()), repositories),
 		...(Object.keys(services).length === 0
 			? {}
 			: {
@@ -1584,6 +1690,7 @@ function describeRegistry(
 				(entry.value as AnyBlueprint).properties,
 				scope,
 			),
+			...describedView(entry.value, scope),
 		})),
 		records: each("records", (entry) => recordDescriptionOf(entry, scope)),
 		entities: each("entities", (entry) => recordDescriptionOf(entry, scope)),
@@ -1634,6 +1741,7 @@ function describeRegistry(
 		}),
 		useCases: each("useCases", (entry) => {
 			const UseCase = entry.value as AnyUseCaseClass;
+			const limits = useCaseLimitsOf(UseCase);
 			return {
 				from: entry.from,
 				name: UseCase.useCaseName,
@@ -1644,6 +1752,7 @@ function describeRegistry(
 				deprecated: UseCase.deprecated,
 				...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 				...(UseCase.access === undefined ? {} : { access: UseCase.access }),
+				...(limits === undefined ? {} : { limits }),
 				...(UseCase.idempotent ? { idempotent: true } : {}),
 				...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 				input: fieldsDescriptionOf(UseCase.blueprint.properties, scope),
@@ -1926,6 +2035,7 @@ export function applicationOf<
 	const hasServices = Object.keys(services).length > 0;
 	validateUseCases(name, registry, services);
 	validateCommands(name, registry);
+	validateViews(name, registry);
 	validateOutputs(name, registry);
 
 	// The providers of `providersOf`, by key: those of the extended
@@ -2148,6 +2258,12 @@ export function applicationOf<
 		useCases: registry.useCases.values(),
 		commands: registry.commands.values(),
 	});
+	checkTeamJobs(registry.useCases.values(), jobs.jobs, (reason) => {
+		throw new InvalidApplicationDeclaration({
+			source: name,
+			details: { reason },
+		});
+	});
 	const schedules = schedulesOf({
 		source: name,
 		schedules: settings.schedules,
@@ -2195,12 +2311,27 @@ export function applicationOf<
 				(inspectRepository(entry.value) as RepositoryInspection).parents,
 			).length > 0,
 	);
+	// The use cases that count run with a counter of this application, unless
+	// something gives one: two applications of a process never share a count.
+	const countingRuntime = [
+		...[...registry.useCases.values()].map(({ value }) => value),
+		...[...registry.commands.values()].flatMap(({ value }) =>
+			Object.values((value as AnyCommand).useCases),
+		),
+	].some((UseCase) => reachesCounted(UseCase as AnyUseCaseClass))
+		? Object.freeze({
+				...runtime,
+				[DefaultCounterKey]: memoryCounter(),
+				[CountingApplicationKey]: name,
+			})
+		: undefined;
 	const rebinds =
 		bindsProviders ||
 		hasParents ||
 		logger !== undefined ||
 		tracer !== undefined ||
 		runtime !== undefined ||
+		countingRuntime !== undefined ||
 		hasPublishers ||
 		delivery !== undefined ||
 		idempotency !== undefined ||
@@ -2316,6 +2447,16 @@ export function applicationOf<
 			setRepositoryChildren(boundByState.get(declaration) as object, list);
 		}
 	}
+	// The keys of a team, for the use case that makes one.
+	for (const entry of registry.repositories.values()) {
+		const { entity } = inspectRepository(entry.value) as RepositoryInspection;
+		const keys = teamOfMembers(entity)?.keys;
+		const bound =
+			keys && boundByState.get(repositoryDeclarationOf(keys) as object);
+		if (bound) {
+			bindKeysOfTeam(boundByState.get(entry.key) as object, bound as object);
+		}
+	}
 	/**
 	 * Whether a delete of `repository` can be refused: a repository below it,
 	 * through those it cascades to, restricts the delete.
@@ -2415,8 +2556,14 @@ export function applicationOf<
 			Object.defineProperty(Bound, ApplicationLoggerKey, { value: logger });
 		if (tracer)
 			Object.defineProperty(Bound, ApplicationTracerKey, { value: tracer });
-		if (runtime)
-			Object.defineProperty(Bound, ApplicationRuntimeKey, { value: runtime });
+		const boundRuntime =
+			countingRuntime !== undefined && countsCalls(UseCase)
+				? countingRuntime
+				: runtime;
+		if (boundRuntime)
+			Object.defineProperty(Bound, ApplicationRuntimeKey, {
+				value: boundRuntime,
+			});
 		if (test?.strict)
 			Object.defineProperty(Bound, StrictWritesKey, {
 				value: () => runningStrictWrites,
@@ -2440,6 +2587,10 @@ export function applicationOf<
 		boundUseCaseOf.set(entry.value, bound);
 		useCases[entry.name] = bound;
 	}
+	const refusedInclude = boundIncludeRefusal(
+		Object.values(useCases) as AnyUseCaseClass[],
+	);
+	if (refusedInclude !== undefined) invalid(name, refusedInclude);
 
 	// With a provider a command is rebuilt over the bound use cases, with the
 	// same settings, and its transaction check runs now, on the bound providers.
@@ -2506,7 +2657,7 @@ export function applicationOf<
 					...(declared.access === undefined ? {} : { access: declared.access }),
 					pipe: declared.stages,
 				});
-		// A sink that names a repository (auth.check) reads the one this
+		// A sink that names a repository (auth.check, auth.apiKey, auth.team) reads the one this
 		// application registers under that name, bound as its use cases are.
 		const served = readsRepositories(declared)
 			? servedOutputOf(rebuilt as AnyOutput, shownRepositories)
@@ -2630,6 +2781,20 @@ export function applicationOf<
 							commandTransactionProvider(command as object) === instance,
 					)
 					.map(([key]) => key),
+			);
+			checkIncludes(
+				name,
+				made,
+				includesOf(Object.values(useCases) as AnyUseCaseClass[]).filter(
+					({ repository }) => repository.provider === instance,
+				),
+			);
+			checkLocks(
+				name,
+				made,
+				locksOf(Object.values(useCases) as AnyUseCaseClass[]).filter(
+					({ repository }) => repository.provider === instance,
+				),
 			);
 			checkCapabilities(
 				name,

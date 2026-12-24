@@ -3,6 +3,7 @@ import { Type } from "typebox";
 import { stdProperty } from "../catalog";
 import { fieldsOfDecl } from "../graph";
 import type { Field } from "../model";
+import { canonicalDerive } from "../record-derive";
 import type { Decl, Scope } from "../scope";
 import type { Step } from "./runtime";
 
@@ -49,6 +50,8 @@ export class DeclarationBuilder {
 	private readonly building = new Set<string>();
 	/** The placeholder of each opaque property, by its class. */
 	readonly opaque = new WeakMap<object, string>();
+	/** What each clearable field takes besides `null`. */
+	readonly clearable = new WeakMap<object, unknown>();
 	readonly steps: FactorySteps = new WeakMap();
 
 	constructor(private readonly scope: Scope) {}
@@ -93,6 +96,7 @@ export class DeclarationBuilder {
 						options[key] = [...(spec[key] as string[])];
 					}
 				}
+				options.derive = canonicalDerive(spec).derive;
 				const plugins = spec.plugins;
 				if (Array.isArray(plugins) && plugins.length > 0) {
 					options.plugins = (ctx: Record<string, unknown>) =>
@@ -227,7 +231,14 @@ export class DeclarationBuilder {
 					? list(built, { ...field.list })
 					: list(built);
 		}
-		return field.optional ? this.optionalField(built) : built;
+		if (!field.optional) return built;
+		const optional = this.optionalField(built);
+		if (!field.clearable) return optional;
+		const clearable = (core.clearableOf as (field: unknown) => object)(
+			optional,
+		);
+		this.clearable.set(clearable, optional);
+		return clearable;
 	}
 
 	private optionalField(built: unknown): unknown {

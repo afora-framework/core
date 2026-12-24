@@ -19,6 +19,8 @@ type ExpressionPath = readonly (string | number)[];
 interface ExpressionVisitor {
 	/** A well-formed reference, to be checked against what is in scope. */
 	readonly reference: (text: string, path: ExpressionPath) => void;
+	/** Every operand of a list. */
+	readonly operand?: (value: unknown, path: ExpressionPath) => void;
 	readonly issue: (
 		code: "invalid_expression" | "invalid_reference",
 		reason: string,
@@ -26,18 +28,25 @@ interface ExpressionVisitor {
 	) => void;
 }
 
+/** The operators whose operands are conditions of their own. */
+const CONNECTIVES: ReadonlySet<string> = new Set(["and", "or", "not"]);
+
 /**
  * The operator that compares something `isRead` says a `find` read, if any:
  * what a concurrent call may change before the write that follows. Whether a
- * value exists is left out, and so is `eq` or `ne` with the caller (an owner).
+ * value exists is left out, and so are `eq` or `ne` with the caller (an owner)
+ * and a comparison with something `isCounted` says an `increment` gave, which
+ * no concurrent call changes.
  */
 export function comparedReadOf(
 	expression: unknown,
 	isRead: (reference: string) => boolean,
+	isCounted: (value: unknown) => boolean,
 ): string | undefined {
 	if (!isObject(expression) || isLiteralEscape(expression)) return undefined;
 	for (const [operator, taken] of Object.entries(expression)) {
 		if (operator === "exists") continue;
+		if (!CONNECTIVES.has(operator) && isCounted(taken)) continue;
 		const operands = (Array.isArray(taken) ? taken : [taken]).flat(
 			Number.POSITIVE_INFINITY,
 		);
@@ -52,7 +61,7 @@ export function comparedReadOf(
 		)
 			return operator;
 		for (const one of operands) {
-			const nested = comparedReadOf(one, isRead);
+			const nested = comparedReadOf(one, isRead, isCounted);
 			if (nested !== undefined) return nested;
 		}
 	}
@@ -139,6 +148,7 @@ export function checkExpression(
 		for (const [index, item] of list.entries()) {
 			if (size > maxSize) return;
 			operand(item, [...path, index], depth);
+			visitor.operand?.(item, [...path, index]);
 		}
 	};
 

@@ -41,10 +41,12 @@ import type {
 } from "../../repository/types/schema.interface";
 import type { RuntimeServices } from "../../runtime-scope";
 import type { Kind } from "../../symbols/kind";
+import type { TeamDescription } from "../../team/types/team.interface";
 import type { ITracer } from "../../tracing/tracing";
 import type { ServiceFactories, ServiceOptions } from "../../use-case/service";
 import type { UseCaseStepDescription } from "../../use-case/steps/types/steps.interface";
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
+import type { UseCaseLimit } from "../../use-case/types/limits.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type {
 	AnyExceptionClass,
@@ -189,7 +191,7 @@ export interface ApplicationSettings<
 	/**
 	 * The runtime services of everything it runs: its use cases, commands and
 	 * outputs, the entities they build, its repositories. Each service given
-	 * (`clock`, `idGenerator`, `random`, `hasher`) replaces the one of `configure` for
+	 * (`clock`, `idGenerator`, `random`, `hasher`, `counter`) replaces the one of `configure` for
 	 * them; one not given falls back to `configure`, then to the default, and
 	 * `withRuntime` comes before all. An application that extends it inherits
 	 * them, its own winning each service (see `docs/runtime.md`).
@@ -752,18 +754,26 @@ export interface PropertyDescription {
 /** A registered property by name, or described in full. */
 export type PropertyReference = { readonly ref: string } | PropertyDescription;
 
-/** What a key of a blueprint, record or environment holds. */
+/**
+ * What a key of a blueprint, record or environment holds. `clearable` when it
+ * takes `null` too, as `clearableOf` makes it.
+ */
 export type FieldDescription =
 	| {
 			readonly kind: "property";
 			readonly ref: string;
 			readonly optional: boolean;
+			readonly clearable?: true;
 	  }
-	| ({ readonly kind: "property" } & PropertyDescription)
+	| ({
+			readonly kind: "property";
+			readonly clearable?: true;
+	  } & PropertyDescription)
 	| {
 			readonly kind: "list";
 			readonly item: FieldDescription;
 			readonly optional: boolean;
+			readonly clearable?: true;
 			readonly minItems?: number;
 			readonly maxItems?: number;
 	  }
@@ -771,22 +781,26 @@ export type FieldDescription =
 			readonly kind: "blueprint";
 			readonly ref: string;
 			readonly optional: boolean;
+			readonly clearable?: true;
 	  }
 	| {
 			readonly kind: "blueprint";
 			readonly optional: boolean;
+			readonly clearable?: true;
 			readonly fields: Readonly<Record<string, FieldDescription>>;
 	  }
 	| {
 			readonly kind: "record" | "entity";
 			readonly ref: string;
 			readonly optional: boolean;
+			readonly clearable?: true;
 	  }
 	| {
 			/** One of several blueprints, told apart by the value of `key`, the name of the variant. */
 			readonly kind: "variant";
 			readonly key: string;
 			readonly optional: boolean;
+			readonly clearable?: true;
 			readonly variants: Readonly<Record<string, FieldDescription>>;
 	  };
 
@@ -803,6 +817,14 @@ export interface RecordDescription {
 		readonly change: readonly string[];
 	};
 	readonly plugins: readonly RecordPluginDescriptor[];
+	/**
+	 * What fills each key of the `derive` option when a new record is given
+	 * none: the key or the path it is copied from, or `{ kind: "opaque" }` for
+	 * a function, which a spec cannot hold. Present only when it has some.
+	 */
+	readonly derive?: Readonly<
+		Record<string, string | { readonly kind: "opaque" }>
+	>;
 	/**
 	 * The events of an entity: those of each lifecycle cycle and those its
 	 * methods declare with `emits`, each with its name and whether `eventOf`
@@ -877,6 +899,8 @@ export interface UseCaseDescription {
 	readonly route?: RouteDeclaration;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access?: AccessDeclaration;
+	/** How many times it may be called, from the `limits` setting. */
+	readonly limits?: readonly UseCaseLimit[];
 	/** Present when a call repeated with the same key is answered once. */
 	readonly idempotent?: true;
 	/**
@@ -1003,6 +1027,30 @@ export interface ProviderReference {
 	readonly key: string;
 }
 
+/** What a view of `viewOf` was declared with. */
+export interface ViewDescription {
+	/** The registered record, entity or blueprint it is of. */
+	readonly of: string;
+	/** The children of its source, for a view of what a read with `include` gives. */
+	readonly include?: Readonly<
+		Record<string, string | { readonly count: true }>
+	>;
+	/** Each field: a path of the source, a registered view of a value there, or a function. */
+	readonly fields: Readonly<
+		Record<
+			string,
+			| string
+			| { readonly view: string; readonly of: string }
+			| {
+					readonly run: string;
+					readonly args?: readonly unknown[];
+					readonly params?: FieldsDescription;
+					readonly returns: FieldDescription;
+			  }
+		>
+	>;
+}
+
 /** The graph `describe` gives: every declaration by name, with its origin in `from`. */
 export interface ApplicationDescription {
 	readonly name: string;
@@ -1024,6 +1072,7 @@ export interface ApplicationDescription {
 		readonly idGenerator?: { readonly kind: "opaque" };
 		readonly random?: { readonly kind: "opaque" };
 		readonly hasher?: { readonly kind: "opaque" };
+		readonly counter?: { readonly kind: "opaque" };
 	};
 	/** Its publishers (inherited ones included), by key, with the application that declared each; present only when it has some. */
 	readonly publishers?: Readonly<Record<string, { readonly from: string }>>;
@@ -1033,6 +1082,13 @@ export interface ApplicationDescription {
 	readonly jobs?: Readonly<Record<string, JobDescription>>;
 	/** Its schedules (inherited ones included), by name; present only when it has some. */
 	readonly schedules?: Readonly<Record<string, ScheduleDescription>>;
+	/**
+	 * The teams of its standard use cases (inherited ones included), by name;
+	 * present only when it has some.
+	 *
+	 * @experimental
+	 */
+	readonly teams?: Readonly<Record<string, TeamDescription>>;
 	/** Its `delivery` (or the one of the last extended application), present only when it has one. */
 	readonly delivery?: DeliveryDescription;
 	/** Its subscriptions (inherited ones included), by name; present only when it has some. */
@@ -1063,7 +1119,12 @@ export interface ApplicationDescription {
 	readonly blueprints: Readonly<
 		Record<
 			string,
-			{ readonly from: string; readonly fields: FieldsDescription }
+			{
+				readonly from: string;
+				readonly fields: FieldsDescription;
+				/** What it was declared with, for a view made by `viewOf`. */
+				readonly view?: ViewDescription;
+			}
 		>
 	>;
 	readonly records: Readonly<Record<string, RecordDescription>>;

@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { Delivery, deliveriesOf } from "../../experimental";
 import {
+	applicationOf,
 	blueprintOf,
 	commandOf,
 	entityOf,
 	inMemoryProvider,
 	repositoryOf,
+	StdUseCases,
+	serviceOf,
 } from "../../index";
 import { configure, currentHasher, resetRuntime } from "../runtime";
 
@@ -138,5 +142,121 @@ describe("SEC-107: a deleted account does not sign in", () => {
 		expect(await Devices.findMany()).toHaveLength(1);
 		expect(await refused(first.refreshToken)).toBe("UseCaseInvalidCredentials");
 		expect(await Devices.findMany()).toHaveLength(0);
+	});
+
+	class Reader extends entityOf(
+		blueprintOf((ctx) => ({ email: ctx.email })),
+		{ name: "Reader", unique: ["email"] },
+	) {}
+	class Link extends entityOf(
+		blueprintOf(() => ({})),
+		{ name: "Link", versioned: true, plugins: (ctx) => [ctx.emailLink] },
+	) {}
+
+	function links(signUp: boolean) {
+		const provider = inMemoryProvider();
+		const outbox: string[] = [];
+		let created = 0;
+		const Mail = serviceOf<{
+			send(message: { readonly text: string }): Promise<unknown>;
+		}>("mail");
+		const Admin = repositoryOf({
+			entity: Reader,
+			provider,
+			actions: ["create", "delete"],
+			deletion: "soft",
+		});
+		const Readers = repositoryOf({
+			entity: Reader,
+			provider: {
+				...provider,
+				insert: (...args) => {
+					created++;
+					return provider.insert(...args);
+				},
+			},
+			actions: ["findByEmail", "create"],
+		});
+		const Links = repositoryOf({
+			entity: Link,
+			provider,
+			actions: ["findByEmail", "findByDigest", "create", "update"],
+		});
+		const Deliveries = deliveriesOf();
+		const Send = StdUseCases.context.emailLinkSend(Readers, {
+			name: "SendLink",
+			links: Links,
+			mail: Mail,
+			url: "https://app.example/enter",
+			signUp,
+		});
+		const Access = commandOf({
+			name: "Access",
+			useCases: (ctx) => ({
+				start: ctx.emailLinkStart(Readers, { job: "sendLink" }),
+				finish: ctx.emailLinkFinish(Readers, {
+					links: Links,
+					token,
+					...(signUp ? { create: true as const } : {}),
+				}),
+			}),
+		});
+		const App = applicationOf({
+			name: "deleted",
+			provider,
+			entities: { Reader, Link, Delivery },
+			repositories: { Readers, Links, Deliveries },
+			useCases: { SendLink: Send },
+			commands: { Access },
+			services: {
+				mail: () => ({
+					send: async ({ text }: { readonly text: string }) => {
+						outbox.push(text);
+					},
+				}),
+			},
+			delivery: { repository: Deliveries },
+			jobs: { sendLink: { run: Send } },
+		});
+		const ask = async () => {
+			const { browser } = await App.commands.Access.run("start", { email });
+			const before = outbox.length;
+			await App.deliveries.drain();
+			const sent = outbox.slice(before).at(-1);
+			return { browser, token: sent?.match(/#token=([\w-]+)/)?.[1] };
+		};
+		const finish = (link: Awaited<ReturnType<typeof ask>>) =>
+			answerOf(
+				App.commands.Access.run("finish", {
+					browser: link.browser,
+					token: link.token as string,
+				}),
+			);
+		return { Admin, ask, finish, created: () => created };
+	}
+
+	test("SEC-107: no link is sent to one, as to an unknown email", async () => {
+		const { Admin, ask } = links(false);
+		const { id } = await Admin.create(new Reader({ email }));
+		expect((await ask()).token).toBeString();
+		await Admin.delete(id);
+		expect((await ask()).token).toBeUndefined();
+	});
+
+	test("SEC-107: a link sent before the deletion opens nothing", async () => {
+		const { Admin, ask, finish } = links(false);
+		const { id } = await Admin.create(new Reader({ email }));
+		expect(await finish(await ask())).toBeUndefined();
+		const link = await ask();
+		await Admin.delete(id);
+		expect((await finish(link))?.name).toBe("UseCaseInvalidCredentials");
+	});
+
+	test("SEC-107: with create, no second account is made for its email", async () => {
+		const { Admin, ask, finish, created } = links(true);
+		const { id } = await Admin.create(new Reader({ email }));
+		await Admin.delete(id);
+		expect((await finish(await ask()))?.name).toBe("UseCaseInvalidCredentials");
+		expect(created()).toBe(0);
 	});
 });

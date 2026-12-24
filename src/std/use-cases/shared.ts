@@ -3,7 +3,9 @@ import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
 import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
 import { isDeclaredException } from "../../core/exception/exception";
+import { hasPlugin } from "../../core/record/plugin";
 import { assertVersion } from "../../core/repository/current";
+import { findState, type RepositoryState } from "../../core/repository/state";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
 import { isPlain } from "../../core/use-case/steps/references";
 import type {
@@ -67,12 +69,87 @@ const COMMON = [
 	"route",
 	"access",
 	"idempotent",
+	"limits",
 ];
 
 /** The options of the use cases that write: `before`, `after`, `dependencies`, `throws`. */
 export const HOOKS = ["before", "after", "dependencies", "throws"] as const;
 
-/** The name, description, tags, `deprecated`, route, access and `idempotent` of the use case. */
+/** The use cases over one entity that would go around the rules of a team. */
+const AROUND_TEAM = ["Create", "Register", "Restore", "Delete"];
+
+/**
+ * The members of a team are changed by the use cases of the team, which hold
+ * its row and keep an owner; the others read them, or change the keys the
+ * application adds, inside one tenant or for the member itself.
+ */
+function refuseTeamRows(
+	target: UseCaseTargetInfo,
+	options: Options,
+	verb: string,
+): void {
+	if (verb === "Restore" && hasPlugin(target.entity, "apiKey")) {
+		target.unavailable(
+			"its entity is an API key, and one that was deleted never works again: make another with apiKeyCreate",
+		);
+	}
+	refuseTeamRelations(target);
+	if (hasPlugin(target.entity, "teamInvitation")) {
+		refuseInvitationRows(target, verb);
+	}
+	if (!hasPlugin(target.entity, "teamMember")) return;
+	if (AROUND_TEAM.includes(verb)) {
+		target.unavailable(
+			"its entity has the teamMember plugin: a member is made, given a role and removed by the use cases of its team (teamCreate, teamRole, teamRemove), which keep an owner",
+		);
+	}
+	const { owner } = options;
+	if (target.scope?.key === "teamId") return;
+	if (isPlain(owner) && owner.key === "memberId") return;
+	target.unavailable(
+		'its entity has the teamMember plugin, and this repository gives the members of every team: use one with scope: { key: "teamId", context }, or owner: { key: "memberId", context } for the memberships of the caller',
+	);
+}
+
+/**
+ * An entity that holds a member or an invitation gives the whole row, read by
+ * the repository of its `relations`: that of one team.
+ */
+function refuseTeamRelations(target: UseCaseTargetInfo): void {
+	const seen = new Set<RepositoryState>();
+	const visit = (state: RepositoryState | undefined): void => {
+		if (state === undefined || seen.has(state)) return;
+		seen.add(state);
+		for (const related of state.relations.values()) {
+			const plugin = ["teamMember", "teamInvitation"].find((name) =>
+				hasPlugin(related.entity, name),
+			);
+			if (plugin !== undefined && related.scope?.key !== "teamId") {
+				target.unavailable(
+					`it reaches "${related.name}" by its relations, whose entity has the ${plugin} plugin, and that repository gives the rows of every team: name one with scope: { key: "teamId", context }`,
+				);
+			}
+			visit(related);
+		}
+	};
+	visit(findState(target.repository));
+}
+
+/** An invitation is made by `teamInvite`, and read or revoked inside one team. */
+function refuseInvitationRows(target: UseCaseTargetInfo, verb: string): void {
+	if (AROUND_TEAM.includes(verb) && verb !== "Delete") {
+		target.unavailable(
+			"its entity has the teamInvitation plugin: teamInvite makes an invitation, and checks the role its caller may give",
+		);
+	}
+	if (target.scope?.key !== "teamId") {
+		target.unavailable(
+			'its entity has the teamInvitation plugin, and this repository gives the invitations of every team: use one with scope: { key: "teamId", context }, or teamInvitations for those of the caller',
+		);
+	}
+}
+
+/** The name, description, tags, `deprecated`, route, access, `idempotent` and `limits` of the use case. */
 export function metaOf(
 	target: UseCaseTargetInfo,
 	options: Options,
@@ -86,12 +163,22 @@ export function metaOf(
 	| "route"
 	| "access"
 	| "idempotent"
+	| "limits"
 > {
-	const { name, description, tags, deprecated, route, access, idempotent } =
-		options;
+	const {
+		name,
+		description,
+		tags,
+		deprecated,
+		route,
+		access,
+		idempotent,
+		limits,
+	} = options;
 	if (name !== undefined && (typeof name !== "string" || name === "")) {
 		target.unavailable("the option name must be a non-empty string");
 	}
+	refuseTeamRows(target, options, verb);
 	return {
 		name: (name as string | undefined) ?? `${verb}${target.entityName}`,
 		...(description === undefined
@@ -107,6 +194,9 @@ export function metaOf(
 			? {}
 			: { access: access as UseCaseCompilation["access"] }),
 		...(idempotent === undefined ? {} : { idempotent: idempotent as boolean }),
+		...(limits === undefined
+			? {}
+			: { limits: limits as UseCaseCompilation["limits"] }),
 	};
 }
 

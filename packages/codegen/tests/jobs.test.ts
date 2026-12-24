@@ -398,7 +398,7 @@ describe("jobs: validation", () => {
 			(c) =>
 				(c.useCases.Charge.implementation.steps[1].value.attempt =
 					"$delivery.queue"),
-			"unknown_key@useCases.Charge.implementation.steps.1.value",
+			"unknown_key@useCases.Charge.implementation.steps.1.value.attempt",
 		],
 		[
 			"a dependency on a job that is not there",
@@ -505,7 +505,7 @@ describe("jobs: validation", () => {
 });
 
 describe("jobs: derivation", () => {
-	test("a use case only a job runs is not served (#486)", () => {
+	test("a use case only a job runs is not served, with no note (#486, #642)", () => {
 		const { spec, notes } = deriveSpec(
 			edit((c) => {
 				c.jobs = { sendReceipt: { run: "SendReceipt" } };
@@ -519,11 +519,8 @@ describe("jobs: derivation", () => {
 		);
 		expect(served).not.toContain("SendReceipt");
 		expect(served).toContain("Remind");
-		expect(notes).toContainEqual(
-			expect.objectContaining({
-				code: "internal_use_case",
-				path: ["useCases", "SendReceipt"],
-			}),
+		expect(notes.map(({ path }) => path.join("."))).not.toContain(
+			"useCases.SendReceipt",
 		);
 	});
 

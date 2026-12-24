@@ -6,6 +6,7 @@ import { caughtAs } from "./retry";
 import type { Decl, Scope } from "./scope";
 import { isListResponseSpec } from "./spec/field";
 import type { EnumValue, SpecIssue } from "./spec/types";
+import { typesOfDecl, viewsInReturn } from "./views";
 
 /** The fields of a declaration that has them, parsed (malformed ones are left out). */
 export function fieldsOfDecl(decl: Decl): Record<string, Field> | undefined {
@@ -17,6 +18,8 @@ export function fieldsOfDecl(decl: Decl): Record<string, Field> | undefined {
 	) {
 		return undefined;
 	}
+	// What a view past its bounds gives is unknown.
+	if (decl.tooLarge !== undefined) return undefined;
 	const sink: SpecIssue[] = [];
 	return parseFields(decl.spec.fields, [], sink) ?? undefined;
 }
@@ -154,7 +157,12 @@ function dependenciesOf(decl: Decl, scope: Scope): string[] {
 		case "exception":
 			break;
 		case "useCase":
-			names = useCaseNamesOf(decl).map((name) => declaredBy(name, scope));
+			names = [
+				...useCaseNamesOf(decl).map((name) => declaredBy(name, scope)),
+				...everyStepOf(decl.spec.implementation).flatMap(({ step }) =>
+					viewsInReturn(step.return, scope),
+				),
+			];
 			break;
 		case "command": {
 			const context = decl.spec.context;
@@ -181,8 +189,7 @@ function dependenciesOf(decl: Decl, scope: Scope): string[] {
 			names = stringsOf(decl.spec.commands);
 			break;
 		default: {
-			const fields = fieldsOfDecl(decl);
-			names = fields ? typesIn(fields) : [];
+			names = typesOfDecl(decl);
 		}
 	}
 	return [...new Set(names)].filter((name) => scope.decls.has(name));

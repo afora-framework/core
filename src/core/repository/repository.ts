@@ -18,13 +18,14 @@ import {
 	queueAwaited,
 	storeEntityVersion,
 } from "../entity/abstract-entity";
-import { isEntity, isEntityClass } from "../entity/entity";
+import { isEntityClass } from "../entity/entity";
 import { enqueueLifecycle, moveEntityEvents } from "../entity/event";
 import {
 	ImmutableEntityKey,
 	InvalidEntitySchemaVersion,
 } from "../entity/exceptions";
 import { isIdValue } from "../entity/id";
+import { isEntity } from "../entity/is-entity";
 import { sequencesOf } from "../entity/sequence";
 import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import type { IdValue } from "../entity/types/id.interface";
@@ -39,11 +40,8 @@ import { guard } from "../exception/guard";
 import { resolveLogger, writeLog } from "../logger/logger";
 import type { Issue } from "../parse/types/parse.interface";
 import { isProperty } from "../property/is-property";
-import {
-	type RecordDataOptions,
-	recordDataOf,
-	recordFieldDataOf,
-} from "../record/abstract-record";
+import { recordDataOf, recordFieldDataOf } from "../record/abstract-record";
+import { derivedSourcesOf } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
 import { withApplicationRuntime } from "../runtime-scope";
 import { rawTypeOf } from "../schema/schema";
@@ -69,11 +67,15 @@ import {
 	UnsupportedSequence,
 } from "./exceptions";
 import { inMemoryProvider } from "./in-memory";
+import { type IncludeReads, including } from "./include";
+import { markHeld } from "./lock";
+import { patchConditionOf, patchRefusalOf, patchSetOf } from "./patch";
 import { planQuery } from "./plan";
 import { isMembership, isMissingValue, prepareQuery } from "./query";
 import {
 	assertReferences,
 	parseEntity,
+	REFERENCES,
 	relationsOf,
 	resolveReferences,
 } from "./references";
@@ -221,28 +223,6 @@ type DeclaredRepositoryOf<
 	: Keyset extends true
 		? RepositoryType<Entity, Actions, Environment>
 		: RepositoryType<Entity, Actions, Environment, false>;
-
-/**
- * Stores each entity a record holds as its id; throws `UnstoredEntity` for
- * one whose id the database is still to assign.
- */
-const REFERENCES: RecordDataOptions = {
-	reference: (record) => {
-		if (!isEntity(record)) return undefined;
-		const { id } = record as unknown as { readonly id?: IdValue };
-		if (id === undefined) {
-			const name = recordNameOf(record.constructor);
-			throw new UnstoredEntity({
-				source: name,
-				details: {
-					entity: name,
-					reason: `A ${name} held by another entity has no id yet: create it first, so the database assigns the id it is stored by.`,
-				},
-			});
-		}
-		return id;
-	},
-};
 
 /**
  * The id of `data`, the value of an entity given to `action`; throws
@@ -610,16 +590,76 @@ function planned<Query extends RepositoryQuery>(
 	return plan.index === undefined ? query : { ...query, index: plan.index };
 }
 
+/** `action` for a method that gives entities: it takes `include` in its options. */
+const reading = (
+	method: (self: Internal, ...args: never[]) => Promise<unknown>,
+): Method => action(including(method, INCLUDE_READS));
+
+const INCLUDE_READS: IncludeReads = {
+	queryOf: (child, query) => queryOf(child as Internal, query),
+	planned: (child, method, query) => planned(child as Internal, method, query),
+	matchesNothing,
+	viewOf,
+};
+
+/**
+ * What the options of `findBy<Key>` add to its query: `lock`, refused where
+ * it would hold nothing (no transaction of a command, or a provider without
+ * `capabilities.locks`). A number is no option: `ids.map(users.findById)`
+ * gives the index.
+ */
+function lockOf(
+	self: Internal,
+	method: string,
+	options: unknown,
+): Pick<ProviderQuery, "lock"> {
+	if (options === undefined || typeof options === "number") return {};
+	const refuse = (reason: string): never => {
+		throw new InvalidRepositoryQuery({
+			source: self.context.name,
+			details: { reason: `"${method}" ${reason}` },
+		});
+	};
+	if (
+		!isPlainObject(options) ||
+		Object.keys(options).some((key) => key !== "lock") ||
+		(options.lock !== undefined && typeof options.lock !== "boolean")
+	)
+		return refuse("takes { lock: true } as its options.");
+	if (options.lock !== true) return {};
+	if (self.provider.capabilities?.locks !== true)
+		return invalid(
+			self.context.name,
+			`"${method}" cannot lock: the provider does not hold a row until the transaction ends (capabilities.locks).`,
+		);
+	if (!executionScopeOf(self)?.providers.has(stateOf(self).provider))
+		return refuse(
+			"with lock needs a transaction: run the use case in a command with transaction: true. An override that calls super from an arrow function reads outside it (docs/repositories.md#lock-a-row).",
+		);
+	return { lock: true };
+}
+
 const findBy = (key: string): Method =>
-	action(async (self, value: unknown) => {
+	reading(async (self, value: unknown, options: unknown) => {
+		const lock = lockOf(self, `findBy${capitalize(key)}`, options);
 		const query = oneValue(self, key, value);
 		if (query === undefined) return undefined;
-		const data = await self.provider.findOne(self.context, query);
-		return data === undefined ? undefined : await self.hydrate(data);
+		const data = await self.provider.findOne(self.context, {
+			...query,
+			...lock,
+		});
+		if (data === undefined) return undefined;
+		const entity = await self.hydrate(data);
+		if (lock.lock)
+			markHeld(
+				entity,
+				scopedProvider(executionScopeOf(self), stateOf(self).provider),
+			);
+		return entity;
 	});
 
 const findManyBy = (key: string): Method =>
-	action(async (self, value: unknown) => {
+	reading(async (self, value: unknown) => {
 		const query = oneValue(self, key, value);
 		if (query === undefined) return [];
 		return self.hydrateMany(
@@ -630,7 +670,7 @@ const findManyBy = (key: string): Method =>
 		);
 	});
 
-const findMany = action(async (self, query: unknown) => {
+const findMany = reading(async (self, query: unknown) => {
 	const prepared = planned(self, "findMany", queryOf(self, query));
 	if (matchesNothing(prepared.where)) return [];
 	return self.hydrateMany(await self.provider.findMany(self.context, prepared));
@@ -672,7 +712,7 @@ const explain = action(
 	},
 );
 
-const findPage = action(async (self, query: unknown) => {
+const findPage = reading(async (self, query: unknown) => {
 	const {
 		orderBy,
 		where,
@@ -806,7 +846,7 @@ async function readCursor(self: Internal, read: CursorRead, after: unknown) {
 	};
 }
 
-const findCursor = action(async (self, query: unknown = {}) =>
+const findCursor = reading(async (self, query: unknown = {}) =>
 	readCursor(
 		self,
 		cursorReadOf(self, query),
@@ -1195,6 +1235,18 @@ function numberSchemaOf(
 		: undefined;
 }
 
+/** The schema of `key` of `entity` when `increment` takes it: a number in its `change` list. */
+export function incrementSchemaOf(
+	entity: AnyRepositoryEntity,
+	key: string,
+): NumberSchema | undefined {
+	const { change } = entity.options as { readonly change: readonly string[] };
+	const properties = entity.blueprint.properties as Readonly<
+		Record<string, BlueprintField | undefined>
+	>;
+	return change.includes(key) ? numberSchemaOf(properties[key]) : undefined;
+}
+
 /**
  * Why `delta` cannot be added to a key of `schema`, if it cannot: the sum
  * would be a value the entity refuses, in a row no read could give back. A
@@ -1202,7 +1254,7 @@ function numberSchemaOf(
  * fractional `multipleOf` is not checked: the difference of two decimals the
  * key holds, as 1.01 - 1, is rarely an exact multiple.
  */
-function deltaIssueOf(
+export function deltaIssueOf(
 	{ type, multipleOf }: NumberSchema,
 	delta: number,
 ): string | undefined {
@@ -1216,8 +1268,8 @@ function deltaIssueOf(
 
 /**
  * `deltas`, checked: each key is a number in the `change` list of the
- * entity, each value a finite number that the key can hold a sum of. Throws
- * `InvalidRepositoryIncrement` with an issue for each that is not.
+ * entity, each value a finite number that the key can hold a sum of. Throws `InvalidRepositoryIncrement`
+ * with an issue for each that is not.
  */
 function deltasOf(
 	context: RepositoryContext,
@@ -1234,17 +1286,9 @@ function deltasOf(
 		const message = "Expected an object of the numbers to add, by key.";
 		fail(message, [{ code: "invalid_type", path: [], message, source }]);
 	}
-	const { change } = context.entity.options as {
-		readonly change: readonly string[];
-	};
-	const properties = context.entity.blueprint.properties as Readonly<
-		Record<string, BlueprintField | undefined>
-	>;
 	const issues: Issue[] = [];
 	for (const [key, value] of Object.entries(deltas as object)) {
-		const schema = change.includes(key)
-			? numberSchemaOf(properties[key])
-			: undefined;
+		const schema = incrementSchemaOf(context.entity, key);
 		if (key === context.scope?.key) {
 			issues.push({
 				code: "undeclared_key",
@@ -1310,7 +1354,9 @@ function createdOf(
 }
 
 /** The key `field` was stored under before (`renamedFrom`), if any. */
-function renamedFromOf(field: BlueprintField | undefined): string | undefined {
+export function renamedFromOf(
+	field: BlueprintField | undefined,
+): string | undefined {
 	if (field === undefined) return undefined;
 	const property = fieldOf(field);
 	if (!isProperty(property)) return undefined;
@@ -1319,24 +1365,24 @@ function renamedFromOf(field: BlueprintField | undefined): string | undefined {
 }
 
 /**
- * Before the provider adds `deltas` to the row `id`: when a key of `deltas`
- * was renamed (`renamedFrom`) and the stored row still holds the old key,
- * writes the row brought up first, so the delta adds to the value it had,
- * not to 0 (the provider increments the stored keys, and the read that
- * follows would leave the old one out). A row written in between (a
+ * Before the provider writes `keys` of the row `id`: when one of them was
+ * renamed (`renamedFrom`) and the stored row still holds the old key,
+ * writes the row brought up first, so a delta adds to the value it had,
+ * not to 0, and a condition reads it (the provider uses the stored keys, and
+ * the read that follows would leave the old one out). A row written in between (a
  * versioned conflict) is already in the current shape.
  */
 async function bringUpRenamed(
 	self: Internal,
 	id: IdValue,
-	deltas: Readonly<Record<string, number>>,
+	keys: readonly string[],
 ): Promise<void> {
 	const { context } = self;
 	const properties = context.entity.blueprint.properties as Readonly<
 		Record<string, BlueprintField | undefined>
 	>;
 	const renamed: [string, string][] = [];
-	for (const key of Object.keys(deltas)) {
+	for (const key of keys) {
 		const from = renamedFromOf(properties[key]);
 		if (from !== undefined) renamed.push([key, from]);
 	}
@@ -1414,7 +1460,7 @@ const increment = writeAction(
 				: createdOf(context, id, withTenant(self, create), checked);
 		if (created !== undefined)
 			await referencesExist(self, ownDataOf(self, created));
-		await bringUpRenamed(self, id, checked);
+		await bringUpRenamed(self, id, Object.keys(checked));
 		const stored = await (
 			self.provider.increment as NonNullable<IRepositoryProvider["increment"]>
 		)(context, id, versioned ? { ...checked, version: 1 } : checked, {
@@ -1427,6 +1473,61 @@ const increment = writeAction(
 		});
 		// An increment always sets `updatedAt`: a row without it is the one created.
 		if (created !== undefined && stored.updatedAt === undefined) return created;
+		const entity = await self.hydrate(stored);
+		enqueueLifecycle(entity, "onUpdate");
+		return entity;
+	},
+);
+
+/** Throws `InvalidRepositoryDeclaration` when the provider has no atomic `patch`, which may only be known once an application starts. */
+function assertPatching(name: string, provider: IRepositoryProvider): void {
+	if (
+		provider.capabilities?.patch === true &&
+		typeof provider.patch === "function"
+	) {
+		return;
+	}
+	invalid(
+		name,
+		'"patch" needs a provider with an atomic patch (capabilities.patch).',
+	);
+}
+
+const patch = writeAction(
+	async (self, target: unknown, given: unknown, options: unknown) => {
+		const { context } = self;
+		const id = isIdValue(target)
+			? target
+			: storedIdOf(self, ownDataOf(self, target), "patch");
+		const { set, clear } = patchSetOf(context, given);
+		const { where, absent } = patchConditionOf(context, options);
+		assertPatching(context.name, self.provider);
+		const versioned = isVersionedEntityClass(context.entity);
+		if (versioned) assertVersioning(self);
+		await referencesExist(self, set);
+		await bringUpRenamed(self, id, [
+			...Object.keys(set),
+			...clear,
+			...Object.keys(where ?? {}),
+			...absent,
+		]);
+		const stored = await (
+			self.provider.patch as NonNullable<IRepositoryProvider["patch"]>
+		)(
+			context,
+			id,
+			{ ...set, updatedAt: nowOf(context) },
+			{
+				...(where === undefined ? {} : { where }),
+				...(absent.length === 0 ? {} : { absent }),
+				...(clear.length === 0 ? {} : { clear }),
+				...(versioned ? { versioned } : {}),
+				...(context.expiry === undefined
+					? {}
+					: { now: expiryOf(self, false).now }),
+			},
+		);
+		if (stored === undefined) return undefined;
 		const entity = await self.hydrate(stored);
 		enqueueLifecycle(entity, "onUpdate");
 		return entity;
@@ -1700,6 +1801,7 @@ const NEEDS: Readonly<Record<string, readonly (keyof IRepositoryProvider)[]>> =
 		findCursor: ["findMany"],
 		explain: [],
 		increment: ["increment"],
+		patch: ["patch"],
 		forEachPage: ["findMany"],
 	};
 
@@ -1997,6 +2099,12 @@ function scopeOf(
 			`The scope key "${key}" is an identity key; a tenant is held by a key of its own.`,
 		);
 	}
+	if (derivedSourcesOf(entity).has(key)) {
+		invalid(
+			name,
+			`The scope key "${key}" is derived from the other keys of ${recordNameOf(entity)}; a tenant is the one of the context of the call.`,
+		);
+	}
 	const property = fieldOf(declaredField);
 	const type = isProperty(property)
 		? (rawTypeOf(property.type.schema) as { readonly type?: unknown }).type
@@ -2021,7 +2129,7 @@ function scopeOf(
  * A repository of `entity` with the methods of `actions`: `findBy<Key>` for a
  * unique key (`id`, `options.unique`, a `unique` property), giving the entity
  * or `undefined`; `findManyBy<Key>` for any other key, giving a list;
- * `create`, `update`, `delete`, `restore` (soft deletion only), `increment`, `count`, and the queries `findMany`,
+ * `create`, `update`, `delete`, `restore` (soft deletion only), `increment`, `patch`, `count`, and the queries `findMany`,
  * `exists`, `findPage` and `findCursor`, and `forEachPage`, which walks the
  * pages of a cursor query, resumably. Every method is async and reads and writes through `provider`
  * (a new {@link inMemoryProvider} by default), which gets the variables of
@@ -2156,6 +2264,7 @@ export function repositoryOf<
 	methods.set("findCursor", ["findCursor", findCursor]);
 	methods.set("explain", ["explain", explain]);
 	methods.set("increment", ["increment", increment]);
+	methods.set("patch", ["patch", patch]);
 	methods.set("forEachPage", ["forEachPage", forEachPage]);
 
 	class DeclaredRepository extends AbstractRepository<
@@ -2195,6 +2304,16 @@ export function repositoryOf<
 				name,
 				'"findCursor" needs a provider that reads by cursor (capabilities.keyset).',
 			);
+		}
+		if (kind === "patch") {
+			const refusal = patchRefusalOf(entity);
+			if (refusal !== undefined) invalid(name, refusal);
+			if (
+				settings.provider !== undefined &&
+				(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
+			) {
+				assertPatching(name, provider);
+			}
 		}
 		const needs =
 			deletion === "soft" && kind === "delete"

@@ -44,16 +44,16 @@ class PublishPostByDecorator extends useCaseOf({
 
 ## The declaration
 
-| `access`                      | Who may call                                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------- |
-| not declared                  | Anyone: nothing is checked, as before.                                                            |
-| `{ public: true }`            | Anyone, said on purpose: the document marks the operation as public.                              |
-| `{}`                          | Any authenticated caller.                                                                         |
-| `{ scopes: [...] }`           | A caller that has **all** the scopes.                                                             |
+| `access`                          | Who may call                                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| not declared                      | Anyone: nothing is checked, as before.                                                                       |
+| `{ public: true }`                | Anyone, said on purpose: the document marks the operation as public.                                         |
+| `{}`                              | Any authenticated caller.                                                                                    |
+| `{ scopes: [...] }`               | A caller that has **all** the scopes.                                                                        |
 | `{ scopes, tenant: { context } }` | A caller that has all the scopes in the tenant of the call, or everywhere (see [below](#access-per-tenant)). |
-| `{ owner: { input } }`        | A caller whose `subject` equals the input key `input` (a scalar key), as its property handles it. |
-| `{ owner: { input, claim } }` | A caller whose claim `claim` equals that input key (a tenant, say).                               |
-| `{ context: { key: … } }`     | Any authenticated caller; the context key is filled from it (see below).                          |
+| `{ owner: { input } }`            | A caller whose `subject` equals the input key `input` (a scalar key), as its property handles it.            |
+| `{ owner: { input, claim } }`     | A caller whose claim `claim` equals that input key (a tenant, say).                                          |
+| `{ context: { key: … } }`         | Any authenticated caller; the context key is filled from it (see below).                                     |
 
 The options combine, and all of them must hold. `public: true` takes no other option. A declaration that does not fit the input throws `InvalidUseCaseDeclaration` when the use case is declared, as does a class whose `@Access` says something else than the access it already has. `PublishPost.access` is the frozen declaration, `app.describe().useCases.PublishPost.access` and `afora.json` carry it.
 
@@ -82,9 +82,7 @@ Without `access` anyone may call; `{ "public": true }` says so on purpose, `{}` 
 			"generic": "delete",
 			"repository": "Posts",
 			"access": {
-				"scopes": [
-					"posts:write"
-				]
+				"scopes": ["posts:write"]
 			}
 		}
 	}
@@ -113,7 +111,9 @@ export const Newsroom = commandOf({
 	name: "Newsroom",
 	useCases: (ctx) => ({
 		list: ctx.list(Entries, { access: { scopes: ["entries:read"], tenant } }),
-		create: ctx.create(Entries, { access: { scopes: ["entries:write"], tenant } }),
+		create: ctx.create(Entries, {
+			access: { scopes: ["entries:write"], tenant },
+		}),
 	}),
 });
 
@@ -140,7 +140,7 @@ The tenant may then come from a header or a path the client chooses, since the c
 For a check that depends on a row, a step asks for one more scope with [`ensure: "holds"`](use-cases.md#a-scope-of-the-caller).
 
 <!-- card: tenant-access | keywords: tenant, per tenant, per project, role, roles, editor, member, membership, permission, scopes, workspace, organization, access.tenant, 403, forbidden | names: Entry=entity, Entries=repository, ListEntries=useCase, CreateEntry=useCase -->
-`access.tenant` checks `scopes` in the tenant of the call, the context key that scopes the repository, or everywhere. A token holds them in the claim `auth.jwt.tenants` of the sink names: `{ "<tenant>": [scopes] }`.
+`access.tenant` checks `scopes` in the tenant of the call, the context key that scopes the repository, or everywhere. A token holds them in the claim `auth.jwt.tenants` of the sink names: `{ "<tenant>": [scopes] }`; or `auth.team` reads the role of the member (card team-members).
 
 ```json afora:partial
 {
@@ -166,9 +166,7 @@ For a check that depends on a row, a step asks for one more scope with [`ensure:
 			"generic": "list",
 			"repository": "Entries",
 			"access": {
-				"scopes": [
-					"entries:read"
-				],
+				"scopes": ["entries:read"],
 				"tenant": {
 					"context": "projectId"
 				}
@@ -178,9 +176,7 @@ For a check that depends on a row, a step asks for one more scope with [`ensure:
 			"generic": "create",
 			"repository": "Entries",
 			"access": {
-				"scopes": [
-					"entries:write"
-				],
+				"scopes": ["entries:write"],
 				"tenant": {
 					"context": "projectId"
 				}
@@ -213,14 +209,14 @@ The check runs on the operations that are left after the transforms of the pipe,
 
 The check is made once per operation, when the output is declared, and runs inside `invoke` of the [operation](outputs.md), so every sink enforces it: `hono`, `websocket`, `mcpTools` and any sink written later.
 
-| Failure                                | Exception         | Status |
-| -------------------------------------- | ----------------- | ------ |
-| No caller, or credentials not accepted | `Unauthenticated` | 401    |
-| A scope is missing (`details.scopes`)  | `Forbidden`       | 403    |
-| `access.tenant`, and no tenant in the call, or another one in a use case it runs | `Forbidden` | 403 |
-| The caller is not the owner            | `Forbidden`       | 403    |
+| Failure                                                                          | Exception         | Status |
+| -------------------------------------------------------------------------------- | ----------------- | ------ |
+| No caller, or credentials not accepted                                           | `Unauthenticated` | 401    |
+| A scope is missing (`details.scopes`)                                            | `Forbidden`       | 403    |
+| `access.tenant`, and no tenant in the call, or another one in a use case it runs | `Forbidden`       | 403    |
+| The caller is not the owner                                                      | `Forbidden`       | 403    |
 
-Both are exceptions of the `Output` layer, served as `application/problem+json` like any other; `details.reason` of `Forbidden` is `"scope"`, `"tenant"` or `"owner"`. The check comes before the input is validated, so an anonymous caller learns nothing about the input of a protected operation. Over HTTP, who calls is asked before the body is read: without a caller the answer is 401 whatever the body, while scopes, the tenant and the owner are checked once it was read, so a known caller without the scope gets the 400 of a body that is not valid JSON. In these cases the body is read first: on Fastify, whose own 413, 415 and 400 for a body it cannot read come before; on Elysia, for a body that is not `multipart/form-data`; on a route of [`webhooks`](outputs.md#webhooks), whose signature covers the bytes and is checked before the caller; and in an operation whose `invoke` a [transform](outputs.md) wraps or replaces, which asks by itself. Only the owner key is parsed, by its own property, once the caller is authenticated and has the scopes.
+Both are exceptions of the `Output` layer, served as `application/problem+json` like any other; `details.reason` of `Forbidden` is `"scope"`, `"tenant"` or `"owner"` (and `"limit"`, of [Limiting calls](#limiting-calls)). The check comes before the input is validated, so an anonymous caller learns nothing about the input of a protected operation. Over HTTP, who calls is asked before the body is read: without a caller the answer is 401 whatever the body, while scopes, the tenant and the owner are checked once it was read, so a known caller without the scope gets the 400 of a body that is not valid JSON. In these cases the body is read first: on Fastify, whose own 413, 415 and 400 for a body it cannot read come before; on Elysia, for a body that is not `multipart/form-data`; on a route of [`webhooks`](outputs.md#webhooks), whose signature covers the bytes and is checked before the caller; and in an operation whose `invoke` a [transform](outputs.md) wraps or replaces, which asks by itself. Only the owner key is parsed, by its own property, once the caller is authenticated and has the scopes.
 
 - **It fails closed.** A sink that passes no principal gets a 401 from every operation with an `access` other than `public`. Adding `access` to a use case served by a sink with no authentication configured closes that operation.
 - **A call in process is trusted.** `new UseCase(input).execute()`, `app.run(...)` and `command.run(...)` are your own code and are not checked: the boundary is the output.
@@ -254,9 +250,66 @@ A sink reads a bearer token with `auth.jwt`; its `secret` is the name of an envi
 ```
 <!-- /card -->
 
+## Limiting calls
+
+**Experimental.** Next to `access`, `limits` says how many times a use case may be called in a window of time. It is for a rule of the domain, such as four tickets a day per person and event. A limit for the whole API stays a middleware of your server ([Providers](providers.md)).
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+} from "@afora/core";
+
+class Ticket extends entityOf(
+	blueprintOf((ctx) => ({ eventId: ctx.text, ownerId: ctx.id })),
+	{ name: "Ticket" },
+) {}
+const Tickets = repositoryOf({
+	entity: Ticket,
+	actions: ["create"],
+	provider: inMemoryProvider(),
+});
+
+export const BoxOffice = commandOf({
+	name: "BoxOffice",
+	useCases: (ctx) => ({
+		buy: ctx.create(Tickets, {
+			owner: { context: "userId" },
+			access: { context: { userId: "subject" } },
+			limits: [
+				{ max: 4, per: ["subject", "input.eventId"], window: { days: 1 } },
+				{ max: 10, per: "subject", window: { minutes: 1 } },
+			],
+		}),
+	}),
+});
+```
+
+`limits` is a setting of `useCaseOf`, of `implementationOf` and of every standard use case, and a key of a use case in `afora.json`. `window` is a duration from 1 second to 366 days, and `per` says what each count is for:
+
+| `per`             | Counts per                                                                                                                          |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `"subject"`       | who calls, with the claim `iss` when the authenticator gives one. Needs an `access` that asks who calls, if only `{}`               |
+| `"claims.<name>"` | a claim of who calls, such as an organization. Needs the same                                                                       |
+| `"context.<key>"` | a key of the context, such as the address of the caller. [Where it comes from](#limiting-attempts) decides whether it can be forged |
+| `"input.<key>"`   | a key of the input, as its property gives it: `ctx.email` trims and lowercases, a `string` does not                                 |
+| a list            | the values together: one count per person and event. For two limits that each count alone, declare two                              |
+
+- **Every output enforces them,** inside `invoke` of the operation: after the `access`, and before the use case runs. A call made in process is trusted and not counted, as for `access`.
+- **Every call that gets there counts,** also one that fails later and one repeated with an [idempotency key](idempotency.md). They are counted in the order declared, and the first limit that is passed refuses the call, which then spends none of the others. For failed sign-ins only, use [`attempts`](#limiting-attempts).
+- **A key without a value never shares a count.** A key of the input or of the context must be required, scalar and not sensitive, or the declaration is refused, also for a key of the entity that a standard use case takes, and the password or the token of `login`, `changePassword`, `refresh` and `logout`. A key that a record declared later makes sensitive is refused by the output. A value that its property refuses is the usual 400 of the use case, and the call counts nowhere. A claim the caller lacks, or a blank text, is a 403 (`Forbidden`, with `details.reason` `"limit"`).
+- **The answer** is the 429 of [Limiting attempts](#limiting-attempts), with the `code` `"limit_reached"`. The operation has `UseCaseLimitReached` among its `errors`, so the OpenAPI document and the generated clients know it. A contract you write yourself lists it in its `errors`.
+- **The counts** live in the same counter as those of `attempts`, with the same rules: fixed windows, in the memory of the application unless you give one that the instances share, only a digest of the values, and a call refused when the counter fails, which the error `limit-not-counted` of the log tells. Each operation of each application counts on its own, `BoxOffice.buy` here. Applications that share a counter need [different names, or a prefix for each](#limiting-attempts).
+- **A limit per tenant alone,** such as `per: "context.workspaceId"`, on a use case that checks the member inside (no `access.tenant` with `scopes`), counts the calls of accounts outside the team too: put `"subject"` in the list, or give the access `tenant` and `scopes`.
+- **Each API key is a subject of its own,** so a limit per `"subject"` counts each key apart, also those that one account made.
+- **Several issuers.** The tokens afora reads itself (`auth.jwt`, `jwtOf`) keep the issuer out of the claims, so `"subject"` counts by the subject alone. If an application accepts callers of several issuers, its authenticator must put `iss` in the claims, or make each subject unique among them, as for an [idempotency key](idempotency.md#whose-key-it-is).
+
 ## In the OpenAPI document
 
-With `security.schemes` in the options of the sink, an operation with an `access` gets its `security` from the declaration: the `default` scheme, else the only scheme, with the declared `scopes`. `{ public: true }` is `security: []` under a `default`. Each such operation documents a `401`, and a `403` when it declares `scopes` or an `owner`. An entry in `security.operations` still documents an operation by hand, but `false` on an operation with an `access` throws `InvalidOutputStage`: the document would call public what the output refuses.
+With `security.schemes` in the options of the sink, an operation with an `access` gets its `security` from the declaration: the `default` scheme, else the only scheme, with the declared `scopes`. `{ public: true }` is `security: []` under a `default`. Each such operation documents a `401`, and a `403` when it declares `scopes` or an `owner`. An operation whose `limits` count per a claim, a key of the input or a key of the context documents a `403` too, also when it is public: a [blank value](#limiting-calls) is refused with one. An entry in `security.operations` still documents an operation by hand, but `false` on an operation with an `access` throws `InvalidOutputStage`: the document would call public what the output refuses.
 
 ## Changing a password
 
@@ -397,7 +450,7 @@ const Api = outputOf({
 ```
 
 - **`login` with `token`** answers `{ item, token }`, and `refreshToken` too with `refresh`. The token is signed for the entity: its `id` is the subject, its scopes are `scopes` (a fixed list) plus the list held by the key `scopesFrom`, and `claims: { tenant: "tenantId" }` copies keys of the entity into claims. Each scope is a scope token: not empty, without spaces or control characters, since a token keeps its scopes space separated. A fixed scope that is not one throws `UseCaseUnavailable` when the use case is declared, and `login` gives no token to an entity that holds one (a 500). `claims` cannot name a registered claim (`sub`, `scope`, `iat`, `exp`, `nbf`, `iss`, `aud`, `use`): `UseCaseUnavailable` too.
-- **`register` does not take the keys a token is made from.** Whoever calls `register` would otherwise choose their own scopes and claims. So a `register` whose input takes a key that the `token.scopesFrom` or `token.claims` of a `login` or `refresh` of the same entity reads, or the `token.versionFrom` key of any use case of the same entity, throws `UseCaseUnavailable` at declaration, whichever of them is declared first and in whatever command: set the key with `values` (or leave an optional one out with `omit`), and change it with a use case that only an administrator can call. A class that extends the entity and keeps its `name`, or an entity it extends that has that name, counts as the same entity. A register that only an administrator can call may take them instead: `takesTokenKeys: true` lets its input take the keys a token is made from. It needs an `access` that asks for `scopes` (no `access`, one without scopes, a public one or any other value of the option throws `UseCaseUnavailable` at declaration), and the use case is then enforced as any other with that access. It does not lift the refusal for the key of `token.versionFrom`, which every `register` refuses: a new entity starts at its default version (set it with `values`). The record of these keys is kept per process, not per application: two applications in the same process can share one database or store (the same drizzle URL, or providers registered under one name), so a public register of one that takes `roles` next to a login of the other that reads them would still let a caller sign up as an admin and log in with it. So the check spans every command and application of the process, and `takesTokenKeys: true` is how an administrator's register takes those keys.
+- **`register` does not take the keys a token is made from.** Whoever calls `register` would otherwise choose their own scopes and claims. So a `register` whose input takes a key that the `token.scopesFrom` or `token.claims` of a `login` or `refresh` of the same entity reads, or the `token.versionFrom` key of any use case of the same entity, throws `UseCaseUnavailable` at declaration, whichever of them is declared first and in whatever command. A key that the entity [derives](records.md#derived-keys) from what the input gives counts as taken, and `omit` is not enough for it. Set the key with `values` (or leave an optional one out with `omit`), and change it with a use case that only an administrator can call. A class that extends the entity and keeps its `name`, or an entity it extends that has that name, counts as the same entity. A register that only an administrator can call may take them instead: `takesTokenKeys: true` lets its input take the keys a token is made from. It needs an `access` that asks for `scopes` (`authenticated: true` alone, no `access`, a public one or any other value of the option throws `UseCaseUnavailable` at declaration), and the use case is then enforced as any other with that access. `takesTokenKeys` does not lift the refusal for the key of `token.versionFrom`, which every `register` refuses: a new entity starts at its default version (set it with `values`). The record of these keys is kept per process, not per application: two applications in the same process can share one database or store (the same drizzle URL, or providers registered under one name), so a public register of one that takes `roles` next to a login of the other that reads them would still let a caller sign up as an admin and log in with it. So the check spans every command and application of the process, and `takesTokenKeys: true` is how an administrator's register takes those keys.
 - **`refresh`** takes `{ refreshToken }` and answers a new `{ token, refreshToken }`, if the entity still exists. A refresh token is signed for that use only: it is not accepted as an access token, nor the other way round.
 - **A refresh token belongs to its entity.** It is signed for the refresh of the entity that issued it (its `use` names the entity, `refresh:<Entity>`), so the `refresh` of another entity refuses it as it refuses any invalid token (`Unauthenticated`, 401), even when the two share the secret and an id. An access token names its entity by id only (the subject): where several authenticatable entities share a secret, scopes and owner checks read that id alone, so give such entities ids that cannot be the same (the default `Id`, a UUID v7) or tell them apart by their scopes.
 - **`auth.jwt`** in the options of a sink that serves HTTP is the authenticator: it reads `Authorization: Bearer <token>` (another header with `header`), verifies it and gives the `Principal` that the [access](#the-declaration) of each use case is checked against. The OpenAPI document gets the matching security scheme. An `authenticator` given in the hooks of the sink replaces it.
@@ -706,25 +759,26 @@ await fetch("/auth/enter", {
 - **The link works only in the browser that asked for it.** Asking on a computer and opening the link on a phone does not work, and neither does an email application that opens links in a browser of its own. Nothing turns this off: the cookie is what says that whoever opens the link is who asked for it. Say it on the page that asks for the email. A second request in the same browser takes the place of the first, for another email too. The cookie is `__Host-email-link`, `HttpOnly`, `Secure`, `SameSite=Strict`, for the whole host and for the life of the link. `Secure` cookies on `http://localhost` depend on the browser.
 - **The answer does not say who has an account.** `emailLinkStart` reads no account: it makes the cookie and stores a job, for any email, so its status, body and time do not depend on one. That is why the job is required, and why there is no way to send within the call. The job has to run: `app.deliveries.start()`, or `drain()` ([Running them](deliveries.md#running-them)). `emailLinkSend` answers 401 to any caller but the job, so keep it out of your commands: register it in `useCases`.
 - **A GET uses nothing.** The routes of `emailLinkStart` and `emailLinkFinish` are POST, with the input in the body. Any other method is refused at declaration, as is an input in the path or the query, and the `route` option of an output cannot change that (`InvalidOutputStage`). A mail scanner that opens the link loads the page, and the token, in the fragment of the URL, reaches no server.
-- **A link is used once, and the last one asked for is the one that works.** The entity of the links must be [versioned](entities.md#versioned-entities): every write is of the version that was read, in one atomic write of the provider. Of several uses at once one signs in, using an old link leaves the newer one as it is, and an older request that ends late does not take the place of a newer link. `emailLinkFinish` answers the same 401 (`UseCaseInvalidCredentials`) to a link that expired, was used, was replaced or was altered, and to one without its cookie, which stays unused.
+- **A link is used once, and the last one asked for is the one that works.** The entity of the links must be [versioned](entities.md#versioned-entities): every write is of the version that was read, in one atomic write of the provider. Of several uses at once one signs in, using an old link leaves the newer one as it is, and an older request that ends late does not take the place of a newer link. `email` cannot be in the `change` list of that entity (`InvalidRecordDeclaration`). `emailLinkFinish` answers the same 401 (`UseCaseInvalidCredentials`) to a link that expired, was used, was replaced or was altered, and to one without its cookie, which stays unused.
 - **The token is stored nowhere.** It is 32 random bytes of Web Crypto, made inside the job. The database has the SHA-256 of the token and of the cookie, and the payload of the job has the email and the digest of the cookie. When the mail service fails, the job fails with `EmailLinkNotSent`, which has the name of the error and its numeric code but not its message, since the message may quote the email: log the details in the mail service, without the text. A mail service that logs what it sends logs the token.
 - **A job that fails tries again** with a new token, until the link would have expired. Then it ends and sends nothing.
 - **`url` is configuration**, a text or the variable that holds it, and never the host of the request: `https`, or `http` for localhost.
 
-| Option                    | Of              | Does                                                                                                                                        |
-| ------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `job`                     | start           | the job of the application that runs `emailLinkSend`                                                                                        |
-| `expiresIn`               | start           | the life of the link and of the cookie, in seconds: 900 by default, 3600 at most                                                            |
-| `before`                  | start           | runs first, with its `dependencies` and `throws`, as to limit attempts                                                                      |
-| `links`                   | send and finish | a repository of an entity with the plugin `emailLink`, `versioned: true` and no other required key                                                                                       |
-| `verified`                | send and finish | the key that holds the proven email, see below                                                                                              |
-| `mail`, `url`             | send            | the mail service (any service with the `send` of `@afora/mail`) and the page                                                                 |
-| `from`, `subject`, `text` | send            | the message; `text` has `{link}` where the link goes                                                                                        |
-| `signUp`                  | send            | also sends to an email that has no account: give it with `create`                                                                           |
-| `token`, `sessions`, `as` | finish          | those of `login`                                                                                                                            |
-| `create`                  | finish          | `true` or `{ values }`: makes the entity of an email that has none, with that email, those values and nothing from the caller               |
+| Option                    | Of              | Does                                                                                                                          |
+| ------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `job`                     | start           | the job of the application that runs `emailLinkSend`                                                                          |
+| `expiresIn`               | start           | the life of the link and of the cookie, in seconds: 900 by default, 3600 at most                                              |
+| `attempts`                | start           | how many requests are answered in a window of time, see [Limiting attempts](#limiting-attempts)                               |
+| `before`                  | start           | runs first (after `attempts`), with its `dependencies` and `throws`                                                           |
+| `links`                   | send and finish | a repository of an entity with the plugin `emailLink`, `versioned: true` and no other required key                            |
+| `verified`                | send and finish | the key that holds the proven email, see below                                                                                |
+| `mail`, `url`             | send            | the mail service (any service with the `send` of `@afora/mail`) and the page                                                  |
+| `from`, `subject`, `text` | send            | the message; `text` has `{link}` where the link goes                                                                          |
+| `signUp`                  | send            | also sends to an email that has no account: give it with `create`                                                             |
+| `token`, `sessions`, `as` | finish          | those of `login`                                                                                                              |
+| `create`                  | finish          | `true` or `{ values }`: makes the entity of an email that has none, with that email, those values and nothing from the caller |
 
-**Which accounts a link opens.** The `email` of the entity must be the `email` property, which trims and lowercases it, so an address has one spelling. That an account exists in the name of an email does not say that its owner has it: anyone may `register` with the email of another person and a password of their own, and wait for that person to sign in to it. So for an entity that keeps a password, or whose `email` is in its `change` list, `emailLinkSend` and `emailLinkFinish` need `verified`: an optional, `sensitive` key of the `email` property that holds the email its owner proved to have. A link opens the account only when that key equals its `email`. For any other account no email is sent, and the 401 is the same as for any link. The link does not mark the account as proven, nor change its password: your application does the first when it verifies an email.
+**Which accounts a link opens.** One that was deleted, softly too, counts as no account: no link opens it, and `create` makes no other for its email while its row is there. The `email` of the entity must be the `email` property, which trims and lowercases it, so an address has one spelling. That an account exists in the name of an email does not say that its owner has it: anyone may `register` with the email of another person and a password of their own, and wait for that person to sign in to it. So for an entity that keeps a password, or whose `email` is in its `change` list, `emailLinkSend` and `emailLinkFinish` need `verified`: an optional, `sensitive` key of the `email` property that holds the email its owner proved to have. A link opens the account only when that key equals its `email`. For any other account no email is sent, and the 401 is the same as for any link. The link does not mark the account as proven, nor change its password: your application does the first when it verifies an email.
 
 afora only sees a password kept by the plugin `authenticatable` or in a key of a password property. If people get in by another credential of your own (a hash in a text key, a PIN, a passkey or an identity of another provider kept in another entity) and an account may be made before its email is proven, give `verified` too: nothing asks you for it.
 
@@ -759,41 +813,153 @@ export const Doors = commandOf({
 });
 ```
 
-It holds the email and not a yes or no, so an account that changes its email is no longer proven. A `register` or a `create` of the entity that takes that key from its input is refused at declaration, whichever is declared first: leave it out with `omit`, or give it in `values` or `computed`. `update` never takes it, since it is sensitive. The check sees the use cases declared in one process, over the same entity class. It does not see a public `create` deployed apart from the link use cases over the same database, nor one of another class stored in the same table: leave the key out of those yourself. A use case you write yourself is yours to check too. The option `create` of `emailLinkFinish` fills the key, and is refused for an entity that keeps a password, which nobody would have chosen: sign up with `register`.
+It holds the email and not a yes or no, so an account that changes its email is no longer proven. A `register` or a `create` of the entity that takes that key from its input is refused at declaration, whichever is declared first: leave it out with `omit`, or give it in `values` or `computed`. For a key that the entity [derives](records.md#derived-keys) from what the input gives, `omit` is not enough. `update` never takes it, since it is sensitive. The check sees the use cases declared in one process, over the same entity class. It does not see a public `create` deployed apart from the link use cases over the same database, nor one of another class stored in the same table: leave the key out of those yourself. A use case you write yourself is yours to check too. The option `create` of `emailLinkFinish` fills the key, and is refused for an entity that keeps a password, which nobody would have chosen: sign up with `register`.
 
-**Limit the attempts yourself, for now.** Nothing here limits how many links are asked for, so without a limit anyone can fill the mailbox of another person and your database with jobs. Until afora has limits of its own (#272, #276), count by email in `before`, which runs the same for any email, and by address where the address is known: a middleware of your server or the proxy before it.
+**Limit the requests.** Without a limit, anyone can fill the mailbox of another person and your database with jobs. Give `emailLinkStart` the option [`attempts`](#limiting-attempts), by email and by address: every request counts, for any email, and the one past the limit is a 429 that stores no job. Asking for a link in the name of an email also replaces the one its owner just asked for: they ask again. The token itself needs no limit: it is too long to guess.
 
-<!-- docs:code continue -->
+**What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration, for the accounts and for the links. The entity of `links` cannot declare `expires`, because its row is used again by the next link of the email: remove old rows yourself, by `expiresAt`. A row has the email of whoever asked, when an email was sent. There is no HTML body and no code to type in place of the link.
+
+### Limiting attempts
+
+**Experimental.** `login` and `emailLinkStart` take `attempts`: how many a caller may make in a window of time. Past it the answer is a 429, `UseCaseLimitReached`, until the window ends.
+
 ```ts
-import { ExceptionLayers, exceptionOf, serviceOf } from "@afora/core";
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	repositoryOf,
+} from "@afora/core";
+import { hono } from "@afora/hono";
 
-const TooManyLinks = exceptionOf({
-	layer: ExceptionLayers.UseCase,
-	name: "TooManyLinks",
-	message: "Too many links were asked for. Try again later.",
+class Customer extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "Customer",
+		plugins: (ctx) => [ctx.authenticatable],
+	},
+) {}
+const Customers = repositoryOf({
+	entity: Customer,
+	actions: ["findByEmail", "create"],
+	provider: inMemoryProvider(),
 });
-// Yours, over a store that counts atomically, such as Redis.
-const Limiter = serviceOf<{
-	allows(key: string, limit: { max: number; seconds: number }): Promise<boolean>;
-}>("limiter");
 
-export const Limited = StdUseCases.context.emailLinkStart(Readers, {
-	name: "LimitedStart",
-	job: "sendLink",
-	dependencies: { limiter: Limiter },
-	throws: [TooManyLinks],
-	before: async ({ input, dependencies }) => {
-		const limit = { max: 5, seconds: 3600 };
-		if (!(await dependencies.limiter.allows(input.email, limit))) {
-			throw new TooManyLinks({ source: "LimitedStart" });
-		}
+const SignIn = commandOf({
+	name: "SignIn",
+	useCases: (ctx) => ({
+		login: ctx.login(Customers, {
+			attempts: {
+				max: 5,
+				window: { minutes: 15 },
+				by: ["email", "context.address"],
+			},
+			route: { method: "post", path: "/login" },
+			access: { public: true },
+		}),
+	}),
+});
+
+export const Store = applicationOf({
+	name: "store",
+	entities: { Customer },
+	repositories: { Customers },
+	commands: { SignIn },
+	outputs: {
+		Http: outputOf({
+			name: "Http",
+			commands: [SignIn],
+			// The header your proxy writes, replacing what the caller sent.
+			pipe: [hono({ context: { headers: { address: "x-real-ip" } } })],
+		}),
 	},
 });
 ```
 
-A limit by email alone lets someone use up the attempts of another person, so keep both. Asking for a link in the name of an email also replaces the one its owner just asked for: they ask again. The token itself needs no limit: it is too long to guess.
+| Key      | Is                                                                                                                    |
+| -------- | --------------------------------------------------------------------------------------------------------------------- |
+| `max`    | how many are answered in a window, for each thing in `by`                                                             |
+| `window` | how long the window lasts, from its first attempt: `{ days, hours, minutes, seconds }`, 1 second to 366 days          |
+| `by`     | what is counted: `"email"`, `"context.<key>"`, or a list. There is no default, because each choice has a cost (below) |
 
-**What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration, for the accounts and for the links. The entity of `links` cannot declare `expires`, because its row is used again by the next link of the email: remove old rows yourself, by `expiresAt`. A row has the email of whoever asked, when an email was sent. There is no HTML body and no code to type in place of the link.
+- **A limit by email alone lets someone lock out another person.** Whoever knows an email can use up its attempts, and its owner gets the 429 too, even with the right password. A limit by address alone does not stop guesses at one account from many addresses. Use both, and leave another way in, such as a link by email.
+- **The address comes from a context key you name.** afora does not guess it from a header, because a caller can send any header. The use case declares the key as a required `text`, and the output fills it: `context: { headers: { address: "x-real-ip" } }` for a header that your proxy always writes, or `variables` for a value that a middleware set. Do not name a header that reaches your server as the caller sent it, `X-Forwarded-For` included: each request would bring a new address. A call without the key, or with a blank one, is a 400, and is never counted with others. One person may hold many IPv6 addresses: give the /64 prefix instead.
+- **The answer does not say who has an account.** An attempt is counted before the account is read. A blocked email gets the same 429 with or without an account, and no password is checked. The email is counted trimmed and in lower case, and per tenant when the repository has a [`scope`](repositories.md#tenants).
+- **A sign-in that succeeds forgives.** The count of its email starts again, and the attempt is taken back from the count of the address. The address does not start again: whoever has an account would sign in to it between two guesses. In `emailLinkStart` every request counts.
+- **Attempts at the same time cannot pass `max`.** Each is counted before its password is checked. So with `max: 5`, five that are still being checked refuse a sixth, even a right one.
+- **The window is fixed.** It starts at the first attempt, and refused ones do not extend it. Around the end of a window, up to twice `max` can pass in a short time.
+- **One `max` for each thing in `by`.** For a looser limit by address, beside this one, add [`limits`](#limiting-calls), which counts every call: `limits: [{ max: 50, per: "context.address", window: { minutes: 15 } }]`.
+- **Each use case counts on its own.** `changePassword`, which checks a password too, has no `attempts`, since it is for a caller who signed in: give it `limits` per `"subject"`.
+
+The answer has the header `Retry-After`, and the body the same number, for the callers that have no headers (MCP tools and WebSocket). A client made by `clientOf` throws `UseCaseLimitReached`, with `code` and `retryAfter` in its `details`:
+
+```json
+{
+	"type": "urn:afora:exception:UseCaseLimitReached",
+	"title": "UseCaseLimitReached",
+	"status": 429,
+	"detail": "Too many calls: try again later.",
+	"layer": "use-case",
+	"code": "too_many_attempts",
+	"retryAfter": 540
+}
+```
+
+**Where the counts live.** By default, in the memory of the process: each application has its own counter, of 50,000 keys at most (`memoryCounter({ maxKeys })`), that forgets the windows that ended. When it is full it forgets the lowest counts first, so under a flood of new keys a small `max` can be lost: its counts never grow above the others. A store with room for every key does not have this. A restart starts the counts again, and with several instances, or on a platform that starts many, each counts on its own, so the limit is that many times looser. Give those one counter they share, with `configure({ counter })`, the `runtime` of the application or `withRuntime` ([Runtime](runtime.md#the-counter-of-limits)). It is code, and not in `afora.json`, as the hasher is. Over Redis, with any client that runs a script:
+
+<!-- docs:code continue -->
+```ts
+import { configure } from "@afora/core";
+import type { LimitCounter } from "@afora/core/experimental";
+
+// Your client, e.g. (script, key, args) => redis.eval(script, 1, key, ...args).
+declare function run(
+	script: string,
+	key: string,
+	args: readonly number[],
+): Promise<unknown>;
+
+const ADD = `
+	local count = redis.call("INCR", KEYS[1])
+	if redis.call("PTTL", KEYS[1]) < 0 then
+		redis.call("PEXPIRE", KEYS[1], ARGV[1])
+	end
+	return { count, redis.call("PTTL", KEYS[1]) }`;
+// Not in a window that ends later: another one, which did not count it.
+const UNDO = `
+	if tonumber(redis.call("GET", KEYS[1]) or "0") > 0
+		and redis.call("PTTL", KEYS[1]) <= tonumber(ARGV[1]) + 500 then
+		redis.call("DECR", KEYS[1])
+	end`;
+
+// A prefix per application, for two of the same name or without one.
+const keyOf = (key: string) => `store:${key}`;
+
+const counter: LimitCounter = {
+	add: async (key, windowMs) => {
+		const [count, left] = (await run(ADD, keyOf(key), [
+			Math.ceil(windowMs),
+		])) as [number, number];
+		return { count, resetsAt: Date.now() + left };
+	},
+	undo: (key, resetsAt) => run(UNDO, keyOf(key), [resetsAt - Date.now()]),
+	reset: (key) => run(`redis.call("DEL", KEYS[1])`, keyOf(key), []),
+};
+
+configure({ counter });
+```
+
+- **`add` is one atomic operation.** Reading a count and writing it back lets attempts made at the same time pass. `limitCounterContract` of `@afora/core/experimental` checks a counter in your test runner: `limitCounterContract({ describe, it, expect }, () => counter)`.
+- **Applications of different names count apart in a shared counter:** the name is in every key. Two of the same name, and outputs served without `applicationOf`, are one to it, so a sign-in in one would forgive the attempts at the other: give each a prefix of its own in the counter, as `keyOf` does above.
+- **It does not write in the transaction of the command.** A refused attempt rolls that back, and its count has to stay. A counter over your database uses a connection of its own.
+- **A key holds no email and no address,** only a SHA-256 of them. That keeps them out of the store and its logs, but it is not a secret: whoever reads the store can check whether an email they already have is there.
+
+**When the counter fails, the attempt is refused.** The answer is a 500 that does not say why, and no password is checked: otherwise whoever can overload the store could turn the limit off. While the store is down nobody signs in. To choose the opposite, catch the error in your own `add` and answer `{ count: 0, resetsAt: Date.now() }`. After a right password the sign-in goes on: when the count cannot be forgiven, the warning `attempts-not-settled` is logged and the count stays until its window ends.
+
+In `afora.json`, `attempts` is written the same in `options`: `"attempts": { "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }`.
 
 ### Checking the token on each request
 
@@ -813,3 +979,185 @@ A limit by email alone lets someone use up the attempts of another person, so ke
 - **It fails closed and says nothing.** An error of the read (the database is down, say) answers 401 too, with no word of the cause. A request with no token never reads the repository.
 - **Its repository cannot have a [`scope`](repositories.md#tenants).** The check reads before the call has a tenant, so every token would be refused: register another repository of the entity, without a scope, and name it.
 - **It costs one read per request**, which short-lived access tokens exist to avoid: give it where a change must take effect at once. Without `auth.check` nothing is read. `mcpTools` refuses the option; check the token in an `authenticator` hook there.
+
+## API keys
+
+**Experimental.** An API key lets a program call your API: a script, a build, the server of a customer. Two standard use cases make and end them, over an entity of yours with the record plugin `apiKey`, and `auth.apiKey` of an HTTP sink takes them, alone or beside `auth.jwt`.
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	repositoryOf,
+} from "@afora/core";
+import { hono } from "@afora/hono";
+
+class ProgramKey extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text })),
+	{ versioned: true, change: ["name"], plugins: (ctx) => [ctx.apiKey] },
+) {}
+const Keys = repositoryOf({
+	entity: ProgramKey,
+	actions: ["create", "findById", "findPage", "update"],
+});
+
+const access = { scopes: ["keys:manage"] };
+const KeyRing = commandOf({
+	name: "KeyRing",
+	useCases: (ctx) => ({
+		create: ctx.apiKeyCreate(Keys, {
+			access,
+			prefix: "acme_live",
+			scopes: ["posts:read", "posts:write"],
+			maxLife: { days: 365 },
+			route: { method: "post", path: "/keys", status: 201 },
+		}),
+		revoke: ctx.apiKeyRevoke(Keys, {
+			access,
+			route: { method: "post", path: "/keys/{id}/revoke" },
+		}),
+		list: ctx.list(Keys, { access, route: { method: "get", path: "/keys" } }),
+	}),
+});
+
+export const Program = applicationOf({
+	name: "program",
+	provider: inMemoryProvider(),
+	entities: { ProgramKey },
+	repositories: { Keys },
+	commands: { KeyRing },
+	outputs: {
+		Api: outputOf({
+			name: "Api",
+			commands: [KeyRing],
+			pipe: [
+				hono({
+					auth: {
+						jwt: { secret: { env: "JWT_SECRET" } },
+						apiKey: { repository: "Keys" },
+					},
+				}),
+			],
+		}),
+	},
+});
+```
+
+`POST /keys` with `{ "name": "ci", "scopes": ["posts:read"] }` answers `{ item, key }`. The program sends the key as `Authorization: Bearer <key>`.
+
+- **The key is shown once.** It is in the answer of `apiKeyCreate` and nowhere else: not in a log, a trace, `describe()` or the store, which keeps a digest, masked in every answer. `idempotent` is refused, since it would store the answer. Revoke a key that was lost, and make another one.
+- **A key is `<prefix>_<secret>_<id>`.** `prefix` is a word of yours (`key` by default), so that people and secret scanners recognize one. The stored `prefix` is the start of the key, with 6 characters of the secret, to tell keys apart in a list. The id finds the row by its primary key, on any store.
+- **Nobody makes a key stronger than they are.** `scopes` lists what may be asked for, and the caller must hold each scope they ask: one they lack is a 403. In a [scoped](repositories.md#tenants) repository they must hold it in the tenant of the call. So `apiKeyCreate` needs an `access` that asks for a caller, and a call in process gives one (`operation.invoke(input, { principal })`).
+- **A key cannot make a key,** whatever its scopes: that is a 403. The new one would outlive the key that made it, revoked or expired. `createdBy` is the subject of the person who asked.
+- **`maxLife`** is the longest a key may live. The input takes `expiresAt`: a date in the past or after `maxLife` is a 400, and without one the key gets the whole `maxLife`. `maxLife` is 100 years at most, and without it a key with no `expiresAt` has no end.
+- **`apiKeyRevoke`** takes `{ id }`, and the key stops on the next request. Revoking twice keeps the first date. `owner` works as in the other use cases.
+- **Declare the revocation in a command with `transaction: true`** when something else writes the row of a key often, such as a `lastUsedAt`. Over a provider with [`capabilities.locks`](repositories.md#lock-a-row) (Postgres, synchronous SQLite, memory) a revocation that finds another write came first holds the row and reads it again, and the other writers wait for it. With no transaction, or on a provider with no locks (DynamoDB, asynchronous SQLite), it reads again and tries up to 50 times, with a short random wait. That is enough for a key used by a few programs at once, but it is not a guarantee: under many writes at every moment it may answer the conflict (`RepositoryConcurrencyConflict`), and the key is not revoked. Call it again, and write the row of a key seldom.
+- **A deleted key stops too,** also when the entity is deleted [softly](repositories.md) and the repository of `auth.apiKey` does not say so. The standard `restore` is refused over an API key; a repository of yours that restores one makes it work again, so revoke a key that must not come back. When its entity is [renamed](schema-evolution.md), `app.migrate` moves the keys only with `destructive: true`, so that a deleted one does not return.
+- **The entity is yours**, and may have other keys, which `apiKeyCreate` takes in its input. It must be [versioned](entities.md#versioned-entities), so that a write that read the key before it was revoked is refused, and the keys of the plugin cannot be in its `change` list, which `entityOf` refuses (`InvalidRecordDeclaration`). `create`, `register` and `teamCreate` refuse it: only `apiKeyCreate` makes one.
+
+<!-- card: api-keys | keywords: api key, api keys, apiKey, apiKeyCreate, apiKeyRevoke, x-api-key, program, script, machine, integration, service account, revoke, scopes, access key | names: ProgramKey=entity, ProgramKeys=repository, CreateProgramKey=useCase, RevokeProgramKey=useCase, Api=output -->
+Experimental. `apiKeyCreate` answers `{ item, key }`, the key only once; a caller gives it only scopes they hold. `apiKeyRevoke` ends it. For the keys of a tenant, `auth.apiKey` names a repository without a `scope`, and `tenant`, the scope key; with a team, name the scoped one in its `keys` and the team in the option `team`.
+
+```json afora:partial
+{
+	"entities": {
+		"ProgramKey": {
+			"fields": { "name": "text" },
+			"plugins": ["apiKey"],
+			"versioned": true
+		}
+	},
+	"repositories": {
+		"ProgramKeys": {
+			"entity": "ProgramKey"
+		}
+	},
+	"useCases": {
+		"CreateProgramKey": {
+			"generic": "apiKeyCreate",
+			"repository": "ProgramKeys",
+			"options": {
+				"scopes": ["posts:read"],
+				"prefix": "acme",
+				"maxLife": { "days": 365 }
+			},
+			"access": { "scopes": ["keys:manage"] },
+			"route": { "method": "post", "path": "/keys", "status": 201 }
+		},
+		"RevokeProgramKey": {
+			"generic": "apiKeyRevoke",
+			"repository": "ProgramKeys",
+			"access": { "scopes": ["keys:manage"] },
+			"route": { "method": "post", "path": "/keys/{id}/revoke" }
+		}
+	},
+	"outputs": {
+		"Api": {
+			"pipe": [
+				{
+					"sink": "hono",
+					"options": {
+						"auth": {
+							"jwt": { "secret": { "env": "JWT_SECRET" } },
+							"apiKey": { "repository": "ProgramKeys" }
+						}
+					}
+				}
+			]
+		}
+	}
+}
+```
+<!-- /card -->
+
+### What a request with a key may do
+
+- **The caller is the key.** Its subject is `apiKey:<Entity>:<id>`, with the name of the entity of the key, never the id alone, so no one is taken for a user, or for a key of another entity, whose id is the same. Its `scopes` are those of the key: it does not follow what the person who made it gains or loses later. Revoke the keys of someone who leaves (`createdBy`), or let [their team](teams.md#the-api-keys-of-a-team) do it.
+- **One 401** answers a key that is unknown, revoked or expired. It does not say which.
+- **A key and a token are told apart by their form,** never by trying one and then the other. With `header`, as `"header": "x-api-key"`, keys come in a header of their own. A token whose subject starts with `apiKey:` is refused when the sink takes keys.
+- **An `authenticator` given in the hooks of the sink replaces `auth.apiKey` too,** as it does `auth.jwt`. To take keys there, use [`apiKeysOf`](#keys-in-other-outputs).
+- **It costs one read per request** with a key, by id. When the read fails (the database is down, say) the request is refused with a 500, not a 401, so that a program does not discard a good key.
+- **[`auth.check`](#checking-the-token-on-each-request) is for tokens.** A key was just read, so it is not checked again.
+- **[`limits`](#limiting-calls) per `subject`** count each key apart.
+- **`access: {}` lets a key in**, as any caller. Name a scope where only people should enter, and do not list it in `scopes`.
+- **The digest is a SHA-256.** A slow hash protects what a person chose, which can be guessed. The secret of a key is 256 random bits, which cannot, and it is read on every request.
+- **A key outlives a new name.** When the entity is renamed with [`previousNames`](schema-evolution.md), or the key of the tenant with `renamedFrom`, the keys made before still work. The subject has the new name, so what was stored by subject (an owner, a limit, an idempotent answer) is that of another caller: move the owners in the same migration. Remove the old name from the declaration, and the keys made under it stop.
+- **A WebSocket reads a key when it opens.** One whose `principal` is fixed then keeps its caller until it closes, also after the key is revoked: close the connections of a key you revoke.
+- **When a key was last used is not stored,** since that is a write per request. To keep it, give the entity a `lastUsedAt` in its `change` list, and [`patch`](repositories.md) it from the use cases that matter to you, once an hour at most.
+
+### The keys of a tenant
+
+When a scoped repository makes the keys, each one belongs to a tenant. Name the key of the entity that holds it in `tenant`, and a second repository of the entity with no scope, since a key is read before the call has a tenant:
+
+```json
+{
+	"auth": {
+		"jwt": { "secret": { "env": "JWT_SECRET" }, "tenants": "teams" },
+		"apiKey": { "repository": "AllKeys", "tenant": "teamId" }
+	}
+}
+```
+
+The scopes of the key then count in its tenant only: the caller is `{ subject, scopes: [], tenants: { [tenant]: scopes }, claims: { teamId } }`, so [`access.tenant`](#access-per-tenant) refuses it in another, and `access.context` can fill the tenant of the call with `"claims.teamId"`. A key made in a scoped repository has its tenant in its digest. So a reader without `tenant` refuses it with a 401, in any program over the same store, and its scopes never count everywhere; and a key whose row is moved to another tenant stops. `tenant` cannot be in the `change` list of the entity: a key made in a repository with no scope counts in the tenant its row names. An application that also holds the scoped repository is told sooner, since its output is refused when it is built. `AllKeys` needs `findById` alone, and nothing should be served over it.
+
+### Keys in other outputs
+
+`apiKeysOf` reads the same keys where the sink has no `auth.apiKey`, as `mcpTools`. `otherwise` gets a request whose credential is not a key:
+
+<!-- docs:code continue -->
+```ts
+import { jwtOf } from "@afora/core/adapters";
+import { apiKeysOf } from "@afora/core/experimental";
+
+const jwt = jwtOf({ secret: { env: "JWT_SECRET" } });
+const keys = apiKeysOf({ repository: Program.repositories.Keys });
+export const authenticator = keys.authenticator({
+	otherwise: jwt.authenticator(),
+});
+```
+
+`keys.verify(key)` gives the caller of one key, or rejects with `Unauthenticated`.

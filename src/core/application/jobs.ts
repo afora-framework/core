@@ -26,13 +26,16 @@ import { frozenJson, type JsonValue } from "../json";
 import type { Issue } from "../parse/types/parse.interface";
 import { sensitivePathOf } from "../record/sensitive";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
+import { isTeam } from "../team/registry";
 import type { ITraceSpan } from "../tracing/tracing";
+import { useCaseOriginOf } from "../use-case/plugin";
 import {
 	CallerSpanKey,
 	CurrentDeliveryKey,
 	type ExecutionScope,
 	ScopeKey,
 } from "../use-case/scope";
+import { locksOf } from "../use-case/steps/locks";
 import { everyStep } from "../use-case/steps/nested";
 import {
 	followPath,
@@ -131,6 +134,31 @@ function isQueue(queue: unknown): queue is QueueSettings {
 		(concurrency === undefined ||
 			(Number.isSafeInteger(concurrency) && (concurrency as number) > 0))
 	);
+}
+
+/**
+ * Refuses a job that sends for another team than the use case that enqueues
+ * it: the id it is given would name an invitation of that one.
+ */
+export function checkTeamJobs(
+	useCases: Iterable<Registered>,
+	jobs: ApplicationJobs["jobs"],
+	refuse: (reason: string) => never,
+): void {
+	const teamOf = (UseCase: AnyUseCaseClass) =>
+		useCaseOriginOf(UseCase)?.options.team;
+	for (const { name, value } of useCases) {
+		const options = useCaseOriginOf(value as AnyUseCaseClass)?.options;
+		const run =
+			typeof options?.job === "string" ? jobs.get(options.job) : undefined;
+		if (run === undefined || !isTeam(options?.team)) continue;
+		const other = teamOf(run.useCase);
+		if (isTeam(other) && other !== options?.team) {
+			refuse(
+				`The job "${run.name}" of "${name}" is of the team "${other.name}", and "${name}" of "${options?.team.name}": give each team a job of its own.`,
+			);
+		}
+	}
 }
 
 /** What `jobsOf` reads of an application. */
@@ -278,6 +306,13 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 		if (secret !== undefined) {
 			invalid(
 				`${at} runs "${target.ref}", whose input has the sensitive key "${secret}": the input of a job is stored in clear. Give it the id of what holds the value.`,
+			);
+		}
+		const [lock] =
+			target.operation === undefined ? locksOf([target.useCase]) : [];
+		if (lock !== undefined) {
+			invalid(
+				`${at} runs "${target.ref}" with no transaction, and the lock of "${lock.find}" in ${lock.useCase} needs one: run an operation of a command with transaction: true, as "<Command>.<operation>".`,
 			);
 		}
 		const context = contextOf(at, target, job.context);

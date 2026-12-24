@@ -7,8 +7,10 @@ import { canonicalEntitySchema } from "./entity-schema";
 import { flagOf } from "./graph";
 import { canonicalIdempotency } from "./idempotency";
 import { canonicalJobs } from "./jobs";
+import { canonicalLimits } from "./limits";
 import { type Field, parseField } from "./model";
 import { everyStepOf, withLists } from "./nested-steps";
+import { canonicalDerive } from "./record-derive";
 import { canonicalSchedules } from "./schedules";
 import { type Scope, scopeOf } from "./scope";
 import { canonicalSequence } from "./sequence";
@@ -23,7 +25,9 @@ import {
 	type SpecIssue,
 } from "./spec/types";
 import { canonicalSubscriptions } from "./subscriptions";
+import { canonicalTeams } from "./team";
 import { errorNameOf } from "./use-case";
+import { canonicalView } from "./views";
 
 type Json = Record<string, unknown>;
 
@@ -72,6 +76,7 @@ export function canonicalField(field: Field): Json {
 		...evolution,
 		...(field.optional ? { optional: true } : {}),
 		...(field.list ? { list: { ...field.list } } : {}),
+		...(field.clearable ? { clearable: true } : {}),
 	};
 }
 
@@ -245,6 +250,7 @@ function canonicalRecord(
 		...(sensitive ? { sensitive } : {}),
 		...(unique ? { unique } : {}),
 		...(change ? { change } : {}),
+		...canonicalDerive(value),
 		...(plugins ? { plugins } : {}),
 		...(Object.keys(events).length > 0 ? { events } : {}),
 		...(entity &&
@@ -360,6 +366,10 @@ function canonicalStep(step: unknown): unknown {
 	if (Object.hasOwn(copy, "run") && copy.params !== undefined) {
 		copy.params = canonicalBlueprintRef(copy.params) as Json;
 	}
+	if (Object.hasOwn(copy, "run") && copy.returns !== undefined) {
+		const field = parseField(copy.returns, [], []);
+		if (field) copy.returns = canonicalField(field);
+	}
 	return copy;
 }
 
@@ -385,7 +395,7 @@ function canonicalGenericOptions(options: Json): Json {
 }
 
 /**
- * The `route`, `access` and `idempotent` of a use case as `useCaseOf` keeps them: the
+ * The `route`, `access`, `idempotent` and `limits` of a use case as `useCaseOf` keeps them: the
  * method and the header names in lower case, the keys in one order, and no
  * `public: false` nor `idempotent: false`.
  */
@@ -432,6 +442,7 @@ function canonicalRouting(value: Json): Json {
 	if (value.idempotent !== undefined && value.idempotent !== false) {
 		out.idempotent = value.idempotent;
 	}
+	if (value.limits !== undefined) out.limits = canonicalLimits(value.limits);
 	if (value.versioned !== undefined && value.versioned !== false) {
 		out.versioned = value.versioned;
 	}
@@ -619,8 +630,12 @@ export function normalizeComplete(
 	if (delivery !== undefined) out.delivery = delivery;
 	const idempotency = canonicalIdempotency(spec.idempotency);
 	if (idempotency !== undefined) out.idempotency = idempotency;
-	Object.assign(out, canonicalJobs(spec), canonicalSchedules(spec));
-	Object.assign(out, canonicalJobs(spec));
+	Object.assign(
+		out,
+		canonicalJobs(spec),
+		canonicalSchedules(spec),
+		canonicalTeams(spec),
+	);
 	const subscriptions = canonicalSubscriptions(spec.subscriptions);
 	if (subscriptions !== undefined) out.subscriptions = subscriptions;
 	// Services by name in order; a service of the catalog without empty options.
@@ -671,6 +686,8 @@ export function normalizeComplete(
 							name,
 							canonicalRecord(name, value, collection === "entities", scope),
 						];
+					case "views":
+						return [name, canonicalView(value)];
 					case "exceptions":
 						return [name, canonicalException(name, value)];
 					case "useCases":
@@ -796,6 +813,16 @@ export function compactSpec(normalized: Spec): Spec {
 			if (isObject(value)) value.fields = compactFields(value.fields);
 		}
 	}
+	for (const view of Object.values(isObject(spec.views) ? spec.views : {})) {
+		if (!isObject(view) || !isObject(view.fields)) continue;
+		for (const given of Object.values(view.fields)) {
+			if (!isObject(given)) continue;
+			if (isObject(given.params)) {
+				given.params.fields = compactFields(given.params.fields);
+			}
+			if (isObject(given.returns)) given.returns = compactField(given.returns);
+		}
+	}
 	if (isObject(spec.commands)) {
 		for (const value of Object.values(spec.commands)) {
 			if (isObject(value) && isObject(value.context)) {
@@ -816,6 +843,9 @@ export function compactSpec(normalized: Spec): Spec {
 			for (const { step } of everyStepOf(implementation)) {
 				if (isObject(step.params)) {
 					step.params.fields = compactFields(step.params.fields);
+				}
+				if (Object.hasOwn(step, "run") && isObject(step.returns)) {
+					step.returns = compactField(step.returns);
 				}
 			}
 		}

@@ -6,6 +6,7 @@ import {
 	type UseCaseIds,
 	useCaseIdsOf,
 } from "@afora/codegen";
+import { deriveViewOf } from "./derive-view";
 import { sequencesViewOf } from "./sequence-view";
 
 type Json = Record<string, unknown>;
@@ -20,6 +21,7 @@ interface UseCaseFacts {
 	readonly route?: Json;
 	readonly access?: Json;
 	readonly idempotent?: true;
+	readonly limits?: readonly unknown[];
 	readonly input?: readonly string[];
 	readonly ids?: UseCaseIds;
 	/** Hand-written, depends on no repository, use case or service, and on an environment. */
@@ -53,9 +55,14 @@ function idViewOf(strategy: IdStrategy): EntityIdView {
 
 /** The declarations of a project the view is made of. */
 interface ProjectFacts {
-	readonly jobViews: Pick<ProjectView, "queues" | "jobs" | "schedules">;
+	readonly namedViews: Pick<
+		ProjectView,
+		"queues" | "jobs" | "schedules" | "teams"
+	>;
 	readonly name?: string;
 	readonly entities: Readonly<Record<string, Json>>;
+	/** The views, as the spec writes them. */
+	readonly views: Readonly<Record<string, unknown>>;
 	readonly repositories: Readonly<Record<string, Json>>;
 	readonly useCases: Readonly<Record<string, UseCaseFacts>>;
 	/** Command name -> operation name -> use case name. */
@@ -131,9 +138,17 @@ export interface ProjectView {
 		readonly fields: readonly string[];
 		/** The numbers `create` assigns, by key, with the key each is counted by (`null` for none). */
 		readonly sequences?: Readonly<Record<string, string | null>>;
+		/** The keys filled when a new entity leaves them out, with the key each is copied from (`null` for a function). */
+		readonly derive?: Readonly<Record<string, string | null>>;
 		readonly plugins: readonly string[];
 		/** How its id is made (`entities.<Name>.id`), and its type on the wire. */
 		readonly id: EntityIdView;
+	}[];
+	/** What responses show of an entity, a record or a blueprint; left out when it declares none. */
+	readonly views?: readonly {
+		readonly name: string;
+		readonly of: string;
+		readonly fields: readonly string[];
 	}[];
 	readonly repositories: readonly {
 		readonly name: string;
@@ -148,6 +163,8 @@ export interface ProjectView {
 	readonly jobs?: readonly NamedView[];
 	/** What enqueues its jobs by itself, and when; left out when it declares none. */
 	readonly schedules?: readonly NamedView[];
+	/** Who is in a tenant and with which role; left out when it declares none. */
+	readonly teams?: readonly NamedView[];
 	readonly operations: readonly {
 		readonly id: string;
 		readonly command: string;
@@ -165,13 +182,14 @@ export interface ProjectView {
 		readonly route?: Json;
 		readonly access?: Json;
 		readonly idempotent?: true;
+		readonly limits?: readonly unknown[];
 	}[];
 	readonly outputs: readonly {
 		readonly name: string;
 		readonly sink?: string;
 		readonly basePath?: string;
 		readonly docs?: string;
-		/** `auth.jwt` when the sink options hold it; hooks are code, which this view cannot see into. */
+		/** `auth.jwt`, `auth.apiKey` or both, when the sink options hold them; hooks are code, which this view cannot see into. */
 		readonly authentication: string;
 		/** The sink was given hooks in code (an authenticator, middlewares): read from an application only. */
 		readonly hooks?: true;
@@ -222,6 +240,13 @@ function trimDashes(text: string): string {
 	return text.slice(start, end);
 }
 
+/** What the `auth` of a sink reads the caller from: a token, an API key or either. */
+const readersOf = (auth: unknown): string =>
+	["jwt", "apiKey"]
+		.filter((reader) => isObject(auth) && auth[reader] !== undefined)
+		.map((reader) => `auth.${reader}`)
+		.join(" or ") || "auth";
+
 /** `changePassword` -> `change-password`, as the sinks do. */
 export function kebab(text: string): string {
 	return trimDashes(
@@ -245,8 +270,8 @@ function accessText(access: Json | undefined): string {
 	return parts.join("; ");
 }
 
-/** The `queues`, `jobs` and `schedules` of a spec or a description, when there are any. */
-function jobViewsOf(source: Json): ProjectFacts["jobViews"] {
+/** The `queues`, `jobs`, `schedules` and `teams` of a spec or a description, when there are any. */
+function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 	const views = (declared: unknown): NamedView[] =>
 		Object.entries(isObject(declared) ? declared : {}).map(
 			([name, settings]) => {
@@ -258,10 +283,12 @@ function jobViewsOf(source: Json): ProjectFacts["jobViews"] {
 	const queues = views(source.queues);
 	const jobs = views(source.jobs);
 	const schedules = views(source.schedules);
+	const teams = views(source.teams);
 	return {
 		...(queues.length > 0 ? { queues } : {}),
 		...(jobs.length > 0 ? { jobs } : {}),
 		...(schedules.length > 0 ? { schedules } : {}),
+		...(teams.length > 0 ? { teams } : {}),
 	};
 }
 
@@ -386,6 +413,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				...(known?.route ? { route: known.route } : {}),
 				...(known?.access ? { access: known.access } : {}),
 				...(known?.idempotent ? { idempotent: true as const } : {}),
+				...(known?.limits ? { limits: known.limits } : {}),
 			});
 		}
 	}
@@ -471,7 +499,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				? { docs: options.docs.path }
 				: {}),
 			authentication: hasAuth
-				? "auth.jwt"
+				? readersOf(options.auth)
 				: sink?.hooks
 					? "not in the sink options; the sink is given hooks in code, which may hold an authenticator"
 					: "not in the sink options (an authenticator hook is code)",
@@ -496,6 +524,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 			name,
 			fields: Object.keys(isObject(entity.fields) ? entity.fields : {}),
 			...sequencesViewOf(entity.fields),
+			...deriveViewOf(entity.derive),
 			plugins: (Array.isArray(entity.plugins) ? entity.plugins : []).map(
 				(plugin) =>
 					typeof plugin === "string"
@@ -504,6 +533,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 			),
 			id: idViewOf(strategyOf(entity.id)),
 		})),
+		...viewsOf(facts.views),
 		repositories: Object.entries(facts.repositories).map(
 			([name, repository]) => ({
 				name,
@@ -516,7 +546,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				...scopeViewOf(repository.scope),
 			}),
 		),
-		...facts.jobViews,
+		...facts.namedViews,
 		operations,
 		outputs,
 		...(facts.subscriptions.length > 0
@@ -525,6 +555,22 @@ function viewOf(facts: ProjectFacts): ProjectView {
 		notes,
 		advice: adviceOf(facts),
 	};
+}
+
+/** `views` of the project: what each is of, and its keys. */
+function viewsOf(declared: Json): Pick<ProjectView, "views"> {
+	const views = Object.entries(declared).flatMap(([name, view]) =>
+		isObject(view) && typeof view.of === "string"
+			? [
+					{
+						name,
+						of: view.of,
+						fields: Object.keys(isObject(view.fields) ? view.fields : {}),
+					},
+				]
+			: [],
+	);
+	return views.length > 0 ? { views } : {};
 }
 
 /** The view of the project an `afora.json` describes. */
@@ -583,6 +629,7 @@ export function projectViewOfSpec(
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
+			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
 			...(fields ? { input: fields } : {}),
 			ids: useCaseIdsOf(spec, name),
 		};
@@ -606,6 +653,9 @@ export function projectViewOfSpec(
 						...(isObject(useCase.access) ? { access: useCase.access } : {}),
 						...(useCase.idempotent === true
 							? { idempotent: true as const }
+							: {}),
+						...(Array.isArray(useCase.limits)
+							? { limits: useCase.limits }
 							: {}),
 						ids: useCaseIdsOf(spec, useCase),
 					};
@@ -655,12 +705,13 @@ export function projectViewOfSpec(
 	return viewOf({
 		...(typeof source.name === "string" ? { name: source.name } : {}),
 		entities: collection("entities") as Record<string, Json>,
+		views: collection("views"),
 		repositories: collection("repositories") as Record<string, Json>,
 		useCases,
 		commands,
 		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
-		jobViews: jobViewsOf(source),
+		namedViews: namedViewsOf(source),
 	});
 }
 
@@ -826,6 +877,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
+			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
 			...(isObject(value.input) ? { input: Object.keys(value.input) } : {}),
 			ids: describedUseCaseIdsOf(source, value),
 		};
@@ -871,6 +923,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			plugins: value.plugins,
 			id: describedStrategyOf(value),
 			versioned: value.versioned,
+			derive: value.derive,
 		};
 	}
 	const repositories: Record<string, Json> = {};
@@ -887,12 +940,17 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 	return viewOf({
 		...(typeof source.name === "string" ? { name: source.name } : {}),
 		entities,
+		views: Object.fromEntries(
+			Object.entries(collection("blueprints")).flatMap(([name, value]) =>
+				isObject(value) && isObject(value.view) ? [[name, value.view]] : [],
+			),
+		),
 		repositories,
 		useCases,
 		commands,
 		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
-		jobViews: jobViewsOf(source),
+		namedViews: namedViewsOf(source),
 	});
 }
 
@@ -967,6 +1025,11 @@ export function projectDifferences(
 		file.entities,
 	)) {
 		if (!inApp || !inFile) continue;
+		if (canonical(inApp.derive) !== canonical(inFile.derive)) {
+			differences.push(
+				`The entity "${inApp.name}" derives ${shown(inApp.derive)} in the application and ${shown(inFile.derive)} in afora.json.`,
+			);
+		}
 		if (inApp.id.strategy !== inFile.id.strategy) {
 			differences.push(
 				`The entity "${inApp.name}" makes its id with ${inApp.id.strategy} (${inApp.id.wire} on the wire) in the application and with ${inFile.id.strategy} (${inFile.id.wire}) in afora.json.`,
@@ -995,6 +1058,7 @@ export function projectDifferences(
 		["queue", "queues"],
 		["job", "jobs"],
 		["schedule", "schedules"],
+		["team", "teams"],
 		["subscription", "subscriptions"],
 	] as const) {
 		for (const [inApp, inFile] of names<{ readonly name: string }>(
@@ -1021,6 +1085,7 @@ export function projectDifferences(
 			"route",
 			"access",
 			"idempotent",
+			"limits",
 		] as const) {
 			if (canonical(inApp[key]) !== canonical(inFile[key])) {
 				differences.push(

@@ -49,6 +49,7 @@ beforeAll(() => {
 					"@afora/core": "src/index.ts",
 					"@afora/core/adapters": "src/adapters.ts",
 					"@afora/core/client": "src/client.ts",
+					"@afora/core/experimental": "src/experimental.ts",
 					"@afora/hono": "packages/hono/src/index.ts",
 					"@afora/drizzle": "packages/drizzle/src/index.ts",
 				}),
@@ -650,5 +651,164 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		// Held everywhere, the scope counts in any tenant.
 		const root = await token(U2, { scopes: ["entries:write"] });
 		expect(await create("other", root)).toBe(200);
+	});
+
+	test("team-members: who is in a team acts by their role, and an owner stays (#643)", async () => {
+		const over = [
+			...frag("team-members"),
+			{
+				useCases: {
+					Join: {
+						generic: "register",
+						repository: "Users",
+						access: { public: true },
+					},
+					RemoveMember: {
+						generic: "teamRemove",
+						repository: "Workspaces",
+						options: { team: "Crew" },
+						access: { context: { userId: "subject" } },
+					},
+					ListMembers: {
+						generic: "list",
+						repository: "TeamMembers",
+						access: {
+							scopes: ["entries:read"],
+							tenant: { context: "workspaceId" },
+						},
+					},
+				},
+				repositories: {
+					TeamMembers: {
+						entity: "Member",
+						scope: { key: "teamId", context: "workspaceId" },
+					},
+				},
+			},
+			{
+				commands: {
+					C: {
+						transaction: true,
+						useCases: {
+							join: "Join",
+							open: "CreateWorkspace",
+							role: "GiveRole",
+							remove: "RemoveMember",
+							list: "ListMembers",
+						},
+					},
+				},
+			},
+			{ outputs: { Api: { commands: ["C"] } } },
+		];
+		expect(specWarnings(specOf(over), {}, CATALOG)).toEqual([]);
+		const call = await serve(over);
+		const join = async (email: string) => {
+			const { body } = await call("POST", "/c/join", {
+				name: "One",
+				email,
+				password: "Str0ng-enough!",
+			});
+			return body.item.id as string;
+		};
+		const [ana, bia] = [await join("ana@x.dev"), await join("bia@x.dev")];
+		const asAna = await token(ana);
+		const opened = await call("POST", "/c/open", { title: "Docs" }, asAna);
+		expect(opened.status).toBe(200);
+		const at = { "x-workspace": opened.body.item.id as string };
+		const role = async (memberId: string, to: string, as?: string) =>
+			(await call("POST", "/c/role", { memberId, role: to }, as, at)).status;
+		expect(await role(ana, "reader")).toBe(401);
+		expect(await role(ana, "reader", await token(bia))).toBe(403);
+		expect(await role(ana, "reader", asAna)).toBe(409);
+		expect(await role(bia, "reader", asAna)).toBe(404);
+		const list = async (as?: string) => call("POST", "/c/list", {}, as, at);
+		expect((await list()).status).toBe(401);
+		expect((await list(await token(bia))).status).toBe(403);
+		const listed = await list(asAna);
+		expect(listed.status).toBe(200);
+		expect(listed.body.items).toHaveLength(1);
+		const leave = await call("POST", "/c/remove", { memberId: ana }, asAna, at);
+		expect(leave.status).toBe(409);
+	});
+
+	test("team-invitations: the link lets in the account of its email, once (#643)", async () => {
+		const sink = sinkOf(["C"]);
+		Object.assign(sink.outputs.Api.pipe[0]?.options as object, {
+			context: { headers: { workspaceId: "x-workspace" } },
+			auth: { jwt: { secret: { env: "JWT_SECRET" } } },
+		});
+		const over = [
+			...frag("team-members", "team-invitations"),
+			{
+				useCases: {
+					SignUp: {
+						generic: "register",
+						repository: "Users",
+						access: { public: true },
+					},
+				},
+				commands: {
+					C: {
+						transaction: true,
+						useCases: {
+							up: "SignUp",
+							open: "CreateWorkspace",
+							invite: "Invite",
+							join: "Join",
+						},
+					},
+				},
+			},
+			sink,
+		];
+		expect(specWarnings(specOf(over), {}, CATALOG)).toEqual([]);
+		const at = `s${scenarios}`;
+		const call = await serve(over, {
+			"src/domain/mail.ts": `export const outbox: { text: string }[] = [];
+export const mail = () => ({
+	send: async (message: { text: string }) => {
+		outbox.push(message);
+	},
+});
+`,
+		});
+		const signUp = async (email: string) => {
+			const { body } = await call("POST", "/c/up", {
+				name: "One",
+				email,
+				password: "Str0ng-enough!",
+			});
+			return token(body.item.id as string);
+		};
+		const [ana, bia, eve] = [
+			await signUp("ana@x.dev"),
+			await signUp("bia@x.dev"),
+			await signUp("eve@x.dev"),
+		];
+		const opened = await call("POST", "/c/open", { title: "Docs" }, ana);
+		const headers = { "x-workspace": opened.body.item.id as string };
+		const invite = (as: string) =>
+			call(
+				"POST",
+				"/c/invite",
+				{ email: "bia@x.dev", role: "reader" },
+				as,
+				headers,
+			);
+		expect((await invite(eve)).status).toBe(403);
+		const invited = await invite(ana);
+		expect(invited.status).toBe(200);
+		expect(invited.body.item).not.toHaveProperty("digest");
+		const { App } = await import(join(dir, at, "src/domain/application.ts"));
+		await App.deliveries.drain();
+		const { outbox } = await import(join(dir, at, "src/domain/mail.ts"));
+		const link = outbox[0].text.match(/#token=(\S+)/)[1];
+		const accept = async (as?: string) =>
+			(await call("POST", "/c/join", { token: link }, as)).status;
+		expect(await accept()).toBe(401);
+		expect(await accept(eve)).toBe(404);
+		expect(await accept(bia)).toBe(200);
+		expect(await accept(bia)).toBe(404);
 	});
 });

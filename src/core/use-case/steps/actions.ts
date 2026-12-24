@@ -1,12 +1,23 @@
-import { isRecordClass } from "../../blueprint/record-field";
-import type { AnyBlueprint } from "../../blueprint/types/blueprint.interface";
+import { fieldOf } from "../../blueprint/callable";
+import { isRecordClass, recordFieldOf } from "../../blueprint/record-field";
+import type {
+	AnyBlueprint,
+	BlueprintField,
+} from "../../blueprint/types/blueprint.interface";
 import type { JobEnqueueOptions } from "../../delivery/job";
-import type { Issue } from "../../parse/types/parse.interface";
+import type { Issue, ParseResult } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
+import { isCallerReader } from "../caller";
 import { InvalidUseCaseStep } from "../exceptions";
+import type { Principal } from "../types/access.interface";
+import { invalidUseCaseValue } from "../use-case";
+import { runChange } from "./change";
 import { evaluateExpression, pointerOf } from "./expression";
 import type { StepHost } from "./host";
+import { includeOptionsOf, lacksIncludes } from "./includes";
+import { isStepOf } from "./kind";
 import type { StepOutput, StepPosition } from "./list";
+import { runPatchStep } from "./patch";
 import type { StepExpression } from "./types/expression.interface";
 
 /** A step as `useCaseOf` checked it. */
@@ -102,6 +113,36 @@ function parsedArgs(
 	return keys.map((key) => value[key]);
 }
 
+interface ParsedField {
+	safeParse(value: unknown): ParseResult<unknown>;
+}
+
+/** What the function of a `run` gave, checked by its `returns` and handled by it. */
+function parsedResult(
+	returns: unknown,
+	given: unknown,
+	invalid: (reason: string, code: string, issues?: readonly Issue[]) => never,
+): unknown {
+	const field = fieldOf(returns as BlueprintField);
+	const held = recordFieldOf(field);
+	if (held?.optional && given === undefined) return undefined;
+	// By the method of the field, so that the steps do not load the parser.
+	const parsed = (held?.record ?? (field as ParsedField)).safeParse(given);
+	if (parsed.issues === undefined) return parsed.value;
+	const { issues } = parsed;
+	const [first] = issues;
+	const at = first?.path.length ? ` "${first.path.join(".")}"` : "";
+	const more = issues.length > 1 ? ` (and ${issues.length - 1} more)` : "";
+	return invalid(
+		`the result${at} ${first?.message}${more}.`,
+		"invalid_result",
+		issues,
+	);
+}
+
+/** Runs `run` so that what it did can be undone, with the names in scope as they were. */
+type StepRunner = <Result>(run: () => Promise<Result>) => Promise<Result>;
+
 /** What a step reads while it runs: the same for whatever runs the list. */
 export interface StepFrame {
 	readonly useCaseName: string;
@@ -113,13 +154,19 @@ export interface StepFrame {
 	/** What an `enqueue` step stores a job with (see `stepHostOf`). */
 	readonly enqueue: StepHost["enqueue"] | undefined;
 	/** Runs a step that may run again (see `stepHostOf`). */
-	readonly attempt?: StepHost["attempt"] | undefined;
+	readonly attempt?: StepRunner | undefined;
 	/** Why no step may run again now, if so (see `stepHostOf`). */
 	readonly retryRefusal?: StepHost["retryRefusal"] | undefined;
+	/** Runs the list of a `try` (see `stepHostOf`). */
+	readonly guarded?: StepRunner | undefined;
+	/** Why no list of a `try` can be undone now, if so (see `stepHostOf`). */
+	readonly tryRefusal?: StepHost["tryRefusal"] | undefined;
 	/** Runs a step in a span, when the call is traced (see `stepHostOf`). */
 	readonly trace?: StepHost["trace"];
 	/** Whether the caller holds a scope, in the tenant of `access.tenant` when the use case declares it. */
 	readonly holds: (scope: unknown) => boolean;
+	/** Who calls, for the `run` of a standard use case that reads it (see `readsCaller`). */
+	readonly caller?: () => Principal | undefined;
 }
 
 /** What throws that the step at `position` of `useCaseName` cannot run, while it runs. */
@@ -148,13 +195,21 @@ export function invalidStepOf(
 /**
  * Runs `step`, at `position`, and gives what its `as` binds, in an
  * object: a promise that resolves with a record would call a `then` of it.
- * Every step but `return`, `cases` and `each`, which say what runs next and belong to
- * `enterStep`.
+ * Every step but `return`, `cases`, `each` and `try`, which say what runs next
+ * and belong to `enterStep`.
  */
 export async function runStep(
 	step: Step,
 	position: StepPosition,
-	{ useCaseName, context, dependencies, value, enqueue, holds }: StepFrame,
+	{
+		useCaseName,
+		context,
+		dependencies,
+		value,
+		enqueue,
+		holds,
+		caller,
+	}: StepFrame,
 ): Promise<StepOutput> {
 	const invalid = invalidStepOf(useCaseName, position);
 	const list = (raw: unknown): unknown[] => {
@@ -171,16 +226,33 @@ export async function runStep(
 		return resolved as Record<string, unknown>;
 	};
 
+	if (Object.hasOwn(step, "patch")) {
+		return { result: await runPatchStep(step, dependencies, value) };
+	}
 	if (Object.hasOwn(step, "find")) {
 		const [repository, action] = (step.find as string).split(".") as [
 			string,
 			string,
 		];
 		const methods = dependencies[repository] as Record<string, Method>;
+		if (step.include !== undefined) {
+			const [query] = list(step.args);
+			const result = await (methods[action] as Method).call(methods, query, {
+				...includeOptionsOf(step.include, dependencies, value),
+				...(step.lock === true ? { lock: true } : {}),
+			});
+			if (lacksIncludes(result)) {
+				invalid(
+					`"${step.find}" gave an entity without its include: what replaces the read gives { entity, ... } too.`,
+				);
+			}
+			return { result };
+		}
 		return {
 			result: await (methods[action] as Method).call(
 				methods,
 				...list(step.args),
+				...(step.lock === true ? [{ lock: true }] : []),
 			),
 		};
 	}
@@ -260,21 +332,10 @@ export async function runStep(
 	}
 	if (Object.hasOwn(step, "change")) {
 		const record = target("change");
-		const namespace = record.change as Record<string, Method> | undefined;
-		const key = step.key as string;
-		if (
-			typeof namespace !== "object" ||
-			namespace === null ||
-			typeof namespace[key] !== "function"
-		) {
-			invalid(`"${key}" is not a change key of the record.`);
-		}
-		const changed = value(step.value);
-		if (step.ifPresent === true && changed === undefined) {
-			return { result: record, skipped: true };
-		}
-		await (namespace as Record<string, Method>)[key]?.(changed);
-		return { result: record };
+		const changed = await runChange(step, record, value, invalid, (issues) =>
+			invalidUseCaseValue(issues, useCaseName, "input"),
+		);
+		return changed ? { result: record } : { result: record, skipped: true };
 	}
 	if (Object.hasOwn(step, "invoke")) {
 		const record = target("invoke");
@@ -284,6 +345,24 @@ export async function runStep(
 		}
 		return {
 			result: await (record[method] as Method).apply(record, list(step.args)),
+		};
+	}
+	if (Object.hasOwn(step, "service")) {
+		const [key, method] = (step.service as string).split(".") as [
+			string,
+			string,
+		];
+		const service = dependencies[key] as Record<string, Method> | undefined;
+		const called = service?.[method];
+		if (
+			typeof called !== "function" ||
+			called ===
+				(Function.prototype as unknown as Record<string, Method>)[method]
+		) {
+			invalid(`The service "${key}" has no "${method}" method.`);
+		}
+		return {
+			result: await (called as Method).call(service, ...list(step.args)),
 		};
 	}
 	if (Object.hasOwn(step, "call")) {
@@ -317,18 +396,38 @@ export async function runStep(
 	if (Object.hasOwn(step, "run")) {
 		const fn = step.fn as Method;
 		const args = list(step.args);
+		const given = await fn(
+			...(step.params === undefined
+				? args
+				: parsedArgs(step.params as AnyBlueprint, args, invalid)),
+			isCallerReader(fn)
+				? { context, dependencies, principal: caller?.() }
+				: { context, dependencies },
+		);
 		return {
-			result: await fn(
-				...(step.params === undefined
-					? args
-					: parsedArgs(step.params as AnyBlueprint, args, invalid)),
-				{ context, dependencies },
+			result:
+				step.returns === undefined
+					? given
+					: parsedResult(step.returns, given, invalid),
+		};
+	}
+	if (Object.hasOwn(step, "increment")) {
+		const methods = dependencies[step.increment as string] as Record<
+			string,
+			Method
+		>;
+		return {
+			result: await (methods.increment as Method).call(
+				methods,
+				value(step.id),
+				value(step.by),
+				step.create === undefined ? undefined : { create: value(step.create) },
 			),
 		};
 	}
 	// create, update, delete or restore
 	const action = ["create", "update", "delete", "restore"].find((kind) =>
-		Object.hasOwn(step, kind),
+		isStepOf(step, kind),
 	) as string;
 	const methods = dependencies[step[action] as string] as Record<
 		string,

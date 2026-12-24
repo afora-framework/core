@@ -1,5 +1,6 @@
 import { type ProjectView, projectViewOfDescription } from "./project-view";
 import { isObject, objects, strings } from "./receipt";
+import { createIn } from "./step-kind";
 
 /**
  * What `afora_probe` asks of a running application, from what the
@@ -435,7 +436,9 @@ class Probe {
 							strings(step.args).length > 0
 							? []
 							: [step.args]
-						: [];
+						: typeof step.patch === "string"
+							? [step.where]
+							: [];
 			return textsIn(compared).some((text) => reads.has(text));
 		});
 		if (!holds && ownerInput === undefined) return;
@@ -762,8 +765,9 @@ class Probe {
 
 	/** The entity an operation creates. */
 	#makes(operation: Operation): string | undefined {
-		for (const { create } of operation.steps) {
-			if (typeof create === "string") return this.#entityOf(operation, create);
+		for (const step of operation.steps) {
+			const create = createIn(step);
+			if (create !== undefined) return this.#entityOf(operation, create);
 		}
 		return undefined;
 	}

@@ -6,6 +6,7 @@ import type {
 } from "../blueprint/types/blueprint.interface";
 import { Kind } from "../symbols/kind";
 import { RESERVED_RECORD_KEYS } from "./abstract-record";
+import { type DerivedSource, derivedSourcesOf } from "./derived-keys";
 import { InvalidRecordPlugin, RecordPluginConflict } from "./exceptions";
 import type {
 	AnyRecordPlugin,
@@ -170,6 +171,26 @@ function membersOf(Record: AnyRecordClass, name: string): PluginInternals {
 	return { descriptors: Object.freeze(descriptors), hooks };
 }
 
+const keeping = new WeakSet<object>();
+
+/**
+ * Says that only `plugin` opens its keys to change: an entity that lists in
+ * `change` one the plugin does not is refused, since an input would then take
+ * it. @internal
+ */
+export function keepPluginKeys<Plugin extends AnyRecordPlugin>(
+	plugin: Plugin,
+): Plugin {
+	keeping.add(plugin);
+	return plugin;
+}
+
+/** The keys of `plugin` that no entity may list in `change`. @internal */
+export const keptKeysOf = (plugin: AnyRecordPlugin): readonly string[] =>
+	keeping.has(plugin)
+		? plugin.keys.filter((key) => !plugin.options.change.includes(key))
+		: [];
+
 /**
  * A plugin of the record class `Record`, named `name`: the records and
  * entities that declare it in `options.plugins` get the keys of its
@@ -276,6 +297,7 @@ export interface AppliedPlugins {
 	readonly sensitive: readonly string[];
 	readonly unique: readonly string[];
 	readonly change: readonly string[];
+	readonly derive: ReadonlyMap<string, DerivedSource>;
 	readonly descriptors: Readonly<Record<string, PropertyDescriptor>>;
 	readonly hooks: readonly RecordPluginHook[];
 }
@@ -375,6 +397,9 @@ export function applyPlugins(
 		sensitive: flat.flatMap((plugin) => plugin.options.sensitive),
 		unique: flat.flatMap((plugin) => plugin.options.unique),
 		change: flat.flatMap((plugin) => plugin.options.change),
+		derive: new Map(
+			flat.flatMap((plugin) => [...derivedSourcesOf(plugin.record)]),
+		),
 		descriptors,
 		hooks: Object.freeze(hooks),
 	};

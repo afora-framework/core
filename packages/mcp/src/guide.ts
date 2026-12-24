@@ -11,7 +11,7 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
 1. \`afora_spec_read\`: the current spec; with \`about\`, one part.
 2. \`afora_catalog\`: the names you can use, by section; with \`about\`, what one is. Do not guess names.
 3. A new application: \`afora_spec_write\` with the whole spec, once. It also sets top-level keys (\`provider\`,
-   \`providers\`, \`services\`, \`log\`, \`publishers\`, \`delivery\`, \`idempotency\`, \`queues\`, \`jobs\`, \`schedules\`).
+   \`providers\`, \`services\`, \`log\`, \`publishers\`, \`delivery\`, \`idempotency\`, \`queues\`, \`jobs\`, \`schedules\`, \`teams\`).
    A change: \`afora_spec_upsert\` with \`ops\`, all in one call, or **one declaration at a time**, each after what it references.
    Restore what \`guarantees.lost\` lists, unless meant.
    Each write validates the whole spec, and an invalid one is not written: fix what \`issues\` says and retry.
@@ -39,9 +39,9 @@ It is derived when the spec is read, and \`afora_spec_read\` \`{ "derived": true
   against a limit, a balance: the command that holds it sets \`transaction: true\` (per command: set it on each command that holds
   the use case; a derived one gets it where the provider is known to isolate). It holds as far as the provider isolates: in
   memory and synchronous SQLite (\`bun:sqlite\`, \`better-sqlite3\`) run transactions one at a time, so
-  the read and the write cannot interleave; Postgres and MySQL (Drizzle) run them at the database's default isolation, which
-  lets two calls read the same count, so there the race must hit a unique key (one row per seat) or the use case goes in code;
-  an asynchronous SQLite driver (libsql) is held like Postgres and MySQL; DynamoDB has no transactions and refuses the flag. The validator warns: \`read_then_write_without_transaction\` comes back in \`warnings\`,
+  the read and the write cannot interleave; Postgres (Drizzle) runs them at the database's default isolation, which
+  lets two calls read the same count, so there the \`find\` of the parent row takes \`"lock": true\`, or the race must hit a unique key;
+  an asynchronous SQLite driver (libsql) needs the unique key; DynamoDB has no transactions and refuses the flag. The validator warns: \`read_then_write_without_transaction\` comes back in \`warnings\`,
   and \`valid\` stays true, so read them.
 - **Compare in order with \`ensure\`.** \`ensure\` takes exists | absent | true | false | holds | equals | notEquals | lessThan | atMost |
   atLeast | greaterThan; the comparisons take \`other\`, and the last four (<, <=, >=, >) two finite numbers or two Dates,

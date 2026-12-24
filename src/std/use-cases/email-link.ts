@@ -1,5 +1,4 @@
-import { Type } from "typebox";
-import { fieldOf } from "../../core/blueprint/callable";
+import { digestOfSecret, isSecret, newSecret } from "../../core/auth/secret";
 import { optionalOf } from "../../core/blueprint/optional";
 import { currentTime } from "../../core/clock";
 import {
@@ -8,8 +7,8 @@ import {
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
 import { Exception } from "../../core/exception/exception";
-import { isProperty } from "../../core/property/is-property";
-import { propertyOf } from "../../core/property/property";
+import { derivedSourcesOf } from "../../core/record/derived-keys";
+import { ownInputOf } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import {
 	RepositoryConcurrencyConflict,
@@ -28,15 +27,16 @@ import { isPlain } from "../../core/use-case/steps/references";
 import { useCaseTargetOf } from "../../core/use-case/target";
 import type {
 	UseCaseCompilation,
-	UseCaseFieldPlan,
 	UseCaseTargetInfo,
 } from "../../core/use-case/types/plugin.interface";
 import type { UseCaseDependency } from "../../core/use-case/use-case";
 import { Email } from "../properties/contact";
 import { BooleanProperty, StringProperty } from "../properties/primitives";
 import { DateTime } from "../properties/time";
+import { attemptsContextOf, attemptsOf } from "./attempts";
 import {
 	isNotFound,
+	liveOf,
 	type RunOptions,
 	recordVerifier,
 	refuseIdempotent,
@@ -44,6 +44,15 @@ import {
 	signedInOf,
 	tokensOf,
 } from "./auth";
+import { builtFrom } from "./derived";
+import {
+	failureOf,
+	type MailSender,
+	messageOf,
+	pageOf,
+	Secret,
+	timeOf,
+} from "./sent-link";
 import {
 	checkOptions,
 	distinct,
@@ -60,7 +69,7 @@ import type {
 	EmailLinkSendMaker,
 	EmailLinkStartMaker,
 } from "./types";
-import { noVerifiedInInput } from "./verified";
+import { holdsPassword, propertyNameOf, verifiedOf } from "./verified";
 
 /**
  * The cookie that ties a link to the browser that asked for it. `__Host-`
@@ -92,42 +101,13 @@ const SUBJECT = "Your sign-in link";
 const TEXT =
 	"Open this link to sign in:\n\n{link}\n\nIt works once, for a short time, and only in the browser where you asked for it. If you did not ask for it, ignore this message.";
 
-/** A text no answer, log or description shows: the two secrets of a link. */
-const Secret = propertyOf({
-	name: "secret",
-	schema: Type.String(),
-	default: "demo",
-	sensitive: true,
-});
-
-/** 32 bytes in base64url, as `newSecret` writes them. */
-const SECRET = /^[A-Za-z0-9_-]{43}$/;
-
-/** 32 random bytes of Web Crypto: never the source of `configure({ random })`, which may be seeded. */
-function newSecret(): string {
-	const bytes = crypto.getRandomValues(new Uint8Array(32));
-	return btoa(String.fromCharCode(...bytes))
-		.replaceAll("+", "-")
-		.replaceAll("/", "_")
-		.replaceAll("=", "");
-}
-
-/** What is stored of a secret: its SHA-256, for one use and one entity. */
-async function digestOf(
+/** What is stored of a secret, for one use and one entity. */
+const digestOf = (
 	use: "token" | "browser",
 	entityName: string,
 	secret: string,
-): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(`email-link:${use}:${entityName}:${secret}`),
-	);
-	return [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
-}
+): Promise<string> => digestOfSecret(`email-link:${use}:${entityName}`, secret);
 
-const timeOf = (value: unknown): number => new Date(value as string).getTime();
 const textOf = (time: number): string => new Date(time).toISOString();
 
 type Row = Readonly<Record<string, unknown>>;
@@ -158,12 +138,6 @@ const isTaken = (error: unknown): boolean =>
 /** Whether a write was refused because another one changed the row since it was read. */
 const isConflict = (error: unknown): boolean =>
 	error instanceof Exception && error.is(RepositoryConcurrencyConflict);
-
-/** The property of the field of `plan`, by name. */
-function propertyNameOf(plan: UseCaseFieldPlan): string | undefined {
-	const property = fieldOf(plan.field);
-	return isProperty(property) ? property.type.name : undefined;
-}
 
 /**
  * What the three use cases need of the entity: no tenant, since nothing says
@@ -236,58 +210,6 @@ function linksOf(
 	return given as AnyRepository;
 }
 
-/** Whether the entity keeps a password, which someone else may have chosen. */
-const holdsPassword = (target: UseCaseTargetInfo): boolean =>
-	hasPlugin(target.entity, "authenticatable") ||
-	target.fields.some((plan) =>
-		["password", "plainPassword"].includes(propertyNameOf(plan) ?? ""),
-	);
-
-/**
- * The option `verified`, checked: the key that holds the email the owner of
- * the account proved to have. It is needed when an account may be in the
- * name of an email its owner does not have: one that keeps a password, made
- * by a register anyone may call, or one whose email may change.
- */
-function verifiedOf(
-	target: UseCaseTargetInfo,
-	options: Options,
-	by: string,
-): string | undefined {
-	const { verified } = options;
-	if (verified === undefined) {
-		if (holdsPassword(target)) {
-			return target.unavailable(
-				'its entity keeps a password, and whoever registered it may not have the email: name in the option verified the key that holds the proven email (verified: "verifiedEmail")',
-			);
-		}
-		if (target.changeKeys.includes("email")) {
-			return target.unavailable(
-				'the email of its entity may change to one its owner does not have: name in the option verified the key that holds the proven email (verified: "verifiedEmail")',
-			);
-		}
-		return undefined;
-	}
-	if (typeof verified !== "string") {
-		return target.unavailable(
-			"the option verified must name a key of the entity",
-		);
-	}
-	const plan = target.field(verified);
-	if (
-		verified === "email" ||
-		!plan.optional ||
-		!plan.sensitive ||
-		propertyNameOf(plan) !== "email"
-	) {
-		return target.unavailable(
-			`verified "${verified}" must be an optional key of the email property, sensitive (sensitive: ["${verified}"]), so that update never takes it as input: it holds the email that was proven, not a yes or no`,
-		);
-	}
-	noVerifiedInInput(target, "verified", [verified], by);
-	return verified;
-}
-
 /** Whether a link sent to `email` signs in to `account`. */
 const opensFor = (
 	account: Row,
@@ -334,9 +256,11 @@ function createOf(
 			target.unavailable(`create.values.${key} is the email that was proven`);
 		}
 	}
+	const derived = derivedSourcesOf(target.entity);
 	const missing = target.fields.filter(
 		(plan) =>
 			!plan.optional &&
+			!derived.has(plan.key) &&
 			plan.key !== "email" &&
 			!Object.hasOwn(values, plan.key) &&
 			(plan.identity
@@ -421,6 +345,7 @@ export const emailLinkStart = useCasePluginOf<
 		checkOptions(target, options, [
 			"job",
 			"expiresIn",
+			"attempts",
 			"before",
 			"dependencies",
 			"throws",
@@ -435,8 +360,11 @@ export const emailLinkStart = useCasePluginOf<
 		}
 		const life = lifeOf(target, options);
 		const hooks = hooksOf(target, options);
+		const meta = metaOf(target, options, "EmailLinkStart");
+		const attempts = attemptsOf(target, options, meta.name as string);
 		return {
-			...metaOf(target, options, "EmailLinkStart"),
+			...meta,
+			...attemptsContextOf(attempts),
 			postOnly: true,
 			route: routeOf(target, options, "setCookie", {
 				name: COOKIE,
@@ -449,8 +377,9 @@ export const emailLinkStart = useCasePluginOf<
 			blueprint: fields(() => ({ email: target.field("email").field })),
 			response: fields(() => ({ [BROWSER]: Secret })),
 			dependencies: joinDependencies(target, {}, hooks),
-			errors: distinct(...hooks.throws),
+			errors: distinct(...attempts.errors, ...hooks.throws),
 			steps: [
+				...attempts.take,
 				...hooks.before(),
 				{
 					run: "newBrowser",
@@ -483,91 +412,6 @@ export const emailLinkStart = useCasePluginOf<
 	},
 });
 
-/** The page a link opens: absolute, over https (http on this machine only), without credentials or a fragment. */
-function pageIssue(url: unknown): string | undefined {
-	const wrong =
-		"must be an absolute https URL (http only for localhost), without credentials or a fragment";
-	if (typeof url !== "string" || !URL.canParse(url)) return wrong;
-	const { protocol, hostname, username, password } = new URL(url);
-	const local = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
-	return (protocol === "https:" || (protocol === "http:" && local)) &&
-		username === "" &&
-		password === "" &&
-		!url.includes("#")
-		? undefined
-		: wrong;
-}
-
-/** The option `url`, checked, as a function that reads the variable of `{ env }` when a link is made. */
-function pageOf(target: UseCaseTargetInfo, options: Options): () => string {
-	const { url } = options;
-	if (
-		isPlain(url) &&
-		Object.keys(url).join() === "env" &&
-		typeof url.env === "string" &&
-		url.env !== ""
-	) {
-		const name = url.env;
-		return () => {
-			const value = (
-				globalThis as {
-					process?: { env?: Record<string, string | undefined> };
-				}
-			).process?.env?.[name];
-			const issue = pageIssue(value);
-			return issue === undefined
-				? (value as string)
-				: target.unavailable(`the environment variable ${name} ${issue}`);
-		};
-	}
-	const issue = pageIssue(url);
-	if (issue !== undefined) {
-		return target.unavailable(
-			`the option url ${issue}, or { env } naming the variable that holds it: it is configuration, never the host of a request`,
-		);
-	}
-	return () => url as string;
-}
-
-/** What the option `mail` gives: only what a link needs of a mail service. */
-interface MailSender {
-	send(message: object): Promise<unknown>;
-}
-
-/** The `from`, `subject` and `text` of the message, checked. */
-function messageOf(target: UseCaseTargetInfo, options: Options) {
-	const { from, subject = SUBJECT, text = TEXT } = options;
-	for (const [key, value] of [
-		["from", from],
-		["subject", subject],
-		["text", text],
-	]) {
-		if (key === "from" && value === undefined) continue;
-		if (typeof value !== "string" || value === "") {
-			target.unavailable(`the option ${key} must be a text that is not empty`);
-		}
-	}
-	if (!(text as string).includes("{link}")) {
-		target.unavailable("the option text must have {link}, where the link goes");
-	}
-	return {
-		...(from === undefined ? {} : { from: from as string }),
-		subject: subject as string,
-		text: text as string,
-	};
-}
-
-/** The name and, when it is a number, the code of a failed send: its message may quote the message sent, which has the token. */
-function failureOf(error: unknown): string {
-	const name =
-		error instanceof Exception
-			? error.name
-			: (error as Error)?.constructor?.name;
-	const code = (error as { readonly details?: { readonly code?: unknown } })
-		?.details?.code;
-	return `${name ?? "Error"}${Number.isInteger(code) ? ` ${code}` : ""}`;
-}
-
 /** Makes a link and sends it, as the job of `emailLinkStart`. */
 export const emailLinkSend = useCasePluginOf<
 	"emailLinkSend",
@@ -598,7 +442,10 @@ export const emailLinkSend = useCasePluginOf<
 		const links = linksOf(target, options, SEND_ACTIONS);
 		const verified = verifiedOf(target, options, meta.name as string);
 		const page = pageOf(target, options);
-		const message = messageOf(target, options);
+		const message = messageOf(target, options, {
+			subject: SUBJECT,
+			text: TEXT,
+		});
 		const { mail, signUp = false } = options;
 		if (!isService(mail)) {
 			return target.unavailable(
@@ -625,7 +472,7 @@ export const emailLinkSend = useCasePluginOf<
 			// A job that ran late, or that was tried until now: the cookie is gone.
 			if (timeOf(expiresAt) <= currentTime()) return;
 			const accounts = dependencies.repository as AccountsRepository;
-			const account = await accounts.findByEmail(email);
+			const account = liveOf(await accounts.findByEmail(email));
 			if (account ? !opensFor(account, email, verified) : !signUp) return;
 			const repository = dependencies.links as LinksRepository;
 			const url = page();
@@ -685,12 +532,16 @@ export const emailLinkSend = useCasePluginOf<
 
 		return {
 			...meta,
-			blueprint: fields(() => ({
-				email: Email,
-				browser: StringProperty,
-				requestedAt: DateTime,
-				expiresAt: DateTime,
-			})),
+			// The payload of its job: the email, which the job cannot do without,
+			// and the digest of the cookie.
+			blueprint: ownInputOf(
+				fields(() => ({
+					email: Email,
+					browser: StringProperty,
+					requestedAt: DateTime,
+					expiresAt: DateTime,
+				})),
+			),
 			response: fields(() => ({ done: BooleanProperty })),
 			dependencies: {
 				repository: target.repository,
@@ -752,7 +603,7 @@ export const emailLinkFinish = useCasePluginOf<
 			browser: string | undefined,
 			{ dependencies }: RunOptions,
 		): Promise<string | undefined> => {
-			if (!SECRET.test(token) || !SECRET.test(browser ?? "")) return undefined;
+			if (!isSecret(token) || !isSecret(browser)) return undefined;
 			const repository = dependencies.links as LinksRepository;
 			const digest = await digestOf("token", target.entityName, token);
 			const link = await repository.findByDigest(digest);
@@ -785,19 +636,28 @@ export const emailLinkFinish = useCasePluginOf<
 			{ dependencies }: RunOptions,
 		): Promise<Row | undefined> => {
 			const repository = dependencies.repository as AccountsRepository;
-			const account = await repository.findByEmail(email);
-			if (account) {
-				return opensFor(account, email, verified) ? account : undefined;
+			const found = await repository.findByEmail(email);
+			if (found) {
+				// One that was deleted still holds the email: none is made for it.
+				const account = liveOf(found);
+				return account && opensFor(account, email, verified)
+					? account
+					: undefined;
 			}
 			if (!values) return undefined;
-			const Entity = target.entity as unknown as new (values: object) => object;
 			try {
 				return await repository.create(
-					new Entity({
-						...structuredClone(values),
-						email,
-						...(verified === undefined ? {} : { [verified]: email }),
-					}),
+					builtFrom(
+						target,
+						{
+							...structuredClone(values),
+							email,
+							...(verified === undefined ? {} : { [verified]: email }),
+						},
+						meta.name,
+						// What the use case sets is never derived from the email.
+						Object.keys(values),
+					),
 				);
 			} catch (error) {
 				// Made by someone else since it was read: not known to be theirs.
@@ -812,11 +672,13 @@ export const emailLinkFinish = useCasePluginOf<
 			...meta,
 			postOnly: true,
 			route: routeOf(target, options, "cookie", COOKIE),
-			blueprint: fields(() => ({
-				token: Secret,
-				// Optional, so that a call without the cookie is refused as any other.
-				[BROWSER]: optionalOf(Secret),
-			})),
+			blueprint: ownInputOf(
+				fields(() => ({
+					token: Secret,
+					// Optional, so that a call without the cookie is refused as any other.
+					[BROWSER]: optionalOf(Secret),
+				})),
+			),
 			response: signedIn.response,
 			dependencies: {
 				repository: target.repository,

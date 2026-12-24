@@ -82,9 +82,25 @@ export interface HttpOptions extends RouteOptions {
 	 * the version the token carries: an access token stops working on the
 	 * next request after a logout everywhere, a password change or a revoked
 	 * role, not when it expires. It costs one read per request. Experimental.
+	 *
+	 * `apiKey` takes the keys `apiKeyCreate` makes, alone or beside `jwt`. A
+	 * credential with the form of a key is read as one, and any other as a
+	 * token. It names a repository as `check` does, with `findById` and
+	 * without a `scope`. The caller is `apiKey:<Entity>:<id>`; a key that is unknown,
+	 * revoked or expired is a 401. It costs one read per request.
+	 * Experimental.
+	 *
+	 * `team` reads what the caller may do in a tenant from the members of a
+	 * team (`teamOf`): `repository` names the one it takes as `members`. For an
+	 * operation with `access.tenant`, the caller holds the scopes of their role
+	 * in the tenant of the call, as it is stored now, and none in a tenant they
+	 * are not in; `jwt.tenants` does not go with it. An API key keeps its own.
+	 * A deleted
+	 * team gives none. It costs two reads of one row, sent together, per call of
+	 * such an operation. Experimental.
 	 */
 	readonly auth?: {
-		readonly jwt: DescribedJwtOptions & {
+		readonly jwt?: DescribedJwtOptions & {
 			readonly header?: string;
 			readonly cookie?: string;
 			/** The claim that holds the scopes of the caller in each tenant (`Principal.tenants`). */
@@ -95,6 +111,26 @@ export interface HttpOptions extends RouteOptions {
 			readonly repository: string;
 			/** The key of the entity that holds its token version: the `token.versionFrom` of `login`. */
 			readonly versionFrom: string;
+		};
+		readonly apiKey?: {
+			/** The name of the repository of the keys, as the application registers it. */
+			readonly repository: string;
+			/**
+			 * The header that brings a key.
+			 *
+			 * @default "authorization" (as `Bearer <key>`)
+			 */
+			readonly header?: string;
+			/**
+			 * The key of the entity that holds the tenant of an API key, whose
+			 * scopes then count in that tenant only. Required when a scoped
+			 * repository makes the keys.
+			 */
+			readonly tenant?: string;
+		};
+		readonly team?: {
+			/** The name of the repository of the members, as the application registers it. */
+			readonly repository: string;
 		};
 	};
 	/**

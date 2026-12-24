@@ -9,6 +9,8 @@ export type IssueCode =
 	| "invalid_type"
 	/** Rejected by a property: its schema or one of its handlers. */
 	| "invalid_value"
+	/** A URL whose host is not public, where `hosts: "public"` asks for one. */
+	| "private_host"
 	/** A key the blueprint does not declare. */
 	| "undeclared_key"
 	/** A list with fewer items than its `minItems`. */

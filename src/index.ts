@@ -52,6 +52,7 @@ export type {
 } from "./core/application/types/application.interface";
 export { blueprintBuilderOf } from "./core/blueprint/blueprint";
 export { blueprintPluginOf } from "./core/blueprint/blueprint-plugin";
+export { clearableOf } from "./core/blueprint/clearable";
 export {
 	InvalidBlueprintValue,
 	InvalidBlueprintVariant,
@@ -157,7 +158,7 @@ export {
 	EntitySettings,
 	EntityUniqueKeys,
 } from "./core/entity/abstract-entity";
-export { entityBuilderOf, isEntity, isEntityClass } from "./core/entity/entity";
+export { entityBuilderOf, isEntityClass } from "./core/entity/entity";
 export type {
 	AnyEntityClass,
 	EntityEvent,
@@ -178,6 +179,7 @@ export {
 	ReservedEntityKey,
 } from "./core/entity/exceptions";
 export { idOf, isIdStrategy, isIdValue } from "./core/entity/id";
+export { isEntity } from "./core/entity/is-entity";
 export { type SequenceOptions, sequenceOf } from "./core/entity/sequence-of";
 export type {
 	DeclaredEntityInstance,
@@ -277,6 +279,7 @@ export { toOpenAPI } from "./core/openapi/openapi";
 export type { JSONSchema } from "./core/openapi/types/json-schema.interface";
 export type {
 	OpenAPIComponents,
+	OpenAPIFieldOptions,
 	OpenAPIOptions,
 	OpenAPISchema,
 } from "./core/openapi/types/openapi.interface";
@@ -389,12 +392,15 @@ export type {
 } from "./core/record/types/plugin.interface";
 export type {
 	DeclaredRecordInstance,
+	DerivedInput,
 	IRecord,
 	MarkedUniqueKey,
 	Masked,
 	RecordChange,
 	RecordChanges,
 	RecordConstructor,
+	RecordDeriveOption,
+	RecordDeriveSource,
 	RecordEffect,
 	RecordEffects,
 	RecordJson,
@@ -409,9 +415,11 @@ export {
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryEntity,
 	InvalidRepositoryIncrement,
+	InvalidRepositoryPatch,
 	InvalidRepositoryQuery,
 	InvalidStoredSchemaVersion,
 	RepositoryConcurrencyConflict,
+	RepositoryDeadlock,
 	RepositoryDeleteRestricted,
 	RepositoryEntityNotFound,
 	RepositoryIsFrozen,
@@ -434,6 +442,11 @@ export type {
 	RepositorySettings,
 } from "./core/repository/repository";
 export { RepositoryOf, repositoryOf } from "./core/repository/repository";
+export type {
+	RepositoryInclude,
+	RepositoryIncludes,
+	WithIncludes,
+} from "./core/repository/types/include.interface";
 export type {
 	ProviderOption,
 	ProviderOptions,
@@ -465,10 +478,13 @@ export type {
 	RepositoryAction,
 	RepositoryCreateInput,
 	RepositoryFindBy,
+	RepositoryFindByOptions,
 	RepositoryFindManyBy,
 	RepositoryIncrementDeltas,
 	RepositoryIncrementOptions,
 	RepositoryParent,
+	RepositoryPatchOptions,
+	RepositoryPatchSet,
 	RepositoryScope,
 	ScopedRepositoryCreateInput,
 } from "./core/repository/types/repository.interface";
@@ -515,6 +531,7 @@ export {
 	UseCaseEntityConflict,
 	UseCaseEntityNotFound,
 	UseCaseInvalidCredentials,
+	UseCaseLimitReached,
 	UseCaseUnavailable,
 } from "./core/use-case/exceptions";
 export { isUseCasePlugin, useCasePluginOf } from "./core/use-case/plugin";
@@ -557,9 +574,11 @@ export type {
 	StepEnsureKind,
 	StepErrorDescription,
 	StepFindTarget,
+	StepInclude,
 	StepReadAction,
 	StepReference,
 	StepRepositoryWith,
+	StepReturnValue,
 	StepValue,
 	UseCaseStep,
 	UseCaseStepDescription,
@@ -624,6 +643,23 @@ export {
 	UseCaseAlreadyExecuted,
 	useCaseOf,
 } from "./core/use-case/use-case";
+export {
+	InvalidViewDeclaration,
+	InvalidViewValue,
+} from "./core/view/exceptions";
+export type {
+	AnyView,
+	ComputedViewField,
+	NestedView,
+	View,
+	ViewField,
+	ViewFields,
+	ViewIncludes,
+	ViewPath,
+	ViewSource,
+	ViewSourceOf,
+} from "./core/view/types/view.interface";
+export { viewOf } from "./core/view/view";
 export { blueprintOf } from "./std/blueprint";
 export { Std } from "./std/blueprint-plugin";
 export { commandOf } from "./std/command";

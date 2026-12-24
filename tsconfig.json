@@ -33,6 +33,8 @@
 		"tests/types-compat",
 		"examples/interop",
 		"examples/blog",
+		"examples/rental",
+		"examples/team",
 		"examples/agent-built",
 		"examples/lambda-deploy",
 		"bench",

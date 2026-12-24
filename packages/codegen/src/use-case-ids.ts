@@ -1,8 +1,10 @@
 import { genericUseCase, type IdWireType, idWireTypeOf } from "./catalog";
 import { type Field, parseField, parseFields } from "./model";
 import { scopeOfRepository } from "./repository-scope";
+import { type Scope, scopeOf } from "./scope";
 import { isListResponseSpec, isObject } from "./spec/field";
 import type { Spec, SpecIssue } from "./spec/types";
+import { viewFieldsOf } from "./views";
 
 /**
  * The ids on the wire of a use case, by path, each with its wire type. A path
@@ -33,7 +35,7 @@ const MAX_VISITS = 20_000;
 const MAX_DEPTH = 64;
 
 /** The use cases whose input takes the keys of the entity (an entity by `<key>Id`). */
-const CREATING = new Set(["create", "register"]);
+const CREATING = new Set(["create", "register", "apiKeyCreate"]);
 
 const join = (prefix: string, key: string): string =>
 	prefix === "" ? key : `${prefix}.${key}`;
@@ -53,6 +55,7 @@ class IdWalk {
 	private full = false;
 	/** Whether any side was cut. */
 	truncated = false;
+	private scope: Scope | undefined;
 	private readonly parsed = new Map<string, ReturnType<typeof parseFields>>();
 
 	constructor(private readonly spec: Json) {}
@@ -113,7 +116,13 @@ class IdWalk {
 				return fields;
 			}
 		}
-		return undefined;
+		const view = this.collection("views")[name];
+		if (!isObject(view)) return undefined;
+		// A view gives what its source holds, so it is read with the declarations.
+		this.scope ??= scopeOf({ ...this.spec, extends: undefined }, {}, []);
+		const fields = { ...viewFieldsOf(view, this.scope) };
+		this.parsed.set(name, fields);
+		return fields;
 	}
 
 	/** The ids of `fields` under `prefix`, into `out`. */
@@ -147,6 +156,8 @@ class IdWalk {
 				if ("type" in target) this.type(target.type, path, out, seen);
 				else this.walk(target.fields, path, out, seen);
 			}
+		} else if (field.kind === "type" && field.wire !== undefined) {
+			this.add(out, path, field.wire);
 		} else if (field.kind === "type") {
 			this.type(field.type, path, out, seen);
 		}

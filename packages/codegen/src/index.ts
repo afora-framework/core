@@ -12,6 +12,7 @@ export {
 	type StdPropertyInfo,
 } from "./catalog";
 export { type CatalogKey, loadCatalog } from "./catalog-module";
+export { type ChangedKey, changedBy, changedKeysOf } from "./changed-keys";
 export { type CheckedSpec, checkSpec } from "./check";
 export {
 	type GenerateClientOptions,
@@ -51,6 +52,7 @@ export {
 	generate,
 	InvalidSpecError,
 } from "./generate";
+export { keptFromCaller } from "./input-keys";
 export { AGENT_INSTRUCTIONS, AGENT_STEPS } from "./instructions";
 export { InvalidPatch, patchSpec } from "./json-patch";
 export {
@@ -60,6 +62,7 @@ export {
 	resolveExtended,
 	SpecLoadError,
 } from "./load";
+export { ensuredErrorOf, everyStepOf, outcomeOfTry } from "./nested-steps";
 export { compactSpec, normalizeSpec } from "./normalize";
 export {
 	documentHash,
@@ -140,16 +143,20 @@ export type {
 	StageCatalogEntry,
 	StepCatchSpec,
 	StepExpressionSpec,
+	StepHandlerSpec,
+	StepIncludeSpec,
 	StepOperandSpec,
 	StepRetrySpec,
 	StepSpec,
 	StepValueSpec,
 	SubscriptionSpec,
+	TeamSpec,
 	TypeField,
 	UseCaseImplementationSpec,
 	UseCaseSpec,
 	VariantField,
 	VariantSpec,
+	ViewSpec,
 	WithOptions,
 } from "./spec/types";
 export { COLLECTIONS as COLLECTION_KEYS } from "./spec/types";

@@ -20,6 +20,7 @@ import {
 	Serial,
 	TenantMismatch,
 } from "../index";
+import { patchCases } from "./patch-contract";
 
 /** The parts of a test runner the kit uses; `bun:test`, vitest and jest fit. */
 export interface ContractRunner {
@@ -47,6 +48,11 @@ export interface ProviderContractOptions {
 	 */
 	readonly keyset?: boolean;
 	/**
+	 * Run the cases of `group`, which a read with `include` gives to `findMany`.
+	 * Defaults to `provider.capabilities?.groups`.
+	 */
+	readonly groups?: boolean;
+	/**
 	 * Run the cases of declared indexes (`context.indexes`, `query.index`).
 	 * Defaults to `provider.capabilities?.indexes`.
 	 */
@@ -58,6 +64,15 @@ export interface ProviderContractOptions {
 	readonly versioning?: boolean;
 	/** Run the cases of `increment`. Defaults to `provider.capabilities?.atomic`. */
 	readonly atomic?: boolean;
+	/** Run the cases of `patch`. Defaults to `provider.capabilities?.patch`. */
+	readonly patch?: boolean;
+	/**
+	 * Run the case of a `patch` of a unique key; `false` for a provider that
+	 * refuses one.
+	 *
+	 * @default true
+	 */
+	readonly patchUniqueKeys?: boolean;
 	/** Run the cases of expired records. Defaults to `provider.capabilities?.expiry`. */
 	readonly expiry?: boolean;
 	/**
@@ -116,8 +131,10 @@ export interface ProviderContractOptions {
 }
 
 type GatedCapability =
+	| "groups"
 	| "versioning"
 	| "atomic"
+	| "patch"
 	| "expiry"
 	| "generatedIds"
 	| "scopes"
@@ -781,6 +798,66 @@ export function providerContract(
 			});
 		});
 
+		describe("groups", () => {
+			const groups = gated("groups");
+			const seeded = async () => {
+				const f = await fixture();
+				const [a, b, c, d, e] = [
+					row({ group: 1, n: 1, name: "a" }),
+					row({ group: 1, n: 3, name: "b" }),
+					row({ group: 1, n: 2, name: "c" }),
+					row({ group: 2, n: 5, name: "d" }),
+					row({ group: 3, n: 6, name: "e" }),
+				] as [Row, Row, Row, Row, Row];
+				await f.seed(a, b, c, d, e);
+				const find = (query: ProviderQuery) =>
+					f.provider.findMany(f.context, {
+						where: { group: { in: [1, 2, 9] } },
+						...query,
+					});
+				return { ...f, a, b, c, d, find };
+			};
+
+			groups("gives at most limit rows of each value, in order", async () => {
+				const { find, a, b, c, d } = await seeded();
+				const orderBy = [{ key: "n", direction: "desc" }] as const;
+				const of = async (limit: number) =>
+					ids(await find({ orderBy, group: { key: "group", limit } }));
+				expect(await of(2)).toEqual([d.id, b.id, c.id]);
+				expect(await of(1)).toEqual([d.id, b.id]);
+				expect(await of(9)).toEqual([d.id, b.id, c.id, a.id]);
+				expect(await of(0)).toEqual([]);
+			});
+
+			groups("limits after where and without deleted rows", async () => {
+				const { provider, context, find, a, b, c, d } = await seeded();
+				await provider.update(context, {
+					...b,
+					deletedAt: "2026-01-01T00:00:00.000Z",
+				});
+				const orderBy = [{ key: "n", direction: "desc" }] as const;
+				const group = { key: "group", limit: 1 };
+				expect(ids(await find({ orderBy, group }))).toEqual([d.id, c.id]);
+				expect(ids(await find({ orderBy, group, withDeleted: true }))).toEqual([
+					d.id,
+					b.id,
+				]);
+				const where = { group: { in: [1, 2] }, name: "a" };
+				expect(ids(await find({ orderBy, group, where }))).toEqual([a.id]);
+			});
+
+			groups("counts the rows of each value that has any", async () => {
+				const { find } = await seeded();
+				const counted = await find({ group: { key: "group", count: true } });
+				expect(
+					[...counted].sort((x, y) => Number(x.group) - Number(y.group)),
+				).toEqual([
+					{ group: 1, count: 3 },
+					{ group: 2, count: 1 },
+				]);
+			});
+		});
+
 		describe("keyset", () => {
 			const keyset = (name: string, body: () => Promise<void>) =>
 				it(name, async () => {
@@ -1058,6 +1135,33 @@ export function providerContract(
 				}
 				return { ...f, transaction };
 			};
+
+			transactional(
+				"concurrent transactions that lock one row keep a limit",
+				async () => {
+					const { provider, context, seed, transaction } = await open();
+					if (provider.capabilities?.locks !== true) return;
+					const [parent, limit] = [row({ name: "parent" }), 3];
+					await seed(parent);
+					const add = () =>
+						transaction(async (tx) => {
+							const held = await tx.findOne(context, {
+								where: { id: parent.id },
+								lock: true,
+							});
+							expect(held).toEqual(parent);
+							const where = { name: "child" };
+							if ((await tx.count(context, { where })) >= limit) return false;
+							await tx.insert(context, row(where));
+							return true;
+						});
+					const added = await Promise.all(Array.from({ length: 8 }, add));
+					expect(added.filter((made) => made).length).toBe(limit);
+					expect(
+						await provider.count(context, { where: { name: "child" } }),
+					).toBe(limit);
+				},
+			);
 
 			transactional(
 				"commits the writes when the callback resolves",
@@ -1756,6 +1860,21 @@ export function providerContract(
 					data.id,
 				]);
 				expect(await provider.count(context, { now: NOW })).toBe(1);
+			});
+		});
+
+		describe("patch", () => {
+			patchCases({
+				expect,
+				it: gated("patch"),
+				makeProvider,
+				contextOf: () => contextOf(),
+				scopedContextsOf,
+				row,
+				failure,
+				has: (provider, capability) =>
+					(options[capability] ?? provider.capabilities?.[capability]) === true,
+				uniqueKeys: options.patchUniqueKeys !== false,
 			});
 		});
 

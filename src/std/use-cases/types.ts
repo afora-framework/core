@@ -5,6 +5,7 @@ import type {
 	AnyRecordClass,
 	BlueprintField,
 	BlueprintValue,
+	ClearableField,
 	IBlueprint,
 	IBlueprintCollection,
 	IBlueprintList,
@@ -13,21 +14,32 @@ import type {
 	OptionalRecord,
 } from "../../core/blueprint/types/blueprint.interface";
 import type { EntityIdStrategy } from "../../core/entity/abstract-entity";
-import type { EntityIdentityKey } from "../../core/entity/types/entity.interface";
+import type {
+	EntityDuration,
+	EntityIdentityKey,
+} from "../../core/entity/types/entity.interface";
 import type { IdStrategy } from "../../core/entity/types/id.interface";
 import type { EntityVersion } from "../../core/entity/version";
 import type { OptionalProperty } from "../../core/property/types/optional-property.type";
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
-import type { SequenceMark } from "../../core/property/types/property-type.interface";
-import type { RecordSensitiveKeys } from "../../core/record/types/plugin.interface";
+import type {
+	IPropertyType,
+	SequenceMark,
+} from "../../core/property/types/property-type.interface";
+import type {
+	RecordDerivedKeys,
+	RecordSensitiveKeys,
+} from "../../core/record/types/plugin.interface";
 import type {
 	AnyRepository,
 	AnyRepositoryEntity,
 	EntityInstanceOf,
 	RepositoryScope,
 } from "../../core/repository/types/repository.interface";
+import type { AnyTeam, Team } from "../../core/team/types/team.interface";
 import type { ServiceDeclaration } from "../../core/use-case/service";
 import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
+import type { UseCaseLimit } from "../../core/use-case/types/limits.interface";
 import type {
 	IUseCasePlugin,
 	UseCaseTarget,
@@ -40,11 +52,14 @@ import type {
 	UseCaseCollection,
 } from "../../core/use-case/use-case";
 import type { Email } from "../properties/contact";
+import type { EnumClass } from "../properties/enum";
+import type { OwnerId } from "../properties/identity";
 import type { PlainPassword } from "../properties/password";
 import type {
 	BooleanProperty,
 	Integer,
 	StringProperty,
+	Text,
 } from "../properties/primitives";
 import type { DateTime } from "../properties/time";
 
@@ -125,6 +140,13 @@ export interface StdUseCaseOptions {
 	 * @experimental
 	 */
 	readonly idempotent?: boolean;
+	/**
+	 * How many times it may be called in a window of time: the `limits` of
+	 * `useCaseOf`. Every call counts; for failed sign-ins, see `attempts`.
+	 *
+	 * @experimental
+	 */
+	readonly limits?: readonly UseCaseLimit[];
 }
 
 /**
@@ -526,7 +548,15 @@ type Defaulted = {
 	readonly type: { readonly inputDefault: string | number };
 };
 
-/** The input of `create`: the keys of the entity, an entity it holds by `<key>Id`, an enum with a default optional. The hooks see it filled, with `Filled` as `never`. */
+/** The keys the entity derives (`options.derive`), optional in the input of `create`. */
+type DerivedKey<Repository> =
+	EntityOf<Repository> extends {
+		readonly [RecordDerivedKeys]?: infer Key;
+	}
+		? Extract<Key, string>
+		: never;
+
+/** The input of `create`: the keys of the entity, an entity it holds by `<key>Id`, an enum with a default or a derived key optional. The hooks see it filled, with `Filled` as `never`. */
 type CreateInput<Repository, Options, Filled = Defaulted> = {
 	readonly [Key in KeyOf<Repository> as Key extends "id"
 		? NaturalIdKey<Repository>
@@ -549,7 +579,15 @@ type CreateInput<Repository, Options, Filled = Defaulted> = {
 				}
 				? Props<Repository>[Key]
 				: Optional<Props<Repository>[Key]>
-			: Props<Repository>[Key];
+			: Key extends DerivedKey<Repository>
+				? Options extends {
+						readonly route: {
+							readonly path: `${string}{${Key}}${string}`;
+						};
+					}
+					? Props<Repository>[Key]
+					: Optional<Props<Repository>[Key]>
+				: Props<Repository>[Key];
 };
 
 type ChangeKey<Repository> =
@@ -575,7 +613,23 @@ type SensitiveKey<Repository> =
 				: never;
 	  }[KeyOf<Repository>];
 
-/** The input of `update`: the id, and each change key that is not sensitive, optional. */
+/** Whether an entity may have no value for `Field`. */
+type MayBeAbsent<Field> = Field extends { readonly optional: true }
+	? true
+	: Field extends {
+				// biome-ignore lint/suspicious/noExplicitAny: only the schema is read
+				readonly type: IPropertyType<infer Schema, any>;
+			}
+		? Schema extends { readonly "~optional": true }
+			? true
+			: false
+		: false;
+
+/** `Field` as `update` takes it: absent to stay as it is, and `null` to clear an optional one. */
+type Changed<Field extends BlueprintField> =
+	MayBeAbsent<Field> extends true ? ClearableField<Field> : Optional<Field>;
+
+/** The input of `update`: the id, and each change key that is not sensitive, optional; `null` clears one the entity may lack. */
 type UpdateInput<Repository> = {
 	readonly [Key in
 		| "id"
@@ -588,7 +642,7 @@ type UpdateInput<Repository> = {
 			? never
 			: Key]: Key extends "id"
 		? IdField<Repository>
-		: Optional<Props<Repository>[Key]>;
+		: Changed<Props<Repository>[Key]>;
 };
 
 /**
@@ -928,6 +982,47 @@ export type RegisterMaker = <
 	Dependencies
 >;
 
+/**
+ * The option `attempts` of `login` and `emailLinkStart`: how many a caller
+ * may make in a window of time, before a 429 (`UseCaseLimitReached`).
+ * Experimental: it may change in any release.
+ */
+export interface StdAttemptOptions {
+	/** How many are answered in a window: failed sign-ins, or requests for a link. */
+	readonly max: number;
+	/** How long the window lasts, from the first attempt: `{ minutes: 15 }`. */
+	readonly window: EntityDuration;
+	/**
+	 * What is counted: `"email"`, `"context.<key>"` (a context key that holds
+	 * the address of the caller, which the sink fills), or both. By `"email"`
+	 * alone, anyone can block the email of another person for a window.
+	 */
+	readonly by:
+		| "email"
+		| `context.${string}`
+		| readonly ("email" | `context.${string}`)[];
+}
+
+/** The context keys `By` names. */
+type AttemptKey<By> = By extends `context.${infer Key}` ? Key : never;
+
+/** The context of `login` with `attempts`: the keys it counts by, and that of the `scope` of the repository. */
+type LoginContext<Repository, Options> = Options extends {
+	readonly attempts: { readonly by: infer By };
+}
+	? AttemptContext<
+			Repository,
+			AttemptKey<By extends readonly unknown[] ? By[number] : By>
+		>
+	: OwnerContext<Repository, None>;
+type AttemptContext<Repository, Key extends string> = [Key] extends [never]
+	? OwnerContext<Repository, None>
+	: {
+			readonly [Name in Key | ScopeNameOf<Repository>]: Name extends Key
+				? typeof Text
+				: FieldAt<Props<Repository>, ScopeKeyOf<Repository>>;
+		};
+
 /** `login`: for an authenticatable entity, with `findByEmail`. */
 export type LoginMaker = <
 	Repository extends AnyRepository,
@@ -946,6 +1041,12 @@ export type LoginMaker = <
 		 * Experimental.
 		 */
 		readonly sessions?: AnyRepository;
+		/**
+		 * Refuses with a 429 the attempts past `max` in `window`, without
+		 * checking the password. A sign-in that succeeds starts the count of
+		 * its email again. Experimental.
+		 */
+		readonly attempts?: StdAttemptOptions;
 	} & StdNoHookOptions = None,
 >(
 	repository: Repository &
@@ -963,7 +1064,7 @@ export type LoginMaker = <
 	},
 	EntityResponse<Repository, Options> & TokenResponse<Options>,
 	{ readonly repository: Repository },
-	OwnerContext<Repository, None>
+	LoginContext<Repository, Options>
 >;
 
 /** `refresh`: exchanges a refresh token of `login` for new tokens; needs `findById`. */
@@ -1059,6 +1160,7 @@ interface EmailLinkVerified<Repository> {
 export type EmailLinkStartMaker = <
 	Repository extends AnyRepository,
 	const Dependencies extends UseCaseCollection = None,
+	const By extends StdAttemptOptions["by"] = never,
 >(
 	repository: Repository & UseCaseTarget<Repository, "findByEmail">,
 	options: StdUseCaseOptions & {
@@ -1070,9 +1172,11 @@ export type EmailLinkStartMaker = <
 		 * @default 900
 		 */
 		readonly expiresIn?: number;
+		/** Refuses with a 429 the requests past `max` in `window`. Every request counts. */
+		readonly attempts?: StdAttemptOptions & { readonly by: By };
 		/** Repositories, use cases or environments `before` uses, by name. */
 		readonly dependencies?: Dependencies;
-		/** Runs before the link is asked for, as to limit attempts; it knows no more of the account than the caller does. */
+		/** Runs before the link is asked for, as to limit in a way of your own; it knows no more of the account than the caller does. */
 		readonly before?: (
 			args: StdHookArgs<
 				{ readonly email: string },
@@ -1087,7 +1191,11 @@ export type EmailLinkStartMaker = <
 ) => StepsUseCaseConstructor<
 	{ readonly email: FieldAt<Props<Repository>, "email"> },
 	{ readonly browser: typeof StringProperty },
-	Dependencies
+	Dependencies,
+	AttemptContext<
+		Repository,
+		AttemptKey<By extends readonly unknown[] ? By[number] : By>
+	>
 >;
 
 /**
@@ -1163,6 +1271,400 @@ export type EmailLinkFinishMaker = <
 	{ readonly repository: Repository }
 >;
 
+/** The keys of the entity `apiKeyCreate` gives itself. */
+type ApiKeyKey =
+	| "digest"
+	| "prefix"
+	| "scopes"
+	| "createdBy"
+	| "expiresAt"
+	| "revokedAt";
+
+/** What `apiKeyCreate` takes besides the options of `create`. Experimental. */
+export interface StdApiKeyOptions {
+	/** Who may make a key: an access that asks for a caller, whose scopes a key cannot pass. */
+	readonly access: Exclude<AccessDeclaration, { readonly public: true }>;
+	/** The scopes that may be asked for; the caller must hold each one asked. */
+	readonly scopes: readonly string[];
+	/**
+	 * What every key starts with, before `_` and its secret: letters, digits
+	 * and `_`, 32 characters at most, as `"acme_live"`.
+	 *
+	 * @default "key"
+	 */
+	readonly prefix?: string;
+	/** The longest a key may live: one that asks for no `expiresAt` gets this one. Without it, a key may have no end. */
+	readonly maxLife?: EntityDuration;
+	/**
+	 * The team whose members make the keys, declared by `teamOf` with this
+	 * repository as `keys`: the scopes are those of the role of the caller, read
+	 * while the team is held. `access.context` then says who calls.
+	 */
+	readonly team?: AnyTeam;
+	readonly idempotent?: false;
+}
+
+/**
+ * `apiKeyCreate`: makes an API key with some of the scopes of the caller, and
+ * answers it once, beside its entity. Experimental.
+ */
+export type ApiKeyCreateMaker = <
+	Repository extends AnyRepository,
+	const Options extends Omit<
+		StdCreateOptions<Repository>,
+		"access" | "idempotent"
+	> &
+		StdApiKeyOptions &
+		StdNoHookOptions,
+>(
+	repository: Repository & UseCaseTarget<Repository, "create">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	Omit<CreateInput<Repository, Options>, ApiKeyKey> & {
+		readonly scopes: IBlueprintList<typeof StringProperty>;
+		readonly expiresAt: OptionalProperty<typeof DateTime>;
+	},
+	EntityResponse<Repository, Options> & {
+		readonly key: typeof StringProperty;
+	},
+	{ readonly repository: Repository },
+	Options extends { readonly team: AnyTeam }
+		? OwnerContext<Repository, Options> & {
+				readonly [Key in CallerKey<Options>]: typeof OwnerId;
+			}
+		: OwnerContext<Repository, Options>
+>;
+
+/** `apiKeyRevoke`: ends an API key, by id; the first date stays. Experimental. */
+export type ApiKeyRevokeMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdEntityOptions<Repository> & StdNoHookOptions = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById" | "update">,
+	options?: Options,
+) => EntityUseCase<Repository, Options, ById<Repository>>;
+
+/** What the option `team` and the `access` of a use case of a team must say. */
+interface TeamOptions<Repository extends AnyRepository>
+	extends StdUseCaseOptions {
+	/** The team, declared by `teamOf` over the repository the use case is made for. */
+	// biome-ignore lint/suspicious/noExplicitAny: a team of any members and roles over the repository
+	readonly team: Team<Repository, any, any, any, any, any, any>;
+	/** Who calls: it fills one context key with `"subject"`, whose role is then read from the store. */
+	readonly access: Exclude<AccessDeclaration, { readonly public: true }> & {
+		readonly context: { readonly [contextKey: string]: string };
+	};
+	/**
+	 * The key of the response that holds the entity.
+	 *
+	 * @default "item"
+	 */
+	readonly as?: string;
+}
+
+/** The context key `access` fills with who calls. */
+type CallerKey<Options> = Options extends {
+	readonly access: { readonly context: infer Filled };
+}
+	? {
+			[Key in keyof Filled]: Filled[Key] extends "subject" ? Key : never;
+		}[keyof Filled] &
+			string
+	: never;
+
+type TeamAt<Options> = Options extends { readonly team: infer Declared }
+	? Declared
+	: never;
+type MembersOf<Declared> = Declared extends {
+	readonly members: infer Members extends AnyRepository;
+}
+	? Members
+	: never;
+type AccountsOf<Declared> = Declared extends {
+	readonly accounts: infer Accounts;
+}
+	? Accounts
+	: never;
+
+/** The context of a use case of a team: the team of the call, and who calls. */
+type TeamContext<Repository, Options> = {
+	readonly [Key in CallerKey<Options>]: typeof OwnerId;
+} & (TeamAt<Options> extends { readonly context: infer Key extends string }
+	? { readonly [Name in Key]: IdField<Repository> }
+	: unknown);
+
+type RoleOf<Declared> = Declared extends { readonly roles: infer Roles }
+	? keyof Roles & string
+	: never;
+
+/** `before` and `after` of a use case over a member, which run while the row of the team is held. */
+interface TeamHooks<Declared, Input, Dependencies extends UseCaseCollection> {
+	/** Repositories, use cases or environments the hooks use, by name. */
+	readonly dependencies?: Dependencies;
+	/** Runs once the caller may do it, before the write, with the member as stored; what it gives back is not read. */
+	readonly before?: (args: {
+		readonly input: Input;
+		readonly entity: EntityInstanceOf<EntityOf<MembersOf<Declared>>>;
+		readonly dependencies: DependencyFunctions<Dependencies>;
+		readonly context: unknown;
+	}) => unknown;
+	/** Runs after the write, in the same transaction, with the member written. */
+	readonly after?: (args: {
+		readonly input: Input;
+		readonly entity: EntityInstanceOf<EntityOf<MembersOf<Declared>>>;
+		readonly dependencies: DependencyFunctions<Dependencies>;
+		readonly context: unknown;
+	}) => unknown;
+	/** Exceptions (made by `exceptionOf`) the hooks may throw. */
+	readonly throws?: readonly AnyExceptionClass[];
+}
+
+type InvitationsOf<Declared> = Declared extends {
+	readonly invitations?: infer Invitations;
+}
+	? Extract<Invitations, AnyRepository>
+	: never;
+
+/** The hooks of the use cases of an invitation, which run while the row of the team is held. */
+interface InvitationHooks<
+	Input,
+	Before,
+	After,
+	Dependencies extends UseCaseCollection,
+> {
+	/** Repositories, use cases or environments the hooks use, by name. */
+	readonly dependencies?: Dependencies;
+	/** Runs once the caller may do it, before the write; what it gives back is not read. */
+	readonly before?: (
+		args: {
+			readonly input: Input;
+			readonly dependencies: DependencyFunctions<Dependencies>;
+			readonly context: unknown;
+		} & Before,
+	) => unknown;
+	/** Runs after the write, in the same transaction, with what was written. */
+	readonly after?: (args: {
+		readonly input: Input;
+		readonly entity: After;
+		readonly dependencies: DependencyFunctions<Dependencies>;
+		readonly context: unknown;
+	}) => unknown;
+	/** Exceptions (made by `exceptionOf`) the hooks may throw. */
+	readonly throws?: readonly AnyExceptionClass[];
+}
+
+/** `teamInvite`: invites an email to the team of the call, with a role. Experimental. */
+export type TeamInviteMaker = <
+	Repository extends AnyRepository,
+	const Options extends TeamOptions<Repository> & {
+		/** The name of the job of the application that runs `teamInviteSend`. */
+		readonly job: string;
+		/**
+		 * The life of the invitation, in seconds, from an hour to 30 days.
+		 *
+		 * @default 604800
+		 */
+		readonly expiresIn?: number;
+	},
+	const Declared,
+	const Dependencies extends UseCaseCollection = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options & { readonly team: Declared } & NoInfer<
+			InvitationHooks<
+				{ readonly email: string; readonly role: RoleOf<Declared> },
+				unknown,
+				EntityInstanceOf<EntityOf<InvitationsOf<Declared>>>,
+				Dependencies
+			>
+		> & { readonly dependencies?: Dependencies },
+) => StepsUseCaseConstructor<
+	{
+		readonly email: typeof Email;
+		readonly role: EnumClass<RoleOf<TeamAt<Options>>[]>;
+	},
+	EntityResponse<InvitationsOf<TeamAt<Options>>, Options>,
+	{ readonly repository: Repository } & Dependencies,
+	TeamContext<Repository, Options>
+>;
+
+/** `teamInviteSend`: the run of the job of `teamInvite`, which makes the link and sends it. Experimental. */
+export type TeamInviteSendMaker = <
+	Repository extends AnyRepository,
+	const Declared extends TeamOptions<Repository>["team"],
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Omit<StdUseCaseOptions, "route"> & {
+		/** The team, with `invitations`. */
+		readonly team: Declared;
+		/** The mail service, as `Mail` of `@afora/mail`. */
+		readonly mail: ServiceDeclaration<EmailLinkMailer>;
+		/** The page the link opens, which gets the token after `#token=`: an absolute URL, or the variable that holds it. */
+		readonly url: string | { readonly env: string };
+		readonly from?: string;
+		/** The subject, which may have the placeholders of `text` but `{link}`. */
+		readonly subject?: string;
+		/**
+		 * The text of the message, with `{link}` where the link goes. `{role}`,
+		 * `{team.<key>}` and `{inviter.<key>}` say the role, and what a key of the
+		 * tenant or of the account that invites holds, on one line and with no
+		 * address that becomes a link.
+		 */
+		readonly text?: string;
+		readonly route?: never;
+	} & StdNoHookOptions,
+) => StepsUseCaseConstructor<
+	{ readonly invitationId: IdField<InvitationsOf<Declared>> },
+	{ readonly done: typeof BooleanProperty },
+	{ readonly repository: Repository }
+>;
+
+/** `teamInvitations`: a page of the open invitations of the caller, whose email is proven. Experimental. */
+export type TeamInvitationsMaker = <
+	Repository extends AnyRepository,
+	const Options extends Omit<TeamOptions<Repository>, "as"> & StdNoHookOptions,
+	const Shown extends KeyOf<Repository> = never,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options & {
+		/** The keys of the team that who is invited sees, as its name, under `team`. The repository then needs `findMany`. */
+		readonly show?: readonly Shown[];
+	},
+) => StepsUseCaseConstructor<
+	{
+		readonly limit: OptionalProperty<typeof Integer>;
+		readonly after: OptionalProperty<typeof StringProperty>;
+	},
+	{
+		readonly items: IBlueprintList<
+			IBlueprint<
+				{
+					readonly id: IdField<InvitationsOf<TeamAt<Options>>>;
+					readonly teamId: IdField<Repository>;
+					readonly role: typeof StringProperty;
+					readonly expiresAt: typeof DateTime;
+				} & ([Shown] extends [never]
+					? unknown
+					: {
+							readonly team: IBlueprint<{
+								readonly [Key in Shown]: FieldAt<Props<Repository>, Key>;
+							}>;
+						})
+			>
+		>;
+		readonly next: OptionalProperty<typeof StringProperty>;
+	},
+	{ readonly repository: Repository },
+	{ readonly [Key in CallerKey<Options>]: typeof OwnerId }
+>;
+
+/** `teamJoin`: accepts an invitation, with the token of its link or, for a proven email, its id. Experimental. */
+export type TeamJoinMaker = <
+	Repository extends AnyRepository,
+	const Options extends TeamOptions<Repository>,
+	const Declared,
+	const Dependencies extends UseCaseCollection = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options & { readonly team: Declared } & NoInfer<
+			InvitationHooks<
+				{ readonly token?: string; readonly id?: string | number },
+				{
+					/** The invitation, with its team and role. */
+					readonly entity: EntityInstanceOf<EntityOf<InvitationsOf<Declared>>>;
+				},
+				EntityInstanceOf<EntityOf<MembersOf<Declared>>>,
+				Dependencies
+			>
+		> & { readonly dependencies?: Dependencies },
+) => StepsUseCaseConstructor<
+	TeamAt<Options> extends { readonly verified?: infer Verified }
+		? [Extract<Verified, string>] extends [never]
+			? { readonly token: typeof StringProperty }
+			: {
+					readonly token: OptionalProperty<typeof StringProperty>;
+					readonly id: OptionalProperty<
+						IdField<InvitationsOf<TeamAt<Options>>> & AnyPropertyConstructor
+					>;
+				}
+		: never,
+	EntityResponse<MembersOf<TeamAt<Options>>, Options>,
+	{ readonly repository: Repository } & Dependencies,
+	{ readonly [Key in CallerKey<Options>]: typeof OwnerId }
+>;
+
+/** `teamCreate`: makes a team and its first owner, who calls. Experimental. */
+export type TeamCreateMaker = <
+	Repository extends AnyRepository,
+	const Options extends TeamOptions<Repository> &
+		Omit<StdCreateOptions<Repository>, "owner" | "access"> &
+		StdComputedOption<Repository>,
+	const Omitted extends KeyOf<Repository> = never,
+	const Values = None,
+	const Dependencies extends UseCaseCollection = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "create" | "findById">,
+	options: Options &
+		Hookable<
+			Repository,
+			CreateInput<Repository, Shape<Omitted, Values, undefined>, never>,
+			Omitted,
+			Values,
+			undefined,
+			Dependencies,
+			false,
+			true
+		>,
+) => StepsUseCaseConstructor<
+	CreateInput<Repository, Options>,
+	EntityResponse<Repository, Options>,
+	{ readonly repository: Repository } & Dependencies,
+	{ readonly [Key in CallerKey<Options>]: typeof OwnerId }
+>;
+
+/** `teamRole`: gives a member of the team of the call another role. Experimental. */
+export type TeamRoleMaker = <
+	Repository extends AnyRepository,
+	const Options extends TeamOptions<Repository>,
+	const Declared,
+	const Dependencies extends UseCaseCollection = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options & { readonly team: Declared } & NoInfer<
+			TeamHooks<
+				Declared,
+				{ readonly memberId: string | number; readonly role: RoleOf<Declared> },
+				Dependencies
+			>
+		> & { readonly dependencies?: Dependencies },
+) => StepsUseCaseConstructor<
+	{
+		readonly memberId: IdField<AccountsOf<TeamAt<Options>>>;
+		readonly role: EnumClass<RoleOf<TeamAt<Options>>[]>;
+	},
+	EntityResponse<MembersOf<TeamAt<Options>>, Options>,
+	{ readonly repository: Repository } & Dependencies,
+	TeamContext<Repository, Options>
+>;
+
+/** `teamRemove`: removes a member of the team of the call, or lets the caller leave it. Experimental. */
+export type TeamRemoveMaker = <
+	Repository extends AnyRepository,
+	const Options extends TeamOptions<Repository>,
+	const Declared,
+	const Dependencies extends UseCaseCollection = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options & { readonly team: Declared } & NoInfer<
+			TeamHooks<Declared, { readonly memberId: string | number }, Dependencies>
+		> & { readonly dependencies?: Dependencies },
+) => StepsUseCaseConstructor<
+	{ readonly memberId: IdField<AccountsOf<TeamAt<Options>>> },
+	EntityResponse<MembersOf<TeamAt<Options>>, Options>,
+	{ readonly repository: Repository } & Dependencies,
+	TeamContext<Repository, Options>
+>;
+
 /**
  * The standard use cases, by name: what the `useCases` of `commandOf` gets
  * to pick from, each called with a repository and its options.
@@ -1188,6 +1690,15 @@ export interface StdUseCaseContext {
 	readonly emailLinkStart: EmailLinkStartMaker;
 	readonly emailLinkSend: EmailLinkSendMaker;
 	readonly emailLinkFinish: EmailLinkFinishMaker;
+	readonly apiKeyCreate: ApiKeyCreateMaker;
+	readonly apiKeyRevoke: ApiKeyRevokeMaker;
+	readonly teamCreate: TeamCreateMaker;
+	readonly teamInvite: TeamInviteMaker;
+	readonly teamInviteSend: TeamInviteSendMaker;
+	readonly teamInvitations: TeamInvitationsMaker;
+	readonly teamJoin: TeamJoinMaker;
+	readonly teamRole: TeamRoleMaker;
+	readonly teamRemove: TeamRemoveMaker;
 }
 
 /** The plugins of `StdUseCases`, by name. */

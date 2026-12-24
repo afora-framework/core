@@ -26,6 +26,7 @@ export type {
 	ServiceDescription,
 	UseCaseDependencyDescription,
 	UseCaseDescription,
+	ViewDescription,
 } from "./core/application/types/application.interface";
 export { InvalidJwtOptions, jwtOf } from "./core/auth/jwt";
 export type {
@@ -129,6 +130,7 @@ export type {
 	ProviderIncrementOptions,
 	ProviderKeyset,
 	ProviderMigrationResult,
+	ProviderPatchOptions,
 	ProviderRemoveOptions,
 	ProviderUpdateOptions,
 	RepositoryContext,

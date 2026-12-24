@@ -1,3 +1,5 @@
+import type { IdWireType } from "./catalog";
+import { clearableIn } from "./clearable";
 import { type Decl, issue, type Scope } from "./scope";
 import { checkSequence } from "./sequence";
 import {
@@ -21,11 +23,17 @@ export type Field = {
 	readonly optional: boolean;
 	/** Present when the field is a list. */
 	readonly list?: ListBounds;
+	/** Present when an optional field takes `null` too. */
+	readonly clearable?: true;
 } & (
 	| ({
 			readonly kind: "type";
 			readonly type: string;
 			readonly with?: WithOptions;
+			/** For the id of an entity a view gives: its type on the wire. No spec writes it. */
+			readonly wire?: IdWireType;
+			/** For a key a view gives masked. No spec writes it. */
+			readonly masked?: true;
 	  } & FieldEvolution)
 	| ({
 			readonly kind: "enum";
@@ -63,7 +71,7 @@ interface FieldEvolution {
 	readonly renamedFrom?: string;
 }
 
-const MODIFIERS = ["optional", "list"];
+const MODIFIERS = ["optional", "list", "clearable"];
 const EVOLUTION = ["fill", "renamedFrom"];
 
 /** `fill` and `renamedFrom` of a field object, checked; `undefined` when invalid. */
@@ -503,7 +511,9 @@ export function parseField(
 		);
 		return undefined;
 	}
-	const modifiers = (): Pick<Field, "optional" | "list"> | undefined => {
+	const modifiers = ():
+		| Pick<Field, "optional" | "list" | "clearable">
+		| undefined => {
 		if (value.optional !== undefined && typeof value.optional !== "boolean") {
 			issues.push(
 				issue(
@@ -516,8 +526,13 @@ export function parseField(
 		}
 		const before = issues.length;
 		const list = listOf(value.list, [...path, "list"], issues);
+		const clearable = clearableIn(value, path, issues);
 		if (issues.length > before) return undefined;
-		return { optional: value.optional === true, ...(list ? { list } : {}) };
+		return {
+			optional: value.optional === true || clearable,
+			...(list ? { list } : {}),
+			...(clearable ? { clearable } : {}),
+		};
 	};
 	if (forms[0] === "type") {
 		checkKeys(
@@ -754,4 +769,23 @@ export function targetOf(type: string, scope: Scope): Target | undefined {
 	if (/^[a-z]/.test(type)) return { kind: "std", name: type };
 	const decl = scope.decls.get(type);
 	return decl ? { kind: "decl", decl } : undefined;
+}
+
+/** Whether `field` holds one scalar: not a list, an inline object, a variant, or a blueprint, record or entity. */
+export function isScalarField(field: Field, scope: Scope): boolean {
+	if (
+		field.list ||
+		field.kind === "inline" ||
+		field.kind === "variant" ||
+		(field.kind === "money" && typeof field.currency !== "string")
+	)
+		return false;
+	if (field.kind !== "type" || !/^[A-Z]/.test(field.type)) return true;
+	const decl = scope.decls.get(field.type);
+	return (
+		decl === undefined ||
+		(decl.kind !== "blueprint" &&
+			decl.kind !== "record" &&
+			decl.kind !== "entity")
+	);
 }

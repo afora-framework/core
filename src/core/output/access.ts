@@ -31,6 +31,16 @@ interface GuardedCall {
 	readonly tenant?: CheckedTenant;
 }
 
+/** The check of an `access`, and the tenant it is made in. */
+interface AccessGuard {
+	readonly check: (
+		input: unknown,
+		options: OperationCallOptions | undefined,
+	) => GuardedCall;
+	/** The tenant of a call of `principal`, as `check` reads it; absent without `access.tenant`. */
+	readonly tenantOf?: (principal: Principal, context: unknown) => CheckedTenant;
+}
+
 /** The tenant a call names, read from its context; its value is `undefined` when it names none. */
 type TenantReader = (
 	context: Readonly<Record<string, unknown>>,
@@ -168,11 +178,14 @@ export function accessGuardOf(
 	ofUseCase: AnyBlueprint | undefined,
 	input: AnyBlueprint,
 	dependencies: UseCaseCollection = {},
-): (input: unknown, options: OperationCallOptions | undefined) => GuardedCall {
+): AccessGuard {
 	if (isPublicAccess(access)) {
-		return (_input, options) => ({
-			options: options === undefined ? undefined : { context: options.context },
-		});
+		return {
+			check: (_input, options) => ({
+				options:
+					options === undefined ? undefined : { context: options.context },
+			}),
+		};
 	}
 	const context = ofCommand ?? ofUseCase;
 	const scopes = access.scopes ?? [];
@@ -221,7 +234,7 @@ export function accessGuardOf(
 		}
 		return filled;
 	};
-	return (value, options) => {
+	const check: AccessGuard["check"] = (value, options) => {
 		const principal = options?.principal;
 		if (!isPrincipal(principal)) throw new Unauthenticated({ source: id });
 		// The same object is checked here and given to the command.
@@ -265,4 +278,10 @@ export function accessGuardOf(
 					: { context: options.context },
 		};
 	};
+	return tenantOf === undefined
+		? { check }
+		: {
+				check,
+				tenantOf: (principal, given) => tenantOf(filledFrom(principal, given)),
+			};
 }

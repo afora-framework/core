@@ -10,6 +10,7 @@ import {
 	storeRecordValue,
 	vouchFor,
 } from "../record/abstract-record";
+import { noteChange } from "../record/changes";
 import { recordNameOf } from "../record/name";
 import { Meta } from "../symbols/meta";
 import {
@@ -20,6 +21,7 @@ import {
 	pullEntityEvents,
 } from "./event";
 import { DeletedEntity, ImmutableEntityKey } from "./exceptions";
+import { setEntityBase } from "./is-entity";
 import { isCountedKey, sequencesOf } from "./sequence";
 import type { ValidMakers } from "./trust";
 import type {
@@ -127,7 +129,7 @@ export function assignedKeysOf(entityClass: unknown): readonly string[] {
  * Whether `key` of the entities of `Entity` is not changed by `set`: an
  * identity key, a sequence, or the key a sequence is counted by.
  */
-function isFixedKey(Entity: unknown, key: string): boolean {
+export function isFixedKey(Entity: unknown, key: string): boolean {
 	return identityKeysOf(Entity).includes(key) || isCountedKey(Entity, key);
 }
 
@@ -277,7 +279,21 @@ export function assignEntityId(entity: object, id: IdValue): void {
  * assigns, before any event queued since it was built. @internal
  */
 export function queueAwaited(entity: object): void {
-	if (awaitingStore.delete(entity)) enqueueLifecycle(entity, "onCreate", true);
+	if (!awaitingStore.has(entity)) return;
+	noteChange(entity);
+	awaitingStore.delete(entity);
+	enqueueLifecycle(entity, "onCreate", true);
+}
+
+/** Whether `entity` waits for what `create` assigns. @internal */
+export function awaitsCreate(entity: object): boolean {
+	return awaitingStore.has(entity);
+}
+
+/** Puts back what `awaitsCreate` gave for `entity`. @internal */
+export function putAwaitsCreate(entity: object, awaits: boolean): void {
+	if (awaits) awaitingStore.add(entity);
+	else awaitingStore.delete(entity);
 }
 
 /** Whether `entity`, a new one, has an id or a number that only `create` gives it. */
@@ -438,6 +454,7 @@ export abstract class AbstractEntity<
 
 	/** Queues an event for this entity without running its handler. */
 	protected emit(event: EventDefinition): void {
+		noteChange(this);
 		enqueueEvent(this, event);
 	}
 
@@ -507,3 +524,5 @@ export abstract class AbstractEntity<
 	/** The side effect of `destroy`: runs after `deletedAt` is set. */
 	protected onDestroy(): void {}
 }
+
+setEntityBase(AbstractEntity);

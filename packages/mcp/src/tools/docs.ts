@@ -60,9 +60,6 @@ const LAST_FOUND: ReadonlySet<string> = new Set([
 	"docs/agent-guide.md",
 ]);
 
-/** A page of the docs says what holds everywhere, so the README of a package that counts more comes after it. */
-const DOCS_FIRST = 20;
-
 /** The lines at `at`, those of the text before those of a code block: a sentence says more than a call. */
 function textFirst(lines: readonly string[], at: readonly number[]): number[] {
 	const code = new Set<number>();
@@ -318,12 +315,7 @@ export const aforaDocsTool: ToolDefinition = {
 						all,
 						at,
 						lines,
-						score:
-							lines.length +
-							(lines.length > 0 && !page.source.startsWith("packages/")
-								? DOCS_FIRST
-								: 0) +
-							(inTitle ? 100 : 0),
+						score: lines.length + (inTitle ? 100 : 0),
 					};
 				})
 				.filter((entry) => entry.score > 0)

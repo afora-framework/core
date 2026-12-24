@@ -1,5 +1,10 @@
 # Changelog
 
+## 27.2.0-beta.4 — 2026-12-22
+
+- `stripe` takes a secret key with white space at its end, and `apiPix` an access token of that kind (SEC-75).
+- The catalog entries of the gateways state their `methods`, so `check` verifies the `service` steps that call them (#356).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 ### What behaves differently

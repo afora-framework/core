@@ -55,7 +55,7 @@ export interface ExpressHooks {
 	 */
 	readonly authenticator?: Authenticator;
 	/**
-	 * Repositories by name, for `auth.check` to read the one it names;
+	 * Repositories by name, for `auth.check` and `auth.apiKey` to read the one each names;
 	 * they come before the repositories of the application that serves the
 	 * output (an output served outside an application needs them).
 	 */
@@ -287,7 +287,7 @@ function expressPath(path: string): string {
  *
  * The body is read as text and parsed by the table, so it needs no
  * `express.json()`; behind one, the parsed body is used. `hooks` (the second
- * argument) holds what is not JSON: `authenticator`, `repositories` (for `auth.check`), `middlewares` and an
+ * argument) holds what is not JSON: `authenticator`, `repositories` (for `auth.check` and `auth.apiKey`), `middlewares` and an
  * `app` to add the routes to.
  */
 export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({

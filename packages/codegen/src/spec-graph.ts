@@ -5,29 +5,31 @@
  * API.
  */
 
+import { repositoriesOfAuth } from "./api-key";
 import { catalog } from "./catalog";
 import { completeSpec } from "./complete";
-import { isEmailLink } from "./email-link";
+import { sendsLinks } from "./email-link";
 import {
 	fieldsOfDecl,
 	parentRepositoriesOf,
 	typesIn,
 	useCaseNamesOf,
 } from "./graph";
+import { includesOfStep } from "./include";
 import { jobDependencyOf } from "./jobs";
 import { type Field, parseField, parseFields } from "./model";
-import { everyStepOf } from "./nested-steps";
+import { everyStepOf, isStepOf } from "./nested-steps";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
-import {
-	COLLECTIONS,
-	type CodegenOptions,
-	type DeclKind,
-	KIND_OF,
-	type ResolvedSpec,
-	type Spec,
+import type {
+	CodegenOptions,
+	DeclKind,
+	ResolvedSpec,
+	Spec,
 } from "./spec/types";
 import { closestTo } from "./suggest";
+import { namesTeam } from "./team";
+import { collectionOfDecl, viewNamesOf, viewsInReturn } from "./views";
 
 type Json = Readonly<Record<string, unknown>>;
 
@@ -52,6 +54,7 @@ const NAMED = {
 	queues: "queue",
 	jobs: "job",
 	schedules: "schedule",
+	teams: "team",
 	subscriptions: "subscription",
 } as const;
 type NamedKey = keyof typeof NAMED;
@@ -198,14 +201,24 @@ function usesOfUseCase(decl: Decl, scope: Scope): string[] {
 						`repositoryActions.${actionEntry(step.find.slice(step.find.indexOf(".") + 1))}`,
 					]
 				: []),
-			...["create", "update", "delete", "restore"]
-				.filter((kind) => Object.hasOwn(step, kind))
+			...includesOfStep(step).map(
+				({ action }) => `repositoryActions.${action}`,
+			),
+			...["create", "update", "delete", "restore", "increment", "patch"]
+				.filter((kind) => isStepOf(step, kind))
 				.map((kind) => `repositoryActions.${kind}`),
 			...core(step.error),
 			...Object.values(isObject(step.catch) ? step.catch : {}).flatMap(core),
 			...usesOfFields(fieldsInPlace(step.params)),
+			...usesOfFields(returnsOf(step)),
 		]),
 	];
+}
+
+/** The field of the `returns` of a `run` step, if it declares one. */
+function returnsOf({ returns }: Json): Readonly<Record<string, Field>> {
+	const field = returns === undefined ? null : parseField(returns, [], []);
+	return field ? { returns: field } : {};
 }
 
 /** What a declaration takes of the catalog. */
@@ -270,7 +283,7 @@ function usesOf(decl: Decl, scope: Scope): string[] {
 // ------------------------------------------------------------- the references
 
 /** The names a declaration refers to: declarations, and the paths of the rest. */
-function referencesOf(decl: Decl): string[] {
+function referencesOf(decl: Decl, scope: Scope): string[] {
 	const own = decl.spec;
 	const typesOf = (value: unknown) => typesIn(fieldsInPlace(value));
 	switch (decl.kind) {
@@ -280,7 +293,10 @@ function referencesOf(decl: Decl): string[] {
 		case "record":
 		case "entity":
 		case "environment":
-			return typesIn(fieldsOfDecl(decl) ?? {});
+			return [
+				...(decl.view === undefined ? [] : viewNamesOf(decl.view)),
+				...typesIn(fieldsOfDecl(decl) ?? {}),
+			];
 		case "repository":
 			return [
 				...strings(own.entity),
@@ -304,15 +320,20 @@ function referencesOf(decl: Decl): string[] {
 					`services.${name}`,
 					`remotes.${name}`,
 				]),
-				...(isObject(own.options) && isEmailLink(own.generic)
+				...(isObject(own.options) && sendsLinks(own.generic)
 					? [
 							...strings(own.options.job).map(jobDependencyOf),
 							...strings(own.options.mail).map((name) => `services.${name}`),
 						]
 					: []),
+				...(isObject(own.options) && namesTeam(own.generic)
+					? strings(own.options.team).map((name) => `teams.${name}`)
+					: []),
 				...stepsOf(own).flatMap((step) => [
 					...strings(step.enqueue).map(jobDependencyOf),
 					...typesOf(step.params),
+					...typesIn(returnsOf(step)),
+					...viewsInReturn(step.return, scope),
 				]),
 				...(own.idempotent === true ? ["idempotency"] : []),
 			];
@@ -333,8 +354,7 @@ function referencesOf(decl: Decl): string[] {
 				(stage) => {
 					const options = isObject(stage) ? stage.options : undefined;
 					const auth = isObject(options) ? options.auth : undefined;
-					const check = isObject(auth) ? auth.check : undefined;
-					return isObject(check) ? strings(check.repository) : [];
+					return repositoriesOfAuth(auth).map(({ repository }) => repository);
 				},
 			);
 			return [
@@ -349,6 +369,18 @@ function referencesOf(decl: Decl): string[] {
 const headOf = (value: unknown): string[] =>
 	strings(value).map((text) => text.split(".")[0] as string);
 
+/** What `run` names: a use case, or a command and the use case behind its operation. */
+function runOf(value: unknown, spec: Json): string[] {
+	return strings(value).flatMap((run) => {
+		const [name = "", operation] = run.split(".");
+		const command = isObject(spec.commands) ? spec.commands[name] : undefined;
+		const useCases = isObject(command) ? command.useCases : undefined;
+		return operation !== undefined && isObject(useCases)
+			? [name, ...strings(useCases[operation])]
+			: [name];
+	});
+}
+
 /** The names an entry of a top-level key other than the declarations refers to. */
 function referencesOfNamed(key: NamedKey, value: unknown, spec: Json) {
 	if (key === "queues") return ["delivery"];
@@ -361,13 +393,21 @@ function referencesOfNamed(key: NamedKey, value: unknown, spec: Json) {
 		);
 	switch (key) {
 		case "jobs":
-			return [...headOf(value.run), ...queueOf(), "delivery"];
+			return [...runOf(value.run, spec), ...queueOf(), "delivery"];
 		case "schedules":
 			return strings(value.job).map(jobDependencyOf);
+		case "teams":
+			return [
+				...strings(value.teams),
+				...strings(value.members),
+				...strings(value.accounts),
+				...strings(value.keys),
+				...strings(value.invitations),
+			];
 		case "subscriptions":
 			return [
 				...headOf(value.on),
-				...headOf(value.run),
+				...runOf(value.run, spec),
 				...queueOf(),
 				"delivery",
 			];
@@ -434,13 +474,12 @@ function graphOfSpec(
 	};
 
 	for (const decl of scope.decls.values()) {
-		const collection = COLLECTIONS.find((key) => KIND_OF[key] === decl.kind);
 		add({
 			id: decl.name,
 			kind: decl.kind,
-			path: [collection as string, decl.name],
-			value: decl.spec,
-			references: referencesOf(decl),
+			path: [collectionOfDecl(decl), decl.name],
+			value: decl.view ?? decl.spec,
+			references: referencesOf(decl, scope),
 			uses: usesOf(decl, scope),
 			...(decl.via === undefined ? {} : { inherited: decl.origin }),
 		});
@@ -457,6 +496,9 @@ function graphOfSpec(
 		});
 	for (const [name, { spec: value, origin }] of scope.jobs) {
 		named("jobs", name, value, origin);
+	}
+	for (const [name, { spec: value, origin }] of scope.teams) {
+		named("teams", name, value, origin);
 	}
 	for (const { key, spec: value, origin } of scope.providerKeys.values()) {
 		named("providers", key, value, origin);

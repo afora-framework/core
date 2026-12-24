@@ -108,6 +108,8 @@ const HANDLING: Record<string, string> = {
 	InvalidUrlOptions: DECLARATION,
 	InvalidOpenAPIModel: DECLARATION,
 	InvalidOutputStage: DECLARATION,
+	InvalidViewDeclaration: DECLARATION,
+	InvalidViewValue: `${BUG} Give \`present\`, or the \`return\` step, what the view was declared over; a function of a view answers at once.`,
 	InvalidWebhookSignature:
 		"An HTTP sink answers 401 (or what the output `statuses` give it) to a webhook request whose signature is missing, malformed, expired or wrong; the use case does not run. `details.reason` says which, and reaches the caller only in the `trace` of a `debug` problem.",
 	InvalidPropertyValue:
@@ -122,6 +124,7 @@ const HANDLING: Record<string, string> = {
 	InvalidRepositoryDeclaration: DECLARATION,
 	InvalidRepositoryEntity: `${BUG} Pass an instance of the repository's entity.`,
 	InvalidRepositoryIncrement: INPUT,
+	InvalidRepositoryPatch: INPUT,
 	InvalidRepositoryQuery:
 		"Fix the query: only declared keys, a supported ordering and pagination. When the query comes from a caller, validate it first.",
 	InvalidSchemaMigration:
@@ -147,6 +150,8 @@ const HANDLING: Record<string, string> = {
 	RecordPluginConflict: DECLARATION,
 	RepositoryConcurrencyConflict:
 		"An output answers 409. Reload the entity, apply the change again and retry, or ask the caller to.",
+	RepositoryDeadlock:
+		"An output answers 500 unless its `statuses` says otherwise. Run the call again, and take the rows in one order.",
 	RepositoryDeleteRestricted:
 		'An output answers 409; `details.child` names the entity that still references it. Delete or reassign the children first, or declare the parent with `onDelete: "cascade"`.',
 	RepositoryEntityNotFound: "An output answers 404.",
@@ -192,10 +197,17 @@ const HANDLING: Record<string, string> = {
 		"An output answers 409. Pass your own error in the use case's options to name it in your domain.",
 	EmailLinkNotSent:
 		"The job tries again until the link would have expired. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
+	InvalidTeamDeclaration: `${DECLARATION} The message says which setting, and what it needs.`,
+	TeamInviteNotSent:
+		"The job tries again, as its `retry` says, and each message has a new link. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
+	TeamNeedsOwner:
+		"An output answers 409. Give the role that owns to another member with `teamRole`, then repeat the call.",
 	UseCaseEntityNotFound:
 		"An output answers 404. Pass your own error in the use case's options to name it in your domain.",
 	UseCaseInvalidCredentials:
 		"An output answers 401. Do not tell the caller which part did not match.",
+	UseCaseLimitReached:
+		"An output answers 429 with `Retry-After`. Wait `details.retryAfter` seconds. `details.code` says which limit it was: `too_many_attempts` for the `attempts` of `login` and `emailLinkStart`, `limit_reached` for the `limits` of a use case.",
 	UseCaseUnavailable: `${DECLARATION} Add the action to the repository, or the record plugin to the entity.`,
 };
 

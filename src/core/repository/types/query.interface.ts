@@ -1,4 +1,10 @@
 import type {
+	PageWithIncludes,
+	ReadWithIncludes,
+	RepositoryIncludeOptions,
+	RepositoryIncludes,
+} from "./include.interface";
+import type {
 	EntityInstanceOf,
 	EntityKeyOf,
 	EntityValueOf,
@@ -89,8 +95,27 @@ export interface ProviderQuery extends RepositoryQuery {
 	 * ignore it, and the rows must be the same either way.
 	 */
 	readonly index?: string;
+	/**
+	 * Reads by the values of `key` the rows hold, which `where` lists: at most
+	 * `limit` rows of each, or, with `count`, one row `{ group, count }` for
+	 * each value that any row holds, in any order. Only given to `findMany`,
+	 * without `limit`, `offset` nor `after`, of a provider with
+	 * `capabilities.groups`.
+	 */
+	readonly group?: {
+		readonly key: string;
+		readonly limit?: number;
+		readonly count?: true;
+	};
 	/** The current date and time (ISO 8601), given for entities that expire. */
 	readonly now?: string;
+	/**
+	 * Holds the row until the transaction ends: another transaction that locks
+	 * or writes it waits, and what is given is the row as it is once held. Only
+	 * given to `findOne`, inside a transaction, of a provider with
+	 * `capabilities.locks`.
+	 */
+	readonly lock?: true;
 }
 
 /**
@@ -134,6 +159,10 @@ export interface RepositoryExplain<Entity> {
 
 /** The `findCursor` method of a repository, for the actions that list it. */
 export interface RepositoryFindCursor<Entity> {
+	findCursor<const Includes extends RepositoryIncludes>(
+		query: RepositoryCursorQuery<Entity> | undefined,
+		options: RepositoryIncludeOptions<Includes>,
+	): Promise<PageWithIncludes<RepositoryCursorPage<Entity>, Entity, Includes>>;
 	/**
 	 * A page of `limit` items (20 by default) after the cursor `after`. Unlike
 	 * `findPage` it reads one page with one query, does not count, and stays
@@ -203,6 +232,10 @@ export interface RepositoryForEachPage<Entity> {
  * of them without one.
  */
 export interface RepositoryFindMany<Entity> {
+	findMany<const Includes extends RepositoryIncludes>(
+		query: RepositoryQuery<Entity> | undefined,
+		options: RepositoryIncludeOptions<Includes>,
+	): Promise<ReadWithIncludes<Entity, Includes>[]>;
 	findMany(
 		query?: RepositoryQuery<Entity>,
 	): Promise<EntityInstanceOf<Entity>[]>;
@@ -218,6 +251,10 @@ export interface RepositoryExists<Entity> {
  * query, with its total.
  */
 export interface RepositoryFindPage<Entity> {
+	findPage<const Includes extends RepositoryIncludes>(
+		query: RepositoryQuery<Entity> | undefined,
+		options: RepositoryIncludeOptions<Includes>,
+	): Promise<PageWithIncludes<RepositoryPage<Entity>, Entity, Includes>>;
 	/** Defaults to limit 20 and offset 0. */
 	findPage(query?: RepositoryQuery<Entity>): Promise<RepositoryPage<Entity>>;
 }
@@ -249,6 +286,11 @@ export interface ProviderCapabilities {
 	/** Whether `findMany` honors `after` (`ProviderQuery`), which `findCursor` needs. */
 	readonly keyset?: boolean;
 	/**
+	 * Whether `findMany` honors `group` (`ProviderQuery`), in one query. A read
+	 * with `include` needs it of the provider of the children.
+	 */
+	readonly groups?: boolean;
+	/**
 	 * Whether the provider serves the indexes a repository declares
 	 * (`context.indexes`) from storage, reading `ProviderQuery.index`.
 	 */
@@ -257,6 +299,8 @@ export interface ProviderCapabilities {
 	readonly versioning?: boolean;
 	/** Whether the provider has an atomic `increment` (#34). */
 	readonly atomic?: boolean;
+	/** Whether the provider has an atomic, conditional `patch` (#608). */
+	readonly patch?: boolean;
 	/** Whether reads leave out expired records (entities with `expires`, #35). */
 	readonly expiry?: boolean;
 	/**
@@ -278,6 +322,13 @@ export interface ProviderCapabilities {
 	 * A repository whose entity holds a `sequenceOf` needs it to `create`.
 	 */
 	readonly sequences?: boolean;
+	/**
+	 * Whether `findOne` honors `lock` (`ProviderQuery`): the row it gives is
+	 * held until the transaction ends. A provider that runs its transactions
+	 * one at a time says so too, and reads as usual. A read with
+	 * `{ lock: true }` needs it.
+	 */
+	readonly locks?: boolean;
 }
 
 /** Declaration input for a named provider, implemented by providerOf in T10. */

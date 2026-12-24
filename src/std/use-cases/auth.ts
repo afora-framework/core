@@ -12,7 +12,8 @@ import { coerceTextValues } from "../../core/output/coerce";
 import { Unauthenticated } from "../../core/output/exceptions";
 import { outputValueOf } from "../../core/output/problem";
 import { isProperty } from "../../core/property/is-property";
-import { recordNameOf } from "../../core/record/name";
+import { ownInputOf, withSecretKeys } from "../../core/record/mask";
+import { recordedClassOf } from "../../core/record/name";
 import { hasPlugin } from "../../core/record/plugin";
 import { RepositoryEntityNotFound } from "../../core/repository/exceptions";
 import { isRepository } from "../../core/repository/repository";
@@ -35,7 +36,9 @@ import type { AnyExceptionClass } from "../../core/use-case/use-case";
 import { idKeyOf } from "../properties/identity";
 import { StringProperty } from "../properties/primitives";
 import { currentHasher, type PasswordHasher, uuidv7 } from "../runtime";
+import { attemptsContextOf, attemptsOf } from "./attempts";
 import { createCompilation } from "./crud";
+import { derivedNote } from "./derived";
 import {
 	asOf,
 	checkOptions,
@@ -88,25 +91,6 @@ const inputKeys = new WeakMap<object, Map<string, string>>();
 const versionKeys = new WeakMap<object, Map<string, string>>();
 const versionInput = new WeakMap<object, Map<string, string>>();
 
-/**
- * The class the keys of `entity` are recorded by: the one furthest up its
- * chain, up to the class `entityOf` made, that has its name. Classes of one
- * name are stored in one place, so an account `register` made over one of
- * them signs in over another; a subclass with a name of its own has rows of
- * its own.
- */
-function recordedClassOf(entity: object): object {
-	const name = recordNameOf(entity);
-	let found = entity;
-	let current: unknown = entity;
-	while (typeof current === "function") {
-		if (recordNameOf(current) === name) found = current;
-		if (Object.hasOwn(current, "blueprint")) break;
-		current = Object.getPrototypeOf(current);
-	}
-	return found;
-}
-
 /** Records `keys` in `own` for `by`, and the first of `keys` that `other` holds, with its owner. */
 function crossed(
 	target: UseCaseTargetInfo,
@@ -143,7 +127,7 @@ function noVersionInInput(
 		const [register, token] =
 			side === "version" ? [clash.by, by] : [by, clash.by];
 		target.unavailable(
-			`the refresh tokens of ${token} carry the token version "${clash.key}" (token.versionFrom), so ${register} cannot take it from its input (takesTokenKeys does not lift this): a new entity starts at its default version, set it with values`,
+			`the refresh tokens of ${token} carry the token version "${clash.key}" (token.versionFrom), so ${register} cannot take it from its input (takesTokenKeys does not lift this): a new entity starts at its default version, set it with values${derivedNote(target, clash.key)}`,
 		);
 	}
 }
@@ -169,7 +153,7 @@ function noTokenKeyInInput(
 		const [register, token] =
 			side === "token" ? [known?.get(clash), by] : [by, known?.get(clash)];
 		target.unavailable(
-			`the token of ${token} is made from "${clash}" (token.scopesFrom or token.claims), so ${register} cannot take it from its input: ${target.field(clash).optional ? "omit it or set it in values" : "set it in values"}`,
+			`the token of ${token} is made from "${clash}" (token.scopesFrom or token.claims), so ${register} cannot take it from its input: ${target.field(clash).optional ? "omit it or set it in values" : "set it in values"}${derivedNote(target, clash)}`,
 		);
 	}
 	let recorded = own.get(entity);
@@ -268,7 +252,7 @@ export const isNotFound = (error: unknown): boolean =>
  * `deletedAt` signs in to nothing, also when its repository does not declare
  * `deletion: "soft"` and still finds it.
  */
-const liveOf = <Account extends object>(
+export const liveOf = <Account extends object>(
 	account: Account | null | undefined,
 ): Account | undefined =>
 	(account as { readonly isDeleted?: unknown } | null | undefined)
@@ -487,7 +471,7 @@ const closeSessionOf =
 	(sessions: AnyRepository, target: UseCaseTargetInfo) =>
 	async (refreshToken: unknown, { dependencies }: RunOptions) => {
 		const verifiers = (sessionVerifiers.get(sessions) ?? []).filter(
-			(verifier) => verifier.entity === target.entity,
+			(verifier) => verifier.entity === recordedClassOf(target.entity),
 		);
 		// Without them no token could verify: refused rather than a logout
 		// that answers as if it ended the session.
@@ -752,7 +736,7 @@ export function recordVerifier(
 ): void {
 	if (sessions === undefined) return;
 	const known = sessionVerifiers.get(sessions) ?? [];
-	known.push({ entity: target.entity, verify });
+	known.push({ entity: recordedClassOf(target.entity), verify });
 	sessionVerifiers.set(sessions, known);
 }
 
@@ -915,10 +899,10 @@ export function signedInOf(
 /** Gives the authenticatable entity of an email, when the password matches. */
 export const login = useCasePluginOf<"login", LoginMaker>("login", {
 	description:
-		"Gives the authenticatable entity of an email when the password matches, with a token (and a refresh token) for it when the option token is given; with the option sessions, it stores a session for the device, which the refresh token names.",
+		"Gives the authenticatable entity of an email when the password matches, with a token (and a refresh token) for it when the option token is given; with the option sessions, it stores a session for the device, which the refresh token names; with attempts, it refuses the attempts past a limit.",
 	...authenticatable(["findByEmail"]),
 	compile: (target, options) => {
-		checkOptions(target, options, ["as", "token", "sessions"]);
+		checkOptions(target, options, ["as", "token", "sessions", "attempts"]);
 		refuseIdempotent(target, options);
 		const sessions = sessionsOf(target, options);
 		const tokens = tokensOf(target, options, "Login", sessions);
@@ -929,20 +913,28 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 			UseCaseInvalidCredentials,
 		);
 		const signedIn = signedInOf(target, options, tokens, sessions);
+		const meta = metaOf(target, options, "Login");
+		const attempts = attemptsOf(target, options, meta.name as string);
 		if (tokens) recordVerifier(sessions, target, tokens.verifyRefresh);
 		return {
-			...metaOf(target, options, "Login"),
-			blueprint: fields(() => ({
-				email: target.field("email").field,
-				password: StringProperty,
-			})),
+			...meta,
+			...attemptsContextOf(attempts),
+			blueprint: withSecretKeys(
+				fields(() => ({
+					email: target.field("email").field,
+					password: StringProperty,
+				})),
+				["password"],
+			),
 			response: signedIn.response,
 			dependencies: {
 				repository: target.repository,
 				...(sessions ? { sessions } : {}),
+				...attempts.dependencies,
 			},
-			errors: [invalid],
+			errors: distinct(invalid, ...attempts.errors),
 			steps: [
+				...attempts.take,
 				{
 					find: "repository.findByEmail",
 					args: ["$input.email"],
@@ -964,6 +956,7 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 					as: "matches",
 				},
 				{ ensure: "true", value: "$matches", error: invalid },
+				...attempts.settle,
 				...signedIn.steps,
 			],
 		};
@@ -998,11 +991,14 @@ export const changePassword = useCasePluginOf<
 		const password = target.field("password");
 		return {
 			...metaOf(target, options, "ChangePassword"),
-			blueprint: fields(() => ({
-				id: idOf(target),
-				currentPassword: StringProperty,
-				password: password.input.field,
-			})),
+			blueprint: withSecretKeys(
+				fields(() => ({
+					id: idOf(target),
+					currentPassword: StringProperty,
+					password: password.input.field,
+				})),
+				["currentPassword", "password"],
+			),
 			response: fields(() => ({ [asOf(target, options)]: target.entity })),
 			...contextOf(owner),
 			dependencies: joinDependencies(
@@ -1161,7 +1157,10 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 		recordVerifier(sessions, target, tokens.verifyRefresh);
 		return {
 			...metaOf(target, options, "Refresh"),
-			blueprint: fields(() => ({ refreshToken: StringProperty })),
+			blueprint: ownInputOf(
+				fields(() => ({ refreshToken: StringProperty })),
+				["refreshToken"],
+			),
 			response: fields(() => ({
 				token: StringProperty,
 				refreshToken: StringProperty,
@@ -1254,9 +1253,12 @@ export const logout = useCasePluginOf<"logout", LogoutMaker>("logout", {
 		return {
 			...metaOf(target, options, "Logout"),
 			// With sessions, the refresh token names the session it ends.
-			blueprint: fields(() => ({
-				...(sessions ? { refreshToken: StringProperty } : {}),
-			})),
+			blueprint: ownInputOf(
+				fields(() => ({
+					...(sessions ? { refreshToken: StringProperty } : {}),
+				})),
+				sessions ? ["refreshToken"] : [],
+			),
 			response: fields(() => ({
 				token: StringProperty,
 				refreshToken: StringProperty,

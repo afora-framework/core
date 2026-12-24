@@ -41,7 +41,9 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { columnNameOf, type DdlDialect, quote } from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
+import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
+import { lazyTransactions, type Transaction } from "./lazy-transaction";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import {
@@ -50,6 +52,7 @@ import {
 	openNested,
 	runNested,
 } from "./open-nested";
+import { absentConditionsOf, patchChangesOf } from "./patch";
 import {
 	innermost,
 	openPlace,
@@ -109,6 +112,15 @@ export interface DrizzleProviderOptions {
 	 * Defaults to `schema_version`; used when the table has it.
 	 */
 	readonly schemaVersionColumn?: string;
+	/**
+	 * When a transaction of an asynchronous driver takes its connection:
+	 * `"lazy"`, the default, at its first operation, so work that comes before
+	 * it holds none and a transaction without an operation is never sent;
+	 * `"eager"` before anything runs. Either way it holds the connection until
+	 * it ends. A synchronous SQLite driver has one connection, and its
+	 * transactions begin at once whatever this says.
+	 */
+	readonly transactions?: "lazy" | "eager";
 }
 
 /** What the scopes of one provider share. */
@@ -150,9 +162,53 @@ function badQuery(reason: string): never {
 }
 
 /**
- * The key of `app.migrate` for a row that stays as it was read until the
- * transaction ends, as `@afora/core` names it: in `capabilities`, in the
- * query of a `findOne`, and in the options of the `transaction` it is read in.
+ * A query with the `after` of `findCursor`, the declared `index` that serves
+ * it, and the `now` and `withExpired` of an entity that expires, on any
+ * version of `@afora/core`. The index changes nothing: the database picks its
+ * own SQL index for the `WHERE` and `ORDER BY`.
+ */
+type KeysetQuery = RepositoryQuery & {
+	readonly after?: readonly unknown[];
+	readonly index?: string;
+	readonly group?: QueryGroup;
+	readonly now?: string;
+	readonly withExpired?: boolean;
+	readonly lock?: true;
+	readonly [HELD_ROW]?: boolean;
+};
+
+/** The key holding the expiry of the entities of `context`, on any version of `@afora/core`. */
+const expiryKeyOf = (context: RepositoryContext): string | undefined =>
+	(context as { readonly expiry?: { readonly key: string } }).expiry?.key;
+
+/**
+ * The provider of `drizzleProvider`: it runs transactions, reads by cursor
+ * and by group,
+ * honors expected versions, increments and patches atomically, leaves expired
+ * records out, gives the ids the database assigns (`Serial`), numbers sequences
+ * and holds a row for a read with `lock`.
+ */
+export type DrizzleProvider = IRepositoryProvider & {
+	readonly capabilities: {
+		readonly transactions: true;
+		readonly keyset: true;
+		readonly groups: true;
+		readonly versioning: true;
+		readonly atomic: true;
+		readonly patch: true;
+		readonly expiry: true;
+		readonly generatedIds: true;
+		readonly scopes: true;
+		readonly sequences: true;
+		/** Not on an asynchronous SQLite driver (libsql), nor on one that runs no transaction (`neon-http`). */
+		readonly locks: boolean;
+	};
+};
+
+/**
+ * The key of `app.migrate` for a row it reads to write, as `@afora/core` names
+ * it: in the query of a `findOne` with `lock`, and in the options of the
+ * `transaction` it is read in.
  */
 const HELD_ROW: unique symbol = Symbol.for("afora.repository.heldRow") as never;
 
@@ -166,51 +222,30 @@ const WITHOUT_TRANSACTIONS = new Set<unknown>([
 ]);
 
 /**
- * Whether a transaction of `exec` holds a row it read: by `FOR NO KEY
- * UPDATE` on Postgres, which still lets rows that refer to it be inserted,
- * and on synchronous SQLite as nothing else runs meanwhile.
+ * Whether a transaction of `db` can hold a row it read: by `FOR UPDATE` on
+ * Postgres, and on a synchronous SQLite driver as transactions run one at a
+ * time, which an asynchronous one does not say it does.
  */
-function holdsRows(exec: Executor): boolean {
-	if (exec.resultKind === "async") return false;
-	const session = exec.session?.constructor;
+function holdsRows(db: Executor): boolean {
+	if (db.resultKind === "async") return false;
+	const session = db.session?.constructor;
 	return !WITHOUT_TRANSACTIONS.has(session?.[entityKind]);
 }
 
-/**
- * A query with the `after` of `findCursor`, the declared `index` that serves
- * it, and the `now` and `withExpired` of an entity that expires, on any
- * version of `@afora/core`. The index changes nothing: the database picks its
- * own SQL index for the `WHERE` and `ORDER BY`.
- */
-type KeysetQuery = RepositoryQuery & {
-	readonly after?: readonly unknown[];
-	readonly index?: string;
-	readonly now?: string;
-	readonly withExpired?: boolean;
-	readonly [HELD_ROW]?: boolean;
-};
-
-/** The key holding the expiry of the entities of `context`, on any version of `@afora/core`. */
-const expiryKeyOf = (context: RepositoryContext): string | undefined =>
-	(context as { readonly expiry?: { readonly key: string } }).expiry?.key;
-
-/**
- * The provider of `drizzleProvider`: it runs transactions, reads by cursor,
- * honors expected versions, increments atomically, leaves expired records
- * out, gives the ids the database assigns (`Serial`) and numbers sequences.
- */
-export type DrizzleProvider = IRepositoryProvider & {
-	readonly capabilities: {
-		readonly transactions: true;
-		readonly keyset: true;
-		readonly versioning: true;
-		readonly atomic: true;
-		readonly expiry: true;
-		readonly generatedIds: true;
-		readonly scopes: true;
-		readonly sequences: true;
-	};
-};
+const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
+	Object.freeze({
+		transactions: true,
+		keyset: true,
+		groups: true,
+		versioning: true,
+		atomic: true,
+		patch: true,
+		expiry: true,
+		generatedIds: true,
+		scopes: true,
+		sequences: true,
+		locks: holdsRows(db),
+	});
 
 interface Mapping {
 	readonly table: DrizzleTable;
@@ -413,6 +448,10 @@ function columnOf(mapping: Mapping, key: string): Column {
 	return column;
 }
 
+/** What a read of the column of `key` selects. */
+const selected = (mapping: Mapping, key: string): Column | SQL =>
+	mapping.selection[key] ?? columnOf(mapping, key);
+
 const isMissing = (value: unknown): value is null | undefined =>
 	value === undefined || value === null;
 
@@ -534,14 +573,18 @@ function conditionOf(column: Column, condition: unknown): SQL {
 }
 
 /**
- * Whether `value` is of the type the column holds. A SQL engine may coerce
+ * Whether `value` is of the type the column holds, in its range. A SQL engine may coerce
  * (`"1"` equals the integer 1), so the tenant of a call is compared as
  * itself or not at all.
  */
 function fits(column: Column, value: unknown): boolean {
 	if (column.dataType === "string") return typeof value === "string";
 	if (column.dataType === "number" || column.dataType === "bigint")
-		return typeof value === "number" && Number.isFinite(value);
+		return (
+			typeof value === "number" &&
+			Number.isFinite(value) &&
+			canHold(column, value)
+		);
 	return true;
 }
 
@@ -607,19 +650,23 @@ function whereOf(
  * `column` equals the text `value`, and byte for byte: on Postgres as text in the
  * collation "C" (so `citext` and a nondeterministic collation compare
  * exactly), on SQLite in the binary collation (so `NOCASE` does). A uuid
- * column and any other value are compared as `eq` does.
+ * column, a JSON one of Postgres and any other value are compared as `eq` does.
  */
 function exactly(mapping: Mapping, column: Column, value: unknown): SQL {
 	if (!fits(column, value)) return sql`1 = 0`;
 	// A uuid is equal by value, whatever the case of its text.
-	if (typeof value !== "string" || column.getSQLType() === "uuid")
+	if (
+		typeof value !== "string" ||
+		column.getSQLType() === "uuid" ||
+		(mapping.postgres && column.dataType === "json")
+	)
 		return eq(column, toColumn(column, value));
 	// The plain equality first, which an index of the column serves.
 	return and(
 		eq(column, value),
 		mapping.postgres
 			? sql`CAST(${column} AS text) COLLATE "C" = ${value}`
-			: sql`${column} = ${value} COLLATE BINARY`,
+			: sql`${column} = ${sql.param(value, column)} COLLATE BINARY`,
 	) as SQL;
 }
 
@@ -828,22 +875,19 @@ const lacksSequences = (error: unknown): boolean =>
 			(code === "42P01" || /no such table|does not exist/.test(message)),
 	);
 
-/** Runs `work` in its turn. */
+/** Runs `work` in its turn, with the executor of the scope it runs in. */
 type Guard = <Result>(
 	work: (exec: Executor) => Promise<Result>,
 ) => Promise<Result>;
-
-/** `transaction` of a provider. */
-type Transaction = NonNullable<IRepositoryProvider["transaction"]>;
 
 /** One executor (a database or a transaction) as an `IRepositoryProvider`. */
 function providerOver(
 	settings: Settings,
 	exec: Executor,
 	hooks: {
-		/** Runs an operation in its turn, with the connection to run it on. */
+		/** Runs an operation in its turn. */
 		guard: Guard;
-		/** Runs an insert that needs that connection for itself; `guard` where none does. */
+		/** Runs an insert that needs the connection of the scope for itself; `guard` where none does. */
 		alone?: Guard;
 		transaction: IRepositoryProvider["transaction"];
 	},
@@ -855,18 +899,45 @@ function providerOver(
 	): Promise<RepositoryData[]> => {
 		const mapping = mappingOf(settings, context);
 		const limit = one ? Math.min(query.limit ?? 1, 1) : query.limit;
-		if (limit === 0) return [];
+		if (limit === 0 || query.group?.limit === 0) return [];
+		const matching = and(
+			whereOf(mapping, context, query),
+			keysetOf(mapping, query),
+		);
+		const order = orderOf(mapping, query);
+		if (query.group?.count) {
+			const by = columnOf(mapping, query.group.key);
+			const counted = (await exec
+				.select(countedBy(selected(mapping, query.group.key)))
+				.from(mapping.table)
+				.where(matching)
+				.groupBy(by)) as Record<string, unknown>[];
+			return counted.map((row) => countOf(dataFromRow(row)));
+		}
+		const { group } = query;
 		let builder = exec
 			.select(mapping.selection)
 			.from(mapping.table)
-			.where(and(whereOf(mapping, context, query), keysetOf(mapping, query)))
-			.orderBy(...orderOf(mapping, query));
+			.where(
+				group?.limit === undefined
+					? matching
+					: firstOfEach(
+							mapping.table,
+							columnOf(mapping, "id"),
+							columnOf(mapping, group.key),
+							group.limit,
+							matching,
+							order,
+						),
+			)
+			.orderBy(...order);
 		if (limit !== undefined || query.offset)
 			builder = builder.limit(limit ?? NO_LIMIT);
 		if (query.offset) builder = builder.offset(query.offset);
-		// Synchronous SQLite has one connection, which the transaction holds.
-		if (query[HELD_ROW] === true && mapping.postgres)
-			builder = builder.for("no key update");
+		// The rest of the providers here run their transactions one at a time.
+		// `app.migrate` lets the rows that refer to the one it holds be inserted.
+		if (query.lock && mapping.postgres)
+			builder = builder.for(query[HELD_ROW] ? "no key update" : "update");
 		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 
@@ -1094,8 +1165,7 @@ function providerOver(
 		const { value } = scope;
 		return {
 			key: scope.key,
-			// As the reads select it: a JSON column is read once.
-			selected: mapping.selection[scope.key] ?? column,
+			selected: selected(mapping, scope.key),
 			guard: fits(column, value) ? eq(column, value) : sql`1 = 0`,
 			refuses: (stored: unknown) => stored !== value,
 			mismatch: (id: string | number) =>
@@ -1138,17 +1208,7 @@ function providerOver(
 	};
 
 	return {
-		capabilities: Object.freeze({
-			transactions: true,
-			keyset: true,
-			versioning: true,
-			atomic: true,
-			expiry: true,
-			generatedIds: true,
-			scopes: true,
-			sequences: true,
-			[HELD_ROW]: holdsRows(exec),
-		}),
+		capabilities: capabilitiesOf(exec),
 		findOne: (context, query = {}) =>
 			guarded(
 				context,
@@ -1355,6 +1415,42 @@ function providerOver(
 				}
 				return dataFromRow(stored);
 			}),
+		patch: (context, id, set, options = {}) =>
+			guarded(context, "patch", async () => {
+				const mapping = mappingOf(settings, context);
+				const { name, scope } = context;
+				const table = { ...mapping, name, toColumn, invalid };
+				const idColumn = columnOf(mapping, "id");
+				const changes = patchChangesOf(table, set, options);
+				// One condition, in the statement that writes: nothing is read first.
+				const matches = and(
+					isRow(idColumn, id),
+					whereOf(mapping, context, { where: options.where, now: options.now }),
+					...absentConditionsOf(table, options),
+					scope?.value === undefined
+						? undefined
+						: exactly(mapping, columnOf(mapping, scope.key), scope.value),
+				);
+				if (context.unique.some((key) => !isMissing(set[key]))) {
+					// A unique key, for a table with no unique index of it.
+					const [found] = await exec
+						.select({ id: idColumn })
+						.from(mapping.table)
+						.where(matches)
+						.limit(1);
+					if (!found) return undefined;
+					const own = scope === undefined ? {} : { [scope.key]: scope.value };
+					await assertUnique(context, mapping, { ...own, ...set, id }, true);
+				}
+				const [stored] = (await write(context, mapping, () =>
+					exec
+						.update(mapping.table)
+						.set(changes)
+						.where(matches)
+						.returning(mapping.selection),
+				)) as Record<string, unknown>[];
+				return stored === undefined ? undefined : dataFromRow(stored);
+			}),
 		remove: (context, id, options = {}) =>
 			guarded(context, "remove", async () => {
 				const mapping = mappingOf(settings, context);
@@ -1468,13 +1564,15 @@ let savepoints = 0;
  * The connection of a synchronous SQLite driver (`bun:sqlite`,
  * `better-sqlite3`). These run the callback of `db.transaction` to its first
  * `await`, so the transactions of such a database are driven by hand with
- * `BEGIN` and `SAVEPOINT`.
+ * `BEGIN` and `SAVEPOINT`. One that is `writing` takes the write lock of the
+ * file as it begins, which waits (`busy_timeout`) for another process; one that
+ * reads first is refused at once when the other wrote meanwhile.
  */
 function manualConnection(
 	db: Executor,
 	/** Of the transaction it is in: why a savepoint of it could not be undone. */
 	broken?: { by?: { readonly error: unknown } },
-	start: SQL = sql`BEGIN`,
+	writing = false,
 ): Connection {
 	/** Runs a statement of the transaction; a driver error leaves without the SQL. */
 	const statement = (query: SQL) =>
@@ -1486,7 +1584,8 @@ function manualConnection(
 		async transaction(work) {
 			const root = broken === undefined;
 			const name = `afora_sp_${++savepoints}`;
-			await statement(root ? start : sql.raw(`SAVEPOINT ${name}`));
+			const begin = writing ? sql`BEGIN IMMEDIATE` : sql`BEGIN`;
+			await statement(root ? begin : sql.raw(`SAVEPOINT ${name}`));
 			// SQLite ends the whole transaction on some errors: every scope of it
 			// has ended then, as what one wrote would be outside of it.
 			const whole: NonNullable<typeof broken> = broken ?? {};
@@ -1687,11 +1786,9 @@ function singleConnection(
 		return at?.settings === settings ? undefined : at;
 	};
 	const begin = transactionsOver(settings, connection, turns);
-	// It takes its turn to write before it reads: SQLite refuses at once the
-	// write of one that read before another process wrote.
-	const beginHolding = transactionsOver(
+	const beginWriting = transactionsOver(
 		settings,
-		manualConnection(db, undefined, sql`BEGIN IMMEDIATE`),
+		manualConnection(db, undefined, true),
 		turns,
 	);
 	const provider = providerOver(settings, db, {
@@ -1701,10 +1798,13 @@ function singleConnection(
 				? turns.share(() => work(db))
 				: runAt(at, "share", () => work(db));
 		},
-		transaction: async (run, options?: { readonly [HELD_ROW]?: boolean }) => {
+		transaction: async <Result>(
+			run: (provider: IRepositoryProvider) => Promise<Result>,
+			options?: { readonly [HELD_ROW]?: boolean },
+		) => {
 			const at = joined();
 			if (at === undefined)
-				return options?.[HELD_ROW] === true ? beginHolding(run) : begin(run);
+				return options?.[HELD_ROW] === true ? beginWriting(run) : begin(run);
 			assertOpen(at);
 			const inner = at.connection.through?.(db) ?? at.connection;
 			return transactionsOver(settings, inner, at.turns, at)(run);
@@ -1762,6 +1862,9 @@ export function drizzleProvider(
 		invalid(
 			'createTables needs migrations, "apply" or { file }: it says where the tables are created.',
 		);
+	const { transactions = "lazy" } = options;
+	if (transactions !== "lazy" && transactions !== "eager")
+		invalid('Expected transactions to be "lazy" or "eager".');
 	const settings: Settings = {
 		tables,
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
@@ -1769,16 +1872,19 @@ export function drizzleProvider(
 		json: jsonReaderOf(db),
 		dialect: (db as Executor).dialect,
 	};
+	const eager = transactionsOver(settings, connectionOf(db), undefined);
 	const single = isSyncSqlite(db) ? singleConnection(settings, db) : undefined;
 	const provider =
 		single?.provider ??
 		providerOver(settings, db, {
 			guard: (work) => work(db),
-			transaction: transactionsOver(settings, connectionOf(db), undefined),
+			transaction:
+				transactions === "eager"
+					? eager
+					: lazyTransactions(async () => eager, capabilitiesOf(db)),
 		});
 	if (migrations === undefined) return provider as DrizzleProvider;
-	const turn: Turn = single?.turn ?? ((_, work) => work());
 	return Object.assign(provider, {
-		...evolutionOf(settings, db, migrations, createTables, turn),
+		...evolutionOf(settings, db, migrations, createTables, single?.turn),
 	}) as DrizzleProvider;
 }

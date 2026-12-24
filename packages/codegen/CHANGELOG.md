@@ -1,5 +1,53 @@
 # Changelog
 
+## 27.2.0-beta.4 — 2026-12-22
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- A marker of the instructions of `init` counts when it is alone on its line. A file whose directory takes no new file is written in place.
+- `check` lets steps leave out the keys the plugins `teamMember` and `teamInvitation` derive, and knows the keys of plugins that hold the id of another entity: text or number, taken where either is (#610).
+- A use case that a job runs and that has no `route` no longer gets the warning `internal_use_case`: that is how the docs declare it (#642).
+- The record plugin `teamMember` is known: a standard use case that would read the members of every team, or go around the rules of a team, is `invalid_generic_option` (#643).
+- **`teams` in an `afora.json`,** experimental: who is in a tenant and with which role, for `teamCreate`, `teamRole` and `teamRemove`, which name a team in the option `team`. It is validated (`invalid_team`), generated into `teams.ts`, inherited, and extracted back (#643).
+- `invitations` and `verified` of a team, and `teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin`, are checked, generated and extracted. The warning `team_invite_without_limits` tells a `teamInvite` that sends as many emails as its caller asks for (#643).
+- The warning `team_scope_without_role` tells of a scope that no role of a team has, with the nearest name, and `team_roles_not_read` of a sink that gives no member the scopes of their role. `tenant_from_header` leaves out the use cases of a team that read the member who calls (#643).
+- `restore` over an entity with `apiKey`, and a standard use case whose repository reaches the members or invitations of every team by its `relations`, are `invalid_generic_option`, as the core refuses them (#643).
+- `teamInvitations` needs `findCursor` in the repository of the invitations, derived when its `actions` are left out (#643).
+- The placeholders in the `subject` and `text` of `teamInviteSend` are checked by name (#643).
+- `keys` of a team, the option `team` of `apiKeyCreate` and `auth.team` of a sink are checked, generated and extracted. The warning `team_without_keys` tells an output that takes the API keys of a team that does not end them, and `team_without_authentication` one with `auth.team` and no `auth.jwt` (#643).
+- The note `owner_not_declared` does not count a check of a key that an earlier step set.
+- The `generation` of the record plugin `session` is sensitive, as in the core: an `update` of sessions with no other change key is `generic_unavailable`, and a `where` of `list` cannot name it (SEC-109).
+- The `limit` of a list written as steps from an HTTP contract may be 0, as in the standard `list`.
+- The note `owner_not_declared` does not count a check of a key that a stored `build`, or a use case called before it, set (SEC-102). Use cases that call each other are read once for each way they are called.
+- The action `patch` and the step `patch` are validated, generated and extracted back. An action an entity cannot have is `patch_unavailable`, and a key of `set` that is not a change key is `invalid_change_key` (#608).
+- The `change` step with `from`, `keys`, `clear` and `trim`, and `clear` in the one with `key` and `value`, are validated, generated and extracted back (#357).
+- A field takes `"clearable": true`, in the input of a use case: `null` is a value of it. It is `invalid_field` in a record, an entity or an environment. The clients made from contracts and the standalone validators read it; the generated `runtime.ts` of the validators has a few more lines (#418).
+- `checkSpec` gives the note `owner_not_declared`: an operation that any authenticated caller can use on an entity with an owner, with nothing in the spec that compares the two. In steps it reads `findById` and the writes by an id of the input, `delete` and `restore` included (#271).
+- The generated `application.ts` refuses a use case class, named by `implementation.import`, that declares another `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent` or `limits` than the spec. The code of a spec without one does not change (#603).
+- `views`, experimental: validated (`unknown_path`, `unknown_view`, `invalid_view`, each at its place in the view), generated as `viewOf` in `views.ts`, extracted back, and the type of the response in the client and the validators. A `return` makes one with `{ "view", "of" }` (#354).
+- The client takes any value for a sensitive `json`, whose mask keeps its shape, in place of text (#354).
+- A `find` step takes `include`, experimental: validated (`invalid_include`), generated and extracted back, and the actions of the repositories it names are derived (#355).
+- Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
+- `validateSpec` refuses a `register` or a `create` whose entity derives, from what the input gives, a key that a token or a proven email is read from, and the note `owner_not_declared` follows `derive` too (SEC-82). A sensitive key that a plugin adds to a nested entity counts as sensitive in `derive`. `keptFromCaller` gives the keys that each `create` and `register` keeps from its caller.
+- A record and an entity take `derive`: validated (`unknown_field`, `invalid_derive`), generated and extracted back. The generated client may leave a derived key out of what it sends (#416).
+- Steps take `try` with its `catch`, experimental: validated, generated and extracted back (#607). `specWarnings` has the new warning `unknown_handled_exception`, for a name in `on` that no known exception has.
+- Steps take `service`, experimental: validated, generated and extracted back, its dependency derived (#356). An entry of the service catalog may state its `methods`, with how many arguments each takes, which `check` verifies the steps against (`unknown_method`, `invalid_args`).
+- The `with` of `url` takes `hosts: "public"` and `protocols`, which `validateSpec` refused. The generated code, `extractSpec` and the validators carry them; the validators report a host that is not public with `private_host` (#275).
+- A `find` step takes `"lock": true`, validated, generated and extracted back. New issue codes: `invalid_lock` and `lock_without_transaction`. A derived command that holds one gets `"transaction": true` (#606).
+- The step `increment`, experimental, is validated, generated and extracted back, and gives a repository with no `actions` the one it needs (#605). A key of `by` that is not a number in the `change` list of the entity is `invalid_change_key`. It counts as a write for `retry_after_write` and `read_then_write_without_transaction`.
+- The option `attempts` of `login` and `emailLinkStart`, experimental, is validated (`invalid_generic_option`), generated and extracted back (#272).
+- The `limits` of a use case, experimental, are validated (the new issue `invalid_limits`), generated and extracted back, and a generated client has `UseCaseLimitReached` in the errors of the contract (#276).
+- `validateSpec` knows what each step gives and takes, and reports a path its result lacks (`unknown_key`), a value that does not fit (`type_mismatch`) and a change key or a method the record found lacks (`invalid_change_key`, `unknown_method`). What the spec does not tell is not reported. The `path` of an issue about a reference reaches the reference (#295).
+- A `run` step takes `returns`, validated, generated and extracted back. The spec graph has what it refers to (#295).
+- The keys of the plugin `teamMember`, and the `email` of `emailLink`, are refused in the `change` of an entity (`plugin_conflict`), as those of `apiKey` are (#560, #643).
+- An entity that has a name another one lists in `previousNames`, both stored through the same provider of the spec, gets the new warning `previous_name_in_use`; the spec is valid (#642).
+- An entity with the plugin `apiKey` is refused in `register` and `teamCreate` as in `create` (`invalid_generic_option`, SEC-86), and so are the keys of the plugin in `change` (`plugin_conflict`) and a `tenant` of `auth.apiKey` that is in `change` (`invalid_stage_options`, SEC-88).
+- The standard use cases `apiKeyCreate` and `apiKeyRevoke`, the record plugin `apiKey` and `auth.apiKey` of a sink, all experimental, are validated (`invalid_generic_option`, `invalid_stage_options`), generated and extracted back, and `auth.apiKey` gives its repository `findById` (#642). The `auth` of `hono`, `fastify`, `express` and `elysia` is checked as the sink does when the output is built.
+- `validateSpec`, `generate` and `deriveSpec` read the views of a spec in bounded time, and a view too large to check is `invalid_view` at its field. The check that a job keeps nothing sensitive reads each type once (SEC-104).
+- `{ "literal": { "view", "of" } }` in a `return` is generated as data, not as the class of a view (#354).
+- A second value in the `args` of a `find` by `findById` or `findBy<Key>` that is no option of it, such as `{ "withDeleted": true }`, is `invalid_args`.
+- `check` tells a sensitive key that a standard use case takes where the core refuses it: in the input of a job (`sensitive_job_input`), in `limits` (`invalid_limits`) and with `idempotent` (`invalid_idempotent`) (SEC-96). It finds the same keys as the core in the input of every one of them.
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

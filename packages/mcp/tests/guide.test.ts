@@ -100,12 +100,13 @@ describe("transaction: true and what it isolates (#425)", () => {
 		);
 	});
 
-	test("agent guide states which providers serialize transactions: in memory and SQLite yes, Postgres/MySQL no, DynamoDB refuses (#425)", () => {
+	test("agent guide states which providers serialize transactions: in memory and SQLite yes, Postgres no, DynamoDB refuses (#425)", () => {
 		const commands = paragraph(AGENT, "- `commands`: `useCases` maps");
 		expect(commands).toContain("in memory");
 		expect(commands).toContain("synchronous SQLite");
 		expect(commands).toContain("one at a time");
-		expect(commands).toContain("Postgres and MySQL");
+		expect(commands).toContain("Postgres (Drizzle)");
+		expect(commands).not.toContain("MySQL");
 		expect(commands).toContain("default isolation");
 		expect(commands).toContain("asynchronous SQLite");
 		expect(commands).toContain("unique key");
@@ -270,7 +271,8 @@ describe("the short guide keeps the rules that kept applications correct", () =>
 		expect(rule).toContain("sets `transaction: true`");
 		expect(rule).toContain("synchronous SQLite");
 		expect(rule).toContain("one at a time");
-		expect(rule).toContain("Postgres and MySQL");
+		expect(rule).toContain("Postgres (Drizzle)");
+		expect(rule).not.toContain("MySQL");
 		expect(rule).toContain("default isolation");
 		expect(rule).toContain("asynchronous SQLite");
 		expect(rule).toContain("unique key");
@@ -479,22 +481,24 @@ describe("spec-issue-codes agrees with the validator", () => {
 		expect(listed).toEqual([
 			"invalid_args",
 			"invalid_comparison",
+			"invalid_result",
 			"invalid_target",
 		]);
 		expect(runtime).toContain("`InvalidUseCaseStep`");
 		const run = await doc("src/core/use-case/steps/actions.ts");
 		for (const code of listed) expect(run).toContain(`"${code}"`);
 		// invalid_args is also a spec issue (a run whose args and params differ
-		// in count): the page says so, and only the other two are runtime only.
+		// in count): the page says so, and only the others are runtime only.
 		const never = runtime
 			.split(/(?<=\.)\s/)
 			.find((sentence) => sentence.includes("never come back"));
 		expect(never).toBe(
-			"`invalid_comparison` and `invalid_target` never come back from `afora_spec_validate`.",
+			"`invalid_comparison`, `invalid_result` and `invalid_target` never come back from `afora_spec_validate`.",
 		);
 		const validator = await doc("packages/codegen/src/use-case.ts");
 		expect(validator).toContain('"invalid_args"');
 		expect(validator).not.toContain('"invalid_comparison"');
+		expect(validator).not.toContain('"invalid_result"');
 		expect(validator).not.toContain('"invalid_target"');
 		const issues = section(await CODES, "Steps");
 		expect(issues).toMatch(/^\| `invalid_args` /m);

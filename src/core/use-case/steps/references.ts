@@ -1,8 +1,12 @@
+import { Kind } from "../../symbols/kind";
+import type { StepExpression } from "./types/expression.interface";
+
 /** The names a step cannot bind with `as`: they are roots or escapes of values. */
 export const RESERVED_NAMES: readonly string[] = [
 	"input",
 	"context",
 	"env",
+	"now",
 	"literal",
 ];
 
@@ -60,18 +64,42 @@ export function isLiteralEscape(
 	);
 }
 
+/**
+ * Whether `value` is `{ expr: <expression> }`, a value computed when the step
+ * runs. An object with other keys, or whose `expr` is no object (a reference,
+ * a list, a `literal`), is a mapping like any other.
+ */
+export function isComputedValue(
+	value: unknown,
+): value is { readonly expr: StepExpression } {
+	return (
+		isPlain(value) &&
+		Object.hasOwn(value, "expr") &&
+		Object.keys(value).length === 1 &&
+		isPlain(value.expr) &&
+		!isLiteralEscape(value.expr)
+	);
+}
+
+/** Where something is in a value: the keys and indexes from its root. */
+export type ValuePath = readonly (string | number)[];
+
 /** What a walk over a value finds wrong in it. */
 export type ValueIssue = "invalid_value" | "invalid_reference";
 
 /**
  * Visits every reference in `value` (a reference, a literal or a mapping),
  * and reports the first thing that cannot be a value: a function, a class
- * instance, `undefined`, or a malformed reference.
+ * instance, `undefined`, or a malformed reference. With `onComputed`, a
+ * `{ expr }` is given to it, with where it is, and not walked; without it, it
+ * is a mapping, as outside of steps.
  */
 export function walkValue(
 	value: unknown,
 	onReference: (reference: ParsedReference, text: string) => void,
 	onIssue: (issue: ValueIssue, text: string) => never,
+	onComputed?: (expression: StepExpression, path: ValuePath) => void,
+	path: ValuePath = [],
 ): void {
 	if (typeof value === "string") {
 		if (!value.startsWith("$")) return;
@@ -92,12 +120,18 @@ export function walkValue(
 		return;
 	}
 	if (Array.isArray(value)) {
-		for (const item of value) walkValue(item, onReference, onIssue);
+		for (const [index, item] of value.entries()) {
+			walkValue(item, onReference, onIssue, onComputed, [...path, index]);
+		}
+		return;
+	}
+	if (onComputed !== undefined && isComputedValue(value)) {
+		onComputed(value.expr, [...path, "expr"]);
 		return;
 	}
 	if (isPlain(value)) {
-		for (const item of Object.values(value)) {
-			walkValue(item, onReference, onIssue);
+		for (const [key, item] of Object.entries(value)) {
+			walkValue(item, onReference, onIssue, onComputed, [...path, key]);
 		}
 		return;
 	}
@@ -120,10 +154,14 @@ export function followPath(from: unknown, path: readonly string[]): unknown {
 	return current;
 }
 
-/** The value `value` stands for, with `lookup` resolving the references. */
+/**
+ * The value `value` stands for, with `lookup` resolving the references and
+ * `compute` the expressions of `{ expr }`, which is a mapping without it.
+ */
 export function resolveValue(
 	value: unknown,
 	lookup: (reference: ParsedReference) => unknown,
+	compute?: (expression: StepExpression) => unknown,
 ): unknown {
 	if (typeof value === "string") {
 		if (!value.startsWith("$")) return value;
@@ -132,20 +170,28 @@ export function resolveValue(
 	}
 	if (isLiteralEscape(value)) return value.literal;
 	if (Array.isArray(value))
-		return value.map((item) => resolveValue(item, lookup));
+		return value.map((item) => resolveValue(item, lookup, compute));
+	if (compute !== undefined && isComputedValue(value)) {
+		return compute(value.expr);
+	}
 	if (isPlain(value)) {
 		return Object.fromEntries(
 			Object.entries(value).map(([key, item]) => [
 				key,
-				resolveValue(item, lookup),
+				resolveValue(item, lookup, compute),
 			]),
 		);
 	}
 	return value;
 }
 
+const isBranded = (value: unknown): boolean =>
+	typeof value === "object" && value !== null && Object.hasOwn(value, Kind);
+
 /** A copy of the data in `value`, frozen; classes and functions are kept as they are. */
 export function freezeData<Value>(value: Value): Value {
+	// A blueprint, a list of one or a view is known by what it is.
+	if (isBranded(value)) return value;
 	if (Array.isArray(value)) {
 		return Object.freeze(value.map(freezeData)) as Value;
 	}

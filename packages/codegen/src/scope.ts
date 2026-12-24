@@ -1,5 +1,6 @@
 import { catalog } from "./catalog";
 import { type JobDecl, jobsInScope } from "./jobs";
+import type { Field } from "./model";
 import { repositoryRenameFix } from "./repair";
 import { isDeclarationName, isObject } from "./spec/field";
 import {
@@ -10,13 +11,21 @@ import {
 	type SpecIssue,
 } from "./spec/types";
 import { suggestionOf } from "./suggest";
+import { type TeamDecl, teamsInScope } from "./team";
+import { resolveViews, type TooLargeView } from "./views";
 
 /** A declaration of the spec, or of one it extends. */
 export interface Decl {
 	readonly kind: DeclKind;
 	readonly name: string;
-	/** The declaration as written (compared by identity to tell two apart). */
+	/** The declaration as written; of a view, the blueprint it is, with the fields of what it gives. */
 	readonly spec: Record<string, unknown>;
+	/** A view as written. */
+	readonly view?: Record<string, unknown>;
+	/** The fields of what a view gives, parsed, with what `spec` cannot say (a key that is masked). */
+	readonly viewFields?: Readonly<Record<string, Field>>;
+	/** Why a view gives more than can be checked: what it gives is then unknown. */
+	readonly tooLarge?: TooLargeView;
 	/** The label of the spec that declares it. */
 	readonly origin: string;
 	/** For an inherited declaration: the reference of the extended spec it comes through. */
@@ -54,6 +63,8 @@ export interface Scope {
 	readonly delivery: boolean;
 	/** The `jobs`, its own and inherited ones (at any depth, as an application inherits them). */
 	readonly jobs: ReadonlyMap<string, JobDecl>;
+	/** The `teams`, its own and inherited ones (at any depth). */
+	readonly teams: ReadonlyMap<string, TeamDecl>;
 }
 
 /** Every name of `services` that `resolved` declares or inherits. */
@@ -149,6 +160,7 @@ function declarationsOf(
 				kind: KIND_OF[collection],
 				name,
 				spec: value,
+				...(collection === "views" ? { view: value } : {}),
 				origin: labelOf(resolved, ref),
 			});
 		}
@@ -262,11 +274,13 @@ export function scopeOf(
 			if (!serviceNames.has(key)) serviceNames.set(key, { remote: value });
 		}
 	}
+	const teams = teamsInScope(spec, extendedRefs);
 	/** Whether a declaration cannot be given the name: it is one already, reserved, or a service a dependency names. */
 	const isTaken = (name: string): boolean =>
 		reserved.has(name) ||
 		decls.has(name) ||
 		serviceNames.has(name) ||
+		teams.has(name) ||
 		COLLECTIONS.some((collection) => {
 			const declared = spec[collection];
 			return isObject(declared) && Object.hasOwn(declared, name);
@@ -348,12 +362,15 @@ export function scopeOf(
 				kind: KIND_OF[collection],
 				name,
 				spec: value,
+				...(collection === "views" ? { view: value } : {}),
 				origin: typeof spec.name === "string" ? spec.name : "this spec",
 			};
 			decls.set(name, decl);
 			byObject.set(value, decl);
 		}
 	}
+	// Every declaration is known: a view is read from its source.
+	resolveViews(decls);
 	const providerKeys = new Map<string, ProviderKey>();
 	const keySeen = new Set<ResolvedSpec>();
 	const addKey = (found: ProviderKey, path: readonly (string | number)[]) => {
@@ -406,6 +423,7 @@ export function scopeOf(
 		serviceNames,
 		delivery: spec.delivery !== undefined,
 		jobs: jobsInScope(spec, extendedRefs),
+		teams,
 	};
 }
 

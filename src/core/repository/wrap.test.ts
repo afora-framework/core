@@ -289,7 +289,7 @@ describe("wrapProvider", () => {
 				: false
 			: false = true;
 		expect(derived).toBe(true);
-		expect(PROVIDER_OPERATIONS).toHaveLength(8);
+		expect(PROVIDER_OPERATIONS).toHaveLength(9);
 	});
 
 	test("types: the same provider type, args narrowed by operation", () => {
@@ -312,6 +312,7 @@ describe("wrapProvider", () => {
 					case "update":
 					case "count":
 					case "increment":
+					case "patch":
 					case "migrate":
 						break;
 					default: {

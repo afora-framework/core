@@ -23,7 +23,8 @@ import type {
 } from "./types/schema.interface";
 
 /**
- * The provider of `inMemoryProvider`: it runs transactions, reads by cursor,
+ * The provider of `inMemoryProvider`: it runs transactions, reads by cursor
+ * and by group,
  * honors expected versions, increments atomically, leaves expired records
  * out, assigns `Serial` ids and the numbers of sequences, and keeps the
  * tenants of scoped repositories apart.
@@ -42,6 +43,7 @@ export type InMemoryProvider = IRepositoryProvider & {
 	readonly capabilities: {
 		readonly transactions: true;
 		readonly keyset: true;
+		readonly groups: true;
 		readonly versioning: true;
 		readonly atomic: true;
 		readonly expiry: true;
@@ -226,12 +228,16 @@ function scopeOf(
 		capabilities: Object.freeze({
 			transactions: true,
 			keyset: true,
+			groups: true,
 			versioning: true,
 			atomic: true,
+			patch: true,
 			expiry: true,
 			generatedIds: true,
 			scopes: true,
 			sequences: true,
+			// Transactions run one at a time: what one read, no other changes.
+			locks: true,
 			[ExpectedRow]: true,
 		}),
 		findOne: (context, query = {}) =>
@@ -364,6 +370,32 @@ function scopeOf(
 					const value = stored[key];
 					next[key] = (typeof value === "number" ? value : 0) + delta;
 				}
+				table.set(id, copy(next));
+				return copy(next);
+			}),
+		patch: (context, id, set, options = {}) =>
+			whenIdle(() => {
+				const table = tableOf(context);
+				const stored = table.get(id);
+				const { scope, expiry } = context;
+				const matches =
+					stored !== undefined &&
+					stored.deletedAt == null &&
+					(scope?.value === undefined || stored[scope.key] === scope.value) &&
+					(options.absent ?? []).every((key) => stored[key] == null) &&
+					matchesQuery(
+						stored,
+						{ where: options.where, withDeleted: true, now: options.now },
+						expiry?.key,
+					);
+				if (!matches) return undefined;
+				const next: Record<string, unknown> = { ...stored, ...set };
+				for (const key of options.clear ?? []) delete next[key];
+				if (options.versioned) {
+					next.version =
+						(typeof stored.version === "number" ? stored.version : 1) + 1;
+				}
+				assertUnique(context, next);
 				table.set(id, copy(next));
 				return copy(next);
 			}),

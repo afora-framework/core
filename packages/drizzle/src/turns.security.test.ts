@@ -1,24 +1,27 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
-import { blueprintOf, entityOf, repositoryOf, Serial } from "@afora/core";
+import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
 import type {
 	IRepositoryProvider,
 	MigrationJournal,
 	MigrationJournalEntry,
 	RepositoryContext,
-	SchemaPlan,
 } from "@afora/core/adapters";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { drizzleProvider, drizzleTableOf } from "./index";
+import {
+	drizzleProvider,
+	drizzleSequencesTable,
+	drizzleTableOf,
+} from "./index";
 
 class Note extends entityOf(
 	blueprintOf((ctx) => ({ firstTitle: ctx.string })),
 	{ name: "Note" },
 ) {}
 class Ticket extends entityOf(
-	blueprintOf((ctx) => ({ title: ctx.string })),
-	{ name: "Ticket", id: Serial },
+	blueprintOf((ctx) => ({ title: ctx.string, number: ctx.sequence() })),
+	{ name: "Ticket" },
 ) {}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -26,6 +29,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const tables = {
 	Note: drizzleTableOf(Note, { dialect: "sqlite", name: "notes" }),
 	Ticket: drizzleTableOf(Ticket, { dialect: "sqlite", name: "tickets" }),
+	afora_sequences: drizzleSequencesTable("sqlite"),
 };
 
 /** Its columns are named by the casing of the database. */
@@ -41,7 +45,8 @@ const open = () => {
 	const client = new Database(":memory:");
 	client.exec(`
 		CREATE TABLE notes (id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, "firstTitle" text);
-		CREATE TABLE tickets (id integer PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, title text);
+		CREATE TABLE tickets (id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, title text, number bigint);
+		CREATE TABLE afora_sequences (counter text PRIMARY KEY, value bigint NOT NULL);
 	`);
 	return client;
 };
@@ -135,7 +140,7 @@ for (const [name, pair] of Object.entries(PAIRS)) {
 			expect(await tickets(one).findMany()).toHaveLength(0);
 			expect(await run(false)).toBe("done");
 			expect(await titles(one)).toEqual(["a", "b"]);
-			expect((await tickets(one).findMany()).map((t) => t.id)).toEqual([1]);
+			expect((await tickets(one).findMany()).map((t) => t.number)).toEqual([1]);
 		});
 
 		it("a transaction of the other, begun in one, is nested in it", async () => {
@@ -180,17 +185,8 @@ describe("SEC-106: migrate and the journal take turns with a transaction", () =>
 	const plan = {
 		entity: "Item",
 		destructive: false,
-		changes: [
-			{
-				entity: "Item",
-				key: "rank",
-				change: "added-optional",
-				class: "automatic",
-				satisfied: true,
-				destructive: false,
-			},
-		],
-	} as SchemaPlan;
+		changes: [],
+	};
 	const context = {
 		entity: Item,
 		name: "ItemRepository",
@@ -206,15 +202,13 @@ describe("SEC-106: migrate and the journal take turns with a transaction", () =>
 	} as unknown as MigrationJournalEntry;
 	const setup = () => {
 		const client = new Database(":memory:");
-		client.run(
-			`CREATE TABLE "item" (id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, title text)`,
-		);
 		return {
 			client,
 			provider: drizzleProvider({
 				db: drizzle(client),
 				tables: { Item: drizzleTableOf(Item, { dialect: "sqlite" }) },
 				migrations: "apply",
+				createTables: true,
 			}),
 		};
 	};
@@ -237,8 +231,8 @@ describe("SEC-106: migrate and the journal take turns with a transaction", () =>
 		expect(await failing).toBe("refused");
 		expect(await journal.applied("Item", "one")).toBe(true);
 		expect(
-			client.query("SELECT name FROM pragma_table_info('item')").all(),
-		).toContainEqual({ name: "rank" });
+			client.query("SELECT name FROM sqlite_master WHERE type = 'table'").all(),
+		).toHaveLength(2);
 	});
 
 	it("they run where the runtime cannot tell the transaction that asks", async () => {

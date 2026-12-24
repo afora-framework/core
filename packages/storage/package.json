@@ -1,6 +1,6 @@
 {
 	"name": "@afora/storage",
-	"version": "27.2.0-beta.3",
+	"version": "27.2.0-beta.4",
 	"description": "File storage for afora: one contract for put, get, delete, exists and url, keys checked before any backend sees them, memory and a contract test kit, and experimental local disk and S3-compatible backends.",
 	"keywords": [
 		"afora",
@@ -57,6 +57,19 @@
 				"name": "localStorage",
 				"module": "@afora/storage/std",
 				"export": "localStorageService",
+				"methods": {
+					"put": [
+						2,
+						3
+					],
+					"get": 1,
+					"delete": 1,
+					"exists": 1,
+					"url": [
+						1,
+						2
+					]
+				},
 				"description": "A file storage on a local directory (experimental): every key resolves inside it, a symbolic link that leaves it is refused, and writes go through a temporary file and a rename.",
 				"options": {
 					"type": "object",
@@ -76,6 +89,19 @@
 				"name": "s3Storage",
 				"module": "@afora/storage/std",
 				"export": "s3StorageService",
+				"methods": {
+					"put": [
+						2,
+						3
+					],
+					"get": 1,
+					"delete": 1,
+					"exists": 1,
+					"url": [
+						1,
+						2
+					]
+				},
 				"description": "A file storage on S3 or a compatible service such as R2 or MinIO (experimental), signed with SigV4 over fetch. The credentials are read from AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN.",
 				"options": {
 					"type": "object",
@@ -121,7 +147,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.3",
+		"@afora/core": ">=27.2.0-beta.4",
 		"typebox": "^1"
 	}
 }

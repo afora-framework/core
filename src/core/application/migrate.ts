@@ -2,7 +2,7 @@ import { currentTime } from "../clock";
 import { EntitySettings, EntityUniqueKeys } from "../entity/abstract-entity";
 import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import { recordNameOf } from "../record/name";
-import { migrateRepository } from "../repository/migrate";
+import { grantsLeftUnder, migrateRepository } from "../repository/migrate";
 import {
 	contextOf,
 	findState,
@@ -110,14 +110,30 @@ export async function migrateApplication(
 		}
 		targets.push([name, state as RepositoryState]);
 	}
-	if (mode === "apply") {
-		const states = source.repositories.flatMap(
-			(repository) => findState(repository) ?? [],
-		);
-		for (const [, target] of targets) {
-			const problem = previousNameProblemOf(target, states);
-			if (problem !== undefined) fail(problem);
-		}
+
+	// The rows of another entity are not a previous name's to move.
+	const states = source.repositories.flatMap(
+		(repository) => findState(repository) ?? [],
+	);
+	const taken = new Map<string, string>();
+	for (const [name, state] of targets) {
+		const problem = previousNameProblemOf(state, states);
+		if (problem === undefined) continue;
+		if (mode === "apply") fail(problem);
+		taken.set(name, problem);
+	}
+
+	// What is moved and left behind comes back.
+	const reasonOf = (name: string, previous: string): string =>
+		`"${name}" has rows under its previous name "${previous}", and each says what someone may do: moved without destructive, they stay there too, and one deleted later comes back with the next migration. Pass destructive: true, which removes them from "${previous}" once they are moved.`;
+	const staying = new Map<string, string>();
+	for (const [name, state] of destructive ? [] : targets) {
+		// Before anything is written. A store that has no table of the previous
+		// name yet fails to read it: `migrateRepository` asks again once it does.
+		const previous = await grantsLeftUnder(state).catch(() => undefined);
+		if (previous === undefined) continue;
+		if (mode === "apply") fail(reasonOf(name, previous));
+		staying.set(name, reasonOf(name, previous));
 	}
 
 	const current =
@@ -153,6 +169,7 @@ export async function migrateApplication(
 			plan,
 			related,
 			alreadyApplied,
+			refuseLeft: (previous) => fail(reasonOf(name, previous)),
 		});
 		if (journal && !alreadyApplied && !report.deferred) {
 			await journal.record(
@@ -164,7 +181,13 @@ export async function migrateApplication(
 				}),
 			);
 		}
-		entities[name] = report;
+		const notes = [taken.get(name), staying.get(name)].flatMap(
+			(note) => note ?? [],
+		);
+		entities[name] =
+			notes.length === 0
+				? report
+				: { ...report, notes: [...(report.notes ?? []), ...notes] };
 	}
 	return { mode, destructive, entities };
 }

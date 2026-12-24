@@ -31,6 +31,7 @@ export const EXPRESSION_OPERATORS: {
 	not: "one",
 	exists: "one",
 	coalesce: "list",
+	concat: "list",
 });
 
 /** Where a node of an expression is: the keys and indexes from its root. */
@@ -278,8 +279,8 @@ function dataAt(text: string, value: (raw: unknown) => unknown): unknown {
  * of a reference or of a `literal`. Over data it never throws: a missing path
  * is `undefined`, and operands an operator does not compare give `false`. An
  * error of a getter of a record is of the domain, and is let through. Every
- * operator but `coalesce` gives a boolean, and a condition holds only when
- * it is exactly `true`.
+ * operator but `coalesce` and `concat` gives a boolean, and a condition holds
+ * only when it is exactly `true`.
  *
  * What each operator means is written as data in
  * `tests/conformance/expressions/`, for any implementation to check.
@@ -340,6 +341,16 @@ export function evaluateExpression(
 				if (isThere(last)) return last;
 			}
 			return last;
+		}
+		case "concat": {
+			let text = "";
+			for (const one of list) {
+				const part = of(one);
+				if (typeof part !== "string" && !Number.isFinite(part))
+					return undefined;
+				text += part;
+			}
+			return text;
 		}
 	}
 }

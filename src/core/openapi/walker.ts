@@ -1,3 +1,4 @@
+import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { isRecordClass, recordFieldOf } from "../blueprint/record-field";
@@ -11,6 +12,7 @@ import { isBlueprintVariant } from "../blueprint/variant";
 import { assignedKeysOf } from "../entity/abstract-entity";
 import { isEntityClass } from "../entity/entity";
 import { isProperty } from "../property/is-property";
+import { derivedSourcesOf } from "../record/derived-keys";
 import { sensitiveKeysOf } from "../record/mask";
 import { recordNameOf } from "../record/name";
 import { rawTypeOf } from "../schema/schema";
@@ -50,12 +52,21 @@ export interface Scope {
 	 * write-only, at any depth of blueprints, lists and variants.
 	 */
 	readonly masked?: boolean;
+	/**
+	 * Whether the schema is that of what is given, not of what is sent: a key
+	 * a record derives (`options.derive`) is not `required`, and a record that
+	 * derives one, at any depth, is written inline, since the one named among
+	 * the models describes what is sent.
+	 */
+	readonly input?: boolean;
 }
 
 /** Keys a record marks on its own: sensitive ones, and the identity of an entity. */
 interface Marks {
 	readonly writeOnly: readonly string[];
 	readonly readOnly: readonly string[];
+	/** The keys filled when they are left out, in the schema of an input. */
+	readonly derived?: ReadonlyMap<string, unknown>;
 }
 
 /** A definition under `$defs`: its name, and its schema once walked. */
@@ -134,7 +145,9 @@ function objectOf(
 		shape[key] = schema;
 		// What the server sets is not asked of who writes the value.
 		const readOnly = scope.dialect === "json-schema" && schema.readOnly;
-		if (!isOptional(field) && !readOnly) required.push(key);
+		if (!isOptional(field) && !readOnly && !marks.derived?.has(key)) {
+			required.push(key);
+		}
 	}
 
 	return {
@@ -158,7 +171,30 @@ export function recordSchemaOf(record: AnyRecordClass, scope: Scope): Schema {
 	return objectOf(record.blueprint.properties, own, {
 		writeOnly: sensitive,
 		readOnly: isEntityClass(record) ? assignedKeysOf(record) : [],
+		derived: scope.input ? derivedSourcesOf(record) : undefined,
 	});
+}
+
+const deriving = new WeakMap<object, boolean>();
+
+/** Whether a value of `field` holds, at any depth, a record that derives a key. */
+function holdsDerived(field: unknown): boolean {
+	if (typeof field !== "object" && typeof field !== "function") return false;
+	if (field === null || isProperty(field)) return false;
+	const known = deriving.get(field);
+	if (known !== undefined) return known;
+	const within = (properties: object) =>
+		Object.values(properties).some(holdsDerived);
+	const record = recordFieldOf(field)?.record;
+	let found = false;
+	if (record !== undefined) {
+		found =
+			derivedSourcesOf(record).size > 0 || within(record.blueprint.properties);
+	} else if (isBlueprintList(field)) found = holdsDerived(field.item);
+	else if (isBlueprintVariant(field)) found = within(field.variants);
+	else if (isBlueprint(field)) found = within(field.properties);
+	deriving.set(field, found);
+	return found;
 }
 
 /**
@@ -261,8 +297,36 @@ export function refsToDefs(
 	for (const item of Object.values(target)) refsToDefs(item, defs, prefix);
 }
 
+/** The types whose schema takes `null` as one more `type`. */
+const SCALARS: ReadonlySet<unknown> = new Set([
+	"string",
+	"number",
+	"integer",
+	"boolean",
+]);
+
+/** `schema`, which takes `null` too: one more type of a scalar, else one of two schemas. */
+function nullableOf(schema: Schema): Schema {
+	const { enum: values, type } = schema;
+	if (SCALARS.has(type) && schema.const === undefined) {
+		return {
+			...schema,
+			type: [type, "null"],
+			...(Array.isArray(values) ? { enum: [...values, null] } : {}),
+		};
+	}
+	// Said of the key, not of one of its two schemas.
+	const { writeOnly, ...own } = schema;
+	return {
+		anyOf: [own, { type: "null" }],
+		...(writeOnly === undefined ? {} : { writeOnly }),
+	};
+}
+
 /** The schema of `field`; a record named among the models is a `$ref`. */
 export function schemaOf(field: BlueprintField, scope: Scope): Schema {
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) return nullableOf(schemaOf(cleared, scope));
 	if (isBlueprintList(field)) {
 		const { item, minItems, maxItems } = field;
 		return {
@@ -308,6 +372,9 @@ export function schemaOf(field: BlueprintField, scope: Scope): Schema {
 
 	const record = recordFieldOf(field);
 	if (record) {
+		if (scope.input && holdsDerived(record.record)) {
+			return recordSchemaOf(record.record, scope);
+		}
 		const name =
 			scope.names.get(record.record) ?? defined(record.record, scope);
 		return name === undefined

@@ -27,9 +27,10 @@ import {
 	jobEnqueuerOf,
 } from "../delivery/job";
 import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
-import { isEntity } from "../entity/entity";
 import { type EntityEvent, eventMark, returnEvents } from "../entity/event";
 import { keepEventStates } from "../entity/event-state";
+import { isEntity } from "../entity/is-entity";
+import { attemptRecords, type RecordsAttempt } from "../entity/snapshot";
 import {
 	type AnyEnvironment,
 	type EnvironmentValue,
@@ -61,8 +62,11 @@ import { recordNameOf } from "../record/name";
 import { keepConflictFrame } from "../repository/current";
 import {
 	InvalidRepositoryDeclaration,
+	InvalidRepositoryQuery,
 	TenantMismatch,
 } from "../repository/exceptions";
+import { keepIncludeView } from "../repository/include";
+import { isHeld } from "../repository/lock";
 import { AbstractRepository, isRepository } from "../repository/repository";
 import {
 	actionGetters,
@@ -78,6 +82,7 @@ import {
 	scopeLostBy,
 	tenantOf,
 } from "../repository/tenant";
+import type { RepositoryFakeOf } from "../repository/types/include.interface";
 import type {
 	AnyRepository,
 	RepositoryData,
@@ -108,6 +113,7 @@ import {
 	UnusedUseCaseReplacement,
 } from "./exceptions";
 import { idempotentDeclarationOf } from "./idempotent-input";
+import { limitsDeclarationOf, setUseCaseLimits } from "./limits";
 import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
@@ -141,7 +147,7 @@ import {
 	StepsEngineKey,
 	stepsEngineOf,
 } from "./steps/engine";
-import { setStepHost } from "./steps/host";
+import { type StepEnding, setStepHost } from "./steps/host";
 import { freezeData } from "./steps/references";
 import { executeSteps } from "./steps/run";
 import type { CheckedSteps } from "./steps/types/check.interface";
@@ -149,6 +155,7 @@ import type { UseCaseStep } from "./steps/types/steps.interface";
 import { validateSteps } from "./steps/validate";
 import { missingScopeContext, tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
+import type { UseCaseLimit } from "./types/limits.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
 /** A concrete UseCase declaration, usable as a dependency. */
@@ -287,7 +294,7 @@ export type DependencyFunctions<Dependencies extends UseCaseCollection> = {
  */
 export type DependencyOverrides<Dependencies extends UseCaseCollection> = {
 	readonly [Key in keyof Dependencies]?: Dependencies[Key] extends AnyRepository
-		? Partial<Dependencies[Key]>
+		? RepositoryFakeOf<Dependencies[Key]>
 		: DependencyOf<Dependencies[Key]>;
 };
 
@@ -297,7 +304,7 @@ export type DependencyOverrides<Dependencies extends UseCaseCollection> = {
  * `ILogger` or the value of a service, as an override of `execute` gives it.
  */
 export type ReplacementOf<Declaration> = Declaration extends AnyRepository
-	? Partial<Declaration>
+	? RepositoryFakeOf<Declaration>
 	: DependencyOf<Declaration>;
 
 /** @internal */
@@ -424,6 +431,17 @@ export interface UseCaseSettings<
 	 * @experimental
 	 */
 	readonly idempotent?: boolean;
+	/**
+	 * How many times the use case may be called in a window of time, by who
+	 * calls or by a value of the call (see `UseCaseLimit`):
+	 * `[{ max: 4, per: ["subject", "input.eventId"], window: { days: 1 } }]`.
+	 * Enforced by every output after `access` and before the use case runs,
+	 * with a 429 (`UseCaseLimitReached`); a call made in process is not
+	 * counted. The counts live in the `counter` of the runtime.
+	 *
+	 * @experimental
+	 */
+	readonly limits?: readonly UseCaseLimit[];
 }
 
 /** `UseCaseSettings` with the `steps` that are its `execute`. */
@@ -500,6 +518,12 @@ export interface UseCaseImplementation<
 	readonly context?: IBlueprint<Exclude<Context, undefined>>;
 	/** Who may call the use case through an output, as the `access` setting of `useCaseOf`. */
 	readonly access?: AccessDeclaration;
+	/**
+	 * How many times it may be called, as the `limits` setting of `useCaseOf`.
+	 *
+	 * @experimental
+	 */
+	readonly limits?: readonly UseCaseLimit[];
 	/** What the use case does, as data, as the `steps` setting of `useCaseOf`. */
 	readonly steps?: [Strict] extends [true]
 		? CheckedSteps<
@@ -592,7 +616,14 @@ function loggerOfCall(state: ExecutionState): ILogger | undefined {
 const states = new WeakMap<object, ExecutionState>();
 
 /** The repository methods that write. */
-const WRITES = new Set(["create", "update", "delete", "restore", "increment"]);
+const WRITES = new Set([
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+	"patch",
+]);
 
 /**
  * The transactions a call wrote in, by the providers it gives the call, which
@@ -606,35 +637,45 @@ function markWritten(state: ExecutionState): void {
 	if (providers !== undefined && providers.size > 0) written.add(providers);
 }
 
+/** Why what `what` does cannot be undone in the transaction of the call, if so. */
+function nestingRefusalOf(
+	state: ExecutionState,
+	what: "retry" | "try",
+): string | undefined {
+	const [provider] = state.scope?.providers.values() ?? [];
+	return provider === undefined || typeof provider.transaction === "function"
+		? undefined
+		: `${what} in a transaction needs a provider that runs a transaction inside another.`;
+}
+
 /** Why no step of the call may run again, if so (see `StepHost.retryRefusal`). */
 function retryRefusalOf(state: ExecutionState): string | undefined {
 	const providers = state.scope?.providers;
-	const [provider] = providers?.values() ?? [];
-	if (providers === undefined || provider === undefined) return undefined;
-	if (written.has(providers)) {
-		return "a step with retry cannot run in a transaction after a write: put it before the writes, or run the use case in a command without a transaction.";
-	}
-	return typeof provider.transaction === "function"
-		? undefined
-		: "retry in a transaction needs a provider that runs a transaction inside another.";
+	return providers !== undefined && written.has(providers)
+		? "a step with retry cannot run in a transaction after a write: put it before the writes, or run the use case in a command without a transaction."
+		: nestingRefusalOf(state, "retry");
 }
 
 /**
  * Runs one attempt of a step (see `StepHost.attempt`). In a transaction it has
  * one of its own, a savepoint in SQL: a statement that fails on Postgres
  * aborts the transaction it is in, and the next attempt would fail with it.
- * The events queued before the attempt go back to their entities.
+ * The events queued before the attempt go back to their entities, and in a
+ * transaction the entities it changed are as they were, as their rows are
+ * (without `AsyncLocalStorage`, those reached from `held`).
  */
 async function attemptIn<Result>(
 	state: ExecutionState,
 	run: () => Promise<Result>,
+	held: () => readonly unknown[],
 ): Promise<Result> {
 	const { scope, childScope } = state;
 	const collected = state.events.length;
 	const mark = eventMark();
-	const [held] = scope?.providers ?? [];
+	const [only] = scope?.providers ?? [];
+	let records: RecordsAttempt | undefined;
 	try {
-		const [declared, provider] = held ?? [];
+		const [declared, provider] = only ?? [];
 		if (
 			scope === undefined ||
 			declared === undefined ||
@@ -642,13 +683,18 @@ async function attemptIn<Result>(
 		) {
 			return await run();
 		}
+		const attempted = attemptRecords(held);
+		records = attempted;
 		const providers = new Map(scope.providers);
+		// A `try` may come after a write, which the steps in it come after too.
+		if (written.has(scope.providers)) written.add(providers);
 		const result = await provider.transaction(async (nested) => {
 			providers.set(declared, nested);
 			state.scope = { ...scope, providers };
 			if (childScope) state.childScope = { ...childScope, providers };
 			try {
-				return await run();
+				// In here, as a driver may call this from a context of its own.
+				return await attempted.run(run);
 			} finally {
 				state.scope = scope;
 				state.childScope = childScope;
@@ -658,7 +704,10 @@ async function attemptIn<Result>(
 		return result;
 	} catch (error) {
 		returnEvents(state.events.splice(collected), mark);
+		records?.undo();
 		throw error;
+	} finally {
+		records?.end();
 	}
 }
 
@@ -915,15 +964,15 @@ function untrace(state: ExecutionState): void {
 /**
  * Runs a step in a span of its own, a child of the span of its use case or of
  * the step it is nested in, and the parent of what it calls meanwhile: the
- * steps of a call run one at a time. `skipped` says whether what it gave means
- * that it did nothing.
+ * steps of a call run one at a time. `ending` says what the span tells of what
+ * it gave.
  */
 async function tracedStep<Result>(
 	state: ExecutionState,
 	name: string,
 	attributes: TraceAttributes,
 	run: () => Promise<Result>,
-	skipped: (result: Result) => boolean,
+	ending: (result: Result) => StepEnding,
 ): Promise<Result> {
 	const { tracer, span: parent, childScope } = state;
 	const span =
@@ -935,8 +984,14 @@ async function tracedStep<Result>(
 	if (childScope) state.childScope = { ...childScope, span };
 	try {
 		const result = await runInSpan(tracer, span, run);
-		if (skipped(result)) skipSpan(span);
-		else endSpan(span);
+		const { skipped, handled } = ending(result);
+		if (skipped) skipSpan(span);
+		else {
+			endSpan(
+				span,
+				handled === undefined ? undefined : { "afora.step.handled": handled },
+			);
+		}
 		return result;
 	} catch (error) {
 		failSpan(span, error, ExceptionLayers.UseCase);
@@ -1046,6 +1101,39 @@ function bindRepository(
 		args: unknown[],
 		parent: ITraceSpan | undefined,
 	) => Promise<unknown>;
+	/**
+	 * A `findBy<Key>` asked to lock gives the entity of a locked read, or none:
+	 * an override that leaves the options out would hold nothing. What a test
+	 * gives `execute` in place of the method, with no transaction, is its own.
+	 */
+	const assertHeld = (
+		name: string,
+		[, options]: unknown[],
+		result: unknown,
+		target: object,
+	) => {
+		if (
+			!name.startsWith("findBy") ||
+			(options as { lock?: unknown } | null | undefined)?.lock !== true ||
+			typeof result !== "object" ||
+			result === null
+		)
+			return;
+		const providers = state.scope?.providers;
+		if (!providers?.size && !(target instanceof AbstractRepository)) return;
+		// With `include` the entity comes beside its children.
+		const read =
+			(options as { include?: unknown }).include === undefined
+				? result
+				: (result as { entity?: unknown }).entity;
+		if (isHeld(Object(read), providers?.values() ?? [])) return;
+		throw new InvalidRepositoryQuery({
+			source: declared?.name ?? repositoryName,
+			details: {
+				reason: `"${name}" with lock gave an entity whose row is not held: its override must give the options to the method it calls (docs/repositories.md#lock-a-row).`,
+			},
+		});
+	};
 	const bind = (target: object, name: string, receiver: object) => {
 		const method = (target as Record<string, (...args: unknown[]) => unknown>)[
 			name
@@ -1077,6 +1165,7 @@ function bindRepository(
 									args,
 								),
 						);
+			assertHeld(name, args, result, target);
 			writeLog(loggerOfCall(state), "debug", "repository", {
 				repository: repositoryName,
 				method: name,
@@ -1105,6 +1194,12 @@ function bindRepository(
 	bound.entity = Entity;
 	bound.actions = repository.actions;
 	if (declared?.scope !== undefined) bound.scope = declared.scope;
+	keepIncludeView(
+		bound,
+		overrides === undefined
+			? view
+			: findState(overrides) && overridesView(overrides, state),
+	);
 	return Object.freeze(bound);
 }
 
@@ -1687,8 +1782,11 @@ export abstract class AbstractUseCase<
 						delivery: state.scope?.delivery,
 						enqueue: (name, value, options) =>
 							enqueueJob(state, source, name, value, options),
-						attempt: (run) => attemptIn(state, run),
+						attempt: (run, held) => attemptIn(state, run, held),
 						retryRefusal: () => retryRefusalOf(state),
+						guarded: (run, held) =>
+							state.scope?.providers.size ? attemptIn(state, run, held) : run(),
+						tryRefusal: () => nestingRefusalOf(state, "try"),
 						trace:
 							span === undefined
 								? undefined
@@ -2025,7 +2123,7 @@ function settingsOfContract(
 		Array.isArray(implementation)
 	) {
 		fail(
-			"Expected the settings that implement the contract: { dependencies?, context?, access?, steps? }.",
+			"Expected the settings that implement the contract: { dependencies?, context?, access?, limits?, steps? }.",
 		);
 	}
 	for (const key of Object.keys(implementation as object)) {
@@ -2141,6 +2239,11 @@ function declareUseCase(
 		const tenant = tenantAccessIssue(access, dependencies);
 		if (tenant !== undefined) invalidSetting(tenant);
 	}
+	let limits: readonly UseCaseLimit[] | undefined;
+	if (settings.limits !== undefined) {
+		const declared = limitsDeclarationOf(settings.limits, blueprint, access);
+		limits = typeof declared === "string" ? invalidSetting(declared) : declared;
+	}
 	const declaredIdempotent = idempotentDeclarationOf(settings.idempotent, {
 		blueprint,
 		context,
@@ -2186,6 +2289,7 @@ function declareUseCase(
 		}
 	}
 	Object.defineProperty(DeclaredUseCase, "name", { value: name });
+	if (limits !== undefined) setUseCaseLimits(DeclaredUseCase, limits);
 	if (settings.steps !== undefined) {
 		const steps = freezeData(settings.steps) as readonly Step[];
 		Object.defineProperty(DeclaredUseCase, "steps", { value: steps });

@@ -1,5 +1,6 @@
 import type { ResolvedSpec, Spec, SpecIssue } from "@afora/codegen";
 import type { Card } from "./cards";
+import { createIn } from "./step-kind";
 
 /**
  * A card written with the names of a spec: each name its `names` lists is
@@ -260,6 +261,14 @@ const stepsOf = (useCase: unknown): readonly Json[] => {
 					.flatMap((step) => [
 						step,
 						...(Object.hasOwn(step, "each") ? visit(step.steps) : []),
+						...(Object.hasOwn(step, "try")
+							? [
+									step.try,
+									...(Array.isArray(step.catch) ? step.catch : []).map(
+										(handler) => (isObject(handler) ? handler.steps : []),
+									),
+								].flatMap(visit)
+							: []),
 						...(Object.hasOwn(step, "cases")
 							? [
 									step.present,
@@ -305,7 +314,9 @@ function repositoriesOf(
 		.filter(isText)
 		.map((type) => type.replace(/[[\]?]+$/, ""));
 	const written = stepsOf(useCase).flatMap((step) =>
-		["create", "update", "delete", "save"].map((verb) => step[verb]),
+		["create", "update", "delete", "save", "increment", "patch"].map(
+			(verb) => step[verb],
+		),
 	);
 	return Object.entries(dependencies)
 		.filter(
@@ -360,7 +371,14 @@ function guardOf(useCase: Json, repository: string, entity: unknown): Guard {
 	for (const step of stepsOf(useCase)) {
 		const here = isText(step.build)
 			? step.build === entity
-			: isHere(step.find ?? step.create ?? step.update ?? step.delete);
+			: isHere(
+					step.find ??
+						step.increment ??
+						step.create ??
+						step.update ??
+						step.delete ??
+						step.patch,
+				);
 		if (isText(step.as)) bound.set(step.as, here);
 		// What it answers is not a check; the `when` it answers under may be one.
 		const { return: _answer, ...checked } = step;
@@ -1044,8 +1062,17 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 				if (left) refuse(`"${step.build}" also needs "${left}"`);
 				if (bound) held.set(bound, step.build);
 			}
-			if (isText(step.create) && bound)
-				held.set(bound, entityHeld(step.create));
+			if (isText(step.patch)) {
+				const entity = entityHeld(step.patch);
+				for (const key of [
+					...Object.keys(objectAt(step, "set")),
+					...Object.keys(objectAt(step, "where")),
+				]) {
+					if (!shape(entity).keys.has(key)) refuseField(entity, key);
+				}
+			}
+			const stored = step.patch ?? step.increment ?? step.create;
+			if (isText(stored) && bound) held.set(bound, entityHeld(stored));
 		}
 	};
 
@@ -1205,6 +1232,13 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			} else if (kind === undefined || !isObject(value)) {
 				const mine = objectAt(spec, collection);
 				merged[collection] = isObject(value) ? { ...value, ...mine } : value;
+				// A team of the spec keeps what it says, and gains the settings it lacks.
+				for (const name of Object.keys(collection === "teams" ? mine : {})) {
+					(merged.teams as Json)[name] = {
+						...objectAt(value, name),
+						...objectAt(mine, name),
+					};
+				}
 			} else {
 				merged[collection] = Object.fromEntries(
 					Object.entries(value).map(([name, declaration]) => {
@@ -1242,7 +1276,7 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			if (scope.has(name) || !isObject(useCase)) continue;
 			protect(name, useCase);
 			checkSteps(useCase, entities);
-			for (const { create } of stepsOf(useCase)) {
+			for (const create of stepsOf(useCase).map(createIn)) {
 				const repository = at(useCase, "dependencies", String(create));
 				const other = ofKind("useCase").find(
 					([, { spec: mine }]) =>

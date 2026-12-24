@@ -131,27 +131,40 @@ useCases: (ctx) => ({
 
 `id` is the `id` field of the entity, and `<as>` the response key (`item` by default).
 
-| Use case               | The repository needs                                           | The entity needs  | Input                                                        | Response                          |
-| ---------------------- | -------------------------------------------------------------- | ----------------- | ------------------------------------------------------------ | --------------------------------- |
-| `create`               | `create`                                                       |                   | the keys of the entity, see below                            | `{ <as>: entity }`                |
-| `get`                  | `findById`                                                     |                   | `{ id }`                                                     | `{ <as>: entity }`                |
+| Use case               | The repository needs                                           | The entity needs  | Input                                                                                       | Response                          |
+| ---------------------- | -------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------- | --------------------------------- |
+| `create`               | `create`                                                       |                   | the keys of the entity, see below                                                           | `{ <as>: entity }`                |
+| `get`                  | `findById`                                                     |                   | `{ id }`                                                                                    | `{ <as>: entity }`                |
 | `list`                 | `findPage`                                                     |                   | `{ limit?, offset? }`, `limit` from 0 to `maxLimit` (100), `offset` from 0                  | `{ items, total, limit, offset }` |
-| `update`               | `findById`, `update`                                           |                   | `{ id }` and each change key that is not sensitive, optional | `{ <as>: entity }`                |
-| `delete`               | `findById`, `delete`                                           |                   | `{ id }`                                                     | `{ <as>: entity }`, deleted       |
-| `restore`              | `restore` (so `deletion: "soft"`); `exists` too with `owner`   |                   | `{ id }`                                                     | `{ <as>: entity }`, alive         |
-| `publish`, `unpublish` | `findById`, `update`                                           | `publishable`     | `{ id }`                                                     | `{ <as>: entity }`                |
-| `archive`, `unarchive` | `findById`, `update`                                           | `archivable`      | `{ id }`                                                     | `{ <as>: entity }`                |
-| `tag`, `untag`         | `findById`, `update`                                           | `taggable`        | `{ id, tags }`, at least one tag                             | `{ <as>: entity }`                |
-| `register`             | `findByEmail`, `create`                                        | `authenticatable` | as `create`                                                  | `{ <as>: entity }`                |
-| `login`                | `findByEmail`                                                  | `authenticatable` | `{ email, password }`                                        | `{ <as>: entity }`                |
-| `changePassword`       | `findById`, `update`; `increment` too with `token.versionFrom` | `authenticatable` | `{ id, currentPassword, password }`                          | `{ <as>: entity }`                |
-| `refresh`              | `findById`; `increment` too with `token.rotate`                |                   | `{ refreshToken }`                                           | `{ token, refreshToken }`         |
-| `logout`               | `increment` with `token.versionFrom`                           |                   | `{}`                                                         | `{ token, refreshToken }`, empty  |
-| `emailLinkStart`       | `findByEmail`                                                  |                   | `{ email }`                                                  | `{ browser }`, sent as a cookie   |
-| `emailLinkSend`        | `findByEmail`; `links` too                                     |                   | the input of its job                                         | `{ done }`                        |
-| `emailLinkFinish`      | `findByEmail`; `create` too with `create`; `links` too         |                   | `{ token }`, and the cookie                                  | `{ <as>: entity }` and its tokens |
+| `update`               | `findById`, `update`                                           |                   | `{ id }` and each change key that is not sensitive, optional; `null` clears an optional key | `{ <as>: entity }`                |
+| `delete`               | `findById`, `delete`                                           |                   | `{ id }`                                                                                    | `{ <as>: entity }`, deleted       |
+| `restore`              | `restore` (so `deletion: "soft"`); `exists` too with `owner`   |                   | `{ id }`                                                                                    | `{ <as>: entity }`, alive         |
+| `publish`, `unpublish` | `findById`, `update`                                           | `publishable`     | `{ id }`                                                                                    | `{ <as>: entity }`                |
+| `archive`, `unarchive` | `findById`, `update`                                           | `archivable`      | `{ id }`                                                                                    | `{ <as>: entity }`                |
+| `tag`, `untag`         | `findById`, `update`                                           | `taggable`        | `{ id, tags }`, at least one tag                                                            | `{ <as>: entity }`                |
+| `register`             | `findByEmail`, `create`                                        | `authenticatable` | as `create`                                                                                 | `{ <as>: entity }`                |
+| `login`                | `findByEmail`                                                  | `authenticatable` | `{ email, password }`                                                                       | `{ <as>: entity }`                |
+| `changePassword`       | `findById`, `update`; `increment` too with `token.versionFrom` | `authenticatable` | `{ id, currentPassword, password }`                                                         | `{ <as>: entity }`                |
+| `refresh`              | `findById`; `increment` too with `token.rotate`                |                   | `{ refreshToken }`                                                                          | `{ token, refreshToken }`         |
+| `logout`               | `increment` with `token.versionFrom`                           |                   | `{}`                                                                                        | `{ token, refreshToken }`, empty  |
+| `emailLinkStart`       | `findByEmail`                                                  |                   | `{ email }`                                                                                 | `{ browser }`, sent as a cookie   |
+| `emailLinkSend`        | `findByEmail`; `links` too                                     |                   | the input of its job                                                                        | `{ done }`                        |
+| `emailLinkFinish`      | `findByEmail`; `create` too with `create`; `links` too         |                   | `{ token }`, and the cookie                                                                 | `{ <as>: entity }` and its tokens |
+| `teamCreate`           | `create`, `findById`                                           |                   | as `create`                                                                                 | `{ <as>: entity }`                |
+| `teamInvite`           | `findById`                                                     |                   | `{ email, role }`                                                                           | `{ <as>: invitation }`            |
+| `teamInviteSend`       | `findById`                                                     |                   | the input of its job                                                                        | `{ done }`                        |
+| `teamInvitations`      | `findById`; `findMany` too with `show`; `findCursor` of the invitations                         |                   | `{ limit?, after? }`                                                                                        | `{ items, next? }`                       |
+| `teamJoin`             | `findById`                                                     |                   | `{ token }`, or `{ id }`                                                                    | `{ <as>: member }`                |
+| `teamRole`             | `findById`                                                     |                   | `{ memberId, role }`                                                                        | `{ <as>: member }`                |
+| `teamRemove`           | `findById`                                                     |                   | `{ memberId }`                                                                              | `{ <as>: member }`, removed       |
+| `apiKeyCreate`         | `create`                                                       | `apiKey`          | as `create`, `scopes` and `expiresAt?`                       | `{ <as>: entity, key }`           |
+| `apiKeyRevoke`         | `findById`, `update`                                           | `apiKey`          | `{ id }`                                                     | `{ <as>: entity }`                |
 
-The three of the link sent by email are experimental, and have options of their own: `job`, `links`, `mail`, `url`, `verified` and others, in [A link sent by email](auth.md#a-link-sent-by-email). `emailLinkStart` takes `before`, `dependencies` and `throws`, and neither of the other two takes hooks. A `create` or a `register` of the same entity cannot take the key of `verified` from its input.
+Those of a team are experimental, and need the option `team`: see [Teams](teams.md).
+
+The two of the API keys are experimental, take no hooks, and have options of their own, in [API keys](auth.md#api-keys): `scopes`, `prefix`, `maxLife` and [`team`](teams.md#the-api-keys-of-a-team).
+
+The three of the link sent by email are experimental, and have options of their own: `job`, `links`, `mail`, `url`, `verified` and others, in [A link sent by email](auth.md#a-link-sent-by-email). `emailLinkStart` takes `attempts`, `before`, `dependencies` and `throws`, and neither of the other two takes hooks. A `create` or a `register` of the same entity cannot take the key of `verified` from its input.
 
 A use case whose repository lacks an action, or whose entity lacks a record plugin, is a type error at the call (`MissingRepositoryAction<"update">`, `MissingRecordPlugin<"publishable">`) and throws `UseCaseUnavailable` when the command is declared, with `details.missing`. So does an option the entity cannot satisfy: an unknown key or option, a required key in `omit`, a `set` on a key that is not a change key.
 
@@ -167,7 +180,9 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 - A key that holds an entity is taken as `<key>Id`, with the `id` field of that entity: the use case loads it through the repository of the `relations` of the target, which must have `findById`, and throws `notFound` when there is none. A key that holds an entity that may be absent, or a list of entities, is left out of the input (give it in `values`, or change it in a use case written by hand); `update` leaves out every key that holds an entity.
 - A property that declares a `PropertyInput` takes what it accepts and stores what it converts to: a `Password` key takes a plain password, validated by the password rules at the input (`InvalidUseCaseInput` with issues, a 400), and stores its hash (see [Properties](properties.md)).
 - An enum declared with a `default` (`ctx.enumOf(["draft", "published"], { default: "draft" })`) is optional in the input of `create` and `register`, and the entity gets the default when the input leaves it out; `before` and `after` see the input with the default in it. The same holds for an optional enum. An enum inside a nested blueprint or a list is not filled, and a key that the `path` of the use case's `route` takes as a parameter stays required. An enum with no `default` stays required, and the `default` of any other property is only its demo value. To keep the key out of the input, use `values`.
+- A key the entity [derives](records.md#derived-keys) is optional in the input of `create` and `register`, and can be listed in `omit`: the entity fills it when it is built, so `before` sees the input without it. A derived value the entity refuses is an invalid input (400) with an issue at the derived key. `omit` does not keep the caller from choosing a key derived from what the input gives; `values` and `computed` do, since a key the use case sets is not derived. A key that the `path` of the `route` takes as a parameter, or that holds an entity, stays required.
 - Every other key takes its own field. `update` takes the keys of `options.change`, each optional, and changes only those the input gives.
+- `update` tells a key that is left out from one that is `null`: a `PATCH` with `{}` keeps `bio`, and one with `{ "bio": null }` clears it, when `bio` is optional in the entity. The cleared key is stored as absent, `onSet` and the events of the entity see the change, and `before` and `after` see the `null` in the input. `null` for a required key is invalid input, with an issue at that key (a 400), unless its property takes `null` as a value: a required key of type [`json`](properties.md) holds any JSON value, so `null` is stored there. An optional key of type `json` is cleared by it instead. OpenAPI, the contracts and the generated clients type these keys with `null`, in this input only. A use case of your own takes `null` with [`clearableOf`](blueprints.md#a-key-that-null-clears).
 - `update` never takes a sensitive key, such as the `password` of `authenticatable`, though it is a change key: whoever could call `update` could set another user's password. The password is changed by `changePassword`, which asks for the current one, and `change.password` stays on the entity for code written by hand. An `update` whose change keys are all sensitive throws `UseCaseUnavailable`, and so does `resourceOf` with its `update`: leave it out of `actions`.
 - Sensitive keys are masked in the response by `toJSON`, as in any record: a response never shows a password hash.
 
@@ -224,6 +239,8 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 | `route`, `access`                                               | all                                                                           | the [route](use-cases.md#routes) and the [access](auth.md) of the use case, as in `useCaseOf`, checked against the input and the response it ends up with                                                     |
 | `token: { secret: { env }, ... }`                               | `login`, `refresh`; `logout`, `changePassword` for `versionFrom`              | experimental: the response gains a `token` (and a `refreshToken`, with `refresh`); `versionFrom` and `rotate` end sessions; see [Tokens and sessions](auth.md#tokens-and-sessions)                            |
 | `description`, `tags`, `deprecated`                             | all                                                                           | the metadata of the use case                                                                                                                                                                                  |
+| `limits: [{ max, per, window }]`                                | all                                                                           | experimental: a 429 past `max` calls in the `window`, see [Limiting calls](auth.md#limiting-calls)                                                                                                            |
+| `attempts: { max, window, by }`                                 | `login`, `emailLinkStart`                                                     | experimental: a 429 past `max` attempts in the `window`, by email, by a context key or both, see [Limiting attempts](auth.md#limiting-attempts)                                                               |
 | `errors: { notFound, conflict, invalid, owner }`                | all                                                                           | exception classes thrown in place of `UseCaseEntityNotFound` (404), `UseCaseEntityConflict` (409, `register`), `UseCaseInvalidCredentials` (401, `login`, `changePassword`); `owner` is `notFound` by default |
 | `as`                                                            | all but `list`                                                                | the response key that holds the entity, typed: `{ as: "post" }` gives `{ post }`                                                                                                                              |
 | `owner: { key?, context }`                                      | all but `login`, `refresh`; `logout` with `token.versionFrom` and `key: "id"` | the caller owns the entity, see below; `key: "id"` for an entity that is the caller (not for `create`, `register`)                                                                                            |
@@ -372,10 +389,7 @@ commandOf({
 		"Post": {
 			"fields": {
 				"status": {
-					"enum": [
-						"draft",
-						"published"
-					]
+					"enum": ["draft", "published"]
 				}
 			}
 		}
@@ -448,9 +462,7 @@ A key the entity lacks, one named twice, one that is optional (the input could l
 			"generic": "list",
 			"repository": "Posts",
 			"options": {
-				"where": [
-					"authorId"
-				],
+				"where": ["authorId"],
 				"orderBy": [
 					{
 						"key": "title"
@@ -633,7 +645,7 @@ A command registers the standard use cases it holds, under their names, so they 
 ## Limits
 
 - No pluralization: `ctx.list(Posts)` is `ListPost`; name it (`{ name: "ListPosts" }`).
-- `list` filters by `owner` and by the keys of `where`, all by equality, and pages by `offset`, at most `maxLimit` entities a page. A `limit` under 0, and an `offset` under 0 or above 9007199254740991 (`Number.MAX_SAFE_INTEGER`), are a 400.
+- `list` filters by `owner` and by the keys of `where`, all by equality, and pages by `offset`, at most `maxLimit` entities a page.
 - `restore` does not follow `parents`: the children a soft delete reached stay deleted.
 - A key that holds an entity that may be absent, or a list of entities, is not taken by an input.
 - One behavior per property class: the input of a `Password` is always a plain password.
