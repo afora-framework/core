@@ -185,13 +185,37 @@ export class SessionRecord extends recordOf(
 ) {}
 
 /** A `subject` and a `generation`: the session of one device, for `sessions`. */
-const Session: IRecordPlugin<typeof SessionRecord, "session"> = recordPluginOf(
-	"session",
-	SessionRecord,
-	{
+const Session: IRecordPlugin<typeof SessionRecord, "session"> = keepPluginKeys(
+	recordPluginOf("session", SessionRecord, {
 		description:
 			"The session of one device: the id of the entity that logged in (subject) and how many times its refresh token was used (generation).",
-	},
+	}),
+);
+
+/**
+ * Where a session was opened, for an entity with the `session` plugin too:
+ * `label`, the user agent, and `address`, each kept only when the option
+ * `device` of `login` names what gives it. Both are what the request said:
+ * text to show, and nothing to trust.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class SessionDeviceRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		label: ctx.optional.string,
+		address: ctx.optional.string,
+	})),
+) {}
+
+/** A `label` and an `address`, for the option `device`. */
+const SessionDevice: IRecordPlugin<
+	typeof SessionDeviceRecord,
+	"sessionDevice"
+> = keepPluginKeys(
+	recordPluginOf("sessionDevice", SessionDeviceRecord, {
+		description:
+			"Where a session was opened, as the request said it: a label (the user agent) and an address, kept by the option device of login.",
+	}),
 );
 
 /**
@@ -422,6 +446,7 @@ export interface StdPlugins {
 	readonly authenticatable: typeof Authenticatable;
 	readonly verifiable: typeof Verifiable;
 	readonly session: typeof Session;
+	readonly sessionDevice: typeof SessionDevice;
 	readonly emailLink: typeof EmailLink;
 	readonly accountLink: typeof AccountLink;
 	readonly teamMember: typeof TeamMember;
@@ -443,6 +468,7 @@ export const StdRecordPlugins: IRecordPluginCatalog<Readonly<StdPlugins>> =
 		Authenticatable,
 		Verifiable,
 		Session,
+		SessionDevice,
 		EmailLink,
 		AccountLink,
 		TeamMember,

@@ -168,7 +168,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type ChangeEmailContext<Attempt, Owner> = [ Attempt ] extends [ undefined ] ? Owner : [ Owner ] extends [ undefined ] ? Attempt : Attempt & Owner;",
   ],
   "(internal) ChangeEmailMaker": [
-    "export type ChangeEmailMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly job: string; readonly expiresIn?: EntityDuration; readonly attempts: StdAttemptOptions; } & StdOwnerOption<Repository> & StdNoHookOptions>(repository: VerifiableTarget<Repository, "findById">, options: Options) => StepsUseCaseConstructor<ById<Repository> & { readonly currentPassword: typeof StringProperty; readonly email: FieldAt<Props<Repository>, "email">; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }, ChangeEmailContext<LoginContext<Repository, Options>, OwnerContext<Repository, Options>>>;",
+    "export type ChangeEmailMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly job: string; readonly expiresIn?: EntityDuration; readonly attempts: StdAttemptOptions; } & Required<StdOwnerOption<Repository>> & StdNoHookOptions>(repository: VerifiableTarget<Repository, "findById">, options: Options) => StepsUseCaseConstructor<ById<Repository> & { readonly currentPassword: typeof StringProperty; readonly email: FieldAt<Props<Repository>, "email">; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }, ChangeEmailContext<LoginContext<Repository, Options>, OwnerContext<Repository, Options>>>;",
   ],
   "(internal) ChangeFromStep": [
     "type ChangeFromStep<Step, Name, Record, Scope> = [ { readonly [Key in keyof Step]: Key extends "keys" ? CheckNames<Step[Key], keyof ChangeOf<Record> & string> : Key extends "from" ? StepValueCheck<Step[Key], { readonly [Change in Name & keyof ChangeOf<Record>]?: OrCleared<Step, FirstParameter<ChangeOf<Record>[Change]>> | undefined; }, Scope> : Step[Key]; }, Record ];",
@@ -189,7 +189,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type ChangePasswordInput<Repository> = ById<Repository> & { readonly currentPassword: typeof StringProperty; readonly password: typeof PlainPassword; };",
   ],
   "(internal) ChangePasswordMaker": [
-    "export type ChangePasswordMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & { readonly token?: TokenVersionOption; readonly attempts?: Pick<StdAttemptOptions, "max" | "window">; } = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update", Authenticatable, "authenticatable">, options?: Options & Hookable<Repository, ChangePasswordInput<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, ChangePasswordInput<Repository>, Dependencies>;",
+    "export type ChangePasswordMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & { readonly token?: TokenVersionOption; readonly sessions?: AnyRepository; readonly attempts?: Pick<StdAttemptOptions, "max" | "window">; } = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update", Authenticatable, "authenticatable">, options?: Options & Hookable<Repository, ChangePasswordInput<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, ChangePasswordInput<Repository>, Dependencies>;",
   ],
   "(internal) ChangeStep": [
     "type ChangeStep<Step, Record, Scope> = [ Record ] extends [ never ] ? ValueStep<Step, "change", object, unknown, Scope> : [ Step ] extends [ { readonly keys: readonly (infer Name)[]; } ] ? ChangeFromStep<Step, Name, Record, Scope> : ChangeKeyStep<Step, Record, Scope>;",
@@ -384,6 +384,12 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) DescribedJwtOptions": [
     "export interface DescribedJwtOptions extends Omit<JwtOptions, "secret"> { readonly secret: { readonly env: string; }; }",
   ],
+  "(internal) DeviceContext": [
+    "type DeviceContext<Context, Options> = Options extends { readonly device: infer Device; } ? { readonly [Name in Exclude<AttemptKey<Device[keyof Device]>, keyof Context>]: Optional<typeof StringProperty>; } & ([ Context ] extends [ undefined ] ? unknown : Context) : Context;",
+  ],
+  "(internal) DeviceFields": [
+    "type DeviceFields = { readonly label: OptionalProperty<typeof StringProperty>; readonly address: OptionalProperty<typeof StringProperty>; };",
+  ],
   "(internal) EachStep": [
     "type EachStep<Step, Steps, Dependencies, Scope, Inner, Response> = [ { readonly [Field in keyof Step]: Field extends "each" ? CheckReference<Step[Field], readonly unknown[], Scope> : Field extends "steps" ? CheckBranch<Steps, Dependencies, Inner, Response> : Field extends "collect" ? CheckReference<Step[Field], unknown, EndOf<Steps, Dependencies, Inner, Response>> : Step[Field]; }, [ Step ] extends [ { readonly collect: infer Collect; } ] ? Exclude<StepReferenceType<EndOf<Steps, Dependencies, Inner, Response>, Collect>, undefined>[] : unknown ];",
   ],
@@ -394,7 +400,7 @@ exports[`exports of the package and their declarations 1`] = `
     "EmailLink: IRecordPlugin<typeof EmailLinkRecord, "emailLink">",
   ],
   "(internal) EmailLinkFinishMaker": [
-    "export type EmailLinkFinishMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & EmailLinkVerified<Repository> & { readonly as?: string; readonly links: AnyRepository; readonly token: StdTokenOptions; readonly sessions?: AnyRepository; readonly create?: boolean | { readonly values?: { readonly [Key in KeyOf<Repository>]?: unknown; }; }; } & StdNoHookOptions>(repository: Repository & UseCaseTarget<Repository, "findByEmail">, options: Options) => StepsUseCaseConstructor<{ readonly token: typeof StringProperty; readonly browser: OptionalProperty<typeof StringProperty>; }, EntityResponse<Repository, Options> & TokenResponse<Options>, { readonly repository: Repository; }>;",
+    "export type EmailLinkFinishMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & EmailLinkVerified<Repository> & { readonly as?: string; readonly links: AnyRepository; readonly token: StdTokenOptions; readonly sessions?: AnyRepository; readonly device?: StdSessionDevice; readonly create?: boolean | { readonly values?: { readonly [Key in KeyOf<Repository>]?: unknown; }; }; } & StdNoHookOptions>(repository: Repository & UseCaseTarget<Repository, "findByEmail">, options: Options) => StepsUseCaseConstructor<{ readonly token: typeof StringProperty; readonly browser: OptionalProperty<typeof StringProperty>; }, EntityResponse<Repository, Options> & TokenResponse<Options>, { readonly repository: Repository; }, DeviceContext<OwnerContext<Repository, None>, Options>>;",
   ],
   "(internal) EmailLinkMailer": [
     "export interface EmailLinkMailer { send(message: { readonly from?: string; readonly to: string; readonly subject: string; readonly text: string; }): Promise<unknown>; }",
@@ -985,7 +991,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type ParametersOf<Value> = [ Value ] extends [ Fn ] ? Parameters<Value> : unknown[];",
   ],
   "(internal) PasswordResetFinishMaker": [
-    "export type PasswordResetFinishMaker = <Repository extends AnyRepository>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options: StdUseCaseOptions & { readonly links: AnyRepository; readonly token: TokenVersionOption; readonly job: string; } & StdNoHookOptions) => StepsUseCaseConstructor<{ readonly token: typeof StringProperty; readonly password: typeof PlainPassword; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }>;",
+    "export type PasswordResetFinishMaker = <Repository extends AnyRepository>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options: StdUseCaseOptions & { readonly links: AnyRepository; readonly token: TokenVersionOption; readonly sessions?: AnyRepository; readonly job: string; } & StdNoHookOptions) => StepsUseCaseConstructor<{ readonly token: typeof StringProperty; readonly password: typeof PlainPassword; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }>;",
   ],
   "(internal) PasswordResetSendMaker": [
     "export type PasswordResetSendMaker = <Repository extends AnyRepository>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options: Omit<StdUseCaseOptions, "route"> & { readonly links: AnyRepository; readonly mail: ServiceDeclaration<EmailLinkMailer>; readonly url: string | { readonly env: string; }; readonly from?: string; readonly subject?: string; readonly text?: string; readonly noticeSubject?: string; readonly noticeText?: string; readonly route?: never; } & StdNoHookOptions) => StepsUseCaseConstructor<{ readonly email: typeof Email; readonly requestedAt: OptionalProperty<typeof DateTime>; readonly expiresAt: OptionalProperty<typeof DateTime>; readonly changedAt: OptionalProperty<typeof DateTime>; }, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }>;",
@@ -1409,11 +1415,38 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) Session": [
     "Session: IRecordPlugin<typeof SessionRecord, "session">",
   ],
+  "(internal) SessionDevice": [
+    "SessionDevice: IRecordPlugin<typeof SessionDeviceRecord, "sessionDevice">",
+  ],
+  "(internal) SessionDeviceRecord": [
+    "export declare class SessionDeviceRecord extends SessionDeviceRecord_base { }",
+  ],
+  "(internal) SessionDeviceRecord_base": [
+    "SessionDeviceRecord_base: import("../index.js").RecordConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ label: import("../index.js").CallableProperty<Omit<import("../index.js").PropertyClass<import("typebox").TString, string>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }>; address: import("../index.js").CallableProperty<Omit<import("../index.js").PropertyClass<import("typebox").TString, string>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }>; }>, [ ], never, unknown, never, never, never>",
+  ],
+  "(internal) SessionEntity": [
+    "type SessionEntity = { readonly subject: string | number; };",
+  ],
+  "(internal) SessionListMaker": [
+    "export type SessionListMaker = <Repository extends AnyRepository, const Options extends SessionOptions>(repository: SessionTarget<Repository, "findPage" | "findById">, options: Options) => StepsUseCaseConstructor<{ readonly limit: OptionalProperty<typeof Integer>; readonly offset: OptionalProperty<typeof Integer>; }, { readonly items: IBlueprintList<IBlueprint<{ readonly id: IdField<Repository>; readonly createdAt: typeof DateTime; readonly lastUsedAt: typeof DateTime; readonly expiresAt: OptionalProperty<typeof DateTime>; readonly current: typeof BooleanProperty; } & ("label" | "address" extends KeyOf<Repository> ? DeviceFields : unknown)>>; readonly total: typeof Integer; readonly limit: typeof Integer; readonly offset: typeof Integer; }, { readonly repository: Repository; }, OwnerContext<Repository, Options>>;",
+  ],
+  "(internal) SessionOptions": [
+    "type SessionOptions = StdUseCaseOptions & { readonly owner: { readonly key: "subject"; readonly context: string; }; } & StdNoHookOptions;",
+  ],
   "(internal) SessionRecord": [
     "export declare class SessionRecord extends SessionRecord_base { }",
   ],
   "(internal) SessionRecord_base": [
     "SessionRecord_base: import("../index.js").RecordConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ subject: typeof OwnerId; generation: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TInteger, number>>; }>, readonly [ "generation" ], never, unknown, never, "generation", never>",
+  ],
+  "(internal) SessionRevokeAllMaker": [
+    "export type SessionRevokeAllMaker = <Repository extends AnyRepository, const Options extends SessionOptions>(repository: SessionTarget<Repository, "findMany" | "findById" | "delete">, options: Options) => StepsUseCaseConstructor<{ readonly keepCurrent: OptionalProperty<typeof BooleanProperty>; }, { readonly revoked: typeof Integer; }, { readonly repository: Repository; }, OwnerContext<Repository, Options>>;",
+  ],
+  "(internal) SessionRevokeMaker": [
+    "export type SessionRevokeMaker = <Repository extends AnyRepository, const Options extends SessionOptions>(repository: SessionTarget<Repository, "findById" | "delete">, options: Options) => StepsUseCaseConstructor<ById<Repository>, { readonly done: typeof BooleanProperty; }, { readonly repository: Repository; }, OwnerContext<Repository, Options>>;",
+  ],
+  "(internal) SessionTarget": [
+    "type SessionTarget<Repository, Action extends string> = Repository & UseCaseTarget<Repository, Action, SessionEntity, "session">;",
   ],
   "(internal) Shape": [
     "type Shape<Omitted, Values, Owner> = { readonly omit: readonly Omitted[]; readonly values: Values; } & ([ Owner ] extends [ undefined ] ? unknown : { readonly owner: Owner; });",
@@ -1455,13 +1488,13 @@ exports[`exports of the package and their declarations 1`] = `
     "type StdIdentity = StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>;",
   ],
   "(internal) StdPlugins": [
-    "export interface StdPlugins { readonly publishable: typeof Publishable; readonly archivable: typeof Archivable; readonly taggable: typeof Taggable; readonly ownable: typeof Ownable; readonly authenticatable: typeof Authenticatable; readonly verifiable: typeof Verifiable; readonly session: typeof Session; readonly emailLink: typeof EmailLink; readonly accountLink: typeof AccountLink; readonly teamMember: typeof TeamMember; readonly teamInvitation: typeof TeamInvitation; readonly apiKey: typeof ApiKey; }",
+    "export interface StdPlugins { readonly publishable: typeof Publishable; readonly archivable: typeof Archivable; readonly taggable: typeof Taggable; readonly ownable: typeof Ownable; readonly authenticatable: typeof Authenticatable; readonly verifiable: typeof Verifiable; readonly session: typeof Session; readonly sessionDevice: typeof SessionDevice; readonly emailLink: typeof EmailLink; readonly accountLink: typeof AccountLink; readonly teamMember: typeof TeamMember; readonly teamInvitation: typeof TeamInvitation; readonly apiKey: typeof ApiKey; }",
   ],
   "(internal) StdRegisterOptions": [
     "interface StdRegisterOptions<Repository> extends StdCreateOptions<Repository> { readonly takesTokenKeys?: true; readonly verify?: { readonly job: string; readonly expiresIn?: EntityDuration; }; }",
   ],
-  "(internal) StdTokenOptions": [
-    "export interface StdTokenOptions extends DescribedJwtOptions { readonly refresh?: { readonly expiresIn: number; }; readonly scopes?: readonly string[]; readonly scopesFrom?: string; readonly claims?: { readonly [claim: string]: string; }; readonly versionFrom?: string; readonly rotate?: boolean; }",
+  "(internal) StdSessionDevice": [
+    "export interface StdSessionDevice { readonly label?: \`context.\${string}\`; readonly address?: \`context.\${string}\`; }",
   ],
   "(internal) StepCatch": [
     "export type StepCatch = Readonly<Record<string, AnyExceptionClass>>;",
@@ -2240,7 +2273,7 @@ exports[`exports of the package and their declarations 1`] = `
     "FileProperty: PropertyClass<TUnsafe<File>, File>",
   ],
   "Forbidden": [
-    "Forbidden: import("../../index.js").DeclaredExceptionClass<{ readonly reason: "scope" | "owner" | "tenant" | "limit" | "apiKey"; readonly scopes?: readonly string[]; }>",
+    "Forbidden: import("../../index.js").DeclaredExceptionClass<{ readonly reason: "scope" | "owner" | "tenant" | "limit" | "apiKey" | "session"; readonly scopes?: readonly string[]; }>",
   ],
   "GetMaker": [
     "export type GetMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findById">, options?: Options) => EntityUseCase<Repository, Options, ById<Repository>>;",
@@ -2573,7 +2606,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface LoggerDeclaration { readonly [Kind]: "logger"; }",
   ],
   "LoginMaker": [
-    "export type LoginMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly as?: string; readonly token?: StdTokenOptions; readonly sessions?: AnyRepository; readonly attempts?: StdAttemptOptions; readonly verified?: true; } & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options?: Options) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; readonly password: typeof StringProperty; }, EntityResponse<Repository, Options> & TokenResponse<Options>, { readonly repository: Repository; }, LoginContext<Repository, Options>>;",
+    "export type LoginMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly as?: string; readonly token?: StdTokenOptions; readonly sessions?: AnyRepository; readonly device?: StdSessionDevice; readonly attempts?: StdAttemptOptions; readonly verified?: true; } & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options?: Options) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; readonly password: typeof StringProperty; }, EntityResponse<Repository, Options> & TokenResponse<Options>, { readonly repository: Repository; }, DeviceContext<LoginContext<Repository, Options>, Options>>;",
   ],
   "MASK": [
     "MASK = "********"",
@@ -3172,8 +3205,11 @@ exports[`exports of the package and their declarations 1`] = `
   "StdStages": [
     "StdStages: import("../index.js").IStageCatalog<Readonly<Record<string, import("../index.js").StageFactory>>>",
   ],
+  "StdTokenOptions": [
+    "export interface StdTokenOptions extends DescribedJwtOptions { readonly refresh?: { readonly expiresIn: number; }; readonly scopes?: readonly string[]; readonly scopesFrom?: string; readonly claims?: { readonly [claim: string]: string; }; readonly versionFrom?: string; readonly rotate?: boolean; }",
+  ],
   "StdUseCaseContext": [
-    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly passwordResetStart: PasswordResetStartMaker; readonly passwordResetSend: PasswordResetSendMaker; readonly passwordResetFinish: PasswordResetFinishMaker; readonly emailVerifyStart: EmailVerifyStartMaker; readonly emailVerifySend: EmailVerifySendMaker; readonly emailVerifyFinish: EmailVerifyFinishMaker; readonly changeEmail: ChangeEmailMaker; readonly apiKeyCreate: ApiKeyCreateMaker; readonly apiKeyRevoke: ApiKeyRevokeMaker; readonly teamCreate: TeamCreateMaker; readonly teamInvite: TeamInviteMaker; readonly teamInviteSend: TeamInviteSendMaker; readonly teamInvitations: TeamInvitationsMaker; readonly teamJoin: TeamJoinMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; }",
+    "export interface StdUseCaseContext { readonly create: CreateMaker; readonly get: GetMaker; readonly list: ListMaker; readonly update: UpdateMaker; readonly delete: DeleteMaker; readonly restore: RestoreMaker; readonly publish: PublishMaker; readonly unpublish: PublishMaker; readonly archive: ArchiveMaker; readonly unarchive: ArchiveMaker; readonly tag: TagMaker; readonly untag: TagMaker; readonly register: RegisterMaker; readonly login: LoginMaker; readonly changePassword: ChangePasswordMaker; readonly refresh: RefreshMaker; readonly logout: LogoutMaker; readonly sessionList: SessionListMaker; readonly sessionRevoke: SessionRevokeMaker; readonly sessionRevokeAll: SessionRevokeAllMaker; readonly emailLinkStart: EmailLinkStartMaker; readonly emailLinkSend: EmailLinkSendMaker; readonly emailLinkFinish: EmailLinkFinishMaker; readonly passwordResetStart: PasswordResetStartMaker; readonly passwordResetSend: PasswordResetSendMaker; readonly passwordResetFinish: PasswordResetFinishMaker; readonly emailVerifyStart: EmailVerifyStartMaker; readonly emailVerifySend: EmailVerifySendMaker; readonly emailVerifyFinish: EmailVerifyFinishMaker; readonly changeEmail: ChangeEmailMaker; readonly apiKeyCreate: ApiKeyCreateMaker; readonly apiKeyRevoke: ApiKeyRevokeMaker; readonly teamCreate: TeamCreateMaker; readonly teamInvite: TeamInviteMaker; readonly teamInviteSend: TeamInviteSendMaker; readonly teamInvitations: TeamInvitationsMaker; readonly teamJoin: TeamJoinMaker; readonly teamRole: TeamRoleMaker; readonly teamRemove: TeamRemoveMaker; }",
   ],
   "StdUseCaseErrors": [
     "export interface StdUseCaseErrors { readonly notFound?: AnyExceptionClass; readonly conflict?: AnyExceptionClass; readonly invalid?: AnyExceptionClass; readonly owner?: AnyExceptionClass; }",
@@ -5951,9 +5987,6 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) DerivedInput": [
     "export type DerivedInput<Input, Derived extends string> = [ Derived ] extends [ never ] ? Input : Omit<Input, Derived> & Partial<Pick<Input, Derived & keyof Input>>;",
   ],
-  "(internal) DescribedJwtOptions": [
-    "export interface DescribedJwtOptions extends Omit<JwtOptions, "secret"> { readonly secret: { readonly env: string; }; }",
-  ],
   "(internal) EntityClassBrand": [
     "EntityClassBrand: unique symbol",
   ],
@@ -6252,12 +6285,6 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) JsonVariant": [
     "type JsonVariant<Key extends string, Variants, Data> = Data extends { readonly [Name in Key]: infer Tag extends keyof Variants; } ? Variants[Tag] extends AnyRecordClass ? { readonly [Name in Key]: Tag; } & JsonOfRecord<Variants[Tag], Data> : Variants[Tag] extends { readonly properties: infer Properties extends IBlueprintCollection; } ? JsonKeys<Properties, Data, never> : Data : Data;",
-  ],
-  "(internal) JwtAlgorithm": [
-    "export type JwtAlgorithm = "HS256" | "HS384" | "HS512";",
-  ],
-  "(internal) JwtOptions": [
-    "export interface JwtOptions { readonly secret: string | { readonly env: string; }; readonly issuer?: string; readonly audience?: string; readonly expiresIn?: number; readonly algorithm?: JwtAlgorithm; }",
   ],
   "(internal) KeptChange": [
     "type KeptChange<Instance, Keys> = Instance extends { readonly change: infer Change; } ? Extract<keyof Change, Keys & string> : never;",
@@ -7186,8 +7213,8 @@ exports[`experimental entry (not contract) 1`] = `
   "StdFormulasByName": [
     "export interface StdFormulasByName { readonly publishable: typeof publishable; }",
   ],
-  "StdTokenOptions": [
-    "export interface StdTokenOptions extends DescribedJwtOptions { readonly refresh?: { readonly expiresIn: number; }; readonly scopes?: readonly string[]; readonly scopesFrom?: string; readonly claims?: { readonly [claim: string]: string; }; readonly versionFrom?: string; readonly rotate?: boolean; }",
+  "StdSessionDevice": [
+    "export interface StdSessionDevice { readonly label?: \`context.\${string}\`; readonly address?: \`context.\${string}\`; }",
   ],
   "StepCatch": [
     "export type StepCatch = Readonly<Record<string, AnyExceptionClass>>;",
@@ -8590,6 +8617,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) METHODS": [
     "METHODS: readonly [ "get", "post", "put", "patch", "delete" ]",
   ],
+  "(internal) MakeProvider": [
+    "type MakeProvider = () => IRepositoryProvider | Promise<IRepositoryProvider>;",
+  ],
   "(internal) Masked": [
     "export type Masked<Value> = Value extends null | undefined ? Value : Value extends readonly (infer Item)[] ? Masked<Item>[] : Value extends object ? { readonly [Key in keyof Value]: Masked<Value[Key]>; } : string;",
   ],
@@ -9211,6 +9241,33 @@ exports[`testing entry (contract) 1`] = `
   "FactoryInput": [
     "export type FactoryInput<Class extends AnyRecordClass> = ConstructorParameters<Class>[0];",
   ],
+  "FaultyProvider": [
+    "export interface FaultyProvider<Provider extends IRepositoryProvider> { readonly provider: Provider; readonly happened: Promise<void>; }",
+  ],
+  "Guarantee": [
+    "export interface Guarantee { readonly id: string; readonly states: string; readonly docs: string; readonly needs?: readonly (keyof ProviderCapabilities)[]; readonly limits?: string; readonly checks: readonly GuaranteeCheck[]; }",
+  ],
+  "GuaranteeBroken": [
+    "GuaranteeBroken: import("../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+  ],
+  "GuaranteeCheck": [
+    "export interface GuaranteeCheck { readonly id: string; readonly kind: "concurrency" | "failure"; readonly holds: string; readonly careless: string; readonly needs?: readonly (keyof ProviderCapabilities)[]; run(world: GuaranteeWorld): Promise<void>; }",
+  ],
+  "GuaranteeCheckReport": [
+    "export interface GuaranteeCheckReport { readonly id: string; readonly state: "holds" | "not-offered" | "broken" | "blind"; readonly reason?: string; }",
+  ],
+  "GuaranteeEntity": [
+    "export interface GuaranteeEntity { readonly name: string; readonly entity: AnyRepositoryEntity; readonly scope?: string; readonly indexes?: Readonly<Record<string, { readonly where: readonly string[]; readonly orderBy?: string; }>>; }",
+  ],
+  "GuaranteeReport": [
+    "export interface GuaranteeReport { readonly id: string; readonly state: "holds" | "limited" | "not-offered" | "broken"; readonly checks: readonly GuaranteeCheckReport[]; }",
+  ],
+  "GuaranteeWorld": [
+    "export interface GuaranteeWorld { readonly provider: IRepositoryProvider; readonly callers: number; readonly careless: boolean; }",
+  ],
+  "GuaranteesOptions": [
+    "export interface GuaranteesOptions { readonly callers?: number; readonly only?: readonly string[]; }",
+  ],
   "HttpProviderContractSettings": [
     "export interface HttpProviderContractSettings<Server> { sink(options: HttpOptions, hooks: { readonly authenticator?: Authenticator; }): SinkStage<Server, HttpOptions>; fetch(server: Server, request: Request): Response | Promise<Response>; close?(server: Server): void | Promise<void>; }",
   ],
@@ -9229,8 +9286,14 @@ exports[`testing entry (contract) 1`] = `
   "ProviderContractOptions": [
     "export interface ProviderContractOptions { readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly operators?: readonly string[]; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly patchUniqueKeys?: boolean; readonly expiry?: boolean; readonly generatedIds?: boolean; readonly scopes?: boolean; readonly sequences?: boolean; readonly schemaEvolution?: boolean; readonly schemaVersionKey?: boolean; readonly journal?: boolean; }",
   ],
+  "ProviderFault": [
+    "export interface ProviderFault { readonly at: "before-commit" | "after-commit" | "mid-batch"; readonly as?: "stop" | "error"; readonly on?: (write: ProviderWrite) => boolean; readonly nth?: number; }",
+  ],
   "ProviderSpy": [
     "export interface ProviderSpy { calls(entity?: string | AnyRepositoryEntity, operation?: ProviderOperation): readonly SpiedCall[]; fail(entity: string | AnyRepositoryEntity, operation: ProviderOperation, error: unknown, options?: { readonly times?: number; }): void; reset(): void; }",
+  ],
+  "ProviderWrite": [
+    "export interface ProviderWrite { readonly operation: Exclude<ProviderOperation, "findOne" | "findMany" | "count" | "migrate">; readonly entity: string; readonly args: readonly unknown[]; }",
   ],
   "RaisedEvent": [
     "export interface RaisedEvent { readonly name: string; readonly topic?: string; readonly payload: unknown; }",
@@ -9271,6 +9334,18 @@ exports[`testing entry (contract) 1`] = `
   "factoryOf": [
     "export declare function factoryOf<Class extends AnyRecordClass>(Class: Class, defaults?: FactoryDefaults<Class>): Factory<Class>;",
   ],
+  "faultyProvider": [
+    "export declare function faultyProvider<Provider extends IRepositoryProvider>(provider: Provider, fault: ProviderFault): FaultyProvider<Provider>;",
+  ],
+  "guaranteeEntities": [
+    "guaranteeEntities: readonly GuaranteeEntity[]",
+  ],
+  "guarantees": [
+    "guarantees: readonly Guarantee[]",
+  ],
+  "guaranteesContract": [
+    "export declare function guaranteesContract({ describe, it, expect }: ContractRunner, makeProvider: MakeProvider, options?: GuaranteesOptions): void;",
+  ],
   "httpProviderContract": [
     "export declare function httpProviderContract<Server>(name: string, settings: HttpProviderContractSettings<Server>, runner: ContractRunner): void;",
   ],
@@ -9285,6 +9360,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "providerContract": [
     "export declare function providerContract(runner: ContractRunner, makeProvider: () => IRepositoryProvider | Promise<IRepositoryProvider>, options?: ProviderContractOptions): void;",
+  ],
+  "runGuarantees": [
+    "export declare function runGuarantees(makeProvider: MakeProvider, options?: GuaranteesOptions): Promise<GuaranteeReport[]>;",
   ],
   "sequence": [
     "export declare function sequence<Value>(fn: (n: number) => Value): Sequence<Value>;",
@@ -13653,7 +13731,7 @@ exports[`afora.json schema 1`] = `
                   "type": "string",
                 },
                 "generic": {
-                  "description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, emailLinkStart, emailLinkSend, emailLinkFinish, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove; health or ready (GET /health, /ready).",
+                  "description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, emailLinkStart, emailLinkSend, emailLinkFinish, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove; health or ready (GET /health, /ready).",
                   "type": "string",
                 },
                 "idempotent": {
@@ -13708,7 +13786,7 @@ exports[`afora.json schema 1`] = `
                   "type": "array",
                 },
                 "options": {
-                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "filter" (list: optional input keys, or { "key", "range": true }: "<key>.gt", ".gte", ".lt", ".lte"), "search" (list: keys of the text of the repository, searched by the optional input "q"), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); "attempts" for login, emailLinkStart, passwordResetStart, emailVerifyStart, changeEmail and an emailVerifyFinish of codes ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); "verified": true for login (403 until the email is proven) and "verify" for register ({ "job", "expiresIn"? }); those of emailLink*, passwordReset*, emailVerify*, changeEmail and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
+                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "filter" (list: optional input keys, or { "key", "range": true }: "<key>.gt", ".gte", ".lt", ".lte"), "search" (list: keys of the text of the repository, searched by the optional input "q"), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate), for changePassword and passwordResetFinish (with findMany and delete: they end every session of the account); "device" for login and emailLinkFinish ({ "label"?: "context.<key>", "address"?: "context.<key>" }, kept in the session with the plugin "sessionDevice"); sessionList, sessionRevoke and sessionRevokeAll need "owner": { "key": "subject", "context" }; "attempts" for login, emailLinkStart, passwordResetStart, emailVerifyStart, changeEmail and an emailVerifyFinish of codes ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); "verified": true for login (403 until the email is proven) and "verify" for register ({ "job", "expiresIn"? }); those of emailLink*, passwordReset*, emailVerify*, changeEmail and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
                   "patternProperties": {
                     "^[A-Za-z_$][A-Za-z0-9_$]*$": {},
                   },

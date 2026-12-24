@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Postgres: calls of `increment` with `create` that make the same row at once are all counted when the entity has another unique key too. Some were refused with `RepositoryUniqueViolation` before. Such a call sends an `UPDATE` first, which is all a counter that exists needs, then an `INSERT ... ON CONFLICT DO NOTHING`, then the upsert. On a table with a `DEFERRABLE` unique constraint, written by hand, Postgres refuses that insert: create the row before the `increment` (#691).
 - `capabilities.operators` lists `gt`, `gte`, `lt` and `lte`: a range in a `where` is a comparison in SQL, on Postgres and SQLite. Texts compare by code point (`COLLATE "C"` on Postgres, `BINARY` on SQLite), whatever the collation of the column (#659).
 - `or` and `not` in a `where` are an `OR` and a `NOT` in SQL, with the condition of a tenant beside the `OR` (#661).
 - `startsWith` and `contains` in a `where`, regardless of case and accents, over a column `<column>_folded` that every write keeps. `drizzleTableOf` takes `text`, and an index with `startsWith`. `app.migrate` adds the columns and indexes a table lacks and fills the rows, through `fillText`, and a search is refused until no row lacks its folded text. A table without `text` is declared and written as before, unless one of your own has a text column named `<column>_folded` that no key of the entity uses: the provider now writes it. See [Text](README.md#text) (#660).
