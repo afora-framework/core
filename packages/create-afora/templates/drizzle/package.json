@@ -9,7 +9,8 @@
 		"generate": "afora generate",
 		"typecheck": "bun --check",
 		"test": "bun test",
-		"db:generate": "drizzle-kit generate"
+		"db:generate": "drizzle-kit generate",
+		"db:migrate": "bun src/migrate.ts"
 	},
 	"dependencies": {
 		"@afora/core": "27.2.0-beta.4",

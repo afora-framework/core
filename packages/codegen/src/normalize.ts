@@ -16,6 +16,7 @@ import { canonicalJobs } from "./jobs";
 import { canonicalLimits } from "./limits";
 import { type Field, parseField } from "./model";
 import { everyStepOf, withLists } from "./nested-steps";
+import { canonicalProbe, isProbeKind } from "./probes";
 import { canonicalDerive } from "./record-derive";
 import { canonicalSchedules } from "./schedules";
 import { type Scope, scopeOf } from "./scope";
@@ -470,6 +471,7 @@ function canonicalRouting(value: Json): Json {
 
 function canonicalUseCase(value: Json): Json {
 	const tags = keep(value.tags);
+	if (isProbeKind(value.generic)) return canonicalProbe(value) as Json;
 	if (typeof value.generic === "string") {
 		const options = isObject(value.options)
 			? canonicalGenericOptions(value.options)

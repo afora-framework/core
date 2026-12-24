@@ -29,6 +29,9 @@ Usage:
                                                     spec, or of the contracts a server serves
   afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
+  afora env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    list the environment variables the spec
+                                                    declares, never their values
   afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
                                                     set up an agent for the project: its MCP
                                                     entry, its instructions and a check script

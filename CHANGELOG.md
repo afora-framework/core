@@ -41,6 +41,12 @@
 - `changePassword` takes `attempts: { max, window }`, which counts the wrong passwords given for an account and answers a 429 past `max`. Without it nothing changes. Experimental (#667).
 - `access: { verified: true }` is for a caller whose email is verified; any other gets a 403, `EmailNotVerified`. The option `auth.verified` of the HTTP sinks names the repository of the accounts, and an authenticator may give `emailVerified`. Experimental (#667).
 
+### Running in a container (#680)
+- `healthCheckOf` and `readinessCheckOf`, and `"generic": "health"` and `"ready"` in `afora.json`: `GET /health` says the process is up; `GET /ready` asks each provider of the application, with a time limit, and answers 503 with the names of those that did not answer, never an error, an address or a credential. Both are public by default. See [Health and readiness](docs/std-use-cases.md#health-and-readiness).
+- `IRepositoryProvider` has an optional `ping()`, which `drizzleProvider` and `dynamoDbProvider` implement. `describe()` gives `probe` for a use case made by one of the two.
+- The templates of `create-afora` have a `Dockerfile` (and `Dockerfile.node` for `memory` and `dynamodb`), a `.dockerignore`, `/health` and `/ready`, and end the open requests and stop the application on SIGTERM. `drizzle` has `bun run db:migrate`. See [Run in a container](docs/recipes/container.md).
+- `afora env` lists the environment variables a spec declares, never their values.
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The fourth beta of 27.2. Every use case of an application can be a list of steps in one `afora.json`: steps call services, go on after an error, count, change part of an entity and answer with a view, and [`examples/rental`](examples/rental/README.md) is a whole application made that way. Two features come ready to declare: API keys, for the programs that call your API, and teams, with members, roles and invitations by email. A use case can also limit how often it is called, and a transaction can hold a row until it ends. API keys, teams, limits, views, `include` and most of the new steps are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). What behaves differently comes first: some specs and declarations that were accepted are now refused, and some generated code changes.
