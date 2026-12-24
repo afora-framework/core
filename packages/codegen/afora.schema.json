@@ -972,70 +972,12 @@
 								"onCreate": {
 									"anyOf": [
 										{
-											"anyOf": [
-												{
-													"type": "string",
-													"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-													"description": "An event without a handler."
-												},
-												{
-													"type": "object",
-													"required": ["name"],
-													"properties": {
-														"name": {
-															"type": "string",
-															"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-														},
-														"handler": {
-															"type": "object",
-															"required": ["import"],
-															"properties": {
-																"import": {
-																	"type": "string",
-																	"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																	"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																}
-															},
-															"additionalProperties": false
-														}
-													},
-													"additionalProperties": false
-												}
-											]
+											"$ref": "#/$defs/EntityEvent"
 										},
 										{
 											"type": "array",
 											"items": {
-												"anyOf": [
-													{
-														"type": "string",
-														"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-														"description": "An event without a handler."
-													},
-													{
-														"type": "object",
-														"required": ["name"],
-														"properties": {
-															"name": {
-																"type": "string",
-																"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-															},
-															"handler": {
-																"type": "object",
-																"required": ["import"],
-																"properties": {
-																	"import": {
-																		"type": "string",
-																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																		"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																	}
-																},
-																"additionalProperties": false
-															}
-														},
-														"additionalProperties": false
-													}
-												]
+												"$ref": "#/$defs/EntityEvent"
 											},
 											"minItems": 1
 										}
@@ -1044,70 +986,12 @@
 								"onUpdate": {
 									"anyOf": [
 										{
-											"anyOf": [
-												{
-													"type": "string",
-													"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-													"description": "An event without a handler."
-												},
-												{
-													"type": "object",
-													"required": ["name"],
-													"properties": {
-														"name": {
-															"type": "string",
-															"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-														},
-														"handler": {
-															"type": "object",
-															"required": ["import"],
-															"properties": {
-																"import": {
-																	"type": "string",
-																	"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																	"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																}
-															},
-															"additionalProperties": false
-														}
-													},
-													"additionalProperties": false
-												}
-											]
+											"$ref": "#/$defs/EntityEvent"
 										},
 										{
 											"type": "array",
 											"items": {
-												"anyOf": [
-													{
-														"type": "string",
-														"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-														"description": "An event without a handler."
-													},
-													{
-														"type": "object",
-														"required": ["name"],
-														"properties": {
-															"name": {
-																"type": "string",
-																"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-															},
-															"handler": {
-																"type": "object",
-																"required": ["import"],
-																"properties": {
-																	"import": {
-																		"type": "string",
-																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																		"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																	}
-																},
-																"additionalProperties": false
-															}
-														},
-														"additionalProperties": false
-													}
-												]
+												"$ref": "#/$defs/EntityEvent"
 											},
 											"minItems": 1
 										}
@@ -1116,70 +1000,12 @@
 								"onDelete": {
 									"anyOf": [
 										{
-											"anyOf": [
-												{
-													"type": "string",
-													"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-													"description": "An event without a handler."
-												},
-												{
-													"type": "object",
-													"required": ["name"],
-													"properties": {
-														"name": {
-															"type": "string",
-															"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-														},
-														"handler": {
-															"type": "object",
-															"required": ["import"],
-															"properties": {
-																"import": {
-																	"type": "string",
-																	"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																	"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																}
-															},
-															"additionalProperties": false
-														}
-													},
-													"additionalProperties": false
-												}
-											]
+											"$ref": "#/$defs/EntityEvent"
 										},
 										{
 											"type": "array",
 											"items": {
-												"anyOf": [
-													{
-														"type": "string",
-														"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-														"description": "An event without a handler."
-													},
-													{
-														"type": "object",
-														"required": ["name"],
-														"properties": {
-															"name": {
-																"type": "string",
-																"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-															},
-															"handler": {
-																"type": "object",
-																"required": ["import"],
-																"properties": {
-																	"import": {
-																		"type": "string",
-																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																		"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																	}
-																},
-																"additionalProperties": false
-															}
-														},
-														"additionalProperties": false
-													}
-												]
+												"$ref": "#/$defs/EntityEvent"
 											},
 											"minItems": 1
 										}
@@ -1188,70 +1014,12 @@
 								"emits": {
 									"anyOf": [
 										{
-											"anyOf": [
-												{
-													"type": "string",
-													"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-													"description": "An event without a handler."
-												},
-												{
-													"type": "object",
-													"required": ["name"],
-													"properties": {
-														"name": {
-															"type": "string",
-															"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-														},
-														"handler": {
-															"type": "object",
-															"required": ["import"],
-															"properties": {
-																"import": {
-																	"type": "string",
-																	"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																	"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																}
-															},
-															"additionalProperties": false
-														}
-													},
-													"additionalProperties": false
-												}
-											]
+											"$ref": "#/$defs/EntityEvent"
 										},
 										{
 											"type": "array",
 											"items": {
-												"anyOf": [
-													{
-														"type": "string",
-														"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-														"description": "An event without a handler."
-													},
-													{
-														"type": "object",
-														"required": ["name"],
-														"properties": {
-															"name": {
-																"type": "string",
-																"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-															},
-															"handler": {
-																"type": "object",
-																"required": ["import"],
-																"properties": {
-																	"import": {
-																		"type": "string",
-																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																		"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																	}
-																},
-																"additionalProperties": false
-															}
-														},
-														"additionalProperties": false
-													}
-												]
+												"$ref": "#/$defs/EntityEvent"
 											},
 											"minItems": 1
 										}
@@ -1259,7 +1027,7 @@
 								}
 							},
 							"additionalProperties": false,
-							"description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name (\"created\"), raised for a policy such as publishEvents, or { \"name\": \"created\", \"handler\": { \"import\": \"./events.ts#onCreated\" } }."
+							"description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name (\"created\"), raised for a policy such as publishEvents, or { \"name\": \"created\", \"handler\": { \"import\": \"./events.ts#onCreated\" } }. With a \"payload\" (a blueprint, by name or in place) it carries that instead of the whole entity."
 						},
 						"id": {
 							"anyOf": [
@@ -1445,70 +1213,12 @@
 								"onCreate": {
 									"anyOf": [
 										{
-											"anyOf": [
-												{
-													"type": "string",
-													"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-													"description": "An event without a handler."
-												},
-												{
-													"type": "object",
-													"required": ["name"],
-													"properties": {
-														"name": {
-															"type": "string",
-															"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-														},
-														"handler": {
-															"type": "object",
-															"required": ["import"],
-															"properties": {
-																"import": {
-																	"type": "string",
-																	"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																	"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																}
-															},
-															"additionalProperties": false
-														}
-													},
-													"additionalProperties": false
-												}
-											]
+											"$ref": "#/$defs/EntityEvent"
 										},
 										{
 											"type": "array",
 											"items": {
-												"anyOf": [
-													{
-														"type": "string",
-														"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-														"description": "An event without a handler."
-													},
-													{
-														"type": "object",
-														"required": ["name"],
-														"properties": {
-															"name": {
-																"type": "string",
-																"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-															},
-															"handler": {
-																"type": "object",
-																"required": ["import"],
-																"properties": {
-																	"import": {
-																		"type": "string",
-																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																		"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																	}
-																},
-																"additionalProperties": false
-															}
-														},
-														"additionalProperties": false
-													}
-												]
+												"$ref": "#/$defs/EntityEvent"
 											},
 											"minItems": 1
 										}
@@ -1517,70 +1227,12 @@
 								"onUpdate": {
 									"anyOf": [
 										{
-											"anyOf": [
-												{
-													"type": "string",
-													"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-													"description": "An event without a handler."
-												},
-												{
-													"type": "object",
-													"required": ["name"],
-													"properties": {
-														"name": {
-															"type": "string",
-															"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-														},
-														"handler": {
-															"type": "object",
-															"required": ["import"],
-															"properties": {
-																"import": {
-																	"type": "string",
-																	"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																	"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																}
-															},
-															"additionalProperties": false
-														}
-													},
-													"additionalProperties": false
-												}
-											]
+											"$ref": "#/$defs/EntityEvent"
 										},
 										{
 											"type": "array",
 											"items": {
-												"anyOf": [
-													{
-														"type": "string",
-														"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-														"description": "An event without a handler."
-													},
-													{
-														"type": "object",
-														"required": ["name"],
-														"properties": {
-															"name": {
-																"type": "string",
-																"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-															},
-															"handler": {
-																"type": "object",
-																"required": ["import"],
-																"properties": {
-																	"import": {
-																		"type": "string",
-																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																		"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																	}
-																},
-																"additionalProperties": false
-															}
-														},
-														"additionalProperties": false
-													}
-												]
+												"$ref": "#/$defs/EntityEvent"
 											},
 											"minItems": 1
 										}
@@ -1589,70 +1241,12 @@
 								"onDelete": {
 									"anyOf": [
 										{
-											"anyOf": [
-												{
-													"type": "string",
-													"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-													"description": "An event without a handler."
-												},
-												{
-													"type": "object",
-													"required": ["name"],
-													"properties": {
-														"name": {
-															"type": "string",
-															"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-														},
-														"handler": {
-															"type": "object",
-															"required": ["import"],
-															"properties": {
-																"import": {
-																	"type": "string",
-																	"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																	"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																}
-															},
-															"additionalProperties": false
-														}
-													},
-													"additionalProperties": false
-												}
-											]
+											"$ref": "#/$defs/EntityEvent"
 										},
 										{
 											"type": "array",
 											"items": {
-												"anyOf": [
-													{
-														"type": "string",
-														"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-														"description": "An event without a handler."
-													},
-													{
-														"type": "object",
-														"required": ["name"],
-														"properties": {
-															"name": {
-																"type": "string",
-																"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-															},
-															"handler": {
-																"type": "object",
-																"required": ["import"],
-																"properties": {
-																	"import": {
-																		"type": "string",
-																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																		"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																	}
-																},
-																"additionalProperties": false
-															}
-														},
-														"additionalProperties": false
-													}
-												]
+												"$ref": "#/$defs/EntityEvent"
 											},
 											"minItems": 1
 										}
@@ -1661,70 +1255,12 @@
 								"emits": {
 									"anyOf": [
 										{
-											"anyOf": [
-												{
-													"type": "string",
-													"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-													"description": "An event without a handler."
-												},
-												{
-													"type": "object",
-													"required": ["name"],
-													"properties": {
-														"name": {
-															"type": "string",
-															"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-														},
-														"handler": {
-															"type": "object",
-															"required": ["import"],
-															"properties": {
-																"import": {
-																	"type": "string",
-																	"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																	"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																}
-															},
-															"additionalProperties": false
-														}
-													},
-													"additionalProperties": false
-												}
-											]
+											"$ref": "#/$defs/EntityEvent"
 										},
 										{
 											"type": "array",
 											"items": {
-												"anyOf": [
-													{
-														"type": "string",
-														"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-														"description": "An event without a handler."
-													},
-													{
-														"type": "object",
-														"required": ["name"],
-														"properties": {
-															"name": {
-																"type": "string",
-																"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
-															},
-															"handler": {
-																"type": "object",
-																"required": ["import"],
-																"properties": {
-																	"import": {
-																		"type": "string",
-																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																		"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																	}
-																},
-																"additionalProperties": false
-															}
-														},
-														"additionalProperties": false
-													}
-												]
+												"$ref": "#/$defs/EntityEvent"
 											},
 											"minItems": 1
 										}
@@ -1732,7 +1268,7 @@
 								}
 							},
 							"additionalProperties": false,
-							"description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name (\"created\"), raised for a policy such as publishEvents, or { \"name\": \"created\", \"handler\": { \"import\": \"./events.ts#onCreated\" } }."
+							"description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name (\"created\"), raised for a policy such as publishEvents, or { \"name\": \"created\", \"handler\": { \"import\": \"./events.ts#onCreated\" } }. With a \"payload\" (a blueprint, by name or in place) it carries that instead of the whole entity."
 						},
 						"id": {
 							"anyOf": [
@@ -3759,6 +3295,75 @@
 				}
 			],
 			"description": "A field of a blueprint, record, entity or environment."
+		},
+		"EntityEvent": {
+			"anyOf": [
+				{
+					"type": "string",
+					"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+					"description": "An event without a handler."
+				},
+				{
+					"type": "object",
+					"required": ["name"],
+					"properties": {
+						"name": {
+							"type": "string",
+							"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+						},
+						"handler": {
+							"type": "object",
+							"required": ["import"],
+							"properties": {
+								"import": {
+									"type": "string",
+									"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+									"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
+								}
+							},
+							"additionalProperties": false
+						},
+						"payload": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[A-Z][A-Za-z0-9]*$",
+									"description": "The name of a declared blueprint."
+								},
+								{
+									"type": "object",
+									"required": ["fields"],
+									"properties": {
+										"fields": {
+											"type": "object",
+											"patternProperties": {
+												"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+													"$ref": "#/$defs/Field"
+												}
+											},
+											"additionalProperties": false,
+											"description": "Fields by key."
+										}
+									},
+									"additionalProperties": false
+								}
+							],
+							"description": "A blueprint by name (\"RegisterInput\") or declared in place ({ \"fields\": {...} })."
+						},
+						"from": {
+							"type": "object",
+							"patternProperties": {
+								"^.+$": {
+									"type": "string"
+								}
+							},
+							"additionalProperties": false,
+							"description": "The key of the entity each key of the payload is copied from, or a path inside an object: { \"postId\": \"id\" }. A key left out takes the one of its own name."
+						}
+					},
+					"additionalProperties": false
+				}
+			]
 		},
 		"Step": {
 			"anyOf": [
