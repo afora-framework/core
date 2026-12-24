@@ -26,6 +26,7 @@ import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
 import { checkPatchStep, PATCH_SHAPE } from "./patch-step";
+import { checkProbe, isProbeKind } from "./probes";
 import { checkImport, isImportObject } from "./provider";
 import { hasWrongOption, lockRefusal, locksInArgs } from "./read-lock";
 import {
@@ -1232,6 +1233,11 @@ export function checkUseCase(
 ): void {
 	const path: Path = ["useCases", decl.name];
 	const { spec } = decl;
+	if (isProbeKind(spec.generic)) {
+		checkMetadata(spec, path, issues);
+		checkProbe(spec, path, issues);
+		return;
+	}
 	if (isGeneric(spec)) {
 		checkGenericUseCase(decl, scope, issues);
 		return;

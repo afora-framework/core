@@ -20,6 +20,7 @@ import { listsOf } from "../nested-steps";
 import { defaultMessageOf, normalizeComplete } from "../normalize";
 import { pipeKindOf } from "../output";
 import { POLICY_MODULES } from "../policy";
+import { isProbeKind, PROBE_FACTORIES } from "../probes";
 import { dialectsOf, isImportObject, parseImportRef } from "../provider";
 import { canonicalDerive } from "../record-derive";
 import {
@@ -1212,6 +1213,32 @@ function genericUseCaseDoc(
 ): Doc {
 	const { spec } = decl;
 	const options = (spec.options as Record<string, Json> | undefined) ?? {};
+	if (isProbeKind(spec.generic)) {
+		return [
+			"export const ",
+			decl.name,
+			" = ",
+			callWithObject(
+				e.use(PROBE_FACTORIES[spec.generic]),
+				objectDoc(
+					[
+						["name", literal(decl.name)],
+						...Object.entries(options).map(
+							([key, value]) => [key, literal(value)] as [string, Doc],
+						),
+						...["description", "tags", "deprecated", "route", "access"].flatMap(
+							(key) =>
+								spec[key] === undefined
+									? []
+									: [[key, literal(spec[key] as Json)] as [string, Doc]],
+						),
+					],
+					true,
+				),
+			),
+			";",
+		];
+	}
 	const exception = (error: unknown): Doc => {
 		const name = errorNameOf(error) as string;
 		return scope.decls.get(name)?.kind === "exception"

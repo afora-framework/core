@@ -19,6 +19,7 @@ import {
 	diagramOf,
 } from "./diagram";
 import { discoverCatalog, mergeCatalogs, replacedLine } from "./discover";
+import { ENV_FORMATS, environmentText, environmentVariablesOf } from "./env";
 import { extractSpec } from "./extract";
 import { generate, InvalidSpecError } from "./generate";
 import {
@@ -102,6 +103,9 @@ Usage:
                                                     server serves (to src/client, or --out)
   afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
+  afora-codegen env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    list the environment variables the spec
+                                                    declares, never their values
   afora-codegen init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force]
                                                     set up an agent for the project: its MCP
                                                     entry, its instructions and a check script
@@ -673,6 +677,32 @@ async function diagram(args: string[]): Promise<number> {
 	return 0;
 }
 
+/** `env`: lists the variables the spec declares; gives the exit code. */
+async function env(args: string[]): Promise<number> {
+	const format = flag(args, "--format") ?? "list";
+	const known = ENV_FORMATS.find((each) => each === format);
+	const catalogs = await catalogOptions(args);
+	if (!known || args.length > 1) {
+		warn(`env takes --format ${ENV_FORMATS.join("|")}.\n\n${usage()}`);
+		return 2;
+	}
+	const file = resolve(args[0] ?? "afora.json");
+	const loaded = await loadSpec(file, catalogs.options);
+	const { spec, extended, ...checked } = checkSpec(
+		loaded.spec,
+		loaded.extended,
+		catalogs.options,
+	);
+	const issues = [...catalogs.issues, ...checked.issues];
+	if (issues.length > 0) {
+		report(issues);
+		return 1;
+	}
+	const text = environmentText(environmentVariablesOf(spec, extended), known);
+	reporter({ kind: "line", stream: "out", text, raw: true });
+	return 0;
+}
+
 /** `init`: writes the files that set up an agent (`--agent`, or those detected), inside the current directory; gives the exit code. */
 async function init(args: string[]): Promise<number> {
 	const named = args.includes("--agent");
@@ -1123,6 +1153,7 @@ export async function main(
 			}
 			return 0;
 		}
+		if (command === "env") return await env(args);
 		if (command === "schema") return await schema(args);
 		if (command === "validators") return await validators(args);
 		if (command === "diagram") return await diagram(args);

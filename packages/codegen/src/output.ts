@@ -1,6 +1,7 @@
 import { checkApiKeyAuth, checkAuthShape, repositoriesOfAuth } from "./api-key";
 import { catalog } from "./catalog";
 import { isDerivedCommand, pipeIsCode, selectedBy } from "./derive";
+import { isProbeKind } from "./probes";
 import { checkImport, isImportObject } from "./provider";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
@@ -166,6 +167,8 @@ function checkAccessRequired(
 		(selectedBy(spec.pipe, served) ?? served).map((o) => o.id),
 	);
 	for (const { id, at, useCase } of served) {
+		// A probe is public unless it says otherwise.
+		if (isProbeKind(useCase.spec.generic)) continue;
 		if (!kept.has(id) || useCase.spec.access !== undefined) continue;
 		issues.push(
 			issue(

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_project` shows the health and readiness use cases of an application as standard ones (#680).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

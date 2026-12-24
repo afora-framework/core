@@ -23,6 +23,7 @@ import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
+import { canonicalProbe } from "./probes";
 import { describedDerive } from "./record-derive";
 import { describedSchedules } from "./schedules";
 import {
@@ -847,6 +848,19 @@ export function extractSpec(
 		// A standard use case is given back as it was asked for, not as its steps.
 		// One made by a plugin of another catalog cannot be named in a spec:
 		// it is described by its steps, as a use case written by hand.
+		if (value.probe !== undefined) {
+			const { kind, timeoutMs } = value.probe;
+			return canonicalProbe({
+				generic: kind,
+				...(timeoutMs === undefined ? {} : { options: { timeoutMs } }),
+				...(value.description === undefined
+					? {}
+					: { description: value.description }),
+				tags: value.tags,
+				deprecated: value.deprecated,
+				...routing(value),
+			});
+		}
 		if (
 			value.generic !== undefined &&
 			genericUseCase(value.generic.name) !== undefined

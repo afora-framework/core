@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `"generic": "health"` and `"ready"`: the standard use cases made for no repository, checked, generated and extracted back (#680).
+- `afora-codegen env` and `environmentVariablesOf`: the environment variables a spec declares, never their values (#680).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
