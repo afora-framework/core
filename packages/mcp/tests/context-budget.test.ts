@@ -117,7 +117,7 @@ const BUDGET = {
 		// Raised with the card of a password reset (#666).
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
 		// Raised with the names of five more standard formulas, and of their cards (#655).
-		"afora://spec/guide": 1_975,
+		"afora://spec/guide": 1_980,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).
@@ -171,7 +171,7 @@ const BUDGET = {
 	// Raised with the card of a password reset (#666).
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
 	// Raised with the names of five more standard formulas, and of their cards (#655).
-	leanCall: 5_060,
+	leanCall: 5_065,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
@@ -186,7 +186,7 @@ const BUDGET = {
 	// Raised with the card of a password reset (#666).
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
 	// Raised with the names of five more standard formulas, and of their cards (#655).
-	leanCallWithApp: 5_090,
+	leanCallWithApp: 5_095,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>

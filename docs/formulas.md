@@ -56,7 +56,7 @@ What each plugin adds to the entity is in [Standard properties](std-properties.m
 
 Each gives its record plugin and the use cases that change it. The resource says who may call them.
 
-<!-- card: publishable | keywords: publishable, publish, unpublish, draft, publishedAt, formula, formulas, resource, resources | names: Post=entity, Posts=repository, Blog=command -->
+<!-- card: publishable | keywords: formula, unpublish, publishable formula, formulas, resource, resources, publishedAt | names: Post=entity, Posts=repository, Blog=command -->
 The formula `publishable` gives `publishedAt`, `publish` and `unpublish`, with their routes; the resource says who may call them.
 
 ```json afora:partial
@@ -95,7 +95,7 @@ The formula `publishable` gives `publishedAt`, `publish` and `unpublish`, with t
 ```
 <!-- /card -->
 
-<!-- card: archivable | keywords: archivable, archive, unarchive, archivedAt, inactive, formula, formulas, resource | names: Post=entity, Posts=repository, Blog=command -->
+<!-- card: archivable | keywords: formula, unarchive, archivable formula, archive formula, formulas, archivedAt | names: Post=entity, Posts=repository, Blog=command -->
 The formula `archivable` gives `archivedAt`, `archive` and `unarchive`, with their routes. An archived entity is still in every listing.
 
 ```json afora:partial
@@ -134,7 +134,7 @@ The formula `archivable` gives `archivedAt`, `archive` and `unarchive`, with the
 ```
 <!-- /card -->
 
-<!-- card: taggable | keywords: taggable, tag, tags, untag, label, labels, formula, formulas, resource | names: Post=entity, Posts=repository, Blog=command -->
+<!-- card: taggable | keywords: formula, untag, taggable formula, tag formula, formulas, tags | names: Post=entity, Posts=repository, Blog=command -->
 The formula `taggable` gives the list `tags`, `tag` and `untag`, with their routes. `where` of `list` cannot ask for one tag of the list.
 
 ```json afora:partial
@@ -179,7 +179,7 @@ The formula `taggable` gives the list `tags`, `tag` and `untag`, with their rout
 
 It guards changes, not reads. `get` and `list` give any entity to whoever may call them. To keep them to the owner, leave them out of `actions` and write them with the option `owner`.
 
-<!-- card: ownable | keywords: ownable, owner, ownerId, ownership, caller, userId, only the owner, own, formula, formulas, resource | names: Post=entity, Posts=repository, Blog=command -->
+<!-- card: ownable | keywords: formula, ownerId, ownable formula, owner formula, formulas | names: Post=entity, Posts=repository, Blog=command -->
 The formula `ownable` fills `ownerId` from the caller, and only the owner changes the entity: anyone else gets a 404. `get` and `list` stay open to who may call them.
 
 ```json afora:partial
@@ -267,13 +267,13 @@ Accounts.operations; // register, login, refresh, logout, changePassword
 
 `register` has the route of `create`, so the resource leaves `create` out. TypeScript does not check the input of `register`, whose keys depend on `values`: it is checked when it runs. Sessions that can be revoked and tokens with a version need more of the entity: leave those use cases out with `without`, and [write them by hand](auth.md).
 
-<!-- card: authenticatable | keywords: authenticatable, account, accounts, register, login, refresh, logout, sign in, change password, formula, formulas, resource | names: Member=entity, Members=repository, Accounts=command -->
+<!-- card: account-formula | keywords: authenticatable formula, account formula, formulas | names: Account=entity, Accounts=repository, SignIn=command -->
 The formula `authenticatable` gives `register`, `login`, `refresh`, `logout` and `changePassword`; leave `create` out of the resource. The secret is the name of a variable.
 
 ```json afora:partial
 {
 	"entities": {
-		"Member": {
+		"Account": {
 			"fields": {
 				"name": "text"
 			},
@@ -293,15 +293,15 @@ The formula `authenticatable` gives `register`, `login`, `refresh`, `logout` and
 		}
 	},
 	"repositories": {
-		"Members": {
-			"entity": "Member"
+		"Accounts": {
+			"entity": "Account"
 		}
 	},
 	"commands": {
-		"Accounts": {
+		"SignIn": {
 			"resources": {
-				"Members": {
-					"path": "/members",
+				"Accounts": {
+					"path": "/accounts",
 					"actions": [],
 					"access": {
 						"register": {
@@ -329,7 +329,7 @@ The formula `authenticatable` gives `register`, `login`, `refresh`, `logout` and
 
 `delete` keeps the row, every listing leaves it out, and `restore` brings it back. That is what `deletion: "soft"` of the [repository](repositories.md) does: the formula requires it, and gives `restore` its route.
 
-<!-- card: soft-deletable | keywords: softDeletable, soft delete formula, restore route, formula, formulas, resource | names: Post=entity, Posts=repository, Blog=command -->
+<!-- card: soft-deletable | keywords: formula, softDeletable formula, soft delete formula, formulas | names: Post=entity, Posts=repository, Blog=command -->
 The formula `softDeletable` gives `restore` with its route, and needs `"deletion": "soft"` on the repository.
 
 ```json afora:partial
