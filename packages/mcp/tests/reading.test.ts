@@ -167,8 +167,9 @@ describe("afora_schema answers an outline (#466)", () => {
 		);
 		// Raised from 825 with `clearable` (#418), which every field holds.
 		// Raised from 840 with `derive` (#416).
+		// Raised from 880 with `formulas` (#652).
 		expect(await tokensOf("afora_schema", { kind: "entity" })).toBeLessThan(
-			880,
+			910,
 		);
 	});
 
