@@ -87,7 +87,9 @@ export function applicationDeliveriesOf(
 			const publisher = Object.hasOwn(publishers, target)
 				? publishers[target]
 				: undefined;
-			return publisher === undefined ? undefined : publishTargetOf(publisher);
+			return publisher === undefined
+				? undefined
+				: publishTargetOf(publisher, repository);
 		},
 		logger: settings.logger ?? silentLogger,
 		tracer: settings.tracer ?? developmentTracer(),
