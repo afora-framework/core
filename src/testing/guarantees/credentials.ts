@@ -6,7 +6,7 @@ import { serviceOf } from "../../core/use-case/service";
 import { commandOf } from "../../std/command";
 import { Delivery, deliveriesOf } from "../../std/delivery";
 import { StdUseCases } from "../../std/use-cases/index";
-import { Account, AccountLink, Effect, User } from "./entities";
+import { Account, AccountLink, Effect, Session, User } from "./entities";
 import { testSecret } from "./secret";
 import {
 	holds,
@@ -14,6 +14,7 @@ import {
 	meeting,
 	refusedOnlyBy,
 	same,
+	succeeded,
 	together,
 } from "./support";
 import type { Guarantee } from "./types";
@@ -63,8 +64,15 @@ const accountsOf = (provider: IRepositoryProvider) =>
 		actions: ["create", "findById", "update"],
 	});
 
-/** A process of an application whose accounts have a password and an email to prove. */
-function officeOf(provider: IRepositoryProvider) {
+const sessionsOf = (provider: IRepositoryProvider) =>
+	repositoryOf({ entity: Session, provider, actions: ["findMany"] });
+
+/**
+ * A process of an application whose accounts have a password and an email to
+ * prove. With `ends: false` no session holds a token, and a change of password
+ * ends none.
+ */
+function officeOf(provider: IRepositoryProvider, ends = true) {
 	const attempts = {
 		max: 10,
 		window: { minutes: 15 },
@@ -90,6 +98,11 @@ function officeOf(provider: IRepositoryProvider) {
 		entity: AccountLink,
 		actions: ["findBySlot", "findByDigest", "create", "update"],
 	});
+	const Sessions = repositoryOf({
+		entity: Session,
+		actions: ["create", "findById", "findMany", "increment", "delete"],
+	});
+	const signs = ends ? { token, sessions: Sessions } : { token };
 	const Deliveries = deliveriesOf();
 	const url = "https://app.example/page";
 	const std = StdUseCases.context;
@@ -112,17 +125,32 @@ function officeOf(provider: IRepositoryProvider) {
 				omit: ["emailVerifiedAt"],
 				values: { sessionVersion: 0 },
 			}),
-			login: ctx.login(Users, { token }),
-			changePassword: ctx.changePassword(Users, {
-				token: { versionFrom: "sessionVersion" },
+			login: ctx.login(Users, signs),
+			refresh: ctx.refresh(Users, signs),
+			revokeAll: ctx.sessionRevokeAll(Sessions, {
+				owner: { key: "subject", context: "userId" },
 			}),
+			changePassword: ctx.changePassword(
+				Users,
+				ends
+					? {
+							token: { versionFrom: "sessionVersion" },
+							sessions: Sessions,
+						}
+					: {},
+			),
 			startReset: ctx.passwordResetStart(Users, { job: "sendReset", attempts }),
 			finishReset: ctx.passwordResetFinish(Users, {
 				links: Links,
 				token,
+				sessions: Sessions,
 				job: "sendReset",
 			}),
-			changeEmail: ctx.changeEmail(Users, { job: "sendChange", attempts }),
+			changeEmail: ctx.changeEmail(Users, {
+				job: "sendChange",
+				attempts,
+				owner: { key: "id", context: "userId" },
+			}),
 			finishEmail: ctx.emailVerifyFinish(Users, { links: Links }),
 		}),
 	});
@@ -133,9 +161,10 @@ function officeOf(provider: IRepositoryProvider) {
 		entities: {
 			GuaranteeUser: User,
 			GuaranteeAccountLink: AccountLink,
+			GuaranteeSession: Session,
 			Delivery,
 		},
-		repositories: { Users, Links, Deliveries },
+		repositories: { Users, Links, Sessions, Deliveries },
 		useCases: {
 			GuaranteeSendReset: SendReset,
 			GuaranteeSendChange: SendChange,
@@ -157,10 +186,14 @@ function officeOf(provider: IRepositoryProvider) {
 			run(operation: string, input: unknown, call?: unknown): Promise<unknown>;
 		};
 	};
-	const run = (operation: string, input: unknown) =>
-		GuaranteeOffice.run(operation, input, {
-			context: { address: "203.0.113.1" },
-		});
+	const address = "203.0.113.1";
+	const run = (
+		operation: string,
+		input: unknown,
+		context: object = { address },
+	) => GuaranteeOffice.run(operation, input, { context });
+	const tokenOf = async (answer: Promise<unknown>) =>
+		((await answer) as { readonly refreshToken: string }).refreshToken;
 	/** The token of the last message sent to `to`, once the jobs ran. */
 	const tokenTo = async (to: string) => {
 		await app.deliveries.drain();
@@ -179,12 +212,19 @@ function officeOf(provider: IRepositoryProvider) {
 			run("finishReset", { token: link, password }),
 		askEmail: async (id: string) => {
 			const currentPassword = OLD_PASSWORD;
-			await run("changeEmail", { id, currentPassword, email: NEW_EMAIL });
+			const input = { id, currentPassword, email: NEW_EMAIL };
+			await run("changeEmail", input, { address, userId: id });
 			return tokenTo(NEW_EMAIL);
 		},
 		moveEmail: (link: string) => run("finishEmail", { token: link }),
 		changePassword: (id: string, password: string) =>
 			run("changePassword", { id, currentPassword: OLD_PASSWORD, password }),
+		/** Both give a refresh token. */
+		login: (password: string) =>
+			tokenOf(run("login", { email: EMAIL, password })),
+		refresh: (refreshToken: string) =>
+			tokenOf(run("refresh", { refreshToken })),
+		revokeAll: (userId: string) => run("revokeAll", {}, { userId }),
 		/** Which of `passwords` open the account. */
 		opening: async (passwords: readonly string[]) => {
 			const results = await together(passwords.length, (n) =>
@@ -195,6 +235,21 @@ function officeOf(provider: IRepositoryProvider) {
 		},
 	};
 }
+
+/** The session a refresh token names; `undefined` when it names none. */
+const sessionIn = (refreshToken: string): string | undefined => {
+	const [, payload = ""] = refreshToken.split(".");
+	const text = atob(payload.replaceAll("-", "+").replaceAll("_", "/"));
+	return (JSON.parse(text) as { sid?: string }).sid;
+};
+
+/** What the calls that ended well gave; a refusal of another name stops the check. */
+const givenBy = (results: readonly PromiseSettledResult<string>[]) => {
+	refusedOnlyBy(results, REFUSED);
+	return results.flatMap((result) =>
+		result.status === "fulfilled" ? [result.value] : [],
+	);
+};
 
 async function storedUser(provider: IRepositoryProvider): Promise<User> {
 	const [user, ...rest] = await usersOf(provider).findMany();
@@ -433,6 +488,110 @@ export const credentialGuarantees: readonly Guarantee[] = [
 						same("email", (await storedUser(provider)).email, EMAIL);
 						// Back to the first password, to ask again.
 						await office.reset(await office.askReset(), OLD_PASSWORD);
+					}
+				},
+			},
+		],
+	},
+	{
+		id: "ended-sessions",
+		states:
+			"Once the sessions of an account end, all at once or by a new password, none of them refreshes again.",
+		docs: "auth.md#the-sessions-of-a-caller",
+		needs: ["versioning", "atomic", "patch"],
+		checks: [
+			{
+				id: "revoke-all",
+				kind: "concurrency",
+				holds:
+					"With each session refreshing and as many logins arriving while all are ended, none that was there is stored or refreshes, and a login of that moment refreshes only if its session is stored.",
+				careless: "gives refresh tokens that no session holds",
+				async run({ provider, callers, careless }) {
+					const offices = [
+						officeOf(provider, !careless),
+						officeOf(provider, !careless),
+					] as const;
+					const at = (n: number) => offices[n % 2 === 0 ? 0 : 1];
+					await offices[0].register();
+					const { id } = await storedUser(provider);
+					const before = succeeded(
+						await together(callers, (n) => at(n).login(OLD_PASSWORD)),
+					);
+					const [refreshes, logins, ended] = await Promise.all([
+						together(callers, (n) => at(n).refresh(before[n] as string)),
+						together(callers, (n) => at(n).login(OLD_PASSWORD)),
+						together(1, () => offices[1].revokeAll(id)),
+					]);
+					succeeded(ended);
+					const stored = (await sessionsOf(provider).findMany()).map(
+						(session) => session.id as string,
+					);
+					const old = before.map(sessionIn);
+					same(
+						"sessions left of those that were there",
+						stored.filter((session) => old.includes(session)).length,
+						0,
+					);
+					const given = [...before, ...givenBy(refreshes)];
+					const again = await together(given.length, (n) =>
+						at(n).refresh(given[n] as string),
+					);
+					same("refreshes of an ended session", givenBy(again).length, 0);
+					const fresh = succeeded(logins);
+					const works = await together(callers, (n) =>
+						at(n).refresh(fresh[n] as string),
+					);
+					same(
+						"logins that refresh",
+						givenBy(works).map(sessionIn).sort(),
+						fresh
+							.map(sessionIn)
+							.filter((session) => stored.includes(session as string))
+							.sort(),
+					);
+				},
+			},
+			{
+				id: "new-password",
+				kind: "concurrency",
+				holds:
+					"With each session refreshing and as many logins with the old password arriving while a change or a reset sets a new one, no token of any of them refreshes afterwards.",
+				careless: "changes the password alone",
+				async run({ provider, callers, careless }) {
+					const offices = [
+						officeOf(provider, !careless),
+						officeOf(provider, !careless),
+					] as const;
+					const at = (n: number) => offices[n % 2 === 0 ? 0 : 1];
+					await offices[0].register();
+					const { id } = await storedUser(provider);
+					let password = OLD_PASSWORD;
+					for (const by of ["change", "reset"] as const) {
+						const next = passwordOf(by === "change" ? 1 : 2);
+						const link = by === "reset" ? await offices[0].askReset() : "";
+						const before = succeeded(
+							await together(callers, (n) => at(n).login(password)),
+						);
+						const [refreshes, logins, set] = await Promise.all([
+							together(callers, (n) => at(n).refresh(before[n] as string)),
+							together(callers, (n) => at(n).login(password)),
+							together(1, () =>
+								by === "change"
+									? offices[1].changePassword(id, next)
+									: offices[1].reset(link, next),
+							),
+						]);
+						succeeded(set);
+						const given = [
+							...before,
+							...givenBy(refreshes),
+							...givenBy(logins),
+						];
+						const again = await together(given.length, (n) =>
+							at(n).refresh(given[n] as string),
+						);
+						same(`tokens that refresh after a ${by}`, givenBy(again).length, 0);
+						password = next;
 					}
 				},
 			},

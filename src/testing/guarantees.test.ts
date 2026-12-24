@@ -212,6 +212,17 @@ describe("runGuarantees", () => {
 		expect(reports.map(({ state }) => state)).toEqual(["broken", "broken"]);
 	});
 
+	test("tells sessions that stay after they were ended (#691)", async () => {
+		const provider = altered(["remove"], () => undefined);
+		const [report] = await runGuarantees(provider, {
+			only: ["ended-sessions"],
+		});
+		expect(report?.checks[0]).toMatchObject({
+			id: "revoke-all",
+			state: "broken",
+		});
+	});
+
 	test("tells a delivery of a webhook that is lost (#691)", async () => {
 		const provider = () =>
 			wrapProvider(inMemoryProvider(), {

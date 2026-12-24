@@ -32,6 +32,7 @@ afora states that a unique key holds, that a counter loses no call, that an even
 | [A team always has an owner.](teams.md#what-holds-when-calls-run-at-once) | holds | holds | holds | [not offered](teams.md#what-holds-when-calls-run-at-once) |
 | [A link to reset a password sets one password, once, and no write in progress undoes it.](auth.md#a-forgotten-password) | holds | holds | holds | holds |
 | [A link that proves a new email moves the account once, no write in progress undoes it, and a new password cancels it.](auth.md#a-verified-email) | holds | holds | holds | holds |
+| [Once the sessions of an account end, all at once or by a new password, none of them refreshes again.](auth.md#the-sessions-of-a-caller) | holds | holds | holds | holds |
 
 ### What each check does
 
@@ -84,6 +85,8 @@ afora states that a unique key holds, that a counter loses no call, that an even
 | `email-change` | `race` | Of many uses of one link at once, one is accepted, and the account has the new email, verified. | reads that the link is unused, moves the account, marks it | all |
 | `email-change` | `late-write` | An update that read the account before the change is refused, and the new email stays. | stores the account it read, without a version | all |
 | `email-change` | `cancelled` | After a new password, set by a change or by a reset, many uses at once of a link asked for before move nothing. | keeps the pending change when the password changes | all |
+| `ended-sessions` | `revoke-all` | With each session refreshing and as many logins arriving while all are ended, none that was there is stored or refreshes, and a login of that moment refreshes only if its session is stored. | gives refresh tokens that no session holds | all |
+| `ended-sessions` | `new-password` | With each session refreshing and as many logins with the old password arriving while a change or a reset sets a new one, no token of any of them refreshes afterwards. | changes the password alone | all |
 
 <!-- guarantees:end -->
 

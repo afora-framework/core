@@ -9,7 +9,7 @@
 ### Guarantees
 
 - [Guarantees by provider](docs/guarantees.md) says how each guarantee of afora ends in memory, on SQLite, on Postgres 17 and on DynamoDB, with calls at once and with processes that stop before a commit, after one or between two writes. The table is written by the run, and each check counts only when it finds a careless version of the same code broken. `guaranteesContract` and `runGuarantees`, of `@afora/core/testing`, run it over your provider, and `faultyProvider` stops a provider where a test asks. Experimental (#691).
-- The list has the reset of a password, the change of an email, the tenant beside `or`, `not` and ranges, a walk by cursor and the webhooks sent through the outbox. A check may name the `operators` of `where` it needs (#691).
+- The list has the reset of a password, the change of an email, the end of every session of an account, the tenant beside `or`, `not` and ranges, a walk by cursor and the webhooks sent through the outbox. A check may name the `operators` of `where` it needs (#691).
 
 ### Repositories
 

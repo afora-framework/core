@@ -1,6 +1,6 @@
 {
 	"memory": {
-		"source": "9a0aed5b70d4d8a5",
+		"source": "315dada4a932439a",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -100,11 +100,15 @@
 				"race": "holds",
 				"late-write": "holds",
 				"cancelled": "holds"
+			},
+			"ended-sessions": {
+				"revoke-all": "holds",
+				"new-password": "holds"
 			}
 		}
 	},
 	"sqlite": {
-		"source": "9a0aed5b70d4d8a5",
+		"source": "315dada4a932439a",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -204,11 +208,15 @@
 				"race": "holds",
 				"late-write": "holds",
 				"cancelled": "holds"
+			},
+			"ended-sessions": {
+				"revoke-all": "holds",
+				"new-password": "holds"
 			}
 		}
 	},
 	"postgres": {
-		"source": "9a0aed5b70d4d8a5",
+		"source": "315dada4a932439a",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -308,11 +316,15 @@
 				"race": "holds",
 				"late-write": "holds",
 				"cancelled": "holds"
+			},
+			"ended-sessions": {
+				"revoke-all": "holds",
+				"new-password": "holds"
 			}
 		}
 	},
 	"dynamodb": {
-		"source": "9a0aed5b70d4d8a5",
+		"source": "315dada4a932439a",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -412,6 +424,10 @@
 				"race": "holds",
 				"late-write": "holds",
 				"cancelled": "holds"
+			},
+			"ended-sessions": {
+				"revoke-all": "holds",
+				"new-password": "holds"
 			}
 		}
 	}
