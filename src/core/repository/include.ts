@@ -3,6 +3,8 @@ import type { IdValue } from "../entity/types/id.interface";
 import { Exception } from "../exception/exception";
 import { Kind } from "../symbols/kind";
 import { type ExecutionScope, ScopeKey } from "../use-case/scope";
+import { isComputedValue, isLiteralEscape } from "../use-case/steps/references";
+import { takesOr } from "./conditions";
 import {
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
@@ -39,7 +41,11 @@ export interface IncludeReads {
 		method: string,
 		query: ProviderQuery,
 	) => ProviderQuery;
-	readonly matchesNothing: (where: ProviderQuery["where"]) => boolean;
+	/** Whether no entity of `child` can match `where`. */
+	readonly isImpossible: (
+		child: Reader,
+		where: ProviderQuery["where"],
+	) => boolean;
 	/** `repository` reading through the providers and the tenant of `scope`. */
 	readonly viewOf: (
 		repository: object,
@@ -112,6 +118,12 @@ function hasReference(value: unknown): boolean {
 	return isPlain(value) && Object.values(value).some(hasReference);
 }
 
+/** Whether `value`, in a step, stands for one only known when it runs. */
+const isUnresolved = (value: unknown): boolean =>
+	(typeof value === "string" && value.startsWith("$")) ||
+	isLiteralEscape(value) ||
+	isComputedValue(value);
+
 /**
  * Why `options` cannot be those of an include of `child` under `parent`, if
  * so. With `references`, those of a step: what a reference stands for is
@@ -139,13 +151,29 @@ export function includeRefusal(
 	if (isPlain(where) && Object.hasOwn(where, held.key)) {
 		return `where cannot hold "${held.key}", which is the parent.`;
 	}
+	if (
+		isPlain(where) &&
+		Array.isArray(where.or) &&
+		takesOr(child.entity) &&
+		where.or.some(
+			(branch) => isPlain(branch) && Object.hasOwn(branch, held.key),
+		)
+	) {
+		return `A branch of "or" cannot hold "${held.key}", which is the parent.`;
+	}
 	const known = (value: unknown) => !(references && hasReference(value));
 	try {
-		prepareQuery(child as Pick<RepositoryContext, "entity" | "name">, {
-			...(references && typeof where === "string" ? {} : { where }),
-			...(known(orderBy) ? { orderBy } : {}),
-			...(known(limit) ? { limit } : {}),
-		});
+		prepareQuery(
+			child as Pick<RepositoryContext, "entity" | "name">,
+			{
+				...(references && typeof where === "string" ? {} : { where }),
+				...(known(orderBy) ? { orderBy } : {}),
+				...(known(limit) ? { limit } : {}),
+			},
+			undefined,
+			undefined,
+			references ? { unknown: isUnresolved } : {},
+		);
 	} catch (error) {
 		if (error instanceof Exception) return error.message;
 		throw error;
@@ -272,7 +300,7 @@ async function readInclude(
 	const found = new Map<unknown, unknown>();
 	// The query of every parent: the tenant of the call may be any one of them.
 	const all = queryOf(ids.length === 1 ? first : { in: ids });
-	if (reads.matchesNothing(all.where)) return found;
+	if (reads.isImpossible(child, all.where)) return found;
 	const { orderBy: _orderBy, ...rest } = all;
 	const query: ProviderQuery = {
 		...rest,

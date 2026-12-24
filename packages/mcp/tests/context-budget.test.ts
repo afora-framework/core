@@ -150,7 +150,8 @@ const BUDGET = {
 	// Raised with the section `formulas` of the catalog (#652).
 	// Raised with the three use cases of a password reset (#666).
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
-	firstCall: 13435,
+	// Raised with the option `filter` of a list in the catalog (#659).
+	firstCall: 13437,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -322,7 +323,7 @@ const SAMPLE_BUDGET = {
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
 		// Raised with the three use cases of a password reset and the plugin of their links (#666).
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
-		afora_catalog: 1205,
+		afora_catalog: 1_206,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -371,7 +372,8 @@ const SAMPLE_BUDGET = {
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
 	// Raised with the three use cases of a password reset and the plugin of their links (#666).
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
-	leanCallWithCatalog: 6210,
+	// Raised with the option `filter` of a list in the catalog (#659).
+	leanCallWithCatalog: 6211,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

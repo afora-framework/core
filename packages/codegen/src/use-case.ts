@@ -64,6 +64,7 @@ import { checkOverMembers, checkTeamUseCase } from "./team";
 import { checkInvitation } from "./team-invitations";
 import { checkTry } from "./try";
 import { checkVerifyEmail } from "./verify-email";
+import { checkListFilter, keysOfWhere } from "./where-operators";
 
 type Path = readonly (string | number)[];
 
@@ -994,6 +995,16 @@ function checkGenericUseCase(
 					}
 				}
 			}
+		}
+		if (key === "filter" && info?.name === "list") {
+			checkListFilter(value, {
+				repository,
+				entity,
+				options,
+				isKey,
+				scope,
+				invalid: (message) => invalid(key, message),
+			});
 		}
 		if (key === "orderBy") {
 			if (
@@ -2081,11 +2092,22 @@ function checkList(
 												),
 											);
 										} else if (entityKeys) {
-											for (const whereKey of Object.keys(val)) {
+											for (const { key: whereKey, path: at } of keysOfWhere(
+												val,
+												entityKeys,
+												(message, wrongAt) =>
+													issues.push(
+														issue(
+															[...optionPath, ...wrongAt],
+															"invalid_where",
+															message,
+														),
+													),
+											)) {
 												if (!entityKeys.includes(whereKey)) {
 													issues.push(
 														issue(
-															[...optionPath, whereKey],
+															[...optionPath, ...at],
 															"unknown_key",
 															`"${whereKey}" is not a key of "${entity?.name}".`,
 															{ name: whereKey, among: entityKeys },

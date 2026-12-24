@@ -24,6 +24,7 @@ import {
 } from "./team-warnings";
 import { unknownHandledOf } from "./try";
 import { unverifiedOutputs } from "./verify-email";
+import { optionalBoundsOf } from "./where-operators";
 
 type Json = Record<string, unknown>;
 
@@ -431,6 +432,7 @@ export function warningsOf(
 				...scopesWithoutRole(scope),
 				...rolesNotRead(scope),
 				...unknownHandledOf(scope),
+				...optionalBoundsOf(scope),
 			);
 		}
 	} catch {
