@@ -460,6 +460,59 @@ for (const [name, open] of Object.entries(stores)) {
 			}
 		});
 
+		it("what a transaction saw and rolled back is not remembered (#660)", async () => {
+			const { store, provider, People } = await ready();
+			const transaction = provider.transaction as NonNullable<
+				typeof provider.transaction
+			>;
+			const { id } = await People.create({ tenant: "t", name: "São" });
+			await store.run("UPDATE person SET name_folded = NULL");
+			const where = { name: { contains: "sao" } } as const;
+			const context = { entity: Person, name: "People", unique: ["id"] };
+			await expect(
+				transaction(async (inside) => {
+					const patch = inside.patch as NonNullable<typeof inside.patch>;
+					await patch.call(inside, context as never, id, { name: "São" });
+					expect(await inside.count(context as never, { where })).toBe(1);
+					throw new Error("undone");
+				}),
+			).rejects.toThrow("undone");
+			expect((await keptIn(store))[0]?.slice(0, 2)).toEqual(["São", null]);
+			for (const read of [
+				People.count({ where }),
+				transaction((inside) => inside.count(context as never, { where })),
+			])
+				expect((await reasonOf(read)).details.reason).toContain("app.migrate");
+		});
+
+		it("the columns are committed before the indexes, and a stop between them goes on (#660)", async () => {
+			const store = await open();
+			const plain = drizzleTableOf(Person, { dialect: store.dialect });
+			const before = appOf(providerOn(store, plain), {});
+			await before.migrate({ mode: "apply" });
+			await before.repositories.People.create({ tenant: "t", name: "É" });
+			const table = tableOf(store.dialect);
+			// A name taken by a table stops the first of the indexes.
+			await store.run("CREATE TABLE person_name_folded_pending (id text)");
+			await store.run("CREATE TABLE person_nick_folded_pending (id text)");
+			await expect(
+				appOf(providerOn(store, table)).migrate({ mode: "apply" }),
+			).rejects.toThrow();
+			expect((await keptIn(store))[0]?.slice(0, 2)).toEqual(["É", null]);
+			await store.run("DROP TABLE person_name_folded_pending");
+			await store.run("DROP TABLE person_nick_folded_pending");
+			const report = await appOf(providerOn(store, table)).migrate({
+				mode: "apply",
+			});
+			expect(report.entities.Person?.textFilled).toBe(1);
+			const made = await store.all(
+				store.dialect === "sqlite"
+					? "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE '%_pending'"
+					: "SELECT indexname AS name FROM pg_indexes WHERE indexname LIKE '%_pending'",
+			);
+			expect(made).toHaveLength(2);
+		});
+
 		it("a run repairs what was written around the provider (#660)", async () => {
 			const { store, app, People } = await ready();
 			for (const one of ["Ana", "Bia", "Caio"])
@@ -478,6 +531,23 @@ for (const [name, open] of Object.entries(stores)) {
 				["Caio", "caio", "Caio", "caio"],
 			]);
 		});
+
+		if (name !== "sqlite")
+			it("a text too long for the index names the row, and not the text (#660)", async () => {
+				const { store, app, People } = await ready();
+				// Random, so that Postgres cannot compress it under the limit.
+				const long = Array.from({ length: 200 }, () =>
+					crypto.randomUUID(),
+				).join("");
+				await store.run("DROP INDEX person_by_name");
+				await store.run("DROP INDEX person_by_tenant_name");
+				const { id } = await People.create({ tenant: "t", name: long });
+				await store.run("UPDATE person SET name_folded = NULL");
+				const error = await reasonOf(app.migrate({ mode: "apply" }));
+				expect(error.details.reason).toContain(id);
+				expect(error.details.reason).toContain("too long for an index");
+				expect(error.message).not.toContain(long.slice(0, 36));
+			});
 
 		it("a write during the fill is not written over (#660)", async () => {
 			const { store, People, app } = await ready();
