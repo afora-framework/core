@@ -47,6 +47,53 @@ class Session extends entityOf(
 	},
 ) {}
 
+/** The sessions of the caller. */
+class Device extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.session], expires: { after: { days: 30 } } },
+) {}
+const ofCaller = {
+	target: () =>
+		repositoryOf({
+			entity: Device,
+			actions: ["findById", "findPage", "findMany", "delete"],
+		}),
+	options: [{ owner: { key: "subject", context: "userId" } }],
+	missing: () => plains(),
+};
+
+/** An account with a second factor: a class of its own, since every login of it asks for one. */
+class Guarded extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.authenticatable] },
+) {}
+class Factor extends entityOf(
+	blueprintOf(() => ({})),
+	{ versioned: true, plugins: (ctx) => [ctx.secondFactor] },
+) {}
+const Factors = repositoryOf({
+	entity: Factor,
+	actions: ["findBySubject", "findByChallenge", "create", "update"],
+	provider: inMemoryProvider(),
+});
+const factored = (options: object = {}) => ({
+	target: () =>
+		repositoryOf({
+			entity: Guarded,
+			actions: ["findById"],
+			provider: inMemoryProvider(),
+		}) as unknown as AnyRepository,
+	options: [
+		{
+			factors: Factors,
+			attempts: { max: 5, window: { minutes: 15 } },
+			...options,
+		},
+	],
+	missing: () => plains(),
+});
+const byCaller = { owner: { key: "id", context: "userId" } };
+
 const ALL = [
 	"create",
 	"findById",
@@ -241,6 +288,14 @@ const settings: Record<
 	changePassword: { target: members, missing: plains },
 	refresh: { target: members, options: [{ token }] },
 	logout: { target: members, options: [{ sessions: Sessions }] },
+	sessionList: ofCaller,
+	sessionRevoke: ofCaller,
+	sessionRevokeAll: ofCaller,
+	loginVerify: factored(),
+	totpStart: factored({ ...byCaller, issuer: "Shop" }),
+	totpConfirm: factored(byCaller),
+	totpStop: factored(byCaller),
+	totpRecovery: factored(byCaller),
 	emailLinkStart: { target: readers, options: [{ job: "sendLink" }] },
 	emailLinkSend: {
 		target: readers,
@@ -311,6 +366,7 @@ const settings: Record<
 			{
 				job: "sendVerification",
 				attempts: { max: 5, window: { minutes: 15 }, by: "email" },
+				owner: { key: "id", context: "userId" },
 			},
 		],
 		missing: plains,

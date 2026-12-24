@@ -130,6 +130,8 @@ export {
 } from "./core/formula/place";
 // promote when: with `formulaPlanOf`.
 export { checkRepositoryRequirements } from "./core/formula/requirements";
+// promote when: with `formulaPlanOf`.
+export { keepsFormulaOptions } from "./core/formula/resource";
 // promote when: with `formulaOf`, the types it takes and gives, and how
 // `describe` gives them.
 export type {
@@ -224,16 +226,15 @@ export type {
 } from "./core/use-case/types/limits.interface";
 // promote when: with `useCaseOriginOf`, the type of what it gives.
 export type { UseCaseOriginInfo } from "./core/use-case/types/plugin.interface";
-// promote when: the ready-made sessions (`login`, `refresh`, `logout`) are
-// promoted, once an application has run on them (#61). The stable
-// `LoginMaker` and `RefreshMaker` already name it.
 // promote when: the use cases of the email link are promoted, with the option
-// `attempts`, once an application has run on them with limits (#272, #276).
+// `attempts`, once an application has run on them with limits (#272, #276);
+// `StdSessionDevice` with the use cases of the sessions of a caller, once an
+// application has shown its users where they are signed in (#669).
 export type {
 	EmailLinkMailer,
 	StdApiKeyOptions,
 	StdAttemptOptions,
-	StdTokenOptions,
+	StdSessionDevice,
 } from "./std/use-cases/types";
 
 // Moved out of stable before the 27.0 freeze (#59): types unused by the

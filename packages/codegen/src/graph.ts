@@ -101,9 +101,12 @@ export function useCaseNamesOf(decl: Decl): string[] {
 				throws?: unknown;
 				sessions?: unknown;
 				links?: unknown;
+				factors?: unknown;
 		  }
 		| undefined;
-	names.push(...stringsOf([options?.sessions, options?.links]));
+	names.push(
+		...stringsOf([options?.sessions, options?.links, options?.factors]),
+	);
 	for (const named of [options?.errors, options?.dependencies]) {
 		if (named && typeof named === "object") {
 			names.push(

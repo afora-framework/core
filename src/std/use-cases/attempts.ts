@@ -86,27 +86,17 @@ interface Run {
 }
 
 /**
- * Counts the wrong passwords given for one account, `max` in `window`, whoever
- * gives them: for the use cases that ask for the current password of an account
- * found by id. An attempt is counted before the password is checked, so that
- * several at once do not pass the limit, and taken back when it is right.
+ * Counts tries for one account, `max` in `window`, under the name `counted`:
+ * `take` counts one before it is checked, so that several at once do not pass
+ * the limit, and `settle` takes back the one that was right.
  */
-export function passwordAttemptsOf(
+export function accountTriesOf(
 	target: UseCaseTargetInfo,
-	attempts: unknown,
+	attempts: Readonly<Record<string, unknown>>,
 	name: string,
-): Pick<Attempts, "errors" | "take" | "settle" | "dependencies"> {
-	if (attempts === undefined) return NONE;
-	if (
-		!isPlain(attempts) ||
-		Object.keys(attempts).some((key) => key !== "max" && key !== "window")
-	) {
-		return target.unavailable(
-			"the option attempts must be { max, window }: it counts the wrong passwords of the account",
-		);
-	}
+	counted = `${target.entityName}.${name}`,
+) {
 	const limit = limitOf(target, attempts);
-	const counted = `${target.entityName}.${name}`;
 	const take = async (id: string | number) => {
 		const counter = currentCounter();
 		const key = await limitKeyOf("attempts", counted, "account", [idKeyOf(id)]);
@@ -126,6 +116,30 @@ export function passwordAttemptsOf(
 			notSettled(dependencies, name, error);
 		}
 	};
+	return { take, settle };
+}
+
+/**
+ * Counts the wrong passwords given for one account, `max` in `window`, whoever
+ * gives them: for the use cases that ask for the current password of an account
+ * found by id. An attempt is counted before the password is checked, so that
+ * several at once do not pass the limit, and taken back when it is right.
+ */
+export function passwordAttemptsOf(
+	target: UseCaseTargetInfo,
+	attempts: unknown,
+	name: string,
+): Pick<Attempts, "errors" | "take" | "settle" | "dependencies"> {
+	if (attempts === undefined) return NONE;
+	if (
+		!isPlain(attempts) ||
+		Object.keys(attempts).some((key) => key !== "max" && key !== "window")
+	) {
+		return target.unavailable(
+			"the option attempts must be { max, window }: it counts the wrong passwords of the account",
+		);
+	}
+	const { take, settle } = accountTriesOf(target, attempts, name);
 	return {
 		errors: [UseCaseLimitReached],
 		take: [{ run: "countPassword", fn: take, args: ["$item.id"], as: "tried" }],
@@ -243,5 +257,5 @@ export function attemptsOf(
 }
 
 /** The context blueprint of `attempts`, when it counts by a key of it. */
-export const attemptsContextOf = ({ context }: Attempts) =>
+export const attemptsContextOf = ({ context }: Pick<Attempts, "context">) =>
 	Object.keys(context).length === 0 ? {} : { context: fields(() => context) };

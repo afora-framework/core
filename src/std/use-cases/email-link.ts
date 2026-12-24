@@ -4,6 +4,7 @@ import { currentTime } from "../../core/clock";
 import { generatesIds } from "../../core/entity/abstract-entity";
 import { derivedSourcesOf } from "../../core/record/derived-keys";
 import { ownInputOf } from "../../core/record/mask";
+import { RepositoryConcurrencyConflict } from "../../core/repository/exceptions";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import {
 	EmailLinkNotSent,
@@ -22,15 +23,15 @@ import { BooleanProperty, StringProperty } from "../properties/primitives";
 import { DateTime } from "../properties/time";
 import { attemptsContextOf, attemptsOf } from "./attempts";
 import {
+	challengedOf,
 	liveOf,
 	type RunOptions,
 	recordVerifier,
 	refuseIdempotent,
-	sessionsOf,
-	signedInOf,
 	tokensOf,
 } from "./auth";
 import { builtFrom } from "./derived";
+import { guardDoor } from "./factor-store";
 import {
 	checkMailable,
 	failureOf,
@@ -48,6 +49,8 @@ import {
 	timeOf,
 	usedOnce,
 } from "./sent-link";
+import { deviceOf } from "./session-device";
+import { sessionsOf } from "./session-store";
 import {
 	checkOptions,
 	distinct,
@@ -458,8 +461,10 @@ export const emailLinkFinish = useCasePluginOf<
 			"links",
 			"token",
 			"sessions",
+			"device",
 			"create",
 			"verified",
+			"factors",
 		]);
 		refuseIdempotent(target, options);
 		checkMailable(target);
@@ -480,7 +485,15 @@ export const emailLinkFinish = useCasePluginOf<
 			"invalid",
 			UseCaseInvalidCredentials,
 		);
-		const signedIn = signedInOf(target, options, tokens, sessions);
+		const device = deviceOf(target, options, sessions);
+		const signedIn = challengedOf(target, options, tokens, sessions, device);
+		const { factors } = signedIn;
+		// A mailbox is one factor: the link asks for the other too.
+		guardDoor(target, meta.name as string, {
+			factors,
+			version: tokens.version?.key,
+			challenges: factors !== undefined,
+		});
 
 		/** Uses the link of `token` once and gives its email; `undefined` for any refusal. */
 		const useLink = async (
@@ -559,12 +572,14 @@ export const emailLinkFinish = useCasePluginOf<
 				})),
 			),
 			response: signedIn.response,
+			...attemptsContextOf(device),
 			dependencies: {
 				repository: target.repository,
 				links,
 				...(sessions ? { sessions } : {}),
+				...(factors ? { factors } : {}),
 			},
-			errors: [invalid],
+			errors: [invalid, ...(factors ? [RepositoryConcurrencyConflict] : [])],
 			steps: [
 				{
 					run: "useLink",

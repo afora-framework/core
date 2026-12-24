@@ -789,6 +789,7 @@ export type {
 	StdListOptions,
 	StdNoHookOptions,
 	StdOwnerOption,
+	StdTokenOptions,
 	StdUseCaseContext,
 	StdUseCaseErrors,
 	StdUseCaseOptions,
