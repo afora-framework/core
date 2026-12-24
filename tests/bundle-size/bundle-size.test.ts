@@ -50,7 +50,7 @@ const FORMATS_LIMIT = 10_146;
  * 30.6 kB in beta 3, with expressions, `when`, `cases`, `each`, `catch` and
  * `retry` (December 2026). In beta 4, with `increment`, `patch`, `include`,
  * views, `try` and `service`, it measures 32.8 kB. In beta 5, with the check
- * of what a reference gives to a `where` (#659), it measures 33.6 kB.
+ * of what a reference gives to a `where` (#659, #661), it measures 33.9 kB.
  */
 const STEPS_LIMIT = 34_000;
 
