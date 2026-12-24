@@ -382,7 +382,9 @@ describe("the answer to a webhook, over HTTP (#335)", () => {
 							async pull(controller) {
 								await Bun.sleep(1);
 								sent += 1024;
-								controller.enqueue(new Uint8Array(1024).fill(97));
+								// "~": a signature may start with any letter, and the start of one at the
+								// end of a cut answer is removed.
+								controller.enqueue(new Uint8Array(1024).fill(126));
 							},
 						}),
 						{ status: pathname === "/big" ? 500 : 200 },
@@ -440,7 +442,7 @@ describe("the answer to a webhook, over HTTP (#335)", () => {
 
 	test("an answer is read up to maxBytes, and its first KiB kept (#335)", async () => {
 		const error = await failureOf(to("/big", { maxBytes: 8192 }));
-		expect(answerOf(error)).toBe("a".repeat(1024));
+		expect(answerOf(error)).toBe("~".repeat(1024));
 		await to("/big-ok");
 		await Bun.sleep(50);
 		// What the buffers between the two hold, and not a stream without end.
@@ -448,7 +450,7 @@ describe("the answer to a webhook, over HTTP (#335)", () => {
 		await Bun.sleep(100);
 		expect(sent - before).toBeLessThan(4096);
 		const short = await failureOf(to("/big", { maxBytes: 10 }));
-		expect(answerOf(short)).toBe("a".repeat(10));
+		expect(answerOf(short)).toBe("~".repeat(10));
 	});
 
 	test("a fetch that ignores the signal is given up on, in its answer too (#335)", async () => {
