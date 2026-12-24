@@ -39,7 +39,12 @@ import {
 	type BaseSQLiteDatabase,
 	getTableConfig as sqliteConfigOf,
 } from "drizzle-orm/sqlite-core";
-import { columnNameOf, type DdlDialect, quote } from "./create-table";
+import {
+	columnNameOf,
+	type DdlDialect,
+	isPostgresTable,
+	quote,
+} from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
 import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
@@ -1387,8 +1392,24 @@ function providerOver(
 					}
 					return dataFromRow(updated);
 				}
-				// One statement: inserted, or incremented when a row holds the id.
 				const row = dataOf(mapping, { ...options.create, id });
+				if (
+					isPostgresTable(Object.values(mapping.columns)) &&
+					context.unique.some((key) => key !== "id")
+				) {
+					// `ON CONFLICT (id)` does not cover the other unique indexes, where
+					// a call that creates the same row at once may be met first. This
+					// one waits for it there, and leaves its row to the upsert.
+					const [inserted] = (await write(context, mapping, () =>
+						exec
+							.insert(mapping.table)
+							.values(row)
+							.onConflictDoNothing()
+							.returning(mapping.selection),
+					)) as Record<string, unknown>[];
+					if (inserted) return dataFromRow(inserted);
+				}
+				// One statement: inserted, or incremented when a row holds the id.
 				const [stored] = (await write(context, mapping, () =>
 					exec
 						.insert(mapping.table)

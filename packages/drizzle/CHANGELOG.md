@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Postgres: calls of `increment` with `create` that make the same row at once are all counted when the entity has another unique key too. Some were refused with `RepositoryUniqueViolation` before. Such a call sends an `INSERT ... ON CONFLICT DO NOTHING` before its upsert (#691).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 - Postgres: a number out of the range of a `smallint`, `integer`, `bigint` or serial column, in a `where` or as the id of a read, an `update`, an `increment`, a `patch` or a `remove`, finds no row, and one in a cursor (`after`) has every row on one side. The query failed before.
