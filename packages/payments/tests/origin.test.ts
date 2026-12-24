@@ -100,6 +100,13 @@ describe("SEC-74: the origin of a Stripe event", () => {
 		}
 	});
 
+	test("SEC-74: an event that does not say its mode is given, whatever the key", async () => {
+		for (const { livemode: _, ...event } of EVENTS) {
+			const { events } = await deliver(event, { secretKey: LIVE_KEY });
+			expect(events).toHaveLength(1);
+		}
+	});
+
 	test("SEC-74: an event of a connected account gives none by default, with no call", async () => {
 		for (const event of EVENTS) {
 			for (const connectedAccounts of [undefined, false]) {
@@ -202,20 +209,54 @@ describe("SEC-75: a secret that cannot go in a header", () => {
 	});
 
 	test("SEC-75: the secretKey of stripe is refused when declared, without its value", () => {
-		for (const wrong of [
-			"\nEXTRA",
-			"\n",
-			"\r\nEXTRA",
-			"\0",
-			"\t",
-			"\x7f",
-			"é",
-		]) {
+		for (const wrong of ["\nEXTRA", "\r\nEXTRA", "\nEXTRA\n", "\0", "“"]) {
 			const error = errorOf(() =>
 				stripe({ secretKey: `sk_live_HIDDEN${wrong}` }),
 			);
 			expect(error).toBeInstanceOf(InvalidPaymentDeclaration);
 			expect(told(error)).not.toContain("HIDDEN");
+		}
+	});
+
+	test("SEC-75: white space at the end of a secret, which fetch trims, is taken", async () => {
+		for (const end of ["", "\n", "\r\n", " \t\n"]) {
+			const sent: (string | null)[] = [];
+			const gateway = stripe({
+				secretKey: `${LIVE_KEY}${end}`,
+				webhookSecrets: STRIPE_WEBHOOK_SECRET,
+				fetch: async (_url, init) => {
+					sent.push(new Headers(init?.headers).get("authorization"));
+					return Response.json({ id: "sub_1", customer: "cus_1" });
+				},
+			});
+			await gateway.cancel("sub_1");
+			expect(sent).toEqual([`Bearer ${LIVE_KEY}`]);
+			for (const event of EVENTS) {
+				expect(
+					(
+						await deliver(
+							{ ...event, livemode: false },
+							{ secretKey: `${LIVE_KEY}${end}` },
+						)
+					).events,
+				).toEqual([]);
+			}
+
+			const tokens: (string | null)[] = [];
+			const pix = apiPix({
+				baseUrl: "https://pix.example/api/v2",
+				oauth: { clientId: "client", clientSecret: "secret" },
+				key: "key@pix.example",
+				fetch: async (url, init) => {
+					if (url.endsWith("/oauth/token")) {
+						return Response.json({ access_token: `token${end}` });
+					}
+					tokens.push(new Headers(init?.headers).get("authorization"));
+					return new Response("{}", { status: 404 });
+				},
+			});
+			await pix.find("a".repeat(26)).catch(() => {});
+			expect(new Set(tokens)).toEqual(new Set(["Bearer token"]));
 		}
 	});
 

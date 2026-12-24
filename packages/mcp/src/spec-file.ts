@@ -35,6 +35,7 @@ import {
 } from "@afora/codegen";
 import { Drafts } from "./drafts";
 import { ToolError } from "./extract";
+import { checkCancelled } from "./turns";
 
 const SPEC_FILE = "afora.json";
 
@@ -61,6 +62,10 @@ export interface Project {
 	 * that is no longer so.
 	 */
 	readonly read?: Map<string, string | undefined>;
+	/** Aborted when the client cancelled the call, or gave up on it. */
+	readonly signal?: AbortSignal;
+	/** In a call that writes: lets the next one start, once this one writes nothing more. */
+	readonly leaveTurn?: () => void;
 }
 
 /** The catalogs of the project: those its packages declare, read now, and those given by flag. */
@@ -401,6 +406,7 @@ export async function writeSpec(
 			`${file.path} is ${confined.reason}; it was not written.`,
 		);
 	}
+	checkCancelled(project);
 	await mkdir(dirname(confined.absolute), { recursive: true });
 	if (project.read?.has(file.path)) {
 		const now = existsSync(confined.absolute)
@@ -412,6 +418,7 @@ export async function writeSpec(
 			);
 		}
 	}
+	checkCancelled(project);
 	await writeFile(
 		confined.absolute,
 		`${JSON.stringify(ordered(spec), null, "\t")}\n`,

@@ -1,5 +1,7 @@
 import { currentTime } from "../clock";
-import { EntityUniqueKeys } from "../entity/abstract-entity";
+import { EntitySettings, EntityUniqueKeys } from "../entity/abstract-entity";
+import type { EntityStorageSettings } from "../entity/types/entity.interface";
+import { recordNameOf } from "../record/name";
 import { migrateRepository } from "../repository/migrate";
 import {
 	contextOf,
@@ -108,6 +110,15 @@ export async function migrateApplication(
 		}
 		targets.push([name, state as RepositoryState]);
 	}
+	if (mode === "apply") {
+		const states = source.repositories.flatMap(
+			(repository) => findState(repository) ?? [],
+		);
+		for (const [, target] of targets) {
+			const problem = previousNameProblemOf(target, states);
+			if (problem !== undefined) fail(problem);
+		}
+	}
 
 	const current =
 		lock === undefined ? undefined : schemaLockOf(source.describe());
@@ -168,6 +179,33 @@ const relatedOf = (state: RepositoryState): RelatedRepository =>
 			? {}
 			: { scope: Object.freeze({ key: state.scope.key }) }),
 	});
+
+/**
+ * Why the rows under the previous names of the entity of `target` cannot be
+ * moved, if they cannot: one of `states` stores a live entity under that
+ * name through the same provider, so they are the rows of that entity.
+ */
+function previousNameProblemOf(
+	target: RepositoryState,
+	states: readonly RepositoryState[],
+): string | undefined {
+	const { [EntitySettings]: settings } = target.entity as {
+		readonly [EntitySettings]?: EntityStorageSettings;
+	};
+	const name = recordNameOf(target.entity);
+	const taken = settings?.previousNames.find(
+		(previous) =>
+			previous !== name &&
+			states.some(
+				(state) =>
+					state.provider === target.provider &&
+					recordNameOf(state.entity) === previous,
+			),
+	);
+	return taken === undefined
+		? undefined
+		: `"${taken}" is an entity of the application and a previous name of "${name}", stored through the same provider: its rows would move to "${name}". In a rename, remove "${taken}" from the application, migrate, then remove the name from previousNames; if they are two entities, remove the name from previousNames.`;
+}
 
 /** The journal of `provider`, when it has one. */
 function journalOf(

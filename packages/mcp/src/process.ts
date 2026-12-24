@@ -30,6 +30,10 @@ export function run(
 		const timer = setTimeout(() => {
 			timedOut = true;
 			child.kill("SIGKILL");
+			// A process it started may hold the pipes open: "close" would wait for it.
+			child.stdout.destroy();
+			child.stderr.destroy();
+			resolve({ code: null, output, missing: false, timedOut });
 		}, options.timeoutMs);
 		child.stdout.on("data", (chunk) => {
 			output += chunk;

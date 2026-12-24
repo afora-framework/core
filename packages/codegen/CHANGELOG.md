@@ -53,6 +53,20 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `init` takes `--agent codex` (`.codex/config.toml` and `AGENTS.md`), and without `--agent` sets up each client whose files are there. The instructions it writes are shorter, exported as `AGENT_INSTRUCTIONS` and `AGENT_STEPS`. The MCP entry runs `npx` without Bun, an empty folder gets a `tsconfig.json`, and a later run keeps `--app`.
 - `init` refuses a file that is not UTF-8 or cannot be written before it writes any. Files are replaced whole, JSON is edited as text, and `--dry-run` prints what `init` sets rather than the files.
 
+## 27.1.0-rc.3 — 2026-12-23
+
+See the [root CHANGELOG](../../CHANGELOG.md) for what changed in `@afora/core`.
+
+### Changed
+
+- **Change of behavior:** the `generation` of the record plugin `session` is sensitive, as in the core: an `update` of sessions with no other change key is `generic_unavailable`. A `list` whose `where` names it passes the validation, and is refused when the generated code is loaded (SEC-109).
+
+### Fixed
+
+- An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the generated code parses.
+- A standard `refresh` whose `token` has no `refresh` is `invalid_generic_option` at `options.token` (#553). See the [root CHANGELOG](../../CHANGELOG.md).
+- `afora-codegen init` refuses a file whose afora markers are not exactly one pair, in order, and replaces each file whole, keeping its mode. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.2 — 2026-12-22
 
 - `validateSpec` refuses `find` step query arguments that are not valid query options (with `suggestion: "where"` when the key names a field of the entity), unknown `where` keys, and invalid `limit`, `offset`, `withDeleted`, `withExpired` or `orderBy` values (#459). See the [root CHANGELOG](../../CHANGELOG.md).

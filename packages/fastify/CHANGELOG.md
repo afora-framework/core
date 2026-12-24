@@ -12,6 +12,14 @@ A candidate of 27.2.0, with no changes since 27.2.0-beta.1. See the [root CHANGE
 
 A candidate of 27.2.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).
 
+## 27.1.0-rc.3 — 2026-12-23
+
+See the [root CHANGELOG](../../CHANGELOG.md) for what changed in `@afora/core`.
+
+### Fixed
+
+- A request Fastify itself cannot read is an `application/problem+json` answer with its own status, no longer a 500: `RequestBodyTooLarge` (413), `UnsupportedMediaType` (415) and `InvalidRequestBody` (400, a wrong `content-length`). Any other error thrown outside an operation is still a masked 500, whatever its `statusCode`.
+
 ## 27.1.0-rc.2 — 2026-12-22
 
 A candidate of 27.1.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).

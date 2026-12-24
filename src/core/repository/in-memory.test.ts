@@ -264,6 +264,44 @@ describe("inMemoryProvider", () => {
 			expect(ids(await provider.findMany(context))).toEqual(["a", "b", "c"]);
 		});
 
+		test("a nested transaction that outlives the one around it rejects, and so does what it asks", async () => {
+			const provider = inMemoryProvider();
+			const within = <Result>(
+				outer: IRepositoryProvider,
+				run: (tx: IRepositoryProvider) => Promise<Result>,
+			) => (outer.transaction as NonNullable<typeof outer.transaction>)(run);
+			const go = Promise.withResolvers<void>();
+			const late: Promise<unknown>[] = [];
+			await within(provider, async (tx) => {
+				await tx.insert(context, row("a"));
+				late.push(
+					within(tx, async (nested) => {
+						await nested.insert(context, row("b"));
+						await go.promise;
+					}),
+				);
+			});
+			await within(provider, async (tx) => {
+				late.push(
+					within(tx, (nested) =>
+						within(nested, async (inner) => {
+							await go.promise;
+							await inner.insert(context, row("c"));
+						}),
+					),
+				);
+			});
+			const outcomes = Promise.allSettled(late);
+			go.resolve();
+			for (const outcome of await outcomes) {
+				expect(outcome.status).toBe("rejected");
+				const { reason } = outcome as PromiseRejectedResult;
+				expect(reason).toBeInstanceOf(InvalidRepositoryDeclaration);
+				expect(reason.message).toContain("The transaction has ended");
+			}
+			expect(ids(await provider.findMany(context))).toEqual(["a"]);
+		});
+
 		test("nested transactions are savepoints", async () => {
 			const provider = inMemoryProvider();
 			await provider.transaction?.(async (outer) => {

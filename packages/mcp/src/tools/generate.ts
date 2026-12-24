@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { dirname } from "node:path/posix";
 import {
 	generate,
@@ -17,7 +19,8 @@ import {
 	targetSpec,
 	validateInProject,
 } from "../spec-file";
-import { typecheck } from "../typecheck";
+import { checkCancelled } from "../turns";
+import { type TypecheckResult, typecheck } from "../typecheck";
 import {
 	checkedResult,
 	issuesResult,
@@ -32,6 +35,38 @@ import {
 interface Generation {
 	readonly result: Json;
 	readonly generated?: WriteOutcome["generated"];
+}
+
+/** How many generations wrote files in each project, to tell the change of another call from one of a formatter. */
+const generations = new Map<string, number>();
+const generationsIn = (root: string) => generations.get(root) ?? 0;
+
+/**
+ * The type check of `files`, just generated. It is out of the turn of the
+ * call, so they may change meanwhile: the diagnostics stay, with a `note`.
+ */
+async function typecheckOf(
+	root: string,
+	files: ReturnType<typeof generate>,
+): Promise<TypecheckResult & { readonly note?: string }> {
+	const before = generationsIn(root);
+	const result = await typecheck(
+		root,
+		files.map((file) => file.path),
+	);
+	if (!result.ran) return result;
+	for (const { path, contents } of files) {
+		const now = await readFile(join(root, path), "utf8").catch(() => undefined);
+		if (now === contents) continue;
+		return {
+			...result,
+			note:
+				generationsIn(root) === before
+					? `${path} changed during the type check, not by this server (a formatter, an editor): the diagnostics may be of its text before or after that.`
+					: `Another call generated ${path} during the type check: call afora_generate again to check what is there now.`,
+		};
+	}
+	return result;
 }
 
 /**
@@ -107,6 +142,7 @@ export async function generateSpecFile(
 			},
 		};
 	}
+	checkCancelled(project);
 	const result = await writeGenerated(project.root, files);
 	if (result.refused.length > 0) {
 		return {
@@ -117,13 +153,15 @@ export async function generateSpecFile(
 			},
 		};
 	}
+	if (result.written.length + result.removed.length > 0) {
+		generations.set(project.root, generationsIn(project.root) + 1);
+	}
+	// Nothing more is written: the next call need not wait for tsc.
+	project.leaveTurn?.();
 	const check =
 		args.typecheck === false
 			? { ran: false as const, reason: "Skipped (typecheck: false)." }
-			: await typecheck(
-					project.root,
-					files.map((file) => file.path),
-				);
+			: await typecheckOf(project.root, files);
 	return {
 		result: {
 			generated: true,

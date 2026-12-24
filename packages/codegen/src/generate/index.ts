@@ -22,6 +22,7 @@ import { pipeKindOf } from "../output";
 import { POLICY_MODULES } from "../policy";
 import { dialectsOf, isImportObject, parseImportRef } from "../provider";
 import {
+	RESERVED_WORDS,
 	remoteDocumentIssues,
 	remoteFiles,
 	remoteModule,
@@ -251,7 +252,7 @@ class Emitter {
 		return name;
 	}
 
-	/** The local name of `exported` imported from `module`, aliased when the name is taken. */
+	/** The local name of `exported` imported from `module`, aliased when the name is taken or a reserved word (`default`). */
 	bind(
 		module: string,
 		exported: string,
@@ -271,7 +272,9 @@ class Emitter {
 			for (const local of imported.keys()) used.add(local);
 		}
 		let local = preferred;
-		for (let n = 2; used.has(local); n++) local = `${preferred}${n}`;
+		for (let n = 2; used.has(local) || RESERVED_WORDS.has(local); n++) {
+			local = `${preferred}${n}`;
+		}
 		names.set(local, exported);
 		return local;
 	}
