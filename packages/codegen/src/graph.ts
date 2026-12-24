@@ -37,6 +37,32 @@ export function typesIn(fields: Readonly<Record<string, Field>>): string[] {
 	return found;
 }
 
+/**
+ * The entities `fields` hold, at any depth (inline fields, variants,
+ * blueprints and records), stopping at each entity: the ones a repository
+ * needs in its `relations`.
+ */
+export function entitiesIn(
+	fields: Readonly<Record<string, Field>>,
+	scope: Scope,
+): Set<string> {
+	const found = new Set<string>();
+	const seen = new Set<string>();
+	const walk = (held: Readonly<Record<string, Field>>): void => {
+		for (const name of typesIn(held)) {
+			const decl = scope.decls.get(name);
+			if (decl === undefined || seen.has(name)) continue;
+			seen.add(name);
+			if (decl.kind === "entity") found.add(name);
+			else if (decl.kind === "blueprint" || decl.kind === "record") {
+				walk(fieldsOfDecl(decl) ?? {});
+			}
+		}
+	};
+	walk(fields);
+	return found;
+}
+
 function stringsOf(value: unknown): string[] {
 	return Array.isArray(value)
 		? value.filter((item): item is string => typeof item === "string")

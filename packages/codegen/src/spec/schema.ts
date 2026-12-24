@@ -347,13 +347,12 @@ const Providers = Type.Record(
 const EventPolicy = Type.Object(
 	{
 		policy: Type.String({
-			description:
-				'The name of an event policy of the catalog: "publishEvents" is built in; others come from the policies given to codegen (--policies).',
+			description: '"publishEvents", "outboxEvents" or one of --policies.',
 		}),
 		options: Type.Optional(
 			Type.Record(Type.String(), Type.Unknown(), {
 				description:
-					'JSON options of the policy. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }.',
+					'Its JSON options. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }. outboxEvents (needs transaction and delivery): "queue"? and no onPublishError.',
 			}),
 		),
 	},
@@ -521,6 +520,38 @@ const EntityEvents = Type.Object(
 
 const DurationAmount = Type.Optional(Type.Number({ exclusiveMinimum: 0 }));
 
+const Delivery = Type.Object(
+	{
+		provider: Type.Optional(Type.String()),
+		retention: Type.Optional(
+			Type.Record(
+				Type.String({ pattern: "^(days|hours|minutes|seconds)$" }),
+				Type.Number({ exclusiveMinimum: 0 }),
+				{
+					additionalProperties: false,
+					minProperties: 1,
+					description: "1 day to 100 years; default 7.",
+				},
+			),
+		),
+		queues: Type.Optional(
+			Type.Record(
+				Type.String({ pattern: "^.+$" }),
+				Type.Object(
+					{ concurrency: Type.Optional(Type.Integer({ minimum: 1 })) },
+					{ additionalProperties: false },
+				),
+				{ additionalProperties: false },
+			),
+		),
+	},
+	{
+		additionalProperties: false,
+		description:
+			"Where outboxEvents stores events; provider is a key of providers.",
+	},
+);
+
 const EntityExpires = Type.Union(
 	[
 		Type.Object(
@@ -643,14 +674,16 @@ const RepositoryDeclaration = Type.Object(
 				description: "Physical removal or retained rows hidden by deletedAt.",
 			}),
 		),
-		actions: Type.Array(Type.String(), {
-			description:
-				"findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count.",
-		}),
+		actions: Type.Optional(
+			Type.Array(Type.String(), {
+				description:
+					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count.",
+			}),
+		),
 		provider: Type.Optional(ProviderOrKey),
 		relations: Type.Optional(
 			StringList(
-				"Repositories of every entity the entity holds, at any depth.",
+				"Repositories of every entity the entity holds, at any depth. Omitted: the one of each.",
 			),
 		),
 		environments: Type.Optional(StringList("Environments it depends on.")),
@@ -712,6 +745,23 @@ const RepositoryDeclaration = Type.Object(
 				},
 			),
 		),
+		scope: Type.Optional(
+			Type.Object(
+				{
+					key: Type.String({
+						description: "A required text or number.",
+					}),
+					context: Type.String({
+						pattern: KEY,
+					}),
+				},
+				{
+					additionalProperties: false,
+					description:
+						"Keeps tenants apart: reads, writes and unique keys stay in the tenant the context gives. A use case depending on it declares the context key.",
+				},
+			),
+		),
 	},
 	{ additionalProperties: false },
 );
@@ -738,6 +788,13 @@ const Exception = Type.Object(
 		}),
 		message: Type.Optional(
 			Type.String({ description: 'The message. "<Name>." when omitted.' }),
+		),
+		status: Type.Optional(
+			Type.Integer({
+				minimum: 400,
+				maximum: 599,
+				description: "Its status in every output whose statuses omit it.",
+			}),
 		),
 	},
 	{ additionalProperties: false },
@@ -1215,11 +1272,14 @@ const PipeEntry = Type.Union(
 
 const OutputDeclaration = Type.Object(
 	{
-		commands: Type.Array(Type.String({ pattern: NAME }), {
-			minItems: 1,
-			uniqueItems: true,
-			description: "Names of declared commands.",
-		}),
+		commands: Type.Optional(
+			Type.Array(Type.String({ pattern: NAME }), {
+				minItems: 1,
+				uniqueItems: true,
+				description:
+					"Names of declared commands. Omitted: one derived per entity, over the use cases in no command.",
+			}),
+		),
 		statuses: Type.Optional(
 			Type.Record(Type.String(), Type.Integer({ minimum: 400, maximum: 599 }), {
 				description:
@@ -1272,6 +1332,7 @@ export const specSchema = Type.Object(
 			),
 		),
 		publishers: Type.Optional(Publishers),
+		delivery: Type.Optional(Delivery),
 		services: Type.Optional(Services),
 		remotes: Type.Optional(Remotes),
 		properties: Type.Optional(

@@ -130,6 +130,38 @@ export const RepositoryWrittenOutsideApplication = exceptionOf({
 		`"${source}" is not bound to an application, and the test application "${application}" runs in strict mode: register it in the application and call it through app.repositories, the use cases of the application, or a repository given to execute.`,
 });
 
+/**
+ * A repository declared with `scope` was called without the value of its
+ * context key: outside a call (`app.repositories`, a declaration), or from a
+ * use case whose context does not have it, or has an empty text or one that
+ * not every database stores as it is (a lone surrogate, a NUL). Nothing was
+ * read or written.
+ * `key` is the key of the entity, `context` the context key; `source` is
+ * the repository name.
+ */
+export const RepositoryScopeRequired = exceptionOf({
+	layer: ExceptionLayers.Repository,
+	name: "RepositoryScopeRequired",
+	message: (
+		{ key, context }: { readonly key: string; readonly context: string },
+		source,
+	) =>
+		`"${source}" is scoped by "${key}", and the call gave no "${context}" in its context: call it from a use case that declares "${context}" in its context.`,
+});
+
+/**
+ * A repository declared with `scope` was asked to write a row of another
+ * tenant than the one of the call, or to move a row to another one. A bug of
+ * the caller, not an error of the request. `key` is the key of the scope,
+ * `id` the row, when it has one; `source` is the repository name.
+ */
+export const TenantMismatch = exceptionOf({
+	layer: ExceptionLayers.Repository,
+	name: "TenantMismatch",
+	message: ({ key }: { readonly key: string; readonly id?: IdValue }, source) =>
+		`"${source}" refused to write a row whose "${key}" is not the one of the call.`,
+});
+
 /** No entity of the id was found; `source` is the repository name. */
 export const RepositoryEntityNotFound = exceptionOf({
 	layer: ExceptionLayers.Repository,

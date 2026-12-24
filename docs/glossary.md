@@ -28,7 +28,7 @@ The terms afora uses, in alphabetical order. Each entry is short and points to t
 
 **environment.** The validated environment variables of an app (`environmentOf`), read and checked on first use. A failure is `InvalidEnvironment`, or `InvalidApplicationEnvironment` at `app.start()`. See [Environments](environments.md).
 
-**event policy.** A handler made by `eventPolicyOf` that a command runs on the events of a call. `publishEvents` is the one that ships. See [Commands](commands.md#event-policies).
+**event policy.** A handler made by `eventPolicyOf` that a command runs on the events of a call. `publishEvents` and `outboxEvents` (experimental) ship with the core. See [Commands](commands.md#event-policies).
 
 **exception.** An error that knows its layer, name, source and trace (`exceptionOf`). Every error the library raises is one. See [Exceptions](exceptions.md).
 
@@ -85,6 +85,8 @@ The terms afora uses, in alphabetical order. Each entry is short and points to t
 **status (chosen at run time).** A status other than its route's that a use case answers with, by returning `withStatus(status, body)`. The route lists it in `statuses`. See [Use cases](use-cases.md#a-status-chosen-at-run-time).
 
 **step.** One element of the `steps` of a use case: plain data (`find`, `ensure`, `build`, `create`, `run`...) that the use case interprets instead of a hand-written `execute`. The same steps are valid in TypeScript and in JSON. See [Use cases](use-cases.md#steps).
+
+**tenant.** One of the customers, projects or sites whose rows share a table and must not see each other's. A repository keeps them apart with `scope: { key, context }`: the key of the entity that holds the tenant and the context key that gives it. See [Repositories](repositories.md#tenants).
 
 **tier.** The group an export belongs to, which says where to import it from and whether semver covers it: stable, adapters, testing, experimental, internal. See [API tiers](api-tiers.md).
 

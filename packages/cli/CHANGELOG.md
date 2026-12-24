@@ -1,5 +1,13 @@
 # Changelog
 
+## 27.2.0-beta.1 — 2026-12-19
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- **`afora init` installs the packages of afora the project lacks.** A script that calls it now uses the network, may change `package.json` and the lockfile, and gets exit `1` when the install fails. `--no-install` keeps what it did before, and a later run completes an install that failed or was skipped. On Windows, the package manager is looked for on the `PATH` alone.
+- `afora init` finds the client by the files of the project, and sets up Codex (`--agent codex`). `bunx @afora/cli init` runs it in a project that has no afora yet.
+- `afora dev` prints the warnings and the notes of the spec when they change, as `warning` events with `--json` (#466).
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 A candidate of 27.1.0, with no changes since 27.1.0-rc.2. See the [root CHANGELOG](../../CHANGELOG.md).

@@ -8,16 +8,17 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
 
 ## Workflow
 
-1. \`afora_catalog\` with \`{ "section": "index" }\`, then the sections you need (\`properties\`, \`recordPlugins\`,
-   \`repositoryActions\`, \`useCases\`, \`coreExceptions\`...): do not guess names. With no arguments it gives everything.
-2. \`afora_spec_read\`: the current spec.
-3. \`afora_spec_upsert\`, **one declaration at a time**, each after what it references (a blueprint before the entity that
-   uses it, the entity before its repository, exceptions and repositories before the use cases, use cases before the
-   command, the command before the output). The whole spec is validated on each write and an invalid one is not written:
-   fix what \`issues\` says and retry. \`afora_schema\` with a \`kind\` gives the JSON Schema of a declaration;
-   \`afora_spec_write\` sets the top-level keys (\`provider\`, \`providers\`, \`services\`, \`log\`, \`publishers\`).
-4. \`afora_generate\` (or \`generate: true\` on the last write, which saves a call), and fix the spec until the
-   TypeScript diagnostics are gone. Read \`warnings\` too; an issue may carry \`suggestion\`, the name you meant.
+1. \`afora_spec_read\`: the current spec.
+2. \`afora_catalog\` with \`{ "section": "index" }\`, then the sections you need (\`properties\`, \`recordPlugins\`,
+   \`repositoryActions\`, \`useCases\`, \`coreExceptions\`...): do not guess names.
+3. A new application: \`afora_spec_write\` with the whole spec, once. It also sets the top-level keys (\`provider\`,
+   \`providers\`, \`services\`, \`log\`, \`publishers\`, \`delivery\`).
+   A change: \`afora_spec_upsert\`, **one declaration at a time**, each after what it references (a blueprint before the
+   entity that uses it, the entity before its repository, both before the use cases, then the command, then the output).
+   The whole spec is validated on each write and an invalid one is not written: fix what \`issues\` says and retry.
+   \`afora_schema\`: the shape of a \`kind\`.
+4. \`generate: true\` on the last write generates too: fix the spec until the TypeScript diagnostics are
+   gone. Read \`warnings\` too; an issue may carry \`suggestion\`, the name you meant.
 
 ## Rules that keep an application correct
 
@@ -42,7 +43,7 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
   anyone may call, else \`{ "scopes": [...] }\`, \`{ "owner": { "input": "userId" } }\` or \`{}\` for any authenticated caller.
 - **Repository actions follow the keys.** \`findBy<Key>\` only for unique keys (id, \`unique\`, slug fields, unique plugin keys);
   \`findManyBy<Key>\` only for keys that are not unique; \`findMany\`, \`exists\`, \`count\` and \`findPage\` need no key.
-  \`relations\` lists one repository for each entity the entity holds.
+  \`actions\` and \`relations\` may be left out: they are derived.
 - **Prefer a standard use case** (\`{ "generic": "create", "repository": "Posts" }\`: create, get, list, update, delete, restore,
   publish, archive, tag, register, login, changePassword; \`useCases\` of \`afora_catalog\`) to steps, and steps to code. A rule that
   branches or loops goes in code: \`"implementation": { "import": "../handlers/x.ts#Name" }\`.
@@ -85,3 +86,19 @@ Read a page with \`afora_docs\` \`{ "name": ... }\`; \`agent-guide\` is the full
 | The format of afora.json, for people | \`afora-json\` |
 | The standard use cases | \`std-use-cases\` |
 `;
+
+/**
+ * The guide with the cards `afora_docs` finds by `need`, so an agent asks
+ * for one by its id; the guide alone when the package has no cards.
+ */
+export function guideOf(cards: string): string {
+	if (cards === "") return GUIDE;
+	return `${GUIDE}
+## Cards
+
+A card is a fragment that validates, fitted to this afora.json. Ask for it with \`afora_docs\` \`{ "need": "<id or a few words>" }\`
+before writing one of these:
+
+${cards}
+`;
+}

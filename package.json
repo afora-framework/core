@@ -1,6 +1,6 @@
 {
 	"name": "@afora/core",
-	"version": "27.1.0-rc.3",
+	"version": "27.2.0-beta.1",
 	"description": "Simple to write, built to hold: domain-first TypeScript backends whose guarantees live in the runtime, for people and AI agents alike.",
 	"keywords": [
 		"domain-driven-design",
@@ -94,6 +94,7 @@
 		"smoke": "bun run build && bun run --cwd packages/codegen build && bun run --cwd packages/cli build && bun run --cwd packages/create-afora build && bun run --cwd packages/lambda build && node scripts/smoke.mjs",
 		"test:types": "bun run build && bun tests/types-compat/run.ts",
 		"test:type-perf": "bun run build && bun test ./tests/type-perf",
+		"test:conformance": "bun test ./tests/conformance",
 		"test:api": "bun run build && bun test ./tests/api-surface",
 		"docs:links": "bun scripts/check-doc-links.ts",
 		"docs:coverage": "bun scripts/check-doc-coverage.ts",

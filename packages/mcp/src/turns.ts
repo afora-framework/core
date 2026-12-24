@@ -1,5 +1,5 @@
 import type { Project } from "./spec-file";
-import type { ToolDefinition } from "./tools";
+import type { ToolDefinition } from "./tools/shared";
 
 /** The last call waiting on each project, by its real path: two servers of one process share it. */
 const last = new Map<string, Promise<void>>();

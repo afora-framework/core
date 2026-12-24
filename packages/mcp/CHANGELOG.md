@@ -1,5 +1,17 @@
 # Changelog
 
+## 27.2.0-beta.1 — 2026-12-19
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- **`afora_docs` with `name` gives a page as Markdown with front matter,** not as a JSON object; a client that parsed it as JSON has to change. Results and JSON resources carry no indentation (#464).
+- `afora_docs` takes `need` and answers with a card, `name` takes a section (`page#section`), and `search` points at sections; the guide (`afora://spec/guide`) lists the cards (#465).
+- `afora_spec_write` and `afora_spec_upsert` apply the safe fixes of the issues and answer them under `repaired`, and with `generate: true` answer a `receipt` (#464).
+- A spec may leave out what its declarations say (#466). The tools read the complete spec and write the one given; `afora_spec_read` takes `derived: true`; `notes` on derived commands come beside `warnings` and in the receipt.
+- The server instructions are the lines `init` writes, and `llms.txt` carries them. `afora_spec_read` is listed first, `afora_spec_write` gives a `hint` when only one declaration changed, and the prompts `afora:new` and `afora:change` are served.
+- `afora_project` gives the `scope` of each repository that declares one, and `drift` compares it (#352).
+- The tools that write take turns on a project and refuse a spec file that changed on disk during the call; `afora_spec_remove` looks only at the declarations of the spec.
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 - The tools that write take turns on a project and write nothing for a call cancelled meanwhile; `afora_spec_upsert` and `afora_spec_remove` refuse a spec file that changed on disk since they read it; `afora_spec_remove` looks only at the declarations of the spec. See the [root CHANGELOG](../../CHANGELOG.md).
@@ -67,6 +79,7 @@ A candidate of 27.1.0, with no changes since 27.1.0-beta.1. See the [root CHANGE
 - Gets the options of `@afora/codegen` for ending sessions (`token.versionFrom`, `token.rotate`, `owner` and `token` of `logout`, `token` of `changePassword`) and `takesTokenKeys` of `register` (#193, #215, #216).
 - The guide and the descriptions of `afora_catalog` and `afora_spec_upsert` list the money form, `{ "money": { "currency": "BRL" } }`, an integer of minor units, and get the checks of `@afora/codegen` (`invalid_money`) (#196).
 - Gets the forms of `@afora/codegen` for entities with a class written by hand and the events they raise (`implementation`, `events.emits`), the wire type of an id, the `parents` of a repository, `where` of `list`, `computed` of `create` and the tables a provider entry makes, and the fix of extraction for the default of an inline enum (#157, #189, #200, #201, #203, #243, #244, #247).
+
 ## 27.0.0 — 2026-12-01
 
 The stable release of 27.0.0-rc.6, with no changes since. See the [root CHANGELOG](../../CHANGELOG.md).

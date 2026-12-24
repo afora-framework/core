@@ -1,5 +1,18 @@
 # Changelog
 
+## 27.2.0-beta.1 — 2026-12-19
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- `validateSpec` refuses the key of `owner`, a sensitive key, `limit` and `offset` in the `where` of `list`, as the use case already did when declared (#465).
+- A repository takes `scope: { key, context }`, generated as the `scope` of `repositoryOf` and extracted back (#352). Issues: `invalid_scope`, `unknown_scope_key` and `missing_scope_context`. `useCaseIdsOf` leaves the key of the scope out of the input of the standard use cases.
+- `delivery` in `afora.json` (`{ "provider"?, "retention"?, "queues"? }`, experimental) generates the repository `Deliveries` and registers it with the entity `Delivery`; a catalog provider that makes tables gets one for it. A command can name the built-in policy `outboxEvents`. Both round-trip, and a command whose repositories use another provider than `delivery` is refused. New issue codes: `delivery_conflict`, `invalid_delivery`, `missing_delivery` and `policy_requires_transaction` (#334).
+- A spec may leave out the `actions` and `relations` of a repository, the `commands` of an output and the `statuses` an exception gives with its own `status` (`invalid_status`). Every function that takes a spec, the loader and the command line derive them first, and tell issues, warnings and fixes on the spec as written. A spec valid in 27.1 derives nothing (#466).
+- `deriveSpec(spec, extended?, options?)` gives the complete spec, where each value came from, and `notes` on the derived commands, which `check` and `generate` print with the warnings. Also new: `checkSpec`, the catalogs as the second argument of `loadSpec`, and `isolatesTransactions` on a provider of the catalog. `invalid_commands` lists the declared commands. See the [README](README.md#api) (#466).
+- An issue may carry `fix`, and `repairSpec(spec, issues)` applies the safe ones; the first is for `name_collision` (#464).
+- `init` takes `--agent codex` (`.codex/config.toml` and `AGENTS.md`), and without `--agent` sets up each client whose files are there. The instructions it writes are shorter, exported as `AGENT_INSTRUCTIONS` and `AGENT_STEPS`. The MCP entry runs `npx` without Bun, an empty folder gets a `tsconfig.json`, and a later run keeps `--app`.
+- `init` refuses a file that is not UTF-8 or cannot be written before it writes any. Files are replaced whole, JSON is edited as text, and `--dry-run` prints what `init` sets rather than the files.
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 See the [root CHANGELOG](../../CHANGELOG.md) for what changed in `@afora/core`.
@@ -7,6 +20,7 @@ See the [root CHANGELOG](../../CHANGELOG.md) for what changed in `@afora/core`.
 ### Changed
 
 - **Change of behavior:** the `generation` of the record plugin `session` is sensitive, as in the core: an `update` of sessions with no other change key is `generic_unavailable`. A `list` whose `where` names it passes the validation, and is refused when the generated code is loaded (SEC-109).
+
 ### Fixed
 
 - An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the generated code parses.
@@ -76,6 +90,7 @@ A candidate of 27.1.0, with no changes since 27.1.0-beta.1. See the [root CHANGE
 
 - `resolveExtended(spec, file, { root })` reads a package of a workspace: a link in `node_modules` that leads to a directory inside `root` (the member `packages/lib` of a Bun, npm or pnpm workspace). Its spec is read from its real path under the rules of a spec extended by a path: its `extends` resolve from its own directory, and it, its `output.dir` and what it extends must stay inside `root`. A link that leaves `root` is refused as before, without naming a path outside it (#279).
 - `extractSpec` keeps the default of an enum declared inline in a field (#203).
+
 ## 27.0.0 — 2026-12-01
 
 The stable release of 27.0.0-rc.6, with no changes since. See the [root CHANGELOG](../../CHANGELOG.md).

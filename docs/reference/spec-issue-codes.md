@@ -4,6 +4,27 @@
 
 The `code` values are part of the contract ([VERSIONING.md](../../VERSIONING.md)): a new code is an additive change, so match on a code with a fallback for one you do not know. The text of `message` is not part of the contract. When the name given was most likely meant to be one name, the issue also has `suggestion`, that name (`"email"` for a field typed `"emial"`), and its message ends with `Did you mean "email"?`. The format of the file is in [afora.json](../afora-json.md); the issue codes of a value parsed at runtime are in [Issue codes](issue-codes.md).
 
+An issue, a warning or a note about a value the spec leaves out and codegen derives ([what you can leave out](../afora-json.md#what-you-can-leave-out)) has the path of the declaration the value came from, and its message says so. A `fix` never touches a derived value.
+
+## Fixes
+
+An issue whose fix is known also has `fix`: `{ safety, ops }`, where `ops` is a JSON Patch ([RFC 6902](https://www.rfc-editor.org/rfc/rfc6902)) on the spec that was checked.
+
+- `"safe"`: there is one candidate, it renames only a name made up in the spec, and it changes no route, no operation id and no stored name. `afora_spec_write` and `afora_spec_upsert` apply it, validate the result, write it and answer the issues they fixed under `repaired`. `repairSpec(spec, issues)` of `@afora/codegen` does the same in code.
+- `"review"`: someone has to decide. It is never applied.
+
+When the spec is still invalid once repaired, nothing is written, and the issues are told with the names and paths of the spec as it was sent: those the repair fixes, then those that are left. A fix marked `"safe"` can be left for the next write to apply.
+
+`name_collision` has a fix when one of the declarations is a repository of the spec: the repository `Posts` becomes `PostsRepository`, in `repositories` and in every reference to it (`relations`, `parents`, the `repository` and `sessions` of a standard use case, `dependencies`, and the `auth.check` of an output). The repository is the one renamed because its name stays inside the generated code: its rows are stored by its entity, and a use case calls it by the key of its `dependencies`, which is kept. The name of a command is in its default route, the ids of its operations and the keys of `route`, and the name of an entity is in its table, so neither is ever renamed. The fix is to review when:
+
+- a dependency could mean the other declaration (a use case or an environment has the name too);
+- the name is in options the generator passes on without reading, as a value or a key, such as those of a stage or a provider;
+- the `auth.check` of an output names the repository, since that name may also be a key of the `repositories` given to the sink in code;
+- an extended spec has a repository of that name;
+- the project already has the repository, which code written by hand may import (the MCP tools check it).
+
+There is no fix when no repository is involved, or when the new name is already in use.
+
 ## Spec and files
 
 | Code                  | When                                                                                                                                                              |
@@ -27,7 +48,7 @@ The `code` values are part of the contract ([VERSIONING.md](../../VERSIONING.md)
 | `duplicate_environment` | An environment is listed twice in the `environments` of a repository or a use case.                             |
 | `invalid_collection`    | A collection (`blueprints`, `records`, `entities`, `useCases`...) is not an object of declarations by name.     |
 | `invalid_declaration`   | A declaration is not an object.                                                                                 |
-| `invalid_option`        | A key of a declaration holds a value of the wrong kind (a `description` that is not a string, `tags` that are not distinct strings, an unknown `id` strategy...); the message says what is expected. |
+| `invalid_option`        | A key of a declaration holds a value of the wrong kind (a `description` that is not a string, `tags` that are not distinct strings, an unknown `id` strategy...); the message says what is expected. Also at the `actions` of a repository that leaves them out when none can be derived: list the methods it gets. |
 | `name_collision`        | A name is already taken: by another declaration (names are shared by every kind), by one of an extended spec, by the generated `<Name>Base` of a declaration or by the holder of its events. |
 | `reserved_name`         | A declaration is named like an export of `@afora/core`, or `App` or `Providers`, which the generated code imports or exports. |
 | `unknown_environment`   | A name in `environments` is not a declared environment.                                                         |
@@ -88,6 +109,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `invalid_provider`         | A provider is not `"inMemory"`, `{ "use", "options"? }` or `{ "import" }`; or has other keys, bad `options`, or a non-finite number. |
 | `invalid_provider_key`     | A key of `providers` is not camelCase, or is `inMemory`, the built-in provider.                                                        |
 | `invalid_relations`        | Two repositories listed in `relations` are of the same entity; list one per entity.                                                    |
+| `invalid_scope`            | `scope` is not `{ "key", "context" }`, its `context` is not an identifier, or its `key` is an identity key, optional, does not hold a text or a number, or is not the one of another repository of the entity. |
 | `invalid_trace`            | `trace` is not an import of a tracer.                                                                                                  |
 | `missing_provider_tables`  | A provider with several dialects needs `tables`, because codegen writes one schema per dialect and cannot choose.                      |
 | `missing_relation`         | The repository's entity holds an entity (in its fields, or inside the records, blueprints, nested objects and variants they hold) whose repository is not listed in `relations`. |
@@ -100,6 +122,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `unknown_provider`         | A provider name is not `"inMemory"` or a key of `providers`, or `use` is not a provider of the catalog.                                |
 | `unknown_relation`         | A name in `relations` is not a declared repository.                                                                                    |
 | `unknown_repository`       | A name is not a declared repository (a parent of `parents`, or the repository of a standard use case).                                 |
+| `unknown_scope_key`        | The `key` of a `scope` is not a key of the entity.                                                                                     |
 
 ## Exceptions
 
@@ -108,6 +131,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `duplicate_error`   | An exception is listed twice in the `errors` of a use case.                                           |
 | `invalid_layer`     | The `layer` of an exception is not one of the layers listed in the message.                           |
 | `invalid_message`   | The `message` of an exception is not a non-empty string.                                              |
+| `invalid_status`    | The `status` of an exception is not an integer from 400 to 599.                                       |
 | `unknown_exception` | A name in `errors`, `statuses` or `ensure.error` is neither a declared exception nor a core one (see `coreExceptions` in `afora_catalog`). |
 
 ## Use cases
@@ -115,7 +139,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | Code                       | When                                                                                                                          |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `contract_only`            | A use case without `implementation` (a contract) is called by a command or a dependency, or has keys only an implementation takes. |
-| `generic_requires_action`  | A standard use case needs an action the repository does not list.                                                             |
+| `generic_requires_action`  | A standard use case needs an action the repository does not list (`restore` needs `exists` when the repository has a `scope`).                                                             |
 | `generic_requires_plugin`  | A standard use case needs a plugin the entity does not have.                                                                  |
 | `generic_unavailable`      | A standard use case cannot be built for this entity or repository; the message says why.                                      |
 | `invalid_access`           | The `access` of a route is not `{ public?, scopes?, owner?, context? }`, or one of them is malformed.                         |
@@ -123,6 +147,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `invalid_dependencies`     | `dependencies` is not an object of key to declaration name.                                                                   |
 | `invalid_generic_option`   | An option of a standard use case is not valid for it; the message says which.                                                 |
 | `invalid_route`            | A `route` is not `{ method, path?, status?, statuses?, query?, headers?, cookie?, setCookie?, body? }` or one of its values is malformed. |
+| `missing_scope_context`    | A use case depends on a repository with a `scope`, directly, through its `relations` or through a use case it calls, or deletes the parent of one, and does not declare its context key as a required key. |
 | `unknown_blueprint`        | A name given as a blueprint is not a declared blueprint.                                                                      |
 | `unknown_generic`          | `generic` is not a standard use case.                                                                                         |
 
@@ -155,11 +180,15 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 
 | Code                                  | When                                                                                                                      |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `delivery_conflict`                   | The spec and one it extends, or two it extends, declare `delivery`: an application has one.                               |
 | `event_error_requires_after_commit`   | `onEventError` is set on a command whose `events` is not the `"after-commit"` policy.                                     |
+| `invalid_delivery`                    | `delivery` is not `{ provider?, retention?, queues? }`, its `retention` is not a duration of at least one day, a queue has no name or a `concurrency` that is not a whole number of at least 1, or a command that stores deliveries uses repositories on another provider. |
 | `invalid_event_policy_options`        | The `options` of an event policy are not a JSON object, or the policy refuses them; the message carries the reason.       |
 | `invalid_events`                      | The `events` of a command are not `"after-commit"`, `"manual"`, `{ "policy", "options"? }` or an import; the `events` of an entity are not `{ onCreate?, onUpdate?, onDelete?, emits? }` of event names, or a cycle lists none. |
 | `invalid_operation`                   | An operation name in `useCases` is not an identifier.                                                                     |
 | `invalid_use_cases`                   | `useCases` is missing or is not a non-empty object of operation name to use case name.                                    |
+| `missing_delivery`                    | A command uses `outboxEvents` and neither the spec nor one it extends declares `delivery`.                                |
+| `policy_requires_transaction`         | A command uses `outboxEvents` without `"transaction": true`.                                                              |
 | `unknown_event_policy`                | The policy of `events` is not an event policy of the catalog.                                                             |
 | `unknown_use_case`                    | A use case named in `useCases` is not a declared use case (`wrong_kind` when the name is another kind of declaration).    |
 
@@ -181,10 +210,10 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | Code                  | When                                                                                                        |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `duplicate_command`   | A command is listed twice in the `commands` of an output.                                                   |
-| `invalid_commands`    | The `commands` of an output are missing or are not a non-empty list of command names.                       |
+| `invalid_commands`    | The `commands` of an output are not a non-empty list of command names, or are left out where no command can be derived. The message lists the declared commands. |
 | `invalid_pipe`        | `pipe` is missing or is not a list of stages (it may be empty).                                             |
 | `invalid_stage`       | A stage is not `{ "transform" }`, `{ "sink" }` or `{ "import" }` with `options?`.                           |
-| `invalid_stage_options` | The `options` of a stage are not a JSON object (no functions or imports).                                 |
+| `invalid_stage_options` | The `options` of a stage are not a JSON object (no functions or imports), or its `auth.check` names a repository with a `scope`. |
 | `invalid_status`      | The status of an exception in `statuses` is not an integer from 400 to 599.                                 |
 | `invalid_statuses`    | `statuses` is not a map of exception name to status.                                                        |
 | `sink_not_last`       | A sink is not the last stage of the pipe.                                                                   |
@@ -253,6 +282,19 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 
 | Code                                  | When                                                                                                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
+| `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, itself or through a `call` to a use case of steps or a standard one, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
+| `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
 
 `afora_project` also gives advice, as `{ path, code, message }` apart from the warnings: `scans_allowed` (a repository that lists, with `scans: "allow"` and no `indexes`), `update_not_versioned` (a repository with `update` whose entity is not `versioned`) and `use_case_wraps_client` (a hand-written use case that only wraps a client, which a `serviceOf` fits better).
+
+## Notes
+
+A note has the shape of an issue and is about the commands derived for an output that leaves `commands` out ([what you can leave out](../afora-json.md#what-you-can-leave-out)). It never makes a spec invalid. `afora check` prints notes with the warnings; the MCP tools give them as `notes`, only when there are any.
+
+| Code | When |
+| --- | --- |
+| `command_not_served` | A declared command is listed by no output. An output that leaves `commands` out serves the derived ones only. |
+| `derived_commands_shared` | Several outputs leave `commands` out, and each serves every derived command. List `commands` where they should differ. |
+| `derived_name_taken` | The spec, or one it extends, already uses the name a derived command would take (`PostCommands`), so the use cases it would hold are not served. Put them in a command of another name and list it in an output, or rename a declaration of yours. |
+| `internal_use_case` | A use case that others call has no `route`, so it is not served. Give it a `route` to serve it. |
+| `served_without_access` | An operation is served by a derived command with no `access`, so nothing checks who calls it. When some use case of the spec, or of one it extends, declares an `access`, or a sink has `options.auth`, there is a note for each, at its use case, or at the entry of `commands` for a derived command of an extended spec. When nothing speaks of access or auth there is one, at the output, naming the operations. Say the `access` of the use case: `{ "public": true }` where anyone may call it. |

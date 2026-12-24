@@ -52,6 +52,22 @@ function collapseBlankLines(text: string): string {
 		.join("");
 }
 
+/**
+ * TypeScript reads a line that starts with `@` as a tag, inside a fence too
+ * (a decorator in an example), which cuts the summary there: what it took for
+ * tags goes back until the fence closes.
+ */
+function wholeSummary(info: ExportInfo): Pick<ExportInfo, "summary" | "tags"> {
+	let summary = info.summary.trim();
+	const tags = [...info.tags];
+	while ((summary.match(/^```/gm)?.length ?? 0) % 2 === 1) {
+		const cut = tags.shift();
+		if (!cut) break;
+		summary += `\n@${cut.name}${cut.text}`;
+	}
+	return { summary, tags };
+}
+
 function renderExport(
 	info: ExportInfo,
 	entry: { specifier: string; tier: Tier },
@@ -63,8 +79,9 @@ function renderExport(
 		`*${info.kind}* · tier: ${entry.tier} · \`import ${typeOnly ? "type " : ""}{ ${info.name} } from "${entry.specifier}"\``,
 		"",
 	];
-	if (info.summary.trim()) lines.push(info.summary.trim(), "");
-	const tag = (name: string) => info.tags.filter((t) => t.name === name);
+	const { summary, tags } = wholeSummary(info);
+	if (summary) lines.push(summary, "");
+	const tag = (name: string) => tags.filter((t) => t.name === name);
 
 	const params = tag("param");
 	if (params.length) {

@@ -1,7 +1,8 @@
 import * as core from "@afora/core";
+import { completeSpec } from "../complete";
 import { BANNER, type GeneratedFile, InvalidSpecError } from "../generate";
 import { parseField, parseFields } from "../model";
-import { normalizeSpec } from "../normalize";
+import { normalizeComplete } from "../normalize";
 import { scopeOf } from "../scope";
 import { isObject } from "../spec/field";
 import {
@@ -11,7 +12,7 @@ import {
 	type Spec,
 	type SpecIssue,
 } from "../spec/types";
-import { validateSpec } from "../validate";
+import { issuesOfComplete } from "../validate";
 import { DeclarationBuilder, Unbuildable } from "./build";
 import { keyOf, type Planned, plan, Unplannable } from "./plan";
 import { RUNTIME_SOURCE } from "./runtime-source";
@@ -68,12 +69,14 @@ interface Target {
  */
 export function generateValidators(
 	spec: Spec,
-	extended: Readonly<Record<string, ResolvedSpec>> = {},
+	given: Readonly<Record<string, ResolvedSpec>> = {},
 	options: ValidatorsOptions = {},
 ): ValidatorsResult {
-	const invalid = validateSpec(spec, extended, options);
+	const complete = completeSpec(spec, given, options);
+	const invalid = issuesOfComplete(complete, options);
 	if (invalid.length > 0) throw new InvalidSpecError(invalid);
-	const normalized = normalizeSpec(spec, extended);
+	const { extended } = complete;
+	const normalized = normalizeComplete(complete.spec as Spec, extended);
 	const scope = scopeOf(
 		normalized as unknown as Record<string, unknown>,
 		extended,

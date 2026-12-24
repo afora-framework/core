@@ -17,6 +17,7 @@ import {
 	index as pgIndex,
 	pgTable,
 	text as pgText,
+	uniqueIndex as pgUniqueIndex,
 } from "drizzle-orm/pg-core";
 import {
 	integer,
@@ -25,9 +26,12 @@ import {
 	index as sqliteIndex,
 	sqliteTable,
 	text as sqliteText,
+	uniqueIndex as sqliteUniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { snakeCaseOf } from "./migrate";
+import { uniqueNameOf } from "./names";
 import { entityNameOf } from "./provider";
+import { scopeOfTable } from "./scope-registry";
 
 /** The SQL dialects `drizzleTableOf` builds a table for. */
 export type DrizzleDialect = "sqlite" | "postgres";
@@ -62,6 +66,14 @@ export interface DrizzleTableOptions<Dialect extends DrizzleDialect> {
 	 * its `orderBy` key.
 	 */
 	readonly indexes?: Readonly<Record<string, DrizzleTableIndex>>;
+	/**
+	 * The key of the `scope` of the repository, when it has one. Each unique
+	 * key of the entity other than the id and the scope key itself is then
+	 * unique together with it, as a unique index on both columns
+	 * (`<table>_<scope column>_<column>_unique`), instead of alone; the id
+	 * stays unique in the whole table. Without `scope` nothing changes.
+	 */
+	readonly scope?: string;
 	/**
 	 * The SQL name of the column of the schema version, for an entity
 	 * declared with `schemaVersion`. Defaults to `schema_version`, as the
@@ -266,6 +278,12 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 	);
 	const fields = typed.blueprint?.properties ?? {};
 	const unique = new Set(typed[EntityUniqueKeys] ?? []);
+	const scope = options.scope;
+	if (scope !== undefined && !(scope in properties))
+		invalid(`The scope "${scope}" is not a key of ${entityName}.`);
+	/** Whether the uniqueness of `key` holds within the scope, not in the table. */
+	const scoped = (key: string) =>
+		scope !== undefined && key !== "id" && key !== scope;
 	const identity = new Set<string>(ENTITY_IDENTITY_KEYS);
 	const serial = typed[EntityIdStrategy]?.generatedBy === "database";
 
@@ -333,7 +351,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 				key === "version" ||
 				(!identity.has(key) && schema.readOnly !== true && required.has(key));
 			if (notNull) column = column.notNull();
-			if (unique.has(key)) column = column.unique();
+			if (unique.has(key) && !scoped(key)) column = column.unique();
 			return column;
 		});
 	}
@@ -352,6 +370,15 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 	for (const key of Object.keys(overrides)) {
 		if (!(key in columns))
 			invalid(`The override of "${key}" is not a key of ${entityName}.`);
+		if (
+			unique.has(key) &&
+			scoped(key) &&
+			(overrides[key] as { config?: { isUnique?: boolean } }).config
+				?.isUnique === true
+		)
+			invalid(
+				`The override of "${key}" is unique in the whole table, but ${entityName} is scoped by "${scope}": leave it without .unique(), its unique index is on ("${scope}", "${key}").`,
+			);
 	}
 
 	const indexes = Object.entries(options.indexes ?? {});
@@ -375,17 +402,81 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 				);
 		}
 	}
-	const extra = (table: Record<string, unknown>) =>
+	const declaredIndexes = (table: Record<string, unknown>) =>
 		indexes.map(([name, { where, orderBy }]) => {
 			const make = dialect === "postgres" ? pgIndex : sqliteIndex;
-			const keys = [...where, ...(orderBy === undefined ? [] : [orderBy])];
-			return make(`${tableName}_${snakeCaseOf(name)}`).on(
-				...(keys.map((key) => table[key]) as [never, ...never[]]),
+			const equal = where.map((key) => table[key]);
+			const indexName = `${tableName}_${snakeCaseOf(name)}`;
+			if (dialect !== "postgres" || orderBy === undefined)
+				return make(indexName).on(
+					...([
+						...equal,
+						...(orderBy === undefined ? [] : [table[orderBy]]),
+					] as [never, ...never[]]),
+				);
+			// The order the provider asks for, so that the index serves it.
+			return pgIndex(indexName).on(
+				...(equal as [never, ...never[]]),
+				...(orderedColumns(table[orderBy], table.id) as never[]),
 			);
 		});
+	const scopedUnique = (table: Record<string, unknown>) =>
+		scope === undefined
+			? []
+			: [...unique].filter(scoped).map((key) => {
+					const make =
+						dialect === "postgres" ? pgUniqueIndex : sqliteUniqueIndex;
+					const [first, second] = [table[scope], table[key]] as {
+						name: string;
+					}[];
+					return make(
+						uniqueNameOf(tableName, [
+							(first as { name: string }).name,
+							(second as { name: string }).name,
+						]),
+					).on(...([first, second] as [never, never]));
+				});
+	const extra = (table: Record<string, unknown>) => [
+		...declaredIndexes(table),
+		...scopedUnique(table),
+	];
 	const table =
 		dialect === "postgres"
 			? pgTable(tableName, columns, extra as never)
 			: sqliteTable(tableName, columns, extra as never);
+	if (scope !== undefined) scopeOfTable.set(table, scope);
 	return table as DrizzleTableOf<Dialect>;
+}
+
+/** Whether a Postgres column is text, which `COLLATE "C"` applies to. */
+const isPgText = (column: unknown): boolean =>
+	/^Pg(Text|Varchar|Char)/.test((column as { columnType: string }).columnType);
+
+/**
+ * The tail of a Postgres index that serves an `orderBy` as the provider asks
+ * for it (`orderOf` in provider.ts): the key ascending with missing values
+ * first (read backwards it is descending with them last), then the id. Text
+ * is bytewise, `COLLATE "C"`, as in the query; other types carry no
+ * collation. A collated key is an expression, whose order drizzle-kit writes
+ * as it is given.
+ */
+function orderedColumns(key: unknown, id: unknown): unknown[] {
+	const ordered = (column: unknown) =>
+		(column as { asc(): { nullsFirst(): unknown } }).asc().nullsFirst();
+	// `.op()` writes the collation as the operator class of the column, which
+	// drizzle-kit reads back as the same index; a `sql` expression would read
+	// back as a plain column, and `push` would drop and recreate it on each run.
+	const head = isPgText(key)
+		? (ordered(key) as { op(value: string): unknown }).op(
+				'COLLATE "C" ASC NULLS FIRST',
+			)
+		: ordered(key);
+	// The key can be the id itself (the same column object): once is enough.
+	if (key === id) return [head];
+	return [
+		head,
+		isPgText(id)
+			? (id as { op(value: string): unknown }).op('COLLATE "C"')
+			: id,
+	];
 }

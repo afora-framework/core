@@ -3,8 +3,11 @@
  * does not do what its author meant. They never make a spec invalid:
  * `validateSpec` and its exit codes ignore them.
  */
+import { genericUseCase } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
-import type { CodegenOptions, ResolvedSpec, SpecIssue } from "./spec/types";
+import { tenantContextsOf } from "./repository-scope";
+import { scopeOf } from "./scope";
+import type { ResolvedSpec, SpecIssue } from "./spec/types";
 
 type Json = Record<string, unknown>;
 
@@ -75,16 +78,70 @@ function useCaseOf(
 	return undefined;
 }
 
+/** What a call of a use case does, as far as its steps show it. */
+interface Effects {
+	/** Whether what it answers may come from a `find`. */
+	readonly reads: boolean;
+	/** The first write, with the use case called for it when it is another. */
+	readonly write?: string;
+	/** The first check on a value a `find` read that a write follows. */
+	readonly race?: { readonly ensure: string; readonly write: string };
+}
+
 /**
- * The first check on a value a `find` read that a write follows, in the
- * steps of a use case: `undefined` when there is none.
+ * The effects of each use case, read once however many call it, following
+ * each `call` to a use case of steps or a standard one. What code does is
+ * not known, and a use case that calls itself adds nothing.
  */
-function readThenWrite(
+function effectsFinder(
+	find: (name: string) => Json | undefined,
+): (name: string) => Effects {
+	const known = new Map<string, Effects>();
+	const effectsOf = (name: string): Effects => {
+		const found = known.get(name);
+		if (found !== undefined) return found;
+		known.set(name, { reads: false });
+		const useCase = find(name);
+		const { implementation, dependencies, generic } = useCase ?? {};
+		let effects: Effects = { reads: false };
+		if (typeof generic === "string") {
+			const actions = genericUseCase(generic)?.actions ?? [];
+			const write = WRITE_STEPS.find((kind) => actions.includes(kind));
+			effects = {
+				reads: actions.some((action) => action.startsWith("find")),
+				...(write === undefined ? {} : { write }),
+			};
+		} else if (
+			isObject(implementation) &&
+			Array.isArray(implementation.steps)
+		) {
+			effects = effectsOfSteps(implementation.steps, (key) => {
+				const called = isObject(dependencies) ? dependencies[key] : undefined;
+				return typeof called === "string"
+					? { name: called, ...effectsOf(called) }
+					: undefined;
+			});
+		}
+		known.set(name, effects);
+		return effects;
+	};
+	return effectsOf;
+}
+
+/** The effects of `steps`; `callOf` gives those of the dependency a `call` names. */
+function effectsOfSteps(
 	steps: readonly unknown[],
-): { readonly ensure: string; readonly write: string } | undefined {
+	callOf: (key: string) => (Effects & { readonly name: string }) | undefined,
+): Effects {
 	// The names bound to what a find read, or to a value made from it.
 	const read = new Set<string>();
 	let check: string | undefined;
+	let first: string | undefined;
+	let race: Effects["race"];
+	const wrote = (write: string): void => {
+		first ??= write;
+		if (check !== undefined) race ??= { ensure: check, write };
+	};
 	for (const step of steps) {
 		if (!isObject(step)) continue;
 		if (typeof step.find === "string") {
@@ -106,8 +163,19 @@ function readThenWrite(
 		}
 		const write = WRITE_STEPS.find((kind) => Object.hasOwn(step, kind));
 		if (write !== undefined) {
-			if (check !== undefined) return { ensure: check, write };
+			wrote(write);
 			continue;
+		}
+		const called =
+			typeof step.call === "string" ? callOf(step.call) : undefined;
+		if (called !== undefined) {
+			const through = (what: string) =>
+				what.includes(" in ") ? what : `${what} in "${called.name}"`;
+			if (called.race !== undefined) {
+				race ??= { ...called.race, write: through(called.race.write) };
+			}
+			if (called.write !== undefined) wrote(through(called.write));
+			if (called.reads && typeof step.as === "string") read.add(step.as);
 		}
 		// A value made from what was read is still what was read.
 		if (typeof step.as === "string") {
@@ -117,37 +185,83 @@ function readThenWrite(
 			}
 		}
 	}
-	return undefined;
+	return {
+		reads: read.size > 0,
+		...(first === undefined ? {} : { write: first }),
+		...(race === undefined ? {} : { race }),
+	};
 }
 
 /**
- * The warnings of `input`, never throwing. One rule so far,
- * `read_then_write_without_transaction`: a use case of steps that checks a
- * value a `find` read (with an `ensure` other than `exists` or `absent`,
- * and not an `equals` or `notEquals` against `$context`, an owner check)
- * and then writes, held by a command without `transaction: true`, where two
- * concurrent calls can both pass the check. It looks only at the steps of
- * the use case itself, not into a `call`ed use case or a `run` function. Its path is the operation of
- * the command: `commands.<Name>.useCases.<operation>`.
+ * `tenant_from_header`: an operation that reaches a scoped repository, served
+ * by a sink whose `context.headers` gives the context key of the scope, when
+ * the `access.context` of the use case does not give it from the caller.
+ * Whoever sends the request then chooses the tenant. It is right behind a
+ * gateway that sets the header, so it is a warning.
  */
-export function specWarnings(
+function tenantsFromHeaders(
+	input: Json,
+	extended: Readonly<Record<string, ResolvedSpec>>,
+): SpecIssue[] {
+	if (!isObject(input.outputs)) return [];
+	const scope = scopeOf(input, extended, []);
+	const warnings = new Map<string, SpecIssue>();
+	for (const [output, spec] of Object.entries(input.outputs)) {
+		if (!isObject(spec) || !Array.isArray(spec.pipe)) continue;
+		const headers = new Map<string, unknown>();
+		for (const stage of spec.pipe) {
+			const options = isObject(stage) ? stage.options : undefined;
+			const context = isObject(options) ? options.context : undefined;
+			if (!isObject(context) || !isObject(context.headers)) continue;
+			for (const entry of Object.entries(context.headers))
+				headers.set(...entry);
+		}
+		if (headers.size === 0 || !Array.isArray(spec.commands)) continue;
+		for (const command of spec.commands) {
+			const held = scope.decls.get(String(command));
+			if (held?.kind !== "command" || !isObject(held.spec.useCases)) continue;
+			for (const [operation, name] of Object.entries(held.spec.useCases)) {
+				const useCase = scope.decls.get(String(name));
+				if (useCase?.kind !== "useCase") continue;
+				const { access } = useCase.spec;
+				const filled =
+					isObject(access) && isObject(access.context) ? access.context : {};
+				const key = [...tenantContextsOf(useCase, scope)].find(
+					(found) => headers.has(found) && !Object.hasOwn(filled, found),
+				);
+				const path = ["commands", held.name, "useCases", operation];
+				if (key === undefined || warnings.has(path.join("."))) continue;
+				warnings.set(path.join("."), {
+					path,
+					code: "tenant_from_header",
+					message: `"${useCase.name}" works in the tenant of the context key "${key}", which "${output}" takes from the header "${headers.get(key)}", so whoever sends the request chooses the tenant. Take it from the token: set "access": { "context": { "${key}": "claims.${key}" } } on "${useCase.name}", with the claim that holds it. Keep the header only behind a gateway that always sets it.`,
+				});
+			}
+		}
+	}
+	return [...warnings.values()];
+}
+
+/** The warnings of a complete spec, as `specWarnings` documents them; never throws. */
+export function warningsOf(
 	input: unknown,
-	extended: Readonly<Record<string, ResolvedSpec>> = {},
-	_options: CodegenOptions = {},
+	extended: Readonly<Record<string, ResolvedSpec>>,
 ): SpecIssue[] {
 	const warnings: SpecIssue[] = [];
 	try {
+		if (isObject(input)) warnings.push(...tenantsFromHeaders(input, extended));
+	} catch {
+		// As below.
+	}
+	try {
 		if (!isObject(input) || !isObject(input.commands)) return warnings;
+		const effectsOf = effectsFinder((name) => useCaseOf(input, extended, name));
 		for (const [command, spec] of Object.entries(input.commands)) {
 			if (!isObject(spec) || spec.transaction === true) continue;
 			if (!isObject(spec.useCases)) continue;
 			for (const [operation, name] of Object.entries(spec.useCases)) {
 				if (typeof name !== "string") continue;
-				const useCase = useCaseOf(input, extended, name);
-				const implementation = useCase?.implementation;
-				if (!isObject(implementation)) continue;
-				if (!Array.isArray(implementation.steps)) continue;
-				const found = readThenWrite(implementation.steps);
+				const found = effectsOf(name).race;
 				if (found === undefined) continue;
 				warnings.push({
 					path: ["commands", command, "useCases", operation],

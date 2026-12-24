@@ -122,6 +122,7 @@ describe("event policies: validation", () => {
 		expect(validateSpec(live)).toEqual([]);
 		expect(Value.Check(specSchema, live)).toBe(true);
 		expect(catalog().policies).toEqual([
+			{ name: "outboxEvents", builtin: true },
 			{ name: "publishEvents", builtin: true },
 		]);
 	});

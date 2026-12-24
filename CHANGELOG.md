@@ -1,5 +1,88 @@
 # Changelog
 
+## 27.2.0-beta.1 — 2026-12-19
+
+The first beta of 27.2. A repository can keep the rows of each tenant apart, the events of a command can be stored with its change and delivered afterwards, an `afora.json` leaves out what its declarations already say and has a name collision repaired on write, and one command sets up an agent. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 do not have to change; what behaves differently comes first.
+
+### What behaves differently from 27.1
+
+- **`afora init` installs packages.** It uses the network, may change `package.json` and the lockfile, and exits `1` when the install fails. `--no-install` keeps what it did before. Without `--agent` it sets up the clients whose files it finds.
+- **`afora_docs` with `name` answers Markdown** with a front matter, not a JSON object. A client that parsed that result as JSON reads the front matter now; the list and `search` are still JSON (#464).
+- **`validateSpec` refuses more in the `where` of `list`:** the key of `owner`, a sensitive key, `limit` and `offset` (`invalid_generic_option`). The use case already refused them when it was declared (#465).
+- **A spec may get a warning it did not have.** `read_then_write_without_transaction` follows a `call` into a use case of steps or a standard one. A warning never changes the exit code (#466).
+- **A write of the MCP server may rename a new repository** whose name collides, and says so under `repaired`; one that finds the spec file changed on disk during the call writes nothing (#464).
+- **On Postgres, `drizzle-kit generate` may write a new index** for a table of `drizzleTableOf` with an `orderBy` in its `indexes`. A database keeps the old index until you recreate it ([how](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres)).
+
+### Tenants
+
+- `repositoryOf` takes `scope: { key, context }`, the key of the entity that holds the tenant and the context key that gives it (#352). Every read gives only the rows of the tenant of the call, `findById` included; `create` fills the key; `update`, `delete`, `restore` and `increment` throw the new `TenantMismatch` for a row of another tenant; unique keys (but `id`) hold inside each tenant. Use cases, steps, transactions and methods written by hand get the same repository. See [Tenants](docs/repositories.md#tenants) and the [recipe](docs/recipes/tenant-uniqueness.md), rewritten around `scope`.
+- A use case that depends on a scoped repository must declare the context key, or throws `InvalidUseCaseDeclaration`. The standard use cases declare it themselves, do not take the key as input, and refuse an `owner` on the key of the scope from another context key. Outside a call, or with a tenant that is an empty text or one a database may not store as it is, a scoped repository throws the new `RepositoryScopeRequired`.
+- What surrounds the repository keeps the tenants apart too (#352). A refused `delete` touches none of the children of the row. A repository given in place of a scoped one (`execute`, `replace`, `app.with`) must have the same scope, on every path of its relations. `this.provider` gives a class only what the scope holds, and `app.migrate` goes through the scoped repository of an entity that also has one without a scope.
+- `afora.json`: a repository takes `scope`, generated, given by `describe()` and extracted back (#352). The validator refuses what the core refuses, with the codes `invalid_scope`, `unknown_scope_key` and `missing_scope_context`, and an option of a standard use case that would set the tenant. The new warning `tenant_from_header` says when a sink lets the client choose the tenant. The tables generated for `@afora/drizzle` have the scope, and `afora_project` shows it and lists it in `drift`. See [Tenants in afora.json](docs/afora-json.md#tenants).
+- `@afora/drizzle` (SQLite and Postgres) has `capabilities.scopes`. Unique keys get a composite unique index, from `drizzleTableOf({ scope })` and `migrate`; `update`, `remove` and `increment` check the tenant in their own statement. A repository without a `scope` keeps its indexes and SQL. See [Scoped repositories](packages/drizzle/README.md#scoped-repositories).
+- `@afora/dynamodb` has `capabilities.scopes`. The markers of unique values include the tenant, which the condition of each write checks. A repository without a `scope` writes the same items as before; one with data that becomes scoped needs `app.migrate({ mode: "apply" })`, and refuses its writes and its reads by a unique key until then. See [Tenants](packages/dynamodb/README.md#tenants) in its README.
+- For a provider of your own: `RepositoryContext.scope`, and `ProviderCapabilities.scopes`, which a scoped repository needs and `inMemoryProvider` has. `providerContract` runs the cases for a provider that advertises it, and `app.start()` refuses a provider made on start (`providerFrom`) that does not. `UseCaseTargetInfo.scope` gives the scope to use case plugins. All additive.
+
+### Events stored with the change, and delivered
+
+All of it is experimental, and the new exports come from `@afora/core/experimental`.
+
+- `outboxEvents({ publisher, topic, events?, handle?, queue? })` is an event policy that stores the events of a call in its transaction, to be published later (#334). A call that rolls back stores nothing, and one that commits cannot lose its events. The command needs `transaction: true`, and the repository of deliveries the provider of its other repositories; a provider without transactions, such as `@afora/dynamodb`, is refused (`InvalidCommandDeclaration`). See [Event policies](docs/commands.md#event-policies) and the recipe [Events that survive a crash](docs/recipes/outbox.md).
+- `applicationOf({ delivery: { repository, retention?, queues? } })` says where deliveries are stored; `Delivery`, `DeliveryIndexes` and `deliveriesOf` are the entity, its index and its repository. `extends` inherits it, and `app.describe().delivery` gives it. Its repository cannot have a `scope`, as it holds the deliveries of every tenant, and `app.with` refuses to replace it: `testApplicationOf` gives an application a store of its own.
+- `app.deliveries` publishes what was stored (#484): `drain()` makes one pass, for a cron or a function, and `start()` works in the background of a process that stays up. Nothing runs until one is called. A delivery runs at least once: it is claimed for 5 minutes, tried up to 10 times with a growing wait, then kept as dead until `retry(id)` or `discard(id)`. The events of one call keep their order, and each queue runs up to 5 at once per process, unless `delivery.queues` says otherwise. See [Deliveries](docs/deliveries.md).
+- `app.stop()` stops that worker first and waits up to 25 seconds for what it runs, then closes the providers; meanwhile `app.deliveries.start()` and `drain()` throw. An application without a `delivery` stops as before.
+- A publisher gets a third argument, `{ id, attempt }` (`PublishedDelivery`), with an event that comes from a stored delivery, and throws `DeliveryRejected` for one that can never be published. The type `IEventPublisher` is unchanged, so a publisher written before still compiles.
+- `eventPolicyOf` takes `inTransaction(events, info, options)`, which runs after the use case and before the commit, with `info.deliveries` to store deliveries. A failure rolls the call back. `execute` applies no policy, so it does not run it.
+- `afora.json` has the top-level `delivery` (`{ "provider"?, "retention"?, "queues"? }`), and a command can name `outboxEvents`. New issue codes: `delivery_conflict`, `invalid_delivery`, `missing_delivery` and `policy_requires_transaction`. See [Event policies and publishers](docs/afora-json.md#event-policies-and-publishers).
+- Each attempt writes a log line (`delivery-done`, `delivery-failed`, `delivery-dead`...) and, with a `trace`, makes a span `delivery <kind> <target>`. Neither holds the payload. A stored row that cannot be read is logged, and the rest of its queue goes on.
+- `deliveryContract` runs the deliveries over a provider of your own. The in-memory, Drizzle (SQLite and PGlite) and DynamoDB providers pass it.
+
+### A spec that says less and repairs itself
+
+- `afora.json` may leave out the `actions` and `relations` of a repository, the `commands` of an output, and the entries of its `statuses` whose exception has a `status` (new, 400 to 599). The command line, `@afora/codegen` and `@afora/mcp` derive them when they read the spec; the file stays as written. Over the specs of the agent-built evaluation that is about 16.7% of the tokens of a spec, 6.6% when its commands are written. A spec valid in 27.1 derives nothing and generates the same code. See [What you can leave out](docs/afora-json.md#what-you-can-leave-out) (#466).
+- An output with no `commands` serves the use cases no command holds, and only those, so removing a declared command may publish the use cases it held. [Notes](docs/reference/spec-issue-codes.md#notes) say what is served and left out; `served_without_access` names the operations with no `access`, and `"access": { "public": true }` silences it. `check`, `generate` and `dev` print the notes with the warnings, and the MCP tools answer them as `notes` (#466).
+- An issue may carry `fix`, a JSON Patch with a `safety` of `"safe"` or `"review"`. The first is for `name_collision`: a repository that shares its name with another declaration becomes `<Name>Repository`, with every reference to it; routes, operation ids and stored names do not change. `afora_spec_write` and `afora_spec_upsert` apply the safe fixes and answer them under `repaired`. A declaration the project already has is never renamed, and a spec that is still invalid is not written. See [Fixes](docs/reference/spec-issue-codes.md#fixes) (#464).
+- In code, from `@afora/codegen`: `deriveSpec` gives the complete spec, where each value came from and the notes; `checkSpec` gives it with its issues and warnings in one pass; `repairSpec(spec, issues)` applies the safe fixes without changing its input; `loadSpec` takes the catalogs. A provider of the catalog may say `"isolatesTransactions": true`, so that a derived command that needs a transaction gets one. See [the README](packages/codegen/README.md#api) (#464, #466).
+- Issues, warnings and fixes on a derived value are told at the declaration it came from, and `invalid_commands` lists the declared commands. `afora dev` prints the warnings and the notes when they change, as `warning` events with `--json` (#466).
+
+### Setting up an agent
+
+- `bunx @afora/cli init` sets up an agent in one command. It finds the client by its files (`CLAUDE.md`, `AGENTS.md`, `.cursor`, `.codex`), writes its MCP entry, its instructions and the `afora:check` script, then installs `@afora/core`, `typebox`, `@afora/cli` and `@afora/mcp` with the package manager of the project. Several clients found are all set up, or asked about in a terminal. No other command of `afora` installs, and `afora-codegen init` detects the client but installs nothing. See [`afora init`](docs/cli.md#afora-init).
+- `init --agent codex` is new: the MCP entry goes in `.codex/config.toml`, merged as text so that its keys, comments and layout stay, and the instructions in `AGENTS.md`.
+- The MCP entry runs `npx` on a machine without Bun, and `bunx` otherwise. An empty folder also gets a `tsconfig.json` and `typescript`, so that the first `generate` type-checks. A later run completes an install that failed or was skipped, and keeps the application an earlier `--app` gave.
+- `init` writes each file whole or not at all and edits JSON as text, so the rest of the file keeps its bytes. It refuses a file that is not UTF-8, cannot be written, changed while it ran, or whose `afora:begin` and `afora:end` markers are not one pair. An `afora` entry keeps its `env` and `type`, also with `--force`. `--dry-run` prints what it would set and run, not the whole file.
+- The instructions an agent gets are seven lines that say which call to make, the same in the MCP server, `CLAUDE.md`, `AGENTS.md`, the Cursor rule and the `llms.txt` of `@afora/mcp` (`AGENT_INSTRUCTIONS` of `@afora/codegen`). Running `init` again replaces the block that 27.1 wrote.
+
+### Working through the MCP server
+
+- `afora_docs` takes `need`, what you want to do in a few words, and answers one or two cards: a rule and an `afora.json` fragment of about 300 tokens. The fragment has the names of the project's spec where they fit and the result stays valid, and keeps what the spec says; else it is the one of the documentation, with the reason. A need no card is about gets none (#465).
+- The documentation has 27 cards, each on the page that covers its topic. A test merges every fragment over one base spec and validates it, so a card that names an option that no longer exists fails CI. `cardsOf` in `@afora/mcp` reads them (#465).
+- `afora_docs` with `name` takes a section (`auth#tokens-and-sessions`) and gives that section only; an unknown one is an error that lists them. `search` adds `sections` to each page (#465).
+- `afora_spec_write` and `afora_spec_upsert` with `generate: true` answer a `receipt`: the routes with their access and owner, the transactions, the 409s of unique keys and the masked keys the spec declares, the warnings and notes that remain, and `next`, `"done"` or the step left. The `typecheck` of a generation says `uncovered: true` when the tsconfig includes none of the generated files. See [the README](packages/mcp/README.md#tools-in-detail) (#464).
+- `afora_spec_read` is the first tool listed, and its description says to start there. With `derived: true` it gives the complete spec and where each derived value came from (#466). `afora_spec_write` adds a `hint` when only one declaration changed, which `afora_spec_upsert` does without the whole spec.
+- The prompts `afora:new` and `afora:change` are served; clients that list prompts show them as commands.
+- Tool results and the resources `afora://spec/schema` and `afora://catalog` are JSON with no indentation. By the estimate of the context budget, the schema goes from about 39,800 to 18,600 tokens and the catalog from 8,700 to 6,000, new fields included. In code mode, a tool that answers a text gives the code the text (#464).
+- The tools that write take turns on a project, so calls sent in parallel each keep what the others wrote.
+
+### Fixes and smaller changes
+
+- `app.start()` called while `app.stop()` is under way waits for it and starts the application again. It resolved with `app.started` true and the provider closed, so every call threw `ApplicationNotStarted`. A `stop()` called while the application starts now leaves `app.started` false.
+- `@afora/drizzle`: on Postgres, the index of `drizzleTableOf` for an `indexes` entry with `orderBy` matches the order the provider reads (`COLLATE "C"` on text, `ASC NULLS FIRST`, then `id`), so a `findMany` it serves no longer sorts its whole result; a descending one still sorts the rows tied on the key.
+- `@afora/dynamodb`: a page whose filter few rows match takes fewer requests. See its [CHANGELOG](packages/dynamodb/CHANGELOG.md).
+- `afora_spec_remove` answers that there is no such declaration for a name every object has, such as `toString`, instead of saying it was removed.
+- A `suggestion` for a very long name costs time in proportion to its length, not to its square.
+- The docs say when the events of a command are drained: inside the transaction, as soon as the use case ends. They are still handled only after the commit.
+
+### For contributors: a conformance suite
+
+- `tests/conformance/` holds cases for what a spec gives, as JSON data any runner can read: a spec, an operation, an input and the expected value or issues (`code` and `path`, never the message). `bun run test:conformance` runs them against `@afora/core`, and so does CI. It covers the Std properties and blueprints, with every issue `code` of the core, and a first set of cases for records; steps, standard use cases, routes and events are not covered yet. See [Conformance suite](docs/conformance.md).
+
+### The agent-built evaluation
+
+- The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5), with version 2 of the checks. On brief 2 it held every invariant in 15 of 15 runs, where afora did in 14 of 15; on brief 3 in 0 of 15, where afora did in 14 of 15, with undeclared keys its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
+- `--context cold` measures [a cold start](examples/agent-built/README.md#a-cold-start), with only the instructions of the MCP server (#462). Its target is not measured yet. Each run records its commit and whether the server repairs specs.
+- A tool input that does not parse, or does not match the schema of its tool, is answered with an error and the run goes on; before, one that did not parse ended the run (#441). Each run records the version of its harness, and no published run was scored again.
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 The third release candidate of 27.1. It fixes what could lose or change stored data in transactions, `app.migrate` and `increment`, and bugs of sign-in, HTTP, the MCP server and Stripe. One declaration of the public API changes: `generation` of a session is sensitive. A database that `app.migrate` changed with `migrations: "apply"` may need a repair: see "To repair" below.

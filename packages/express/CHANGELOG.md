@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.2.0-beta.1 — 2026-12-19
+
+A candidate of 27.2.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 See the [root CHANGELOG](../../CHANGELOG.md) for what changed in `@afora/core`.

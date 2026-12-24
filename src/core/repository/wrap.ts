@@ -32,7 +32,9 @@ const HANDLED = new Set<PropertyKey>([
 type Callable = (...args: unknown[]) => unknown;
 
 /** The members of `provider` and of its prototypes, but not of `Object.prototype`. */
-function membersOf(provider: object): Map<PropertyKey, PropertyDescriptor> {
+export function membersOf(
+	provider: object,
+): Map<PropertyKey, PropertyDescriptor> {
 	const members = new Map<PropertyKey, PropertyDescriptor>();
 	for (
 		let current: object | null = provider;

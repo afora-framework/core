@@ -13,9 +13,13 @@ import {
 	ListToolsRequestSchema,
 	ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { cardList } from "./docs";
 import { ToolError } from "./extract";
-import { GUIDE } from "./guide";
+import { guideOf } from "./guide";
+import { instructionsOf } from "./instructions";
+import { servePrompts } from "./prompts";
 import { openProject, type Project } from "./spec-file";
+import { renderResult } from "./text-result";
 import { tools } from "./tools";
 
 export interface ServerOptions {
@@ -45,7 +49,7 @@ const RESOURCES = [
 		name: "afora.json JSON Schema",
 		description: "The JSON Schema of afora.json (version 1).",
 		mimeType: "application/json",
-		read: () => JSON.stringify(specSchema, null, 2),
+		read: () => JSON.stringify(specSchema),
 	},
 	{
 		uri: "afora://catalog",
@@ -53,7 +57,7 @@ const RESOURCES = [
 		description:
 			"Std properties and their `with` options, record plugins, reserved keys and repository rules, read from @afora/core.",
 		mimeType: "application/json",
-		read: () => JSON.stringify(catalog(), null, 2),
+		read: () => JSON.stringify(catalog()),
 	},
 	{
 		uri: "afora://spec/guide",
@@ -61,17 +65,9 @@ const RESOURCES = [
 		description:
 			"A short guide to writing afora.json: workflow, shape, fields and the rules the validator enforces.",
 		mimeType: "text/markdown",
-		read: () => GUIDE,
+		read: () => guideOf(cardList()),
 	},
 ] as const;
-
-/** What every client is told on connecting. */
-const INSTRUCTIONS =
-	"Works on one afora project. Read afora://spec/guide first: the workflow and the rules. To build: afora_catalog, afora_spec_read, afora_spec_upsert one declaration at a time (or afora_spec_write), afora_spec_validate, afora_generate; afora_schema gives the JSON Schema of a declaration. afora_project maps what exists and afora_docs serves the documentation of this version. Never edit the generated files; change the spec.";
-
-/** Added when the server reads an application (`--app`): stay in code. */
-const CODE_PROJECT =
-	" This project is written in code (--app): to add to it, write TypeScript, in its style, not a spec, and do not create an afora.json; afora_project shows what it has.";
 
 /**
  * An MCP server for the project: tools to read, edit, validate and generate
@@ -93,11 +89,12 @@ export async function createServer(
 	const server = new Server(
 		{ name: "afora", version: "0.0.1" },
 		{
-			capabilities: { tools: {}, resources: {} },
-			instructions:
-				INSTRUCTIONS + (project.app === undefined ? "" : CODE_PROJECT),
+			capabilities: { tools: {}, resources: {}, prompts: {} },
+			instructions: instructionsOf(project.app !== undefined),
 		},
 	);
+
+	servePrompts(server, project.app !== undefined);
 
 	server.setRequestHandler(ListToolsRequestSchema, async () => ({
 		tools: tools.map((tool) => ({
@@ -132,7 +129,7 @@ export async function createServer(
 					{ ...project, signal },
 				);
 				return {
-					content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+					content: [{ type: "text", text: renderResult(result) }],
 				};
 			} catch (error) {
 				const message =

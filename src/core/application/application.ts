@@ -17,6 +17,7 @@ import {
 	verifyCommand,
 } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
+import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import {
 	EntityIdStrategy,
 	EntitySettings,
@@ -80,6 +81,7 @@ import { RepositoryDeleteRestricted } from "../repository/exceptions";
 import { providerDescriptionOf } from "../repository/provider";
 import { assertGeneratedIds, isRepository } from "../repository/repository";
 import {
+	assertScopes,
 	bindRepository,
 	findState,
 	inspectRepository,
@@ -92,6 +94,7 @@ import {
 	setRepositoryChildren,
 	strictWritesOf,
 } from "../repository/state";
+import { scopeLostBy } from "../repository/tenant";
 import type { ProviderDescription } from "../repository/types/query.interface";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import type { SchemaMigrationOptions } from "../repository/types/schema.interface";
@@ -129,6 +132,7 @@ import {
 	isUseCaseClass,
 	markBoundUseCase,
 } from "../use-case/use-case";
+import { applicationDeliveriesOf, withoutDeliveries } from "./deliveries";
 import {
 	ApplicationAlreadyStarted,
 	ApplicationConflict,
@@ -141,6 +145,14 @@ import {
 	UnregisteredUseCaseDependency,
 } from "./exceptions";
 import { isLock, migrateApplication } from "./migrate";
+import {
+	type ApplicationDelivery,
+	bindOutbox,
+	checkDeliveryReplaced,
+	deliveryDescriptionOf,
+	deliveryOf,
+	setDelivery,
+} from "./outbox";
 import {
 	isProviderSlot,
 	isProviderStorage,
@@ -1304,6 +1316,7 @@ function describeRegistry(
 	traced: boolean,
 	runtime: RuntimeServices | undefined,
 	replaced: Replaced | undefined,
+	delivery: ApplicationDelivery | undefined,
 ): ApplicationDescription {
 	const scope: Scope = {
 		properties: referencesOf(registry, "properties"),
@@ -1474,6 +1487,9 @@ function describeRegistry(
 						Object.entries(publishers).map(([key, from]) => [key, { from }]),
 					),
 				}),
+		...(delivery === undefined
+			? {}
+			: { delivery: deliveryDescriptionOf(delivery) }),
 		...(Object.keys(services).length === 0
 			? {}
 			: {
@@ -1537,6 +1553,7 @@ function describeRegistry(
 								]),
 							),
 						}),
+				...(info.scope === undefined ? {} : { scope: info.scope }),
 				environments: info.environments.map(
 					(environment) => environmentRefs.get(environment) as string,
 				),
@@ -2020,11 +2037,18 @@ export function applicationOf<
 			}
 		}
 	}
+	const delivery = deliveryOf(
+		name,
+		settings.delivery,
+		extended,
+		registry.repositories.values(),
+	);
 	// What it replaces, made by `app.with`: its own and inherited.
 	const replaced = replacedOf(
 		extended,
 		(settings as { readonly [ReplacedKey]?: Replaced })[ReplacedKey],
 	);
+	checkDeliveryReplaced(name, delivery, replaced?.repositories);
 	const replacedEnvironments = new Map<
 		object,
 		Readonly<Record<string, unknown>>
@@ -2047,7 +2071,7 @@ export function applicationOf<
 					environments: replacedEnvironments,
 				};
 	// Use cases, commands and outputs are rebound for a provider, a logger,
-	// publishers or replacements. Repositories are bound for a provider, its
+	// publishers, a delivery or replacements. Repositories are bound for a provider, its
 	// own or one of `providersOf`.
 	const bindsProviders = provider !== undefined || instances.size > 0;
 	// A registered repository that declares parents: the repositories are
@@ -2066,6 +2090,7 @@ export function applicationOf<
 		tracer !== undefined ||
 		runtime !== undefined ||
 		hasPublishers ||
+		delivery !== undefined ||
 		hasServices ||
 		replaced !== undefined;
 
@@ -2287,7 +2312,11 @@ export function applicationOf<
 					events: declared.events,
 					onEventError: declared.onEventError,
 				} as never);
-		if (bindsProviders) verifyCommand(rebuilt);
+		bindOutbox(
+			rebuilt,
+			delivery && (boundByState.get(delivery.state) as object),
+		);
+		if (bindsProviders || delivery !== undefined) verifyCommand(rebuilt);
 		if (hasPublishers) bindPublishers(rebuilt, publishers);
 		boundCommandOf.set(entry.value, rebuilt);
 		commands[entry.name] = rebuilt;
@@ -2322,6 +2351,23 @@ export function applicationOf<
 	const registeredEnvironments = new Set<unknown>(
 		environmentEntries.map((entry) => entry.value),
 	);
+	const deliveries =
+		delivery === undefined
+			? withoutDeliveries(name)
+			: applicationDeliveriesOf({
+					source: name,
+					repository: boundByState.get(delivery.state) as DeliveryRepository,
+					retention: delivery.retentionMs,
+					declared: delivery.queues,
+					publishers,
+					commands: [...registry.commands.values()].map(
+						(entry) => entry.value as AnyCommand,
+					),
+					logger,
+					tracer,
+					runtime,
+					isStopping: () => stops > 0 && (holding > 0 || !started),
+				});
 	const context: ApplicationContext = Object.freeze({
 		name,
 		env(environment: AnyEnvironment) {
@@ -2337,8 +2383,11 @@ export function applicationOf<
 	}) as ApplicationContext;
 
 	let starting: Promise<unknown> | undefined;
-	/** Resolves once every `stop()` that waits for a start let go of what it made. */
-	let stopping: Promise<void> | undefined;
+	/** Resolves once every `stop()` under way let go of what a start made. */
+	let stopping: Promise<unknown> | undefined;
+	/** The `stop()` calls that have not let go yet, and those that have not ended. */
+	let holding = 0;
+	let stops = 0;
 	let started = false;
 	// In strict mode, ends the check of writes once it stops.
 	let leaveStrict: (() => void) | undefined;
@@ -2419,16 +2468,15 @@ export function applicationOf<
 					)
 					.map(([key]) => key),
 			);
-			for (const repository of Object.values(repositories)) {
+			for (const [key, repository] of Object.entries(repositories)) {
+				if (providerOfRepository(repository) !== instance) continue;
 				const inspection = inspectRepository(
 					repository,
 				) as RepositoryInspection;
-				if (
-					providerOfRepository(repository) === instance &&
-					inspection.actions.includes("create")
-				) {
+				if (inspection.actions.includes("create")) {
 					assertGeneratedIds(name, inspection.entity, made);
 				}
+				if (inspection.scope !== undefined) assertScopes(key, made);
 			}
 		}
 		started = true;
@@ -2448,6 +2496,33 @@ export function applicationOf<
 			log?.set(undefined);
 	};
 
+	const stopApplication = async (
+		wasStarting: Promise<unknown> | undefined,
+		end: () => void,
+	) => {
+		try {
+			let closes: (() => Promise<void>)[] = [];
+			let settings: NonNullable<typeof log>["settings"];
+			try {
+				// First, while the providers it marks its deliveries in are open.
+				if (delivery !== undefined) await deliveries.stop();
+				started = false;
+				if (wasStarting) await wasStarting.catch(() => undefined);
+				closes = letGo();
+				// Those of a start that comes while the providers close are its own.
+				settings = log?.settings;
+			} finally {
+				if (--holding === 0) stopping = undefined;
+				end();
+			}
+			await closeAll(closes);
+			await log?.flush(settings);
+			forgetLog();
+		} finally {
+			stops--;
+		}
+	};
+
 	const application = Object.freeze({
 		[Kind]: "application" as const,
 		name,
@@ -2455,6 +2530,7 @@ export function applicationOf<
 		provider,
 		logger: logger ?? silentLogger,
 		context,
+		deliveries,
 		...(logger ? { [ApplicationLoggerKey]: logger } : {}),
 		...(tracer ? { [ApplicationTracerKey]: tracer } : {}),
 		...(hasPublishers ? { [ApplicationPublishersKey]: publishers } : {}),
@@ -2589,8 +2665,13 @@ export function applicationOf<
 						);
 					}
 				}
+				const lost = scopeLostBy(repository, fake);
+				if (lost !== undefined) {
+					invalid(name, `repositories.${key} of app.with: ${lost}`);
+				}
 				replacedRepositories.set(entry.key, { name: key, value: fake });
 			}
+			checkDeliveryReplaced(name, delivery, replacedRepositories);
 			checkComplete(name, options, given.repositories, (key) => {
 				if (!registry.repositories.has(key)) {
 					unregistered(`repository "${key}"`);
@@ -2711,6 +2792,7 @@ export function applicationOf<
 				tracer !== undefined,
 				runtime,
 				replaced,
+				delivery,
 			),
 		get started() {
 			return started;
@@ -2789,24 +2871,20 @@ export function applicationOf<
 			starting = own;
 			return own;
 		},
-		async stop() {
+		stop() {
 			// Before anything else: a start from now on is another one.
 			const wasStarting = starting;
 			starting = undefined;
-			started = false;
-			let closes: (() => Promise<void>)[];
-			if (wasStarting === undefined) closes = letGo();
-			else {
-				const before = stopping;
-				const released = wasStarting.catch(() => undefined).then(letGo);
-				stopping = released.then(() => before);
-				closes = await released;
-			}
-			// Those of a start that comes while the providers close are its own.
-			const settings = log?.settings;
-			await closeAll(closes);
-			await log?.flush(settings);
-			forgetLog();
+			stops++;
+			holding++;
+			// Not made of the promise it returns: a failure that nobody awaits
+			// stays an unhandled rejection.
+			let end = () => {};
+			const ended = new Promise<void>((resolve) => {
+				end = resolve;
+			});
+			stopping = Promise.all([stopping, ended]);
+			return stopApplication(wasStarting, end);
 		},
 		get(declaration: unknown) {
 			if (isEnvironment(declaration)) {
@@ -2848,6 +2926,7 @@ export function applicationOf<
 	if (runtime !== undefined) runtimeSettings.set(application, runtime);
 	if (replaced !== undefined) replacedSettings.set(application, replaced);
 	if (test !== undefined) testSettings.set(application, test);
+	setDelivery(application, delivery);
 	publisherOrigins.set(application, Object.freeze(origins));
 	serviceSettings.set(application, services);
 	serviceOrigins.set(application, Object.freeze(serviceFrom));

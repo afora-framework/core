@@ -9,6 +9,11 @@ import { ENSURE_KINDS } from "./ensure-kinds";
 import { fieldsOfDecl, flagOf } from "./graph";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
+import {
+	checkGenericScope,
+	checkScopeContext,
+	scopeOfRepository,
+} from "./repository-scope";
 import { checkAccess, checkRoute } from "./route";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isListResponseSpec, isObject } from "./spec/field";
@@ -247,13 +252,13 @@ export function checkException(decl: Decl, issues: SpecIssue[]): void {
 	const path = ["exceptions", decl.name];
 	const { spec } = decl;
 	for (const key of Object.keys(spec)) {
-		if (key !== "layer" && key !== "message") {
+		if (key !== "layer" && key !== "message" && key !== "status") {
 			issues.push(
 				issue(
 					[...path, key],
 					"unknown_key",
-					`"${key}" is not valid here. Valid keys: layer, message.`,
-					{ name: key, among: ["layer", "message"] },
+					`"${key}" is not valid here. Valid keys: layer, message, status.`,
+					{ name: key, among: ["layer", "message", "status"] },
 				),
 			);
 		}
@@ -278,6 +283,19 @@ export function checkException(decl: Decl, issues: SpecIssue[]): void {
 				[...path, "message"],
 				"invalid_message",
 				'"message" must be a non-empty string.',
+			),
+		);
+	}
+	const { status } = spec;
+	if (
+		status !== undefined &&
+		(!Number.isInteger(status) || Number(status) < 400 || Number(status) > 599)
+	) {
+		issues.push(
+			issue(
+				[...path, "status"],
+				"invalid_status",
+				`The status of "${decl.name}" must be an integer from 400 to 599.`,
 			),
 		);
 	}
@@ -391,13 +409,15 @@ function sensitiveKeysOf(decl: Decl, scope: Scope): Set<string> {
 function checkUpdate(
 	entity: Decl,
 	ownerKey: string | undefined,
+	scopeKey: string | undefined,
 	scope: Scope,
 	refuse: (key: string | undefined, message: string) => void,
 ): void {
 	const held = entityHoldingKeysOf(entity, scope);
 	const sensitive = sensitiveKeysOf(entity, scope);
 	const changeable = [...new Set(changeKeysOf(entity))].filter(
-		(key) => !held.has(key),
+		// An entity never moves to another tenant.
+		(key) => !held.has(key) && key !== scopeKey,
 	);
 	const taken = changeable.filter((key) => !sensitive.has(key));
 	if (taken.length === 0) {
@@ -406,7 +426,7 @@ function checkUpdate(
 			undefined,
 			changeable.length > 0
 				? `"update" has no change key of "${entity.name}" an input can take: ${listed} is sensitive, and the standard use cases never take a sensitive key as input. Change a password with "changePassword" (it asks for the current one), and leave "update" out.`
-				: `"update" has no change key of "${entity.name}" an input can take: add a key that holds no entity to its "change".`,
+				: `"update" has no change key of "${entity.name}" an input can take: add a key that holds no entity${scopeKey === undefined ? "" : `, other than the scope key "${scopeKey}",`} to its "change".`,
 		);
 	}
 	if (ownerKey !== undefined && taken.includes(ownerKey)) {
@@ -510,7 +530,8 @@ function checkGenericUseCase(
 			? repository.spec.actions
 			: [];
 		for (const action of info.actions) {
-			if (!actions.includes(action)) {
+			// A repository with no "actions" is told once, where they go.
+			if (repository.spec.actions !== undefined && !actions.includes(action)) {
 				issues.push(
 					issue(
 						[...path, "repository"],
@@ -537,6 +558,8 @@ function checkGenericUseCase(
 		}
 	}
 
+	const scopeKey = scopeOfRepository(repository)?.key;
+	checkGenericScope(decl, repository, scope, issues);
 	const { options } = spec;
 	const invalid = (key: string | undefined, message: string): void => {
 		issues.push(
@@ -570,7 +593,7 @@ function checkGenericUseCase(
 					? "ownerId"
 					: undefined
 			: undefined;
-		checkUpdate(entity, ownerKey, scope, (key, message) =>
+		checkUpdate(entity, ownerKey, scopeKey, scope, (key, message) =>
 			issues.push(
 				issue(
 					key === undefined ? [...path, "generic"] : [...path, "options", key],
@@ -797,9 +820,29 @@ function checkGenericUseCase(
 			} else if (new Set(value).size !== value.length) {
 				invalid(key, '"where" names a key twice.');
 			} else {
+				const owner = isObject(options.owner) ? options.owner : undefined;
+				const sensitive =
+					entity?.kind === "entity"
+						? sensitiveKeysOf(entity, scope)
+						: new Set<string>();
 				for (const name of value as string[]) {
 					const field = fields?.[name];
-					if (
+					if (owner && name === (owner.key ?? "ownerId")) {
+						invalid(
+							key,
+							`"${name}" is the key of "owner", which already matches it with the caller: leave it out of "where".`,
+						);
+					} else if (sensitive.has(name)) {
+						invalid(
+							key,
+							`"${name}" is sensitive, and the input cannot match it by equality.`,
+						);
+					} else if (name === "limit" || name === "offset") {
+						invalid(
+							key,
+							`"${name}" would take the input of the page, "limit" and "offset".`,
+						);
+					} else if (
 						field !== undefined &&
 						(field.list !== undefined ||
 							!(
@@ -949,6 +992,10 @@ function checkDependencies(
 			target === undefined &&
 			scope.serviceNames.has(name)
 		) {
+			continue;
+		}
+		// The repository `delivery` generates: no step reads it either.
+		if (name === "Deliveries" && target === undefined && scope.delivery) {
 			continue;
 		}
 		if (
@@ -1141,6 +1188,15 @@ export function checkUseCase(
 		scope,
 		issues,
 	);
+
+	// A contract runs nothing, so it depends on nothing; a context that is
+	// not valid is reported on its own.
+	if (
+		spec.implementation !== undefined &&
+		(spec.context === undefined || contextFields !== undefined)
+	) {
+		checkScopeContext(decl, dependencies, contextFields, scope, issues);
+	}
 
 	// errors
 	const errors: string[] = [];
@@ -1497,6 +1553,8 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				);
 				return;
 			}
+			// Told once, at the repository.
+			if (dependency.spec.actions === undefined) return;
 			const actions = Array.isArray(dependency.spec.actions)
 				? dependency.spec.actions
 				: [];

@@ -21,7 +21,9 @@ const BUDGET = {
 		// read the catalog by section instead of whole, which saves far more.
 		afora_catalog: 230,
 		afora_schema: 140,
-		afora_spec_read: 140,
+		// Raised from 140 on purpose: `derived` (#466) shows what a spec leaves out,
+		// which is about a sixth of it, when an agent has to see it.
+		afora_spec_read: 170,
 		afora_project: 275,
 		afora_extract: 220,
 		afora_spec_validate: 240,
@@ -32,32 +34,53 @@ const BUDGET = {
 		afora_spec_write: 250,
 		afora_generate: 215,
 		afora_diagram: 270,
-		afora_docs: 165,
+		// Raised from 165 on purpose: `need` (#465) answers with a card of about
+		// 300 tokens where an agent read a page of thousands.
+		afora_docs: 195,
 	} as Record<string, number>,
-	instructions: 110,
+	// Raised from 110 on purpose (#463): the lines are those of CLAUDE.md,
+	// AGENTS.md and the Cursor rule, and say which call to make for a new
+	// application and for a change. The guide shrank by as much, so the lean
+	// call costs what it did.
+	instructions: 122,
 	/**
 	 * The instructions of a server started with `--app`: one sentence more,
 	 * telling an agent to write TypeScript and not an afora.json.
 	 */
 	instructionsWithApp: 150,
 	resources: {
-		"afora://spec/schema": 40_000,
-		"afora://catalog": 8_800,
+		// Lowered from 40_000 and 8_800: the JSON resources carry no indentation (#464).
+		// Raised from 18_500 with the scope of a repository (#352).
+		"afora://spec/schema": 18_600,
+		"afora://catalog": 6_100,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
 		// every project, so a spec project pays these tokens too.
-		"afora://spec/guide": 1_680,
+		// Raised from 1_680 with the list of cards (#465): a card asked for by its
+		// id costs about 300 tokens, the page it stands for thousands.
+		"afora://spec/guide": 1_960,
 	} as Record<string, number>,
 	/** Every tool definition together. */
-	totalTools: 2_680,
+	// Raised from 2_680 with afora_docs (#465).
+	// Raised from 2_710 with `derived` of afora_spec_read (#466).
+	totalTools: 2_740,
 	/** The tools, the instructions, the guide and the catalog. */
-	firstCall: 13_300,
+	// Lowered from 13_300 with the catalog (#464).
+	// Raised from 10_550 with the list of cards in the guide (#465).
+	// Raised from 10_820 with `derived` of afora_spec_read (#466).
+	firstCall: 10_850,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
-	leanCall: 4_450,
+	// Raised from 4_450 with afora_docs (#465).
+	// Raised from 4_490 with the list of cards in the guide (#465).
+	// Raised from 4_780 with `derived` of afora_spec_read (#466).
+	leanCall: 4_810,
 	/** The lean call of a server started with `--app`. */
-	leanCallWithApp: 4_500,
+	// Raised from 4_500 with afora_docs (#465).
+	// Raised from 4_530 with the list of cards in the guide (#465).
+	// Raised from 4_820 with `derived` of afora_spec_read (#466).
+	leanCallWithApp: 4_850,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -173,15 +196,20 @@ describe("the context the server costs an agent on a project written in code (--
 // hono, ws and mail (see writeSample): a change to their `afora` catalog field
 // changes these measures, and afora_catalog has about 1% of headroom.
 const SAMPLE_BUDGET = {
+	// Lowered from 9_850, 420, 100, 950 and 230: results carry no indentation (#464).
 	calls: {
-		afora_catalog: 9_850,
-		'afora_catalog {"section":"index"}': 420,
-		'afora_catalog {"section":"providers"}': 100,
-		'afora_catalog {"section":"services"}': 950,
-		afora_spec_read: 230,
+		afora_catalog: 6_560,
+		'afora_catalog {"section":"index"}': 260,
+		'afora_catalog {"section":"providers"}': 65,
+		'afora_catalog {"section":"services"}': 390,
+		afora_spec_read: 120,
 	} as Record<string, number>,
 	/** The lean call, then the whole catalog read through afora_catalog. */
-	leanCallWithCatalog: 14_300,
+	// Lowered from 14_300 with the catalog (#464).
+	// Raised from 11_000 with the scope of a repository (#352).
+	// Raised from 11_020 with the list of cards in the guide (#465).
+	// Raised from 11_310 with `derived` of afora_spec_read (#466).
+	leanCallWithCatalog: 11_335,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

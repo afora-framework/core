@@ -407,20 +407,15 @@ async function endSession(
  * The function of a `run` step of `login` that opens a session for the
  * entity that logged in, at generation 0; gives the session stored.
  */
-const openSessionOf =
-	(sessions: AnyRepository) =>
-	(item: Readonly<Record<string, unknown>>, { dependencies }: RunOptions) => {
-		const Session = (
-			inspectRepository(sessions) as NonNullable<
-				ReturnType<typeof inspectRepository>
-			>
-		).entity as unknown as new (
-			values: unknown,
-		) => object;
-		return (dependencies.sessions as SessionsRepository).create(
-			new Session({ subject: item.id, generation: 0 }),
-		);
-	};
+const openSession = (
+	item: Readonly<Record<string, unknown>>,
+	{ dependencies }: RunOptions,
+) =>
+	// Its values, not a Session: a scoped repository fills its tenant.
+	(dependencies.sessions as SessionsRepository).create({
+		subject: item.id,
+		generation: 0,
+	});
 
 /**
  * The function of a `run` step of `refresh` that uses the session of a
@@ -909,7 +904,7 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 					? [
 							{
 								run: "openSession",
-								fn: openSessionOf(sessions),
+								fn: openSession,
 								args: ["$item"],
 								as: "session",
 							},

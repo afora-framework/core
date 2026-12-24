@@ -68,3 +68,30 @@ try {
 `ExceptionLayers.Service` is the layer of an error of a service the application calls that is not its own storage: a geocoder, a payment gateway, a mail provider. It passes through a use case as any other layer does (`passedThrough(ExceptionLayers.Service)` and `passedThrough(ExceptionLayers.UseCase)` are both true), `statusOf` answers 500 for it, the status in `statuses` or 422 when a use case declares it in `errors`, and the problem carries `layer: "service"`. The set of layers is closed: a package cannot declare one of its own. In `afora.json`, an exception declares it with `"layer": "service"`.
 
 [Exceptions reference](reference/exceptions.md) lists every exception afora exports, by layer: what throws it, the status an output answers with, and how to handle it.
+
+<!-- card: declare-business-error | keywords: exception, error, business error, errors, custom error, not found, PostNotFound, layer, use-case, throw, statuses, message | names: PostNotFound=exception, GetPost=useCase, Posts=repository -->
+An error of your own is an `exception` of layer `use-case`. A standard use case throws it through `options.errors`, a steps one lists it in `errors`. Its `status` is what it answers, or it is a 422; `statuses` of an output may say otherwise.
+
+```json afora:partial
+{
+	"exceptions": {
+		"PostNotFound": {
+			"layer": "use-case",
+			"message": "No such post.",
+			"status": 404
+		}
+	},
+	"useCases": {
+		"GetPost": {
+			"generic": "get",
+			"repository": "Posts",
+			"options": {
+				"errors": {
+					"notFound": "PostNotFound"
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->

@@ -133,6 +133,25 @@ const codeMode = (
 ) => codeModeTool(mcp, { executor: fakeExecutor(), ...options });
 
 describe("codeModeTool", () => {
+	test("a tool that answers a text and not JSON gives the code the text (#464)", async () => {
+		const page = "---\nname: auth\n---\n# Access\n";
+		const mcp = build();
+		const answers = (text: string, isError?: true): McpTools =>
+			Object.assign(build(), {
+				call: async () => ({
+					content: [{ type: "text" as const, text }],
+					...(isError ? { isError } : {}),
+				}),
+			});
+		const code = `return await ${mcp.tools[0]?.name}({});`;
+		const run = (tools: McpTools) =>
+			codeMode(tools, { allowAnonymous: true }).run({ code });
+		expect(parse(await run(answers(page)))).toBe(page);
+		expect(parse(await run(answers('{"a":1}')))).toEqual({ a: 1 });
+		// A failure answered as a text is still a problem, never the text.
+		expect((await run(answers(page, true))).isError).toBe(true);
+	});
+
 	test("mcpTools does not register execute_code; the host builds it (#317)", async () => {
 		const mcp = build();
 		expect(mcp.tools.map((tool) => tool.name)).not.toContain("execute_code");
