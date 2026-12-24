@@ -86,8 +86,10 @@ const settingsOf = (entityClass: object): EntityEvents | undefined =>
 		EntityEventSettings
 	];
 
-/** A reference resolved to its definitions. */
-const definitionsOf = (reference: EntityEventReference): EventDefinition[] => {
+/** A reference resolved to its definitions. @internal */
+export const definitionsOf = (
+	reference: EntityEventReference,
+): EventDefinition[] => {
 	const events = typeof reference === "function" ? reference() : reference;
 	return (Array.isArray(events) ? events : [events]) as EventDefinition[];
 };

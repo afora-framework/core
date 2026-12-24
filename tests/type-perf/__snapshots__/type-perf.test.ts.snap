@@ -1133,3 +1133,29 @@ exports[`package mode experience queries with ranges 1`] = `
   const recent: Reading[]
 diagnostics (0)"
 `;
+
+exports[`source mode experience entity with formulas 1`] = `
+"complete L7:34 formulas: (ctx) => [{ use: ctx.‸publishable, without: ["unpublish"] }],
+  publishable (property)
+hover L11:7 const ‸post = new Post({ title: "Hi", body: "..." });
+  const post: Post
+hover L12:16 post.publish().‸publishedAt;
+  (property) publishedAt?: string | undefined
+complete L20:10 useCases.‸publish;
+  create (property)
+  publish (property)
+diagnostics (0)"
+`;
+
+exports[`package mode experience entity with formulas 1`] = `
+"complete L7:34 formulas: (ctx) => [{ use: ctx.‸publishable, without: ["unpublish"] }],
+  publishable (property)
+hover L11:7 const ‸post = new Post({ title: "Hi", body: "..." });
+  const post: Post
+hover L12:16 post.publish().‸publishedAt;
+  (property) publishedAt?: string | undefined
+complete L20:10 useCases.‸publish;
+  create (property)
+  publish (property)
+diagnostics (0)"
+`;

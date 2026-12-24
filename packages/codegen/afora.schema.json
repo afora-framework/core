@@ -966,6 +966,37 @@
 							},
 							"description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session, emailLink, apiKey, teamMember, teamInvitation."
 						},
+						"formulas": {
+							"type": "array",
+							"items": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1
+									},
+									{
+										"type": "object",
+										"required": ["use"],
+										"properties": {
+											"use": {
+												"type": "string",
+												"minLength": 1
+											},
+											"without": {
+												"type": "array",
+												"items": {
+													"type": "string"
+												},
+												"description": "The parts of the formula to leave out."
+											}
+										},
+										"additionalProperties": true,
+										"description": "{ \"use\": \"publishable\", \"without\": [\"unpublish\"] }, with the options of the formula beside them."
+									}
+								]
+							},
+							"description": "Entities only: behaviors, each a record plugin with its use cases, routes and indexes: [\"publishable\"]. The \"resources\" of a command serve them. Experimental."
+						},
 						"events": {
 							"type": "object",
 							"properties": {
@@ -1206,6 +1237,37 @@
 								"type": "string"
 							},
 							"description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session, emailLink, apiKey, teamMember, teamInvitation."
+						},
+						"formulas": {
+							"type": "array",
+							"items": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1
+									},
+									{
+										"type": "object",
+										"required": ["use"],
+										"properties": {
+											"use": {
+												"type": "string",
+												"minLength": 1
+											},
+											"without": {
+												"type": "array",
+												"items": {
+													"type": "string"
+												},
+												"description": "The parts of the formula to leave out."
+											}
+										},
+										"additionalProperties": true,
+										"description": "{ \"use\": \"publishable\", \"without\": [\"unpublish\"] }, with the options of the formula beside them."
+									}
+								]
+							},
+							"description": "Entities only: behaviors, each a record plugin with its use cases, routes and indexes: [\"publishable\"]. The \"resources\" of a command serve them. Experimental."
 						},
 						"events": {
 							"type": "object",
@@ -2625,7 +2687,6 @@
 			"patternProperties": {
 				"^[A-Z][A-Za-z0-9]*$": {
 					"type": "object",
-					"required": ["useCases"],
 					"properties": {
 						"description": {
 							"type": "string"
@@ -2672,7 +2733,44 @@
 								}
 							},
 							"minProperties": 1,
-							"description": "Operation name -> name of a declared use case (e.g. { \"register\": \"Register\" })."
+							"description": "Operation name -> name of a declared use case (e.g. { \"register\": \"Register\" }). Required without \"resources\"."
+						},
+						"resources": {
+							"type": "object",
+							"patternProperties": {
+								"^[A-Z][A-Za-z0-9]*$": {
+									"type": "object",
+									"required": ["path"],
+									"properties": {
+										"path": {
+											"type": "string",
+											"pattern": "^/"
+										},
+										"actions": {
+											"type": "array",
+											"items": {
+												"enum": ["create", "get", "list", "update", "delete"]
+											},
+											"uniqueItems": true,
+											"description": "All by default; [] gives only the operations of the formulas."
+										},
+										"names": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string",
+												"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+											},
+											"description": "Operation -> its name in the command."
+										},
+										"access": {
+											"type": "object",
+											"description": "One for every operation, or one by operation: { \"publish\": { \"scopes\": [\"posts:publish\"] } }."
+										}
+									},
+									"additionalProperties": false
+								}
+							},
+							"description": "Repository -> { \"path\": \"/posts\" }: create, get, list, update and delete over it with their routes, and the use cases of the formulas of its entity. Experimental."
 						},
 						"transaction": {
 							"type": "boolean",

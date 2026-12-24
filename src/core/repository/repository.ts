@@ -37,6 +37,7 @@ import {
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
 import { guard } from "../exception/guard";
+import { withFormulaIndexes } from "../formula/indexes";
 import { resolveLogger, writeLog } from "../logger/logger";
 import type { Issue } from "../parse/types/parse.interface";
 import { isProperty } from "../property/is-property";
@@ -2240,7 +2241,11 @@ export function repositoryOf<
 			}
 		}
 	}
-	const indexes = indexesOf(name, entity, settings.indexes);
+	const indexes = indexesOf(
+		name,
+		entity,
+		withFormulaIndexes(name, entity, settings.indexes),
+	);
 	const scope = scopeOf(name, entity, settings.scope);
 	if (
 		scope !== undefined &&
