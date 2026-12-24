@@ -429,6 +429,86 @@ describe("where the payload goes (#417)", () => {
 		expect(note?.toJSON()).toMatchObject({ postId: post.id, title: "First" });
 	});
 
+	test("one whose stored entity does not fit the payload is dead, and never read from the entity (#417)", async () => {
+		class Entry extends entityOf(
+			blueprintOf((ctx) => ({
+				authorId: ctx.id,
+				email: ctx.optional.string,
+				token: ctx.password,
+			})),
+			{ name: "Entry", emits: () => [Sent, Sealed] },
+		) {}
+		const Sent: EventDefinition = eventOf("sent", Entry, {
+			payload: blueprintOf((ctx) => ({ id: ctx.id, email: ctx.string })),
+			from: { id: "authorId" },
+		});
+		// What the store kept of a sensitive key is its mask.
+		const Sealed: EventDefinition = eventOf("sealed", Entry, {
+			payload: blueprintOf((ctx) => ({ id: ctx.id, token: ctx.password })),
+			from: { id: "authorId" },
+		});
+		class Reader extends entityOf(
+			blueprintOf((ctx) => ({ userId: ctx.id })),
+			{ name: "Reader" },
+		) {}
+		const Readers = repositoryOf({
+			entity: Reader,
+			actions: ["create", "findMany"],
+		});
+		const Deliveries = deliveriesOf();
+		const run = "Desk.add";
+		const input = { userId: "$event.id" };
+		const App = applicationOf({
+			name: "entries",
+			provider: inMemoryProvider(),
+			entities: { Entry, Reader, Delivery },
+			repositories: { Readers, Deliveries },
+			commands: {
+				Desk: commandOf({
+					name: "Desk",
+					useCases: (ctx) => ({ add: ctx.create(Readers) }),
+				}),
+			},
+			delivery: { repository: Deliveries },
+			subscriptions: {
+				onSent: { on: "Entry.sent", run, input },
+				onSealed: { on: "Entry.sealed", run, input },
+			},
+		});
+		const entry = new Entry({ authorId: Bun.randomUUIDv7(), token: password });
+		for (const [target, name] of [
+			["onSent", "sent"],
+			["onSealed", "sealed"],
+		]) {
+			await App.repositories.Deliveries.create({
+				kind: "subscription",
+				queue: "default",
+				target,
+				payload: {
+					topic: `Entry.${name}`,
+					event: {
+						name,
+						command: "C",
+						operation: "o",
+						entity: JSON.parse(JSON.stringify(entry)),
+					},
+				},
+				status: "pending",
+				dueAt: "2026-01-01T00:00:00.000Z",
+				attempts: 0,
+			} as never);
+		}
+		expect(await App.deliveries.drain()).toMatchObject({ done: 0, dead: 2 });
+		expect(await App.repositories.Readers.findMany()).toEqual([]);
+		const dead = await App.repositories.Deliveries.findMany({
+			where: { queue: "default", status: "dead" },
+			orderBy: [{ key: "dueAt" }],
+		});
+		for (const { lastError } of dead) {
+			expect(lastError).toContain("stored before it had a payload");
+		}
+	});
+
 	test("an event is not stored when its payload is of another tenant (#417)", async () => {
 		const Scoped = repositoryOf({
 			entity: Post,

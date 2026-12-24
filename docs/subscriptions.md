@@ -86,7 +86,7 @@ Nothing runs until `app.deliveries.start()` or `drain()` is called ([Running the
 
 When the entity has a [scoped repository](repositories.md#tenants) in the call, its scope key must still be the tenant of the call when the event is collected. Otherwise `run` throws `TenantMismatch` and nothing of the call is saved. A repository without a `scope` cannot tell the tenant, so nothing checks the key there: a use case that declares an unscoped repository may write an entity of any tenant through it, and so raise its events. The check follows the repository that collected the event, so a scoped repository that collects the same entity later in the call still refuses it.
 
-When the event declares a [payload](entities.md#the-payload-of-an-event), `$event` gives the keys of the payload and not those of the entity, as they were when the event was emitted. An event stored before the payload was declared still runs: its payload is made from the stored entity, and when that does not fit, `$event` reads the stored entity.
+When the event declares a [payload](entities.md#the-payload-of-an-event), `$event` gives the keys of the payload and not those of the entity, as they were when the event was emitted. An event stored before the payload was declared still runs: its payload is made from the stored entity. When the entity does not give what the payload needs, such as a required key that is sensitive, which is stored masked, the delivery is dead, and `lastError` says so. Let the waiting deliveries run before you declare such a payload.
 
 A path goes into records and lists (`$event.address.city`, `$event.lines.0.sku`). A text that starts with `$` is written `{ literal: "$5 off" }`.
 

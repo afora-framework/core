@@ -193,14 +193,15 @@ function fieldsOfEvent(entity: object, name: string): readonly unknown[] {
 }
 
 /**
- * What `$event` stands for when the operation runs. An event stored before
- * it had a `payload` gives the one its entity makes, else the entity, as it
- * did then.
+ * What `$event` reads of a stored event: its payload; for one stored before
+ * the event had a `payload`, the one its entity makes, or `undefined` when it
+ * makes none; the entity of an event that declares none.
  */
 const valuesOf = (
 	{ entity, payload }: PublishedEvent,
 	declared: DeclaredPayload | undefined,
-): unknown => payload ?? declared?.ofStored(entity) ?? entity;
+): unknown =>
+	payload ?? (declared === undefined ? entity : declared.ofStored(entity));
 
 /** A place a path may reach, whether its values arrive masked, and whether one may have none. */
 interface Place {
@@ -924,6 +925,12 @@ export function subscriptionTargets(
 					);
 				}
 				const values = valuesOf(stored.event, subscription.payload);
+				// Never read from the entity: a key there may mean something else.
+				if (values === undefined) {
+					reject(
+						`"${on}" was stored before it had a payload, and its stored entity does not give what the payload needs.`,
+					);
+				}
 				const resolved = (mapping: Mapping) =>
 					resolveValue(mapping, ({ path }) => followPath(values, path));
 				const input = resolved(subscription.input);
