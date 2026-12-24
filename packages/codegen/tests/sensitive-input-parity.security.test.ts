@@ -30,6 +30,9 @@ const accessOf = (name: string): object => {
 	if (["teamInvitations", "teamJoin", "teamCreate"].includes(name)) {
 		return { access: { context: { userId: "subject" } } };
 	}
+	if (isSessions(name) || name === "changeEmail") {
+		return { access: { context: { userId: "subject" } } };
+	}
 	return name === "apiKeyCreate" || name.startsWith("team") ? { access } : {};
 };
 const PLUGINS = [
@@ -72,6 +75,8 @@ const ACTIONS = [
 	"restore",
 	"increment",
 ] as const;
+
+const mine = { key: "subject", context: "userId" };
 
 /** The options of each use case, as a spec gives them; names stand for declarations. */
 const OPTIONS: Record<string, Any> = {
@@ -119,7 +124,14 @@ const OPTIONS: Record<string, Any> = {
 		url: "https://app.example/verify",
 	},
 	emailVerifyFinish: { links: "AccountLinks" },
-	changeEmail: { job: "work", attempts },
+	changeEmail: {
+		job: "work",
+		attempts,
+		owner: { key: "id", context: "userId" },
+	},
+	sessionList: { owner: mine },
+	sessionRevoke: { owner: mine },
+	sessionRevokeAll: { owner: mine },
 	apiKeyCreate: { scopes: ["read"] },
 	apiKeyRevoke: {},
 	teamCreate: { team: "Crew", omit: ["emailVerifiedAt"] },
@@ -146,6 +158,7 @@ const ROUTES: Record<string, object> = {
 /** The keys of an input that are not the entity's, and hold no secret. */
 const OWN: Record<string, readonly string[]> = {
 	list: ["limit", "offset"],
+	sessionList: ["limit", "offset"],
 	emailLinkSend: ["email", "browser", "requestedAt"],
 	passwordResetSend: ["email", "requestedAt"],
 	emailVerifySend: ["email", "account", "requestedAt", "expiresAt", "noticeAt"],
@@ -157,6 +170,11 @@ const OWN: Record<string, readonly string[]> = {
 	teamRemove: ["memberId"],
 };
 const isKeys = (name: string) => name.startsWith("apiKey");
+const isSessions = (name: string) => name.startsWith("session");
+const pluginsOf = (name: string): readonly string[] =>
+	isKeys(name) ? ["apiKey"] : isSessions(name) ? ["session"] : PLUGINS;
+const expiresOf = (name: string): object =>
+	isSessions(name) ? { expires: { after: { days: 30 } } } : {};
 
 /** The sensitive keys the class has in its input, and every key of it. */
 function inCore(
@@ -190,8 +208,8 @@ function inCore(
 				versioned: true,
 				sensitive: [key, ...KEPT],
 				change: ["title", "note", ...KEPT],
-				plugins: (ctx: Any) =>
-					(isKeys(name) ? ["apiKey"] : PLUGINS).map((plugin) => ctx[plugin]),
+				plugins: (ctx: Any) => pluginsOf(name).map((plugin) => ctx[plugin]),
+				...expiresOf(name),
 			},
 		) {}
 		return Thing;
@@ -216,7 +234,10 @@ function inCore(
 			actions: ACTIONS.filter((action) => !without.includes(action)),
 			deletion: "soft",
 		});
-	const Things = repository(Thing, isKeys(name) ? ["findByEmail"] : []);
+	const Things = repository(
+		Thing,
+		isKeys(name) || isSessions(name) ? ["findByEmail"] : [],
+	);
 	const Sessions = repository(Session, ["findByEmail"]);
 	const Links = (repositoryOf as Any)({
 		entity: Link,
@@ -296,7 +317,8 @@ function inSpec(name: string, key: string): string[] {
 				versioned: true,
 				sensitive: [key, ...KEPT],
 				change: ["title", "note", ...KEPT],
-				plugins: isKeys(name) ? ["apiKey"] : PLUGINS,
+				plugins: pluginsOf(name),
+				...expiresOf(name),
 			},
 		},
 		repositories: { Things: { entity: "Thing", actions: ACTIONS } },
@@ -328,7 +350,11 @@ describe("SEC-96: the core and the validator find the same in a standard input",
 	test.each(Object.keys(OPTIONS))("SEC-96: %s", (name) => {
 		const keys = [
 			...KEYS,
-			...(isKeys(name) ? ["scopes", "expiresAt"] : ["email", "tags"]),
+			...(isKeys(name)
+				? ["scopes", "expiresAt"]
+				: isSessions(name)
+					? ["subject"]
+					: ["email", "tags"]),
 		];
 		for (const key of keys) {
 			const core = inCore(name, key);

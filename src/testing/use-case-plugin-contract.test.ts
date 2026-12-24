@@ -47,6 +47,21 @@ class Session extends entityOf(
 	},
 ) {}
 
+/** The sessions of the caller. */
+class Device extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.session], expires: { after: { days: 30 } } },
+) {}
+const ofCaller = {
+	target: () =>
+		repositoryOf({
+			entity: Device,
+			actions: ["findById", "findPage", "findMany", "delete"],
+		}),
+	options: [{ owner: { key: "subject", context: "userId" } }],
+	missing: () => plains(),
+};
+
 const ALL = [
 	"create",
 	"findById",
@@ -241,6 +256,9 @@ const settings: Record<
 	changePassword: { target: members, missing: plains },
 	refresh: { target: members, options: [{ token }] },
 	logout: { target: members, options: [{ sessions: Sessions }] },
+	sessionList: ofCaller,
+	sessionRevoke: ofCaller,
+	sessionRevokeAll: ofCaller,
 	emailLinkStart: { target: readers, options: [{ job: "sendLink" }] },
 	emailLinkSend: {
 		target: readers,
@@ -311,6 +329,7 @@ const settings: Record<
 			{
 				job: "sendVerification",
 				attempts: { max: 5, window: { minutes: 15 }, by: "email" },
+				owner: { key: "id", context: "userId" },
 			},
 		],
 		missing: plains,

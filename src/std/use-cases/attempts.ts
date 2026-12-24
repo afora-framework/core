@@ -243,5 +243,5 @@ export function attemptsOf(
 }
 
 /** The context blueprint of `attempts`, when it counts by a key of it. */
-export const attemptsContextOf = ({ context }: Attempts) =>
+export const attemptsContextOf = ({ context }: Pick<Attempts, "context">) =>
 	Object.keys(context).length === 0 ? {} : { context: fields(() => context) };
