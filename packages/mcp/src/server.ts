@@ -63,7 +63,13 @@ const RESOURCES = [
 		description:
 			"Std properties and their `with` options, record plugins, reserved keys and repository rules, read from @afora/core.",
 		mimeType: "application/json",
-		read: () => JSON.stringify(catalog()),
+		// Every agent that reads it pays for it: a formula is its name here, and
+		// `afora_catalog` says what each one is.
+		read: () =>
+			JSON.stringify({
+				...catalog(),
+				formulas: catalog().formulas.map(({ name }) => name),
+			}),
 	},
 	{
 		uri: "afora://spec/guide",

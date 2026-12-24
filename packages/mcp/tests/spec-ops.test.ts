@@ -1829,6 +1829,26 @@ describe("guarantees", () => {
 		]);
 	});
 
+	test("a sign-in that asks for a second factor is a guarantee, and its attempts (#668)", () => {
+		const factors = "Factors";
+		for (const generic of ["login", "emailLinkFinish"]) {
+			expect(
+				lost(standard(generic, { factors }), standard(generic, {})),
+			).toEqual(["session: Edit asks for a second factor in Factors"]);
+		}
+		const verify = (max: number, expiresIn = 60) =>
+			standard("loginVerify", {
+				factors,
+				token: { secret: { env: "JWT_SECRET" }, expiresIn },
+				attempts: { max, window: { minutes: 15 } },
+			});
+		expect(lost(verify(5), verify(6, 90))).toEqual([
+			"session: Edit gives a token of 60 s at most",
+			"limit: Edit by account, 5 in 900 s",
+		]);
+		expect(lost(verify(5), verify(4))).toEqual([]);
+	});
+
 	test("the limits of a use case are a guarantee, and looser ones a loss (#276)", () => {
 		const limited = (...limits: object[]) => ({
 			generic: "create",

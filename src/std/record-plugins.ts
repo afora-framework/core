@@ -320,6 +320,68 @@ const Verifiable: IRecordPlugin<typeof VerifiableRecord, "verifiable"> =
 	);
 
 /**
+ * The second factor of the account `subject`, one row for each: the `secret`
+ * of its codes, there when it is on, and the `pending` one that waits for its
+ * first code; the `step` of the last code used; digests of the `recovery`
+ * codes that are left and of the `challenge` of the last sign-in; and when it
+ * was turned on (`confirmedAt`). The secrets are sensitive, and stored as they
+ * are: a code cannot be checked with a digest. No key has `change`, so no
+ * input takes one. The entity of the repository given as `factors` to `login`
+ * and to the use cases of a second factor has it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class SecondFactorRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		subject: ctx.string,
+		secret: ctx.optional.string,
+		pending: ctx.optional.string,
+		pendingSeal: ctx.optional.string,
+		pendingUntil: ctx.optional.dateTime,
+		step: ctx.integer,
+		recovery: ctx.list.optional.string,
+		challenge: ctx.string,
+		challengeSeal: ctx.optional.string,
+		challengeUntil: ctx.optional.dateTime,
+		confirmedAt: ctx.optional.dateTime,
+	})),
+	{
+		unique: ["subject", "challenge"],
+		sensitive: [
+			"secret",
+			"pending",
+			"pendingSeal",
+			"step",
+			"recovery",
+			"challenge",
+			"challengeSeal",
+		],
+	},
+) {
+	/** Whether a sign-in to the account asks for a code. */
+	get isOn(): boolean {
+		return this.secret !== undefined;
+	}
+
+	/** Sets what a use case of the second factor leaves. @internal */
+	keep(values: Readonly<Record<string, unknown>>): this {
+		for (const [key, value] of Object.entries(values)) {
+			this.set(key as "subject", value as string);
+		}
+		return this;
+	}
+}
+
+/** The second factor of an account, for `factors`. */
+const SecondFactor: IRecordPlugin<typeof SecondFactorRecord, "secondFactor"> =
+	keepPluginKeys(
+		recordPluginOf("secondFactor", SecondFactorRecord, {
+			description:
+				"The second factor of an account: the secret of its codes, sensitive and not encrypted, and digests of its recovery codes; for the option factors of login.",
+		}),
+	);
+
+/**
  * Who is in a team: the team, the account, its role and `membership`, which
  * names both, so that an account is once in a team whatever repository
  * stores it. `role` has no `change`, so no input takes it: `assignRole` sets
@@ -449,6 +511,7 @@ export interface StdPlugins {
 	readonly sessionDevice: typeof SessionDevice;
 	readonly emailLink: typeof EmailLink;
 	readonly accountLink: typeof AccountLink;
+	readonly secondFactor: typeof SecondFactor;
 	readonly teamMember: typeof TeamMember;
 	readonly teamInvitation: typeof TeamInvitation;
 	readonly apiKey: typeof ApiKey;
@@ -471,6 +534,7 @@ export const StdRecordPlugins: IRecordPluginCatalog<Readonly<StdPlugins>> =
 		SessionDevice,
 		EmailLink,
 		AccountLink,
+		SecondFactor,
 		TeamMember,
 		TeamInvitation,
 		ApiKey,

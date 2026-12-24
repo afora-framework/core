@@ -1,5 +1,5 @@
 import { checkApiKey } from "./api-key";
-import { attemptsProblem, passwordAttemptsProblem } from "./attempts";
+import { accountAttemptsProblem, attemptsProblem } from "./attempts";
 import {
 	catalog,
 	genericUseCase,
@@ -39,6 +39,7 @@ import {
 import { CALLING_STEPS, checkCatch, checkRetry } from "./retry";
 import { checkAccess, checkRoute } from "./route";
 import { type Decl, issue, type Scope } from "./scope";
+import { checkSecondFactor, countsCodes } from "./second-factor";
 import { sequencesGivenBy } from "./sequence";
 import { checkServiceStep } from "./service-step";
 import { checkSessions } from "./sessions";
@@ -702,6 +703,7 @@ function checkGenericUseCase(
 	checkVerifyEmail(decl, entity, repository, scope, invalid);
 	checkApiKey(spec, entity, repository, invalid);
 	checkSessions(spec, info?.options ?? [], entity, repository, scope, invalid);
+	checkSecondFactor(decl, entity, scope, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
 	checkInvitation(spec, entity, repository, scope, invalid);
@@ -751,8 +753,8 @@ function checkGenericUseCase(
 		}
 		if (key === "attempts") {
 			const problem =
-				info?.name === "changePassword"
-					? passwordAttemptsProblem(value)
+				info?.name === "changePassword" || countsCodes(info?.name)
+					? accountAttemptsProblem(String(info?.name), value)
 					: attemptsProblem(value, scopeOfRepository(repository)?.context);
 			if (problem !== undefined) invalid(key, problem);
 		}

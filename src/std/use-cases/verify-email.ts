@@ -422,12 +422,11 @@ export const emailVerifySend = useCasePluginOf<
 });
 
 /** Refuses a limit too loose for a code, which has a million values. */
-function checkGuesses(
+export function checkCeiling(
 	target: UseCaseTargetInfo,
 	options: Options,
 	why: string,
 ): void {
-	limitedByEmail(target, options);
 	const { max, window } = options.attempts as {
 		readonly max: number;
 		readonly window: unknown;
@@ -437,6 +436,15 @@ function checkGuesses(
 			`${why}: attempts takes a max of ${CODE_TRIES} at most in a window of 15 minutes at least`,
 		);
 	}
+}
+
+function checkGuesses(
+	target: UseCaseTargetInfo,
+	options: Options,
+	why: string,
+): void {
+	limitedByEmail(target, options);
+	checkCeiling(target, options, why);
 }
 
 /** Uses a link or a code once: the email of the account is proven, or replaced by the one that was. */

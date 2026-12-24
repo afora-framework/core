@@ -477,7 +477,13 @@ describe("a use case of a formula made by the plugin of a standard operation", (
 			name: "Desk",
 			useCases: resourceOf(
 				repositoryOf({ entity: Memo, actions, provider: provider() }),
-				{ path: "/memos", actions: ["create"] },
+				{
+					path: "/memos",
+					actions: ["create"],
+					access: {
+						listByTitle: { context: { actorId: "subject" } },
+					} as never,
+				},
 			),
 		});
 	};

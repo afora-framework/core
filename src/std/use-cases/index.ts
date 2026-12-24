@@ -17,6 +17,13 @@ import {
 	passwordResetSend,
 	passwordResetStart,
 } from "./password-reset";
+import {
+	loginVerify,
+	totpConfirm,
+	totpRecovery,
+	totpStart,
+	totpStop,
+} from "./second-factor";
 import { sessionList, sessionRevoke, sessionRevokeAll } from "./sessions";
 import { teamCreate, teamRemove, teamRole } from "./team";
 import {
@@ -41,6 +48,7 @@ import {
  * with those record plugins; `register`, `login` and `changePassword`
  * for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
  * `sessionList`, `sessionRevoke` and `sessionRevokeAll` for the sessions of the caller;
+ * `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery` for a second factor;
  * `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
  * email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
  * for a password that was forgotten; `emailVerifyStart`, `emailVerifySend`,
@@ -72,6 +80,11 @@ export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
 	sessionList,
 	sessionRevoke,
 	sessionRevokeAll,
+	loginVerify,
+	totpStart,
+	totpConfirm,
+	totpStop,
+	totpRecovery,
 	emailLinkStart,
 	emailLinkSend,
 	emailLinkFinish,
