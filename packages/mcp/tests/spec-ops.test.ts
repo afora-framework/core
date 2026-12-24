@@ -1714,6 +1714,17 @@ describe("guarantees", () => {
 		});
 	}
 
+	for (const generic of ["changePassword", "passwordResetFinish"]) {
+		test(`the sessions ${generic} ends are a guarantee (#669)`, () => {
+			expect(
+				lost(
+					standard(generic, { sessions: "Sessions" }),
+					standard(generic, {}),
+				),
+			).toEqual(["session: Edit ends every one in Sessions"]);
+		});
+	}
+
 	test("a link that lives longer is a loss, and a shorter one is not (#468)", () => {
 		const link = (options: object) => standard("emailLinkStart", options);
 		expect(lost(link({ expiresIn: 300 }), link({ expiresIn: 600 }))).toEqual([

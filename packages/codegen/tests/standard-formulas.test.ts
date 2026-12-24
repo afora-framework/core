@@ -131,6 +131,10 @@ describe("the standard formulas in afora.json", () => {
 		changePassword: "the account of the caller: its owner is its own id",
 		changeEmail: "the account of the caller: its owner is its own id",
 		logout: "the account of the caller: its owner is its own id",
+		sessionList: "the sessions of the caller: their owner key is `subject`",
+		sessionRevoke: "the sessions of the caller: their owner key is `subject`",
+		sessionRevokeAll:
+			"the sessions of the caller: their owner key is `subject`",
 	};
 
 	test("ownable guards every standard use case that takes an owner, but for those said here (#655)", () => {

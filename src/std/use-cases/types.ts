@@ -181,8 +181,9 @@ export interface StdTokenOptions extends DescribedJwtOptions {
 	 * refresh token carries the value it had when issued, and
 	 * `refresh` refuses one whose version is not the stored one. `logout`
 	 * and `changePassword` given it add 1 (with `increment`), so the
-	 * refresh tokens issued before no longer refresh. Access tokens are not
-	 * checked: each stays valid until it expires. Needs `refresh`.
+	 * refresh tokens issued before no longer refresh. An access token carries
+	 * it too, and stays valid until it expires unless the sink checks it
+	 * (`auth.check`). Needs `refresh`.
 	 */
 	readonly versionFrom?: string;
 	/**
@@ -996,7 +997,9 @@ export type ChangePasswordMaker = <
 	const Options extends StdEntityOptions<Repository> & {
 		/** With `versionFrom`, adds 1 to the token version: the refresh tokens issued before no longer refresh. Needs `increment`. */
 		readonly token?: TokenVersionOption;
-		/** Refuses with a 429 the wrong passwords of an account past `max` in `window`, whoever gives them. Experimental. */
+		/** The `sessions` of `login`, with `findMany` and `delete`: ends every session of the account. Experimental. */
+		readonly sessions?: AnyRepository;
+		/** Refuses with a 429 the wrong passwords of an account past `max` in `window`, whoever gives them. Needs `owner`. Experimental. */
 		readonly attempts?: Pick<StdAttemptOptions, "max" | "window">;
 	} = None,
 	const Owner = undefined,
@@ -1092,6 +1095,30 @@ type LoginContext<Repository, Options> = Options extends {
 			AttemptKey<By extends readonly unknown[] ? By[number] : By>
 		>
 	: OwnerContext<Repository, None>;
+
+/**
+ * What a session keeps of the request that opened it, each from the context
+ * key that holds it (`"context.userAgent"`), which the sink fills: the user
+ * agent, 200 characters at most, and the address, 64 at most, with no control
+ * character. It is what the request said: show it as text, and decide nothing
+ * on it. The entity of the sessions needs the `sessionDevice` record plugin.
+ */
+export interface StdSessionDevice {
+	readonly label?: `context.${string}`;
+	readonly address?: `context.${string}`;
+}
+
+/** `Context`, with the optional keys the option `device` names. */
+type DeviceContext<Context, Options> = Options extends {
+	readonly device: infer Device;
+}
+	? {
+			readonly [Name in Exclude<
+				AttemptKey<Device[keyof Device]>,
+				keyof Context
+			>]: Optional<typeof StringProperty>;
+		} & ([Context] extends [undefined] ? unknown : Context)
+	: Context;
 type AttemptContext<Repository, Key extends string> = [Key] extends [never]
 	? OwnerContext<Repository, None>
 	: {
@@ -1115,9 +1142,10 @@ export type LoginMaker = <
 		 * the same uses a session once and ends it when a refresh token is
 		 * used again; `logout` given it ends the session of the refresh token
 		 * it takes. Needs `token.refresh`; not with `token.rotate`.
-		 * Experimental.
 		 */
 		readonly sessions?: AnyRepository;
+		/** What the session keeps of the request, with `sessions`. Experimental. */
+		readonly device?: StdSessionDevice;
 		/**
 		 * Refuses with a 429 the attempts past `max` in `window`, without
 		 * checking the password. A sign-in that succeeds starts the count of
@@ -1143,7 +1171,7 @@ export type LoginMaker = <
 	},
 	EntityResponse<Repository, Options> & TokenResponse<Options>,
 	{ readonly repository: Repository },
-	LoginContext<Repository, Options>
+	DeviceContext<LoginContext<Repository, Options>, Options>
 >;
 
 /** `refresh`: exchanges a refresh token of `login` for new tokens; needs `findById`. */
@@ -1310,6 +1338,91 @@ export type EmailLinkSendMaker = <Repository extends AnyRepository>(
 	{ readonly repository: Repository }
 >;
 
+/** The options of the use cases over the sessions of the caller. */
+type SessionOptions = StdUseCaseOptions & {
+	/** `context` names the context key with the id of the caller, whose sessions alone it reaches: the `subject` of each. */
+	readonly owner: { readonly key: "subject"; readonly context: string };
+} & StdNoHookOptions;
+
+type SessionEntity = { readonly subject: string | number };
+type SessionTarget<Repository, Action extends string> = Repository &
+	UseCaseTarget<Repository, Action, SessionEntity, "session">;
+
+/** What the option `device` of `login` keeps, for an entity with the `sessionDevice` plugin. */
+type DeviceFields = {
+	readonly label: OptionalProperty<typeof StringProperty>;
+	readonly address: OptionalProperty<typeof StringProperty>;
+};
+
+/**
+ * `sessionList`: gives a page of the sessions of the caller, and never a
+ * token; needs an entity that `expires`. Experimental.
+ */
+export type SessionListMaker = <
+	Repository extends AnyRepository,
+	const Options extends SessionOptions,
+>(
+	repository: SessionTarget<Repository, "findPage" | "findById">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	{
+		readonly limit: OptionalProperty<typeof Integer>;
+		readonly offset: OptionalProperty<typeof Integer>;
+	},
+	{
+		readonly items: IBlueprintList<
+			IBlueprint<
+				{
+					readonly id: IdField<Repository>;
+					readonly createdAt: typeof DateTime;
+					readonly lastUsedAt: typeof DateTime;
+					readonly expiresAt: OptionalProperty<typeof DateTime>;
+					/** Whether the token that calls was issued for it. */
+					readonly current: typeof BooleanProperty;
+				} & ("label" | "address" extends KeyOf<Repository>
+					? DeviceFields
+					: unknown)
+			>
+		>;
+		readonly total: typeof Integer;
+		readonly limit: typeof Integer;
+		readonly offset: typeof Integer;
+	},
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
+/** `sessionRevoke`: ends one session of the caller, by id; one of another account is not found. Experimental. */
+export type SessionRevokeMaker = <
+	Repository extends AnyRepository,
+	const Options extends SessionOptions,
+>(
+	repository: SessionTarget<Repository, "findById" | "delete">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	ById<Repository>,
+	{ readonly done: typeof BooleanProperty },
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
+/**
+ * `sessionRevokeAll`: ends the sessions of the caller, all of them unless
+ * `keepCurrent` keeps the one that calls, and gives how many. Experimental.
+ */
+export type SessionRevokeAllMaker = <
+	Repository extends AnyRepository,
+	const Options extends SessionOptions,
+>(
+	repository: SessionTarget<Repository, "findMany" | "findById" | "delete">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	{ readonly keepCurrent: OptionalProperty<typeof BooleanProperty> },
+	{ readonly revoked: typeof Integer },
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
 /**
  * `emailLinkFinish`: uses a link once, given its token and the cookie of the
  * browser that asked for it, and answers as `login`. Experimental.
@@ -1325,6 +1438,8 @@ export type EmailLinkFinishMaker = <
 			readonly token: StdTokenOptions;
 			/** The `sessions` of `login`. */
 			readonly sessions?: AnyRepository;
+			/** The `device` of `login`. */
+			readonly device?: StdSessionDevice;
 			/**
 			 * Makes the entity of an email that has none, with that email and
 			 * these values, and nothing from the caller. Not for an entity
@@ -1347,7 +1462,8 @@ export type EmailLinkFinishMaker = <
 		readonly browser: OptionalProperty<typeof StringProperty>;
 	},
 	EntityResponse<Repository, Options> & TokenResponse<Options>,
-	{ readonly repository: Repository }
+	{ readonly repository: Repository },
+	DeviceContext<OwnerContext<Repository, None>, Options>
 >;
 
 /** The options of a use case that asks a job to write to an account. */
@@ -1468,6 +1584,8 @@ export type PasswordResetFinishMaker = <Repository extends AnyRepository>(
 		readonly links: AnyRepository;
 		/** The token options of `login`, or `{ versionFrom }`: the token version it adds 1 to, so that no refresh token issued before refreshes. */
 		readonly token: TokenVersionOption;
+		/** The `sessions` of `login`, with `findMany` and `delete`: ends every session of the account, which the token version already refuses. */
+		readonly sessions?: AnyRepository;
 		/** The job of `passwordResetStart`, which also sends the notice. */
 		readonly job: string;
 	} & StdNoHookOptions,
@@ -1629,7 +1747,7 @@ export type ChangeEmailMaker = <
 		 * `max` and `window`.
 		 */
 		readonly attempts: StdAttemptOptions;
-	} & StdOwnerOption<Repository> &
+	} & Required<StdOwnerOption<Repository>> &
 		StdNoHookOptions,
 >(
 	repository: VerifiableTarget<Repository, "findById">,
@@ -2063,6 +2181,9 @@ export interface StdUseCaseContext {
 	readonly changePassword: ChangePasswordMaker;
 	readonly refresh: RefreshMaker;
 	readonly logout: LogoutMaker;
+	readonly sessionList: SessionListMaker;
+	readonly sessionRevoke: SessionRevokeMaker;
+	readonly sessionRevokeAll: SessionRevokeAllMaker;
 	readonly emailLinkStart: EmailLinkStartMaker;
 	readonly emailLinkSend: EmailLinkSendMaker;
 	readonly emailLinkFinish: EmailLinkFinishMaker;

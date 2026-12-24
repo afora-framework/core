@@ -570,7 +570,11 @@ function signInLines(name: string, { generic, options }: Json): string[] {
 			? [`owner: ${name} needs an email proven in ${options.verified}`]
 			: []),
 		...(typeof options.sessions === "string"
-			? [`session: ${name} keeps each in ${options.sessions}`]
+			? [
+					["changePassword", "passwordResetFinish"].includes(generic)
+						? `session: ${name} ends every one in ${options.sessions}`
+						: `session: ${name} keeps each in ${options.sessions}`,
+				]
 			: []),
 	];
 }
