@@ -1,6 +1,7 @@
 import { digestOfSecret, isSecret, newSecret } from "../../core/auth/secret";
 import { currentTime } from "../../core/clock";
 import { millisecondsOf } from "../../core/delivery/duration";
+import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interface";
 import { idKeyOf } from "../properties/identity";
@@ -73,6 +74,28 @@ export function durationOf(
 				`the option expiresIn must be a duration from 1 minute to ${longest.text}, as { minutes: 15 }`,
 			)
 		: ms;
+}
+
+/**
+ * How a use case writes the account of a link, checked: `patch`, else
+ * `update`. The entity is versioned, so that a write of the whole account that
+ * read it before is refused in place of putting back what it read.
+ */
+export function accountWriteOf(target: UseCaseTargetInfo): "patch" | "update" {
+	if (!isVersionedEntityClass(target.entity)) {
+		return target.unavailable(
+			"its entity must be versioned (versioned: true), so that another write of the account that is in progress does not undo this one",
+		);
+	}
+	const write = (["patch", "update"] as const).find((action) =>
+		target.actions.includes(action),
+	);
+	return (
+		write ??
+		target.unavailable(
+			'it needs the action "patch" or "update": the account is written only if it is as it was read',
+		)
+	);
 }
 
 /** What is stored of a token. The purpose is part of it, so the token of one is never that of another. */

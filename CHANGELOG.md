@@ -4,7 +4,7 @@
 
 ### Accounts
 
-- **A forgotten password:** `passwordResetStart`, `passwordResetSend` and `passwordResetFinish` send a link to the address of an account and set a new password with it. The answer is the same for any address, a link works once and for a short time, only its digest is stored, and every session opened before ends. The entity of the links has the new record plugin `accountLink`. Experimental. See [A forgotten password](docs/auth.md#a-forgotten-password) (#666).
+- **A forgotten password:** `passwordResetStart`, `passwordResetSend` and `passwordResetFinish` send a link to the address of an account and set a new password with it. The answer is the same for any address, a link works once and for a short time, only its digest is stored, and every session opened before ends. The entity of the accounts must be `versioned`. The entity of the links has the new record plugin `accountLink`. Experimental. See [A forgotten password](docs/auth.md#a-forgotten-password) (#666).
 - `AccountEmailNotSent`, in `@afora/core/experimental`, is what the job of a password reset fails with when the mail service does (#666).
 
 ## 27.2.0-beta.4 — 2026-12-22

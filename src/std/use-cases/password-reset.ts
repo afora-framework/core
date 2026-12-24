@@ -16,6 +16,7 @@ import { DateTime } from "../properties/time";
 import {
 	type Asked,
 	accountLinksOf,
+	accountWriteOf,
 	durationOf,
 	FINISH_ACTIONS,
 	isSentTo,
@@ -328,18 +329,7 @@ export const passwordResetFinish = useCasePluginOf<
 				'it needs the option token with versionFrom, as login takes it (token: { versionFrom: "sessionVersion" }): the sessions opened before a reset end with it',
 			);
 		}
-		const patches = target.actions.includes("patch");
-		if (
-			!patches &&
-			!(
-				target.actions.includes("update") &&
-				isVersionedEntityClass(target.entity)
-			)
-		) {
-			return target.unavailable(
-				'it needs the action "patch", or "update" on a versioned entity: the password is written only if the account is as it was read',
-			);
-		}
+		const patches = accountWriteOf(target) === "patch";
 		endedByReset(target, "resets", version.key, meta.name as string);
 		const invalid = errorOf(
 			target,

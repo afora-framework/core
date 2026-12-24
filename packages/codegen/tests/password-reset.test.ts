@@ -36,6 +36,7 @@ const spec: Spec = {
 		User: {
 			fields: { sessionVersion: "integer" },
 			plugins: ["authenticatable"],
+			versioned: true,
 			sensitive: ["sessionVersion"],
 			change: ["sessionVersion"],
 		},
@@ -138,18 +139,14 @@ describe("a password reset in afora.json (#666)", () => {
 		expect(Value.Check(specSchema, spec)).toBe(true);
 	});
 
-	test("derives the actions its repositories need, of a versioned entity too (#666)", () => {
-		for (const versioned of [false, true]) {
-			const derived = draft((c) => {
-				if (versioned) c.entities.User.versioned = true;
-				for (const repository of Object.values<Draft>(c.repositories)) {
-					delete repository.actions;
-				}
-			});
-			expect(issuesOf(derived)).toEqual([]);
-			const code = JSON.stringify(generate(derived));
-			expect(code.includes(String.raw`\"patch\"`)).toBe(!versioned);
-		}
+	test("derives the actions its repositories need (#666)", () => {
+		const derived = draft((c) => {
+			for (const repository of Object.values<Draft>(c.repositories)) {
+				delete repository.actions;
+			}
+		});
+		expect(issuesOf(derived)).toEqual([]);
+		expect(JSON.stringify(generate(derived))).toContain(String.raw`\"update\"`);
 	});
 
 	test.each<[string, string, (c: Draft) => void]>([
@@ -263,12 +260,14 @@ describe("a password reset in afora.json (#666)", () => {
 			"a repository that cannot check what it writes",
 			"FinishReset.options",
 			(c) => {
-				c.repositories.Users.actions = [
-					"findById",
-					"findByEmail",
-					"create",
-					"update",
-				];
+				c.repositories.Users.actions = ["findById", "findByEmail", "create"];
+			},
+		],
+		[
+			"an entity that is not versioned",
+			"FinishReset.options",
+			(c) => {
+				delete c.entities.User.versioned;
 			},
 		],
 		[

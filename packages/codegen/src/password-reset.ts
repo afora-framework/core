@@ -53,9 +53,34 @@ function lifeProblem(
 		: undefined;
 }
 
-/** The action a reset writes the password with: one that checks what it read. */
-export const resetAction = (entity: Decl | undefined): "patch" | "update" =>
-	entity?.spec.versioned === true ? "update" : "patch";
+/**
+ * The entity whose account a link writes is versioned, and its repository has
+ * an action that writes only the account as it was read.
+ */
+function checkAccountWrite(
+	generic: string,
+	entity: Decl | undefined,
+	repository: Decl | undefined,
+	invalid: Invalid,
+): void {
+	if (entity?.kind === "entity" && entity.spec.versioned !== true) {
+		invalid(
+			undefined,
+			`"${generic}" needs a versioned entity: give "${entity.name}" "versioned": true, so that another write of the account that is in progress does not undo this one.`,
+		);
+	}
+	const { actions } = repository?.spec ?? {};
+	if (
+		Array.isArray(actions) &&
+		!actions.includes("patch") &&
+		!actions.includes("update")
+	) {
+		invalid(
+			undefined,
+			`"${generic}" needs the action "patch" or "update" in "${repository?.name}": the account is written only if it is as it was read.`,
+		);
+	}
+}
 
 /** The use cases that give refresh tokens. */
 const ISSUERS = ["login", "refresh", "emailLinkFinish"];
@@ -176,15 +201,5 @@ export function checkPasswordReset(
 		checkVersionKey(String(versionKeyOf(spec)), entity, scope, invalid);
 		checkIssuers(decl, entity, scope, invalid);
 	}
-	const { actions } = repository?.spec ?? {};
-	if (
-		Array.isArray(actions) &&
-		!actions.includes("patch") &&
-		!(actions.includes("update") && entity?.spec.versioned === true)
-	) {
-		invalid(
-			undefined,
-			`"passwordResetFinish" needs the action "patch" in "${repository?.name}", or "update" when its entity is versioned: the password is written only if the account is as it was read.`,
-		);
-	}
+	checkAccountWrite(String(generic), entity, repository, invalid);
 }

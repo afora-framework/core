@@ -846,6 +846,7 @@ import { smtpMail } from "@afora/mail/smtp";
 class Person extends entityOf(
 	blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
 	{
+		versioned: true, // no write in progress undoes a reset
 		sensitive: ["sessionVersion"], // never an input of update
 		change: ["sessionVersion"],
 		plugins: (ctx) => [ctx.authenticatable],
@@ -938,7 +939,7 @@ The link is the page of `url` with the token after `#token=`, as in the sign-in 
 - **A link works once, for a short time, and only the last one asked for works.** The database has the SHA-256 of the token, and the job has only the email. Of several uses at once, one sets the password. A link that expired, was used, was replaced or was altered gets the same 401 (`UseCaseInvalidCredentials`). A password that breaks the rules is a 400, and leaves the link as it was.
 - **A link is of one account, at the address it was sent to.** If the address of the account changed since, the link does nothing, even when the change comes while the link is used.
 - **Every session opened before ends.** `token` is required, with `versionFrom`: the password and the new token version are stored in one write, so no refresh token issued before refreshes, those of [stored sessions](#sessions-per-device) included. A `login`, `refresh` or `emailLinkFinish` of the same entity whose refresh tokens carry another version, or none, is refused at declaration. An access token stays valid until it expires, unless the sink [checks it on each request](#checking-the-token-on-each-request).
-- **The write checks what was read.** The repository needs `patch`, or `update` when the entity is [versioned](entities.md#versioned-entities).
+- **No other write undoes it.** The entity of the accounts must be [versioned](entities.md#versioned-entities): an `update` or a `changePassword` that read the account before the reset gets a 409 (`RepositoryConcurrencyConflict`), and does not put the old password back. The repository needs `patch` or `update`. An application that turns `versioned` on for accounts already stored adds [a nullable column](entities.md#turning-versioned-on-for-stored-rows).
 - **Requests are limited.** `attempts` is required, by `"email"`: without it, anyone could fill the mailbox of another person. Add the address of the caller, as above ([Limiting attempts](#limiting-attempts)). Every request counts.
 - **`url` is configuration**, a text or the variable that holds it, and never the host of the request.
 - **When the mail service fails**, the job fails with `AccountEmailNotSent` and tries again with a new token, until the link would have expired.
@@ -966,6 +967,7 @@ Give `login` and `refresh` the same `token.versionFrom`. The page of `url` posts
 		"User": {
 			"fields": { "sessionVersion": "integer" },
 			"plugins": ["authenticatable"],
+			"versioned": true,
 			"sensitive": ["sessionVersion"],
 			"change": ["sessionVersion"]
 		},
