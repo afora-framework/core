@@ -5,6 +5,7 @@
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - `afora_project` gives the `payloads` of an entity: the events that carry one, with its blueprint or its keys (#417).
+- The resource `afora://catalog` gives the formulas by name, and `afora_catalog` says what each one is (#655).
 - The `guarantees` of a change have the life of the link and the `attempts` of `passwordResetStart`, and `afora_docs` has the card `password-reset` (#666).
 - `access.verified` and `verified` of `login` are in the `guarantees` of a change, with the life of the links of a verification, and `afora_docs` has the card `verified-email` (#667).
 - The limits of a change have the count of wrong passwords by account, of `changeEmail` and `changePassword` (#667).

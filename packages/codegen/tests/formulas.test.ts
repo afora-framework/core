@@ -437,7 +437,11 @@ describe("mistakes", () => {
 		const listed = (options: Record<string, unknown>) =>
 			formulaOf("listed", {
 				useCases: {
-					byTitle: { plugin: "list", options, access: { public: true } },
+					byTitle: {
+						plugin: "list",
+						options,
+						access: { context: { me: "subject" } },
+					},
 				},
 			});
 		const expanded = (options: Record<string, unknown>) => {
@@ -534,13 +538,29 @@ describe("mistakes", () => {
 
 describe("the readers of a spec", () => {
 	test("the catalog, the graph and the diagram know them (#652)", () => {
+		const about = { version: "1.0.0", description: expect.any(String) };
+		const plugged = (name: string) => ({
+			...about,
+			name,
+			plugins: [name],
+			options: [],
+		});
 		expect(catalog().formulas).toEqual([
+			plugged("publishable"),
+			plugged("archivable"),
+			plugged("taggable"),
+			plugged("ownable"),
 			{
-				name: "publishable",
-				version: "1.0.0",
-				description: expect.any(String),
-				plugins: ["publishable"],
+				...plugged("authenticatable"),
+				options: ["token", "values"],
+				sensitive: { password: expect.any(String) },
+			},
+			{
+				...about,
+				name: "softDeletable",
+				plugins: [],
 				options: [],
+				requires: { deletion: "soft" },
 			},
 		]);
 		const graph = specGraphOf(blog());
@@ -552,8 +572,14 @@ describe("the readers of a spec", () => {
 	test("a standard formula gives only what a spec holds (#652)", () => {
 		// Jobs, subscriptions, views and events of a formula are not written out
 		// in a spec yet: the first formula with one needs that first.
-		const { formulas } = StdFormulas;
+		const { context, formulas } = StdFormulas;
 		for (const formula of Object.values(formulas)) {
+			const entry =
+				formula.name === "authenticatable"
+					? context.authenticatable({
+							token: { secret: { env: "S" }, refresh: { expiresIn: 60 } },
+						})
+					: formula;
 			const scope = scopeOf(
 				blog({
 					entities: post({ formulas: [formula.name] }),
@@ -563,11 +589,12 @@ describe("the readers of a spec", () => {
 			);
 			const Entity = new DeclarationBuilder(scope, (spec) => ({
 				spec,
-				formulas: [formula],
+				formulas: [entry],
 			})).declaration("Post");
 			for (const { kind } of formulaPlanOf(Entity)?.parts ?? []) {
 				expect(["useCase", "operation", "index"]).toContain(kind);
 			}
+			expect(formulaPlanOf(Entity)?.formulas).toHaveLength(1);
 		}
 	});
 });

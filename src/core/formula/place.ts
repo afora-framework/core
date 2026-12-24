@@ -120,8 +120,8 @@ export function operationNamesOf(
 	);
 }
 
-/** A text equal for equal declarations, whatever the order of their keys. */
-const textOf = (value: unknown): string =>
+/** A text equal for equal declarations, whatever the order of their keys. @internal */
+export const textOf = (value: unknown): string =>
 	JSON.stringify(value, (_key, item: unknown) =>
 		typeof item === "object" && item !== null && !Array.isArray(item)
 			? Object.fromEntries(
@@ -322,12 +322,40 @@ export function placeFormulas(
 		}
 		return first?.access;
 	};
+	/** `accessOf`, but for an operation kept for its owner that anyone may call: it would refuse every call. */
+	const checkedAccessOf = (
+		operation: string,
+	): AccessDeclaration | undefined => {
+		const allowed = accessOf(operation);
+		if (allowed?.public !== true) return allowed;
+		const { owner } =
+			optionsOf.get(operation) ??
+			operations[operation as FormulaOperation]?.options ??
+			{};
+		if (!isObject(owner)) return allowed;
+		const by = useCases.find(({ name }) => name === operation);
+		const guard =
+			plan.parts.find(
+				({ kind, name, value }) =>
+					kind === "operation" &&
+					name === (by === undefined ? operation : pluginNameOf(by.value)) &&
+					isObject(value) &&
+					value.owner === owner,
+			) ?? by;
+		const context = String(owner.context);
+		throw new InvalidFormula({
+			source,
+			details: {
+				reason: `"${operation}" is public, and the formula "${guard?.origin.formula}" keeps it for the owner, who is "${context}" of the context: a public call has none, so every one would fail. Give it an access that asks for a caller, as { ${operation}: { context: { ${context}: "subject" } } }, or leave it out of what the formula guards, with { use, without: ["${guard?.name}"] }`,
+			},
+		});
+	};
 
 	return {
 		useCases: useCases.map(({ name, origin, value }) => {
 			const { plugin, route } = value;
 			const options = optionsOf.get(name) ?? {};
-			const allowed = accessOf(name);
+			const allowed = checkedAccessOf(name);
 			if (allowed === undefined) {
 				// Its author did not write this operation: it is never open by silence.
 				throw new InvalidFormula({
@@ -350,6 +378,6 @@ export function placeFormulas(
 		}),
 		operations,
 		routeOf: (operation) => resourceRouteOf(operation, path),
-		accessOf,
+		accessOf: checkedAccessOf,
 	};
 }

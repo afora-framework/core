@@ -38,6 +38,8 @@ const CEILING: Record<string, number> = {
 	"quick start": 43_400,
 	entity: 48_800,
 	"entity with formulas": 64_750,
+	// The options of `authenticatable` and the use cases of an account, which only an entity that applies it pays for.
+	"standard formula with options": 69_300,
 	repository: 49_200,
 	"named providers": 46_600,
 	"use case": 48_400,
