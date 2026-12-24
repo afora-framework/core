@@ -265,6 +265,63 @@ export async function verifyWebhook(
 	return "mismatch";
 }
 
+/** `bytes` in hex, or in base64. */
+function textOf(bytes: Uint8Array, encoding: "hex" | "base64"): string {
+	return encoding === "base64"
+		? btoa(String.fromCharCode(...bytes))
+		: [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** What a webhook sent by this side is signed with: what `verifyWebhook` reads back. */
+export type WebhookSigning = Pick<
+	WebhookOptions,
+	"header" | "encoding" | "prefix"
+> & { readonly scheme: "standard-webhooks" | "hmac-sha256" };
+
+/**
+ * The headers that sign `body` with `secret`, which `verifyWebhook` accepts;
+ * `undefined` for a secret the scheme cannot use. @internal
+ */
+export async function signWebhook(
+	options: WebhookSigning,
+	secret: string,
+	message: {
+		readonly id: string;
+		/** Seconds since the epoch. */
+		readonly timestamp: number;
+		readonly body: Uint8Array;
+	},
+): Promise<Record<string, string> | undefined> {
+	const key = keyOf(options.scheme, secret);
+	if (!key || key.length === 0) return undefined;
+	const standard = options.scheme === "standard-webhooks";
+	const { id, timestamp, body } = message;
+	const cryptoKey = await crypto.subtle.importKey(
+		"raw",
+		key,
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"],
+	);
+	const signature = new Uint8Array(
+		await crypto.subtle.sign(
+			"HMAC",
+			cryptoKey,
+			signedBytes(standard ? `${id}.${timestamp}.` : "", body),
+		),
+	);
+	if (standard) {
+		return {
+			"webhook-id": id,
+			"webhook-timestamp": String(timestamp),
+			"webhook-signature": `v1,${textOf(signature, "base64")}`,
+		};
+	}
+	return {
+		[options.header as string]: `${options.prefix ?? ""}${textOf(signature, options.encoding ?? "hex")}`,
+	};
+}
+
 type Obj = Record<string, unknown>;
 
 function isObject(value: unknown): value is Obj {

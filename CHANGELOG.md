@@ -8,6 +8,7 @@
 ### Events
 
 - `eventOf(name, Entity, { payload, from, handler })` declares what an event carries: a blueprint, filled from the entity by key, by path or by a function. The payload is made and validated when the event is emitted, and one that does not fit throws `InvalidEventPayload`. `publishEvents` and `outboxEvents` send it as `payload`, with `entity: null`, and `$event` of a subscription reads it. `describe()`, `afora.json` and `afora_project` show it. An event without a payload is as before, and one stored before its payload was declared is still delivered. See [The payload of an event](docs/entities.md#the-payload-of-an-event) (#417).
+- `webhookPublisher({ endpoints, secret })` sends the events of `outboxEvents` and `publishEvents` as webhooks signed by Standard Webhooks, or by HMAC-SHA256 in a header. With the outbox, each endpoint has a delivery of its own, tried again with the same id until it answers with a 2xx. Addresses that are not public, `http:` and redirects are refused. `WebhookEndpoint` and `webhookEndpointsOf` keep the endpoints your users register, each with a secret of its own, by tenant when they have one. Experimental. See [Webhooks](docs/commands.md#webhooks) (#335).
 
 ## 27.2.0-beta.4 — 2026-12-22
 
