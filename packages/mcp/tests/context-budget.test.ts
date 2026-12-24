@@ -48,6 +48,8 @@ const BUDGET = {
 		afora_spec_write: 235,
 		afora_generate: 193,
 		afora_diagram: 270,
+		// Raised with afora_diff (#273).
+		afora_diff: 115,
 		// Raised from 165 on purpose: `need` (#465) answers with a card of about
 		// 300 tokens where an agent read a page of thousands.
 		afora_docs: 195,
@@ -128,7 +130,8 @@ const BUDGET = {
 	// Raised from 2_940 with `replace` of afora_spec_upsert (#467).
 	// Lowered from 2_972 with the line on `spec` (#468).
 	// Raised from 2_945 with the kind `view` in the tools that take one (#354).
-	totalTools: 2_955,
+	// Raised with afora_diff (#273).
+	totalTools: 3_065,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).
@@ -153,7 +156,8 @@ const BUDGET = {
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
 	// Raised with the option `filter` of a list in the catalog (#659).
 	// Raised with the names of five more standard formulas, and of their cards (#655).
-	firstCall: 13_475,
+	// Raised with afora_diff (#273).
+	firstCall: 13_595,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -171,7 +175,8 @@ const BUDGET = {
 	// Raised with the card of a password reset (#666).
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
 	// Raised with the names of five more standard formulas, and of their cards (#655).
-	leanCall: 5_065,
+	// Raised with afora_diff (#273).
+	leanCall: 5_185,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
@@ -186,7 +191,8 @@ const BUDGET = {
 	// Raised with the card of a password reset (#666).
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
 	// Raised with the names of five more standard formulas, and of their cards (#655).
-	leanCallWithApp: 5_095,
+	// Raised with afora_diff (#273).
+	leanCallWithApp: 5_215,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -380,7 +386,8 @@ const SAMPLE_BUDGET = {
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
 	// Raised with the option `filter` of a list in the catalog (#659).
 	// Raised with the names of five more standard formulas, and of their cards (#655).
-	leanCallWithCatalog: 6_285,
+	// Raised with afora_diff (#273).
+	leanCallWithCatalog: 6_405,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

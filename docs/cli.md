@@ -284,6 +284,37 @@ Both import your file, as [`extract`](#afora-extract) does. `bunx` alone runs th
 
 `app.start({ lock })` runs the same check in the process, and refuses to start with `SchemaLockMismatch`. See [Schema evolution](schema-evolution.md).
 
+### afora diff
+
+Compares the API of two versions, and says whether each change lets more callers through. It is `diffApi` of the [package](../packages/codegen/README.md#api).
+
+- **Arguments.** `<old> <new>`: two spec files, each read with what it `extends` and valid, or two JSON files of `app.describe()`. The two must be of the same kind.
+- **What it lists.** Operations (`<Command>.<operation>`) added, removed and changed; outputs, repositories, teams, fields, formulas and every other declaration that differs. A renamed operation is one removed and one added, and is also compared with what it was (`C.old -> C.new`), paired by its use case, else its route, else its standard use case and repository.
+- **Effect.** Each change is:
+  - `weaker`: more callers, or more data, get through. An access that went from declared to public or to none; a lost scope, owner, verified email requirement, context key, tenant or limit (limits that count the same thing over different windows are told apart), or a looser limit; the option `owner`, `verified`, `attempts`, `sessions` or `team` of a standard use case removed; an operation added, or newly served, with no `access`; an output that no longer requires one; a repository that lost its `scope`; a role of a team that gained a scope; a key that is masked no longer, because it left `sensitive` or its property type no longer masks it.
+  - `stronger`: fewer get through: the same, gained.
+  - `neutral`: one of the changes listed below, which cannot open anything.
+  - `unknown`: **everything else**, so also every change the command does not know. It fails `--fail-on weaker`. An added or newly served operation is one, whatever its access, and so are an added or changed subscription, job or schedule, another `import`, a changed `provider`, `transaction`, `deletion`, `expires` or `context`, and a field a response or a view did not show.
+- **What is `neutral`.** Only:
+  - a `description`, `tags` or `deprecated` of a declaration, and the `title`, `version`, `description`, `info`, `servers` and `tags` of a sink (tags that make an operation newly served are `unknown`);
+  - the errors a use case says it may throw, and an exception added or removed;
+  - a field removed from a view or a response;
+  - a renamed operation that differs in nothing else;
+  - an operation or an output removed, an operation no longer served, and an added operation that no output serves or added output (what it serves is reported operation by operation);
+  - an entity, record, blueprint, view or repository removed, or added when nothing that is served or runs reaches it;
+  - the steps of a use case, when every old step is still there, in order, only `ensure` and `build` steps were added, after those that check, and a `return` gives at most what it gave.
+- **Notes.** Code cannot be compared: a use case with hand-written code on both sides is named in a `note:`, and so are hand-written stages.
+- **`--fail-on`.** `weaker` fails on `weaker` and on `unknown`; `any` fails on any change. Without it the command only reports.
+- **`--format`.** `text` (the default), a line for each change, weakest first; `json`, `{ "changes": [{ "effect", "type", "subject", "name", "detail" }], "notes": [] }`.
+- **Catalog flags.** As in `check`.
+- **Exit.** `0` compared and nothing refused; `1` `--fail-on` refused a change; `2` nothing was compared: wrong usage, a file that cannot be read, an invalid spec or two files of different kinds.
+
+```bash
+bunx afora diff base/afora.json afora.json --fail-on weaker
+```
+
+See [Refuse weaker access in CI](recipes/api-diff.md).
+
 ### afora env
 
 Lists the environment variables the spec declares: the fields of its `environments`, and each `{ "env": "NAME" }` a credential is read from (token secrets, remotes, service and provider options), with those of the specs it extends. It prints names, whether each is required and where it is declared, and never a value, neither of the machine nor a default of the spec.

@@ -261,6 +261,11 @@
 					"type": "recipe"
 				},
 				{
+					"title": "Refuse weaker access in CI",
+					"path": "docs/recipes/api-diff.md",
+					"type": "recipe"
+				},
+				{
 					"title": "Run in a container",
 					"path": "docs/recipes/container.md",
 					"type": "recipe"

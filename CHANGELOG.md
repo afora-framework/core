@@ -33,6 +33,11 @@
 - `eventOf(name, Entity, { payload, from, handler })` declares what an event carries: a blueprint, filled from the entity by key, by path or by a function. The payload is made and validated when the event is emitted, and one that does not fit throws `InvalidEventPayload`. `publishEvents` and `outboxEvents` send it as `payload`, with `entity: null`, and `$event` of a subscription reads it. `describe()`, `afora.json` and `afora_project` show it. An event without a payload is as before, and one stored before its payload was declared is still delivered. See [The payload of an event](docs/entities.md#the-payload-of-an-event) (#417).
 - `webhookPublisher({ endpoints, secret })` sends the events of `outboxEvents` and `publishEvents` as webhooks signed by Standard Webhooks, or by HMAC-SHA256 in a header. With the outbox, each endpoint has a delivery of its own, tried again with the same id until it answers with a 2xx. Addresses that are not public, `http:` and redirects are refused. `WebhookEndpoint` and `webhookEndpointsOf` keep the endpoints your users register, each with a secret of its own, by tenant when they have one. Experimental. See [Webhooks](docs/commands.md#webhooks) (#335).
 
+### Comparing two versions of an API (#273)
+
+- `afora diff <old> <new>` and `afora-codegen diff`: what changed between two specs or two `describe()` outputs, and whether each change lets more callers through. `--fail-on weaker` fails a build on a weaker access, and on one that cannot be ranked. `diffApi` is exported by `@afora/codegen`. See [afora diff](docs/cli.md#afora-diff).
+- The MCP tool `afora_diff` compares an older spec of the project with the current one.
+
 ### Accounts
 
 - **A forgotten password:** `passwordResetStart`, `passwordResetSend` and `passwordResetFinish` send a link to the address of an account and set a new password with it. The answer is the same for any address, a link works once and for a short time, only its digest is stored, and every session opened before ends. The entity of the accounts must be `versioned`. The entity of the links has the new record plugin `accountLink`. Experimental. See [A forgotten password](docs/auth.md#a-forgotten-password) (#666).
