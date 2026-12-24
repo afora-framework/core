@@ -1035,7 +1035,7 @@ const foldedOfTable = (
 	settings: Settings,
 	context: RepositoryContext,
 	table: DrizzleTable,
-) => foldedColumnsOf(table, context.entity, columnsOf(table), settings.dialect);
+) => foldedColumnsOf(table, context.entity, columnsOf(table), settings);
 
 /**
  * The DDL of the columns of folded text the table of `context` lacks, and of

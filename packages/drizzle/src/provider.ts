@@ -55,6 +55,8 @@ import { columnNameOf, type DdlDialect, quote } from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
 import {
 	assertFilled,
+	type DeclaredText,
+	declaredTextOf,
 	type FillOptions,
 	type FoldedColumns,
 	fillFolded,
@@ -110,6 +112,15 @@ export interface DrizzleProviderOptions {
 	 */
 	readonly tables: Readonly<Record<string, DrizzleTable>>;
 	/**
+	 * For the tables written by hand, the keys whose folded text they keep in a
+	 * column `<column>_folded`, by the key of `tables`: `{ User: ["name"] }`.
+	 * Every write sets those columns, and no other column by such a name is
+	 * touched. A table of `drizzleTableOf` takes its own option `text` instead.
+	 *
+	 * @experimental
+	 */
+	readonly text?: Readonly<Record<string, readonly string[]>>;
+	/**
 	 * Opt in to `migrate(context, plan)`, which `app.migrate` calls with the
 	 * structural changes of an entity: `"apply"` runs the DDL on `db`,
 	 * `{ file }` writes it to a drizzle-kit compatible SQL migration file
@@ -153,6 +164,8 @@ export interface Settings {
 	readonly json: JsonReader;
 	/** The dialect of the database, which names the columns. */
 	readonly dialect: DdlDialect;
+	/** The keys whose folded text the tables written by hand keep. */
+	readonly text: DeclaredText;
 	/** The keys of each table whose rows were all found with their folded text. */
 	readonly filled: WeakMap<object, Set<string>>;
 }
@@ -475,12 +488,7 @@ function mappingOfTable(
 	const version = versionPropertyOf(declared, settings.schemaVersionColumn);
 	const columns: Record<string, Column> = {};
 	const property: Record<string, string> = {};
-	const folded = foldedColumnsOf(
-		table,
-		context.entity,
-		declared,
-		settings.dialect,
-	);
+	const folded = foldedColumnsOf(table, context.entity, declared, settings);
 	const kept = new Set(Object.values(folded).map(({ property }) => property));
 	for (const [key, column] of Object.entries(declared)) {
 		if (kept.has(key)) continue;
@@ -751,7 +759,7 @@ function textOf(
 	const column =
 		(exact ? own : folded[key]?.column) ??
 		badQuery(
-			`The table of "${context.name}" has no column "${foldedNameOf(own.name)}" for the folded text of "${key}": add it, a text that may be null, or give the option text to drizzleTableOf.`,
+			`The table of "${context.name}" has no column "${foldedNameOf(own.name)}" for the folded text of "${key}": give the option text to drizzleTableOf or, for a table of your own, add the column and name the key in the option text of drizzleProvider.`,
 		);
 	if (match === "startsWith") {
 		const { lower, upper } = prefixRangeOf(value);
@@ -2097,6 +2105,7 @@ export function drizzleProvider(
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
 		mappings: new WeakMap(),
 		filled: new WeakMap(),
+		text: declaredTextOf(options.text, tables),
 		json: jsonReaderOf(db),
 		dialect: (db as Executor).dialect,
 	};

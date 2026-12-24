@@ -40,45 +40,99 @@ export const foldedNameOf = (name: string): string => `${name}_folded`;
 const foldedOf = (value: unknown): string | null =>
 	typeof value === "string" ? foldText(value) : null;
 
+const wrongText = (reason: string): never => {
+	throw new InvalidRepositoryDeclaration({
+		source: "drizzle",
+		details: { reason },
+	});
+};
+
+/** The keys whose folded text each table written by hand keeps, from the option `text`. */
+export type DeclaredText = ReadonlyMap<object, ReadonlySet<string>>;
+
+/** The option `text` of the provider, checked against its `tables`, by table. */
+export function declaredTextOf(
+	text: unknown,
+	tables: Readonly<Record<string, object>>,
+): DeclaredText {
+	const declared = new Map<object, Set<string>>();
+	if (text === undefined) return declared;
+	if (typeof text !== "object" || text === null || Array.isArray(text))
+		wrongText(
+			'Expected text to be { <key of tables>: [keys] }, e.g. { User: ["name"] }.',
+		);
+	for (const [name, keys] of Object.entries(text as object)) {
+		const table = Object.hasOwn(tables, name) ? tables[name] : undefined;
+		if (table === undefined)
+			return wrongText(`text names "${name}", which is not in tables.`);
+		if (!Array.isArray(keys) || keys.some((key) => typeof key !== "string"))
+			return wrongText(`Expected the text of "${name}" to be a list of keys.`);
+		if (textOfTable.has(table))
+			wrongText(
+				`The table of "${name}" has the text given to drizzleTableOf: declare its keys there.`,
+			);
+		const known = declared.get(table) ?? new Set();
+		for (const key of keys as readonly string[]) known.add(key);
+		declared.set(table, known);
+	}
+	return declared;
+}
+
 /**
  * The folded columns of the `declared` ones of `table`, for `entity`: those
- * `drizzleTableOf` gave it, or each one named after the column of a text key
- * that is not sensitive, and that is no key of the entity itself. The options
- * of a repository do not matter: every one over the table keeps them, whether
- * it searches them or not.
+ * `drizzleTableOf` gave it or, for a table written by hand, those of the keys
+ * in `text`, the option of the provider. A column is never taken for one by its
+ * name alone: it may hold something of the application. The options of a
+ * repository do not matter: every one over the table keeps them, whether it
+ * searches them or not.
  */
 export function foldedColumnsOf(
 	table: object,
 	entity: RepositoryContext["entity"],
 	declared: Readonly<Record<string, Column>>,
-	dialect: DdlDialect,
+	{
+		dialect,
+		text,
+	}: { readonly dialect: DdlDialect; readonly text: DeclaredText },
 ): FoldedColumns {
-	// A context made by hand may come without one.
-	const { blueprint, options } = entity as Partial<typeof entity>;
-	const keys = blueprint?.properties ?? {};
-	const sensitive = (options?.sensitive ?? []) as readonly string[];
-	const others = Object.entries(declared).filter(
-		([key, column]) =>
-			!Object.hasOwn(keys, key) &&
-			column.generated === undefined &&
-			column.dataType === "string",
-	);
 	const folded: Record<string, FoldedColumn> = {};
 	const derived = textOfTable.get(table)?.columns;
 	for (const [key, property] of derived ?? []) {
 		const column = declared[property];
 		if (column !== undefined) folded[key] = { property, column };
 	}
-	if (derived !== undefined) return folded;
-	for (const key of others.length === 0 ? [] : Object.keys(keys)) {
+	// A context made by hand may come without one.
+	const { blueprint, options } = entity as Partial<typeof entity>;
+	const keys = blueprint?.properties ?? {};
+	const sensitive = (options?.sensitive ?? []) as readonly string[];
+	for (const key of text.get(table) ?? []) {
 		const own = declared[key];
-		if (own === undefined || sensitive.includes(key)) continue;
+		if (own === undefined)
+			return wrongText(`text names "${key}", which is no column of the table.`);
+		// Another entity over the table may have no such key: it never writes it.
+		if (!Object.hasOwn(keys, key)) continue;
+		if (sensitive.includes(key))
+			wrongText(`text names "${key}", which is sensitive.`);
+		if (orderKindOf(entity, key) !== "text")
+			wrongText(`text names "${key}", which does not hold a text.`);
 		const name = foldedNameOf(columnNameOf(own, dialect));
-		const found = others.find(
+		const found = Object.entries(declared).find(
 			([, column]) => columnNameOf(column, dialect) === name,
 		);
-		if (found === undefined || orderKindOf(entity, key) !== "text") continue;
-		folded[key] = { property: found[0], column: found[1] };
+		if (found === undefined)
+			return wrongText(
+				`text names "${key}", and the table has no column "${name}" for its folded text: add it, a text that may be null.`,
+			);
+		const [property, column] = found;
+		if (
+			Object.hasOwn(keys, property) ||
+			column.generated !== undefined ||
+			column.dataType !== "string"
+		)
+			wrongText(
+				`The column "${name}" cannot keep the folded text of "${key}": it must hold a text, be no key of the entity and not be generated.`,
+			);
+		folded[key] = { property, column };
 	}
 	return folded;
 }
