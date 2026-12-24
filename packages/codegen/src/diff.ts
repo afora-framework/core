@@ -378,7 +378,7 @@ function compareAccess(
 				? "weaker"
 				: to === "restricted"
 					? "stronger"
-					: "neutral";
+					: "unknown";
 		say(effect, `access: ${accessSummary(before)} -> ${accessSummary(after)}`);
 		return;
 	}
@@ -515,7 +515,7 @@ function compareLimits(
 // ------------------------------------------------- generic options and steps
 
 /** Options of a standard use case that say nothing about who may do what. */
-const PLAIN_OPTIONS = ["as", "orderBy", "errors", "throws"];
+const PLAIN_OPTIONS = ["errors", "throws"];
 /** What `list` gives at most when the option `maxLimit` is not set. */
 const MAX_LIMIT = 100;
 /** Those `describe()` repeats from the use case, compared there. */
@@ -572,20 +572,30 @@ const isHarmless = (step: unknown): boolean =>
 
 /**
  * Every step of `before` is in `after`, in order, and what is new comes after
- * the last guard and only checks or computes.
+ * the last guard and only checks or computes. A `return` may give less.
  */
 function stepsKept(
 	before: readonly unknown[],
 	after: readonly unknown[],
 ): boolean {
-	const old = before.map(text);
+	// A `return` that gives fewer keys, each as before, is the step kept.
+	const keeps = (old: unknown, next: unknown) => {
+		if (same(old, next)) return true;
+		const from = data(old).return;
+		const to = data(next).return;
+		return (
+			isData(from) &&
+			isData(to) &&
+			Object.entries(to).every(([key, value]) => same(from[key], value))
+		);
+	};
 	const lastGuard = before.findLastIndex(guards);
 	let kept = 0;
 	for (const step of after) {
-		if (text(step) === old[kept]) kept++;
+		if (kept < before.length && keeps(before[kept], step)) kept++;
 		else if (!isHarmless(step) || kept <= lastGuard) return false;
 	}
-	return kept === old.length;
+	return kept === before.length;
 }
 
 const isOpaque = (implementation: unknown): boolean =>
@@ -609,7 +619,7 @@ function compareImplementation(
 		"operation",
 		name,
 		kept
-			? "implementation changed; only checks were added, after those there were"
+			? "implementation changed: checks added after those there were, or less returned"
 			: comparable
 				? "a step changed, was removed, or one that reads, writes or returns was added"
 				: "implementation changed, and what it checks cannot be compared",
@@ -629,23 +639,11 @@ const COMPARED = [
 	"name",
 	"refs",
 ];
-/** Keys that change the API and nothing about access. */
-const PLAIN = [
-	"description",
-	"tags",
-	"deprecated",
-	"route",
-	"input",
-	"response",
-	"responseList",
-	"errors",
-	"idempotent",
-	"versioned",
-	"probe",
-	"origin",
-];
-/** What a route says that moves it, and nothing about what it takes from a request. */
-const PLAIN_ROUTE = ["method", "path", "status", "statuses"];
+/**
+ * Keys that cannot open anything: what describes, and the errors it may throw.
+ * `response` is compared by what it shows.
+ */
+const PLAIN = ["description", "tags", "deprecated", "errors"];
 
 function compareShown(
 	name: string,
@@ -654,6 +652,15 @@ function compareShown(
 	masked: ReadonlySet<string>,
 	report: Report,
 ) {
+	if ([...before].some((path) => !after.has(path))) {
+		report(
+			"neutral",
+			"changed",
+			"operation",
+			name,
+			"the response lost a field",
+		);
+	}
 	for (const path of after) {
 		if (before.has(path)) continue;
 		const lost = masked.has(path.split(".").at(-1) ?? path);
@@ -723,7 +730,7 @@ function compareOperation(
 	} = data(next.generic);
 	if (a.name === b.name && !same(more, others)) {
 		say(
-			"neutral",
+			"unknown",
 			`the standard use case changed: ${text(more)} -> ${text(others)}`,
 		);
 	}
@@ -733,7 +740,7 @@ function compareOperation(
 	for (const key of keysOf(dependencies, nextDependencies)) {
 		if (same(dependencies[key], nextDependencies[key])) continue;
 		say(
-			dependencies[key] === undefined ? "neutral" : "unknown",
+			"unknown",
 			`dependency "${key}": ${text(dependencies[key])} -> ${text(nextDependencies[key])}`,
 		);
 	}
@@ -741,14 +748,10 @@ function compareOperation(
 		if (COMPARED.includes(key) || key === "dependencies") continue;
 		// In a spec, `repository` belongs to `generic`, compared above.
 		if (key === "repository" || same(old[key], next[key])) continue;
-		const moved =
-			key !== "route" ||
-			keysOf(data(old.route), data(next.route)).every(
-				(part) =>
-					PLAIN_ROUTE.includes(part) ||
-					same(data(old.route)[part], data(next.route)[part]),
-			);
-		say(PLAIN.includes(key) && moved ? "neutral" : "unknown", `${key} changed`);
+		if (key === "response" || key === "responseList") {
+			continue;
+		}
+		say(PLAIN.includes(key) ? "neutral" : "unknown", `${key} changed`);
 	}
 	if (before.name !== after.name) {
 		say("unknown", `served by ${after.name}, not ${before.name}`);
@@ -824,11 +827,12 @@ function compareOperations(before: Model, after: Model, report: Report) {
 	for (const [name, next] of added) {
 		const kind = accessKind(next.useCase.access);
 		const served = next.outputs.length > 0;
+		// A renamed one is compared with what it was.
 		const effect = !served
 			? "neutral"
 			: kind === "undeclared"
 				? "weaker"
-				: kind === "public" && unpaired.has(name)
+				: unpaired.has(name)
 					? "unknown"
 					: "neutral";
 		report(
@@ -843,9 +847,8 @@ function compareOperations(before: Model, after: Model, report: Report) {
 
 // ------------------------------------------------------- the rest of the API
 
-/** Options of a sink that move or describe routes and check nothing. */
+/** Options of a sink that describe and check nothing. */
 const PLAIN_SINK_OPTIONS = [
-	"basePath",
 	"title",
 	"version",
 	"description",
@@ -875,43 +878,32 @@ function compareOutputs(before: Data, after: Data, report: Report) {
 		const old = before[name];
 		const next = after[name];
 		if (same(old, next)) continue;
+		// What a new output serves is told by its operations.
 		if (old === undefined || next === undefined) {
 			const type = old === undefined ? "added" : "removed";
 			report("neutral", type, "output", name, type);
 			continue;
 		}
+		const say = (effect: ApiChangeEffect, detail: string) =>
+			report(effect, "changed", "output", name, detail);
 		const a = data(old);
 		const b = data(next);
 		const required = (output: Data) => data(output.access).required === true;
 		if (required(a) !== required(b)) {
-			report(
+			say(
 				required(a) ? "weaker" : "stronger",
-				"changed",
-				"output",
-				name,
 				required(a) ? "no longer requires an access" : "now requires an access",
 			);
 		}
-		const checks = !same(checkingStages(a.pipe), checkingStages(b.pipe));
-		if (checks) {
-			report(
-				"unknown",
-				"changed",
-				"output",
-				name,
-				"its pipe changed: what a stage checks cannot be compared",
-			);
+		if (!same(checkingStages(a.pipe), checkingStages(b.pipe))) {
+			say("unknown", "its pipe changed: what a stage does cannot be compared");
 		} else if (!same(a.pipe, b.pipe)) {
-			report(
-				"neutral",
-				"changed",
-				"output",
-				name,
-				"its routes moved or are described otherwise",
-			);
+			say("neutral", "it is described otherwise");
 		}
-		if (!same(a.statuses, b.statuses)) {
-			report("neutral", "changed", "output", name, "statuses changed");
+		for (const key of keysOf(a, b)) {
+			if (["commands", "pipe", "access"].includes(key)) continue;
+			if (same(a[key], b[key])) continue;
+			say(key === "description" ? "neutral" : "unknown", `${key} changed`);
 		}
 	}
 }
@@ -922,6 +914,7 @@ function compareRepositories(before: Data, after: Data, report: Report) {
 		const next = after[name];
 		if (same(old, next)) continue;
 		if (old === undefined || next === undefined) {
+			// One that is served is told by its operations.
 			const type = old === undefined ? "added" : "removed";
 			report("neutral", type, "repository", name, type);
 			continue;
@@ -931,7 +924,8 @@ function compareRepositories(before: Data, after: Data, report: Report) {
 		requirement("the scope", data(old).scope, data(next).scope, say);
 		const { scope: _, ...a } = data(old);
 		const { scope: __, ...b } = data(next);
-		if (!same(a, b)) say("neutral", "declaration changed");
+		if (same(a, b)) continue;
+		say(same(bare(a), bare(b)) ? "neutral" : "unknown", "declaration changed");
 	}
 }
 
@@ -967,7 +961,7 @@ function compareTeams(before: Data, after: Data, report: Report) {
 				}
 			}
 		}
-		if (!same(a, b))
+		if (!same(bare(a), bare(b)))
 			say("unknown", "who it is made of, or what manages it, changed");
 	}
 }
@@ -1037,53 +1031,116 @@ const OWN_SECTIONS = [
 	"teams",
 ];
 
-function compareDeclarations(before: Data, after: Data, report: Report) {
-	for (const section of keysOf(before, after)) {
+/**
+ * Sections that do nothing by themselves: one declared or removed there opens
+ * nothing, unless what is served reaches it. Anything else, a subscription, a
+ * job, a schedule or a section not known here, is not ranked.
+ */
+const INERT = ["entities", "records", "blueprints", "views", "exceptions"];
+
+/** A declaration without what only describes it. */
+function bare(declaration: unknown): unknown {
+	if (!isData(declaration)) return declaration;
+	const { description: _, deprecated: __, tags: ___, ...rest } = declaration;
+	return rest;
+}
+
+/** The names that what runs in `model` leads to, itself or through another. */
+function reachedBy(model: Model): ReadonlySet<string> {
+	const declared = new Map<string, string>();
+	const roots: unknown[] = [];
+	for (const [section, value] of Object.entries(model.root)) {
+		if (!isData(value)) continue;
+		if (INERT.includes(section) || section === "services") {
+			for (const [name, item] of Object.entries(value)) {
+				declared.set(name, text(item));
+			}
+		} else if (section === "repositories" || section === "useCases") {
+			for (const [name, item] of Object.entries(value)) {
+				declared.set(name, text(item));
+			}
+		} else roots.push(value);
+	}
+	for (const { name, useCase, outputs } of model.operations.values()) {
+		if (outputs.length > 0) roots.push(name, useCase);
+	}
+	const reached = new Set<string>();
+	const queue = roots.map(text);
+	for (let item = queue.pop(); item !== undefined; item = queue.pop()) {
+		for (const word of item.match(/[A-Za-z_$][\w$]*/g) ?? []) {
+			const next = declared.get(word);
+			if (next === undefined || reached.has(word)) continue;
+			reached.add(word);
+			queue.push(next);
+		}
+	}
+	return reached;
+}
+
+/** A view that only lost fields shows less. */
+function onlyShowsLess(before: unknown, after: unknown): boolean {
+	const { fields: old, ...a } = data(bare(before));
+	const { fields: next, ...b } = data(bare(after));
+	return (
+		same(a, b) &&
+		isData(old) &&
+		isData(next) &&
+		Object.entries(next).every(([key, field]) => same(old[key], field))
+	);
+}
+
+function compareDeclarations(before: Model, after: Model, report: Report) {
+	const reached = reachedBy(after);
+	for (const section of keysOf(before.root, after.root)) {
 		if (OWN_SECTIONS.includes(section)) continue;
-		const old = before[section];
-		const next = after[section];
+		const old = before.root[section];
+		const next = after.root[section];
 		if (same(old, next)) continue;
-		// Code put in place of other code cannot be ranked.
-		const code = (value: unknown) => text(value).includes('"import":');
 		if (!isData(old ?? {}) || !isData(next ?? {})) {
-			report("neutral", "changed", "declaration", section, "changed");
+			report("unknown", "changed", "declaration", section, "changed");
 			continue;
 		}
 		for (const name of keysOf(data(old), data(next))) {
-			if (same(data(old)[name], data(next)[name])) continue;
+			const a = data(old)[name];
+			const b = data(next)[name];
+			if (same(a, b)) continue;
 			const type =
-				data(old)[name] === undefined
-					? "added"
-					: data(next)[name] === undefined
-						? "removed"
-						: "changed";
-			const imports =
-				type === "changed" && (code(data(old)[name]) || code(data(next)[name]));
+				a === undefined ? "added" : b === undefined ? "removed" : "changed";
+			const neutral =
+				type === "changed"
+					? same(bare(a), bare(b)) ||
+						(section === "views" && onlyShowsLess(a, b))
+					: INERT.includes(section) &&
+						(type === "removed" ||
+							section === "exceptions" ||
+							!reached.has(name));
 			report(
-				imports ? "unknown" : "neutral",
+				neutral ? "neutral" : "unknown",
 				type,
 				"declaration",
 				`${section}.${name}`,
-				imports ? "points at other code, which is not compared" : type,
+				type,
 			);
 		}
 	}
 	// What a command gives its operations, beyond the operations themselves.
-	const commands = data(before.commands);
-	const others = data(after.commands);
+	const commands = data(before.root.commands);
+	const others = data(after.root.commands);
 	for (const name of keysOf(commands, others)) {
-		const { useCases: _, operations: __, ...a } = data(commands[name]);
-		const { useCases: ___, operations: ____, ...b } = data(others[name]);
-		if (
-			commands[name] !== undefined &&
-			others[name] !== undefined &&
-			!same(a, b)
-		) {
+		if (commands[name] === undefined || others[name] === undefined) continue;
+		const rest = (command: unknown) => {
+			const { useCases: _, operations: __, ...more } = data(bare(command));
+			return more;
+		};
+		const a = rest(commands[name]);
+		const b = rest(others[name]);
+		for (const key of keysOf(a, b)) {
+			if (same(a[key], b[key])) continue;
 			report(
-				"neutral",
+				"unknown",
 				"changed",
 				"declaration",
-				`commands.${name}`,
+				`commands.${name}.${key}`,
 				"changed",
 			);
 		}
@@ -1153,7 +1210,7 @@ export function diffApi(
 	compareTeams(data(old.root.teams), data(next.root.teams), report);
 	compareFields(old, next, report);
 	compareFormulas(old.formulas, next.formulas, report);
-	compareDeclarations(old.root, next.root, report);
+	compareDeclarations(old, next, report);
 	changes.sort(
 		(a, b) =>
 			ORDER.indexOf(a.effect) - ORDER.indexOf(b.effect) ||

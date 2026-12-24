@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { diffApi } from "../src/diff";
 import { main } from "../src/main";
 
 // Every way a version can let more through: each must fail `--fail-on weaker`.
@@ -16,6 +17,21 @@ const limit = (max: number, window: Record<string, number>) => ({
 	per: "subject",
 	window,
 });
+
+/** An entity, and what runs over it with no caller. */
+function stored(s: Any) {
+	s.delivery = {};
+	s.entities.Note = {
+		fields: { text: "string" },
+		events: { emits: ["Noted"] },
+	};
+	s.repositories.Notes = { entity: "Note", actions: ["findPage"] };
+	s.useCases.Tidy = { generic: "list", repository: "Notes" };
+	s.useCases.Other = { generic: "list", repository: "Notes" };
+	s.commands.Tasks = { useCases: { tidy: "Tidy", other: "Other" } };
+}
+
+const told = (run: string) => ({ Told: { on: "Note.Noted", run } });
 
 function base(): Any {
 	return {
@@ -292,6 +308,134 @@ const WEAKER: [string, (after: Any) => void, ((both: Any) => void)?][] = [
 			};
 		},
 	],
+	[
+		"a view key that reads another path",
+		(s) => (s.views.PostView.fields.title = "$.secret"),
+	],
+	[
+		"expires removed",
+		(s) => delete s.entities.Post.expires,
+		(s) => (s.entities.Post.expires = { after: { days: 1 } }),
+	],
+	[
+		"expires changed",
+		(s) => (s.entities.Post.expires = { after: { days: 400 } }),
+		(s) => (s.entities.Post.expires = { after: { days: 1 } }),
+	],
+	[
+		"an added subscription",
+		(s) => (s.subscriptions = told("Tasks.tidy")),
+		stored,
+	],
+	[
+		"a subscription that runs something else",
+		(s) => (s.subscriptions.Told.run = "Tasks.other"),
+		(s) => {
+			stored(s);
+			s.subscriptions = told("Tasks.tidy");
+		},
+	],
+	["an added job", (s) => (s.jobs = { Sweep: { run: "Tidy" } }), stored],
+	[
+		"a schedule that runs more often",
+		(s) => (s.schedules.Nightly.every = { minutes: 1 }),
+		(s) => {
+			stored(s);
+			s.jobs = { Sweep: { run: "Tidy" } };
+			s.schedules = { Nightly: { job: "Sweep", every: { days: 1 } } };
+		},
+	],
+	[
+		"a provider from other code",
+		(s) => (s.provider = { import: "./b.ts#provider" }),
+		(s) => (s.provider = { import: "./a.ts#provider" }),
+	],
+	[
+		"traces sent to other code",
+		(s) => (s.trace = { import: "./b.ts#trace" }),
+		(s) => (s.trace = { import: "./a.ts#trace" }),
+	],
+	[
+		"events of a command sent to other code",
+		(s) => (s.commands.Blog.events = { import: "./b.ts#events" }),
+		(s) => (s.commands.Blog.events = { import: "./a.ts#events" }),
+	],
+	[
+		"a command without its transaction",
+		(s) => (s.commands.Blog.transaction = false),
+		(s) => (s.commands.Blog.transaction = true),
+	],
+	[
+		"a command context that changed",
+		(s) => (s.commands.Blog.context.fields.userId = "string?"),
+	],
+	[
+		"a hard deletion instead of a soft one",
+		(s) => (s.repositories.Posts.deletion = "hard"),
+		(s) => (s.repositories.Posts.deletion = "soft"),
+	],
+];
+
+// What a version may change and still pass the gate: nothing here opens anything.
+const ORDINARY: [string, (after: Any) => void, ((both: Any) => void)?][] = [
+	[
+		"descriptions",
+		(s) => {
+			uc(s, "Get").description = "one post";
+			s.commands.Blog.description = "the blog";
+		},
+	],
+	[
+		"tags that serve nothing new, and a deprecation",
+		(s) => {
+			uc(s, "Get").tags = ["reading"];
+			uc(s, "List").deprecated = true;
+		},
+	],
+	[
+		"a field removed from a view",
+		(s) => delete s.views.PostView.fields.status,
+		(s) => (s.views.PostView.fields.status = "$.status"),
+	],
+	[
+		"a field removed from a response",
+		(s) => {
+			delete uc(s, "Read").response.fields.status;
+			delete uc(s, "Read").implementation.steps[2].return.status;
+		},
+		(s) => {
+			uc(s, "Read").response = {
+				fields: { title: "string", status: "string" },
+			};
+			uc(s, "Read").implementation.steps[2] = {
+				return: { title: "$post.title", status: "$post.status" },
+			};
+		},
+	],
+	[
+		"a view and an exception nothing served reaches",
+		(s) => {
+			s.views.Unused = { of: "Post", fields: { status: "$.status" } };
+			s.exceptions.Spare = { layer: "application", message: "spare" };
+		},
+	],
+	[
+		"a check added after the others",
+		(s) => {
+			s.exceptions.Closed = { layer: "application", message: "closed" };
+			uc(s, "Read").errors.push("Closed");
+			uc(s, "Read").implementation.steps.splice(2, 0, {
+				ensure: "equals",
+				value: "$post.status",
+				other: "open",
+				error: "Closed",
+			});
+		},
+	],
+	[
+		"an operation no longer served",
+		(s) => delete s.commands.Blog.useCases.list,
+	],
 ];
 
 const dirs: string[] = [];
@@ -333,4 +477,47 @@ describe("--fail-on weaker", () => {
 		},
 		60_000,
 	);
+});
+
+describe("--fail-on weaker, on ordinary changes", () => {
+	test.each(ORDINARY)(
+		"exits 0 on %s (#273)",
+		async (_, change, both = () => {}) => {
+			const before = base();
+			const after = base();
+			both(before);
+			both(after);
+			change(after);
+			const { code, said } = await gate(before, after);
+			expect({ code, said: code === 0 ? "" : said }).toEqual({
+				code: 0,
+				said: "",
+			});
+		},
+		60_000,
+	);
+});
+
+test("a section the diff does not know is unknown (#273)", () => {
+	const changes = (before: Any, after: Any) =>
+		diffApi({ value: before }, { value: after }).changes.map(
+			({ effect, name }) => `${effect} ${name}`,
+		);
+	const description = { name: "a", useCases: {}, commands: {} };
+	expect(
+		changes(description, { ...description, gadgets: { One: {} } }),
+	).toEqual(["unknown gadgets.One"]);
+	const mail = (to: string) => ({
+		...description,
+		services: { mail: { options: { to } } },
+	});
+	expect(changes(mail("one"), mail("everyone"))).toEqual([
+		"unknown services.mail",
+	]);
+	expect(
+		changes(
+			{ ...description, gadgets: "one" },
+			{ ...description, gadgets: "two" },
+		),
+	).toEqual(["unknown gadgets"]);
 });
