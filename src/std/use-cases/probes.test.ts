@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { pingProvider } from "../../core/application/start";
 import type { IRepositoryProvider } from "../../core/repository/types/repository.interface";
 import {
@@ -261,8 +261,12 @@ describe("a ping that never settles", () => {
 		const provider = {
 			ping: () => new Promise<void>((resolve) => settle.push(resolve)),
 		} as unknown as IRepositoryProvider;
-		const start = Date.now();
-		const at = (seconds: number) => setSystemTime(start + seconds * 1000);
+		// Elapsed time, which `configure({ clock })` must not freeze.
+		let now = 0;
+		const clock = spyOn(performance, "now").mockImplementation(() => now);
+		const at = (seconds: number) => {
+			now = seconds * 1000;
+		};
 		try {
 			at(0);
 			expect(await pingProvider(provider, 1)).toBe(false);
@@ -280,7 +284,7 @@ describe("a ping that never settles", () => {
 			settle[1]?.();
 			expect(await Promise.all([second, third])).toEqual([true, true]);
 		} finally {
-			setSystemTime();
+			clock.mockRestore();
 		}
 	});
 });

@@ -275,7 +275,7 @@ export async function pingProvider(
 	if (made === undefined) return false;
 	if (typeof made.ping !== "function") return true;
 	let running = pinging.get(made);
-	if (!running || Date.now() - running.since >= PING_ABANDONED_MS) {
+	if (!running || performance.now() - running.since >= PING_ABANDONED_MS) {
 		const answer = (async () => made.ping?.())()
 			.then(
 				() => true,
@@ -285,7 +285,7 @@ export async function pingProvider(
 				// An abandoned ping that settles late leaves the newer one.
 				if (pinging.get(made)?.answer === answer) pinging.delete(made);
 			});
-		running = { answer, since: Date.now() };
+		running = { answer, since: performance.now() };
 		pinging.set(made, running);
 	}
 	let timer: ReturnType<typeof setTimeout> | undefined;
