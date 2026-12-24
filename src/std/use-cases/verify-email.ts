@@ -1,7 +1,7 @@
 import { optionalOf } from "../../core/blueprint/optional";
 import { currentTime } from "../../core/clock";
 import { millisecondsOf } from "../../core/delivery/duration";
-import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
+import { idKeyOf } from "../../core/entity/id";
 import { coerceTextValues } from "../../core/output/coerce";
 import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
@@ -25,6 +25,7 @@ import { DateTime } from "../properties/time";
 import {
 	type Asked,
 	accountLinksOf,
+	accountWriteOf,
 	askedFor,
 	deliveryOf,
 	durationOf,
@@ -37,7 +38,7 @@ import {
 	SEND_ACTIONS,
 	sealOf,
 } from "./account-link";
-import { attemptsContextOf, attemptsOf } from "./attempts";
+import { attemptsContextOf, attemptsOf, passwordAttemptsOf } from "./attempts";
 import { liveOf, type RunOptions, refuseIdempotent } from "./auth";
 import { newCode } from "./code";
 import {
@@ -216,6 +217,15 @@ export const emailVerifyStart = useCasePluginOf<
 	},
 });
 
+/** What `emailVerifyFinish` takes: the token of a link, or a code. */
+interface Given {
+	readonly token?: string;
+	readonly email?: string;
+	readonly code?: string;
+	/** The account a code of `changeEmail` moves. */
+	readonly id?: string | number;
+}
+
 /** The accounts, as the steps read and write them. */
 interface Accounts {
 	findById(id: unknown): Promise<Account | undefined>;
@@ -237,6 +247,8 @@ const accountsIn = ({ dependencies }: RunOptions) =>
 interface Payload extends Partial<Asked> {
 	readonly email: string;
 	readonly account?: string;
+	/** What the account was when the change was asked for, by `sealOf`. */
+	readonly seal?: string;
 	readonly noticeAt?: string;
 }
 
@@ -247,9 +259,14 @@ function codeOf(target: UseCaseTargetInfo, { code }: Options): boolean {
 		: target.unavailable("the option code must be true");
 }
 
-/** What a code is redeemed with: the email it was sent to is part of its digest. */
+/**
+ * What a code is redeemed with. The account and the email it was sent to are
+ * part of its digest, so a guess is tried against the one link of that account,
+ * however many accounts asked for the email.
+ */
 const CODE = /^\d{6}$/;
-const codeToken = (email: string, code: string): string => `${email}:${code}`;
+const codeToken = (id: unknown, email: string, code: string): string =>
+	JSON.stringify([idKeyOf(id as string | number), email, code]);
 
 /** Sends the message of a verification or of a change, and its notice, as a job. */
 export const emailVerifySend = useCasePluginOf<
@@ -313,7 +330,7 @@ export const emailVerifySend = useCasePluginOf<
 
 		/** The account a message is for: the one of `email`, or the one that moves to it. */
 		const recipientOf = async (
-			{ email, account: id }: Payload,
+			{ email, account: id, seal }: Payload,
 			accounts: Accounts,
 		): Promise<Account | undefined> => {
 			const holder = await accounts.findByEmail(email);
@@ -329,8 +346,10 @@ export const emailVerifySend = useCasePluginOf<
 					coerceTextValues(target.entity.blueprint, { id }).id,
 				),
 			);
+			// Its password or its email changed since the change was asked for.
+			if (!account || seal !== (await sealOf(account))) return undefined;
 			// An address another account has, deleted or not, is not proven for this one.
-			return holder && holder.id !== account?.id ? undefined : account;
+			return holder && holder.id !== account.id ? undefined : account;
 		};
 
 		const send = async (asked: Payload, run: RunOptions): Promise<void> => {
@@ -353,10 +372,11 @@ export const emailVerifySend = useCasePluginOf<
 				{ requestedAt, expiresAt: new Date(ends).toISOString() },
 				run,
 				{
-					...(code === undefined ? {} : { token: codeToken(email, code) }),
-					...(asked.account === undefined
+					...(code === undefined
 						? {}
-						: { seal: await sealOf(account) }),
+						: { token: codeToken(account.id, email, code) }),
+					// The one compared above, not that of the account as it is by now.
+					...(asked.account === undefined ? {} : { seal: asked.seal }),
 				},
 			);
 			if (token === undefined) return;
@@ -372,11 +392,13 @@ export const emailVerifySend = useCasePluginOf<
 		return {
 			...meta,
 			// The payload of its job is stored in clear: the email and the account,
-			// and neither the token nor the code, which only the job makes.
+			// and neither the token nor the code, which only the job makes. The seal
+			// is a digest, from which nothing of the account is read back.
 			blueprint: ownInputOf(
 				fields(() => ({
 					email: Email,
 					account: optionalOf(Text),
+					seal: optionalOf(Text),
 					requestedAt: optionalOf(DateTime),
 					expiresAt: optionalOf(DateTime),
 					noticeAt: optionalOf(DateTime),
@@ -399,8 +421,12 @@ export const emailVerifySend = useCasePluginOf<
 	},
 });
 
-/** Refuses a finish that takes codes and lets too many be tried. */
-function checkGuesses(target: UseCaseTargetInfo, options: Options): void {
+/** Refuses a limit too loose for a code, which has a million values. */
+function checkGuesses(
+	target: UseCaseTargetInfo,
+	options: Options,
+	why: string,
+): void {
 	limitedByEmail(target, options);
 	const { max, window } = options.attempts as {
 		readonly max: number;
@@ -408,7 +434,7 @@ function checkGuesses(target: UseCaseTargetInfo, options: Options): void {
 	};
 	if (max > CODE_TRIES || (millisecondsOf(window) ?? 0) < CODE_WINDOW) {
 		target.unavailable(
-			`a code has a million values: with code, attempts takes a max of ${CODE_TRIES} at most in a window of 15 minutes at least`,
+			`${why}: attempts takes a max of ${CODE_TRIES} at most in a window of 15 minutes at least`,
 		);
 	}
 }
@@ -441,15 +467,10 @@ export const emailVerifyFinish = useCasePluginOf<
 			);
 		}
 		const attempts = attemptsOf(target, options, meta.name as string);
-		if (coded) checkGuesses(target, options);
-		const updates =
-			isVersionedEntityClass(target.entity) &&
-			target.actions.includes("update");
-		if (!updates && !target.actions.includes("patch")) {
-			return target.unavailable(
-				'it needs the action "patch", or "update" on a versioned entity: the email is written only if the account is as it was read',
-			);
+		if (coded) {
+			checkGuesses(target, options, "a code has a million values");
 		}
+		const updates = accountWriteOf(target) === "update";
 		const invalid = errorOf(
 			target,
 			options,
@@ -509,14 +530,34 @@ export const emailVerifyFinish = useCasePluginOf<
 			return tries > 1 && write(link, accounts, tries - 1);
 		};
 
+		/** A link says by itself what it is for, and a code by whether an account is named. */
+		const linkOf = async (
+			{ token = "", email = "", code = "", id }: Given,
+			run: RunOptions,
+		): Promise<Link | undefined> => {
+			if (!coded) {
+				return (
+					(await redeemed(purposes.verify, token, run)) ??
+					(await redeemed(purposes.change, token, run))
+				);
+			}
+			const digits = code.replace(/[\s-]/g, "");
+			if (!CODE.test(digits)) return undefined;
+			// With no account for the email, the same is still looked up.
+			const account = id ?? (await accountsIn(run).findByEmail(email))?.id;
+			return redeemed(
+				id === undefined ? purposes.verify : purposes.change,
+				codeToken(account ?? "", email, digits),
+				run,
+				() => true,
+			);
+		};
+
 		const finish = async (
-			token: string,
+			given: Given,
 			run: RunOptions,
 		): Promise<true | undefined> => {
-			const known = coded ? () => true : undefined;
-			const link =
-				(await redeemed(purposes.verify, token, run, known)) ??
-				(await redeemed(purposes.change, token, run, known));
+			const link = await linkOf(given, run);
 			return link && (await write(link, accountsIn(run))) ? true : undefined;
 		};
 
@@ -534,6 +575,7 @@ export const emailVerifyFinish = useCasePluginOf<
 						fields(() => ({
 							email: target.field("email").field,
 							code: Secret,
+							id: optionalOf(idOf(target)),
 						})),
 						["code"],
 					)
@@ -550,26 +592,10 @@ export const emailVerifyFinish = useCasePluginOf<
 			errors: distinct(invalid, ...attempts.errors),
 			steps: [
 				...attempts.take,
-				...(coded
-					? [
-							{
-								run: "readCode",
-								fn: (email: string, code: string) => {
-									const digits = code.replace(/[\s-]/g, "");
-									return CODE.test(digits)
-										? codeToken(email, digits)
-										: undefined;
-								},
-								args: ["$input.email", "$input.code"],
-								as: "token",
-							},
-							{ ensure: "exists", value: "$token", error: invalid },
-						]
-					: []),
 				{
 					run: "verifyEmail",
 					fn: finish,
-					args: [coded ? "$token" : "$input.token"],
+					args: ["$input"],
 					as: "verified",
 				},
 				{ ensure: "exists", value: "$verified", error: invalid },
@@ -608,7 +634,14 @@ export const changeEmail = useCasePluginOf<"changeEmail", ChangeEmailMaker>(
 			const owner = ownerOf(target, options);
 			const meta = metaOf(target, options, "ChangeEmail");
 			const attempts = attemptsOf(target, options, meta.name as string);
-			limitedByEmail(target, options);
+			// The job may send a code, and what it sends is not known here.
+			checkGuesses(target, options, "each request may send a code");
+			const { max, window } = options.attempts as Options;
+			const tries = passwordAttemptsOf(
+				target,
+				{ max, window },
+				meta.name as string,
+			);
 			if (owner && Object.hasOwn(attempts.context, owner.context)) {
 				target.unavailable(
 					`attempts.by names "context.${owner.context}", which the option owner reads as an id: count by the address of the caller`,
@@ -650,7 +683,10 @@ export const changeEmail = useCasePluginOf<"changeEmail", ChangeEmailMaker>(
 					["currentPassword"],
 				),
 				response: fields(() => ({ done: BooleanProperty })),
-				dependencies: { repository: target.repository },
+				dependencies: {
+					repository: target.repository,
+					...tries.dependencies,
+				},
 				errors: distinct(notFound, invalid, ...attempts.errors),
 				// Whether another account has the new email is known to the job alone.
 				steps: [
@@ -658,6 +694,8 @@ export const changeEmail = useCasePluginOf<"changeEmail", ChangeEmailMaker>(
 					...loadSteps(owner, notFound),
 					{ run: "liveAccount", fn: liveOf, args: ["$item"], as: "account" },
 					{ ensure: "exists", value: "$account", error: notFound },
+					// The caller chooses the new email: the account counts by itself.
+					...tries.take,
 					{
 						invoke: "$account",
 						method: "verifyPassword",
@@ -665,11 +703,14 @@ export const changeEmail = useCasePluginOf<"changeEmail", ChangeEmailMaker>(
 						as: "matches",
 					},
 					{ ensure: "true", value: "$matches", error: invalid },
+					...tries.settle,
 					{
 						run: "newChange",
-						fn: (account: Row): Asked & { readonly account: string } => ({
+						// Sealed now: a job that runs late says nothing of what changed since.
+						fn: async (account: Row) => ({
 							...askedFor(life),
 							account: String(account.id),
+							seal: await sealOf(account),
 						}),
 						args: ["$account"],
 						as: "asked",
@@ -686,6 +727,7 @@ export const changeEmail = useCasePluginOf<"changeEmail", ChangeEmailMaker>(
 						input: {
 							email: "$input.email",
 							account: "$asked.account",
+							seal: "$asked.seal",
 							requestedAt: "$asked.requestedAt",
 							expiresAt: "$asked.expiresAt",
 						},

@@ -515,7 +515,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		...GENERIC_HOOKS,
 	],
 	login: ["as", "token", "sessions", "attempts", "verified"],
-	changePassword: ["as", "owner", "token", ...GENERIC_HOOKS],
+	changePassword: ["as", "owner", "token", "attempts", ...GENERIC_HOOKS],
 	refresh: ["token", "sessions"],
 	logout: ["owner", "token", "sessions"],
 	emailLinkStart: [

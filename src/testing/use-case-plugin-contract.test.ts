@@ -124,7 +124,10 @@ const holders = () =>
 	}) as unknown as AnyRepository;
 class Verifiable extends entityOf(
 	blueprintOf(() => ({})),
-	{ plugins: (ctx) => [ctx.authenticatable, ctx.verifiable] },
+	{
+		versioned: true,
+		plugins: (ctx) => [ctx.authenticatable, ctx.verifiable],
+	},
 ) {}
 const verifiables = () =>
 	repositoryOf({

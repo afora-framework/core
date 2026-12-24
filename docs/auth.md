@@ -1027,10 +1027,10 @@ Give `login` and `refresh` the same `token.versionFrom`. The page of `url` posts
 
 1. **`emailVerifyStart`** takes `{ email }`, asks a [job](jobs.md) for the message and answers `{ done: true }`.
 2. **`emailVerifySend`** is what that job runs. It makes the token, or the code, stores its digest and sends it, when the email has an account that is not verified yet.
-3. **`emailVerifyFinish`** takes `{ token }` from the page the link opens, or `{ email, code }`, uses it once and answers `{ done: true }`.
+3. **`emailVerifyFinish`** takes `{ token }` from the page the link opens, or `{ email, code }`, uses it once and answers `{ done: true }`. A code of `changeEmail` goes with the `id` of the account it moves: `{ id, email, code }`.
 4. **`changeEmail`** takes `{ id, currentPassword, email }`. The account keeps its address until `emailVerifyFinish` gets what was sent to the new one, and a notice goes to the current one.
 
-The plugin is a choice of each entity: `authenticatable` alone adds no key, so an application that does not ask for it has no migration to run. In one that does, the column is optional, and an account stored without it is not verified.
+The plugin is a choice of each entity: `authenticatable` alone adds no key, so an application that does not ask for it has no migration to run. In one that does, the column is optional, and an account stored without it is not verified. `emailVerifyFinish` needs the entity to be [versioned](entities.md#versioned-entities) too, whose column may be [added as nullable](entities.md#turning-versioned-on-for-stored-rows).
 
 ```ts
 import {
@@ -1051,7 +1051,11 @@ import { smtpMail } from "@afora/mail/smtp";
 
 class Reader extends entityOf(
 	blueprintOf(() => ({})),
-	{ name: "Reader", plugins: (ctx) => [ctx.authenticatable, ctx.verifiable] },
+	{
+		name: "Reader",
+		versioned: true, // no write in progress puts the old address back
+		plugins: (ctx) => [ctx.authenticatable, ctx.verifiable],
+	},
 ) {}
 const Readers = repositoryOf({
 	entity: Reader,
@@ -1167,9 +1171,12 @@ What the link and the code hold to:
 
 - **The answer does not say who has an account.** `emailVerifyStart` reads no account, as the [reset](#a-forgotten-password) does. `changeEmail` answers the same when another account has the new address: the job sends nothing there.
 - **Each works once, for a limited time, and only the last one asked for works.** The database has the SHA-256 of the token or of the code, and no job, log or span has either. A link of a verification does nothing in a change nor in a reset. The refusal is always the same 401 (`UseCaseInvalidCredentials`).
-- **What changed since ends them.** The link of a verification is of the address it was sent to. That of a change ends when the address or the password of the account changes: whoever did not ask for the change cancels it with a new password.
+- **What changed since ends them.** The link of a verification is of the address it was sent to. That of a change ends when the address or the password of the account changes from what they were when it was asked for: whoever did not ask for the change cancels it with a new password, also before its message was sent.
 - **The new address is compared again when it is written.** If another account took it meanwhile, the change is refused and the old address stays.
-- **A code is short, so its tries are few.** With `code: true` in `emailVerifySend` and in `emailVerifyFinish`, the message has six digits. `emailVerifyFinish` then needs `attempts` by `"email"`, with a `max` of 10 at most and a `window` of 15 minutes at least, and a code lives an hour at most. Prefer the link where you can: its token cannot be guessed.
+- **No other write undoes it.** An `update` or a `changePassword` that read the account before gets a 409 (`RepositoryConcurrencyConflict`), and does not put the old address back.
+- **`changeEmail` counts wrong passwords by account.** They count whatever the new address is, with the same `max` and `window` as its requests. A right password is not counted. Its `max` is 10 at most, in 15 minutes at least, since each request may send a code.
+- **A code is short, so its tries are few.** With `code: true` in `emailVerifySend` and in `emailVerifyFinish`, the message has six digits. `emailVerifyFinish` then needs `attempts` by `"email"`, with a `max` of 10 at most and a `window` of 15 minutes at least, and a code lives an hour at most. A try is compared with the code of one account, however many asked for the same address. Prefer the link where you can: its token cannot be guessed.
+- **A code needs a counter that all instances share.** The default one is [in the memory of each process](#limiting-attempts), so with N instances N times as many codes can be tried. And six digits have a million values: whoever can read the database can find a code from its digest while it lives, which they cannot do with the token of a link.
 - **Only these use cases write the key.** An input that takes `emailVerifiedAt` is refused at declaration: leave it out with `omit`. So is an entity with `email` in its `change`, whose address an update could replace. A method of yours that sets `email` must clear `emailVerifiedAt` too.
 
 | Option                         | Of                      | Does                                                                                                                                        |
@@ -1186,7 +1193,7 @@ What the link and the code hold to:
 | `from`, `subject`, `text`      | send                    | the message; `text` has `{link}`, or `{code}`, where it goes                                                                                |
 | `noticeSubject`, `noticeText`  | send                    | the notice to the current address, which opens nothing                                                                                      |
 
-**What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration. Neither a [link to sign in](#a-link-sent-by-email) nor a reset marks the email as verified. A change of email ends no session.
+**What it does not do.** It says who reads the mailbox, not who made the account. Someone can register with the address of another person, who then opens the link: the account is verified, and whoever made it still has its password. Say in the message that an account they did not make must not be confirmed, and let its owner [reset the password](#a-forgotten-password), which ends the sessions opened before. It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration. Neither a [link to sign in](#a-link-sent-by-email) nor a reset marks the email as verified. A change of email ends no session.
 
 <!-- card: verified-email | keywords: verify email, verified, confirm email, confirmation, emailVerifiedAt, code, change email, new email, activation, EmailNotVerified, 403 | names: User=entity, Link=entity, Users=repository, Links=repository, Register=useCase, StartVerify=useCase, SendVerify=useCase, FinishVerify=useCase -->
 A sink that serves `"access": { "verified": true }` needs `"auth": { "verified": { "repository": "Users" } }` beside its `jwt`. The page of `url` posts the `token` after its `#`. `changeEmail` takes a `job` too.
@@ -1196,7 +1203,8 @@ A sink that serves `"access": { "verified": true }` needs `"auth": { "verified":
 	"entities": {
 		"User": {
 			"fields": {},
-			"plugins": ["authenticatable", "verifiable"]
+			"plugins": ["authenticatable", "verifiable"],
+			"versioned": true
 		},
 		"Link": {
 			"fields": {},
@@ -1253,7 +1261,7 @@ A sink that serves `"access": { "verified": true }` needs `"auth": { "verified":
 
 ### Limiting attempts
 
-**Experimental.** `login`, `emailLinkStart`, `passwordResetStart`, `emailVerifyStart`, `changeEmail` and an `emailVerifyFinish` of codes take `attempts`: how many a caller may make in a window of time. Past it the answer is a 429, `UseCaseLimitReached`, until the window ends.
+**Experimental.** `login`, `emailLinkStart`, `passwordResetStart`, `emailVerifyStart`, `changeEmail` and an `emailVerifyFinish` of codes take `attempts`: how many a caller may make in a window of time. `changePassword` takes one [of its own](#wrong-passwords-of-an-account). Past it the answer is a 429, `UseCaseLimitReached`, until the window ends.
 
 ```ts
 import {
@@ -1324,7 +1332,7 @@ export const Store = applicationOf({
 - **Attempts at the same time cannot pass `max`.** Each is counted before its password is checked. So with `max: 5`, five that are still being checked refuse a sixth, even a right one.
 - **The window is fixed.** It starts at the first attempt, and refused ones do not extend it. Around the end of a window, up to twice `max` can pass in a short time.
 - **One `max` for each thing in `by`.** For a looser limit by address, beside this one, add [`limits`](#limiting-calls), which counts every call: `limits: [{ max: 50, per: "context.address", window: { minutes: 15 } }]`.
-- **Each use case counts on its own.** `changePassword`, which checks a password too, has no `attempts`, since it is for a caller who signed in: give it `limits` per `"subject"`.
+- **Each use case counts on its own.** The attempts of a `login` are not those of a `changePassword`.
 
 The answer has the header `Retry-After`, and the body the same number, for the callers that have no headers (MCP tools and WebSocket). A client made by `clientOf` throws `UseCaseLimitReached`, with `code` and `retryAfter` in its `details`:
 
@@ -1392,6 +1400,20 @@ configure({ counter });
 **When the counter fails, the attempt is refused.** The answer is a 500 that does not say why, and no password is checked: otherwise whoever can overload the store could turn the limit off. While the store is down nobody signs in. To choose the opposite, catch the error in your own `add` and answer `{ count: 0, resetsAt: Date.now() }`. After a right password the sign-in goes on: when the count cannot be forgiven, the warning `attempts-not-settled` is logged and the count stays until its window ends.
 
 In `afora.json`, `attempts` is written the same in `options`: `"attempts": { "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }`.
+
+#### Wrong passwords of an account
+
+`changePassword` asks a caller who signed in for the current password. With `attempts: { max, window }`, and no `by`, it counts the wrong ones by account, whoever gives them, and answers the 429 past `max`:
+
+```json
+{
+	"generic": "changePassword",
+	"repository": "Customers",
+	"options": { "attempts": { "max": 5, "window": { "minutes": 15 } } }
+}
+```
+
+An attempt is counted before the password is checked and taken back when it is right, so a right one costs nothing. Without the option nothing is counted. `changeEmail` always counts them, with the `max` and the `window` of its own `attempts`.
 
 ### Checking the token on each request
 

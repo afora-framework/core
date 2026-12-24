@@ -44,6 +44,8 @@ const attempts = {
 	window: { minutes: 15 },
 	by: ["email", "context.address"],
 } as const;
+/** Those of `changeEmail`, which has a ceiling. */
+const changes = { ...attempts, max: 10 };
 const nameOf = (error: Error) => error.name;
 
 interface Message {
@@ -59,12 +61,12 @@ class Link extends entityOf(
 ) {}
 
 /** A class of its own for each test: the checks at declaration are by entity. */
-function userOf(versioned = false) {
+function userOf(versioned = true) {
 	return class User extends entityOf(
 		blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
 		{
 			name: "User",
-			versioned: versioned as false,
+			versioned: versioned as true,
 			sensitive: ["sessionVersion"],
 			change: ["sessionVersion"],
 			plugins: (ctx) => [ctx.authenticatable, ctx.verifiable],
@@ -76,6 +78,15 @@ function userOf(versioned = false) {
 		}
 	};
 }
+const userActions = [
+	"patch",
+	"findById",
+	"findByEmail",
+	"create",
+	"increment",
+	"update",
+	"delete",
+] as const;
 const linkActions = [
 	"findBySlot",
 	"findByDigest",
@@ -86,14 +97,15 @@ const linkActions = [
 
 function build(
 	given: {
-		readonly versioned?: boolean;
+		/** The repository has `update` and no `patch`. */
+		readonly update?: boolean;
 		readonly soft?: boolean;
 		readonly startMax?: number;
 		readonly fail?: () => Error | undefined;
 	} = {},
 ) {
 	const clock = manualClock("2027-01-01T09:00:00Z");
-	const User = userOf(given.versioned);
+	const User = userOf();
 	const outbox: Message[] = [];
 	const logs: unknown[] = [];
 	const reads: string[] = [];
@@ -125,15 +137,9 @@ function build(
 		entity: User,
 		provider: accounts,
 		...(given.soft ? { deletion: "soft" as const } : {}),
-		actions: [
-			"patch",
-			"findById",
-			"findByEmail",
-			"create",
-			"increment",
-			"update",
-			"delete",
-		],
+		actions: (given.update
+			? userActions.slice(1)
+			: userActions) as unknown as typeof userActions,
 	});
 	const Links = repositoryOf({ entity: Link, actions: linkActions });
 	const Deliveries = deliveriesOf();
@@ -199,13 +205,17 @@ function build(
 			}),
 			change: ctx.changeEmail(Users, {
 				job: "sendVerification",
-				attempts,
+				attempts: changes,
 				owner: { key: "id", context: "userId" },
 			}),
 			changeByCode: ctx.changeEmail(Users, {
 				name: "ChangeByCode",
 				job: "sendCode",
-				attempts,
+				attempts: changes,
+			}),
+			changePassword: ctx.changePassword(Users, {
+				token: { versionFrom: "sessionVersion" },
+				attempts: { max: 3, window: { minutes: 15 } },
 			}),
 			reset: ctx.passwordResetStart(Users, { job: "sendReset", attempts }),
 			resetFinish: ctx.passwordResetFinish(Users, {
@@ -270,8 +280,29 @@ function build(
 	const askCode = async (email: string) =>
 		codeOf((await sentBy(access.run("startCode", { email }, { context })))[0]);
 	const finish = (token: string) => done(access.run("finish", { token }));
-	const finishCode = (email: string, code: string) =>
-		done(access.run("finishCode", { email, code }));
+	const finishCode = (email: string, code: string, id?: string) =>
+		done(access.run("finishCode", { email, code, ...(id ? { id } : {}) }));
+	/** Asks for the change and gives the code sent to the new address. */
+	const askChangeCode = async (id: string, email: string) =>
+		codeOf(
+			(
+				await sentBy(
+					access.run(
+						"changeByCode",
+						{ id, email, currentPassword: PASSWORD },
+						{ context },
+					),
+				)
+			).find((message) => message.to === email),
+		);
+	const changePassword = (id: string, currentPassword = PASSWORD) =>
+		done(
+			access.run("changePassword", {
+				id,
+				currentPassword,
+				password: "Outr4!senha",
+			}),
+		);
 	const change = (id: string, email: string, currentPassword = PASSWORD) =>
 		access.run(
 			"change",
@@ -299,6 +330,8 @@ function build(
 		askCode,
 		finish,
 		finishCode,
+		askChangeCode,
+		changePassword,
 		change,
 		askChange,
 		done,
@@ -314,9 +347,9 @@ function build(
 }
 
 describe("emailVerify: a link", () => {
-	for (const versioned of [false, true]) {
-		test(`marks the email once, on ${versioned ? "a versioned" : "an"} entity (#667)`, async () => {
-			const built = build({ versioned });
+	for (const update of [false, true]) {
+		test(`marks the email once, with ${update ? "update" : "patch"} (#667)`, async () => {
+			const built = build({ update });
 			const { id } = await built.signUp("ana@x.dev");
 			expect(await built.verifiedAt(id)).toBeUndefined();
 			const token = await built.ask("ana@x.dev");
@@ -444,20 +477,26 @@ describe("emailVerify: a code", () => {
 	});
 
 	test("moves an account to the address it was sent to (#667)", async () => {
-		const { access, context, signUp, sentBy, finishCode, emailOf } = build();
+		const { signUp, askChangeCode, finishCode, emailOf } = build();
 		const { id } = await signUp("ana@x.dev");
-		const messages = await sentBy(
-			access.run(
-				"changeByCode",
-				{ id, email: "eva@x.dev", currentPassword: PASSWORD },
-				{ context },
-			),
-		);
-		const code = messages
-			.find(({ to }) => to === "eva@x.dev")
-			?.text.match(/\b\d{6}\b/)?.[0] as string;
-		expect(await finishCode("eva@x.dev", code)).toBe("done");
+		const code = await askChangeCode(id, "eva@x.dev");
+		// It says which account moves: without it, a code is one of a verification.
+		expect(await finishCode("eva@x.dev", code)).toBe(REFUSED);
+		expect(await finishCode("eva@x.dev", code, id)).toBe("done");
 		expect(await emailOf(id)).toBe("eva@x.dev");
+	});
+
+	test("is tried against one account, however many asked for the address (#667)", async () => {
+		const { signUp, askChangeCode, finishCode, emailOf } = build();
+		const ana = await signUp("ana@x.dev");
+		const bia = await signUp("bia@x.dev");
+		const forAna = await askChangeCode(ana.id, "new@x.dev");
+		const forBia = await askChangeCode(bia.id, "new@x.dev");
+		expect(forAna).not.toBe(forBia);
+		expect(await finishCode("new@x.dev", forAna, bia.id)).toBe(REFUSED);
+		expect(await emailOf(bia.id)).toBe("bia@x.dev");
+		expect(await finishCode("new@x.dev", forAna, ana.id)).toBe("done");
+		expect(await emailOf(ana.id)).toBe("new@x.dev");
 	});
 
 	test("is declared with a limit that holds (#667)", () => {
@@ -582,9 +621,9 @@ describe("emailVerify: who has an account", () => {
 });
 
 describe("changeEmail", () => {
-	for (const versioned of [false, true]) {
-		test(`keeps the address until the new one is verified, on ${versioned ? "a versioned" : "an"} entity (#667)`, async () => {
-			const built = build({ versioned });
+	for (const update of [false, true]) {
+		test(`keeps the address until the new one is verified, with ${update ? "update" : "patch"} (#667)`, async () => {
+			const built = build({ update });
 			const { id } = await built.signUp("ana@x.dev");
 			const messages = await built.sentBy(built.change(id, "eva@x.dev"));
 			expect(messages.map(({ to }) => to).sort()).toEqual([
@@ -633,10 +672,10 @@ describe("changeEmail", () => {
 		expect(await emailOf(id)).toBe("ana@x.dev");
 	});
 
-	for (const versioned of [false, true]) {
-		test(`holds when the address is taken meanwhile, on ${versioned ? "a versioned" : "an"} entity (#667)`, async () => {
+	for (const update of [false, true]) {
+		test(`holds when the address is taken meanwhile, with ${update ? "update" : "patch"} (#667)`, async () => {
 			for (const during of [false, true]) {
-				const built = build({ versioned });
+				const built = build({ update });
 				const { id } = await built.signUp("ana@x.dev");
 				const token = await built.askChange(id, "eva@x.dev");
 				if (during) built.between.write = () => built.signUp("eva@x.dev");
@@ -677,6 +716,124 @@ describe("changeEmail", () => {
 		}
 	});
 
+	test("a job that runs late, or again, sends nothing once the password changed (#667)", async () => {
+		for (const cancel of ["changePassword", "reset"] as const) {
+			for (const retried of [false, true]) {
+				let failing = false;
+				const built: Built = build({
+					fail: () =>
+						failing && built.outbox.at(-1)?.to === "eva@x.dev"
+							? new Error("down")
+							: undefined,
+				});
+				const { id } = await built.signUp("ana@x.dev");
+				if (cancel === "reset") {
+					// Asked for first, so that its link is there when the change is.
+					const [message] = await built.sentBy(
+						built.access.run(
+							"reset",
+							{ email: "ana@x.dev" },
+							{ context: built.context },
+						),
+					);
+					const token = built.tokenOf(message);
+					await built.change(id, "eva@x.dev");
+					failing = true;
+					if (retried) await built.App.deliveries.drain();
+					expect(
+						await built.done(
+							built.access.run("resetFinish", {
+								token,
+								password: "S3nha!nova",
+							}),
+						),
+					).toBe("done");
+				} else {
+					await built.change(id, "eva@x.dev");
+					failing = true;
+					if (retried) await built.App.deliveries.drain();
+					expect(await built.changePassword(id)).toBe("done");
+				}
+				failing = false;
+				const before = built.outbox.length;
+				for (let time = 0; time < 5; time++) {
+					built.clock.advance({ minutes: 5 });
+					await built.App.deliveries.drain();
+				}
+				const after = built.outbox.slice(before);
+				expect(after.filter(({ to }) => to === "eva@x.dev")).toEqual([]);
+				// What a first try sent opens nothing either.
+				const lost = built.outbox.find(({ to }) => to === "eva@x.dev");
+				expect(lost !== undefined).toBe(retried);
+				if (lost) {
+					expect(await built.finish(built.tokenOf(lost))).toBe(REFUSED);
+				}
+				expect(await built.emailOf(id)).toBe("ana@x.dev");
+			}
+		}
+	});
+
+	test("a write in progress does not undo it (#667)", async () => {
+		for (const update of [false, true]) {
+			for (const write of ["update", "changePassword"] as const) {
+				const built = build({ update });
+				const { id } = await built.signUp("ana@x.dev");
+				const token = await built.askChange(id, "eva@x.dev");
+				const { Users } = built.App.repositories;
+				let answer: string | undefined;
+				const read = await Users.findById(id);
+				built.between.write = async () => {
+					answer = await built.finish(token);
+				};
+				const late =
+					write === "update" && read
+						? await built.done(Users.update(read))
+						: await built.changePassword(id);
+				expect(late).toBe("RepositoryConcurrencyConflict");
+				expect(answer).toBe("done");
+				expect(await built.emailOf(id)).toBe("eva@x.dev");
+				expect(await built.verifiedAt(id)).toBeDefined();
+			}
+		}
+	});
+
+	test("wrong passwords are counted by account, whatever the new address (#667)", async () => {
+		const { access, signUp, clock } = build();
+		const { id } = await signUp("ana@x.dev");
+		const ask = (n: number, currentPassword: string) =>
+			access
+				.run(
+					"change",
+					{ id, email: `u${n}@x.dev`, currentPassword },
+					{ context: { address: `10.0.0.${n}`, userId: id } },
+				)
+				.then(() => "asked", nameOf);
+		// The right one is not counted.
+		for (let n = 0; n < 3; n++) expect(await ask(n, PASSWORD)).toBe("asked");
+		const guesses = Array.from({ length: 12 }, (_, n) => ask(n + 10, "wrong"));
+		const answers = await Promise.all(guesses);
+		expect(answers.filter((name) => name === REFUSED)).toHaveLength(10);
+		expect(answers.filter((name) => name === LIMITED)).toHaveLength(2);
+		expect(await ask(30, PASSWORD)).toBe(LIMITED);
+		clock.advance({ minutes: 15 });
+		expect(await ask(31, PASSWORD)).toBe("asked");
+	});
+
+	test("has a ceiling, since each request may send a code (#667)", () => {
+		const { Users } = build();
+		for (const given of [
+			{ max: 11, window: { minutes: 15 } },
+			{ max: 5, window: { minutes: 1 } },
+		]) {
+			expect(() =>
+				ctx.changeEmail(Users, {
+					job: "send",
+					attempts: { ...given, by: "email" },
+				}),
+			).toThrow("a max of 10 at most in a window of 15 minutes at least");
+		}
+	});
+
 	test("asks for the current password, and for one's own account (#667)", async () => {
 		const { access, signUp, change, outbox, App } = build();
 		const { id } = await signUp("ana@x.dev");
@@ -709,6 +866,32 @@ const deliveriesIn = async ({ App }: Built) =>
 			),
 		)
 	).flat();
+
+describe("changePassword with attempts", () => {
+	test("counts the wrong passwords of an account, and only those (#667)", async () => {
+		const { signUp, changePassword, clock, Users } = build();
+		const { id } = await signUp("ana@x.dev");
+		const eva = await signUp("eva@x.dev");
+		const wrong = [1, 2, 3, 4].map(() => changePassword(id, "wrong"));
+		expect((await Promise.all(wrong)).sort()).toEqual(
+			[LIMITED, REFUSED, REFUSED, REFUSED].sort(),
+		);
+		expect(await changePassword(id)).toBe(LIMITED);
+		expect(await changePassword(eva.id)).toBe("done");
+		clock.advance({ minutes: 15 });
+		expect(await changePassword(id)).toBe("done");
+		for (let time = 0; time < 4; time++) {
+			expect(await changePassword(id, "Outr4!senha")).toBe("done");
+		}
+		for (const attempts of [{ max: 0 }, { by: "email" }]) {
+			expect(() =>
+				ctx.changePassword(Users, {
+					attempts: { max: 3, window: { minutes: 15 }, ...attempts } as never,
+				}),
+			).toThrow("option attempts");
+		}
+	});
+});
 
 describe("login with verified", () => {
 	test("refuses with its own 403 until the email is proven, and tells only who has the password (#667)", async () => {
@@ -902,6 +1085,17 @@ describe("the key emailVerifiedAt", () => {
 				await App.repositories.Users.patch(id, set as never).catch(nameOf),
 			).toBe("InvalidRepositoryPatch");
 		}
+	});
+
+	test("an entity that is not versioned is refused where the account is written (#667)", () => {
+		const Users = repositoryOf({
+			entity: userOf(false),
+			actions: ["findById", "findByEmail", "patch", "update"],
+		});
+		const Links = repositoryOf({ entity: Link, actions: linkActions });
+		expect(() => ctx.emailVerifyFinish(Users, { links: Links })).toThrow(
+			"versioned: true",
+		);
 	});
 
 	test("an entity whose email an input may change is refused (#667)", () => {

@@ -697,16 +697,21 @@ function limitsOf(
 		seconds: secondsOf(window),
 	});
 	const counts = Array.isArray(limits) ? limits.filter(isObject) : [];
+	const pathsOf = ({ by }: Json): unknown[] => [
+		...(by === undefined ? [] : [by].flat()),
+		// The wrong passwords, whoever gives them.
+		...(generic === "changePassword" || generic === "changeEmail"
+			? ["account"]
+			: []),
+	];
 	const perOf = ({ per }: Json) =>
 		(Array.isArray(per) ? [...per].sort() : [per]).join(" and ");
 	return [
 		...(typeof generic === "string" && isObject(attempts)
-			? (Array.isArray(attempts.by) ? attempts.by : [attempts.by]).map(
-					(path): [string, Limit] => [
-						`limit: ${name} by ${path}`,
-						limitOf(attempts),
-					],
-				)
+			? pathsOf(attempts).map((path): [string, Limit] => [
+					`limit: ${name} by ${path}`,
+					limitOf(attempts),
+				])
 			: []),
 		// Several of one key, as a minute and a day, are told apart by their order.
 		...counts.map((limit, index): [string, Limit] => {

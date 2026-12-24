@@ -940,6 +940,8 @@ export type ChangePasswordMaker = <
 	const Options extends StdEntityOptions<Repository> & {
 		/** With `versionFrom`, adds 1 to the token version: the refresh tokens issued before no longer refresh. Needs `increment`. */
 		readonly token?: TokenVersionOption;
+		/** Refuses with a 429 the wrong passwords of an account past `max` in `window`, whoever gives them. Experimental. */
+		readonly attempts?: Pick<StdAttemptOptions, "max" | "window">;
 	} = None,
 	const Owner = undefined,
 	const Dependencies extends UseCaseCollection = None,
@@ -1394,8 +1396,8 @@ export type PasswordResetSendMaker = <Repository extends AnyRepository>(
 
 /**
  * `passwordResetFinish`: uses a link once, stores the new password and ends
- * every session of the account. Needs `patch`, or `update` on a versioned
- * entity. Experimental.
+ * every session of the account. Needs a versioned entity, with `patch` or
+ * `update`. Experimental.
  */
 export type PasswordResetFinishMaker = <Repository extends AnyRepository>(
 	repository: Repository &
@@ -1509,8 +1511,8 @@ export type EmailVerifySendMaker = <Repository extends AnyRepository>(
 /**
  * `emailVerifyFinish`: uses a link once, or with `code: true` a code and the
  * email it was sent to, and marks the email of the account as verified; for a
- * link of `changeEmail`, gives it the new one. Needs `patch`, or `update` on a
- * versioned entity. Experimental.
+ * link of `changeEmail`, gives it the new one. Needs a versioned entity,
+ * with `patch` or `update`. Experimental.
  */
 export type EmailVerifyFinishMaker = <
 	Repository extends AnyRepository,
@@ -1530,6 +1532,8 @@ export type EmailVerifyFinishMaker = <
 		? {
 				readonly email: FieldAt<Props<Repository>, "email">;
 				readonly code: typeof StringProperty;
+				/** The account that moves to the email, for a code of `changeEmail`; without it, the code is one of a verification. */
+				readonly id: Optional<IdField<Repository>>;
 			}
 		: { readonly token: typeof StringProperty },
 	{ readonly done: typeof BooleanProperty },
@@ -1562,7 +1566,12 @@ export type ChangeEmailMaker = <
 		 * @default { hours: 1 }
 		 */
 		readonly expiresIn?: EntityDuration;
-		/** Refuses with a 429 the requests past `max` in `window`; `by` has `"email"`, the new one. Every request counts. */
+		/**
+		 * Refuses with a 429 the requests past `max` in `window`, 10 at most in
+		 * 15 minutes at least; `by` has `"email"`, the new one. Every request
+		 * counts. The wrong passwords are counted by account too, with the same
+		 * `max` and `window`.
+		 */
 		readonly attempts: StdAttemptOptions;
 	} & StdOwnerOption<Repository> &
 		StdNoHookOptions,

@@ -233,7 +233,12 @@ function genericIdsOf(walk: IdWalk, spec: Json, value: Json): UseCaseIds {
 	}
 	const options = isObject(value.options) ? value.options : {};
 	const as = typeof options.as === "string" ? options.as : "item";
-	for (const path of ids.input) walk.add(input, path, idWireTypeOf(entity));
+	const taken = [
+		...ids.input,
+		// A code of `changeEmail` is used with the account it moves.
+		...(generic === "emailVerifyFinish" && options.code === true ? ["id"] : []),
+	];
+	for (const path of taken) walk.add(input, path, idWireTypeOf(entity));
 	const fields = walk.fieldsOf(name) ?? {};
 	const owner = isObject(options.owner)
 		? typeof options.owner.key === "string"

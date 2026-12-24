@@ -33,6 +33,16 @@ export function windowProblem(window: unknown): string | undefined {
 		: undefined;
 }
 
+/** Why the `attempts` of `changePassword` is refused, or `undefined`: it counts by the account alone. */
+export function passwordAttemptsProblem(attempts: unknown): string | undefined {
+	return isObject(attempts) && Object.hasOwn(attempts, "by")
+		? '"attempts" of "changePassword" is { "max", "window" }: it counts the wrong passwords of the account.'
+		: attemptsProblem(
+				isObject(attempts) ? { ...attempts, by: "email" } : attempts,
+				undefined,
+			);
+}
+
 /** Why `attempts` is refused, or `undefined`; `tenant` is the context key of the scope of the repository. */
 export function attemptsProblem(
 	attempts: unknown,

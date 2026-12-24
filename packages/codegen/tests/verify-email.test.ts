@@ -9,6 +9,7 @@ import {
 	type Spec,
 	specSchema,
 	specWarnings,
+	useCaseIdsOf,
 	validateSpec,
 } from "../src";
 import { makeProject, removeProject, run } from "./project";
@@ -78,13 +79,17 @@ const spec: Spec = {
 	output: { dir: "src/domain" },
 	provider: "inMemory",
 	entities: {
-		User: { fields: {}, plugins: ["authenticatable", "verifiable"] },
+		User: {
+			fields: {},
+			plugins: ["authenticatable", "verifiable"],
+			versioned: true,
+		},
 		Link: { fields: {}, plugins: ["accountLink"], versioned: true },
 	},
 	repositories: {
 		Users: {
 			entity: "User",
-			actions: ["findById", "findByEmail", "create", "patch"],
+			actions: ["findById", "findByEmail", "create", "patch", "update"],
 		},
 		Links: {
 			entity: "Link",
@@ -161,6 +166,18 @@ const spec: Spec = {
 			},
 			access: { context: { userId: "subject" } },
 		},
+		ChangeByCode: {
+			generic: "changeEmail",
+			repository: "Users",
+			options: { job: "sendCode", attempts },
+			access: { public: true },
+		},
+		ChangePassword: {
+			generic: "changePassword",
+			repository: "Users",
+			options: { attempts: { max: 5, window: { minutes: 15 } } },
+			access: { public: true },
+		},
 		Pay: {
 			input: { fields: { amount: "integer" } },
 			response: { fields: { paid: "integer" } },
@@ -177,6 +194,8 @@ const spec: Spec = {
 				finish: "FinishVerification",
 				finishCode: "FinishCode",
 				change: "ChangeEmail",
+				changeByCode: "ChangeByCode",
+				changePassword: "ChangePassword",
 				pay: "Pay",
 			},
 		},
@@ -223,19 +242,21 @@ describe("a verified email in afora.json (#667)", () => {
 		expect(diagramOf(spec, { view: "operations" })).toContain("verified email");
 	});
 
-	test("derives the actions its repositories need, of a versioned entity too (#667)", () => {
-		for (const versioned of [false, true]) {
-			const derived = draft((c) => {
-				if (versioned) c.entities.User.versioned = true;
-				for (const repository of Object.values<Draft>(c.repositories)) {
-					delete repository.actions;
-				}
-			});
-			expect(issuesOf(derived)).toEqual([]);
-			const code = JSON.stringify(generate(derived, {}, { stages }));
-			expect(code.includes(String.raw`\"patch\"`)).toBe(!versioned);
-			expect(code).toContain(String.raw`\"findById\"`);
-		}
+	test("derives the actions its repositories need (#667)", () => {
+		const derived = draft((c) => {
+			for (const repository of Object.values<Draft>(c.repositories)) {
+				delete repository.actions;
+			}
+		});
+		expect(issuesOf(derived)).toEqual([]);
+		const code = JSON.stringify(generate(derived, {}, { stages }));
+		expect(code).toContain(String.raw`\"update\"`);
+		expect(code).toContain(String.raw`\"findById\"`);
+	});
+
+	test("a code is used with the id of the account a change moves (#667)", () => {
+		expect(Object.keys(useCaseIdsOf(spec, "FinishCode").input)).toEqual(["id"]);
+		expect(useCaseIdsOf(spec, "FinishVerification").input).toEqual({});
 	});
 
 	const on = (useCase: string, key: string, value: unknown) => (c: Draft) => {
@@ -367,13 +388,30 @@ describe("a verified email in afora.json (#667)", () => {
 			"a repository that cannot check what it writes",
 			`${OPTION}FinishCode.options`,
 			(c) => {
-				c.repositories.Users.actions = [
-					"findById",
-					"findByEmail",
-					"create",
-					"update",
-				];
+				c.repositories.Users.actions = ["findById", "findByEmail", "create"];
 			},
+		],
+		[
+			"an entity that is not versioned",
+			`${OPTION}FinishCode.options`,
+			(c) => {
+				delete c.entities.User.versioned;
+			},
+		],
+		[
+			"a change with too many tries",
+			`${OPTION}ChangeByCode.options.attempts`,
+			on("ChangeByCode", "attempts", { max: 11, window, by: "email" }),
+		],
+		[
+			"a change of password counted by something else",
+			`${OPTION}ChangePassword.options.attempts`,
+			on("ChangePassword", "attempts", { max: 5, window, by: "email" }),
+		],
+		[
+			"a change of password with no window",
+			`${OPTION}ChangePassword.options.attempts`,
+			on("ChangePassword", "attempts", { max: 5 }),
 		],
 		[
 			"access.verified that is not true",
@@ -484,6 +522,23 @@ export const mail = () => ({
 		expect(await Entrance.run("finishCode", { email, code })).toEqual({
 			done: true,
 		});
+		// A code moves the account it is given with.
+		await Entrance.run(
+			"changeByCode",
+			{ id: item.id, email: "bia@x.dev", currentPassword: password },
+			{ context: { address: "10.0.0.2" } },
+		);
+		await App.deliveries.drain();
+		const moves = outbox
+			.findLast(({ to }: { to: string }) => to === "bia@x.dev")
+			.text.match(/Code: (\d{6})\./)[1];
+		expect(
+			await Entrance.run("finishCode", {
+				email: "bia@x.dev",
+				code: moves,
+				id: item.id,
+			}),
+		).toEqual({ done: true });
 		expect(JSON.stringify(App.describe())).toContain('"verified":true');
 
 		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);

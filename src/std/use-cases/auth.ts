@@ -37,7 +37,7 @@ import type { AnyExceptionClass } from "../../core/use-case/use-case";
 import { idKeyOf } from "../properties/identity";
 import { StringProperty } from "../properties/primitives";
 import { currentHasher, type PasswordHasher, uuidv7 } from "../runtime";
-import { attemptsContextOf, attemptsOf } from "./attempts";
+import { attemptsContextOf, attemptsOf, passwordAttemptsOf } from "./attempts";
 import { createCompilation } from "./crud";
 import { derivedNote } from "./derived";
 import {
@@ -1060,10 +1060,22 @@ export const changePassword = useCasePluginOf<
 		"Changes the password of the authenticatable entity of an id, when the current password given matches, and stores it; with token.versionFrom, then adds 1 to its token version, so that no refresh token issued before refreshes.",
 	...authenticatable(["findById", "update"]),
 	compile: (target, options) => {
-		checkOptions(target, options, ["as", "owner", "token", ...HOOKS]);
+		checkOptions(target, options, [
+			"as",
+			"owner",
+			"token",
+			"attempts",
+			...HOOKS,
+		]);
 		const owner = ownerOf(target, options);
 		const hooks = hooksOf(target, options);
 		const version = versionOptionOf(target, options, "changePassword");
+		const meta = metaOf(target, options, "ChangePassword");
+		const tries = passwordAttemptsOf(
+			target,
+			options.attempts,
+			meta.name as string,
+		);
 		const notFound = errorOf(
 			target,
 			options,
@@ -1078,7 +1090,7 @@ export const changePassword = useCasePluginOf<
 		);
 		const password = target.field("password");
 		return {
-			...metaOf(target, options, "ChangePassword"),
+			...meta,
 			blueprint: withSecretKeys(
 				fields(() => ({
 					id: idOf(target),
@@ -1091,12 +1103,13 @@ export const changePassword = useCasePluginOf<
 			...contextOf(owner),
 			dependencies: joinDependencies(
 				target,
-				{ repository: target.repository },
+				{ repository: target.repository, ...tries.dependencies },
 				hooks,
 			),
-			errors: distinct(notFound, invalid, ...hooks.throws),
+			errors: distinct(notFound, invalid, ...tries.errors, ...hooks.throws),
 			steps: [
 				...loadSteps(owner, notFound),
+				...tries.take,
 				{
 					invoke: "$item",
 					method: "verifyPassword",
@@ -1104,6 +1117,7 @@ export const changePassword = useCasePluginOf<
 					as: "matches",
 				},
 				{ ensure: "true", value: "$matches", error: invalid },
+				...tries.settle,
 				...hooks.before("$item"),
 				...(password.convert
 					? [

@@ -40,7 +40,9 @@ an authenticated caller (`{}` asks for nothing more), and may add:
   whatever the request sent;
 - `tenant`: the `scopes` may be held in the tenant the context key
   `tenant.context` names in the call, or everywhere. A call that names no
-  tenant is refused. Needs `scopes`.
+  tenant is refused. Needs `scopes`;
+- `verified`: the caller proved to have the email of their account, else a
+  403 `EmailNotVerified`. Experimental.
 
 ### AnyApplication
 
@@ -3308,7 +3310,8 @@ with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
 email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
-for a password that was forgotten; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
+for a password that was forgotten; `emailVerifyStart`, `emailVerifySend`,
+`emailVerifyFinish` and `changeEmail` for an email that is proven; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
 `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
 `teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin` for who is
 invited to one.
@@ -7051,7 +7054,7 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -7084,14 +7087,14 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 154 exports.
+Tier: experimental (may change in any release). 155 exports.
 
 ### AccountEmailNotSent
 
 *const* · tier: experimental · `import { AccountEmailNotSent } from "@afora/core/experimental"`
 
 The mail service failed to send a message about an account
-(`passwordResetSend`), and the job tries again. As in `EmailLinkNotSent`,
+(`passwordResetSend`, `emailVerifySend`), and the job tries again. As in `EmailLinkNotSent`,
 `details.failure` is the name of its error and its numeric code, since the
 message may quote the email, which may have a token.
 
@@ -7255,6 +7258,13 @@ The mail service failed to send a sign-in link (`emailLinkSend`), and the
 job tries again. `details.failure` is the name of its error, and its code
 when that is a number: the message may quote the email, which has the token
 of the link, so it is left out, and so is the cause.
+
+### EmailNotVerified
+
+*const* · tier: experimental · `import { EmailNotVerified } from "@afora/core/experimental"`
+
+The caller did not prove to have the email of their account: an `access`
+with `verified`, or a `login` with it. A 403.
 
 ### EntityStorageSettings
 

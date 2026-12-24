@@ -1801,6 +1801,23 @@ describe("guarantees", () => {
 		});
 	}
 
+	test("the wrong passwords an account may be given are a guarantee, and more of them a loss (#667)", () => {
+		const limited = (max: number) =>
+			standard("changePassword", { attempts: { max, window: { hours: 1 } } });
+		const line = ["limit: Edit by account, 5 in 3600 s"];
+		expect(lost(limited(5), standard("changePassword", {}))).toEqual(line);
+		expect(lost(limited(5), limited(6))).toEqual(line);
+		expect(lost(limited(5), limited(4))).toEqual([]);
+		const change = (max: number) =>
+			standard("changeEmail", {
+				attempts: { max, window: { hours: 1 }, by: "email" },
+			});
+		expect(lost(change(5), change(6))).toEqual([
+			"limit: Edit by email, 5 in 3600 s",
+			"limit: Edit by account, 5 in 3600 s",
+		]);
+	});
+
 	test("the limits of a use case are a guarantee, and looser ones a loss (#276)", () => {
 		const limited = (...limits: object[]) => ({
 			generic: "create",

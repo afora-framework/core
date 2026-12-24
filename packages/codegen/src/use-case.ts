@@ -1,5 +1,5 @@
 import { checkApiKey } from "./api-key";
-import { attemptsProblem } from "./attempts";
+import { attemptsProblem, passwordAttemptsProblem } from "./attempts";
 import {
 	catalog,
 	genericUseCase,
@@ -746,10 +746,10 @@ function checkGenericUseCase(
 			invalid(key, '"as" must be an identifier: the key of the response.');
 		}
 		if (key === "attempts") {
-			const problem = attemptsProblem(
-				value,
-				scopeOfRepository(repository)?.context,
-			);
+			const problem =
+				info?.name === "changePassword"
+					? passwordAttemptsProblem(value)
+					: attemptsProblem(value, scopeOfRepository(repository)?.context);
 			if (problem !== undefined) invalid(key, problem);
 		}
 		if (key === "sessions") {

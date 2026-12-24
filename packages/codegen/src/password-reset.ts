@@ -58,7 +58,7 @@ export function lifeProblem(
  * The entity whose account a link writes is versioned, and its repository has
  * an action that writes only the account as it was read.
  */
-function checkAccountWrite(
+export function checkAccountWrite(
 	generic: string,
 	entity: Decl | undefined,
 	repository: Decl | undefined,

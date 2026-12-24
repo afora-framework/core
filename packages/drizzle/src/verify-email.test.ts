@@ -27,6 +27,7 @@ class User extends entityOf(
 	blueprintOf(() => ({})),
 	{
 		name: "User",
+		versioned: true,
 		plugins: (ctx) => [ctx.authenticatable, ctx.verifiable],
 	},
 ) {}
@@ -57,7 +58,7 @@ async function build(base: Provider) {
 	const Users = repositoryOf({
 		entity: User,
 		provider,
-		actions: ["findById", "findByEmail", "create", "patch"],
+		actions: ["findById", "findByEmail", "create", "patch", "update"],
 	});
 	const Links = repositoryOf({
 		entity: Link,
@@ -77,6 +78,7 @@ async function build(base: Provider) {
 		window: { minutes: 15 },
 		by: "email",
 	} as const;
+	const few = { ...attempts, max: 10 };
 	const App = applicationOf({
 		name: "verify-store",
 		provider: inMemoryProvider(),
@@ -93,7 +95,10 @@ async function build(base: Provider) {
 						attempts,
 					}),
 					finish: ctx.emailVerifyFinish(Users, { links: Links }),
-					change: ctx.changeEmail(Users, { job: "sendVerification", attempts }),
+					change: ctx.changeEmail(Users, {
+						job: "sendVerification",
+						attempts: few,
+					}),
 				}),
 			}),
 		},
@@ -122,8 +127,9 @@ async function build(base: Provider) {
 			() => "done",
 			(error: Error) => error.name,
 		);
-	const accountOf = (id: string) => App.repositories.Users.findById(id);
-	return { Access, between, signUp, sentTo, finish, accountOf };
+	const { Users: accounts } = App.repositories;
+	const accountOf = (id: string) => accounts.findById(id);
+	return { accounts, Access, between, signUp, sentTo, finish, accountOf };
 }
 
 async function usedOnce(provider: Provider) {
@@ -140,7 +146,7 @@ async function usedOnce(provider: Provider) {
 }
 
 async function changes(provider: Provider) {
-	const { Access, between, signUp, sentTo, finish, accountOf } =
+	const { accounts, Access, between, signUp, sentTo, finish, accountOf } =
 		await build(provider);
 	const { id } = await signUp("ana@x.dev");
 	const change = (email: string) =>
@@ -156,7 +162,13 @@ async function changes(provider: Provider) {
 	expect((await accountOf(id))?.isEmailVerified).toBe(false);
 	const token = await change("bia@x.dev");
 	expect((await accountOf(id))?.email).toBe("ana@x.dev");
+	const read = await accountOf(id);
 	const answers = await Promise.all([1, 2, 3].map(() => finish(token)));
+	// A write of the account that read it before does not put the old one back.
+	const late = read && accounts.update(read);
+	expect(await late?.catch((error: Error) => error.name)).toBe(
+		"RepositoryConcurrencyConflict",
+	);
 	expect(answers.sort()).toEqual([REFUSED, REFUSED, "done"]);
 	expect((await accountOf(id))?.email).toBe("bia@x.dev");
 	expect((await accountOf(id))?.isEmailVerified).toBe(true);
@@ -169,7 +181,7 @@ afterAll(() => Promise.all(clients.map((client) => client.close())));
 
 const IDENTITY = `id text PRIMARY KEY, "createdAt" text NOT NULL, "updatedAt" text, "deletedAt" text`;
 const TABLES = [
-	`CREATE TABLE users (${IDENTITY}, email text NOT NULL UNIQUE, password text NOT NULL, "emailVerifiedAt" text)`,
+	`CREATE TABLE users (${IDENTITY}, version integer, email text NOT NULL UNIQUE, password text NOT NULL, "emailVerifiedAt" text)`,
 	`CREATE TABLE link (${IDENTITY}, version integer, purpose text NOT NULL, subject text NOT NULL, slot text NOT NULL UNIQUE, email text NOT NULL, digest text NOT NULL UNIQUE, "requestedAt" text NOT NULL, "expiresAt" text NOT NULL, uses integer NOT NULL, seal text)`,
 ];
 

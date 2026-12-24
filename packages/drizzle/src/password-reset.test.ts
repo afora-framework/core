@@ -195,7 +195,7 @@ afterAll(() => Promise.all(clients.map((client) => client.close())));
 const IDENTITY = `id text PRIMARY KEY, "createdAt" text NOT NULL, "updatedAt" text, "deletedAt" text`;
 const TABLES = [
 	`CREATE TABLE users (${IDENTITY}, version integer, email text NOT NULL UNIQUE, password text NOT NULL, "sessionVersion" integer NOT NULL)`,
-	`CREATE TABLE link (${IDENTITY}, version integer, purpose text NOT NULL, subject text NOT NULL, slot text NOT NULL UNIQUE, email text NOT NULL, digest text NOT NULL UNIQUE, "requestedAt" text NOT NULL, "expiresAt" text NOT NULL, uses integer NOT NULL)`,
+	`CREATE TABLE link (${IDENTITY}, version integer, purpose text NOT NULL, subject text NOT NULL, slot text NOT NULL UNIQUE, email text NOT NULL, digest text NOT NULL UNIQUE, "requestedAt" text NOT NULL, "expiresAt" text NOT NULL, uses integer NOT NULL, seal text)`,
 ];
 
 const stores = {

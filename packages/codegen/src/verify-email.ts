@@ -13,7 +13,7 @@ import {
 	refuseRoute,
 } from "./email-link";
 import { derivedFromInput, keptOut, makesEntity } from "./input-keys";
-import { lifeProblem } from "./password-reset";
+import { checkAccountWrite, lifeProblem } from "./password-reset";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -100,6 +100,23 @@ function checkAttempts(
 	return false;
 }
 
+/** The limit of what a code is guessed with: it has a million values. */
+function checkCeiling(
+	{ max, window }: Json,
+	takes: string,
+	invalid: Invalid,
+): void {
+	if (
+		Number(max) > 10 ||
+		lifeProblem(window, Number.POSITIVE_INFINITY, "", 900) !== undefined
+	) {
+		invalid(
+			"attempts",
+			`${takes} a "max" of 10 at most in a "window" of 15 minutes at least.`,
+		);
+	}
+}
+
 /** Checks the use cases of a verified email, and the options of `register`, `login` and `create` about it. */
 export function checkVerifyEmail(
 	{ spec }: Decl,
@@ -169,7 +186,16 @@ export function checkVerifyEmail(
 	checkBodyRoute(spec, invalid);
 	if (generic !== "emailVerifyFinish") {
 		checkJob(spec, options, scope, invalid);
-		checkAttempts(generic, options.attempts, invalid);
+		if (
+			checkAttempts(generic, options.attempts, invalid) &&
+			generic === "changeEmail"
+		) {
+			checkCeiling(
+				options.attempts as Json,
+				'Each request may send a code: "attempts" of "changeEmail" takes',
+				invalid,
+			);
+		}
 		const problem =
 			generic === "changeEmail"
 				? lives(options, DAY, "1 day")
@@ -194,28 +220,13 @@ export function checkVerifyEmail(
 			);
 		}
 	} else if (checkAttempts(generic, options.attempts, invalid)) {
-		const { max, window } = options.attempts as Json;
-		if (
-			Number(max) > 10 ||
-			lifeProblem(window, Number.POSITIVE_INFINITY, "", 900) !== undefined
-		) {
-			invalid(
-				"attempts",
-				'A code has a million values: with "code", "attempts" takes a "max" of 10 at most in a "window" of 15 minutes at least.',
-			);
-		}
-	}
-	const { actions } = repository?.spec ?? {};
-	if (
-		Array.isArray(actions) &&
-		!actions.includes("patch") &&
-		!(actions.includes("update") && entity?.spec.versioned === true)
-	) {
-		invalid(
-			undefined,
-			`"emailVerifyFinish" needs the action "patch" in "${repository?.name}", or "update" when its entity is versioned: the email is written only if the account is as it was read.`,
+		checkCeiling(
+			options.attempts as Json,
+			'A code has a million values: with "code", "attempts" takes',
+			invalid,
 		);
 	}
+	checkAccountWrite(String(generic), entity, repository, invalid);
 }
 
 /** Checks `auth.verified` of a sink: a repository, with no scope, of an entity with the plugin. */
