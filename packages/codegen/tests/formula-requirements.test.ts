@@ -46,12 +46,12 @@ const specWith = (entry: unknown, more: Record<string, unknown> = {}): Spec =>
 	}) as unknown as Spec;
 
 /** The spec expanded with `formula` beside the standard ones, and what is wrong with it. */
-function read(spec: Spec, formula: AnyFormula) {
+function read(spec: Spec, ...formulas: AnyFormula[]) {
 	const draft = {
 		spec: spec as unknown as Record<string, unknown>,
 		set: () => {},
 	};
-	const catalog = formulaCatalogOf(...new Set([searchable, formula]));
+	const catalog = formulaCatalogOf(...new Set([searchable, ...formulas]));
 	expandFormulas(draft, {}, catalog);
 	return {
 		issues: withFormulaIssues(draft.spec, []),
@@ -205,6 +205,44 @@ test("a view of a formula that shows a sensitive key is refused (#653)", () => {
 	expect(
 		read(specWith("viewing"), viewing("$.token")).warnings.map(at),
 	).toEqual([["entities.Item.formulas.0", "formula_key_unchecked"]]);
+});
+
+test("a use case that lets in who another formula does not needs an entry of the resource (#653)", () => {
+	const guarded = formulaOf("guarded", {
+		operations: { list: { access: { scopes: ["admin"] } } },
+	});
+	const listed = formulaOf("listed", {
+		useCases: {
+			listByTitle: {
+				plugin: "list",
+				options: { where: ["title"] },
+				route: { method: "get", path: "/by-title" },
+				access: { public: true },
+			},
+		},
+	});
+	const issuesWith = (access?: object) => {
+		const spec = specWith("guarded", {
+			repositories: { Items: { entity: "Item", actions: ["findPage"] } },
+			commands: {
+				Desk: {
+					resources: { Items: { path: "/items", actions: ["list"], access } },
+				},
+			},
+		});
+		(
+			spec as unknown as { entities: { Item: { formulas: unknown[] } } }
+		).entities.Item.formulas.push("listed");
+		return read(spec, guarded, listed).issues;
+	};
+	const [issue, ...others] = issuesWith();
+	expect(others).toEqual([]);
+	expect(at(issue as SpecIssue)).toEqual([
+		"commands.Desk.resources.Items",
+		"formula_conflict",
+	]);
+	expect(issue?.message).toContain('an entry for "listByTitle"');
+	expect(issuesWith({ listByTitle: { scopes: ["admin"] } })).toEqual([]);
 });
 
 describe("an opaque key", () => {

@@ -296,25 +296,46 @@ function usedIn(
 	return usedIn(viewDefinitionOf(value)?.fields, names, used, seen);
 }
 
-/** The values of `held`, whose own names are words of the option and no keys. */
-const valuesOf = (held: unknown): unknown =>
+/** The names an option has for its own settings, which are no keys of the entity. */
+const WORDS: Readonly<Record<string, readonly string[]>> = {
+	orderBy: ["key", "direction"],
+	owner: ["key"],
+	token: [
+		"secret",
+		"env",
+		"issuer",
+		"audience",
+		"expiresIn",
+		"algorithm",
+		"refresh",
+		"scopes",
+		"scopesFrom",
+		"claims",
+		"versionFrom",
+		"rotate",
+	],
+};
+
+/** What `held` has to compare with the names of keys: its values, and its names that are not `words`. */
+const comparedIn = (held: unknown, words: readonly string[]): unknown =>
 	Array.isArray(held)
-		? held.map(valuesOf)
+		? held.map((item) => comparedIn(item, words))
 		: isPlain(held)
-			? Object.values(held)
+			? Object.entries(held).map(([name, value]) => [
+					words.includes(name) ? undefined : name,
+					comparedIn(value, words),
+				])
 			: held;
 
-/** How the options with words of their own are read; those of any other are keys. */
-const OPTIONS: Readonly<Record<string, (value: unknown) => unknown>> = {
-	orderBy: valuesOf,
-	owner: (value) => {
-		// `context` names a value of the context, not a key.
-		if (!isPlain(value)) return value;
-		const { context: _context, ...owner } = value as Record<string, unknown>;
-		return valuesOf(owner);
-	},
-	token: valuesOf,
-};
+/** How the value of `option` is read. */
+function readOption(option: string, value: unknown): unknown {
+	const words = Object.hasOwn(WORDS, option) ? WORDS[option] : undefined;
+	if (words === undefined) return value;
+	if (option !== "owner" || !isPlain(value)) return comparedIn(value, words);
+	// `context` names a value of the context, not a key.
+	const { context: _context, ...owner } = value as Record<string, unknown>;
+	return comparedIn(owner, words);
+}
 
 /**
  * What of a part, or of its options, may use a key of the entity: not its
@@ -331,7 +352,7 @@ const readPartOf = (settings: unknown): unknown => {
 		...read
 	} = settings as Record<string, unknown>;
 	return Object.entries(read).map(([option, value]) =>
-		Object.hasOwn(OPTIONS, option) ? OPTIONS[option]?.(value) : value,
+		readOption(option, value),
 	);
 };
 

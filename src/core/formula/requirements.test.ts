@@ -434,6 +434,9 @@ describe("a sensitive key", () => {
 			{ where: ["secret"] },
 			{ orderBy: [{ key: "key" }] },
 			{ owner: { key: "token", context: "userId" } },
+			{ orderBy: [{ secret: "asc" }] },
+			{ owner: { secret: "x", context: "userId" } },
+			{ token: { secret: { env: "S" }, path: "x" } },
 			{ token: { secret: { env: "S" }, claims: { a: "path" } } },
 		]) {
 			expect(declared(options)).toThrow(FormulaSensitiveKey);
