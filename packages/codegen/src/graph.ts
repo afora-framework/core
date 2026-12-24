@@ -176,6 +176,9 @@ function dependenciesOf(decl: Decl, scope: Scope): string[] {
 				if (fields) names.push(...typesIn(fields));
 			}
 			names.push(...stringsOf(decl.spec.environments));
+			if (decl.spec.resources && typeof decl.spec.resources === "object") {
+				names.push(...Object.keys(decl.spec.resources));
+			}
 			if (decl.spec.useCases && typeof decl.spec.useCases === "object") {
 				names.push(
 					...Object.values(decl.spec.useCases).filter(

@@ -255,6 +255,16 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
 | `DeliveryRejected` | value | experimental | `@afora/core/experimental` | What a publisher throws when an event can never be published. |
+| `formulaOf` | value | Declares a formula ([Formulas](formulas.md)). | The standard formulas and one domain kit are built on it without a change to its shape (#652). |
+| `formulaCatalogOf` | value | The formulas an entity builder picks from. | With `formulaOf`. |
+| `formulasOf` | value | The formulas of an entity. | With `formulaOf`. |
+| `StdFormulas` | value | The standard formulas. | With `formulaOf`. |
+| `InvalidFormula`, `InvalidFormulaOption`, `FormulaConflict` | value | What a formula, or an entity that lists one, is refused with. | With `formulaOf`. |
+| `FormulaSettings`, `FormulaParts`, `FormulaUseCase`, `FormulaEntity`, `FormulaOptionSpec`, `FormulaOptionSpecs`, `FormulaOptionValues`, `FormulaModel`, `FormulaModelKey`, `FormulaKeyKind` | type | What `formulaOf` takes, and what `give` reads. | With `formulaOf`. |
+| `IFormula`, `AnyFormula`, `IFormulaUse`, `IFormulaCatalog`, `FormulaEntry`, `StdFormulasByName`, `StdFormulaContext` | type | What `formulaOf`, a catalog and `formulas` of `entityOf` are typed with. | With `formulaOf`. |
+| `formulaPlanOf`, `placeFormulas`, `withFormulaIndexes` | value | What the formulas of an entity give it, and where a resource and a repository put it, for codegen. | With `formulaOf`, to `@afora/core/adapters`. |
+| `FormulaPlan`, `FormulaPart`, `FormulaPartValues`, `FormulaPlace`, `PlacedFormulas`, `PlacedUseCase`, `PlacedOperation` | type | What those take and give. | With `formulaPlanOf`. |
+| `FormulaDescriptor`, `FormulaOrigin` | type | How `formulasOf` and `app.describe()` give a formula. | With `formulaOf`. |
 | `checkedUseCase` | value | experimental | `@afora/core/experimental` | Refuses a use case class that differs from its spec; called by the `application.ts` of `@afora/codegen`. |
 | `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
 | `CurrentDeliveryInfo` | type | experimental | `@afora/core/experimental` | What `CurrentDelivery` gives: the id and the attempt. |

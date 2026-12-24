@@ -55,7 +55,7 @@
 		{
 			"code": "unknown_key",
 			"path": ["entities", "User", "uniqe"],
-			"message": "\"uniqe\" is not valid here. Valid keys: fields, sensitive, unique, change, derive, plugins, events, id, versioned, expires, schemaVersion, upgrade, previousNames, implementation."
+			"message": "\"uniqe\" is not valid here. Valid keys: fields, sensitive, unique, change, derive, plugins, formulas, events, id, versioned, expires, schemaVersion, upgrade, previousNames, implementation."
 		}
 	],
 	"unique: a field misspelled": [
