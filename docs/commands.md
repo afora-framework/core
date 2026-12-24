@@ -275,6 +275,42 @@ It takes `publisher`, `topic`, `events` and `handle` as `publishEvents` does, an
 
 `memoryPublisher()` from `@afora/core/testing` keeps each `{ topic, event }` in `published`, for tests.
 
+### Webhooks
+
+**`webhookPublisher`** (experimental, from `@afora/core/experimental`) is a publisher that sends each event as a signed HTTP request, to tell another system that something happened:
+
+<!-- docs:code continue -->
+```ts
+import { webhookPublisher } from "@afora/core/experimental";
+
+export const partner = webhookPublisher({
+	endpoints: { "orders/*": "https://partner.example.com/hooks" },
+	secret: { env: "PARTNER_WEBHOOK_SECRET" }, // whsec_ and 32 bytes in base64
+});
+```
+
+It goes in the `publishers` of the application like any other. Use it with `outboxEvents`: only the outbox tries a request again. With `publishEvents` each endpoint gets one attempt, and `onPublishError` says what a failure does.
+
+The request is a `POST` of `{ id, type, occurredAt, data }`: the id of the delivery, the name of the event, when it was stored, and its [payload](entities.md#the-payload-of-an-event), or its entity with the sensitive values masked. The context, the environment and the input of the call are never sent. `id` is the same on every attempt, so the receiver keeps those it has handled. A 2xx is a delivery; any other answer, no answer in time or a network error is a failure.
+
+| Option         | Meaning                                                                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `endpoints`    | One or more URLs by topic, where `*` and a placeholder such as `{id}` stand for one segment; or a function `(topic, event)` that gives URLs or `{ id, url, secret }`. |
+| `secret`       | `{ env }`, the variable with the secret, or a list of them for rotation: it signs with the first that is set. Without one, the first event throws `WebhookSecretMissing`. |
+| `scheme`       | `"standard-webhooks"` (default) signs in `webhook-id`, `webhook-timestamp` and `webhook-signature`. `"hmac-sha256"` signs the body in `header`, with `encoding` and `prefix`. |
+| `timeout`      | Milliseconds for the whole request, 10 000 by default.                                                                                                              |
+| `maxBytes`     | The most that is read of an answer, 16 KiB by default. A failure keeps its status and its first 1 KiB, in `lastError`.                                              |
+| `allowPrivate` | Allows `http:` and hosts that are not public, for development.                                                                                                      |
+| `fetch`        | Sends the requests, such as a `fetch` that goes through a proxy.                                                                                                    |
+
+The receiver checks the signature with any library of [Standard Webhooks](https://www.standardwebhooks.com), or with the [`webhooks`](outputs.md#webhooks) of an afora output.
+
+**What is refused.** A URL that is not `https:`, that holds a user or a password, or whose host is not public (`localhost`, a name without a dot, a loopback, private, link-local or unique-local address, however it is written) is `InvalidWebhookEndpoint`, when the publisher is declared and again at each request. A redirect is a failure and is not followed. **Names are not resolved:** a public name can still lead to a private address. When your users choose the URLs, send the requests through a proxy that refuses private addresses, or from a network that reaches none.
+
+Errors, logs and spans name the host of an endpoint, not the rest of its URL. The table of deliveries holds the URL whole, in the payload and in the key, so keep a token out of it or name the endpoint with an `id`. `lastError` holds what the receiver answered.
+
+**Endpoints your users register** are kept in `WebhookEndpoint`, a ready-made entity (`url`, `topics`, `active`, `secret`, `failures`), and `webhookEndpointsOf(repository)` gives them to the publisher. Each has a secret of its own, generated with it. After `disableAfter` deliveries in a row that the outbox gave up on (5 by default), an endpoint is set inactive; setting `active` again starts the count over. A delivery to an endpoint that is inactive or no longer takes the topic is dead, and can be retried. When endpoints belong to tenants, `webhookEndpointsOf(repository, { tenant: "shopId" })` sends an event only to those of its own tenant. See [Sending webhooks](recipes/outgoing-webhooks.md).
+
 ## Environments
 
 `environmentDependencies` takes one environment made by `environmentOf`, or a list of distinct ones, whose variables are merged in order, as a repository does (anything else throws `InvalidCommandDeclaration`). They are not read at declaration:

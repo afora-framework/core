@@ -443,7 +443,7 @@ export function deliveryEngineOf(
 			schedule: string | undefined;
 			trace: string | undefined;
 		},
-	): Promise<void> => {
+	): Promise<unknown> => {
 		const span =
 			tracer === undefined
 				? undefined
@@ -464,10 +464,11 @@ export function deliveryEngineOf(
 					);
 		const run = async () => target.handle(message, span);
 		try {
-			await (tracer === undefined || span === undefined
+			const outcome = await (tracer === undefined || span === undefined
 				? run()
 				: runInSpan(tracer, span, run));
 			endSpan(span);
+			return outcome;
 		} catch (error) {
 			failSpan(span, error, ExceptionLayers.Event);
 			throw error;
@@ -494,12 +495,14 @@ export function deliveryEngineOf(
 			log("warn", "delivery-lease-lost", row, started);
 		};
 		let failure: { readonly error: unknown } | undefined;
+		let outcome: unknown;
 		try {
-			await handle(
+			outcome = await handle(
 				target,
 				{
 					id: row.id,
 					kind: row.kind,
+					queue: row.queue,
 					target: row.target,
 					payload: row.payload,
 					attempt: row.attempts,
@@ -514,6 +517,10 @@ export function deliveryEngineOf(
 			);
 		} catch (error) {
 			failure = { error };
+		}
+		if (outcome === "stored") {
+			slotsOf(row.queue).opened++;
+			worker?.wake();
 		}
 		if (failure === undefined) {
 			if (!(await end(pass, row, "done", removableAt))) return lost();

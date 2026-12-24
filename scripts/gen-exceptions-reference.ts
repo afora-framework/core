@@ -91,6 +91,8 @@ const HANDLING: Record<string, string> = {
 		"Set or fix the variable named in the message; validate environments at start (`app.start()`) so it fails before serving.",
 	InvalidIdempotencyKey:
 		"Send a key of 1 to 255 visible ASCII characters, 16 at least when the caller is not authenticated, e.g. a UUID.",
+	WebhookDeliveryFailed:
+		"The outbox tries it again. `details.status` and `details.answer` say what the endpoint answered.",
 	InvalidDeliveryRequest:
 		"Fix the call to `app.deliveries`: the message says what it expected. `retry` and `discard` take a dead delivery only.",
 	InvalidEventPayload:
@@ -107,6 +109,9 @@ const HANDLING: Record<string, string> = {
 		"Check the string or the amount before the call (a plain decimal of the currency's decimals, no exponent or separator); a string from a caller is `invalid_value` input to refuse, not to round.",
 	InvalidMoneyOptions: DECLARATION,
 	InvalidTraceDeclaration: DECLARATION,
+	InvalidWebhookEndpoint:
+		"Use an `https:` URL of a public host. In development, `allowPrivate: true` accepts the others.",
+	InvalidWebhookPublisher: `${DECLARATION} For an event that does not say its tenant, give the key in its payload.`,
 	InvalidUrlOptions: DECLARATION,
 	InvalidOpenAPIModel: DECLARATION,
 	InvalidOutputStage: DECLARATION,

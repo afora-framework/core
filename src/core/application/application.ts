@@ -51,6 +51,7 @@ import {
 	bindPublishers,
 	isEventPublisher,
 	type Publishers,
+	publishersOver,
 } from "../event-policy/publishers";
 import type { IEventPublisher } from "../event-policy/types/event-policy.interface";
 import {
@@ -2250,17 +2251,17 @@ export function applicationOf<
 		extended.map((application) => runtimeSettings.get(application)),
 		settings.runtime,
 	);
-	const { publishers, origins } = publishersOf(
+	const { publishers: givenPublishers, origins } = publishersOf(
 		name,
 		settings.publishers,
 		extended,
 	);
-	const hasPublishers = Object.keys(publishers).length > 0;
+	const hasPublishers = Object.keys(givenPublishers).length > 0;
 	for (const entry of registry.commands.values()) {
 		for (const key of eventPolicyPublishersOf(
 			(entry.value as AnyCommand).events,
 		)) {
-			if (!Object.hasOwn(publishers, key)) {
+			if (!Object.hasOwn(givenPublishers, key)) {
 				throw new UnregisteredApplicationReference({
 					source: name,
 					details: {
@@ -2459,6 +2460,14 @@ export function applicationOf<
 			);
 		}
 	}
+	const publishers = publishersOver(
+		givenPublishers,
+		(repository) =>
+			(bound.get(repository) ??
+				boundByState.get(
+					repositoryDeclarationOf(repository) ?? repository,
+				)) as object | undefined,
+	);
 	// A test application may give one provider to repositories that had two.
 	if (test === undefined) {
 		assertSharedCounters(

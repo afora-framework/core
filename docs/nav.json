@@ -226,6 +226,11 @@
 					"type": "recipe"
 				},
 				{
+					"title": "Sending webhooks",
+					"path": "docs/recipes/outgoing-webhooks.md",
+					"type": "recipe"
+				},
+				{
 					"title": "A custom property",
 					"path": "docs/recipes/custom-property.md",
 					"type": "recipe"

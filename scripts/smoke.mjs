@@ -1,5 +1,6 @@
 // Runs the built package on plain Node: `bun run smoke`.
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 // The application supplies the TypeBox peer used by these schemas and core.
 import { Type } from "typebox";
 import {
@@ -10,7 +11,7 @@ import {
 	verifyWebhook,
 } from "../dist/adapters.js";
 import * as client from "../dist/client.js";
-import { sliceOf, sliceValue } from "../dist/experimental.js";
+import { sliceOf, sliceValue, webhookPublisher } from "../dist/experimental.js";
 import {
 	blueprintOf,
 	commandOf,
@@ -521,5 +522,48 @@ const forged = await paidRoute.handle(
 assert.equal(forged.status, 401);
 assert.equal(JSON.parse(forged.body).title, "InvalidWebhookSignature");
 delete process.env.SMOKE_STRIPE;
+
+// an outgoing webhook, over HTTP, that `verifyWebhook` accepts
+const outgoingSecret = `whsec_${btoa("a secret for the smoke test, 32b")}`;
+process.env.SMOKE_WEBHOOK = outgoingSecret;
+const received = [];
+const receiver = createServer(async (request, response) => {
+	const chunks = [];
+	for await (const chunk of request) chunks.push(chunk);
+	received.push({ headers: request.headers, body: Buffer.concat(chunks) });
+	response.statusCode = request.url === "/moved" ? 302 : 204;
+	if (request.url === "/moved") response.setHeader("location", "/hooks");
+	response.end();
+});
+await new Promise((resolve) => receiver.listen(0, "127.0.0.1", resolve));
+const sendTo = (path) =>
+	webhookPublisher({
+		endpoints: {
+			"orders/*": `http://127.0.0.1:${receiver.address().port}${path}`,
+		},
+		secret: { env: "SMOKE_WEBHOOK" },
+		allowPrivate: true,
+	}).publish("orders/1", {
+		name: "placed",
+		command: "Shop",
+		operation: "place",
+		entity: { id: "1" },
+	});
+await sendTo("/hooks");
+assert.equal(
+	await verifyWebhook(
+		{ scheme: "standard-webhooks", secret: { env: "SMOKE_WEBHOOK" } },
+		[outgoingSecret],
+		{
+			header: (name) => received[0].headers[name],
+			body: received[0].body,
+		},
+	),
+	undefined,
+);
+await assert.rejects(sendTo("/moved"), { name: "WebhookDeliveryFailed" });
+assert.equal(received.length, 2);
+receiver.close();
+delete process.env.SMOKE_WEBHOOK;
 
 console.log(`smoke ok on node ${process.version}`);
