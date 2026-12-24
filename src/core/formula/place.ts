@@ -9,7 +9,7 @@ import type {
 	FormulaUseCase,
 } from "./types/formula.interface";
 
-/** Where a resource serves the use cases of the formulas of its entity. @internal */
+/** Where a resource serves the use cases of the formulas of its entity. @experimental */
 export interface FormulaPlace {
 	/** Who serves them, for the messages. */
 	readonly source: string;
@@ -21,7 +21,7 @@ export interface FormulaPlace {
 	readonly actions: readonly string[];
 }
 
-/** A use case of a formula, as a resource serves it. @internal */
+/** A use case of a formula, as a resource serves it. @experimental */
 export interface PlacedUseCase {
 	readonly name: string;
 	readonly plugin: FormulaUseCase["plugin"];
@@ -32,7 +32,7 @@ export interface PlacedUseCase {
 	readonly origin: FormulaOrigin;
 }
 
-/** What the formulas add to a standard operation of a resource. @internal */
+/** What the formulas add to a standard operation of a resource. @experimental */
 export interface PlacedOperation {
 	/** Their options, but for `access`. */
 	readonly options: Readonly<Record<string, unknown>>;
@@ -40,14 +40,35 @@ export interface PlacedOperation {
 	readonly origins: readonly FormulaOrigin[];
 }
 
-/** What the formulas of an entity give a resource. @internal */
+/** What the formulas of an entity give a resource. @experimental */
 export interface PlacedFormulas {
 	readonly useCases: readonly PlacedUseCase[];
 	readonly operations: Readonly<
 		Partial<Record<FormulaOperation, PlacedOperation>>
 	>;
+	/** The route of a standard operation. */
+	routeOf(operation: FormulaOperation): RouteSettings;
 	/** Who may call `operation`; `undefined` when nothing says it. */
 	accessOf(operation: string): AccessDeclaration | undefined;
+}
+
+/** The route of each operation of a resource at `path`. @internal */
+export function resourceRouteOf(
+	action: FormulaOperation,
+	path: string,
+): RouteSettings {
+	switch (action) {
+		case "create":
+			return { method: "post", path, status: 201 };
+		case "list":
+			return { method: "get", path };
+		case "get":
+			return { method: "get", path: `${path}/{id}` };
+		case "update":
+			return { method: "patch", path: `${path}/{id}` };
+		default:
+			return { method: "delete", path: `${path}/{id}` };
+	}
 }
 
 /** A text equal for equal declarations, whatever the order of their keys. */
@@ -68,7 +89,9 @@ const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
  * routes under its path, and their access. The entry of the resource for an
  * operation wins over that of the formula; one declaration for all of them
  * that differs from that of the formula is refused, since either could let in
- * who the other does not. @internal
+ * who the other does not.
+ *
+ * @experimental
  */
 export function placeFormulas(
 	plan: FormulaPlan,
@@ -160,6 +183,7 @@ export function placeFormulas(
 			};
 		}),
 		operations,
+		routeOf: (operation) => resourceRouteOf(operation, path),
 		accessOf,
 	};
 }

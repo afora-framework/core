@@ -1,6 +1,6 @@
 import { formulaPlanOf } from "../core/formula/entity";
 import { InvalidFormula } from "../core/formula/exceptions";
-import { placeFormulas } from "../core/formula/place";
+import { placeFormulas, resourceRouteOf } from "../core/formula/place";
 import {
 	type ResourceBatch,
 	withResourceBatch,
@@ -11,7 +11,6 @@ import { findState } from "../core/repository/state";
 import type { AnyRepository } from "../core/repository/types/repository.interface";
 import { formulaUseCaseOf, useCaseOriginOf } from "../core/use-case/plugin";
 import type { AccessDeclaration } from "../core/use-case/types/access.interface";
-import type { RouteSettings } from "../core/use-case/types/route.interface";
 import type { AnyUseCaseClass } from "../core/use-case/use-case";
 import { StdUseCases } from "./use-cases/index";
 import type {
@@ -30,22 +29,6 @@ const ACTIONS: readonly ResourceAction[] = [
 	"update",
 	"delete",
 ];
-
-/** The route of each operation of a resource at `path`. */
-function routeOf(action: ResourceAction, path: string): RouteSettings {
-	switch (action) {
-		case "create":
-			return { method: "post", path, status: 201 };
-		case "list":
-			return { method: "get", path };
-		case "get":
-			return { method: "get", path: `${path}/{id}` };
-		case "update":
-			return { method: "patch", path: `${path}/{id}` };
-		default:
-			return { method: "delete", path: `${path}/{id}` };
-	}
-}
 
 type Make = (repository: AnyRepository, options: object) => AnyUseCaseClass;
 
@@ -87,7 +70,7 @@ function withFormulas(
 			(settings) => (ctx[action] as unknown as Make)(repository, settings),
 			{
 				...added?.options,
-				route: routeOf(action, path),
+				route: placed.routeOf(action),
 				...(allowed === undefined ? {} : { access: allowed }),
 			},
 		);
@@ -210,7 +193,7 @@ export function resourceOf<
 				options: object,
 			) => unknown;
 			useCases[action] = make(repository, {
-				route: routeOf(action, options.path),
+				route: resourceRouteOf(action, options.path),
 				...(declared === undefined ? {} : { access: declared }),
 			});
 		}

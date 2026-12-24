@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(47);
+		expect(exports.length).toBe(49);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -107,6 +107,7 @@ describe("@afora/core/experimental", () => {
 			"eventPolicyDescriptionOf",
 			"formulaCatalogOf",
 			"formulaOf",
+			"formulaPlanOf",
 			"formulasOf",
 			"idempotencyContract",
 			"idempotencyKeysOf",
@@ -114,6 +115,7 @@ describe("@afora/core/experimental", () => {
 			"limitCounterContract",
 			"memoryCounter",
 			"outboxEvents",
+			"placeFormulas",
 			"recentTracer",
 			"scheduleProblemOf",
 			"sliceOf",
@@ -122,6 +124,7 @@ describe("@afora/core/experimental", () => {
 			"tracedDeliveriesOf",
 			"useCaseOriginOf",
 			"useCaseTargetOf",
+			"withFormulaIndexes",
 		]);
 	});
 });

@@ -329,7 +329,7 @@ export interface FormulaDescriptor {
 	readonly operations?: FormulaParts["operations"];
 }
 
-/** The kinds of parts of a formula, but for its record plugins. @internal */
+/** The kinds of parts of a formula, but for its record plugins. @experimental */
 export interface FormulaPartValues {
 	readonly useCase: FormulaUseCase;
 	readonly operation: Readonly<Record<string, unknown>>;
@@ -340,7 +340,7 @@ export interface FormulaPartValues {
 	readonly view: (entity: FormulaEntity) => AnyBlueprint;
 }
 
-/** A part a formula gives an entity. @internal */
+/** A part a formula gives an entity. @experimental */
 export type FormulaPart = {
 	readonly [PartKind in keyof FormulaPartValues]: {
 		readonly kind: PartKind;
@@ -352,7 +352,7 @@ export type FormulaPart = {
 	};
 }[keyof FormulaPartValues];
 
-/** What the formulas of an entity give it, in the order it lists them. @internal */
+/** What the formulas of an entity give it, in the order it lists them. @experimental */
 export interface FormulaPlan {
 	readonly formulas: readonly FormulaDescriptor[];
 	readonly parts: readonly FormulaPart[];

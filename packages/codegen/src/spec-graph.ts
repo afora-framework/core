@@ -241,6 +241,9 @@ function usesOf(decl: Decl, scope: Scope): string[] {
 			return [
 				...usesOfFields(fieldsOfDecl(decl) ?? {}),
 				...strings(spec.plugins).map((name) => `recordPlugins.${name}`),
+				...(Array.isArray(spec.formulas) ? spec.formulas : [])
+					.flatMap((entry) => strings(isObject(entry) ? entry.use : entry))
+					.map((name) => `formulas.${name}`),
 				...(typeof spec.id === "string" ? [`idStrategies.${spec.id}`] : []),
 			];
 		case "repository":
@@ -345,6 +348,7 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 				...typesOf(own.context),
 				...strings(own.environments),
 				...valuesOf(own.useCases),
+				...Object.keys(isObject(own.resources) ? own.resources : {}),
 				...strings(options.publisher).map((key) => `publishers.${key}`),
 				...(events.policy === "outboxEvents" ? ["delivery"] : []),
 			];

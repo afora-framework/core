@@ -1394,6 +1394,46 @@ They generate `before: checkEntry, after: recordEntry, dependencies: { contentTy
 
 The validator checks that the use case exists (`unknown_generic`), that the repository is declared (`unknown_repository`) and has the actions (`generic_requires_action`), that the entity has the plugins (`generic_requires_plugin`), and the shape of the options and the keys they name (`invalid_generic_option`; `invalid_import` for `before` or `after`, and the issues of a use case's `dependencies` for theirs). It also refuses what the use case would refuse when declared: `owner.key: "id"` on `create` or `register`, `owner` on `restore` without the action `exists`, a `computed` without a `before`, one that names a key twice, an unknown key, one that holds an entity or a list, or one also in `omit` or `values`, a `maxLimit` that is not a whole number above 0, a `where` of `list` that names a key twice, the key of `owner`, a sensitive or optional key, `limit` or `offset`, or one that holds no scalar value, and `relations` on a key that holds no entity (`invalid_generic_option`), and an `update` with no change key an input can take, as for an entity whose only change key is sensitive (the `password` of `authenticatable`: use `changePassword`), or with `owner` on a change key that holds the owner (`generic_unavailable`). What else an option asks of the entity beyond its keys, such as omitting a required key, is checked by the use case itself when the generated code loads, which throws `UseCaseUnavailable`. `extractSpec` gives the declaration back as written, from `describe().useCases.<Name>.generic`, and needs no import mapped, a hashing function included, but for `before` and `after`.
 
+## Formulas and resources
+
+> Experimental: these keys may change in a minor.
+
+An entity lists its [formulas](formulas.md) by name, and a command serves a repository with `resources`, as `resourceOf` does in TypeScript:
+
+```json afora
+{
+	"version": 1,
+	"provider": "inMemory",
+	"entities": {
+		"Post": {
+			"fields": { "title": "text" },
+			"change": ["title"],
+			"formulas": ["publishable"]
+		}
+	},
+	"repositories": { "Posts": { "entity": "Post" } },
+	"commands": {
+		"Blog": {
+			"resources": {
+				"Posts": {
+					"path": "/posts",
+					"actions": ["create", "get", "list"],
+					"access": { "publish": { "scopes": ["posts:publish"] } }
+				}
+			}
+		}
+	}
+}
+```
+
+`Blog` has `create`, `get`, `list`, `publish` and `unpublish`, each with its route, and `Posts` gets the actions they need. The generated code has `formulas: (ctx) => [ctx.publishable]` in the entity and `...resourceOf(Posts, { ... })(StdUseCases.context)` in the command, and is extracted back as it was written.
+
+- **`formulas`** holds names, or `{ "use": "publishable", "without": ["unpublish"] }` to [leave parts out](formulas.md#leaving-a-part-out), with the options of a formula beside them. Only the formulas of `@afora/core` have a name in a spec. `afora_catalog` lists them.
+- **`resources`** maps a repository to its `path`, the `actions` to give (all five by default; `[]` for those of the formulas alone) and the `access`: one for every operation, or one by operation. It works over any repository. Over an entity without formulas it stands for the use cases it gives, `CreatePost`, `GetPost`, and comes back as them. `useCases` may be left out of a command that has `resources`, and adds to them otherwise.
+- **The use cases of a resource over an entity with formulas** belong to its command. Another declaration that names one is `formula_use_case`: leave the operation out of the resource and declare the use case.
+
+What a formula gives and the spec already has is `formula_conflict`, at the formula or the resource: a field, a record plugin, an operation, the name of a use case or a route. The other issues are `unknown_formula`, `invalid_formula`, `invalid_formula_option` and `invalid_resource`. The warning `formula_not_served` tells of an entity whose formulas have use cases that no command serves.
+
 ## Routes and access
 
 A use case in `afora.json` takes the same `route` and `access` as in TypeScript (see [Routes](use-cases.md#routes) and [Access](auth.md)), beside its description:
@@ -1623,6 +1663,7 @@ What the spec and the round trip do not cover. Each is reported by an issue or a
 - **Provider options come back as JSON.** A provider made with `providerOf({ name, options, create })` comes back as `"inMemory"` or `{ use, options }` with the JSON options it was given. A value that was an import reference when generating is not recovered.
 - **Opaque properties.** A property declared with `propertyOf` that is not a Std one, or built on one that is not (custom handlers included), cannot be recreated, so it becomes `{ "opaque": true, "import": ... }`, imported from the key named after the property in `imports` or, when unmapped, from `./opaque` (a default that you must provide or map).
 - **Keys derived by a function.** `derive` holds copies only. A record or an entity that fills a key with a function is not portable, and extraction says so (see [Derived keys](#derived-keys)). The contracts an output serves leave that key out of `derive`, so a client made from them must send it.
+- **Formulas of your own.** `formulas` names those of `@afora/core`. An entity with one made by `formulaOf` is not portable, and extraction says so (see [Formulas and resources](#formulas-and-resources)).
 - **Function messages.** An exception whose message is a function comes back without `message`, so generation gives it the default `"<Name>."`.
 - **Standard use cases come from `@afora/core`.** `generic` names a use case of `StdUseCases`; a use case plugin of another catalog cannot be named in a spec yet. A use case made by one in hand-written code is extracted as its steps.
 - **Names are shared.** Every kind of declaration shares one namespace, so a command cannot be called `Users` while a repository already is.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`formulas` of an entity and `resources` of a command,** experimental: validated (`unknown_formula`, `invalid_formula`, `invalid_formula_option`, `invalid_resource`, `formula_conflict`, `formula_use_case`), generated as `formulas` and `resourceOf`, and extracted back. The warning `formula_not_served` tells of use cases of a formula that no command serves. `catalog()` lists the `formulas`, a `DerivedValue` has the `origin` of what a formula gives, and `useCases` is optional in `CommandSpec` (#652).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

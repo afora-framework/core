@@ -19,7 +19,7 @@ import type {
 	FormulaPlan,
 } from "./types/formula.interface";
 
-/** What the formulas of `entity`, a class made by `entityOf`, give it; `undefined` without any. @internal */
+/** What the formulas of `entity`, a class made by `entityOf`, give it; `undefined` without any. @experimental */
 export function formulaPlanOf(entity: unknown): FormulaPlan | undefined {
 	return typeof entity === "function"
 		? (entity as { readonly [EntityFormulaPlan]?: FormulaPlan })[

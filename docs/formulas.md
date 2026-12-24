@@ -91,6 +91,10 @@ A formula never replaces what you wrote. What it gives and something else alread
 
 You can still write a standard operation by hand and spread the rest, `{ ...resourceOf(Posts, options)(ctx), create: ctx.create(Posts, { ... }) }`, unless a formula adds options to that operation: they would be lost without a word. To write a use case of a formula by hand, leave it out with `without` first.
 
+## In afora.json
+
+`"formulas": ["publishable"]` in an entity and `"resources"` in a command say the same in a spec. See [Formulas and resources](afora-json.md#formulas-and-resources).
+
 ## Declaring a formula
 
 ```ts

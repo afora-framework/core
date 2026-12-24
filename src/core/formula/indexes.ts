@@ -11,7 +11,9 @@ const signatureOf = ({ where, orderBy }: RepositoryIndex): string =>
 /**
  * The indexes `declared` for the repository `source` with those the formulas
  * of `entity` give. One of a name, or of the keys and order, of another is
- * refused. @internal
+ * refused.
+ *
+ * @experimental
  */
 export function withFormulaIndexes(
 	source: string,
