@@ -254,7 +254,30 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `Delivery` | value | experimental | `@afora/core/experimental` | What an application has to deliver: an entity, one row per destination. |
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
+| `webhookPublisher` | value | experimental | `@afora/core/experimental` | Publisher that sends events as signed webhooks ([Webhooks](commands.md#webhooks)). |
+| `webhookEndpointsOf` | value | experimental | `@afora/core/experimental` | Gives `webhookPublisher` the endpoints kept in a repository. |
+| `webhookEndpointOf` | value | experimental | `@afora/core/experimental` | `WebhookEndpoint` with a `tenant`, or for development. |
+| `WebhookEndpoint` | value | experimental | `@afora/core/experimental` | The entity of an endpoint that a user registers. |
+| `InvalidWebhookPublisher` | value | experimental | `@afora/core/experimental` | Thrown for options that cannot be used. |
+| `InvalidWebhookEndpoint` | value | experimental | `@afora/core/experimental` | Thrown for an address that is refused. |
+| `WebhookDeliveryFailed` | value | experimental | `@afora/core/experimental` | Thrown when an endpoint does not take a webhook. |
+| `WebhookPublisherOptions` | type | experimental | `@afora/core/experimental` | Options of `webhookPublisher`. |
+| `WebhookEndpoints` | type | experimental | `@afora/core/experimental` | The function form of `endpoints`. |
+| `WebhookTarget` | type | experimental | `@afora/core/experimental` | An endpoint with an id and a secret. |
+| `WebhookFetch` | type | experimental | `@afora/core/experimental` | The `fetch` of `webhookPublisher`. |
+| `WebhookEndpointSettings` | type | experimental | `@afora/core/experimental` | Options of `webhookEndpointOf`. |
+| `WebhookEndpointsOptions` | type | experimental | `@afora/core/experimental` | Options of `webhookEndpointsOf`. |
 | `DeliveryRejected` | value | experimental | `@afora/core/experimental` | What a publisher throws when an event can never be published. |
+| `formulaOf` | value | Declares a formula ([Formulas](formulas.md)). | The standard formulas and one domain kit are built on it without a change to its shape (#652). |
+| `formulaCatalogOf` | value | The formulas an entity builder picks from. | With `formulaOf`. |
+| `formulasOf` | value | The formulas of an entity. | With `formulaOf`. |
+| `StdFormulas` | value | The standard formulas. | With `formulaOf`. |
+| `InvalidFormula`, `InvalidFormulaOption`, `FormulaConflict` | value | What a formula, or an entity that lists one, is refused with. | With `formulaOf`. |
+| `FormulaSettings`, `FormulaParts`, `FormulaUseCase`, `FormulaEntity`, `FormulaOptionSpec`, `FormulaOptionSpecs`, `FormulaOptionValues`, `FormulaModel`, `FormulaModelKey`, `FormulaKeyKind` | type | What `formulaOf` takes, and what `give` reads. | With `formulaOf`. |
+| `IFormula`, `AnyFormula`, `IFormulaUse`, `IFormulaCatalog`, `FormulaEntry`, `StdFormulasByName`, `StdFormulaContext` | type | What `formulaOf`, a catalog and `formulas` of `entityOf` are typed with. | With `formulaOf`. |
+| `formulaPlanOf`, `placeFormulas`, `withFormulaIndexes` | value | What the formulas of an entity give it, and where a resource and a repository put it, for codegen. | With `formulaOf`, to `@afora/core/adapters`. |
+| `FormulaPlan`, `FormulaPart`, `FormulaPartValues`, `FormulaPlace`, `PlacedFormulas`, `PlacedUseCase`, `PlacedOperation` | type | What those take and give. | With `formulaPlanOf`. |
+| `FormulaDescriptor`, `FormulaOrigin` | type | How `formulasOf` and `app.describe()` give a formula. | With `formulaOf`. |
 | `checkedUseCase` | value | experimental | `@afora/core/experimental` | Refuses a use case class that differs from its spec; called by the `application.ts` of `@afora/codegen`. |
 | `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
 | `CurrentDeliveryInfo` | type | experimental | `@afora/core/experimental` | What `CurrentDelivery` gives: the id and the attempt. |
@@ -789,6 +812,19 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `Delivery` | value | What an application has to deliver: an entity, one row per destination. | The outbox, jobs and schedules run on it, and two instances against a Postgres server have run in CI for a minor release without a change to the stored shape. |
 | `DeliveryIndexes` | value | The index the engine reads `Delivery` by, for `drizzleTableOf`. | With `Delivery`. |
 | `deliveriesOf` | value | The repository of `Delivery`. | With `Delivery`. |
+| `webhookPublisher` | value | Publisher that sends events as signed webhooks ([Webhooks](commands.md#webhooks)). | With `outboxEvents`, once an application has sent webhooks through it for one minor release without a change of shape. |
+| `webhookEndpointsOf` | value | Gives `webhookPublisher` the endpoints kept in a repository. | With `webhookPublisher`. |
+| `webhookEndpointOf` | value | `WebhookEndpoint` with a `tenant`, or for development. | With `webhookPublisher`. |
+| `WebhookEndpoint` | value | The entity of an endpoint that a user registers. | With `webhookPublisher`. |
+| `InvalidWebhookPublisher` | value | Thrown for options that cannot be used. | With `webhookPublisher`. |
+| `InvalidWebhookEndpoint` | value | Thrown for an address that is refused. | With `webhookPublisher`. |
+| `WebhookDeliveryFailed` | value | Thrown when an endpoint does not take a webhook. | With `webhookPublisher`. |
+| `WebhookPublisherOptions` | type | Options of `webhookPublisher`. | With `webhookPublisher`. |
+| `WebhookEndpoints` | type | The function form of `endpoints`. | With `webhookPublisher`. |
+| `WebhookTarget` | type | An endpoint with an id and a secret. | With `webhookPublisher`. |
+| `WebhookFetch` | type | The `fetch` of `webhookPublisher`. | With `webhookPublisher`. |
+| `WebhookEndpointSettings` | type | Options of `webhookEndpointOf`. | With `webhookPublisher`. |
+| `WebhookEndpointsOptions` | type | Options of `webhookEndpointsOf`. | With `webhookPublisher`. |
 | `DeliveryRejected` | value | What a publisher throws when an event can never be published. | With `Delivery`. |
 | `CurrentDelivery` | value | The dependency that tells a use case which delivery it runs for. | With the jobs and subscriptions that read it. |
 | `CurrentDeliveryInfo` | type | What `CurrentDelivery` gives: the id and the attempt. | With `CurrentDelivery`. |

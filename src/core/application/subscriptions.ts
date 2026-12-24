@@ -29,6 +29,7 @@ import type { DeclaredPayload } from "../entity/event-payload";
 import { collectedEntityOf } from "../entity/event-state";
 import { publishedOf } from "../event-policy/published";
 import type { PublishedEvent } from "../event-policy/types/event-policy.interface";
+import { formulaOfDeclaration } from "../formula/application";
 import { frozenJson, type JsonValue } from "../json";
 import { type ILogger, writeLog } from "../logger/logger";
 import { parseField } from "../parse/parse";
@@ -725,6 +726,7 @@ export function applicationSubscriptionsOf(
 		described: Object.fromEntries(
 			list.map(({ name, on, run, input, context }) => {
 				const { from, settings } = all.get(name) as Declared;
+				const origin = formulaOfDeclaration(settings);
 				return [
 					name,
 					{
@@ -734,6 +736,7 @@ export function applicationSubscriptionsOf(
 						...(settings.input === undefined ? {} : { input }),
 						...(context === undefined ? {} : { context }),
 						...(settings.queue === undefined ? {} : { queue: settings.queue }),
+						...(origin === undefined ? {} : { origin }),
 					},
 				];
 			}),

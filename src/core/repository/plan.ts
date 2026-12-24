@@ -15,6 +15,12 @@ export interface PlannedQuery {
 export interface PlannedRepository {
 	readonly unique: readonly string[];
 	readonly indexes?: Readonly<Record<string, RepositoryIndex>>;
+	/**
+	 * Set for a provider that never filters rows by a range
+	 * (`capabilities.indexedOperators`): it reads one through an index ordered
+	 * by its key, or not at all.
+	 */
+	readonly ranges?: "indexed" | "none" | undefined;
 }
 
 const ID: RepositoryPlan = Object.freeze({ access: "id" });
@@ -33,8 +39,11 @@ const SCAN: RepositoryPlan = Object.freeze({ access: "scan" });
  * The branches of an `or` filter what the other conditions reach. When those
  * reach nothing by themselves, each branch is planned along with them: one
  * that is a `scan` makes the query one, and otherwise `access` is the
- * costliest of `branches`. It reads nothing, and expects a query
- * `prepareQuery` checked.
+ * costliest of `branches`.
+ *
+ * With `ranges`, an index serves a query with ranges only when it is ordered
+ * by the key of the only one, and the branches of an `or` are not read one by
+ * one. It reads nothing, and expects a query `prepareQuery` checked.
  */
 export function planQuery(
 	repository: PlannedRepository,
@@ -44,6 +53,7 @@ export function planQuery(
 	const all = [...(where?.all ?? [])];
 	const plan = planAll(repository, all, first);
 	if (plan !== SCAN || where?.any === undefined) return plan;
+	if (repository.ranges !== undefined && where.any.length > 0) return SCAN;
 	const branches = where.any.map((branch) =>
 		planAll(repository, [...all, ...branch], first),
 	);
@@ -79,6 +89,8 @@ function planAll(
 	)) {
 		const inOrder = orderBy !== undefined && ranged.has(orderBy);
 		if (!where.every((key) => equal.has(key))) continue;
+		const served = repository.ranges === "indexed" && inOrder ? 1 : 0;
+		if (repository.ranges !== undefined && ranged.size > served) continue;
 		if (where.length === 0 && !inOrder) continue;
 		if (first !== undefined && orderBy !== first) continue;
 		const rank = where.length * 2 + (inOrder ? 1 : 0);

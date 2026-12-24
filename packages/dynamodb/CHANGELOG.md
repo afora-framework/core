@@ -3,13 +3,13 @@
 ## Unreleased
 
 - `capabilities.operators` lists `gt`, `gte`, `lt` and `lte`: a range of the `orderBy` of the index that serves a query is a `BETWEEN` on the sort key of its GSI. Beside `id` or a unique key a range filters what they find. Anywhere else it is refused with `InvalidRepositoryQuery`, since it would read the whole partition (#659).
+- A range is read through a declared index ordered by its key, also when another index matches more keys by equality (#659).
 - `or` and `not` in a `where` filter what `id`, a unique key or a declared index finds. Alone they are refused with `InvalidRepositoryQuery` before a request is sent (#661).
 
 ## 27.2.0-beta.4 — 2026-12-22
 
 - `include` is refused over this provider, which has no `capabilities.groups`: the children of many parents would take a query for each (#355).
 - `patch`: `capabilities.patch` is `true`. One conditional `UpdateItem`, then the keys of the GSIs; a conflict on that second write repeats only it. A patch cannot change a unique key (#608).
-- The backfill of `app.migrate` writes an item only while it is still the one that was read, in the condition of the write. Numbers are compared with every digit stored, of which an `increment` with decimals may leave more than JavaScript reads.
 
 ## 27.2.0-beta.3 — 2026-12-22
 
@@ -32,11 +32,13 @@
 
 - A page of `findMany` or `findCursor` whose filter few rows match asks for more items in each request, up to 1,000, instead of a few at a time: 10 requests instead of 250 for one row in 5,000.
 - A write accepts the marker of a unique value the row itself already holds.
-## Unreleased
+
+## 27.1.0-rc.3 — 2026-12-23
 
 ### Fixed
 
 - `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction (#524). Once the increment is applied only the index write is repeated, from a fresh read of the row; if it still fails, `increment` resolves with the incremented value and warns (`dynamodb.indexes`) that `app.migrate` repairs the index keys.
+- The backfill of `app.migrate` writes an item only while it is still the one that was read, in the condition of the write. Numbers are compared with every digit stored, of which an `increment` with decimals may leave more than JavaScript reads.
 
 ## 27.1.0-rc.2 — 2026-12-22
 

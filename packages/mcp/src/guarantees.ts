@@ -371,7 +371,7 @@ function stepsRead(
 				});
 			};
 			const caller = (value: unknown, query = false) => {
-				const leaves = leavesOf(value);
+				const leaves = leavesOf(value, "", true);
 				const callers = leaves.filter(([, leaf]) => readsCaller(leaf));
 				return query ? holdingCaller(callers, leaves) : callers;
 			};

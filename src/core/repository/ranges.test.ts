@@ -6,6 +6,7 @@ import {
 	InvalidRepositoryQuery,
 	inMemoryProvider,
 	RepositoryOf,
+	type RepositoryRange,
 	type RepositoryWhere,
 	repositoryOf,
 	useCaseOf,
@@ -128,7 +129,7 @@ describe("a range in where", () => {
 		await Orders.create(order("a", 1, { at: "2027-01-01T03:00:00.000Z" }));
 		await Orders.create(order("b", 1, { at: "2027-01-01T04:00:00.000Z" }));
 		await Orders.create(order("c", 1, { due: "2027-01-31" }));
-		const at = (range: object) =>
+		const at = (range: RepositoryRange<string | Date>) =>
 			Orders.findMany({ where: { at: range } }).then(codes);
 		expect(await at({ gte: "2027-01-01T03:00:00Z" })).toEqual(["a", "b"]);
 		expect(await at({ gt: "2027-01-01T00:00:00-03:00" })).toEqual(["b"]);
@@ -277,6 +278,45 @@ describe("a range in where", () => {
 		expect(await Orders.findMany({ where: { total: { gt: 1 } } })).toEqual([]);
 	});
 
+	test("explain agrees with a provider that reads a range by its index only (#659)", async () => {
+		const plansOf = (capabilities: object) => {
+			const provider = inMemoryProvider();
+			const Orders = repositoryOf({
+				entity: Order,
+				provider: Object.create(provider, {
+					capabilities: {
+						value: { ...provider.capabilities, ...capabilities },
+					},
+				}),
+				actions: ACTIONS,
+				indexes: {
+					byStatusCode: { where: ["status", "code"] },
+					byStatusPaid: { where: ["status", "paid"] },
+					byTotal: { where: ["status"], orderBy: "total" },
+				},
+			});
+			return (where: RepositoryWhere<typeof Order>) =>
+				Orders.explain({ where });
+		};
+		const where = { status: "open", paid: true, total: { gte: 1 } } as const;
+		const index = (name: string) => ({ access: "index", index: name }) as const;
+		const anywhere = plansOf({});
+		expect(await anywhere(where)).toEqual(index("byStatusPaid"));
+		const indexed = plansOf({ indexedOperators: true });
+		expect(await indexed(where)).toEqual(index("byTotal"));
+		expect(await indexed({ status: "open", paid: true })).toEqual(
+			index("byStatusPaid"),
+		);
+		expect(await indexed({ ...where, weight: { gt: 1 } })).toEqual({
+			access: "scan",
+		});
+		expect(await indexed({ ...where, code: "a" })).toEqual({
+			access: "unique",
+		});
+		const none = plansOf({ indexedOperators: true, indexes: false });
+		expect(await none(where)).toEqual({ access: "scan" });
+	});
+
 	test("the where of an include takes one (#659)", async () => {
 		class Shop extends entityOf(blueprintOf((ctx) => ({ name: ctx.string }))) {}
 		class Sale extends entityOf(
@@ -347,6 +387,8 @@ describe("a range in where", () => {
 		type Where = RepositoryWhere<typeof Order>;
 		expectTypeOf<{ total: { gte: number } }>().toExtend<Where>();
 		expectTypeOf<{ at: { gte: string; lt: string } }>().toExtend<Where>();
+		expectTypeOf<{ at: { gte: Date } }>().toExtend<Where>();
+		expectTypeOf<{ total: { gte: Date } }>().not.toExtend<Where>();
 		expectTypeOf<{ code: { gt: string } }>().toExtend<Where>();
 		expectTypeOf<{ status: { gt: "open" } }>().not.toExtend<Where>();
 		expectTypeOf<{ paid: { gt: boolean } }>().not.toExtend<Where>();

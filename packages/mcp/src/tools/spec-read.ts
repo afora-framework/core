@@ -6,6 +6,7 @@ import {
 	sliceOf,
 	specGraphOf,
 	specOfNodes,
+	writableSpec,
 } from "@afora/codegen";
 import { extractFromApp, ToolError } from "../extract";
 import { readSpec, targetSpec, validateInProject } from "../spec-file";
@@ -54,6 +55,13 @@ function aboutNode(
 		...(told.length > 0 ? { issues: told } : {}),
 	};
 }
+
+/** What is at `path` of `spec`; `undefined` when nothing is. */
+const valueAt = (spec: Spec, path: readonly (string | number)[]): unknown =>
+	path.reduce<unknown>(
+		(held, key) => (held as Record<string, unknown> | undefined)?.[key],
+		spec,
+	);
 
 export const aforaSpecReadTool: ToolDefinition = {
 	name: "afora_spec_read",
@@ -109,20 +117,38 @@ export const aforaSpecReadTool: ToolDefinition = {
 				};
 			}
 			if (args.derived === true) {
+				const writable = writableSpec(complete);
+				const paths = derived.map((value) => ({
+					...value,
+					// What a formula gives is not written: the entry that names it gives it.
+					given:
+						JSON.stringify(valueAt(writable, value.path)) !==
+						JSON.stringify(valueAt(complete, value.path)),
+				}));
+				const given = paths.flatMap((value) =>
+					value.given ? [value.path.join(".")] : [],
+				);
 				return {
 					source: "file",
 					path: file.path,
 					// Each value is in `spec`, at its path.
 					derived: Object.fromEntries(
-						derived.map((value) => [
-							value.path.join("."),
-							value.from.map((from) => from.join(".")),
-						]),
+						paths.flatMap((value) =>
+							value.given
+								? []
+								: [
+										[
+											value.path.join("."),
+											value.from.map((from) => from.join(".")),
+										],
+									],
+						),
 					),
-					spec: complete,
+					...(given.length > 0 ? { given } : {}),
+					spec: writable,
 					...issuesResult(issues),
 					...notesResult(notes),
-					note: "`derived` gives each path of `spec` that the file leaves out, with the paths it came from. Leave them out when you write, unless one must say otherwise.",
+					note: `\`derived\` gives each path of \`spec\` that the file leaves out, with the paths it came from. Leave them out when you write, unless one must say otherwise.${given.length > 0 ? " `given` are the paths the formulas give, which `spec` leaves out: never write them." : ""}`,
 				};
 			}
 			return {

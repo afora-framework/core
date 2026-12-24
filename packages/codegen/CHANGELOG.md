@@ -6,7 +6,10 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - The `where` of a `find` step takes a range (`gt`, `gte`, `lt`, `lte`), and the standard `list` the option `filter`: both are validated, generated and extracted back. New issue `invalid_where` and warning `optional_bound` (#659).
 - The `where` of a `find` step takes `or` and `not`: both are validated, generated and extracted back (#661).
+- A `json` of the input, or something inside one, compared in a `where`, or by a `findBy<Key>`, with a key that holds scalars is a `type_mismatch` (#659).
 - An event of an entity takes `payload` and `from` in `afora.json`: checked (`invalid_event_payload`), generated and extracted back. `$event` of a subscription is checked against the payload (#417).
+- **`formulas` of an entity and `resources` of a command,** experimental: validated (`unknown_formula`, `invalid_formula`, `invalid_formula_option`, `invalid_resource`, `formula_conflict`, `formula_use_case`), generated as `formulas` and `resourceOf`, and extracted back. The warning `formula_not_served` tells of use cases of a formula that no command serves. `catalog()` lists the `formulas`, and a `DerivedValue` has the `origin` of what a formula gives. `names` of a resource calls an operation something else, for a command that serves two entities with the same formula. `writableSpec` gives a derived spec without what its formulas give (#652).
+- **Type change:** `CommandSpec.useCases` is optional, for a command that has only `resources`. Code that reads it has to take `undefined` (#652).
 
 ## 27.2.0-beta.4 — 2026-12-22
 
@@ -25,7 +28,6 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `keys` of a team, the option `team` of `apiKeyCreate` and `auth.team` of a sink are checked, generated and extracted. The warning `team_without_keys` tells an output that takes the API keys of a team that does not end them, and `team_without_authentication` one with `auth.team` and no `auth.jwt` (#643).
 - The note `owner_not_declared` does not count a check of a key that an earlier step set.
 - The `generation` of the record plugin `session` is sensitive, as in the core: an `update` of sessions with no other change key is `generic_unavailable`, and a `where` of `list` cannot name it (SEC-109).
-- An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the generated code parses.
 - The `limit` of a list written as steps from an HTTP contract may be 0, as in the standard `list`.
 - The note `owner_not_declared` does not count a check of a key that a stored `build`, or a use case called before it, set (SEC-102). Use cases that call each other are read once for each way they are called.
 - The action `patch` and the step `patch` are validated, generated and extracted back. An action an entity cannot have is `patch_unavailable`, and a key of `set` that is not a change key is `invalid_change_key` (#608).
@@ -109,6 +111,20 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - An issue may carry `fix`, and `repairSpec(spec, issues)` applies the safe ones; the first is for `name_collision` (#464).
 - `init` takes `--agent codex` (`.codex/config.toml` and `AGENTS.md`), and without `--agent` sets up each client whose files are there. The instructions it writes are shorter, exported as `AGENT_INSTRUCTIONS` and `AGENT_STEPS`. The MCP entry runs `npx` without Bun, an empty folder gets a `tsconfig.json`, and a later run keeps `--app`.
 - `init` refuses a file that is not UTF-8 or cannot be written before it writes any. Files are replaced whole, JSON is edited as text, and `--dry-run` prints what `init` sets rather than the files.
+
+## 27.1.0-rc.3 — 2026-12-23
+
+See the [root CHANGELOG](../../CHANGELOG.md) for what changed in `@afora/core`.
+
+### Changed
+
+- **Change of behavior:** the `generation` of the record plugin `session` is sensitive, as in the core: an `update` of sessions with no other change key is `generic_unavailable`. A `list` whose `where` names it passes the validation, and is refused when the generated code is loaded (SEC-109).
+
+### Fixed
+
+- An import of an export named with a reserved word (`"../label.ts#default"`) is bound to another name (`default2`), so that the generated code parses.
+- A standard `refresh` whose `token` has no `refresh` is `invalid_generic_option` at `options.token` (#553). See the [root CHANGELOG](../../CHANGELOG.md).
+- `afora-codegen init` refuses a file whose afora markers are not exactly one pair, in order, and replaces each file whole, keeping its mode. See the [root CHANGELOG](../../CHANGELOG.md).
 
 ## 27.1.0-rc.2 — 2026-12-22
 

@@ -885,13 +885,16 @@ export function violatedKey(
 	error: unknown,
 	mapping: Mapping,
 	scope?: string,
+	dialect?: DdlDialect,
 ): string | undefined {
 	const unquoted = (column: string) => column.trim().replace(/^"|"$/g, "");
 	// With `casing: "snake_case"` the database names `tenant_id` the key `tenantId`.
 	const keyOf = (column: string) => {
 		const entries = Object.entries(mapping.columns);
 		return (
-			entries.find(([, c]) => c.name === column)?.[0] ??
+			entries.find(
+				([, c]) => (dialect ? columnNameOf(c, dialect) : c.name) === column,
+			)?.[0] ??
 			entries.find(
 				([key, c]) =>
 					snakeCaseOf(c.name) === column || snakeCaseOf(key) === column,
@@ -1216,7 +1219,12 @@ function providerOver(
 		try {
 			return await work();
 		} catch (error) {
-			const key = violatedKey(error, mapping, context.scope?.key);
+			const key = violatedKey(
+				error,
+				mapping,
+				context.scope?.key,
+				settings.dialect,
+			);
 			if (key === undefined) throw error;
 			const violation = new RepositoryUniqueViolation({
 				source: context.name,

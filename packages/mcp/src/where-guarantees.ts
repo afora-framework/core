@@ -15,14 +15,21 @@ const OPERATORS: ReadonlySet<string> = new Set([
 
 type Leaf = readonly [path: string, leaf: unknown];
 
-/** Each value inside `value`, with its path: `where.organizer`. */
+/**
+ * Each value inside `value`, with its path: `where.organizer`. With `empty`, an
+ * object or a list that holds none is one too, so that a condition such as
+ * `{ not: { in: [] } }` is told.
+ */
 export function leavesOf(
 	value: unknown,
 	path = "",
+	empty = false,
 ): [path: string, leaf: unknown][] {
-	return typeof value === "object" && value !== null
+	return typeof value === "object" &&
+		value !== null &&
+		!(empty && Object.keys(value).length === 0)
 		? Object.entries(value).flatMap(([key, held]) =>
-				leavesOf(held, path === "" ? key : `${path}.${key}`),
+				leavesOf(held, path === "" ? key : `${path}.${key}`, empty),
 			)
 		: [[path, value]];
 }
@@ -86,7 +93,7 @@ export function keepsToCaller(
 	query: unknown,
 	readsCaller: (leaf: unknown) => boolean,
 ): boolean {
-	const leaves = leavesOf(query);
+	const leaves = leavesOf(query, "", true);
 	return (
 		holdingCaller(
 			leaves.filter(([, leaf]) => readsCaller(leaf)),

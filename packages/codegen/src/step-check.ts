@@ -33,7 +33,7 @@ import {
 } from "./step-types";
 import { isComputedValue, isLiteralEscape, parseReference } from "./use-case";
 import { instanceFieldsOf, isViewValue, sourceOf } from "./views";
-import { checkOperators, conditionsIn } from "./where-operators";
+import { checkOperators, conditionsIn, jsonInputOf } from "./where-operators";
 
 type Json = Readonly<Record<string, unknown>>;
 type Path = readonly (string | number)[];
@@ -353,6 +353,24 @@ function queryTypesOf(field: StepType, scope: Scope): readonly StepType[] {
 	return [field, field.list ? listOfType(id) : id];
 }
 
+/** Checks that `value`, compared with `key`, is no `json` of the input, which may be an object. */
+function checkComparable(
+	value: unknown,
+	key: string,
+	entity: Decl,
+	at: Path,
+	{ scope, roots, fail }: StepTypesContext,
+): void {
+	const input = roots.get("input");
+	const given = jsonInputOf(value, { entity, key, scope, input });
+	if (given === undefined) return;
+	fail(
+		"type_mismatch",
+		`"${given}" does not fit here: it is json, which may hold an object, and "${key}" is compared with a value. Declare it in the input with the type of "${key}".`,
+		at,
+	);
+}
+
 /** Whether `value`, given for `key` in a `where`, is an operator, which is then checked. */
 const isOperator = (
 	value: unknown,
@@ -369,10 +387,14 @@ const isOperator = (
 		scope: context.scope,
 		equalityOnly,
 		fail: context.fail,
-		checkBound: (bound, type, path) =>
-			checkFit(bound, maybe(type), path, context),
-		checkValue: (given, path) =>
-			checkEquality(given, key, entity, path, false, context),
+		checkBound: (bound, type, path) => {
+			checkFit(bound, maybe(type), path, context);
+			checkComparable(bound, key, entity, path, context);
+		},
+		checkValue: (given, path) => {
+			checkEquality(given, key, entity, path, false, context);
+			checkComparable(given, key, entity, path, context);
+		},
 	});
 
 /** Checks `value`, what a `where` holds for `key`: equal, or `{ in }`. */
@@ -419,6 +441,7 @@ function checkWhere(
 			if (!known.includes(key)) continue;
 			if (isOperator(value, key, entity, here, written, context)) continue;
 			checkEquality(value, key, entity, [...here, key], written, context);
+			checkComparable(value, key, entity, [...here, key], context);
 		}
 	}
 }
@@ -468,6 +491,7 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 				at,
 				context,
 			);
+			checkComparable(first, key, entity, at, context);
 		} else if (typeof first === "string") {
 			// A text that is no reference is told with the query.
 			if (first.startsWith("$"))
@@ -492,7 +516,8 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 		for (const { conditions, path } of conditionsIn(options.where, known)) {
 			const here = ["include", name, "where", ...path];
 			for (const [key, value] of Object.entries(conditions)) {
-				isOperator(value, key, child, here, false, context);
+				if (isOperator(value, key, child, here, false, context)) continue;
+				checkComparable(value, key, child, [...here, key], context);
 			}
 		}
 	}

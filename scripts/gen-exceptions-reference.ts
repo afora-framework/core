@@ -64,6 +64,7 @@ const HANDLING: Record<string, string> = {
 		"An output answers 403. In your own code, check the scopes or the owner before calling, or let it through.",
 	EntityHoldsFile:
 		"Store where the file went (a URL, a storage key) in the entity, and keep the file in the input of the use case.",
+	FormulaConflict: `${DECLARATION} The message names the formula, the part and who has it: rename yours, or leave the part out with \`without\`.`,
 	ImmutableEntityKey: `${BUG} The identity keys are set by the entity and the repository.`,
 	IncompatibleRecordPlugin:
 		"Install the plugin version the catalog reference asks for, or update the reference.",
@@ -80,6 +81,8 @@ const HANDLING: Record<string, string> = {
 	InvalidClientDeclaration: DECLARATION,
 	InvalidContractDeclaration: DECLARATION,
 	InvalidEntityExpiry: DECLARATION,
+	InvalidFormula: `${DECLARATION} The message says which part, and what it needs.`,
+	InvalidFormulaOption: `${DECLARATION} The message says which option, and what it takes.`,
 	InvalidIdStrategy: DECLARATION,
 	InvalidSequence: DECLARATION,
 	IdempotencyKeyInUse:
@@ -91,6 +94,8 @@ const HANDLING: Record<string, string> = {
 		"Set or fix the variable named in the message; validate environments at start (`app.start()`) so it fails before serving.",
 	InvalidIdempotencyKey:
 		"Send a key of 1 to 255 visible ASCII characters, 16 at least when the caller is not authenticated, e.g. a UUID.",
+	WebhookDeliveryFailed:
+		"The outbox tries it again. `details.status` and `details.answer` say what the endpoint answered.",
 	InvalidDeliveryRequest:
 		"Fix the call to `app.deliveries`: the message says what it expected. `retry` and `discard` take a dead delivery only.",
 	InvalidEventPayload:
@@ -107,6 +112,9 @@ const HANDLING: Record<string, string> = {
 		"Check the string or the amount before the call (a plain decimal of the currency's decimals, no exponent or separator); a string from a caller is `invalid_value` input to refuse, not to round.",
 	InvalidMoneyOptions: DECLARATION,
 	InvalidTraceDeclaration: DECLARATION,
+	InvalidWebhookEndpoint:
+		"Use an `https:` URL of a public host. In development, `allowPrivate: true` accepts the others.",
+	InvalidWebhookPublisher: `${DECLARATION} For an event that does not say its tenant, give the key in its payload.`,
 	InvalidUrlOptions: DECLARATION,
 	InvalidOpenAPIModel: DECLARATION,
 	InvalidOutputStage: DECLARATION,

@@ -7,6 +7,18 @@ import type {
 	AnyRecordClass,
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
+import {
+	appliedFormulasIn,
+	eventsWithFormulas,
+	withFormulaConflicts,
+} from "../formula/entity";
+import { classModelOf } from "../formula/model";
+import { formulaPluginsOf, resolveFormulas } from "../formula/resolve";
+import type {
+	FormulaContext,
+	FormulaEntity,
+	FormulaEntry,
+} from "../formula/types/formula.interface";
 import { isProperty } from "../property/is-property";
 import { markSensitiveKeys } from "../record/mask";
 import { isRecordName } from "../record/name";
@@ -28,11 +40,14 @@ import {
 	EntityClock,
 	type EntityClockSettings,
 	EntityComplete,
+	EntityFormulaPlan,
+	EntityFormulas,
 	EntityIdStrategy,
 	EntityLifetime,
 	EntitySettings,
 	EntityUniqueKeys,
 	EXPIRES_AT,
+	identityKeysOf,
 	RESERVED_ENTITY_KEYS,
 	SCHEMA_VERSION_KEY,
 } from "./abstract-entity";
@@ -40,6 +55,7 @@ import {
 	type AnyEntityClass,
 	EntityClassBrand,
 	EntityEventSettings,
+	type EntityEvents,
 } from "./event";
 import {
 	EntityHoldsFile,
@@ -60,6 +76,7 @@ import type {
 	EntityBuilder,
 	EntityBuilderSettings,
 	EntityDuration,
+	EntityFormulasOption,
 	EntityOptions,
 	ExpiresAtField,
 	IEntityIdentity,
@@ -75,10 +92,22 @@ import { VersionIdentity } from "./version";
 export function entityBuilderOf<
 	Identity extends IEntityIdentity,
 	const Catalogs extends readonly IRecordPluginCatalog[] = [],
+	Formulas = Record<never, never>,
 >(
-	settings: EntityBuilderSettings<Identity, Catalogs>,
-): EntityBuilder<Identity, RecordPluginContext<Catalogs>> {
-	const { identity, generateId, now, expiresAt, plugins: catalogs } = settings;
+	settings: EntityBuilderSettings<Identity, Catalogs, Formulas>,
+): EntityBuilder<
+	Identity,
+	RecordPluginContext<Catalogs>,
+	FormulaContext<Formulas>
+> {
+	const {
+		identity,
+		generateId,
+		now,
+		expiresAt,
+		plugins: catalogs,
+		formulas: formulaCatalog,
+	} = settings;
 	const makesValid = validMakersOf(settings);
 	const clock: EntityClockSettings = Object.freeze({
 		generateId,
@@ -86,11 +115,19 @@ export function entityBuilderOf<
 		makesValid,
 	});
 	const context = pluginContextOf(catalogs ?? []);
+	const formulaContext = formulaCatalog?.context ?? {};
 
 	return ((
 		blueprint: AnyBlueprint,
-		options: EntityOptions<IBlueprintCollection> = {},
+		given: EntityOptions<IBlueprintCollection> &
+			EntityFormulasOption<readonly FormulaEntry[], unknown> = {},
 	) => {
+		const { formulas: entries, ...options } = given;
+		const formulas = appliedFormulasIn(
+			options.name ?? "entity",
+			entries,
+			formulaContext,
+		);
 		const [ownIdentity, ownClock] = withIdStrategy(
 			identity as AnyBlueprint,
 			clock,
@@ -144,32 +181,45 @@ export function entityBuilderOf<
 			options,
 		);
 
-		const DeclaredEntity = declareRecord(
-			AbstractEntity,
-			joinOf([
-				ownIdentity,
-				...(versioned ? [VersionIdentity] : []),
-				...(expiring
-					? [
-							blueprintFromProperties([], {
-								[EXPIRES_AT]: expiresAt as ExpiresAtField,
+		const DeclaredEntity = withFormulaConflicts(formulas, () =>
+			declareRecord(
+				AbstractEntity,
+				joinOf([
+					ownIdentity,
+					...(versioned ? [VersionIdentity] : []),
+					...(expiring
+						? [
+								blueprintFromProperties([], {
+									[EXPIRES_AT]: expiresAt as ExpiresAtField,
+								}),
+							]
+						: []),
+					blueprint,
+				]),
+				{
+					...withoutStorage(options),
+					unique: ["id", ...(options.unique ?? [])],
+					...(formulas.length === 0
+						? {}
+						: {
+								plugins: formulaPluginsOf(
+									options.name ?? "entity",
+									typeof options.plugins === "function"
+										? options.plugins(context)
+										: (options.plugins ?? []),
+									formulas,
+								),
 							}),
-						]
-					: []),
-				blueprint,
-			]),
-			{
-				...withoutStorage(options),
-				unique: ["id", ...(options.unique ?? [])],
-			},
-			"entity",
-			ENTITY_MEMBERS,
-			context,
-			[
-				...ENTITY_IDENTITY_KEYS,
-				...added,
-				...(sequences === undefined ? [] : Object.keys(sequences)),
-			],
+				},
+				"entity",
+				ENTITY_MEMBERS,
+				context,
+				[
+					...ENTITY_IDENTITY_KEYS,
+					...added,
+					...(sequences === undefined ? [] : Object.keys(sequences)),
+				],
+			),
 		);
 		assertOwnSequences(
 			options.name ?? "entity",
@@ -213,17 +263,47 @@ export function entityBuilderOf<
 			}),
 		});
 
+		const events: EntityEvents = Object.freeze({
+			onCreate: options.onCreate,
+			onUpdate: options.onUpdate,
+			onDelete: options.onDelete,
+			emits: options.emits,
+		});
+		const plan =
+			formulas.length === 0
+				? undefined
+				: resolveFormulas(
+						classModelOf(
+							options.name ?? "entity",
+							DeclaredEntity as unknown as AnyRecordClass,
+							identityKeysOf(DeclaredEntity),
+						),
+						formulas,
+					);
+		if (plan !== undefined) {
+			Object.defineProperty(DeclaredEntity, EntityFormulas, {
+				value: Object.freeze([...formulas.map(({ entry }) => entry)]),
+			});
+			Object.defineProperty(DeclaredEntity, EntityFormulaPlan, { value: plan });
+		}
 		Object.defineProperty(DeclaredEntity, EntityEventSettings, {
-			value: Object.freeze({
-				onCreate: options.onCreate,
-				onUpdate: options.onUpdate,
-				onDelete: options.onDelete,
-				emits: options.emits,
-			}),
+			value:
+				plan === undefined
+					? events
+					: eventsWithFormulas(
+							options.name ?? "entity",
+							events,
+							plan,
+							DeclaredEntity as unknown as FormulaEntity,
+						),
 		});
 
 		return DeclaredEntity;
-	}) as unknown as EntityBuilder<Identity, RecordPluginContext<Catalogs>>;
+	}) as unknown as EntityBuilder<
+		Identity,
+		RecordPluginContext<Catalogs>,
+		FormulaContext<Formulas>
+	>;
 }
 
 /**

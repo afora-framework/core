@@ -21,6 +21,7 @@ class Task extends entityOf(
 		points: ctx.integer,
 		assignee: ctx.optional.string,
 		author: ctx.string,
+		due: ctx.optional.dateTime,
 		tags: ctx.optionalOf(ctx.listOf(ctx.string)),
 		data: ctx.optional.json,
 	})),
@@ -195,6 +196,64 @@ describe("or and not in where", () => {
 		expect(spy.calls("Task")).toEqual([]);
 	});
 
+	test("a value of another type under not is refused, and not left unsaid (#661)", async () => {
+		const spy = spyProvider(inMemoryProvider());
+		const Tasks = tasksOf(spy as never);
+		for (const [where, expected] of [
+			[{ points: { not: "1" } }, "takes an integer"],
+			[{ points: { not: 1.5 } }, "takes an integer"],
+			[{ points: { not: { in: [1, "2"] } } }, "takes an integer"],
+			[{ points: { not: { in: ["2", undefined] } } }, "takes an integer"],
+			[{ code: { not: 1 } }, "takes a text"],
+			[{ urgent: { not: "true" } }, "takes true or false"],
+			[{ status: { not: "opened" } }, 'takes "open" or "done"'],
+			[{ due: { not: "2027-01-01" } }, "takes an ISO 8601 date and time"],
+			[{ or: [{ points: { not: "1" } }] }, "takes an integer"],
+		] as const) {
+			for (const read of ["findMany", "count", "explain"] as const) {
+				expect(
+					await reasonOf(Tasks[read]({ where } as never) as Promise<unknown>),
+				).toContain(expected);
+			}
+		}
+		expect(spy.calls("Task")).toEqual([]);
+	});
+
+	test("a date with a time under not compares by time, given in any form (#661)", async () => {
+		const Tasks = tasksOf();
+		const due = "2027-01-01T00:00:00.000Z";
+		await Tasks.create(task("a", { due }));
+		await Tasks.create(task("b", { due: "2027-01-02T00:00:00.000Z" }));
+		for (const not of [
+			due,
+			new Date(due),
+			"2027-01-01T00:00:00Z",
+			"2026-12-31T21:00:00-03:00",
+			{ in: [new Date(due)] },
+		]) {
+			expect(codes(await Tasks.findMany({ where: { due: { not } } }))).toEqual([
+				"b",
+			]);
+		}
+	});
+
+	test("explain agrees with a provider that reads no branch by itself (#661)", async () => {
+		const memory = inMemoryProvider();
+		const Tasks = tasksOf({
+			...memory,
+			capabilities: { ...memory.capabilities, indexedOperators: true },
+		} as InMemoryProvider);
+		const or = [{ assignee: "ana" }, { author: "ana" }];
+		expect(await Tasks.explain({ where: { or } })).toEqual({ access: "scan" });
+		expect(
+			await Tasks.explain({ where: { or: [{ id: "a" }, { code: "b" }] } }),
+		).toEqual({ access: "scan" });
+		expect(await Tasks.explain({ where: { author: "ana", or } })).toEqual({
+			access: "index",
+			index: "byAuthor",
+		});
+	});
+
 	test("an object is the value of a key that holds one (#661)", async () => {
 		const Tasks = tasksOf();
 		await Tasks.create(task("a", { data: { not: 1 } }));
@@ -319,6 +378,8 @@ describe("or and not in where", () => {
 		expectTypeOf<{
 			or: [{ code: "a" }, { points: { gte: 1 } }];
 		}>().toExtend<Where>();
+		expectTypeOf<{ due: { not: Date } }>().toExtend<Where>();
+		expectTypeOf<{ points: { not: Date } }>().not.toExtend<Where>();
 		expectTypeOf<{ status: { not: "other" } }>().not.toExtend<Where>();
 		expectTypeOf<{ tags: { not: "a" } }>().not.toExtend<Where>();
 		expectTypeOf<{ or: [{ code: 1 }] }>().not.toExtend<Where>();

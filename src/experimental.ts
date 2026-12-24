@@ -99,6 +99,54 @@ export type {
 	OutboxEventsOptions,
 	PublishedDelivery,
 } from "./core/event-policy/types/event-policy.interface";
+// promote when: the standard formulas and one domain kit are built on them
+// without a change to their shape (#652).
+// promote when: with `formulaOf`, to `@afora/core/adapters`: what codegen reads
+// a spec with formulas by, so that it says what the application does.
+export { formulaPlanOf, formulasOf } from "./core/formula/entity";
+// promote when: with `formulaOf`, what a formula is refused with.
+export {
+	FormulaConflict,
+	InvalidFormula,
+	InvalidFormulaOption,
+} from "./core/formula/exceptions";
+// promote when: with `formulasOf`, what declares a formula and a catalog.
+export { formulaCatalogOf, formulaOf } from "./core/formula/formula";
+// promote when: with `formulaPlanOf`.
+export { withFormulaIndexes } from "./core/formula/indexes";
+// promote when: with `formulaPlanOf`.
+export {
+	type FormulaPlace,
+	operationNamesOf,
+	type PlacedFormulas,
+	type PlacedOperation,
+	type PlacedUseCase,
+	placeFormulas,
+} from "./core/formula/place";
+// promote when: with `formulaOf`, the types it takes and gives, and how
+// `describe` gives them.
+export type {
+	AnyFormula,
+	FormulaDescriptor,
+	FormulaEntity,
+	FormulaEntry,
+	FormulaKeyKind,
+	FormulaModel,
+	FormulaModelKey,
+	FormulaOptionSpec,
+	FormulaOptionSpecs,
+	FormulaOptionValues,
+	FormulaOrigin,
+	FormulaPart,
+	FormulaParts,
+	FormulaPartValues,
+	FormulaPlan,
+	FormulaSettings,
+	FormulaUseCase,
+	IFormula,
+	IFormulaCatalog,
+	IFormulaUse,
+} from "./core/formula/types/formula.interface";
 // promote when: with `attempts`, once an application has run on a counter
 // shared by its instances without a change to the interface.
 export {
@@ -235,9 +283,40 @@ export {
 	TracedDelivery,
 	tracedDeliveriesOf,
 } from "./std/delivery";
+// promote when: with `formulaOf`, the formulas `entityOf` picks from.
+export {
+	type StdFormulaContext,
+	StdFormulas,
+	type StdFormulasByName,
+} from "./std/formulas/index";
 // promote when: two instances on a Postgres server have run it in CI for one
 // minor release without a change to the stored shape.
 export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";
+// promote when: an application has sent webhooks through the outbox for one
+// minor release without a change of shape.
+export {
+	WebhookEndpoint,
+	webhookEndpointOf,
+	webhookEndpointsOf,
+} from "./std/webhooks/endpoint";
+// promote when: with `webhookPublisher`, what it raises.
+export {
+	InvalidWebhookEndpoint,
+	InvalidWebhookPublisher,
+	WebhookDeliveryFailed,
+} from "./std/webhooks/exceptions";
+// promote when: with `outboxEvents`, once an application has sent webhooks
+// through it for one minor release without a change of shape.
+export { webhookPublisher } from "./std/webhooks/publisher";
+// promote when: with `webhookPublisher`, what it and its endpoints take.
+export type {
+	WebhookEndpointSettings,
+	WebhookEndpoints,
+	WebhookEndpointsOptions,
+	WebhookFetch,
+	WebhookPublisherOptions,
+	WebhookTarget,
+} from "./std/webhooks/types/webhooks.interface";
 // promote when: with `Delivery`, to `@afora/core/testing`, once a provider
 // outside this repository runs it.
 export {

@@ -6,6 +6,7 @@ import { isProperty } from "../property/is-property";
 import { recordNameOf } from "../record/name";
 import { rawTypeOf } from "../schema/schema";
 import { InvalidRepositoryQuery } from "./exceptions";
+import type { KeyReader } from "./key-reader";
 import type { ProviderQuery } from "./types/query.interface";
 import type { AnyRepositoryEntity } from "./types/repository.interface";
 import {
@@ -65,7 +66,6 @@ export interface ParsedWhere {
 export type OrderKind = "number" | "text" | "date" | "date-time";
 
 const RANGE_OPERATORS = ["gt", "gte", "lt", "lte"] as const;
-const RANGES: ReadonlySet<string> = new Set(RANGE_OPERATORS);
 /** The names that say an object given for a key is an operator, besides `in`. */
 const OPERATORS: ReadonlySet<string> = new Set([...RANGE_OPERATORS, "not"]);
 
@@ -75,6 +75,10 @@ interface KeyShape {
 	readonly scalar: boolean;
 	readonly order?: OrderKind;
 	readonly integer: boolean;
+	/** The values it is one of: those of an enum, a constant or a boolean. */
+	readonly values?: readonly unknown[];
+	/** The shapes its values have one of. */
+	readonly forms?: readonly KeyShape[];
 }
 
 const VALUE: KeyShape = { scalar: false, integer: false };
@@ -95,19 +99,30 @@ function shapeOfSchema(given: unknown): KeyShape {
 	const { type, format, anyOf, ...schema } = given as PlainSchema;
 	// The values of an enum or a constant are told apart, not ordered.
 	if (schema.const !== undefined)
-		return { scalar: isScalar(schema.const), integer: false };
+		return {
+			scalar: isScalar(schema.const),
+			integer: false,
+			values: [schema.const],
+		};
 	if (schema.enum !== undefined)
-		return { scalar: schema.enum.every(isScalar), integer: false };
+		return {
+			scalar: schema.enum.every(isScalar),
+			integer: false,
+			values: schema.enum,
+		};
 	if (anyOf !== undefined) {
 		const forms = anyOf.filter((form) => (form as PlainSchema).type !== "null");
 		if (forms.length === 1) return shapeOfSchema(forms[0]);
+		const shapes = forms.map(shapeOfSchema);
 		return {
-			scalar: forms.every((form) => shapeOfSchema(form).scalar),
+			scalar: shapes.every(({ scalar }) => scalar),
 			integer: false,
+			forms: shapes,
 		};
 	}
 	if (!SCALARS.includes(type as string)) return VALUE;
-	if (type === "boolean") return { scalar: true, integer: false };
+	if (type === "boolean")
+		return { scalar: true, integer: false, values: [true, false] };
 	if (type === "string") {
 		const order = format === "date" || format === "date-time" ? format : "text";
 		return { scalar: true, order, integer: false };
@@ -207,6 +222,29 @@ function boundOf(
 	}
 }
 
+/** Why a value to leave out does not fit a key, or the value as it is stored. */
+function excludedOf(
+	value: unknown,
+	shape: KeyShape,
+): { readonly value: unknown } | { readonly expected: string } {
+	if (shape.order !== undefined) return boundOf(value, shape);
+	if (shape.values !== undefined) {
+		return shape.values.includes(value)
+			? { value }
+			: {
+					expected: shape.values.map((one) => JSON.stringify(one)).join(" or "),
+				};
+	}
+	const taken = (shape.forms ?? []).map((form) => excludedOf(value, form));
+	return (
+		taken.find((one) => "value" in one) ?? {
+			expected: taken
+				.flatMap((one) => ("expected" in one ? [one.expected] : []))
+				.join(" or "),
+		}
+	);
+}
+
 /** The condition `written` asks of `key` of `entity`. */
 function conditionOf(
 	entity: AnyRepositoryEntity,
@@ -286,7 +324,16 @@ function conditionOf(
 		if (isMissingValue(list)) return { kind: "nothing" };
 		if (reading.unknown?.(list)) return { kind: "not", values: [] };
 		if (!Array.isArray(list)) return fail(`"in" of "${key}" takes a list.`);
-		const values = list.map((value) => map(key, value));
+		const values = list.map((one) => {
+			if (isMissingValue(one) || reading.unknown?.(one)) return one;
+			const value = map(key, one);
+			if (isMissingValue(value)) return value;
+			// One of another type would leave nothing out, without a word.
+			const excluded = excludedOf(value, shape);
+			return "expected" in excluded
+				? fail(`"not" of "${key}" takes ${excluded.expected}.`)
+				: excluded.value;
+		});
 		// A value that is missing would let through the rows it was to leave out.
 		return values.some(isMissingValue)
 			? { kind: "nothing" }
@@ -401,6 +448,27 @@ export function matchesNothing({ all, any }: ParsedWhere): boolean {
 		[...conditions.values()].some(({ kind }) => kind === "nothing");
 	return impossible(all) || any?.every(impossible) === true;
 }
+
+/** What the steps of a use case ask of the keys of `entity`. */
+export const keyReaderFor = (entity: AnyRepositoryEntity): KeyReader => ({
+	keys: () => Object.keys(fieldsOf(entity)),
+	isScalar: (key) => shapeOf(entity, key).scalar,
+	boundRefusal: (key, value) => {
+		const shape = shapeOf(entity, key);
+		if (shape.order === undefined) return undefined;
+		const bound = boundOf(value, shape);
+		return "expected" in bound ? bound.expected : undefined;
+	},
+	takes: (key, value) => {
+		try {
+			parseWhere(entity, { [key]: value });
+			return true;
+		} catch (error) {
+			if (error instanceof InvalidRepositoryQuery) return false;
+			throw error;
+		}
+	},
+});
 
 /** `condition` as a `where` writes it. */
 function writtenOf(condition: Condition): unknown {

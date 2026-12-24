@@ -19,6 +19,7 @@ import { genericUseCase, stdProperty } from "./catalog";
 import { chainedWith } from "./chained-with";
 import { isEmailLink } from "./email-link";
 import { describedPayload } from "./event-payload";
+import { describedFormulas, isStdFormula } from "./formulas";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
@@ -553,6 +554,54 @@ function catalogServiceSpec(
 	};
 }
 
+/** The use cases the resources of the commands give, over entities with formulas. */
+function resourceUseCasesOf(
+	description: ApplicationDescription,
+): ReadonlySet<unknown> {
+	return new Set(
+		Object.values(description.commands).flatMap((command) =>
+			resourceOperationsOf(command, description).map(
+				(operation) =>
+					description.useCases[command.operations[operation]?.ref as string],
+			),
+		),
+	);
+}
+
+/** The operations of a command that its resources give. */
+function resourceOperationsOf(
+	{ operations, resources = {} }: ApplicationDescription["commands"][string],
+	{ useCases }: ApplicationDescription,
+): string[] {
+	const actions = Object.values(resources).flatMap(({ actions, names }) =>
+		actions.map((action) => names?.[action] ?? action),
+	);
+	return Object.entries(operations).flatMap(([operation, { ref }]) =>
+		actions.includes(operation) || useCases[ref]?.origin !== undefined
+			? [operation]
+			: [],
+	);
+}
+
+/** The `resources` and the `useCases` of a command. */
+function describedOperations(
+	command: ApplicationDescription["commands"][string],
+	description: ApplicationDescription,
+): Json {
+	const given = resourceOperationsOf(command, description);
+	const useCases = Object.entries(command.operations)
+		.filter(([operation]) => !given.includes(operation))
+		.map(([operation, { ref }]) => [operation, ref]);
+	return {
+		...(command.resources === undefined
+			? {}
+			: { resources: structuredClone(command.resources) }),
+		...(useCases.length === 0 && command.resources !== undefined
+			? {}
+			: { useCases: Object.fromEntries(useCases) }),
+	};
+}
+
 /**
  * The `afora.json` of an application: the inverse of `generate`. Only the
  * declarations the application registered itself are included; those it
@@ -586,11 +635,17 @@ export function extractSpec(
 	);
 	const keys = idempotency && idempotencySpecOf(description, idempotency);
 	if (typeof keys === "string") throw new ExtractionError(keys);
+	// What a formula or its resource gives is written as them.
+	const given = resourceUseCasesOf(description);
 	const own = <Value extends { readonly from: string }>(
 		collection: Readonly<Record<string, Value>>,
 	): [string, Value][] =>
 		Object.entries(collection).filter(
-			([, value]) => value.from === description.name && !generated.has(value),
+			([, value]) =>
+				value.from === description.name &&
+				!generated.has(value) &&
+				!given.has(value) &&
+				(value as { readonly origin?: unknown }).origin === undefined,
 		);
 
 	const subscriptions = own(description.subscriptions ?? {}).map(
@@ -627,8 +682,12 @@ export function extractSpec(
 							`"${name}" derives "${key}" with a function, which a spec cannot hold, so it is not portable. Derive it from a key ("derive: { ${key}: "other" }"), or keep this ${Object.hasOwn(description.entities, name) ? "entity" : "record"} in TypeScript.`,
 						),
 				),
-				...(value.plugins.length > 0
-					? { plugins: value.plugins.map((plugin) => plugin.name) }
+				...(value.plugins.some(({ origin }) => origin === undefined)
+					? {
+							plugins: value.plugins
+								.filter(({ origin }) => origin === undefined)
+								.map((plugin) => plugin.name),
+						}
 					: {}),
 			},
 		] as const;
@@ -702,8 +761,16 @@ export function extractSpec(
 				: {}),
 		};
 	});
+	for (const [name, { formulas = [] }] of own(description.entities)) {
+		const other = formulas.find((formula) => !isStdFormula(formula.name));
+		if (other === undefined) continue;
+		throw new ExtractionError(
+			`"${name}" has the formula "${other.name}", which is not one of @afora/core: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
+		);
+	}
 	const entities = entries(description.entities, (value, name) => ({
 		...(record([name, value])[1] as Record<string, unknown>),
+		...describedFormulas(value.formulas),
 		...idSpecOf(app.entities[name], name),
 		...(value.versioned === true ? { versioned: true } : {}),
 		...(value.expires === undefined
@@ -798,16 +865,20 @@ export function extractSpec(
 		...(value.environments.length > 0
 			? { environments: [...value.environments] }
 			: {}),
-		...(Object.keys(value.indexes ?? {}).length > 0
+		...(Object.values(value.indexes ?? {}).some(
+			({ origin }) => origin === undefined,
+		)
 			? {
 					indexes: Object.fromEntries(
-						Object.entries(value.indexes).map(([index, { where, orderBy }]) => [
-							index,
-							{
-								where: [...where],
-								...(orderBy === undefined ? {} : { orderBy }),
-							},
-						]),
+						Object.entries(value.indexes)
+							.filter(([, { origin }]) => origin === undefined)
+							.map(([index, { where, orderBy }]) => [
+								index,
+								{
+									where: [...where],
+									...(orderBy === undefined ? {} : { orderBy }),
+								},
+							]),
 					),
 				}
 			: {}),
@@ -998,12 +1069,7 @@ export function extractSpec(
 						fields: extraction.json(value.context),
 					},
 				}),
-		useCases: Object.fromEntries(
-			Object.entries(value.operations).map(([op, operation]) => [
-				op,
-				operation.ref,
-			]),
-		),
+		...describedOperations(value, description),
 		...(value.transaction ? { transaction: true } : {}),
 		...(value.environments && value.environments.length > 0
 			? { environments: [...value.environments] }

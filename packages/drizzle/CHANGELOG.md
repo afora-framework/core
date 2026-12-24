@@ -10,12 +10,8 @@
 ## 27.2.0-beta.4 — 2026-12-22
 
 - Postgres: a number out of the range of a `smallint`, `integer`, `bigint` or serial column, in a `where` or as the id of a read, an `update`, an `increment`, a `patch` or a `remove`, finds no row, and one in a cursor (`after`) has every row on one side. The query failed before.
-- Postgres: a text in a JSON column that is JSON by itself (`"7"`, `"1e3"`, `"true"`), such as an `OwnerId` or a `ctx.json`, is read as that text. It came back as the number, the boolean or nothing, except on Bun SQL.
 - A repository whose `scope` key is a JSON column (an `OwnerId`) finds the rows of its tenant, on Postgres and SQLite.
-- Operations of a transaction wait for a transaction nested in it to end, and so do the others nested there, so a rollback undoes only what the nested one wrote. What the work of the nested one asks of the scope around it runs in the nested one.
-- Synchronous SQLite: `BEGIN` waits for the operations running outside of the transaction, which so stay out of it.
 - Synchronous SQLite: when a transaction ends, a nested one still open is rejected and rolled back, and the operations nobody waited for end first, as on the other drivers.
-- Postgres: a transaction that a failed statement aborted rejects with the error of that statement, also with a driver that does not report it at the commit (`pg`).
 - `capabilities.groups` is `true`: an `include` reads the children of many parents in one query on SQLite and Postgres, with a window function for a `limit` per parent (#355).
 - `patch`: `capabilities.patch` is `true`. One conditional `UPDATE ... RETURNING`, on SQLite and Postgres (#608).
 - A transaction takes its connection at its first query on asynchronous drivers, and one without a query sends no `BEGIN`. A nested one makes its savepoint at its own first query. `transactions: "eager"` begins before anything runs, as before. Synchronous SQLite does not change (#604).
@@ -23,7 +19,6 @@
 - A nested transaction that is still open when the one around it ends is rejected with "The transaction has ended", and rolls back before the commit or the rollback of that one, on asynchronous drivers (#604).
 - `capabilities.locks` is `true` on Postgres, where a read with `lock: true` is `FOR UPDATE`, and on synchronous SQLite, where it is the plain read. It is `false` on asynchronous SQLite drivers and on those that run no transaction (`neon-http`, `xata-http`, `pg-proxy`, `durable-sqlite`, `prisma/pg`) (#606).
 - A deadlock on Postgres is thrown as `RepositoryDeadlock` of `@afora/core` (#606).
-- Synchronous SQLite: two providers over one client take turns together, so what one writes stays out of a transaction of the other. What the work of a transaction asks of the other provider runs in that transaction. `migrate` and the journal take turns as well, so an open transaction that is undone leaves what they wrote, and a journal undone with its transaction is made again.
 - The backfill of `app.migrate` rewrites each row in a transaction that holds it (`FOR NO KEY UPDATE` on Postgres) and compares it with the row that was read, on Postgres and synchronous SQLite. On SQLite that transaction begins with `BEGIN IMMEDIATE`, so beside another process that writes the file it waits up to `busy_timeout`. An asynchronous SQLite driver, or one that runs no transaction, has no locks and rewrites as before: make the entity `versioned`, or stop the writes meanwhile ([what stays unseen](../../docs/schema-evolution.md#while-the-application-writes)).
 - `migrate`, `createTables` and the journal work on `sqlite-proxy`, whose rows are arrays: a table that exists is found with its columns and indexes, and a plan is applied once.
 - SQLite: a `numeric` column with `mode: "bigint"` is read with all its digits, and a read by id costs less.
@@ -37,7 +32,6 @@
 
 ### Fixed
 
-- `migrate` follows the `casing` of the database for the columns of added, renamed and unique keys, as queries do. A database that an earlier version changed with a `casing` needs a repair by hand: see the [root CHANGELOG](../../CHANGELOG.md).
 - A table that `createTables` creates gets the unique index of each unique key of the entity, also of those its Drizzle table does not declare, and so does a unique key added to a table that exists. The index is made in the transaction that creates the table, also when another entity needed it for a foreign key.
 - A unique index is told by its table and columns: one of the same name, on another table or after the 63 bytes Postgres keeps, no longer hides it, and is never dropped in its place. Names already in a database are kept. A partial index, or one on an expression, does not stand for a unique key, and is never dropped.
 - An added column with an `sql` default, or a value its column stores in another form, gets the same default as in a new table.
@@ -63,6 +57,25 @@ See [Schema evolution](README.md#schema-evolution).
 ### Fixed
 
 - On Postgres, the index that `drizzleTableOf` declares for an `indexes` entry with `orderBy` matches the order the provider asks for: `COLLATE "C"` on text columns, `ASC NULLS FIRST`, then `id`. A `findMany` it serves sorts only the rows tied on the key when descending, and nothing when ascending. SQLite is unchanged. An existing database keeps its index until you recreate it: see [An index with an `orderBy` on Postgres](README.md#an-index-with-an-orderby-on-postgres).
+
+## 27.1.0-rc.3 — 2026-12-23
+
+- Operations of a transaction wait for a transaction nested in it to end, and so do the others nested there, so a rollback undoes only what the nested one wrote. What the work of the nested one asks of the scope around it runs in the nested one.
+- Synchronous SQLite: `BEGIN` waits for the operations running outside of the transaction, which so stay out of it.
+- Synchronous SQLite: two providers over one client take turns together, so what one writes stays out of a transaction of the other. What the work of a transaction asks of the other provider runs in that transaction. `migrate` and the journal take turns as well, so an open transaction that is undone leaves what they wrote, and a journal undone with its transaction is made again.
+- When a transaction ends, a nested one still open is rejected with "The transaction has ended" and rolled back, and the operations nobody waited for end first.
+- Postgres: a transaction that a failed statement aborted rejects with the error of that statement, also with a driver that does not report it at the commit (`pg`).
+- Postgres: a number out of the range of a `smallint`, `integer`, `bigint` or serial column, in a `where` or as the id of a read, an `update`, an `increment` or a `remove`, finds no row, and one in a cursor (`after`) has every row on one side. The query failed before.
+- The backfill of `app.migrate` rewrites each row in a transaction that holds it (`FOR NO KEY UPDATE` on Postgres) and compares it with the row that was read, on Postgres and synchronous SQLite. On SQLite that transaction begins with `BEGIN IMMEDIATE`, so beside another process that writes the file it waits up to `busy_timeout`. An asynchronous SQLite driver, and one that runs no transaction (`neon-http`, `xata-http`, `pg-proxy`, `prisma/pg`, `durable-sqlite`), rewrites as before: make the entity `versioned`, or stop the writes meanwhile ([what stays unseen](../../docs/schema-evolution.md#while-the-application-writes)).
+- Postgres: a text in a JSON column that is JSON by itself (`"7"`, `"1e3"`, `"true"`), such as an `OwnerId` or a `ctx.json`, is read as that text. It came back as the number, the boolean or nothing, except on Bun SQL.
+- `migrate` follows the `casing` of the database for the columns of added, renamed and unique keys, as queries do. A database that an earlier version changed with a `casing` needs a repair by hand: see the [root CHANGELOG](../../CHANGELOG.md).
+- A destructive run keeps a column that the Drizzle table uses, also under another key than the one removed, and a renamed key never takes it.
+- An added column with an `sql` default, or a value its column stores in another form (a date, a boolean, JSON), gets that default. It got the JSON of the expression, or the value in another form. On SQLite, a default that is not constant (`CURRENT_TIMESTAMP`) is refused by the database when the table has rows.
+- `migrations: "apply"` refuses a table that lacks a column its plan does not add, as with no `lock` after an entity changed, and names the columns. It reported success before, and changed nothing.
+- On SQLite, a read over a table that lacks a column is an error, as on Postgres. SQLite gave the name of the column as its value. So `app.migrate({ mode: "check" })` fails until the columns are added, where it could report rows as up to date; on both databases the error says to add the column first.
+- `migrate` and its journal work on `sqlite-proxy`, whose rows are arrays: a column the table has is not added again, and a plan is applied once. A destructive removal there dropped nothing: drop such a column with a migration of your own.
+- An `increment` with `create` on an entity that expires works with a `casing`, and a unique violation the database finds names the key, not its column.
+- A new unique key gets its index also when another table, or another column, has one of the same name, and a key that is no longer unique never drops the index of another. Names already in a database are kept.
 
 ## 27.1.0-rc.2 — 2026-12-22
 

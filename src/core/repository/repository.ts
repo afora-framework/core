@@ -37,6 +37,7 @@ import {
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
 import { guard } from "../exception/guard";
+import { withFormulaIndexes } from "../formula/indexes";
 import { resolveLogger, writeLog } from "../logger/logger";
 import type { Issue } from "../parse/types/parse.interface";
 import { isProperty } from "../property/is-property";
@@ -76,8 +77,8 @@ import { inMemoryProvider } from "./in-memory";
 import { type IncludeReads, including } from "./include";
 import { markHeld } from "./lock";
 import { patchConditionOf, patchRefusalOf, patchSetOf } from "./patch";
-import { planQuery } from "./plan";
-import { isMissingValue, prepareQuery } from "./query";
+import { type PlannedRepository, planQuery } from "./plan";
+import { prepareQuery } from "./query";
 import {
 	assertReferences,
 	parseEntity,
@@ -561,6 +562,18 @@ function assertOperators(
 	});
 }
 
+/** What the planner reads of `context`, whose rows `provider` keeps. */
+const plannedOf = (
+	{ unique, indexes }: RepositoryContext,
+	{ capabilities }: IRepositoryProvider,
+): PlannedRepository => ({
+	unique,
+	...(indexes === undefined ? {} : { indexes }),
+	...(capabilities?.indexedOperators === true
+		? { ranges: capabilities.indexes === false ? "none" : "indexed" }
+		: {}),
+});
+
 /**
  * `query` with the index that serves it, after the scan policy: a scan logs
  * `repository-scan` with `scans: "warn"`, and throws `InvalidRepositoryQuery`
@@ -575,7 +588,10 @@ function planned<Query extends RepositoryQuery>(
 	const state = stateOf(self);
 	const where = parseWhere(self.context.entity, query.where);
 	assertOperators(state.name, self.provider, where);
-	const plan = planQuery(self.context, { where, orderBy });
+	const plan = planQuery(plannedOf(self.context, self.provider), {
+		where,
+		orderBy,
+	});
 	if (plan.access === "scan" && state.scans !== "allow") {
 		const fields = {
 			repository: state.name,
@@ -727,7 +743,10 @@ const explain = action(
 			scope === undefined
 				? where.all
 				: new Map(where.all).set(scope.key, { kind: "equal", value: "" });
-		return planQuery(context, { ...prepared, where: { ...where, all } });
+		return planQuery(plannedOf(context, state.provider), {
+			...prepared,
+			where: { ...where, all },
+		});
 	},
 );
 
@@ -2244,7 +2263,11 @@ export function repositoryOf<
 			}
 		}
 	}
-	const indexes = indexesOf(name, entity, settings.indexes);
+	const indexes = indexesOf(
+		name,
+		entity,
+		withFormulaIndexes(name, entity, settings.indexes),
+	);
 	const scope = scopeOf(name, entity, settings.scope);
 	if (
 		scope !== undefined &&

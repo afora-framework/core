@@ -53,6 +53,7 @@ test("the owner in a not, or in one branch of an or, is no guarantee of it (#661
 		{ ownerId: { not: me } },
 		{ or: [{ ownerId: me }, { text: "public" }] },
 		{ or: [{ ownerId: me }, { ownerId: { not: me } }] },
+		{ or: [{ ownerId: me }, { text: { not: { in: [] } } }] },
 	]) {
 		const other = notesWhere(where);
 		expect(validateSpec(other.spec)).toEqual([]);
@@ -80,6 +81,10 @@ test("the probe and the guarantees tell what keeps a read to the caller (#661)",
 		[me, true],
 		[{ or: [me, { text: "a" }] }, false],
 		[{ or: [me, { ...me, text: "a" }] }, true],
+		// A branch that is open and holds no value to read.
+		[{ or: [me, { text: { not: { in: [] } } }] }, false],
+		[{ or: [me, { text: [] }] }, false],
+		[{ or: [me, {}] }, false],
 		[{ ...me, or: [{ text: "a" }] }, true],
 		[{ ownerId: { not: "$context.userId" } }, false],
 		[{ ownerId: { gte: "$context.userId" } }, false],

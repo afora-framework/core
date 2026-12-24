@@ -329,6 +329,51 @@ describe("ranges and filters in a spec", () => {
 		]);
 	});
 
+	test("optional_bound looks inside the branches of an or (#661)", () => {
+		const spec = shop({
+			where: { or: [{ paid: true }, { total: { gte: "$input.least" } }] },
+			input: { least: "integer?" },
+		});
+		expect(validateSpec(spec)).toEqual([]);
+		const [warning, ...others] = specWarnings(spec);
+		expect(others).toEqual([]);
+		expect(warning?.code).toBe("optional_bound");
+		expect(warning?.path.slice(-5)).toEqual(["where", "or", 1, "total", "gte"]);
+	});
+
+	test("a json of the input is no value of a key that holds scalars (#659)", () => {
+		const at = "FindOrders.implementation.steps.0.args.0.where";
+		const input = { body: "json", deep: { type: "json", optional: true } };
+		const told = (where: Json) => issuesOf(shop({ where, input }));
+		for (const [where, path] of [
+			[{ shop: "$input.body" }, "shop"],
+			[{ shop: "$input.body.shop" }, "shop"],
+			[{ shop: "$input.deep.a.0" }, "shop"],
+			[{ secret: "$input.body.secret" }, "secret"],
+			[{ total: { gte: "$input.body.from" } }, "total.gte"],
+			[{ shop: { expr: { coalesce: ["$input.deep.a", "s"] } } }, "shop"],
+			[{ secret: { not: "$input.body.secret" } }, "secret.not"],
+			[{ or: [{ paid: true }, { shop: "$input.body.s" }] }, "or.1.shop"],
+		] as const) {
+			expect(told(where)).toEqual([`type_mismatch@${at}.${path}`]);
+		}
+		expect(told({ data: "$input.body.data" })).toEqual([]);
+		expect(told({ shop: { in: "$input.body.shops" } })).toEqual([]);
+		const inIncludeOrPatch = (more: Json) => {
+			const spec = shop(more) as unknown as {
+				useCases: { PayOrder: { input: { fields: Json } } };
+			};
+			spec.useCases.PayOrder.input.fields.body = "json";
+			return issuesOf(spec as unknown as Spec);
+		};
+		expect(inIncludeOrPatch({ include: { units: "$input.body" } })).toEqual([
+			"type_mismatch@PayOrder.implementation.steps.1.include.lines.where.units",
+		]);
+		expect(inIncludeOrPatch({ patch: { shop: "$input.body.s" } })).toEqual([
+			"type_mismatch@PayOrder.implementation.steps.0.where.shop",
+		]);
+	});
+
 	test("a filter says what is wrong (#659)", () => {
 		for (const filter of [
 			"status",

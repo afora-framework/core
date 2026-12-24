@@ -12,6 +12,7 @@ import { whyNoActions } from "./derive";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
+import { withFormulaIssues } from "./formulas";
 import {
 	entitiesIn,
 	fieldsOfDecl,
@@ -792,6 +793,7 @@ function checkFieldsOf(
 					"change",
 					"derive",
 					"plugins",
+					"formulas",
 					"events",
 					"id",
 					"versioned",
@@ -1652,9 +1654,10 @@ export function issuesOfComplete(
 			),
 		);
 	}
+	const all = withFormulaIssues(spec, issues);
 	return complete.derived.length === 0
-		? issues
-		: issuesOnRaw(issues, complete).sort(byPathThenCode);
+		? all
+		: issuesOnRaw(all, complete).sort(byPathThenCode);
 }
 
 /** Stable output: by path, then code. */

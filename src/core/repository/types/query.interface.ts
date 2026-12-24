@@ -51,17 +51,14 @@ export interface RepositoryNot<Value> {
  * for a number or a text of no fixed values.
  */
 type OperatorsOf<Value> = [Value] extends [string | number | bigint | boolean]
-	?
-			| RepositoryNot<Value>
-			| ([Value] extends [number | bigint]
-					? number extends Value
-						? RepositoryRange<Value>
-						: never
-					: [Value] extends [string]
-						? string extends Value
-							? RepositoryRange<Value>
-							: never
-						: never)
+	? [Value] extends [number | bigint]
+		?
+				| RepositoryNot<Value>
+				| (number extends Value ? RepositoryRange<Value> : never)
+		: string extends Value
+			? // A date with a time is a text to the types, and may be compared with a `Date`.
+				RepositoryNot<Value | Date> | RepositoryRange<Value | Date>
+			: RepositoryNot<Value>
 	: never;
 
 /**
@@ -359,6 +356,14 @@ export interface ProviderCapabilities {
 	 * reads them with `parseWhere`, or leaves its rows to `rowMatcherOf`.
 	 */
 	readonly operators?: readonly string[];
+	/**
+	 * Whether it serves those operators only beside `id`, a unique key or an
+	 * index that reads them, and refuses them otherwise: a query with a range
+	 * is then planned on an index ordered by its key, and is a scan without
+	 * one, and so is one that only the branches of an `or` would find rows for.
+	 * A provider that filters any row by them leaves it out.
+	 */
+	readonly indexedOperators?: boolean;
 	readonly transactions?: boolean;
 	/** Whether `findMany` honors `after` (`ProviderQuery`), which `findCursor` needs. */
 	readonly keyset?: boolean;
