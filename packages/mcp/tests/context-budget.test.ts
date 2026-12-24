@@ -84,9 +84,11 @@ const BUDGET = {
 		// Raised from 23_990 with `derive` of a record and an entity (#416).
 		// Raised with `teams` and the use cases that name one (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
+		// Raised with `formulas` of an entity and `resources` of a command (#652).
+		// Raised from 25_000 with `names` of a resource (#652).
 		// Raised with the three use cases of a password reset and the plugin of their links (#666).
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
-		"afora://spec/schema": 24_740,
+		"afora://spec/schema": 25270,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -95,9 +97,10 @@ const BUDGET = {
 		// Raised with the record plugin of the members of a team (#643).
 		// Raised with `teams` and the use cases that name one (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
+		// Raised with the section `formulas` (#652).
 		// Raised with the three use cases of a password reset and the plugin of their links (#666).
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
-		"afora://catalog": 8_370,
+		"afora://catalog": 8430,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -144,9 +147,10 @@ const BUDGET = {
 	// Raised with the record plugin of the members of a team (#643).
 	// Raised with `teams` and the use cases that name one (#643).
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
+	// Raised with the section `formulas` of the catalog (#652).
 	// Raised with the three use cases of a password reset (#666).
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
-	firstCall: 13_380,
+	firstCall: 13435,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -318,7 +322,7 @@ const SAMPLE_BUDGET = {
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
 		// Raised with the three use cases of a password reset and the plugin of their links (#666).
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
-		afora_catalog: 1_200,
+		afora_catalog: 1205,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -328,8 +332,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
 		// Raised with the three use cases of a password reset and the plugin of their links (#666).
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
-		'afora_catalog {"section":"all"}': 8_865,
-		'afora_catalog {"section":"index"}': 260,
+		'afora_catalog {"section":"all"}': 8925,
+		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
 		afora_spec_read: 120,
@@ -367,7 +371,7 @@ const SAMPLE_BUDGET = {
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
 	// Raised with the three use cases of a password reset and the plugin of their links (#666).
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
-	leanCallWithCatalog: 6_205,
+	leanCallWithCatalog: 6210,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

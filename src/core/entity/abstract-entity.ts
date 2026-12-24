@@ -6,6 +6,8 @@ import type {
 import type { Complete } from "../parse/parse";
 import {
 	AbstractRecord,
+	putRecordState,
+	recordStateOf,
 	runRecordEffects,
 	storeRecordValue,
 	vouchFor,
@@ -62,6 +64,10 @@ export const EntityIdStrategy = Symbol("entityIdStrategy");
 
 /** The unique keys of a class made by `entityOf`, as `options.unique` lists them. */
 export const EntityUniqueKeys = Symbol("entityUniqueKeys");
+/** What a class made by `entityOf` lists in `formulas`; one without any has none. */
+export const EntityFormulas = Symbol("entityFormulas");
+/** What the formulas of a class give it, resolved: the plan every builder reads. @internal */
+export const EntityFormulaPlan = Symbol("entityFormulaPlan");
 /** The storage options of an entity class (`versioned`, `expires`). */
 export const EntitySettings = Symbol("entitySettings");
 
@@ -296,6 +302,23 @@ export function putAwaitsCreate(entity: object, awaits: boolean): void {
 	else awaitingStore.delete(entity);
 }
 
+/**
+ * Queues the `cycle` events of a change just made to `entity`. One whose
+ * payload is invalid throws, and undoes the change: `entity` is `before` again.
+ */
+function enqueueChange(
+	entity: object,
+	cycle: "onUpdate" | "onDelete",
+	before: ReturnType<typeof recordStateOf>,
+): void {
+	try {
+		enqueueLifecycle(entity, cycle);
+	} catch (error) {
+		if (before !== undefined) putRecordState(entity, before);
+		throw error;
+	}
+}
+
 /** Whether `entity`, a new one, has an id or a number that only `create` gives it. */
 function awaitsStore(entity: object): boolean {
 	const entityClass = entity.constructor;
@@ -489,8 +512,9 @@ export abstract class AbstractEntity<
 	 */
 	destroy(): this {
 		assertAlive(this);
+		const before = recordStateOf(this);
 		storeRecordValue(this, "deletedAt", clockOf(this).now());
-		enqueueLifecycle(this, "onDelete");
+		enqueueChange(this, "onDelete", before);
 		this.onDestroy();
 		return this;
 	}
@@ -515,9 +539,10 @@ export abstract class AbstractEntity<
 		}
 		assertAlive(this);
 
+		const before = recordStateOf(this);
 		const { next, previous } = storeRecordValue(this, name, value);
 		storeRecordValue(this, "updatedAt", clockOf(this).now());
-		enqueueLifecycle(this, "onUpdate");
+		enqueueChange(this, "onUpdate", before);
 		return runRecordEffects(this, key, next, previous);
 	}
 

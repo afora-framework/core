@@ -21,6 +21,12 @@ import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
 import { guard } from "../exception/guard";
 import {
+	checkFormulaOperations,
+	checkResourceBatches,
+	resourceBatchesIn,
+	setResourceBatches,
+} from "../formula/resource";
+import {
 	clock,
 	elapsed,
 	type ILogger,
@@ -325,13 +331,14 @@ function declareCommand<
 	// A use case plugin that cannot make its use case throws its own
 	// exception, which gains the frame of the command.
 	const picked: unknown = given.useCases;
-	const useCases = (
+	const { useCases: made, batches } = resourceBatchesIn(
 		typeof picked === "function" && !isUseCaseClass(picked)
 			? guard({ layer: ExceptionLayers.Command, source }, () =>
 					(picked as (ctx: object) => unknown)(generics),
 				)
-			: picked
-	) as UseCases;
+			: picked,
+	);
+	const useCases = made as UseCases;
 	const settings = given as unknown as CommandSettings<
 		UseCases,
 		Context,
@@ -378,6 +385,8 @@ function declareCommand<
 			);
 		}
 	}
+	checkResourceBatches(source, useCases, batches);
+	checkFormulaOperations(source, useCases);
 	const transaction =
 		settings.transaction === undefined ? false : settings.transaction;
 	if (typeof transaction !== "boolean") {
@@ -792,6 +801,7 @@ function declareCommand<
 	};
 	Object.freeze(command);
 	verifiers.set(command, providerOfCall);
+	setResourceBatches(command, batches);
 	return command as unknown as CommandOf<UseCases, Context, Environment>;
 }
 

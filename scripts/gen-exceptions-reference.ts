@@ -66,6 +66,7 @@ const HANDLING: Record<string, string> = {
 		"An output answers 403. Offer to send the verification again (`emailVerifyStart`), and call once the email is verified.",
 	EntityHoldsFile:
 		"Store where the file went (a URL, a storage key) in the entity, and keep the file in the input of the use case.",
+	FormulaConflict: `${DECLARATION} The message names the formula, the part and who has it: rename yours, or leave the part out with \`without\`.`,
 	ImmutableEntityKey: `${BUG} The identity keys are set by the entity and the repository.`,
 	IncompatibleRecordPlugin:
 		"Install the plugin version the catalog reference asks for, or update the reference.",
@@ -82,6 +83,8 @@ const HANDLING: Record<string, string> = {
 	InvalidClientDeclaration: DECLARATION,
 	InvalidContractDeclaration: DECLARATION,
 	InvalidEntityExpiry: DECLARATION,
+	InvalidFormula: `${DECLARATION} The message says which part, and what it needs.`,
+	InvalidFormulaOption: `${DECLARATION} The message says which option, and what it takes.`,
 	InvalidIdStrategy: DECLARATION,
 	InvalidSequence: DECLARATION,
 	IdempotencyKeyInUse:
@@ -95,6 +98,8 @@ const HANDLING: Record<string, string> = {
 		"Send a key of 1 to 255 visible ASCII characters, 16 at least when the caller is not authenticated, e.g. a UUID.",
 	InvalidDeliveryRequest:
 		"Fix the call to `app.deliveries`: the message says what it expected. `retry` and `discard` take a dead delivery only.",
+	InvalidEventPayload:
+		"Fix the `from` of the event, or the value it reads: the issues say which key of the payload does not fit. Nothing was changed.",
 	InvalidEventPolicy: DECLARATION,
 	InvalidFile: INPUT,
 	InvalidFileOptions: DECLARATION,

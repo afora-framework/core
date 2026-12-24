@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { compileRoutes, type HttpRequest } from "../../adapters";
 import { Delivery, deliveriesOf, memoryCounter } from "../../experimental";
 import {
@@ -19,6 +19,8 @@ import { manualClock } from "../../testing/index";
 // #666: a forgotten password. Whoever holds the token takes the account, so
 // each way to get one, to use one twice or to stay in has its own test.
 
+// Each account costs the hash of a password.
+setDefaultTimeout(30_000);
 process.env.AFORA_RESET_TEST_SECRET =
 	"a-secret-of-at-least-thirty-two-characters";
 const token = {
@@ -54,12 +56,12 @@ class Device extends entityOf(
 ) {}
 
 /** A class of its own for each test: the checks at declaration are by entity. */
-function userOf(versioned = false) {
+function userOf(versioned = true) {
 	class User extends entityOf(
 		blueprintOf((ctx) => ({ name: ctx.string, sessionVersion: ctx.integer })),
 		{
 			name: "User",
-			versioned: versioned as false,
+			versioned: versioned as true,
 			sensitive: ["sessionVersion"],
 			change: ["sessionVersion", "name"],
 			plugins: (ctx) => [ctx.authenticatable],
@@ -95,14 +97,15 @@ function build(
 		readonly sessions?: boolean;
 		readonly transaction?: boolean;
 		readonly soft?: boolean;
-		readonly versioned?: boolean;
+		/** The repository has `update` and no `patch`. */
+		readonly update?: boolean;
 		readonly fail?: () => Error | undefined;
 		readonly max?: number;
 		readonly url?: string | { readonly env: string };
 	} = {},
 ) {
 	const clock = manualClock("2027-01-01T09:00:00Z");
-	const User = userOf(given.versioned ?? false);
+	const User = userOf();
 	const outbox: Message[] = [];
 	const logs: unknown[] = [];
 	const reads: string[] = [];
@@ -134,7 +137,7 @@ function build(
 		entity: User,
 		...(given.transaction ? {} : { provider: accounts }),
 		...(given.soft ? { deletion: "soft" as const } : {}),
-		actions: (given.versioned
+		actions: (given.update
 			? userActions.slice(1)
 			: userActions) as unknown as typeof userActions,
 	});
@@ -159,6 +162,10 @@ function build(
 			register: ctx.register(Users, { values: { sessionVersion: 0 } }),
 			login: ctx.login(Users, { token: tokens, ...sessions }),
 			refresh: ctx.refresh(Users, { token: tokens, ...sessions }),
+			rename: ctx.update(Users),
+			changePassword: ctx.changePassword(Users, {
+				token: { versionFrom: "sessionVersion" },
+			}),
 			start: ctx.passwordResetStart(Users, {
 				job: "sendReset",
 				attempts: { ...attempts, max: given.max ?? 50 },
@@ -281,9 +288,9 @@ function build(
 const REFUSED = "UseCaseInvalidCredentials";
 
 describe("passwordReset: a new password", () => {
-	for (const versioned of [false, true]) {
-		test(`a link sets the password once and a notice is sent, on ${versioned ? "a versioned" : "an"} entity (#666)`, async () => {
-			const built = build({ versioned });
+	for (const update of [false, true]) {
+		test(`a link sets the password once and a notice is sent, with ${update ? "update" : "patch"} (#666)`, async () => {
+			const built = build({ update });
 			await built.signUp("ana@x.dev");
 			const link = await built.ask(" Ana@X.dev ");
 			expect(link.message).toMatchObject({
@@ -379,8 +386,8 @@ describe("passwordReset: what is refused", () => {
 	});
 
 	test("an address that changed since ends the link, also while it is used (#666)", async () => {
-		for (const versioned of [false, true]) {
-			const built = build({ versioned });
+		for (const update of [false, true]) {
+			const built = build({ update });
 			const { Users } = built.App.repositories;
 			const { id } = await built.signUp("ana@x.dev");
 			const move = async (email: string) => {
@@ -398,6 +405,40 @@ describe("passwordReset: what is refused", () => {
 			expect(await built.finish(second.token)).toBe(REFUSED);
 			expect((await Users.findById(id))?.email).toBe("other@x.dev");
 			expect(typeof (await built.login("other@x.dev", OLD))).toBe("object");
+		}
+	});
+
+	test("a write in progress does not undo it (#666)", async () => {
+		for (const update of [false, true]) {
+			for (const write of ["rename", "changePassword"] as const) {
+				const built = build({ update });
+				const { id } = await built.signUp("ana@x.dev");
+				const before = await built.login("ana@x.dev", OLD);
+				if (typeof before === "string") throw new Error(before);
+				const { token } = await built.ask("ana@x.dev");
+				// The account was read, and its reset ends right before the write.
+				let answer: string | undefined;
+				built.between.write = async () => {
+					answer = await built.finish(token);
+				};
+				const { Access } = built.App.commands;
+				const late =
+					write === "rename"
+						? Access.run("rename", { id, name: "Eva" })
+						: Access.run("changePassword", {
+								id,
+								currentPassword: OLD,
+								password: "Outr4!senha",
+							});
+				expect(await late.catch((error: Error) => error.name)).toBe(
+					"RepositoryConcurrencyConflict",
+				);
+				expect(answer).toBe("done");
+				expect(typeof (await built.login("ana@x.dev", NEW))).toBe("object");
+				expect(await built.login("ana@x.dev", OLD)).toBe(REFUSED);
+				expect(await built.login("ana@x.dev", "Outr4!senha")).toBe(REFUSED);
+				expect(await built.refresh(before.refreshToken)).toBe(REFUSED);
+			}
 		}
 	});
 
@@ -747,8 +788,16 @@ test("passwordReset: what it needs is told at declaration (#666)", () => {
 				ctx.passwordResetFinish(
 					repositoryOf({
 						entity: userOf(),
-						actions: ["findByEmail", "update"],
+						actions: ["findByEmail"],
 					}),
+					finish,
+				),
+		],
+		[
+			"versioned: true",
+			() =>
+				ctx.passwordResetFinish(
+					repositoryOf({ entity: userOf(false), actions }),
 					finish,
 				),
 		],

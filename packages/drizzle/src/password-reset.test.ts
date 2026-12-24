@@ -35,6 +35,7 @@ class User extends entityOf(
 	blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
 	{
 		name: "User",
+		versioned: true,
 		sensitive: ["sessionVersion"],
 		change: ["sessionVersion"],
 		plugins: (ctx) => [ctx.authenticatable],
@@ -65,7 +66,14 @@ async function build(base: Provider) {
 	const Users = repositoryOf({
 		entity: User,
 		provider,
-		actions: ["findById", "findByEmail", "create", "patch", "increment"],
+		actions: [
+			"findById",
+			"findByEmail",
+			"create",
+			"patch",
+			"update",
+			"increment",
+		],
 	});
 	const Links = repositoryOf({
 		entity: Link,
@@ -129,7 +137,8 @@ async function build(base: Provider) {
 	const login = (password: string) => Access.run("login", { email, password });
 	const refresh = (refreshToken: string) =>
 		Access.run("refresh", { refreshToken });
-	return { between, ask, finish, login, refresh };
+	const accounts = App.repositories.Users;
+	return { accounts, between, ask, finish, login, refresh };
 }
 
 const REFUSED = "UseCaseInvalidCredentials";
@@ -165,6 +174,19 @@ async function endsSessions(provider: Provider) {
 	expect(typeof (await refresh(after.refreshToken)).token).toBe("string");
 }
 
+async function holds(provider: Provider) {
+	const { accounts, ask, finish, login } = await build(provider);
+	const secret = await ask();
+	const read = await accounts.findByEmail("ana@x.dev");
+	if (!read) throw new Error("no account");
+	expect(await finish(secret, "S3nha!nova")).toBe("done");
+	await read.change.sessionVersion(0);
+	expect(await accounts.update(read).then(() => "written", nameOf)).toBe(
+		"RepositoryConcurrencyConflict",
+	);
+	expect((await login("S3nha!nova")).item.email).toBe("ana@x.dev");
+}
+
 setDefaultTimeout(30_000);
 const clients: PGlite[] = [];
 // Without it the WASM runtime ends the process with a nonzero exit code.
@@ -172,8 +194,8 @@ afterAll(() => Promise.all(clients.map((client) => client.close())));
 
 const IDENTITY = `id text PRIMARY KEY, "createdAt" text NOT NULL, "updatedAt" text, "deletedAt" text`;
 const TABLES = [
-	`CREATE TABLE users (${IDENTITY}, email text NOT NULL UNIQUE, password text NOT NULL, "sessionVersion" integer NOT NULL)`,
-	`CREATE TABLE link (${IDENTITY}, version integer, purpose text NOT NULL, subject text NOT NULL, slot text NOT NULL UNIQUE, email text NOT NULL, digest text NOT NULL UNIQUE, "requestedAt" text NOT NULL, "expiresAt" text NOT NULL, uses integer NOT NULL, seal text)`,
+	`CREATE TABLE users (${IDENTITY}, version integer, email text NOT NULL UNIQUE, password text NOT NULL, "sessionVersion" integer NOT NULL)`,
+	`CREATE TABLE link (${IDENTITY}, version integer, purpose text NOT NULL, subject text NOT NULL, slot text NOT NULL UNIQUE, email text NOT NULL, digest text NOT NULL UNIQUE, "requestedAt" text NOT NULL, "expiresAt" text NOT NULL, uses integer NOT NULL)`,
 ];
 
 const stores = {
@@ -204,5 +226,7 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			usedOnce(await providerOf()));
 		test("every refresh token issued before is refused, one that rotates meanwhile too (#666)", async () =>
 			endsSessions(await providerOf()));
+		test("a write of the account that read it before does not undo it (#666)", async () =>
+			holds(await providerOf()));
 	});
 }

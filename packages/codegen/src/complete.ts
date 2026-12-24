@@ -6,6 +6,7 @@
  * value is not in their file.
  */
 import { deriveSpec } from "./derive";
+import { formulaWarningsOf } from "./formulas";
 import { isObject } from "./spec/field";
 import type {
 	CodegenOptions,
@@ -157,8 +158,14 @@ function sourceOf(
 }
 
 /** How the author takes over a derived value. */
-function takeOver({ path }: DerivedValue): string {
+function takeOver({ path, origin }: DerivedValue): string {
 	const [collection, name] = path;
+	if (origin !== undefined) {
+		return `The formula "${origin.formula}" gives "${path.join(".")}".`;
+	}
+	if (collection === "useCases" || path[2] === "useCases") {
+		return `A resource gives "${path.join(".")}": leave it out of its "actions" to declare it yourself.`;
+	}
 	return collection === "commands"
 		? `The command "${name}" is derived from this: to set it yourself, declare it in "commands" and list it in the "commands" of the output.`
 		: `"${path.join(".")}" is left out and derived from this: write it to set it yourself.`;
@@ -232,13 +239,25 @@ export function issuesOnRaw(
 }
 
 /** The warnings of a complete spec, on the one the author wrote. */
-export const warningsOfComplete = (complete: CompleteSpec): SpecIssue[] =>
-	issuesOnRaw(warningsOf(complete.spec, complete.extended), complete);
+export const warningsOfComplete = (complete: CompleteSpec): SpecIssue[] => [
+	...issuesOnRaw(warningsOf(complete.spec, complete.extended), complete),
+	...formulaWarnings(complete),
+];
+
+/** `formula_not_served`; none for a spec that cannot be read. */
+function formulaWarnings({ spec, extended }: CompleteSpec): SpecIssue[] {
+	try {
+		return formulaWarningsOf(spec, extended);
+	} catch {
+		return [];
+	}
+}
 
 /**
  * The warnings of `input`, never throwing. The rules: `tenant_from_header`,
  * an operation whose tenant the client chooses by a header;
- * `login_without_refresh_token`, a `login` whose `token` has no `refresh`
+ * `formula_not_served`, an entity whose formulas have use cases that no
+ * command serves; `login_without_refresh_token`, a `login` whose `token` has no `refresh`
  * beside a `refresh` of the same entity; `previous_name_in_use`, an entity
  * with a name another one of its provider lists in `previousNames`;
  * `auth_check_without_find_by_id`, an

@@ -110,6 +110,7 @@ const AccountLinks = repositoryOf({
 class Holder extends entityOf(
 	blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
 	{
+		versioned: true,
 		sensitive: ["sessionVersion"],
 		change: ["sessionVersion"],
 		plugins: (ctx) => [ctx.authenticatable],

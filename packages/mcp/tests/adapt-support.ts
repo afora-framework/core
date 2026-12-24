@@ -171,6 +171,7 @@ export const SYNTHETIC: readonly { name: string; spec: Spec }[] = [
 			spec.entities.User = {
 				fields: { name: "text", sessionVersion: "integer" },
 				plugins: ["authenticatable"],
+				versioned: true,
 				sensitive: ["sessionVersion"],
 				change: ["sessionVersion"],
 			};

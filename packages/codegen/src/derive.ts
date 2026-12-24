@@ -8,11 +8,11 @@
 import { repositoriesOfAuth } from "./api-key";
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { LINK_ACTIONS } from "./email-link";
+import { expandFormulas, isExpanded, keepExpansion } from "./formulas";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { everyStepOf, isStepOf } from "./nested-steps";
-import { resetAction } from "./password-reset";
 import { isImportObject } from "./provider";
 import { lockOf } from "./read-lock";
 import { scopeOfRepository } from "./repository-scope";
@@ -48,6 +48,11 @@ const stringsOf = (value: unknown): string[] =>
 function withValue(target: unknown, path: Path, value: unknown): unknown {
 	const [key, ...rest] = path;
 	if (key === undefined) return value;
+	if (typeof key === "number") {
+		const list = Array.isArray(target) ? [...target] : [];
+		list[key] = withValue(list[key], rest, value);
+		return list;
+	}
 	const base = isObject(target) ? target : {};
 	const held = Object.hasOwn(base, key) ? base[key] : undefined;
 	return { ...base, [key]: withValue(held, rest, value) };
@@ -63,9 +68,41 @@ class Draft {
 		private readonly extended: Readonly<Record<string, ResolvedSpec>>,
 	) {}
 
-	set(path: Path, value: unknown, from: readonly Path[]): void {
-		this.spec = withValue(this.spec, path, value) as Json;
-		this.derived.push({ path, value, from });
+	set(
+		path: Path,
+		value: unknown,
+		from: readonly Path[],
+		origin?: DerivedValue["origin"],
+	): void {
+		const before = this.spec;
+		this.spec = withValue(before, path, value) as Json;
+		keepExpansion(before, this.spec);
+		this.derived.push({
+			path,
+			value,
+			from: this.resources ? this.written(from) : from,
+			...(origin === undefined ? {} : { origin }),
+		});
+	}
+
+	/** Whether a resource made declarations, which others may be derived from. */
+	resources = false;
+
+	/** `from` with what a resource made in the place of its own declarations. */
+	private written(from: readonly Path[]): readonly Path[] {
+		const paths = from.flatMap((path) => {
+			const made = this.derived.find(
+				(value) =>
+					value.path[0] === "useCases" &&
+					value.path.length === 2 &&
+					value.path[0] === path[0] &&
+					value.path[1] === path[1],
+			);
+			return made === undefined ? [path] : made.from;
+		});
+		return [
+			...new Map(paths.map((path) => [JSON.stringify(path), path])).values(),
+		];
 	}
 
 	/** The declarations in scope, with what was filled in so far. */
@@ -260,8 +297,7 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 		info.name === "passwordResetFinish" ||
 		info.name === "emailVerifyFinish"
 	) {
-		const repository = scope.decls.get(String(spec.repository));
-		own(resetAction(scope.decls.get(String(repository?.spec.entity))));
+		own("update");
 	}
 	// Its `show` reads the teams of the invitations.
 	if (info.name === "teamInvitations" && stringsOf(options.show).length > 0) {
@@ -1030,6 +1066,8 @@ function deriveStatuses(draft: Draft): void {
  * `spec` with what it leaves out and its declarations already say filled in,
  * and each value filled in with the paths it comes from:
  *
+ * - what the `formulas` of the entities and the `resources` of the commands
+ *   give, as the plugins, indexes, use cases and operations they stand for;
  * - the `relations` of a repository whose entity holds others, when each has
  *   one repository;
  * - its `actions`, from the standard use cases, the steps and the
@@ -1057,6 +1095,8 @@ export function deriveSpec(
 	if (!isObject(spec)) return { spec, derived: [], notes: [] };
 	try {
 		const draft = new Draft(spec as unknown as Json, extended);
+		if (!isExpanded(spec)) expandFormulas(draft, extended);
+		draft.resources = isExpanded(draft.spec);
 		deriveServiceDependencies(draft);
 		deriveRelations(draft);
 		deriveActions(draft);

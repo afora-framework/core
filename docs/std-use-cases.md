@@ -127,6 +127,8 @@ useCases: (ctx) => ({
 }),
 ```
 
+When the entity has [formulas](formulas.md), the result also has their use cases, each with its route.
+
 ## The use cases
 
 `id` is the `id` field of the entity, and `<as>` the response key (`item` by default).
@@ -152,10 +154,10 @@ useCases: (ctx) => ({
 | `emailLinkFinish`      | `findByEmail`; `create` too with `create`; `links` too         |                   | `{ token }`, and the cookie                                                                 | `{ <as>: entity }` and its tokens |
 | `passwordResetStart`   | `findByEmail`                                                  | `authenticatable` | `{ email }`                                                                                 | `{ done }`                        |
 | `passwordResetSend`    | `findByEmail`; `links` too                                     | `authenticatable` | the input of its job                                                                        | `{ done }`                        |
-| `passwordResetFinish`  | `findByEmail`, `patch` (or `update`, versioned); `links` too   | `authenticatable` | `{ token, password }`                                                                       | `{ done }`                        |
+| `passwordResetFinish`  | `findByEmail`, `patch` or `update`; `links` too                | `authenticatable`, versioned | `{ token, password }`                                                                       | `{ done }`                        |
 | `emailVerifyStart`     | `findByEmail`                                                  | `authenticatable`, `verifiable` | `{ email }`                                                                   | `{ done }`                        |
 | `emailVerifySend`      | `findById`, `findByEmail`; `links` too                         | `authenticatable`, `verifiable` | the input of its job                                                          | `{ done }`                        |
-| `emailVerifyFinish`    | `findById`, `findByEmail`, `patch` (or `update`, versioned); `links` too | `authenticatable`, `verifiable` | `{ token }`, or `{ email, code }`                                   | `{ done }`                        |
+| `emailVerifyFinish`    | `findById`, `findByEmail`, `patch` or `update`; `links` too | `authenticatable`, `verifiable`, versioned | `{ token }`, or `{ email, code }`                                   | `{ done }`                        |
 | `changeEmail`          | `findById`                                                     | `authenticatable`, `verifiable` | `{ id, currentPassword, email }`                                              | `{ done }`                        |
 | `teamCreate`           | `create`, `findById`                                           |                   | as `create`                                                                                 | `{ <as>: entity }`                |
 | `teamInvite`           | `findById`                                                     |                   | `{ email, role }`                                                                           | `{ <as>: invitation }`            |

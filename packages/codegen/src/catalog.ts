@@ -6,6 +6,7 @@ import {
 	RESERVED_RECORD_KEYS,
 	stageKindOf,
 } from "@afora/core/adapters";
+import { StdFormulas } from "@afora/core/experimental";
 import { ENSURE_KINDS, type EnsureKindInfo } from "./ensure-kinds";
 
 /** The key a versioned entity adds to its identity. */
@@ -92,6 +93,17 @@ export interface RecordPluginInfo {
 	readonly members: readonly string[];
 }
 
+/** A formula: what it gives an entity. @experimental */
+export interface FormulaInfo {
+	readonly name: string;
+	readonly version: string;
+	readonly description?: string;
+	/** The record plugins it applies. */
+	readonly plugins: readonly string[];
+	/** The options it takes. */
+	readonly options: readonly string[];
+}
+
 /** A standard use case: what its repository and its entity must have. */
 export interface GenericUseCaseInfo {
 	readonly name: string;
@@ -134,6 +146,8 @@ export interface Catalog {
 	readonly properties: readonly StdPropertyInfo[];
 	readonly factories: readonly FactoryInfo[];
 	readonly recordPlugins: readonly RecordPluginInfo[];
+	/** What an entity lists in `formulas`. @experimental */
+	readonly formulas: readonly FormulaInfo[];
 	/** Keys no record or entity may declare. */
 	readonly reservedRecordKeys: readonly string[];
 	/** Keys no entity may declare, besides the reserved record keys. */
@@ -282,6 +296,15 @@ function build(): Catalog {
 				members: rest.members,
 			};
 		}),
+		formulas: StdFormulas.list.map((formula) => ({
+			name: formula.name,
+			version: formula.version,
+			...(formula.description === undefined
+				? {}
+				: { description: formula.description }),
+			plugins: formula.plugins.map((plugin) => plugin.name),
+			options: Object.keys(formula.options),
+		})),
 		reservedRecordKeys: [...RESERVED_RECORD_KEYS],
 		reservedEntityKeys: [...RESERVED_ENTITY_KEYS],
 		identityKeys: [...ENTITY_IDENTITY_KEYS],
