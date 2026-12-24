@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 659 exports.
+Tier: stable. 663 exports.
 
 ### Access
 
@@ -987,6 +987,25 @@ An immutable event declaration; only `eventOf` creates definitions.
 
 What the handler of an event gets next to the entity.
 
+### EventPayload
+
+*type* · tier: stable · `import type { EventPayload } from "@afora/core"`
+
+The payload of an occurrence: frozen JSON, built from the entity as the
+event was emitted, with the values its blueprint marks sensitive masked.
+
+### EventPayloadHandlerContext
+
+*interface* · tier: stable · `import type { EventPayloadHandlerContext } from "@afora/core"`
+
+What the handler of an event with a payload gets next to the entity.
+
+### EventPayloadOptions
+
+*interface* · tier: stable · `import type { EventPayloadOptions } from "@afora/core"`
+
+The payload {@link eventOf } declares an event with, in place of the entity whole.
+
 ### EventPolicyFactory
 
 *type* · tier: stable · `import type { EventPolicyFactory } from "@afora/core"`
@@ -1505,6 +1524,14 @@ that cannot name a record, or its own name; `source` is the entity name.
 
 A variable of the environment is missing or rejected by its blueprint.
 
+### InvalidEventPayload
+
+*const* · tier: stable · `import { InvalidEventPayload } from "@afora/core"`
+
+What the `from` of an event gives does not fit its `payload`, as the event
+is emitted; `source` is the name of the event, `key` and `errors` are those
+of the first issue, and `issues` has all of them (not enumerable).
+
 ### InvalidEventPolicy
 
 *const* · tier: stable · `import { InvalidEventPolicy } from "@afora/core"`
@@ -1668,10 +1695,12 @@ A query contains unsupported keys, ordering or pagination.
 
 *const* · tier: stable · `import { InvalidSchemaMigration } from "@afora/core"`
 
-`app.migrate` got invalid options, or names an entity without a
-repository; `source` is the application name. Or a row kept changing each
-time it was about to be rewritten; `source` is then the repository name, the
-rows before it are done, and the fix is to run `app.migrate` again.
+`app.migrate` got invalid options, names an entity without a repository,
+or would move the rows of another entity of the application (a name in
+`previousNames`); `source` is the application name. Or a row kept changing
+each time it was about to be rewritten; `source` is then the repository
+name, the rows before it are done, and the fix is to run `app.migrate`
+again.
 
 ### InvalidSequence
 
@@ -2320,7 +2349,8 @@ A `publishedAt`, with `publish`, `unpublish` and `isPublished`.
 
 *interface* · tier: stable · `import type { PublishedEvent } from "@afora/core"`
 
-An event as a publisher receives it: JSON, the entity masked by its `toJSON`.
+An event as a publisher receives it: JSON, with the entity masked by its
+`toJSON`, or the payload the event declares.
 
 ### PublisherNotBound
 
@@ -4317,7 +4347,13 @@ Defines an event without executing its handler. Without a handler, the
 event only carries the entity, for a policy such as `publishEvents`, and
 `handle()` does nothing.
 
-**Throws** {TypeError} when `entityClass` is not an entity class, or `handler` is given and is not a function.
+Given `{ payload, from, handler }` in place of a handler, the event carries
+a payload of its own, which policies and subscriptions give in place of the
+entity: `from` takes it from the entity as the event is emitted, and
+`payload`, a blueprint, validates it. One it rejects throws
+{@link InvalidEventPayload } at `emit`.
+
+**Throws** {TypeError} when `entityClass` is not an entity class, `handler` is given and is not a function, or the payload cannot be taken from the entity.
 
 **Example**
 
@@ -4340,6 +4376,12 @@ const PostPublished: EventDefinition = eventOf(
 const post = new Post({ title: "Hi" });
 post.publish();
 for (const event of post.pullEvents()) await event.handle();
+
+// With a payload: what leaves the process is this, not the whole entity.
+const PostRenamed: EventDefinition = eventOf("post.renamed", Post, {
+	payload: blueprintOf((ctx) => ({ id: ctx.id, name: ctx.string })),
+	from: (post) => ({ id: post.id, name: post.title }), // or { name: "title" }
+});
 ```
 
 ### eventPolicyOf
@@ -6064,7 +6106,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 114 exports.
+Tier: adapters. 115 exports.
 
 ### ApplicationDescription
 
@@ -6124,6 +6166,12 @@ The options of `jwtOf` where they are described (`describe()`,
 *const* · tier: adapters · `import { ENTITY_IDENTITY_KEYS } from "@afora/core/adapters"`
 
 The keys every entity has, which only the entity itself changes.
+
+### EventPayloadDescription
+
+*interface* · tier: adapters · `import type { EventPayloadDescription } from "@afora/core/adapters"`
+
+The payload an event declares, in place of the entity whole.
 
 ### EventPolicyDescription
 
@@ -6655,7 +6703,7 @@ only reads, coerces and runs:
   `context.variables` (as is); a missing one leaves the key out.
 - An operation with an `access` other than `public` asks
   `settings.authenticator` who calls; without one, or without credentials,
-  it is a 401.
+  it is a 401, before the body is read.
 - The header `Idempotency-Key` of an `idempotent` operation is the key of
   the call: a repeat gets the stored answer.
 - `If-Match` of a `versioned` operation is the `version` of its input, and
@@ -8031,8 +8079,9 @@ The members `spyProvider` adds to the provider it wraps.
 *interface* · tier: testing · `import type { RaisedEvent } from "@afora/core/testing"`
 
 An event as {@link eventsOf} gives it: its `name`, the `topic` it was
-published to (only for a publisher), and the entity it carries as its
-`payload` (the instance for an entity, its JSON for a publisher).
+published to (only for a publisher), and as its `payload` the one it
+declares, else the entity it carries (the instance for an entity, its JSON
+for a publisher).
 
 ### Sequence
 
