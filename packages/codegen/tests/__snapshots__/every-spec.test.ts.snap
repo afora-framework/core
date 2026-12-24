@@ -10,9 +10,9 @@ exports[`every afora.json of the repository generates the code it did before for
   "examples/interop/quickstart.afora.json": "5bfbc169f2d9dbabbce1e30e20b27bad5338c4284f943a1c9af83632efa390ad",
   "examples/rental/afora.json": "3f243e6a8103f3b1bd89340b0389bfa590ee56f88d65ff45002612ac9dbf7377",
   "examples/team/afora.json": "e9320a301a80a86c25fba90978d62ae1af61b71cce3e5fe5fa6ba2c2b91d58ac",
-  "packages/create-afora/templates/drizzle/afora.json": "77d5350066f8dffaf551bcf0bec18616b5189bb33df8ea028ea2ad752adfcf79",
-  "packages/create-afora/templates/dynamodb/afora.json": "f9be221891c10289c9752c464ba8ae25d803b6b1894739fca7345badb3cea0dc",
-  "packages/create-afora/templates/memory/afora.json": "5bfbc169f2d9dbabbce1e30e20b27bad5338c4284f943a1c9af83632efa390ad",
+  "packages/create-afora/templates/drizzle/afora.json": "d5e050d6c4eebe76d04c7d6e52c134c48ce913200f7fa801229c69afd8de8a13",
+  "packages/create-afora/templates/dynamodb/afora.json": "a4765a4ed531401dbbd43cfd18fb74e9badd37392cd747d986466f8d0e638887",
+  "packages/create-afora/templates/memory/afora.json": "8da98637926363e532e826d12dfcc2e2464203e53435f711342bf7550e6c205f",
   "tests/conformance/specs/shapes.afora.json": "9b28a40a1670b556c19b959e32755f6c91b9f7dfcc244a8a6a5ba89dd3d381bb",
   "tests/conformance/specs/std.afora.json": "6e078c4416891cf5547599b37da9e585370a2f5ae8d290cef7ba956d9a38a04e",
 }
