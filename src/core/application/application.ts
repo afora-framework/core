@@ -2645,9 +2645,9 @@ export function applicationOf<
 		givenPublishers,
 		(repository) =>
 			(bound.get(repository) ??
-				boundByState.get(
-					repositoryDeclarationOf(repository) ?? repository,
-				)) as object | undefined,
+				boundByState.get(repositoryDeclarationOf(repository) ?? repository)) as
+				| object
+				| undefined,
 	);
 	// A test application may give one provider to repositories that had two.
 	if (test === undefined) {

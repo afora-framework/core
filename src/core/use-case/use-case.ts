@@ -59,6 +59,7 @@ import {
 import { parseField } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
+import { keyReaderFor } from "../repository/conditions";
 import { keepConflictFrame } from "../repository/current";
 import {
 	InvalidRepositoryDeclaration,
@@ -66,6 +67,7 @@ import {
 	TenantMismatch,
 } from "../repository/exceptions";
 import { keepIncludeView } from "../repository/include";
+import { keepKeyReader } from "../repository/key-reader";
 import { isHeld } from "../repository/lock";
 import { AbstractRepository, isRepository } from "../repository/repository";
 import {
@@ -1073,6 +1075,7 @@ function bindRepository(
 	const repositoryName = recordNameOf(Entity);
 	const declared = findState(repository);
 	const bound: Record<string, unknown> = Object.create(null);
+	keepKeyReader(bound, keyReaderFor(Entity));
 	// What the methods of the repository get as `this`: the bound methods, and the
 	// repository for the rest, as the receiver, so that its getters see the view.
 	const view = writingThrough(repository, (key, receiver) => {

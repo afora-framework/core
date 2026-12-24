@@ -293,10 +293,30 @@ function ownerKeyOf(useCase: unknown): string | undefined {
 	return undefined;
 }
 
-/** The keys a use case of the card takes from the entity: the owner and the `where` of a list. */
+/** The keys the branches of the `or` of `where` name. */
+function branchesAskedBy(where: Readonly<Record<string, unknown>>): string[] {
+	return Array.isArray(where.or)
+		? where.or.flatMap((branch) =>
+				isObject(branch) ? Object.keys(branch) : [],
+			)
+		: [];
+}
+
+/** The keys the caller of a list chooses the rows by: those of its `where` and its `filter`. */
+const keysChosen = (options: unknown): unknown[] => {
+	const where = at(options, "where");
+	const filter = at(options, "filter");
+	return [
+		...(Array.isArray(where) ? where : []),
+		...(Array.isArray(filter) ? filter : []).map((given) =>
+			isObject(given) ? given.key : given,
+		),
+	];
+};
+
+/** The keys a use case of the card takes from the entity: the owner, and those a list is asked by. */
 function keysAsked(useCase: unknown): string[] {
-	const where = at(useCase, "options", "where");
-	return [ownerKeyOf(useCase), ...(Array.isArray(where) ? where : [])].filter(
+	return [ownerKeyOf(useCase), ...keysChosen(at(useCase, "options"))].filter(
 		(key): key is string => isText(key) && key !== "id",
 	);
 }
@@ -989,9 +1009,8 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 					const owners = owned
 						.map(({ other }) => at(other, "options", "owner"))
 						.filter(isObject);
-					const where = at(useCase, "options", "where");
 					const [ownerKey] = keys;
-					if (Array.isArray(where) && where.includes(ownerKey)) {
+					if (keysChosen(at(useCase, "options")).includes(ownerKey)) {
 						refuse(
 							`"${String(ownerKey)}" is the owner, which a caller does not choose`,
 						);
@@ -1045,10 +1064,15 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			if (isText(step.find)) {
 				const entity = entityHeld(step.find);
 				const args = Array.isArray(step.args) ? step.args : [];
-				for (const key of args.flatMap((arg) =>
-					Object.keys(objectAt(arg, "where")),
-				)) {
-					if (!shape(entity).keys.has(key)) refuseField(entity, key);
+				for (const where of args.map((arg) => objectAt(arg, "where"))) {
+					for (const key of [
+						...Object.keys(where),
+						...branchesAskedBy(where),
+					]) {
+						// An entity with a key named "or" has no operator of that name.
+						if (key === "or" && Array.isArray(where.or)) continue;
+						if (!shape(entity).keys.has(key)) refuseField(entity, key);
+					}
 				}
 				if (bound && /\.findBy/.test(step.find)) held.set(bound, entity);
 			}
@@ -1156,9 +1180,8 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 				refuse(`who may call "${name}" is for the spec to say`);
 			}
 			const { as: _as, owner: _owner, ...options } = objectAt(given, "options");
-			const where = Array.isArray(options.where) ? options.where : [];
 			const owner = ownerKeyOf(mine);
-			if (owner !== undefined && where.includes(owner)) {
+			if (owner !== undefined && keysChosen(options).includes(owner)) {
 				refuse(`"${owner}" is the owner, which a caller does not choose`);
 			}
 			if (Object.keys(options).length > 0) {

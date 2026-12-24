@@ -68,6 +68,7 @@ import type { PlainPassword } from "../properties/password";
 import type {
 	BooleanProperty,
 	Integer,
+	NumberProperty,
 	StringProperty,
 	Text,
 } from "../properties/primitives";
@@ -305,6 +306,18 @@ export interface StdListOptions<Repository>
 	 * and `orderBy` work with it.
 	 */
 	readonly where?: readonly KeyOf<Repository>[];
+	/**
+	 * Keys of the entity the caller may filter the page by, each an optional
+	 * input that asks nothing when it is left out: a key, matched by equality
+	 * under its own name, or `{ key, range: true }`, which takes a range as
+	 * `"<key>.gt"`, `"<key>.gte"`, `"<key>.lt"` and `"<key>.lte"` (the names of
+	 * the query string, for a route). A key must hold a scalar value that is not
+	 * sensitive, and one with a range must have an order.
+	 */
+	readonly filter?: readonly (
+		| KeyOf<Repository>
+		| { readonly key: KeyOf<Repository>; readonly range: true }
+	)[];
 	/** The order of the page; newest first (`createdAt`, descending) by default. */
 	readonly orderBy?: readonly {
 		readonly key: KeyOf<Repository>;
@@ -526,6 +539,46 @@ type WhereKeys<Options> = Options extends {
 	? Key
 	: never;
 
+/** What the option `filter` of `list` holds. */
+type FilterItem<Options> = Options extends {
+	readonly filter: readonly (infer Item)[];
+}
+	? Item
+	: never;
+
+/** The keys `filter` gives a range. */
+type RangeKey<Options> =
+	FilterItem<Options> extends infer Item
+		? Item extends { readonly key: infer Key extends string }
+			? Key
+			: never
+		: never;
+
+type RangeEnd = "gt" | "gte" | "lt" | "lte";
+
+/** What the input of `list` takes for an end of a range of `Key`. */
+type RangeEndField<Repository, Key extends string> =
+	EntityInstanceOf<EntityOf<Repository>> extends {
+		readonly [Name in Key]?: infer Value;
+	}
+		? [NonNullable<Value>] extends [number]
+			? OptionalProperty<typeof NumberProperty>
+			: OptionalProperty<typeof StringProperty>
+		: never;
+
+/** The optional keys the option `filter` adds to the input of `list`. */
+type FilterInput<Repository, Options> = [FilterItem<Options>] extends [never]
+	? unknown
+	: {
+			readonly [Key in Extract<FilterItem<Options>, string>]: Optional<
+				FieldAt<Props<Repository>, Key>
+			>;
+		} & {
+			readonly [Key in `${RangeKey<Options>}.${RangeEnd}`]: Key extends `${infer Name}.${RangeEnd}`
+				? RangeEndField<Repository, Name>
+				: never;
+		};
+
 type OwnerKey<Options> = Options extends { readonly owner: infer Owner }
 	? Owner extends { readonly key: infer Key }
 		? Key
@@ -732,8 +785,11 @@ export type GetMaker = <
 	options?: Options,
 ) => EntityUseCase<Repository, Options, ById<Repository>>;
 
-/** The input of `list`: the page, and a required key per key of `where`. */
-type ListInput<Repository, Options> = [WhereKeys<Options>] extends [never]
+/** The input of `list`: the page, a required key per key of `where`, and the optional ones of `filter`. */
+type ListInput<Repository, Options> = PageInput<Repository, Options> &
+	FilterInput<Repository, Options>;
+
+type PageInput<Repository, Options> = [WhereKeys<Options>] extends [never]
 	? {
 			readonly limit: OptionalProperty<typeof Integer>;
 			readonly offset: OptionalProperty<typeof Integer>;

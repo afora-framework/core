@@ -309,7 +309,7 @@ describe("afora_catalog answers the names (#466)", () => {
 		expect(data.names.ensureKinds).toContain("lessThan");
 		expect(data.names.repositoryActions).toContain("findCursor");
 		expect(data.names.useCases.list).toBe(
-			"owner, where, orderBy, maxLimit, errors",
+			"owner, where, filter, orderBy, maxLimit, errors",
 		);
 		expect(data.names.recordPlugins.ownable).toBe("ownerId");
 		expect(data.long.coreExceptions).toBe(full.coreExceptions.length);

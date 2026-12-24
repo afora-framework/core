@@ -21,6 +21,7 @@ import {
 	TenantMismatch,
 } from "../index";
 import { patchCases } from "./patch-contract";
+import { choiceCases, rangeCases } from "./query-contract";
 
 /** The parts of a test runner the kit uses; `bun:test`, vitest and jest fit. */
 export interface ContractRunner {
@@ -57,6 +58,12 @@ export interface ProviderContractOptions {
 	 * Defaults to `provider.capabilities?.indexes`.
 	 */
 	readonly indexes?: boolean;
+	/**
+	 * Run the cases of these operators of `where`, over the entity `Accounts`
+	 * with the keys `group`, `n` and `age` (integers), `name` and `expiresAt`.
+	 * Defaults to `provider.capabilities?.operators`.
+	 */
+	readonly operators?: readonly string[];
 	/**
 	 * Run the cases of an expected `version` on `update`. Defaults to
 	 * `provider.capabilities?.versioning`.
@@ -1111,6 +1118,26 @@ export function providerContract(
 					).toBe(false);
 				},
 			);
+		});
+
+		describe("operators", () => {
+			const kit = {
+				expect,
+				it,
+				makeProvider,
+				row,
+				failure,
+				serves: (provider: IRepositoryProvider, operator: string) =>
+					(
+						options.operators ??
+						provider.capabilities?.operators ??
+						[]
+					).includes(operator),
+				keyset: (provider: IRepositoryProvider) =>
+					(options.keyset ?? provider.capabilities?.keyset) === true,
+			} satisfies Parameters<typeof rangeCases>[0];
+			rangeCases(kit);
+			choiceCases(kit);
 		});
 
 		const withTransactions = async () => {

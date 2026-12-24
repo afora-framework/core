@@ -8,6 +8,7 @@
  * - counter of a sequence: `pk = S#<JSON of [context.name, counter]>`, `sk = "n"`
  */
 
+import type { RangeCondition } from "@afora/core/adapters";
 import type { AttributeValue } from "@aws-sdk/client-dynamodb";
 import { NumberValue } from "@aws-sdk/lib-dynamodb";
 
@@ -371,3 +372,41 @@ export const indexPartitionOf = (
  */
 export const indexSortKeyOf = (order: unknown, id: string): string =>
 	order === undefined ? id : `${sortValueOf(order)}${END}${id}`;
+
+/** The first and the last sort key of a range, both in it. */
+export interface SortKeyRange {
+	readonly first: string;
+	readonly last: string;
+}
+
+/** The order of two keys, as DynamoDB compares them: by their UTF-8 bytes. */
+export function compareKeys(a: string, b: string): number {
+	const [x, y] = [new TextEncoder().encode(a), new TextEncoder().encode(b)];
+	const shared = Math.min(x.length, y.length);
+	for (let i = 0; i < shared; i++) {
+		const difference = (x[i] as number) - (y[i] as number);
+		if (difference !== 0) return difference;
+	}
+	return x.length - y.length;
+}
+
+/**
+ * The sort keys (`indexSortKeyOf`) of an index whose `orderBy` may be in
+ * `range`. An open end stops where the values of its kind do, so an item
+ * without a value stays out. Both ends are inclusive, and one too long to be a
+ * key is left open: the rows read are then checked against the range.
+ */
+export function sortKeyRangeOf({ lower, upper }: RangeCondition): SortKeyRange {
+	const [low, high] = [lower, upper].map((end) =>
+		end === undefined ? undefined : sortValueOf(end.value),
+	);
+	const kind = Number((low ?? high ?? "0").charAt(0));
+	// Past the ids of every item that holds the value: they come after an END.
+	const past = high === undefined ? undefined : `${high}\u0002`;
+	const fits = (key: string | undefined): key is string =>
+		key !== undefined && byteLength(key) <= MAX_SORT_KEY_BYTES;
+	return {
+		first: fits(low) ? low : `${kind}`,
+		last: fits(past) ? past : `${kind + 1}`,
+	};
+}

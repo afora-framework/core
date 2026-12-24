@@ -152,6 +152,7 @@ const BUDGET = {
 	// Raised with the section `formulas` of the catalog (#652).
 	// Raised with the three use cases of a password reset (#666).
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
+	// Raised with the option `filter` of a list in the catalog (#659).
 	// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
 	firstCall: 13815,
 	/** The tools, the instructions and the guide: the catalog read by section. */
@@ -378,6 +379,7 @@ const SAMPLE_BUDGET = {
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
 	// Raised with the three use cases of a password reset and the plugin of their links (#666).
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
+	// Raised with the option `filter` of a list in the catalog (#659).
 	// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
 	leanCallWithCatalog: 6275,
 };
