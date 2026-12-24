@@ -5199,7 +5199,9 @@ spread the rest: `(ctx) => ({ ...resourceOf(Posts, options)(ctx), create: ctx.cr
 
 The use cases the formulas of the entity give (`formulas` of `entityOf`)
 come with them, under `path` and with their access; `actions: []` gives only
-those.
+those. One whose access neither the formula nor `access` says is refused.
+`names` calls an operation something else in the command, for two resources
+that have it.
 
 ### select
 

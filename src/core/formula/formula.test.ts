@@ -47,6 +47,12 @@ class Post extends entityOf(Fields, {
 	formulas: (ctx) => [ctx.publishable],
 }) {}
 
+/** Who may publish: a resource says it, for the formula does not. */
+const access = {
+	publish: { scopes: ["posts:publish"] },
+	unpublish: { public: true },
+} as const;
+
 const postsOf = () =>
 	repositoryOf({ entity: Post, provider: inMemoryProvider(), actions });
 
@@ -119,7 +125,7 @@ describe("an entity with a formula", () => {
 				path: "/posts",
 				actions: ["create", "get"],
 				access: {
-					publish: { scopes: ["posts:publish"] },
+					...access,
 					get: { public: true },
 				},
 			}),
@@ -154,7 +160,7 @@ describe("an entity with a formula", () => {
 				"unpublish",
 				"UnpublishPost",
 				{ method: "post", path: "/posts/{id}/unpublish" },
-				undefined,
+				{ public: true },
 			],
 		]);
 
@@ -196,7 +202,7 @@ describe("an entity with a formula", () => {
 		const Blog = commandOf({
 			name: "Blog",
 			useCases: (ctx) => ({
-				...resourceOf(postsOf(), { path: "/posts", actions: [] })(ctx),
+				...resourceOf(postsOf(), { path: "/posts", actions: [], access })(ctx),
 			}),
 		});
 		expect(Object.keys(Blog.useCases)).toEqual(["publish", "unpublish"]);
@@ -207,7 +213,7 @@ describe("an entity with a formula", () => {
 		const Posts = postsOf();
 		const Blog = commandOf({
 			name: "Blog",
-			useCases: resourceOf(Posts, { path: "/posts", actions: [] }),
+			useCases: resourceOf(Posts, { path: "/posts", actions: [], access }),
 		});
 		const { options, formula } = useCaseOriginOf(
 			Blog.useCases.publish,
@@ -232,6 +238,7 @@ describe("without", () => {
 		const useCases = resourceOf(repositoryOf({ entity: Note, actions }), {
 			path: "/notes",
 			actions: ["get"],
+			access: { publish: access.publish },
 		})(StdUseCases.context as never);
 		expect(Object.keys(useCases)).toEqual(["get", "publish"]);
 		// @ts-expect-error it was left out
@@ -519,7 +526,7 @@ describe("a conflict names the formula", () => {
 					name: "Blog",
 					useCases: (ctx) => {
 						const mine = { publish: ctx.publish(Posts, { name: "Mine" }) };
-						const given = resourceOf(Posts, { path: "/posts" })(ctx);
+						const given = resourceOf(Posts, { path: "/posts", access })(ctx);
 						return before
 							? ({ ...given, ...mine } as never)
 							: { ...mine, ...given };
@@ -543,6 +550,7 @@ describe("a conflict names the formula", () => {
 					useCases: (ctx) => {
 						const { unpublish: _, ...rest } = resourceOf(postsOf(), {
 							path: "/posts",
+							access,
 						})(ctx);
 						return rest;
 					},
@@ -558,7 +566,7 @@ describe("a conflict names the formula", () => {
 				commandOf({
 					name: "Blog",
 					useCases: (ctx) => ({
-						...resourceOf(Posts, { path: "/posts" })(ctx),
+						...resourceOf(Posts, { path: "/posts", access })(ctx),
 						touch: ctx.publish(Posts, {
 							name: "Touch",
 							route: { method: "post", path: "/posts/{id}/publish" },
@@ -706,6 +714,8 @@ describe("an application with an entity that has formulas", () => {
 		formulas: [audited],
 	}) {}
 
+	const docsAccess = { publish: { scopes: ["docs:publish"] } } as const;
+
 	function build(more: object = {}, serve = true) {
 		const provider = inMemoryProvider();
 		const Docs = repositoryOf({ entity: Doc, actions, provider });
@@ -714,7 +724,9 @@ describe("an application with an entity that has formulas", () => {
 			name: "Library",
 			transaction: true,
 			useCases: (ctx) => ({
-				...(serve ? resourceOf(Docs, { path: "/docs" })(ctx) : {}),
+				...(serve
+					? resourceOf(Docs, { path: "/docs", access: docsAccess })(ctx)
+					: {}),
 				read: ctx.get(Docs, { name: "ReadDoc" }),
 			}),
 		});
@@ -773,6 +785,7 @@ describe("an application with an entity that has formulas", () => {
 			Docs: {
 				path: "/docs",
 				actions: ["create", "get", "list", "update", "delete"],
+				access: docsAccess,
 			},
 		});
 		expect(JSON.parse(JSON.stringify(described))).toEqual(described as never);
@@ -783,9 +796,11 @@ describe("an application with an entity that has formulas", () => {
 		const Blog = commandOf({
 			name: "Blog",
 			useCases: (ctx) => ({
-				...resourceOf(Posts, { path: "/posts", actions: ["create", "get"] })(
-					ctx,
-				),
+				...resourceOf(Posts, {
+					path: "/posts",
+					actions: ["create", "get"],
+					access,
+				})(ctx),
 				create: ctx.create(Posts, { name: "WritePost" }),
 			}),
 		});
@@ -796,7 +811,7 @@ describe("an application with an entity that has formulas", () => {
 			commands: { Blog },
 		}).describe();
 		expect(commands.Blog?.resources).toEqual({
-			Posts: { path: "/posts", actions: ["get"] },
+			Posts: { path: "/posts", actions: ["get"], access },
 		});
 	});
 
@@ -854,10 +869,51 @@ describe("an application with an entity that has formulas", () => {
 		});
 	});
 
-	test("a job whose use case no command serves is refused (#652)", () => {
-		expect(refusalOf(InvalidFormula, () => build({}, false))).toContain(
+	test("a job whose use case no command serves is refused on start (#652)", async () => {
+		const unserved = build({}, false);
+		expect(unserved.describe()).not.toHaveProperty("jobs");
+		const error = await unserved.start().then(
+			() => undefined,
+			(thrown: unknown) => thrown,
+		);
+		expect(error).toBeInstanceOf(InvalidFormula);
+		expect((error as Error).message).toContain(
 			'on "Doc" runs "publish", which no command serves',
 		);
+	});
+
+	test("an application with only the entity is served by one that extends it (#652)", async () => {
+		const provider = inMemoryProvider();
+		const Docs = repositoryOf({ entity: Doc, actions, provider });
+		const { Delivery, Deliveries } = delivering();
+		const base = applicationOf({
+			name: "base",
+			entities: { Doc },
+			repositories: { Docs },
+		});
+		const Library = commandOf({
+			name: "Library",
+			transaction: true,
+			useCases: resourceOf(Docs, { path: "/docs", access: docsAccess }),
+		});
+		const more = applicationOf({
+			name: "more",
+			extends: [base],
+			entities: { Delivery },
+			repositories: { Deliveries },
+			commands: { Library },
+			provider,
+			delivery: { repository: Deliveries },
+		} as never);
+		const { jobs, subscriptions } = more.describe();
+		expect(jobs?.docRelease?.run).toBe("Library.publish");
+		expect(subscriptions?.docOnCreated?.run).toBe("Library.publish");
+		await more.start();
+		await more.stop();
+		// One more, over it, has them once.
+		const last = applicationOf({ name: "last", extends: [more as never] });
+		expect(last.describe().jobs).toEqual(jobs);
+		await expect(base.start()).rejects.toBeInstanceOf(InvalidFormula);
 	});
 });
 
@@ -885,13 +941,15 @@ describe("describe()", () => {
 							publish: ctx.publish(Posts, {
 								name: "PublishPost",
 								route: { method: "post", path: "/posts/{id}/publish" },
+								access: access.publish,
 							}),
 							unpublish: ctx.unpublish(Posts, {
 								name: "UnpublishPost",
 								route: { method: "post", path: "/posts/{id}/unpublish" },
+								access: access.unpublish,
 							}),
 						}
-					: resourceOf(Posts, { path: "/posts", actions: ["get"] })(
+					: resourceOf(Posts, { path: "/posts", actions: ["get"], access })(
 							ctx,
 						)) as never,
 		});
@@ -1002,6 +1060,7 @@ describe("formulaOf and formulaCatalogOf", () => {
 					name: "Docs",
 					useCases: resourceOf(repositoryOf({ entity: Doc, actions }), {
 						path: "/docs",
+						access: { public: true },
 					}) as never,
 				}),
 			),

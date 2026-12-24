@@ -13,14 +13,21 @@ import type {
 	OptionalBlueprintList,
 	OptionalRecord,
 } from "../../core/blueprint/types/blueprint.interface";
-import type { EntityIdStrategy } from "../../core/entity/abstract-entity";
+import type {
+	EntityFormulas,
+	EntityIdStrategy,
+} from "../../core/entity/abstract-entity";
 import type {
 	EntityDuration,
 	EntityIdentityKey,
 } from "../../core/entity/types/entity.interface";
 import type { IdStrategy } from "../../core/entity/types/id.interface";
 import type { EntityVersion } from "../../core/entity/version";
-import type { FormulaUseCasesOf } from "../../core/formula/types/formula.interface";
+import type {
+	FormulaOptionsOf,
+	FormulaUseCasesOf,
+	UnknownFormulaOptions,
+} from "../../core/formula/types/formula.interface";
 import type { OptionalProperty } from "../../core/property/types/optional-property.type";
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
 import type {
@@ -1783,9 +1790,9 @@ type ServedByFormula<
 
 /**
  * The use cases `resourceOf` gives for the formulas of the entity, by
- * operation: nothing for an entity without any. @experimental
+ * operation: nothing for an entity without any.
  */
-export type FormulaOperations<Repository extends AnyRepository> = [
+type FormulaOperations<Repository extends AnyRepository> = [
 	FormulasOfRepository<Repository>,
 ] extends [never]
 	? unknown
@@ -1803,6 +1810,110 @@ export type FormulaOperationName<Repository> =
 			: never
 		: never;
 
+/** A resource of a standard operation with `Options`, those the formulas of its entity add. */
+type OperationWith<
+	Repository extends AnyRepository,
+	Action,
+	Options,
+> = Action extends "create"
+	? EntityUseCase<Repository, Options, CreateInput<Repository, Options>>
+	: Action extends "get"
+		? EntityUseCase<Repository, Options, ById<Repository>>
+		: Action extends "update"
+			? EntityUseCase<
+					Repository,
+					Options,
+					Expected<Repository, UpdateInput<Repository>>
+				>
+			: Action extends "delete"
+				? EntityUseCase<
+						Repository,
+						Options,
+						Expected<Repository, ById<Repository>>
+					>
+				: StepsUseCaseConstructor<
+						ListInput<Repository, Options>,
+						{
+							readonly items: IBlueprintList<EntityOf<Repository>>;
+							readonly total: typeof Integer;
+							readonly limit: typeof Integer;
+							readonly offset: typeof Integer;
+						},
+						{ readonly repository: Repository },
+						OwnerContext<Repository, Options>
+					>;
+
+/** Whether the keys `Options` name are known: `owner: { key: string }` could be any. */
+type NamesItsKeys<Options> = string extends
+	| LeftOut<Options>
+	| WhereKeys<Options>
+	? false
+	: true;
+
+/** An operation whose input and response are not known; `Context` is what it reads of the caller. */
+type LooseUseCase<
+	Repository extends AnyRepository,
+	Context extends IBlueprintCollection | undefined,
+> = StepsUseCaseConstructor<
+	// biome-ignore lint/suspicious/noExplicitAny: loose on purpose
+	any,
+	// biome-ignore lint/suspicious/noExplicitAny: loose on purpose
+	any,
+	{ readonly repository: Repository },
+	Context
+>;
+
+/**
+ * The standard operations of a resource over an entity with formulas: with the
+ * options they add, and any use case where the types cannot tell them, since a
+ * loose input is better than a wrong one.
+ */
+type OperationsWithFormulas<
+	Repository extends AnyRepository,
+	Actions extends ResourceAction,
+> = {
+	readonly [Action in Actions]: FormulaOptionsOf<
+		EntityOfRepository<Repository>,
+		Action
+	> extends infer Options
+		? [Options] extends [never]
+			? ResourceUseCases<Repository>[Action]
+			: [Options] extends [UnknownFormulaOptions]
+				? LooseUseCase<Repository, IBlueprintCollection>
+				: NamesItsKeys<Options> extends true
+					? OperationWith<Repository, Action, Options>
+					: LooseUseCase<Repository, OwnerContext<Repository, Options>>
+		: never;
+};
+
+/** The use cases `resourceOf` gives, those of the formulas of the entity included, by operation. @experimental */
+export type ResourceOperations<
+	Repository extends AnyRepository,
+	Actions extends ResourceAction,
+> =
+	EntityOfRepository<Repository> extends {
+		readonly [EntityFormulas]: readonly unknown[];
+	}
+		? OperationsWithFormulas<Repository, Actions> &
+				FormulaOperations<Repository>
+		: Pick<ResourceUseCases<Repository>, Actions>;
+
+/** What `names` of `resourceOf` takes: an operation, and its name in the command. @experimental */
+export type ResourceNames<Operation extends string> = {
+	readonly [Name in Operation]?: string;
+};
+
+/** `Operations` by the names a command has them as. @experimental */
+export type NamedOperations<Operations, Names> = [keyof Names] extends [never]
+	? Operations
+	: {
+			readonly [Operation in keyof Operations as Operation extends keyof Names
+				? Names[Operation] extends string
+					? Names[Operation]
+					: Operation
+				: Operation]: Operations[Operation];
+		};
+
 /** The options of `resourceOf`. */
 export interface ResourceOptions<
 	Actions extends readonly ResourceAction[] = readonly ResourceAction[],
@@ -1816,9 +1927,18 @@ export interface ResourceOptions<
 	 * Who may call: one declaration for every operation, or one per operation
 	 * (`{ create: { scopes: ["posts:write"] }, get: { public: true } }`; an
 	 * operation left out declares none). The use cases of the formulas of the
-	 * entity are operations too: an entry wins over the access of the formula.
+	 * entity are operations too: an entry wins over the access of the formula,
+	 * and one is required where the formula has none.
 	 */
 	readonly access?:
 		| AccessDeclaration
 		| { readonly [Action in ResourceAction | Given]?: AccessDeclaration };
+	/**
+	 * What the command calls an operation, by operation: `{ publish: "publishPage" }`
+	 * for a command with two resources that have it. `access` names it as the
+	 * resource does.
+	 *
+	 * @experimental
+	 */
+	readonly names?: ResourceNames<ResourceAction | Given>;
 }
