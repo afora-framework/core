@@ -7,6 +7,7 @@ const KEEPING: ReadonlySet<string> = new Set([
 	"emailLink",
 	"teamInvitation",
 	"teamMember",
+	"verifiable",
 ]);
 
 /**

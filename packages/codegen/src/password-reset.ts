@@ -36,11 +36,12 @@ const UNITS: Readonly<Record<string, number>> = {
 	seconds: 1,
 };
 
-/** Why `expiresIn` is not a duration from 1 minute to `longest` seconds, or `undefined`. */
-function lifeProblem(
+/** Why `expiresIn` is not a duration from `shortest` to `longest` seconds, or `undefined`. */
+export function lifeProblem(
 	expiresIn: unknown,
 	longest: number,
 	text: string,
+	shortest = 60,
 ): string | undefined {
 	const problem = durationProblem(expiresIn, '{ "minutes": 15 }');
 	if (problem !== undefined) return problem;
@@ -48,7 +49,7 @@ function lifeProblem(
 		(sum, [unit, amount]) => sum + amount * (UNITS[unit] ?? 0),
 		0,
 	);
-	return seconds < 60 || seconds > longest
+	return seconds < shortest || seconds > longest
 		? `"expiresIn" must be from 1 minute to ${text}.`
 		: undefined;
 }

@@ -34,6 +34,7 @@ const accessOf = (name: string): object => {
 };
 const PLUGINS = [
 	"authenticatable",
+	"verifiable",
 	"publishable",
 	"archivable",
 	"taggable",
@@ -74,7 +75,7 @@ const ACTIONS = [
 
 /** The options of each use case, as a spec gives them; names stand for declarations. */
 const OPTIONS: Record<string, Any> = {
-	create: {},
+	create: { omit: ["emailVerifiedAt"] },
 	get: {},
 	list: { where: ["note"] },
 	update: {},
@@ -86,7 +87,7 @@ const OPTIONS: Record<string, Any> = {
 	unarchive: {},
 	tag: {},
 	untag: {},
-	register: {},
+	register: { omit: ["emailVerifiedAt"] },
 	login: {},
 	changePassword: {},
 	refresh: { token },
@@ -111,9 +112,17 @@ const OPTIONS: Record<string, Any> = {
 		token: { versionFrom: "sessionVersion" },
 		job: "work",
 	},
+	emailVerifyStart: { job: "work", attempts },
+	emailVerifySend: {
+		links: "AccountLinks",
+		mail: "mail",
+		url: "https://app.example/verify",
+	},
+	emailVerifyFinish: { links: "AccountLinks" },
+	changeEmail: { job: "work", attempts },
 	apiKeyCreate: { scopes: ["read"] },
 	apiKeyRevoke: {},
-	teamCreate: { team: "Crew" },
+	teamCreate: { team: "Crew", omit: ["emailVerifiedAt"] },
 	teamInvite: { team: "Crew", job: "work" },
 	teamInviteSend: {
 		team: "Crew",
@@ -130,12 +139,16 @@ const ROUTES: Record<string, object> = {
 	emailLinkFinish: { method: "post", path: "/enter" },
 	passwordResetStart: { method: "post", path: "/reset" },
 	passwordResetFinish: { method: "post", path: "/reset/finish" },
+	emailVerifyStart: { method: "post", path: "/verify" },
+	emailVerifyFinish: { method: "post", path: "/verify/finish" },
+	changeEmail: { method: "post", path: "/email" },
 };
 /** The keys of an input that are not the entity's, and hold no secret. */
 const OWN: Record<string, readonly string[]> = {
 	list: ["limit", "offset"],
 	emailLinkSend: ["email", "browser", "requestedAt"],
 	passwordResetSend: ["email", "requestedAt"],
+	emailVerifySend: ["email", "account", "requestedAt", "expiresAt", "noticeAt"],
 	teamInvite: ["email", "role"],
 	teamInviteSend: ["invitationId"],
 	teamInvitations: ["limit", "after"],

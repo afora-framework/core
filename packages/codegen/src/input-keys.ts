@@ -83,6 +83,7 @@ const OWN_SECRETS: Readonly<Record<string, readonly string[]>> = {
 	refresh: ["refreshToken"],
 	emailLinkFinish: ["token", "browser"],
 	passwordResetFinish: ["token", "password"],
+	changeEmail: ["currentPassword"],
 	teamJoin: ["token"],
 };
 
@@ -107,6 +108,8 @@ const ENTITY_KEYS: Readonly<Record<string, readonly string[]>> = {
 	changePassword: ["id"],
 	emailLinkStart: ["email"],
 	passwordResetStart: ["email"],
+	emailVerifyStart: ["email"],
+	changeEmail: ["id", "email"],
 	apiKeyCreate: ["scopes", "expiresAt"],
 	apiKeyRevoke: ["id"],
 };
@@ -128,6 +131,8 @@ export function sensitiveInputOf(
 	if (generic === "logout" && options.sessions !== undefined) {
 		add("refreshToken");
 	}
+	const coded = options.code === true;
+	if (generic === "emailVerifyFinish") add(coded ? "code" : "token");
 	const repository = scope.decls.get(String(spec.repository));
 	const entity = scope.decls.get(String(repository?.spec.entity));
 	if (entity?.kind !== "entity") return found;
@@ -135,6 +140,7 @@ export function sensitiveInputOf(
 	const makes = makesEntity(spec);
 	for (const key of [
 		...(ENTITY_KEYS[generic] ?? []),
+		...(generic === "emailVerifyFinish" && coded ? ["email"] : []),
 		// A natural key is an id the entity does not make: the input gives it.
 		...(makes && entity.spec.id === "key" ? ["id"] : []),
 	]) {

@@ -437,6 +437,9 @@ function canonicalRouting(value: Json): Json {
 							? {}
 							: { context: access.context }),
 						...(access.tenant === undefined ? {} : { tenant: access.tenant }),
+						...(access.verified === undefined
+							? {}
+							: { verified: access.verified }),
 					};
 	} else if (access !== undefined) out.access = access;
 	if (value.idempotent !== undefined && value.idempotent !== false) {

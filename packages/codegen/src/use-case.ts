@@ -63,6 +63,7 @@ import { suggestionOf } from "./suggest";
 import { checkOverMembers, checkTeamUseCase } from "./team";
 import { checkInvitation } from "./team-invitations";
 import { checkTry } from "./try";
+import { checkVerifyEmail } from "./verify-email";
 
 type Path = readonly (string | number)[];
 
@@ -695,6 +696,7 @@ function checkGenericUseCase(
 	if (info?.name === "refresh") checkRefreshToken(options, invalid);
 	checkEmailLink(spec, entity, repository, scope, invalid);
 	checkPasswordReset(decl, entity, repository, scope, invalid);
+	checkVerifyEmail(decl, entity, repository, scope, invalid);
 	checkApiKey(spec, entity, repository, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);

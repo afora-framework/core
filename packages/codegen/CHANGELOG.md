@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The standard use cases `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`, and the record plugin `accountLink`, all experimental, are validated (`invalid_generic_option`), generated and extracted back (#666).
+- The standard use cases `emailVerifyStart`, `emailVerifySend`, `emailVerifyFinish` and `changeEmail`, the record plugin `verifiable`, `verify` of `register`, `verified` of `login`, `access.verified` and `auth.verified` of a sink, all experimental, are validated, generated and extracted back. The warning `verified_without_accounts` tells of an output that asks for a verified email and does not say who has one (#667).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

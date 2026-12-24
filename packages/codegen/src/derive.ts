@@ -256,7 +256,10 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 	) {
 		own("create", [...path, "options", "create"]);
 	}
-	if (info.name === "passwordResetFinish") {
+	if (
+		info.name === "passwordResetFinish" ||
+		info.name === "emailVerifyFinish"
+	) {
 		const repository = scope.decls.get(String(spec.repository));
 		own(resetAction(scope.decls.get(String(repository?.spec.entity))));
 	}
@@ -373,7 +376,7 @@ function usesIn(scope: Scope): Uses {
 		uses.add(team.invitations, "findCursor", ["useCases", name]);
 	}
 	// `auth.check` of a sink reads the entity of each token, `auth.apiKey` each
-	// key and `auth.team` each member.
+	// key, `auth.team` each member and `auth.verified` the account.
 	for (const output of declsOf(scope, "output").filter(isOwn)) {
 		for (const { auth, path } of authsOf(output)) {
 			for (const { option, repository, action } of repositoriesOfAuth(auth)) {

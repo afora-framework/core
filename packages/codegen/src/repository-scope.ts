@@ -219,7 +219,8 @@ function dependenciesOf(decl: Decl, scope: Scope): string[] {
 		(spec.generic !== "logout" || token.versionFrom !== undefined) &&
 		// These read nothing.
 		spec.generic !== "emailLinkStart" &&
-		spec.generic !== "passwordResetStart"
+		spec.generic !== "passwordResetStart" &&
+		spec.generic !== "emailVerifyStart"
 			? [spec.repository]
 			: []),
 		...stringsIn([options.sessions, options.links]),

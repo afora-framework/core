@@ -8,7 +8,7 @@
 import { repositoriesOfAuth } from "./api-key";
 import { catalog } from "./catalog";
 import { completeSpec } from "./complete";
-import { sendsLinks } from "./email-link";
+import { linkJobOf, sendsLinks } from "./email-link";
 import {
 	fieldsOfDecl,
 	parentRepositoriesOf,
@@ -322,7 +322,7 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 				]),
 				...(isObject(own.options) && sendsLinks(own.generic)
 					? [
-							...strings(own.options.job).map(jobDependencyOf),
+							...strings(linkJobOf(own)).map(jobDependencyOf),
 							...strings(own.options.mail).map((name) => `services.${name}`),
 						]
 					: []),

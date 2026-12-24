@@ -1,7 +1,6 @@
 /**
- * The option `attempts` of `login`, `emailLinkStart` and
- * `passwordResetStart`: how many a caller
- * may make in a window of time. The rules are those the core holds at
+ * The option `attempts` of `login` and of the use cases that send an email or
+ * take a code: how many a caller may make in a window of time. The rules are those the core holds at
  * declaration, told before anything is generated.
  */
 import { durationProblem } from "./delivery";

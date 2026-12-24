@@ -33,6 +33,7 @@ import {
 	type Spec,
 } from "./spec/types";
 import { describedTeams } from "./team";
+import { isEmailVerify } from "./verify-email";
 
 /** What `extractSpec` cannot know from an application. */
 export interface ExtractOptions {
@@ -889,7 +890,9 @@ export function extractSpec(
 				// too, and those of a link have one when none is declared: the route is
 				// the one it was given.
 				...routing(
-					isEmailLink(value.generic.name) || isPasswordReset(value.generic.name)
+					isEmailLink(value.generic.name) ||
+						isPasswordReset(value.generic.name) ||
+						isEmailVerify(value.generic.name)
 						? { ...value, route: value.generic.options.route }
 						: value,
 				),
