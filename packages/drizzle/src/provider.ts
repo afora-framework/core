@@ -15,11 +15,13 @@ import type {
 	RangeCondition,
 	RepositoryContext,
 	RepositoryData,
+	TextCondition,
 } from "@afora/core/adapters";
 import {
 	orderKindOf,
 	type ParsedWhere,
 	parseWhere,
+	prefixRangeOf,
 	sequenceCounterOf,
 	sequenceNumberOf,
 } from "@afora/core/adapters";
@@ -51,6 +53,15 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { columnNameOf, type DdlDialect, quote } from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
+import {
+	assertFilled,
+	type FillOptions,
+	type FoldedColumns,
+	fillFolded,
+	foldedColumnsOf,
+	foldedNameOf,
+	withFolded,
+} from "./folded";
 import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
 import { lazyTransactions, type Transaction } from "./lazy-transaction";
@@ -142,6 +153,8 @@ export interface Settings {
 	readonly json: JsonReader;
 	/** The dialect of the database, which names the columns. */
 	readonly dialect: DdlDialect;
+	/** The keys of each table whose rows were all found with their folded text. */
+	readonly filled: WeakMap<object, Set<string>>;
 }
 
 /** The default column of the schema version. */
@@ -215,6 +228,18 @@ export type DrizzleProvider = IRepositoryProvider & {
 		/** Not on an asynchronous SQLite driver (libsql), nor on one that runs no transaction (`neon-http`). */
 		readonly locks: boolean;
 	};
+	/**
+	 * Writes the folded text of the rows of `context` that lack it, or have
+	 * that of another value, and gives how many they are; with `apply` as
+	 * `false` it only counts them. `undefined` for a table that keeps none.
+	 * `app.migrate` calls it.
+	 *
+	 * @experimental
+	 */
+	fillText(
+		context: RepositoryContext,
+		options?: FillOptions,
+	): Promise<number | undefined>;
 };
 
 /**
@@ -251,6 +276,8 @@ const OPERATORS: readonly QueryOperator[] = Object.freeze([
 	"lte",
 	"not",
 	"or",
+	"startsWith",
+	"contains",
 ]);
 
 const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
@@ -269,12 +296,15 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		locks: holdsRows(db),
 	});
 
-interface Mapping {
+export interface Mapping {
+	readonly entity: object;
 	readonly table: DrizzleTable;
 	/** The columns by data key: the key of the Drizzle table, but the schema version column under the schema key (`$v`). */
 	readonly columns: Readonly<Record<string, Column>>;
 	/** The key of the Drizzle table of each data key. */
 	readonly property: Readonly<Record<string, string>>;
+	/** The columns of folded text, by the data key they are of: written, never read nor given. */
+	readonly folded: FoldedColumns;
 	/** The data key of the schema version, mapped to its column when the table has one. */
 	readonly schemaKey: string;
 	readonly postgres: boolean;
@@ -437,14 +467,23 @@ function mappingOfTable(
 	const table = tableOf(settings, context);
 	const schemaKey = schemaKeyOf(context);
 	const cached = settings.mappings.get(table);
-	if (cached && cached.schemaKey === schemaKey) return cached;
+	if (cached?.schemaKey === schemaKey && cached.entity === context.entity)
+		return cached;
 	const declared = getTableColumns(table) as Record<string, Column>;
 	if (!declared.id)
 		invalid(`The table of "${context.name}" has no "id" column.`);
 	const version = versionPropertyOf(declared, settings.schemaVersionColumn);
 	const columns: Record<string, Column> = {};
 	const property: Record<string, string> = {};
+	const folded = foldedColumnsOf(
+		table,
+		context.entity,
+		declared,
+		settings.dialect,
+	);
+	const kept = new Set(Object.values(folded).map(({ property }) => property));
 	for (const [key, column] of Object.entries(declared)) {
+		if (kept.has(key)) continue;
 		const dataKey = key === version ? schemaKey : key;
 		columns[dataKey] = column;
 		property[dataKey] = key;
@@ -453,9 +492,11 @@ function mappingOfTable(
 		column.columnType.startsWith("Pg"),
 	);
 	const mapping: Mapping = {
+		entity: context.entity,
 		table,
 		columns,
 		property,
+		folded,
 		schemaKey,
 		postgres,
 		selection: selectionOf(columns, postgres, settings),
@@ -505,7 +546,7 @@ function dataOf(
 	const row: Record<string, unknown> = {};
 	for (const [key, column] of Object.entries(mapping.columns))
 		row[mapping.property[key] as string] = toColumn(column, data[key]);
-	return row;
+	return withFolded(row, mapping.folded, data);
 }
 
 /**
@@ -689,11 +730,48 @@ function rangeOf(
 	) as SQL;
 }
 
+/**
+ * The rows whose value of `key` starts with a text, or holds it, by the folded
+ * column of the key or, when `exact`, by its own. No pattern is written, so no
+ * character of the text means another thing: the start is a range by code
+ * point, which an index serves.
+ */
+function textOf(
+	mapping: Mapping,
+	context: RepositoryContext,
+	key: string,
+	{ match, exact, value }: TextCondition,
+	searched: Set<string>,
+): SQL {
+	const { postgres, folded } = mapping;
+	const own = columnOf(mapping, key);
+	if (!exact) searched.add(key);
+	if (exact && match === "startsWith")
+		return rangeOf(mapping, context, key, prefixRangeOf(value));
+	const column =
+		(exact ? own : folded[key]?.column) ??
+		badQuery(
+			`The table of "${context.name}" has no column "${foldedNameOf(own.name)}" for the folded text of "${key}": add it, a text that may be null, or give the option text to drizzleTableOf.`,
+		);
+	if (match === "startsWith") {
+		const { lower, upper } = prefixRangeOf(value);
+		return and(
+			lower && compare(mapping, column, ">=", lower.value),
+			upper && compare(mapping, column, "<", upper.value),
+		) as SQL;
+	}
+	return postgres
+		? sql`strpos(CAST(${column} AS text) COLLATE "C", ${value}) > 0`
+		: sql`instr(${column}, ${value}) > 0`;
+}
+
 /** Each of `conditions` in SQL: a row must meet them all. */
 function conditionsOf(
 	mapping: Mapping,
 	context: RepositoryContext,
 	conditions: ParsedWhere["all"],
+	/** Given the keys whose folded text they compare. */
+	searched: Set<string>,
 ): SQL[] {
 	return [...conditions].map(([key, condition]) => {
 		const column = columnOf(mapping, key);
@@ -704,6 +782,8 @@ function conditionsOf(
 		switch (condition.kind) {
 			case "range":
 				return rangeOf(mapping, context, key, condition);
+			case "text":
+				return textOf(mapping, context, key, condition, searched);
 			case "nothing":
 				return sql`1 = 0`;
 			case "not":
@@ -724,13 +804,19 @@ function whereOf(
 	mapping: Mapping,
 	context: RepositoryContext,
 	query: KeysetQuery = {},
+	searched: Set<string> = new Set(),
 ): SQL | undefined {
 	const { all, any } = parseWhere(context.entity, query.where);
-	const parts: (SQL | undefined)[] = conditionsOf(mapping, context, all);
+	const parts: (SQL | undefined)[] = conditionsOf(
+		mapping,
+		context,
+		all,
+		searched,
+	);
 	if (any !== undefined) {
 		// `false` first, for an `or` of no branch.
 		const branches = any.map((branch) =>
-			and(...conditionsOf(mapping, context, branch)),
+			and(...conditionsOf(mapping, context, branch, searched)),
 		);
 		parts.push(or(sql`1 = 0`, ...branches));
 	}
@@ -982,6 +1068,9 @@ type Guard = <Result>(
 	work: (exec: Executor) => Promise<Result>,
 ) => Promise<Result>;
 
+/** What `providerOver` gives. */
+type Over = IRepositoryProvider & Pick<DrizzleProvider, "fillText">;
+
 /** One executor (a database or a transaction) as an `IRepositoryProvider`. */
 function providerOver(
 	settings: Settings,
@@ -993,7 +1082,7 @@ function providerOver(
 		alone?: Guard;
 		transaction: IRepositoryProvider["transaction"];
 	},
-): IRepositoryProvider {
+): Over {
 	const select = async (
 		context: RepositoryContext,
 		query: KeysetQuery,
@@ -1002,10 +1091,12 @@ function providerOver(
 		const mapping = mappingOf(settings, context);
 		const limit = one ? Math.min(query.limit ?? 1, 1) : query.limit;
 		if (limit === 0 || query.group?.limit === 0) return [];
+		const searched = new Set<string>();
 		const matching = and(
-			whereOf(mapping, context, query),
+			whereOf(mapping, context, query, searched),
 			keysetOf(mapping, query),
 		);
+		await assertFilled(settings.filled, exec, context, mapping, searched);
 		const order = orderOf(mapping, query);
 		if (query.group?.count) {
 			const by = columnOf(mapping, query.group.key);
@@ -1298,6 +1389,7 @@ function providerOver(
 			const column = mapping.columns[key];
 			if (!column) invalid(`"${key}" has no column in the table.`);
 			changes[mapping.property[key] as string] = toColumn(column, value);
+			withFolded(changes, mapping.folded, set, [key]);
 		}
 		for (const [key, delta] of Object.entries(deltas)) {
 			const column = mapping.columns[key];
@@ -1322,10 +1414,18 @@ function providerOver(
 		count: (context, query = {}) =>
 			guarded(context, "count", async () => {
 				const mapping = mappingOf(settings, context);
+				const searched = new Set<string>();
+				const matching = whereOf(
+					mapping,
+					context,
+					{ ...query, limit: undefined },
+					searched,
+				);
+				await assertFilled(settings.filled, exec, context, mapping, searched);
 				const [found] = await exec
 					.select({ total: sql<number>`count(*)` })
 					.from(mapping.table)
-					.where(whereOf(mapping, context, { ...query, limit: undefined }));
+					.where(matching);
 				return Number(found?.total ?? 0);
 			}),
 		insert: (context, data) =>
@@ -1614,6 +1714,26 @@ function providerOver(
 				throw notFound(context, id);
 			}),
 		transaction: hooks.transaction,
+		fillText: async (context, options) => {
+			const mapping = mappingOf(settings, context);
+			if (Object.keys(mapping.folded).length === 0) return undefined;
+			return fillFolded(
+				{
+					context,
+					mapping,
+					dialect: settings.dialect,
+					// Each step in a turn of its own, so that other calls go on.
+					run: (work) => guarded(context, "fillText", work),
+					equals: (column, value) =>
+						isMissing(value)
+							? isNull(column)
+							: exactly(mapping, column, toColumn(column, value)),
+					after: (id) => compare(mapping, columnOf(mapping, "id"), ">", id),
+					byId: collate(mapping, columnOf(mapping, "id")),
+				},
+				options,
+			);
+		},
 	};
 }
 
@@ -1629,13 +1749,18 @@ function replacingExpired(
 	dialect: DdlDialect,
 ): Record<string, unknown> {
 	const set: Record<string, unknown> = {};
-	for (const [dataKey, column] of Object.entries(mapping.columns)) {
-		const key = mapping.property[dataKey] as string;
-		if (key === "id") continue;
+	const replace = (key: string, column: Column) => {
 		const kept = Object.hasOwn(changes, key) ? changes[key] : column;
 		set[key] =
 			sql`CASE WHEN ${fresh} THEN ${kept} ELSE excluded.${sql.identifier(columnNameOf(column, dialect))} END`;
+	};
+	for (const [dataKey, column] of Object.entries(mapping.columns)) {
+		const key = mapping.property[dataKey] as string;
+		if (key === "id") continue;
+		replace(key, column);
 	}
+	for (const { property, column } of Object.values(mapping.folded))
+		replace(property, column);
 	return set;
 }
 
@@ -1873,7 +1998,7 @@ function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
 function singleConnection(
 	settings: Settings,
 	db: Executor,
-): { readonly provider: IRepositoryProvider; readonly turn: Turn } {
+): { readonly provider: Over; readonly turn: Turn } {
 	const connection = manualConnection(db);
 	// Where the runtime cannot tell who asks, that wait would have no end.
 	const turns = tellsPlaces()
@@ -1971,6 +2096,7 @@ export function drizzleProvider(
 		tables,
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
 		mappings: new WeakMap(),
+		filled: new WeakMap(),
 		json: jsonReaderOf(db),
 		dialect: (db as Executor).dialect,
 	};

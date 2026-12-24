@@ -467,6 +467,7 @@ export type {
 	RepositoryQuery,
 	RepositoryRange,
 	RepositoryScans,
+	RepositoryText,
 	RepositoryWalkOptions,
 	RepositoryWalkPage,
 	RepositoryWalkResult,

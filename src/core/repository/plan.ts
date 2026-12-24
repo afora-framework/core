@@ -34,7 +34,9 @@ const SCAN: RepositoryPlan = Object.freeze({ access: "scan" });
  * `orderBy` is the first order of the query (when it has one), gives
  * `index`: the one with the most keys; on a tie, one ordered by a key the
  * query asks a range of, then the first declared. An index with no `where`
- * keys serves only a range of the key it is ordered by. The rest is a `scan`.
+ * keys serves only a range of the key it is ordered by, or the start of the
+ * text of its `startsWith`. `contains` filters what other conditions reach.
+ * The rest is a `scan`.
  *
  * The branches of an `or` filter what the other conditions reach. When those
  * reach nothing by themselves, each branch is planned along with them: one
@@ -55,7 +57,8 @@ export function planQuery(
 	// Without its indexes, such a provider filters by an operator only what
 	// an id or a unique key finds.
 	const filtered =
-		(where?.any?.length ?? 0) > 0 || all.some(([, { kind }]) => kind === "not");
+		(where?.any?.length ?? 0) > 0 ||
+		all.some(([, { kind }]) => kind === "not" || kind === "text");
 	if (given.ranges === "none" && filtered) {
 		return planAll({ unique: given.unique }, all, first);
 	}
@@ -82,10 +85,17 @@ function planAll(
 ): RepositoryPlan {
 	const looked = new Set<string>();
 	const equal = new Set<string>();
+	// What an index serves by the order of a key: of its values, or of their folded text.
 	const ranged = new Set<string>();
-	for (const [key, { kind }] of conditions) {
+	const started = new Set<string>();
+	for (const [key, condition] of conditions) {
+		const { kind } = condition;
 		if (kind === "range") ranged.add(key);
-		else if (kind !== "not") {
+		else if (kind === "text") {
+			if (condition.match === "startsWith") {
+				(condition.exact ? ranged : started).add(key);
+			}
+		} else if (kind !== "not") {
 			looked.add(key);
 			if (kind !== "in") equal.add(key);
 		}
@@ -93,15 +103,20 @@ function planAll(
 	if (looked.has("id")) return ID;
 	if (repository.unique.some((key) => looked.has(key))) return UNIQUE;
 	let best: { readonly name: string; readonly rank: number } | undefined;
-	for (const [name, { where, orderBy }] of Object.entries(
+	for (const [name, { where, orderBy, startsWith }] of Object.entries(
 		repository.indexes ?? {},
 	)) {
-		const inOrder = orderBy !== undefined && ranged.has(orderBy);
+		const inOrder =
+			(orderBy !== undefined && ranged.has(orderBy)) ||
+			(startsWith !== undefined && started.has(startsWith));
 		if (!where.every((key) => equal.has(key))) continue;
 		const served = repository.ranges === "indexed" && inOrder ? 1 : 0;
-		if (repository.ranges !== undefined && ranged.size > served) continue;
+		if (repository.ranges !== undefined && ranged.size + started.size > served)
+			continue;
 		if (where.length === 0 && !inOrder) continue;
-		if (first !== undefined && orderBy !== first) continue;
+		// The rows a text starts are sorted once found, by that same key.
+		const order = orderBy ?? (inOrder ? startsWith : undefined);
+		if (first !== undefined && order !== first) continue;
 		const rank = where.length * 2 + (inOrder ? 1 : 0);
 		if (best === undefined || rank > best.rank) best = { name, rank };
 	}

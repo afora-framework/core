@@ -47,8 +47,19 @@ export interface RepositoryNot<Value> {
 }
 
 /**
- * The operators a key of type `Value` takes: `not` for a scalar, and a range
- * for a number or a text of no fixed values.
+ * A text the value starts with, or holds anywhere, regardless of case and
+ * accents, for a key in the option `text` of the repository. With `exact` it is
+ * compared as it is stored, on any key.
+ *
+ * @experimental
+ */
+export type RepositoryText =
+	| { readonly startsWith: string; readonly exact?: boolean }
+	| { readonly contains: string; readonly exact?: boolean };
+
+/**
+ * The operators a key of type `Value` takes: `not` for a scalar, a range for a
+ * number or a text of no fixed values, and a search for such a text.
  */
 type OperatorsOf<Value> = [Value] extends [string | number | bigint | boolean]
 	? [Value] extends [number | bigint]
@@ -57,7 +68,9 @@ type OperatorsOf<Value> = [Value] extends [string | number | bigint | boolean]
 				| (number extends Value ? RepositoryRange<Value> : never)
 		: string extends Value
 			? // A date with a time is a text to the types, and may be compared with a `Date`.
-				RepositoryNot<Value | Date> | RepositoryRange<Value | Date>
+					| RepositoryNot<Value | Date>
+					| RepositoryRange<Value | Date>
+					| RepositoryText
 			: RepositoryNot<Value>
 	: never;
 
@@ -179,16 +192,24 @@ export interface ProviderQuery extends RepositoryQuery {
 /**
  * An access pattern a repository declares: queries whose `where` holds every
  * key of `where` by equality, and whose first order (if any) is `orderBy`. It
- * serves a range of `orderBy` too.
+ * serves a range of `orderBy` too, and the start of `startsWith`.
  */
 export interface RepositoryIndex<Key extends string = string> {
 	/**
 	 * The keys the query matches by equality; empty for an index that only
-	 * serves ranges of its `orderBy`.
+	 * serves ranges of its `orderBy`, or its `startsWith`.
 	 */
 	readonly where: readonly Key[];
 	/** The scalar key the rows are read in order of. */
 	readonly orderBy?: Key;
+	/**
+	 * A key of the option `text` of the repository: the index is in the order
+	 * of its folded text, and finds the rows whose value starts with one. It
+	 * does not go with `orderBy`.
+	 *
+	 * @experimental
+	 */
+	readonly startsWith?: Key;
 }
 
 /**
@@ -351,7 +372,8 @@ export type ProviderDescription =
 export interface ProviderCapabilities {
 	/**
 	 * The operators of `where` the provider serves besides equality and `in`:
-	 * `"gt"`, `"gte"`, `"lt"`, `"lte"`, `"not"` and `"or"`. A query with any other is refused
+	 * `"gt"`, `"gte"`, `"lt"`, `"lte"`, `"not"`, `"or"`, `"startsWith"` and
+	 * `"contains"`. A query with any other is refused
 	 * with `InvalidRepositoryQuery` before the provider is called. A provider
 	 * reads them with `parseWhere`, or leaves its rows to `rowMatcherOf`.
 	 */

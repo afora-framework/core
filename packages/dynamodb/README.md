@@ -1,6 +1,6 @@
 # @afora/dynamodb
 
-A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality, `in` and [ranges](#ranges), `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, declared indexes served from GSIs, expected versions, atomic increments, records that expire and [tenants](#tenants), and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
+A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality, `in` [ranges](#ranges) and [`startsWith`](#text), `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, declared indexes served from GSIs, expected versions, atomic increments, records that expire and [tenants](#tenants), and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
 
 ```bash
 bun add @afora/core typebox @afora/dynamodb @aws-sdk/client-dynamodb @aws-sdk/lib-dynamodb
@@ -191,6 +191,12 @@ Any other range throws `InvalidRepositoryQuery` before a request is sent, with t
 ### Or and not
 
 [`or` and `not`](../../docs/repositories.md#or-and-not) filter the items that `id`, a unique key or a declared index finds by the other conditions, so a page may read more items than it gives. Alone they throw `InvalidRepositoryQuery` before a request is sent: the branches of an `or` are not read one by one, so make one query for each and merge them in your code.
+
+### Text
+
+[`startsWith`](../../docs/repositories.md#text) is served by an index declared for it, `{ where: ["country"], startsWith: "name" }`: the sort key of its GSI holds the start of the folded text (200 characters), then the id. A search reads the items whose text starts so, in the partition of the `where` values, and orders and pages them in memory; one of few letters over many items reads them all. With `exact: true` it is a range of the `orderBy` of an index. Beside `id` or a unique key it filters what they find. Anything else, and `contains` anywhere, throws `InvalidRepositoryQuery` before a request is sent.
+
+An item written before the index was declared would be missed, so the first search of a table reads the partition of the repository until it finds one, and throws `InvalidRepositoryQuery` that names `app.migrate`. When there is none, or once `app.migrate({ mode: "apply" })` has written them, an item of its own says so (`S#["<repository name>",["text",...]]`), and no search reads the partition again. So run `app.migrate` after declaring the index, and again after the last instance of a version without it has stopped, or when it comes back after a version without it.
 
 ### Backfill
 

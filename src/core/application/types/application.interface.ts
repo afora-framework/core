@@ -1210,6 +1210,8 @@ export interface ApplicationDescription {
 						}
 					>
 				>;
+				/** The keys it searches regardless of case and accents; absent when it has none. @experimental */
+				readonly text?: readonly string[];
 				/** What it does with a query only a scan serves. */
 				readonly scans: RepositoryScans;
 				/** The names of the repositories of the entities its entity holds. */

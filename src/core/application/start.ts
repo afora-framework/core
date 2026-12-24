@@ -230,6 +230,12 @@ export function deferredProvider(
 			? counting.call(provider, context)
 			: undefined;
 	};
+	proxy.fillText = async (...args: unknown[]) => {
+		const { provider } = state;
+		if (!provider) real("fillText");
+		const fill = (provider as { readonly fillText?: unknown }).fillText;
+		return typeof fill === "function" ? fill.apply(provider, args) : undefined;
+	};
 	Object.defineProperty(proxy, "capabilities", {
 		get: () => state.provider?.capabilities,
 		enumerable: true,

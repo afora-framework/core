@@ -45,6 +45,8 @@ export interface RepositoryState {
 	readonly relations: ReadonlyMap<object, RepositoryState>;
 	/** Its declared indexes, normalized and frozen. */
 	readonly indexes: Readonly<Record<string, RepositoryIndex>>;
+	/** The keys whose folded text its provider keeps, frozen. */
+	readonly text: readonly string[];
 	/** What it does with a query only a scan serves. */
 	readonly scans: RepositoryScans;
 	/**
@@ -150,6 +152,7 @@ export function contextOf(state: RepositoryState): RepositoryContext {
 		name: state.name,
 		unique: state.entity[EntityUniqueKeys],
 		indexes: state.indexes,
+		...(state.text.length === 0 ? {} : { text: state.text }),
 		...(key === undefined ? {} : { expiry: Object.freeze({ key }) }),
 		...(schema === undefined ? {} : { schema }),
 		...(state.scope === undefined
@@ -193,6 +196,8 @@ export interface RepositoryInspection {
 	readonly actions: readonly string[];
 	readonly deletion: "hard" | "soft";
 	readonly indexes: Readonly<Record<string, RepositoryIndex>>;
+	/** The keys it searches regardless of case and accents. */
+	readonly text: readonly string[];
 	readonly scans: RepositoryScans;
 	readonly explicitProvider: boolean;
 	/** The provider, only when the repository declared it. */
@@ -225,6 +230,7 @@ export function inspectRepository(
 		actions: state.actions,
 		deletion: state.deletion,
 		indexes: state.indexes,
+		text: state.text,
 		scans: state.scans,
 		scope: state.scope,
 		explicitProvider: state.explicitProvider,

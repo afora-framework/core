@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 665 exports.
+Tier: stable. 666 exports.
 
 ### Access
 
@@ -2672,7 +2672,7 @@ The options of `increment`.
 
 An access pattern a repository declares: queries whose `where` holds every
 key of `where` by equality, and whose first order (if any) is `orderBy`. It
-serves a range of `orderBy` too.
+serves a range of `orderBy` too, and the start of `startsWith`.
 
 ### RepositoryInstance
 
@@ -2795,6 +2795,14 @@ the repository name.
 *interface* · tier: stable · `import type { RepositorySettings } from "@afora/core"`
 
 What `repositoryOf` takes.
+
+### RepositoryText
+
+*type* · tier: stable · `import type { RepositoryText } from "@afora/core"`
+
+A text the value starts with, or holds anywhere, regardless of case and
+accents, for a key in the option `text` of the repository. With `exact` it is
+compared as it is stored, on any key.
 
 ### RepositoryUniqueViolation
 
@@ -6128,7 +6136,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 125 exports.
+Tier: adapters. 128 exports.
 
 ### ApplicationDescription
 
@@ -6670,6 +6678,12 @@ The last stage: builds something concrete out of the operations.
 What a stage is, out of band: a name and JSON options, or opaque. `hooks`
 is `true` on a sink given hooks (code, which the description leaves out).
 
+### TextCondition
+
+*interface* · tier: adapters · `import type { TextCondition } from "@afora/core/adapters"`
+
+A text a value starts with, or holds anywhere.
+
 ### UseCaseDependencyDescription
 
 *interface* · tier: adapters · `import type { UseCaseDependencyDescription } from "@afora/core/adapters"`
@@ -6867,6 +6881,17 @@ A catalog of event policy factories, by name: what resolves
 `InvalidEventPolicy` for a function that is not a factory made by
 `eventPolicyOf` or for two with the same name.
 
+### foldText
+
+*const* · tier: adapters · `import { foldText } from "@afora/core/adapters"`
+
+`text` as a search compares it: lower case, without the accents of the
+Latin, Greek and Cyrillic letters (`"São João"` is `"sao joao"`), the same on
+every store since no database computes it. Every other mark stays, as it
+tells letters apart (`"が"` is not `"か"`), and so do digits, spaces and
+signs. A provider that keeps it beside a value (`RepositoryContext.text`)
+writes what this gives.
+
 ### httpOptionsIssue
 
 *function* · tier: adapters · `import { httpOptionsIssue } from "@afora/core/adapters"`
@@ -6944,6 +6969,14 @@ scalars is an operator when it is an object; for any other key an object is
 the value itself.
 
 **Throws** {
+
+### prefixRangeOf
+
+*function* · tier: adapters · `import { prefixRangeOf } from "@afora/core/adapters"`
+
+The texts that start with `prefix`, as a range by code point: from it to the
+first text after all of them, which has its last character raised. It has no
+upper end when no character can be.
 
 ### prepareQuery
 

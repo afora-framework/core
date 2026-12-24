@@ -11,7 +11,7 @@ import type { ContractRunner } from "./provider-contract";
 type Row = Record<string, unknown>;
 
 /** What the cases of the operators of `where` use of the provider contract. */
-interface QueryCases {
+export interface QueryCases {
 	readonly expect: ContractRunner["expect"];
 	readonly it: ContractRunner["it"];
 	readonly makeProvider: () =>

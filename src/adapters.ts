@@ -116,8 +116,10 @@ export {
 	type QueryOperator,
 	type RangeBound,
 	type RangeCondition,
+	type TextCondition,
 	type WhereReading,
 } from "./core/repository/conditions";
+export { foldText, prefixRangeOf } from "./core/repository/fold";
 export { providerDescriptionOf } from "./core/repository/provider";
 // For providers that filter, order and page rows themselves (document stores):
 // the same rules as `inMemoryProvider`.
