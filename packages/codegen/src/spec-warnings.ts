@@ -23,6 +23,7 @@ import {
 	rolesNotRead,
 	scopesWithoutRole,
 } from "./team-warnings";
+import { wideSearchesOf } from "./text";
 import { unknownHandledOf } from "./try";
 import { unverifiedOutputs } from "./verify-email";
 import { optionalBoundsOf } from "./where-operators";
@@ -434,6 +435,7 @@ export function warningsOf(
 				...rolesNotRead(scope),
 				...unknownHandledOf(scope),
 				...optionalBoundsOf(scope),
+				...wideSearchesOf(scope),
 				...jsonConditionsOf(scope),
 			);
 		}

@@ -46,7 +46,17 @@ export function listSearchOf(
 	) {
 		return target.unavailable("the option search must be a list of keys");
 	}
-	const text = inspectRepository(target.repository)?.text ?? [];
+	const { text = [], provider } = inspectRepository(target.repository) ?? {};
+	// One made as an application starts says what it serves only then.
+	const { capabilities } = provider ?? {};
+	if (
+		capabilities !== undefined &&
+		!capabilities.operators?.includes("contains")
+	) {
+		target.unavailable(
+			"the provider of the repository does not search inside a text (capabilities.operators has no contains), which the option search needs",
+		);
+	}
 	const keys = new Set<string>();
 	for (const name of search as readonly string[]) {
 		const { key, sensitive } = target.field(name);

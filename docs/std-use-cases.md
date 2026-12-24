@@ -563,7 +563,7 @@ The input gets an optional `q` of at most 200 characters, and the page has the e
 
 A key that is sensitive, is not in `text`, or is already matched by `where`, `owner` or the scope throws `UseCaseUnavailable` when the use case is declared, and so does a `where` or a `filter` on a key named `q`. An entity with a key named `or` takes one key to search, which `filter` does not name.
 
-No index serves a search: it reads every entity that `where` and `owner` leave, so declare an [index](repositories.md#indexes) for those. `@afora/dynamodb` does not search inside a text, and refuses a call with a `q` before it reads.
+No index serves a search: it reads every entity that `where` and `owner` leave, so declare an [index](repositories.md#indexes) for those. A provider that does not search inside a text, as `@afora/dynamodb`, is refused when the use case is declared or, when it is only made as the application starts, by a call with a `q`, before it reads.
 
 <!-- card: list-by-key | keywords: list, pagination, page, limit, offset, maxLimit, where, filter, children of, path parameter, orderBy, total | names: Posts=repository, ListAuthorPosts=useCase -->
 `list` answers `{ items, total, limit, offset }`. A `limit` under 0 or above `maxLimit` (100 by default) is a 400, and so is an `offset` under 0 or above 9007199254740991 (`Number.MAX_SAFE_INTEGER`). Each `where` key is a required input key, so it can be a path parameter.

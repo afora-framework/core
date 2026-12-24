@@ -220,3 +220,27 @@ export function checkListSearch(search: unknown, check: SearchCheck): void {
 		);
 	}
 }
+
+/**
+ * `search_reads_all`: a `list` with `search` over a repository without a
+ * scope, and with no `where` nor `owner`. No index serves a search, so each
+ * call with a text reads every row.
+ */
+export function wideSearchesOf(scope: Scope): SpecIssue[] {
+	const warnings: SpecIssue[] = [];
+	for (const { kind, spec, name } of scope.decls.values()) {
+		if (kind !== "useCase" || spec.generic !== "list") continue;
+		const { options } = spec;
+		if (!isObject(options) || !Array.isArray(options.search)) continue;
+		if (options.owner !== undefined || stringsOf(options.where).length > 0)
+			continue;
+		const repository = scope.decls.get(String(spec.repository));
+		if (scopeOfRepository(repository) !== undefined) continue;
+		warnings.push({
+			path: ["useCases", name, "options", "search"],
+			code: "search_reads_all",
+			message: `No index serves a search, so each call of "${name}" with a "q" reads every row of "${spec.repository}". Narrow it with "where", "owner" or the "scope" of the repository, unless the table stays small.`,
+		});
+	}
+	return warnings;
+}

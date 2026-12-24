@@ -235,5 +235,15 @@ describe("list with search", () => {
 			);
 		}
 		expect(reason({ search: ["name"] }, Odds)).toBe("");
+		// A provider that says it does not search inside a text is told at once;
+		// one that says nothing yet is asked when the use case runs.
+		const { capabilities, ...rest } = inMemoryProvider();
+		const over = (given: object) =>
+			reason({ search: ["name"] }, citiesOf(given as never));
+		for (const operators of [undefined, ["startsWith"]])
+			expect(
+				over({ ...rest, capabilities: { ...capabilities, operators } }),
+			).toContain("does not search inside a text");
+		expect(over({ ...rest, capabilities: undefined })).toBe("");
 	});
 });

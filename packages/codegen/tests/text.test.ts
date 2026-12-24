@@ -387,4 +387,25 @@ describe("text without case and accents in a spec", () => {
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]?.message).toContain('"search": ["name"]');
 	});
+
+	test("warns of a search that nothing narrows (#660)", () => {
+		const warned = (given: Parameters<typeof atlas>[0]) =>
+			specWarnings(atlas(given))
+				.filter(({ code }) => code === "search_reads_all")
+				.map(({ path }) => path.join("."));
+		const search = ["name"];
+		expect(warned({ list: { search } })).toEqual([
+			"useCases.ListCities.options.search",
+		]);
+		for (const given of [
+			{ list: {} },
+			{ list: { search, where: ["country"] } },
+			{ list: { search, owner: { context: "userId" } } },
+			{
+				list: { search },
+				repository: { scope: { key: "country", context: "country" } },
+			},
+		])
+			expect(warned(given)).toEqual([]);
+	});
 });
