@@ -17,7 +17,7 @@ import type { AnyRepository } from "../../core/repository/types/repository.inter
 import { isPlain } from "../../core/use-case/steps/references";
 import { useCaseTargetOf } from "../../core/use-case/target";
 import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interface";
-import { isNotFound } from "./auth";
+import { isNotFound } from "./session-store";
 import type { Options } from "./shared";
 import { propertyNameOf } from "./verified";
 

@@ -382,7 +382,7 @@ const Account = commandOf({
 
 ## Tokens and sessions
 
-**Partly experimental.** `jwtOf`, its options and `InvalidJwtOptions` are stable and come from `@afora/core/adapters`: the signer, the verifier and the `authenticator` follow the compatibility policy (see [API tiers](api-tiers.md)). The ready-made sessions built on them, `login`, `refresh` and `logout` with `StdTokenOptions`, are marked **Experimental** where they are described and may change in any release.
+**Stable.** `jwtOf`, its options and `InvalidJwtOptions` come from `@afora/core/adapters`: the signer, the verifier and the `authenticator` follow the compatibility policy. So do the ready-made sessions built on them, since 27.2.0-beta.5: `login`, `refresh` and `logout` with `token` (`StdTokenOptions`) and `sessions`, and the record plugin `session`. [Sessions that are stable](api-tiers.md#sessions-that-are-stable) lists what that covers; what is not covered says **Experimental** where it is described.
 
 afora ships one ready-made way to authenticate: JSON Web Tokens signed with a shared secret (HMAC), on Web Crypto, so the same code runs on Bun, Node and Workers. It is three pieces that share one set of options.
 
@@ -580,7 +580,7 @@ hono({}, { authenticator: jwt.authenticator() });
 
 ### Sessions per device
 
-**Experimental.** `token.versionFrom` ends every session of an entity at once. To end one device and not the others, and to use each refresh token once without logging the other devices out, give `login`, `refresh` and `logout` a sessions repository: `sessions`, a repository of an entity with the `session` record plugin (`subject`, the id of who logged in, and `generation`), with the actions `create`, `findById`, `increment` and `delete`.
+`token.versionFrom` ends every session of an entity at once. To end one device and not the others, and to use each refresh token once without logging the other devices out, give `login`, `refresh` and `logout` a sessions repository: `sessions`, a repository of an entity with the `session` record plugin (`subject`, the id of who logged in, and `generation`), with the actions `create`, `findById`, `increment` and `delete`.
 
 ```ts
 import { blueprintOf, commandOf, entityOf, repositoryOf } from "@afora/core";
@@ -649,16 +649,172 @@ const Auth = commandOf({
 });
 ```
 
-- **One session per login.** Each `login` stores a session for the entity, at generation 0, and its refresh token carries the session (`sid`), the generation (`gen`) and an id of its own (`jti`). Nothing else of the session or the entity goes into the token.
+- **One session per login.** Each `login` stores a session for the entity, at generation 0, and its refresh token carries the session (`sid`), the generation (`gen`) and an id of its own (`jti`). The access token carries `sid` alone, so that [the use cases of a caller](#the-sessions-of-a-caller) know which session calls: `token.claims` cannot then name `sid`. Nothing else of the session goes into a token.
 - **Each refresh token is used once.** `refresh` reads the session the token names, and accepts the token only when the session belongs to its subject and is at the generation the token carries. It then adds 1 to the generation with `increment` and issues the new refresh token with the new value. A refresh on one device leaves the sessions of the other devices as they were.
-- **A reuse ends the session.** A refresh token of an older generation is one that was already used: a copy of it was stolen, or replayed. `refresh` then deletes the session, so every refresh token of it, the newest one included, is refused with `UseCaseInvalidCredentials` (401). Two refreshes of the same token at the same moment count as a reuse too: the generation is compared after the increment, and only the refresh that took it from the generation the token carries to the next is accepted; the other finds a generation it did not expect and deletes the session, so the winner's new token is refused as well. There is no grace window: two tabs that refresh at once log that device out (as the OAuth 2.0 security best current practice advises for refresh token rotation).
+- **A reuse ends the session.** A refresh token of an older generation is one that was already used: a copy of it was stolen, or replayed. `refresh` then deletes the session, so every refresh token of it, the newest one included, is refused with `UseCaseInvalidCredentials` (401). Two refreshes of the same token at the same moment count as a reuse too: the generation is compared after the increment, and only the refresh that took it from the generation the token carries to the next is accepted; the other finds a generation it did not expect and deletes the session, so the winner's new token is refused as well. There is no grace window: two tabs that refresh at once log that device out (as the OAuth 2.0 security best current practice advises for refresh token rotation). So does a client that sends a refresh token again because the answer was lost on the way: its person logs in again.
 - **The one use holds on every provider.** It rests on `increment`, which each provider does in one atomic write and which gives back the value it stored: the in-memory provider runs writes one at a time, drizzle runs one `UPDATE ... SET generation = generation + 1 ... RETURNING`, and DynamoDB one `UpdateItem` with `ReturnValues: ALL_NEW`. Of any number of concurrent refreshes of one token, at most one gets the generation that is accepted.
-- **No input of an `update` sets the generation.** `generation` is sensitive: the standard `update` never takes it, so one over an entity with no other change key is refused when it is declared, and responses mask it. If anything besides these use cases writes the sessions, such as an `update` of the name of a device, make their entity `versioned`: a repository stores the whole entity, so a write that read the session before a refresh would put the generation back, and `versioned` refuses it (`RepositoryConcurrencyConflict`).
+- **The end stands in a transaction too.** In a command with `transaction: true`, `refresh` with `sessions` runs outside of it: each of its writes is atomic, and a refusal would otherwise roll back the end of the session. Run it as an operation of a command, not inside a use case of yours with a transaction. A class that extends it runs in the transaction, all of it, since what it adds may count on one: a refusal then rolls the end of the session back too.
+- **No input of an `update` sets the generation, nor the subject.** An entity that lists `subject` in its `change` is refused at declaration. `generation` is sensitive: the standard `update` never takes it, so one over an entity with no other change key is refused when it is declared, and responses mask it. If anything besides these use cases writes the sessions, such as an `update` of the name of a device, make their entity `versioned`: a repository stores the whole entity, so a write that read the session before a refresh would put the generation back, and `versioned` refuses it (`RepositoryConcurrencyConflict`).
 - **`logout` ends its session only.** With `sessions` its input is `{ refreshToken }` (from the body, or from a cookie with `route.cookie`), and it needs no caller, so it works after the access token expired. It verifies the token as the `login` and `refresh` of the same sessions repository sign them, and deletes the session it names. A token that does not verify, or names no session of its subject, changes nothing and still gets the empty tokens. A `logout` run in a process that declares no `login` or `refresh` of the same entity and sessions repository has nothing to verify the token by, and throws `UseCaseUnavailable`. Give the refresh cookie a `path` that covers both `refresh` and `logout` (`/auth` above).
 - **With `token.versionFrom` as well**, `refresh` checks both: the version against the entity and the generation against the session. The version stays the way to end every session at once (`changePassword`, a log out everywhere, a role taken away). `token.rotate` cannot go with `sessions`: rotating the version would end the sessions of the other devices again.
 - **A refresh token of a session goes through `sessions` only.** A `refresh` of the same entity declared without `sessions` refuses a refresh token that names a session, as it refuses one it cannot verify, so that a token is never used past its one use or after its session ended.
 
 `sessions` without `token.refresh`, with `token.rotate`, or naming a repository without the `session` plugin or one of the four actions throws `UseCaseUnavailable` when the use case is declared. A session that is never refreshed lives until `expires`; expired rows stay in the database until you delete them. Each refresh costs one read and one atomic write on the sessions repository. Without `sessions` nothing changes: the same claims, the same steps, and `logout` takes no input.
+
+### The sessions of a caller
+
+**Experimental.** Three standard use cases, over the sessions repository itself, show a person where they are signed in and end what they choose: `sessionList`, `sessionRevoke` and `sessionRevokeAll`.
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	repositoryOf,
+} from "@afora/core";
+import { hono } from "@afora/hono";
+
+class Person extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text })),
+	{ plugins: (ctx) => [ctx.authenticatable] },
+) {}
+const People = repositoryOf({
+	entity: Person,
+	provider: inMemoryProvider(),
+	actions: ["findByEmail"],
+});
+
+class SignIn extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "SignIn",
+		plugins: (ctx) => [ctx.session, ctx.sessionDevice],
+		expires: { after: { days: 30 } },
+	},
+) {}
+const SignIns = repositoryOf({
+	entity: SignIn,
+	provider: inMemoryProvider(),
+	actions: [
+		"create",
+		"findById",
+		"increment",
+		"delete",
+		"findPage", // sessionList
+		"findMany", // sessionRevokeAll
+	],
+});
+
+const mine = {
+	owner: { key: "subject", context: "userId" },
+	access: { context: { userId: "subject" } },
+} as const;
+
+const Signed = commandOf({
+	name: "Signed",
+	useCases: (ctx) => ({
+		login: ctx.login(People, {
+			token: {
+				secret: { env: "JWT_SECRET" },
+				refresh: { expiresIn: 60 * 60 * 24 * 30 },
+			},
+			sessions: SignIns,
+			device: { label: "context.userAgent" }, // and address, if you need it
+			route: { method: "post", path: "/login" },
+			access: { public: true },
+		}),
+		list: ctx.sessionList(SignIns, {
+			...mine,
+			route: { method: "get", path: "/sessions" },
+		}),
+		revoke: ctx.sessionRevoke(SignIns, {
+			...mine,
+			route: { method: "delete", path: "/sessions/{id}" },
+		}),
+		revokeAll: ctx.sessionRevokeAll(SignIns, {
+			...mine,
+			route: { method: "post", path: "/sessions/end" },
+		}),
+	}),
+});
+
+export const Api = outputOf({
+	name: "Api",
+	commands: [Signed],
+	pipe: [
+		hono({
+			auth: { jwt: { secret: { env: "JWT_SECRET" } } },
+			context: { headers: { userAgent: "user-agent" } },
+		}),
+	],
+});
+```
+
+- **`sessionList`** takes `{ limit?, offset? }` (100 at most) and answers `{ items, total, limit, offset }`, the last made first. An item is `{ id, createdAt, lastUsedAt, expiresAt, current }`, with `label` and `address` when the entity has the plugin `sessionDevice`. It never has a token, nor how many times one was used. `lastUsedAt` is the last write of the session: its login or its last refresh, and any write of yours. `current` marks the session of the access token that calls.
+- **`sessionRevoke`** takes `{ id }` and answers `{ done: true }`. A session of another account is a 404, the same as one that does not exist.
+- **`sessionRevokeAll`** ends them all and answers `{ revoked }`, how many. With `{ keepCurrent: true }` it keeps the one that calls. A caller with no session to keep gets a 403 and nothing ends: a token of a `login` without `sessions`, one issued before 27.2.0-beta.5, or a call in process.
+- **`owner: { key: "subject", context }` is required,** so none of the three can be declared for the sessions of everyone. With a [`scope`](repositories.md#tenants) in the repository, they stay in the tenant of the call too.
+- **A session that ended reaches no other.** An access token lives until it expires, but these three refuse one whose session is gone (401). An [API key](#api-keys) has no sessions, and gets a 403.
+- **`expires` is required by `sessionList`.** Every read leaves out a session past its date, and no refresh works on it. Give it the life of the refresh token at least. Removing the rows for good is up to the [database](entities.md#records-that-expire).
+- **Declare an index on `subject`,** `indexes: { bySubject: { where: ["subject"], orderBy: "createdAt" } }` on the repository of the sessions ([Indexes](repositories.md#indexes)): the list and the end of all the sessions ask by it, and without one a store reads every session to answer.
+
+**What a session keeps of the device.** `device` of `login` and `emailLinkFinish` names the context keys that hold the user agent (`label`) and the address (`address`) of the caller, which the sink fills. Neither is kept unless you name it. The plugin `sessionDevice` adds the two optional keys: only an application that wants them gets the columns. They are written at the login; a refresh does not change them. Both come from the request, so anyone can write anything in them: control and invisible characters are removed, and the rest is cut at 200 and 64 characters. Show them as text, escaped as any other, and decide nothing on them. An address is personal data: keep it only if you need it.
+
+**What ends a session, and what does not:**
+
+| What happens                                             | Refresh tokens issued before                                                     | The stored sessions       |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------- |
+| `logout`, `sessionRevoke`                                | that session no longer refreshes                                                 | that one is deleted       |
+| `sessionRevokeAll`                                       | none refreshes, but the one kept                                                 | deleted, but the one kept |
+| `changePassword` with `sessions`                         | none refreshes                                                                   | all deleted               |
+| `changePassword` with `token.versionFrom` only           | none refreshes                                                                   | stay in the list          |
+| `changePassword` with neither                            | **still refresh**                                                                | stay                      |
+| `passwordResetFinish`, which needs `token.versionFrom`   | none refreshes                                                                   | deleted with `sessions`   |
+| `changeEmail` and `emailVerifyFinish`                    | still refresh                                                                    | stay                      |
+| An API key made or revoked                               | no change                                                                        | no change                 |
+| A refresh token used twice                               | that session no longer refreshes                                                 | that one is deleted       |
+
+- **Give `sessions` to `changePassword` and `passwordResetFinish`** when a person can see their sessions: the repository then needs `findMany` and `delete`. With `token.versionFrom` as well, a login with the old password that is in progress meanwhile is refused at its first refresh; without it, that session stays.
+- **An access token issued before lives until it expires,** 15 minutes by default, whatever ended its session. [`auth.check`](#checking-the-token-on-each-request) compares the token version, so it stops at once what a new password ended, and does not see that one session was revoked. Keep `expiresIn` short.
+
+<!-- card: signed-in-devices | keywords: devices, signed in, sign out everywhere, log out all, revoke, end session, user agent, sessionList, sessionRevoke | names: Device=entity, Devices=repository, Sessions=useCase, EndSession=useCase, EndSessions=useCase -->
+Give `login`, `refresh` and `logout` `"sessions": "Devices"` and a `token` with `refresh`. Input of `EndSessions`: `{ "keepCurrent"?: true }`.
+
+```json afora:partial
+{
+	"entities": {
+		"Device": {
+			"fields": {},
+			"plugins": ["session"],
+			"expires": { "after": { "days": 30 } }
+		}
+	},
+	"repositories": { "Devices": { "entity": "Device" } },
+	"useCases": {
+		"Sessions": {
+			"generic": "sessionList",
+			"repository": "Devices",
+			"options": { "owner": { "key": "subject", "context": "userId" } },
+			"access": { "context": { "userId": "subject" } }
+		},
+		"EndSession": {
+			"generic": "sessionRevoke",
+			"repository": "Devices",
+			"options": { "owner": { "key": "subject", "context": "userId" } },
+			"access": { "context": { "userId": "subject" } }
+		},
+		"EndSessions": {
+			"generic": "sessionRevokeAll",
+			"repository": "Devices",
+			"options": { "owner": { "key": "subject", "context": "userId" } },
+			"access": { "context": { "userId": "subject" } }
+		}
+	}
+}
+```
+<!-- /card -->
 
 ### A link sent by email
 
@@ -1171,11 +1327,11 @@ What the link and the code hold to:
 
 - **The answer does not say who has an account.** `emailVerifyStart` reads no account, as the [reset](#a-forgotten-password) does. `changeEmail` answers the same when another account has the new address: the job sends nothing there.
 - **Each works once, for a limited time, and only the last one asked for works.** The database has the SHA-256 of the token or of the code, and no job, log or span has either. A link of a verification does nothing in a change nor in a reset. The refusal is always the same 401 (`UseCaseInvalidCredentials`).
-- **What changed since ends them.** The link of a verification is of the address it was sent to. That of a change ends when the address or the password of the account changes from what they were when it was asked for: whoever did not ask for the change cancels it with a new password, also before its message was sent.
+- **What changed since ends them.** The link of a verification is of the address it was sent to. That of a change ends when the address or the password of the account changes from what they were when it was asked for: whoever did not ask for the change cancels it with a new password, set by `changePassword` or by a [reset](#a-forgotten-password), also before its message was sent. The notice to the current address names both. With a stolen access token, someone could keep `changePassword` at its 429 with wrong guesses: the reset by email still works then, and cancels the change.
 - **The new address is compared again when it is written.** If another account took it meanwhile, the change is refused and the old address stays.
 - **No other write undoes it.** An `update` or a `changePassword` that read the account before gets a 409 (`RepositoryConcurrencyConflict`), and does not put the old address back.
 - **`changeEmail` counts wrong passwords by account.** They count whatever the new address is, with the same `max` and `window` as its requests. A right password is not counted. Its `max` is 10 at most, in 15 minutes at least, since each request may send a code.
-- **A code is short, so its tries are few.** With `code: true` in `emailVerifySend` and in `emailVerifyFinish`, the message has six digits. `emailVerifyFinish` then needs `attempts` by `"email"`, with a `max` of 10 at most and a `window` of 15 minutes at least, and a code lives an hour at most. A try is compared with the code of one account, however many asked for the same address. Prefer the link where you can: its token cannot be guessed.
+- **A code is short, so its tries are few.** With `code: true` in `emailVerifySend` and in `emailVerifyFinish`, the message has six digits. `emailVerifyFinish` then needs `attempts` by `"email"`, with a `max` of 10 at most and a `window` of 15 minutes at least, and a code lives an hour at most. A try is compared with the code of one account, however many asked for the same address. Prefer the link where you can: its token cannot be guessed. And whoever knows an address can use up its tries: the codes of that address are then refused with a 429 until the window ends, also the right one. A link takes no `attempts`, so nobody can block it.
 - **A code needs a counter that all instances share.** The default one is [in the memory of each process](#limiting-attempts), so with N instances N times as many codes can be tried. And six digits have a million values: whoever can read the database can find a code from its digest while it lives, which they cannot do with the token of a link.
 - **Only these use cases write the key.** An input that takes `emailVerifiedAt` is refused at declaration: leave it out with `omit`. So is an entity with `email` in its `change`, whose address an update could replace. A method of yours that sets `email` must clear `emailVerifiedAt` too.
 
@@ -1186,14 +1342,14 @@ What the link and the code hold to:
 | `job`                          | start and `changeEmail` | the job of the application that runs `emailVerifySend`                                                                                      |
 | `expiresIn`                    | start and `changeEmail` | the life of the link: `{ days: 1 }` by default and 7 days at most for a verification, `{ hours: 1 }` and 1 day at most for a change          |
 | `attempts`                     | start, `changeEmail`, and finish with `code` | required, by `"email"`: how many requests, or tries, are answered in a window of time                                  |
-| `owner`                        | `changeEmail`           | `{ key: "id", context }`: the account is the caller                                                                                         |
+| `owner`                        | `changeEmail`           | required, `{ key: "id", context }`: the account is the caller                                                                                         |
 | `links`                        | send and finish         | a repository of an entity with the plugin `accountLink`, `versioned: true` and no other required key; the one of a reset will do             |
 | `code: true`                   | send and finish         | six digits in place of the link                                                                                                             |
 | `mail`, `url`                  | send                    | the mail service and the page, which `code` does not take                                                                                   |
 | `from`, `subject`, `text`      | send                    | the message; `text` has `{link}`, or `{code}`, where it goes                                                                                |
 | `noticeSubject`, `noticeText`  | send                    | the notice to the current address, which opens nothing                                                                                      |
 
-**What it does not do.** It says who reads the mailbox, not who made the account. Someone can register with the address of another person, who then opens the link: the account is verified, and whoever made it still has its password. Say in the message that an account they did not make must not be confirmed, and let its owner [reset the password](#a-forgotten-password), which ends the sessions opened before. It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration. Neither a [link to sign in](#a-link-sent-by-email) nor a reset marks the email as verified. A change of email ends no session.
+**What it does not do.** It says who reads the mailbox, not who made the account. Someone can register with the address of another person, who then opens the link: the account is verified, and whoever made it still has its password. Say in the message that an account they did not make must not be confirmed, and let its owner [reset the password](#a-forgotten-password), which ends the sessions opened before. It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration. Neither a [link to sign in](#a-link-sent-by-email) nor a reset marks the email as verified. A change of email ends [no session](#the-sessions-of-a-caller).
 
 <!-- card: verified-email | keywords: verify email, verified, confirm email, confirmation, emailVerifiedAt, code, change email, new email, activation, EmailNotVerified, 403 | names: User=entity, Link=entity, Users=repository, Links=repository, Register=useCase, StartVerify=useCase, SendVerify=useCase, FinishVerify=useCase -->
 A sink that serves `"access": { "verified": true }` needs `"auth": { "verified": { "repository": "Users" } }` beside its `jwt`. The page of `url` posts the `token` after its `#`. `changeEmail` takes a `job` too.
@@ -1403,17 +1559,21 @@ In `afora.json`, `attempts` is written the same in `options`: `"attempts": { "ma
 
 #### Wrong passwords of an account
 
-`changePassword` asks a caller who signed in for the current password. With `attempts: { max, window }`, and no `by`, it counts the wrong ones by account, whoever gives them, and answers the 429 past `max`:
+`changePassword` asks a caller who signed in for the current password. With `attempts: { max, window }`, and no `by`, it counts the wrong ones by account, whoever gives them, and answers the 429 past `max`. It then needs `owner`: the id comes from the input, and without it anyone who may call the use case could use up the attempts of someone else.
 
 ```json
 {
 	"generic": "changePassword",
 	"repository": "Customers",
-	"options": { "attempts": { "max": 5, "window": { "minutes": 15 } } }
+	"options": {
+		"owner": { "key": "id", "context": "userId" },
+		"attempts": { "max": 5, "window": { "minutes": 15 } }
+	},
+	"access": { "context": { "userId": "subject" } }
 }
 ```
 
-An attempt is counted before the password is checked and taken back when it is right, so a right one costs nothing. Without the option nothing is counted. `changeEmail` always counts them, with the `max` and the `window` of its own `attempts`.
+An attempt is counted before the password is checked and taken back when it is right, so a right one costs nothing. Without the option nothing is counted. `changeEmail` always counts them, with the `max` and the `window` of its own `attempts`, and always needs `owner`. Whoever holds an access token of the account can still use them up: its owner then sets a new password with a [reset by email](#a-forgotten-password).
 
 ### Checking the token on each request
 
@@ -1432,6 +1592,7 @@ An attempt is counted before the password is checked and taken back when it is r
 - **The repository is named.** The options are JSON, so `repository` is the name the application registers the repository under: an output served by an application (`app.outputs.Api.build()`) reads that repository, bound to the provider of the application. Outside an application, give it in the hooks of the sink, `hono(options, { repositories: { Members } })` (the other HTTP sinks take the same hook), which also comes first inside one. A name found in neither throws `InvalidOutputStage` when the output is built.
 - **It fails closed and says nothing.** An error of the read (the database is down, say) answers 401 too, with no word of the cause. A request with no token never reads the repository.
 - **Its repository cannot have a [`scope`](repositories.md#tenants).** The check reads before the call has a tenant, so every token would be refused: register another repository of the entity, without a scope, and name it.
+- **It does not read the sessions.** One ended by [`logout` or `sessionRevoke`](#the-sessions-of-a-caller) keeps its access token until it expires.
 - **It costs one read per request**, which short-lived access tokens exist to avoid: give it where a change must take effect at once. Without `auth.check` nothing is read. `mcpTools` refuses the option; check the token in an `authenticator` hook there.
 
 ## API keys

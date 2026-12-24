@@ -8,6 +8,10 @@
 - An application with a `provider` takes a command whose resource has options added by a formula: it was refused as written by hand (#655).
 - **Formulas and resources in `afora.json`.** An entity takes `formulas` and a command takes `resources`, checked by `check`, generated as `formulas` and `resourceOf`, and extracted back unchanged. `afora_spec_read` with `derived: true` gives them apart from what can be written back. `useCases` may be left out of a command with `resources`, so it is optional in the type `CommandSpec`. A spec with neither generates the same code. `@afora/core/experimental` has `formulaPlanOf`, `placeFormulas` and `withFormulaIndexes`, for tools that read what a formula gives. Experimental. See [Formulas and resources](docs/afora-json.md#formulas-and-resources) (#652).
 
+### Guarantees
+
+- [Guarantees by provider](docs/guarantees.md) says how each guarantee of afora ends in memory, on SQLite, on Postgres 17 and on DynamoDB, with calls at once and with processes that stop before a commit, after one or between two writes. The table is written by the run, and each check counts only when it finds a careless version of the same code broken. `guaranteesContract` and `runGuarantees`, of `@afora/core/testing`, run it over your provider, and `faultyProvider` stops a provider where a test asks. Experimental (#691).
+
 ### Repositories
 
 - `where` takes a range on a key that has an order: `{ where: { createdAt: { gte: from, lt: to } } }`, with `gt`, `gte`, `lt` and `lte`, on `findMany`, `findPage`, `findCursor`, `forEachPage`, `count`, `exists`, `explain` and the `where` of an `include`. Numbers compare by value, texts by code point and dates with a time in the form afora writes. A missing value is in no range, and an end that is `undefined` or `null` matches nothing. A key without an order (a boolean, an enum, an object), a sensitive key and an end of another type throw `InvalidRepositoryQuery` before anything is read. A date with a time that was stored in another form than UTC with milliseconds is ordered by its text: see [Ranges](docs/repositories.md#ranges) (#659).
@@ -40,6 +44,14 @@
 - **A verified email:** the record plugin `verifiable` adds the optional `emailVerifiedAt`, and `emailVerifyStart`, `emailVerifySend` and `emailVerifyFinish` set it with a link or a short code. `changeEmail` keeps the address of an account until the new one is verified, and counts wrong passwords by account. The entity of the accounts must be `versioned`. `register` takes `verify`, and `login` takes `verified`. An entity without the plugin has no new column. Experimental. See [A verified email](docs/auth.md#a-verified-email) (#667).
 - `changePassword` takes `attempts: { max, window }`, which counts the wrong passwords given for an account and answers a 429 past `max`. Without it nothing changes. Experimental (#667).
 - `access: { verified: true }` is for a caller whose email is verified; any other gets a 403, `EmailNotVerified`. The option `auth.verified` of the HTTP sinks names the repository of the accounts, and an authenticator may give `emailVerified`. Experimental (#667).
+- **The sessions of a caller:** `sessionList` shows where an account is signed in, `sessionRevoke` ends one session and `sessionRevokeAll` ends them all, or all but the one that calls. None gives a token, and a session of another account is a 404. `device` of `login` and `emailLinkFinish` keeps the user agent, and the address if you ask for it, with the record plugin `sessionDevice`. Experimental. See [The sessions of a caller](docs/auth.md#the-sessions-of-a-caller) (#669).
+- **The sessions of `login`, `refresh` and `logout` are stable:** the option `sessions`, the record plugin `session` and the option `token`. [Sessions that are stable](docs/api-tiers.md#sessions-that-are-stable) says what that covers (#669). What changed since they were experimental:
+  - `StdTokenOptions` is imported from `@afora/core`, no longer from `@afora/core/experimental`.
+  - The access token carries the session in the claim `sid`, and `token.claims` cannot name `sid` with `sessions`. It names `gen`, `jti`, and `sid` without `sessions`, as before.
+  - In a command with `transaction: true`, the session of a refresh token used again ends, though the refresh is refused. It was rolled back with the refusal.
+  - An entity cannot list `subject` of the plugin `session` in its `change`.
+- `changePassword` and `passwordResetFinish` take `sessions`, which ends every stored session of the account. Experimental (#669).
+- `changeEmail`, and `changePassword` with `attempts`, need `owner`, since they count the wrong passwords of the account the input names (#669).
 
 ### Running in a container (#680)
 - `healthCheckOf` and `readinessCheckOf`, and `"generic": "health"` and `"ready"` in `afora.json`: `GET /health` says the process is up; `GET /ready` asks each provider of the application, with a time limit, and answers 503 with the names of those that did not answer, never an error, an address or a credential. Both are public by default. See [Health and readiness](docs/std-use-cases.md#health-and-readiness).
