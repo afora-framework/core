@@ -941,8 +941,8 @@ const RepositoryDeclaration = Type.Object(
 				Type.Object(
 					{
 						where: Type.Array(Type.String(), {
-							minItems: 1,
-							description: "Keys the query matches by equality.",
+							description:
+								"Keys matched by equality; [] for a range of orderBy.",
 						}),
 						orderBy: Type.Optional(
 							Type.String({
@@ -1012,6 +1012,26 @@ const RepositoryDeclaration = Type.Object(
 		),
 	},
 	{ additionalProperties: false },
+);
+
+/** The input of a use case, whose keys may be the ends of a range of a `list` with `filter`. */
+const InputRef = Type.Union(
+	[
+		Type.String({ pattern: NAME }),
+		Type.Object(
+			{
+				fields: Type.Record(
+					Type.String({
+						pattern: "^[A-Za-z_$][A-Za-z0-9_$]*(\\.(gte?|lte?))?$",
+					}),
+					FieldRef,
+					{ additionalProperties: false },
+				),
+			},
+			{ additionalProperties: false },
+		),
+	],
+	{ description: 'A blueprint name, or { "fields": {...} }.' },
 );
 
 const Exception = Type.Object(
@@ -1765,7 +1785,7 @@ const GenericUseCaseDeclaration = Type.Object(
 		options: Type.Optional(
 			Type.Record(Type.String({ pattern: KEY }), Type.Unknown(), {
 				description:
-					'"errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); "attempts" for login, emailLinkStart, passwordResetStart, emailVerifyStart, changeEmail and an emailVerifyFinish of codes ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); "verified": true for login (403 until the email is proven) and "verify" for register ({ "job", "expiresIn"? }); those of emailLink*, passwordReset*, emailVerify*, changeEmail and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
+					'"errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "filter" (list: optional input keys, or { "key", "range": true }: "<key>.gt", ".gte", ".lt", ".lte"), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); "attempts" for login, emailLinkStart, passwordResetStart, emailVerifyStart, changeEmail and an emailVerifyFinish of codes ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); "verified": true for login (403 until the email is proven) and "verify" for register ({ "job", "expiresIn"? }); those of emailLink*, passwordReset*, emailVerify*, changeEmail and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
 			}),
 		),
 		description: Type.Optional(Type.String()),
@@ -1799,7 +1819,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 					"Only on a contract with an input version: it also takes that version as If-Match.",
 			}),
 		),
-		input: BlueprintRef,
+		input: InputRef,
 		response: Type.Union([BlueprintRef, FieldRef], {
 			description:
 				'A blueprint, or a list written as a field: "Article[]", { "type": "Article", "list": { "maxItems": 50 } } or { "fields": {...}, "list": true }. The use case then answers an array.',

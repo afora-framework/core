@@ -16,6 +16,7 @@ import {
 	repositoryOf,
 	useCaseOf,
 } from "../../index";
+import { parseWhere } from "./conditions";
 import { planQuery } from "./plan";
 
 class Entry extends entityOf(
@@ -80,8 +81,11 @@ describe("planQuery", () => {
 			byStatusDate: { where: ["status"], orderBy: "publishedAt" },
 		},
 	};
-	const plan = (query: Parameters<typeof planQuery>[1]) =>
-		planQuery(repository, query);
+	const plan = ({ where, orderBy }: ProviderQuery) =>
+		planQuery(repository, {
+			where: parseWhere(Entry, where),
+			...(orderBy === undefined ? {} : { orderBy }),
+		});
 
 	test("id and unique keys, by equality or in", () => {
 		expect(plan({ where: { id: "1", type: "a" } })).toEqual({ access: "id" });
@@ -133,9 +137,9 @@ describe("planQuery", () => {
 		});
 		expect(plan({ where: { owner: "x" } })).toEqual({ access: "scan" });
 		expect(plan({})).toEqual({ access: "scan" });
-		expect(planQuery({ unique: ["id"] }, { where: { a: 1 } })).toEqual({
-			access: "scan",
-		});
+		expect(
+			planQuery({ unique: ["id"] }, { where: parseWhere(Entry, { a: 1 }) }),
+		).toEqual({ access: "scan" });
 	});
 });
 

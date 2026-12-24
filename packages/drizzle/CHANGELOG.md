@@ -3,6 +3,10 @@
 ## Unreleased
 
 - Postgres: calls of `increment` with `create` that make the same row at once are all counted when the entity has another unique key too. Some were refused with `RepositoryUniqueViolation` before. Such a call sends an `INSERT ... ON CONFLICT DO NOTHING` before its upsert (#691).
+- `capabilities.operators` lists `gt`, `gte`, `lt` and `lte`: a range in a `where` is a comparison in SQL, on Postgres and SQLite. Texts compare by code point (`COLLATE "C"` on Postgres, `BINARY` on SQLite), whatever the collation of the column (#659).
+- `or` and `not` in a `where` are an `OR` and a `NOT` in SQL, with the condition of a tenant beside the `OR` (#661).
+- An integer column of Postgres takes a fraction in a `where` by equality: no row has it, where the query failed before (#661).
+- `drizzleTableOf` makes the index of a repository index with an empty `where` and an `orderBy` (#659).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

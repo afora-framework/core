@@ -266,6 +266,7 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 | `takesTokenKeys: true`                                          | `register`                                                                    | the input may take the keys a token is made from; only with an `access` that asks for `scopes`, see [Tokens and sessions](auth.md#tokens-and-sessions)                                                        |
 | `set: { ... }`                                                  | `publish`, `unpublish`, `archive`, `unarchive`                                | change keys set before the entity is stored, e.g. `{ status: "published" }`                                                                                                                                   |
 | `where: [key, ...]`                                             | `list`                                                                        | keys of the entity matched by equality: each becomes a required key of the input (a path parameter, for a route) and reaches `findPage` as a `where`, see [List by a key](#list-by-a-key)                     |
+| `filter: [key, { key, range: true }]`                            | `list`                                                                        | optional keys of the input the caller filters the page by, by equality or by a range, see [Filters](#filters)                                                                                                 |
 | `orderBy: [{ key, direction? }]`                                | `list`                                                                        | the order of the page; newest first (`createdAt` descending) by default                                                                                                                                       |
 | `maxLimit`                                                      | `list`                                                                        | the largest `limit` the input takes, 100 by default; a larger one is `InvalidUseCaseInput` (400, issue `invalid_value`), and the input schema (OpenAPI) says `maximum`                                        |
 | `before: ({ input, entity?, dependencies, context }) => input?` | the use cases that write (all but `get`, `list`, `login`)                     | runs before the write and may give back the input to go on with, see [Before and after](#before-and-after)                                                                                                    |
@@ -467,6 +468,43 @@ Each key is a required key of the input, so it can be a path parameter, and goes
 
 A key the entity lacks, one named twice, one that is optional (the input could leave it out), one that is sensitive or does not hold a scalar value (a list, a blueprint, an entity), and `limit` or `offset` throw `UseCaseUnavailable` when the use case is declared. When a declared index of the repository serves the `where` keys (and the owner key) with the first `orderBy` as its order, `describe()` names it as `generic.index` of the use case (`"byModule"` above), and `afora.json` leaves it out, since it follows from the declaration.
 
+### Filters
+
+`filter` names the keys the caller may filter by. Each is an optional input, and one that is left out asks nothing:
+
+<!-- docs:code context
+import { blueprintOf, commandOf, entityOf, repositoryOf } from "@afora/core";
+
+class Order extends entityOf(
+	blueprintOf((ctx) => ({
+		shopId: ctx.id,
+		status: ctx.enumOf(["open", "paid"]),
+		total: ctx.integer,
+	})),
+) {}
+const Orders = repositoryOf({ entity: Order, actions: ["findPage"] });
+commandOf({
+	name: "Shop",
+	useCases: (ctx) => {
+		/* block */
+		return {};
+	},
+});
+-->
+```ts
+ctx.list(Orders, {
+	where: ["shopId"],
+	filter: ["status", { key: "total", range: true }],
+});
+// GET /shops/{shopId}/orders?status=paid&total.gte=100&total.lt=500
+```
+
+A key is matched by equality, under its own name. `{ key, range: true }` takes a [range](repositories.md#ranges) instead, as `"<key>.gt"`, `"<key>.gte"`, `"<key>.lt"` and `"<key>.lte"`: flat keys, so they are query parameters as they are. An input the filters do not declare, such as `total.gte` for a key that is not in `filter`, is a 400, as is one of another type. An end takes any value of the type of the key, whatever its `min` and `max`; two lower or two upper ends together are refused by the repository.
+
+The keys of `where` and `owner` always hold: a filter only narrows what they give, and cannot name one of them, nor the key of the `scope` of the repository. A key that is sensitive or holds no scalar value, a range of a key without an order, one named twice, and `limit` or `offset` throw `UseCaseUnavailable` when the use case is declared.
+
+A filter by itself makes no index: with `scans: "reject"`, a call whose keys no [index](repositories.md#indexes) serves is refused, so declare one for the filters you expect.
+
 <!-- card: list-by-key | keywords: list, pagination, page, limit, offset, maxLimit, where, filter, children of, path parameter, orderBy, total | names: Posts=repository, ListAuthorPosts=useCase -->
 `list` answers `{ items, total, limit, offset }`. A `limit` under 0 or above `maxLimit` (100 by default) is a 400, and so is an `offset` under 0 or above 9007199254740991 (`Number.MAX_SAFE_INTEGER`). Each `where` key is a required input key, so it can be a path parameter.
 
@@ -660,7 +698,7 @@ A command registers the standard use cases it holds, under their names, so they 
 ## Limits
 
 - No pluralization: `ctx.list(Posts)` is `ListPost`; name it (`{ name: "ListPosts" }`).
-- `list` filters by `owner` and by the keys of `where`, all by equality, and pages by `offset`, at most `maxLimit` entities a page.
+- `list` filters by `owner` and by the keys of `where`, all by equality, and by the optional keys of [`filter`](#filters), and pages by `offset`, at most `maxLimit` entities a page.
 - `restore` does not follow `parents`: the children a soft delete reached stay deleted.
 - A key that holds an entity that may be absent, or a list of entities, is not taken by an input.
 - One behavior per property class: the input of a `Password` is always a plain password.
