@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Events
+
+- `eventOf(name, Entity, { payload, from, handler })` declares what an event carries: a blueprint, filled from the entity by key, by path or by a function. The payload is made and validated when the event is emitted, and one that does not fit throws `InvalidEventPayload`. `publishEvents` and `outboxEvents` send it as `payload`, with `entity: null`, and `$event` of a subscription reads it. `describe()`, `afora.json` and `afora_project` show it. An event without a payload is as before, and one stored before its payload was declared is still delivered. See [The payload of an event](docs/entities.md#the-payload-of-an-event) (#417).
+
 ### Running in a container (#680)
 
 - `healthCheckOf` and `readinessCheckOf`, and `"generic": "health"` and `"ready"` in `afora.json`: `GET /health` says the process is up; `GET /ready` asks each provider of the application, with a time limit, and answers 503 with the names of those that did not answer, never an error, an address or a credential. Both are public by default. See [Health and readiness](docs/std-use-cases.md#health-and-readiness).

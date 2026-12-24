@@ -420,6 +420,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) EventBrand": [
     "EventBrand: unique symbol",
   ],
+  "(internal) EventPayloadDescription": [
+    "export interface EventPayloadDescription { readonly ref?: string; readonly fields: FieldsDescription; readonly from?: Readonly<Record<string, string>> | "opaque"; }",
+  ],
   "(internal) EventPolicyDescription": [
     "export interface EventPolicyDescription { readonly kind: "policy"; readonly name: string; readonly options: EventPolicyOptions; }",
   ],
@@ -946,7 +949,7 @@ exports[`exports of the package and their declarations 1`] = `
     "RecordDerivedKeys: unique symbol",
   ],
   "(internal) RecordDescription": [
-    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly plugins: readonly RecordPluginDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
+    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly plugins: readonly RecordPluginDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
   ],
   "(internal) RecordInput": [
     "type RecordInput<Record extends AnyRecordClass> = ConstructorParameters<Record>[0] extends infer Input ? 0 extends 1 & Input ? object : Input : never;",
@@ -1806,7 +1809,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface EntityDuration { readonly days?: number; readonly hours?: number; readonly minutes?: number; readonly seconds?: number; }",
   ],
   "EntityEvent": [
-    "export interface EntityEvent<Entity = object> { readonly name: string; readonly entity: Entity; handle(context?: Partial<EventHandlerContext>): Promise<void>; }",
+    "export interface EntityEvent<Entity = object> { readonly name: string; readonly entity: Entity; readonly payload?: EventPayload; handle(context?: Partial<EventHandlerContext>): Promise<void>; }",
   ],
   "EntityEventReference": [
     "export type EntityEventReference = EventDefinition | readonly EventDefinition[] | (() => EventDefinition | readonly EventDefinition[]);",
@@ -1906,6 +1909,15 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "EventHandlerContext": [
     "export interface EventHandlerContext { readonly logger: ILogger; }",
+  ],
+  "EventPayload": [
+    "export type EventPayload = { readonly [key: string]: JsonValue; };",
+  ],
+  "EventPayloadHandlerContext": [
+    "export interface EventPayloadHandlerContext<Properties extends IBlueprintCollection> extends EventHandlerContext { readonly payload: RecordJson<Properties>; }",
+  ],
+  "EventPayloadOptions": [
+    "export interface EventPayloadOptions<Class extends AnyEntityClass, Properties extends IBlueprintCollection> { readonly payload: IBlueprint<Properties>; readonly from?: ((entity: InstanceType<Class>) => BlueprintInput<Properties>) | { readonly [Key in keyof Properties]?: string; }; readonly handler?: (entity: InstanceType<Class>, context: EventPayloadHandlerContext<Properties>) => Promise<void>; }",
   ],
   "EventPolicyFactory": [
     "export type EventPolicyFactory<Options extends object = EventPolicyOptions> = (options?: Options) => CommandEventHandler;",
@@ -2137,6 +2149,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "InvalidEnvironment": [
     "InvalidEnvironment: import("../../index.js").DeclaredExceptionClass<{ readonly keys: readonly string[]; }>",
+  ],
+  "InvalidEventPayload": [
+    "InvalidEventPayload: import("../../index.js").DeclaredExceptionClass<{ readonly key: string; readonly errors: readonly string[]; readonly issues: readonly Issue[]; }>",
   ],
   "InvalidEventPolicy": [
     "InvalidEventPolicy: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
@@ -2496,7 +2511,7 @@ exports[`exports of the package and their declarations 1`] = `
     "Publishable: IRecordPlugin<typeof PublishableRecord, "publishable">",
   ],
   "PublishedEvent": [
-    "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; }",
+    "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; readonly payload?: EventPayload; }",
   ],
   "PublisherNotBound": [
     "PublisherNotBound: import("../../index.js").DeclaredExceptionClass<{ readonly publisher: string; }>",
@@ -3251,6 +3266,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function environmentOf<Properties extends IBlueprintCollection>(blueprint: IBlueprint<Properties, boolean>, { source }?: EnvironmentOptions): IEnvironment<Properties>;",
   ],
   "eventOf": [
+    "export declare function eventOf<Class extends AnyEntityClass, Properties extends IBlueprintCollection>(name: string, entityClass: Class, options: EventPayloadOptions<Class, Properties>): EventDefinition;",
     "export declare function eventOf<Class extends AnyEntityClass>(name: string, entityClass: Class, handler?: (entity: InstanceType<Class>, context: EventHandlerContext) => Promise<void>): EventDefinition;",
   ],
   "eventPolicyOf": [
@@ -4340,7 +4356,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface EntityDuration { readonly days?: number; readonly hours?: number; readonly minutes?: number; readonly seconds?: number; }",
   ],
   "(internal) EntityEvent": [
-    "export interface EntityEvent<Entity = object> { readonly name: string; readonly entity: Entity; handle(context?: Partial<EventHandlerContext>): Promise<void>; }",
+    "export interface EntityEvent<Entity = object> { readonly name: string; readonly entity: Entity; readonly payload?: EventPayload; handle(context?: Partial<EventHandlerContext>): Promise<void>; }",
   ],
   "(internal) EntityExpires": [
     "export type EntityExpires<Key extends string = string> = { readonly after: EntityDuration; } | { readonly at: Key; };",
@@ -4389,6 +4405,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) EventHandlerContext": [
     "export interface EventHandlerContext { readonly logger: ILogger; }",
+  ],
+  "(internal) EventPayload": [
+    "export type EventPayload = { readonly [key: string]: JsonValue; };",
   ],
   "(internal) EventPolicyFactory": [
     "export type EventPolicyFactory<Options extends object = EventPolicyOptions> = (options?: Options) => CommandEventHandler;",
@@ -4642,7 +4661,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type ProviderOptions = Readonly<Record<string, ProviderOption>>;",
   ],
   "(internal) PublishedEvent": [
-    "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; }",
+    "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; readonly payload?: EventPayload; }",
   ],
   "(internal) QueryKey": [
     "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;",
@@ -5013,6 +5032,9 @@ exports[`adapters entry (contract) 1`] = `
   "ENTITY_IDENTITY_KEYS": [
     "ENTITY_IDENTITY_KEYS: readonly EntityIdentityKey[]",
   ],
+  "EventPayloadDescription": [
+    "export interface EventPayloadDescription { readonly ref?: string; readonly fields: FieldsDescription; readonly from?: Readonly<Record<string, string>> | "opaque"; }",
+  ],
   "EventPolicyDescription": [
     "export interface EventPolicyDescription { readonly kind: "policy"; readonly name: string; readonly options: EventPolicyOptions; }",
   ],
@@ -5143,7 +5165,7 @@ exports[`adapters entry (contract) 1`] = `
     "ROUTE_OPTION_KEYS: readonly [ "basePath", "route", "responses", "requestId", "security" ]",
   ],
   "RecordDescription": [
-    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly plugins: readonly RecordPluginDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
+    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly plugins: readonly RecordPluginDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
   ],
   "RepositoryContext": [
     "export interface RepositoryContext<Environment = unknown> { readonly entity: AnyRepositoryEntity; readonly name: string; readonly unique: readonly string[]; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly expiry?: { readonly key: string; }; readonly schema?: RepositorySchema; readonly scope?: { readonly key: string; readonly value?: IdValue; }; readonly sequences?: Readonly<Record<string, CountedSequence>>; readonly env: Environment; }",
@@ -5580,7 +5602,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface EntityDuration { readonly days?: number; readonly hours?: number; readonly minutes?: number; readonly seconds?: number; }",
   ],
   "(internal) EntityEvent": [
-    "export interface EntityEvent<Entity = object> { readonly name: string; readonly entity: Entity; handle(context?: Partial<EventHandlerContext>): Promise<void>; }",
+    "export interface EntityEvent<Entity = object> { readonly name: string; readonly entity: Entity; readonly payload?: EventPayload; handle(context?: Partial<EventHandlerContext>): Promise<void>; }",
   ],
   "(internal) EntityExpires": [
     "export type EntityExpires<Key extends string = string> = { readonly after: EntityDuration; } | { readonly at: Key; };",
@@ -5662,6 +5684,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) EventHandlerContext": [
     "export interface EventHandlerContext { readonly logger: ILogger; }",
+  ],
+  "(internal) EventPayload": [
+    "export type EventPayload = { readonly [key: string]: JsonValue; };",
   ],
   "(internal) EventPolicyDescription": [
     "export interface EventPolicyDescription { readonly kind: "policy"; readonly name: string; readonly options: EventPolicyOptions; }",
@@ -5981,7 +6006,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
   ],
   "(internal) PublishedEvent": [
-    "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; }",
+    "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; readonly payload?: EventPayload; }",
   ],
   "(internal) QueryKey": [
     "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;",
@@ -6850,7 +6875,7 @@ exports[`steps entry (not contract) 1`] = `
     "EntityClassBrand: unique symbol",
   ],
   "(internal) EntityEvent": [
-    "export interface EntityEvent<Entity = object> { readonly name: string; readonly entity: Entity; handle(context?: Partial<EventHandlerContext>): Promise<void>; }",
+    "export interface EntityEvent<Entity = object> { readonly name: string; readonly entity: Entity; readonly payload?: EventPayload; handle(context?: Partial<EventHandlerContext>): Promise<void>; }",
   ],
   "(internal) EntityInstanceOf": [
     "export type EntityInstanceOf<Entity> = Entity extends abstract new (...args: any) => infer Instance ? Instance : never;",
@@ -6887,6 +6912,9 @@ exports[`steps entry (not contract) 1`] = `
   ],
   "(internal) EventHandlerContext": [
     "export interface EventHandlerContext { readonly logger: ILogger; }",
+  ],
+  "(internal) EventPayload": [
+    "export type EventPayload = { readonly [key: string]: JsonValue; };",
   ],
   "(internal) Exception": [
     "export declare class Exception<Details = unknown> extends Error { readonly name: string; readonly layer: ExceptionLayers; readonly source: string; readonly details: Details; readonly cause?: unknown; constructor({ layer, name, source, message, details, cause, }: ExceptionInit<Details>); static from(error: unknown, scope: ExceptionScope): Exception; get frame(): ExceptionFrame<Details>; get trace(): readonly ExceptionFrame[]; get origin(): Exception; find<Instance extends Exception>(target: ExceptionClass<Instance> | string): Instance | undefined; is(target: ExceptionClass | string): boolean; passedThrough(layer: ExceptionLayers): boolean; propagate(scope: ExceptionScope & { readonly name?: undefined; readonly message?: string; readonly details?: undefined; }): Exception<Details>; propagate<Next = undefined>(scope: ExceptionPropagation<Next>): Exception<Next>; toJSON(): ExceptionFrame<Details> & { trace: readonly ExceptionFrame[]; }; toString(): string; private chain; }",
@@ -6998,6 +7026,7 @@ exports[`steps entry (not contract) 1`] = `
     "type JsonOfRecord<Class extends AnyRecordClass, Data> = InstanceType<Class> extends { toJSON(): infer Json; } ? Data extends object ? Json : Data : Data;",
   ],
   "(internal) JsonValue": [
+    "export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue; };",
     "type JsonValue<Properties extends IBlueprintCollection, Sensitive, Result = 0 extends 1 & Properties ? Readonly<Record<string, unknown>> : string extends keyof Properties ? Readonly<Record<string, unknown>> : JsonKeys<Properties, BlueprintData<Properties>, Sensitive>> = Result;",
   ],
   "(internal) JsonVariant": [
@@ -7618,7 +7647,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface EntityDuration { readonly days?: number; readonly hours?: number; readonly minutes?: number; readonly seconds?: number; }",
   ],
   "(internal) EntityEvent": [
-    "export interface EntityEvent<Entity = object> { readonly name: string; readonly entity: Entity; handle(context?: Partial<EventHandlerContext>): Promise<void>; }",
+    "export interface EntityEvent<Entity = object> { readonly name: string; readonly entity: Entity; readonly payload?: EventPayload; handle(context?: Partial<EventHandlerContext>): Promise<void>; }",
   ],
   "(internal) EntityExpires": [
     "export type EntityExpires<Key extends string = string> = { readonly after: EntityDuration; } | { readonly at: Key; };",
@@ -7667,6 +7696,12 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) EventHandlerContext": [
     "export interface EventHandlerContext { readonly logger: ILogger; }",
+  ],
+  "(internal) EventPayload": [
+    "export type EventPayload = { readonly [key: string]: JsonValue; };",
+  ],
+  "(internal) EventPayloadDescription": [
+    "export interface EventPayloadDescription { readonly ref?: string; readonly fields: FieldsDescription; readonly from?: Readonly<Record<string, string>> | "opaque"; }",
   ],
   "(internal) EventPolicyDescription": [
     "export interface EventPolicyDescription { readonly kind: "policy"; readonly name: string; readonly options: EventPolicyOptions; }",
@@ -8031,7 +8066,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
   ],
   "(internal) PublishedEvent": [
-    "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; }",
+    "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; readonly payload?: EventPayload; }",
   ],
   "(internal) QueryKey": [
     "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;",
@@ -8073,7 +8108,7 @@ exports[`testing entry (contract) 1`] = `
     "interface RecordDeclaration<Properties extends IBlueprintCollection> { readonly blueprint: IBlueprint<Properties>; readonly options: RecordSettings<Properties>; }",
   ],
   "(internal) RecordDescription": [
-    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly plugins: readonly RecordPluginDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
+    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly plugins: readonly RecordPluginDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
   ],
   "(internal) RecordEffect": [
     "export type RecordEffect<Value> = (value: Value, previous: Value) => void;",
@@ -8472,7 +8507,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ContractRunner { describe(name: string, body: () => void): void; it(name: string, body: () => unknown): void; expect(value: unknown): { toBe(expected: unknown): unknown; toEqual(expected: unknown): unknown; }; }",
   ],
   "EventSource": [
-    "export type EventSource = { pullEvents(): readonly { readonly name: string; readonly entity: unknown; }[]; } | Pick<MemoryPublisher, "published" | "clear">;",
+    "export type EventSource = { pullEvents(): readonly { readonly name: string; readonly entity: unknown; readonly payload?: unknown; }[]; } | Pick<MemoryPublisher, "published" | "clear">;",
   ],
   "Factory": [
     "export interface Factory<Class extends AnyRecordClass> { build(overrides?: Partial<FactoryInput<Class>>): InstanceType<Class>; input(overrides?: Partial<FactoryInput<Class>>): FactoryInput<Class>; }",
@@ -8582,6 +8617,81 @@ exports[`testing entry (contract) 1`] = `
 exports[`afora.json schema 1`] = `
 {
   "$defs": {
+    "EntityEvent": {
+      "anyOf": [
+        {
+          "description": "An event without a handler.",
+          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+          "type": "string",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "additionalProperties": false,
+              "description": "The key of the entity each key of the payload is copied from, or a path inside an object: { "postId": "id" }. A key left out takes the one of its own name.",
+              "patternProperties": {
+                "^.+$": {
+                  "type": "string",
+                },
+              },
+              "type": "object",
+            },
+            "handler": {
+              "additionalProperties": false,
+              "properties": {
+                "import": {
+                  "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
+                  "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "import",
+              ],
+              "type": "object",
+            },
+            "name": {
+              "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+              "type": "string",
+            },
+            "payload": {
+              "anyOf": [
+                {
+                  "description": "The name of a declared blueprint.",
+                  "pattern": "^[A-Z][A-Za-z0-9]*$",
+                  "type": "string",
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "fields": {
+                      "additionalProperties": false,
+                      "description": "Fields by key.",
+                      "patternProperties": {
+                        "^[A-Za-z_$][A-Za-z0-9_$]*$": {
+                          "$ref": "#/$defs/Field",
+                        },
+                      },
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "fields",
+                  ],
+                  "type": "object",
+                },
+              ],
+              "description": "A blueprint by name ("RegisterInput") or declared in place ({ "fields": {...} }).",
+            },
+          },
+          "required": [
+            "name",
+          ],
+          "type": "object",
+        },
+      ],
+    },
     "Field": {
       "anyOf": [
         {
@@ -10353,82 +10463,16 @@ exports[`afora.json schema 1`] = `
             },
             "events": {
               "additionalProperties": false,
-              "description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }.",
+              "description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.",
               "properties": {
                 "emits": {
                   "anyOf": [
                     {
-                      "anyOf": [
-                        {
-                          "description": "An event without a handler.",
-                          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                          "type": "string",
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "handler": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "import": {
-                                  "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                  "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                  "type": "string",
-                                },
-                              },
-                              "required": [
-                                "import",
-                              ],
-                              "type": "object",
-                            },
-                            "name": {
-                              "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                              "type": "string",
-                            },
-                          },
-                          "required": [
-                            "name",
-                          ],
-                          "type": "object",
-                        },
-                      ],
+                      "$ref": "#/$defs/EntityEvent",
                     },
                     {
                       "items": {
-                        "anyOf": [
-                          {
-                            "description": "An event without a handler.",
-                            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                            "type": "string",
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "handler": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "import": {
-                                    "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "import",
-                                ],
-                                "type": "object",
-                              },
-                              "name": {
-                                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                                "type": "string",
-                              },
-                            },
-                            "required": [
-                              "name",
-                            ],
-                            "type": "object",
-                          },
-                        ],
+                        "$ref": "#/$defs/EntityEvent",
                       },
                       "minItems": 1,
                       "type": "array",
@@ -10438,77 +10482,11 @@ exports[`afora.json schema 1`] = `
                 "onCreate": {
                   "anyOf": [
                     {
-                      "anyOf": [
-                        {
-                          "description": "An event without a handler.",
-                          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                          "type": "string",
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "handler": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "import": {
-                                  "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                  "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                  "type": "string",
-                                },
-                              },
-                              "required": [
-                                "import",
-                              ],
-                              "type": "object",
-                            },
-                            "name": {
-                              "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                              "type": "string",
-                            },
-                          },
-                          "required": [
-                            "name",
-                          ],
-                          "type": "object",
-                        },
-                      ],
+                      "$ref": "#/$defs/EntityEvent",
                     },
                     {
                       "items": {
-                        "anyOf": [
-                          {
-                            "description": "An event without a handler.",
-                            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                            "type": "string",
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "handler": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "import": {
-                                    "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "import",
-                                ],
-                                "type": "object",
-                              },
-                              "name": {
-                                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                                "type": "string",
-                              },
-                            },
-                            "required": [
-                              "name",
-                            ],
-                            "type": "object",
-                          },
-                        ],
+                        "$ref": "#/$defs/EntityEvent",
                       },
                       "minItems": 1,
                       "type": "array",
@@ -10518,77 +10496,11 @@ exports[`afora.json schema 1`] = `
                 "onDelete": {
                   "anyOf": [
                     {
-                      "anyOf": [
-                        {
-                          "description": "An event without a handler.",
-                          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                          "type": "string",
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "handler": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "import": {
-                                  "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                  "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                  "type": "string",
-                                },
-                              },
-                              "required": [
-                                "import",
-                              ],
-                              "type": "object",
-                            },
-                            "name": {
-                              "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                              "type": "string",
-                            },
-                          },
-                          "required": [
-                            "name",
-                          ],
-                          "type": "object",
-                        },
-                      ],
+                      "$ref": "#/$defs/EntityEvent",
                     },
                     {
                       "items": {
-                        "anyOf": [
-                          {
-                            "description": "An event without a handler.",
-                            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                            "type": "string",
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "handler": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "import": {
-                                    "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "import",
-                                ],
-                                "type": "object",
-                              },
-                              "name": {
-                                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                                "type": "string",
-                              },
-                            },
-                            "required": [
-                              "name",
-                            ],
-                            "type": "object",
-                          },
-                        ],
+                        "$ref": "#/$defs/EntityEvent",
                       },
                       "minItems": 1,
                       "type": "array",
@@ -10598,77 +10510,11 @@ exports[`afora.json schema 1`] = `
                 "onUpdate": {
                   "anyOf": [
                     {
-                      "anyOf": [
-                        {
-                          "description": "An event without a handler.",
-                          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                          "type": "string",
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "handler": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "import": {
-                                  "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                  "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                  "type": "string",
-                                },
-                              },
-                              "required": [
-                                "import",
-                              ],
-                              "type": "object",
-                            },
-                            "name": {
-                              "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                              "type": "string",
-                            },
-                          },
-                          "required": [
-                            "name",
-                          ],
-                          "type": "object",
-                        },
-                      ],
+                      "$ref": "#/$defs/EntityEvent",
                     },
                     {
                       "items": {
-                        "anyOf": [
-                          {
-                            "description": "An event without a handler.",
-                            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                            "type": "string",
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "handler": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "import": {
-                                    "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "import",
-                                ],
-                                "type": "object",
-                              },
-                              "name": {
-                                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                                "type": "string",
-                              },
-                            },
-                            "required": [
-                              "name",
-                            ],
-                            "type": "object",
-                          },
-                        ],
+                        "$ref": "#/$defs/EntityEvent",
                       },
                       "minItems": 1,
                       "type": "array",
@@ -11644,82 +11490,16 @@ exports[`afora.json schema 1`] = `
             },
             "events": {
               "additionalProperties": false,
-              "description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }.",
+              "description": "Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.",
               "properties": {
                 "emits": {
                   "anyOf": [
                     {
-                      "anyOf": [
-                        {
-                          "description": "An event without a handler.",
-                          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                          "type": "string",
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "handler": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "import": {
-                                  "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                  "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                  "type": "string",
-                                },
-                              },
-                              "required": [
-                                "import",
-                              ],
-                              "type": "object",
-                            },
-                            "name": {
-                              "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                              "type": "string",
-                            },
-                          },
-                          "required": [
-                            "name",
-                          ],
-                          "type": "object",
-                        },
-                      ],
+                      "$ref": "#/$defs/EntityEvent",
                     },
                     {
                       "items": {
-                        "anyOf": [
-                          {
-                            "description": "An event without a handler.",
-                            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                            "type": "string",
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "handler": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "import": {
-                                    "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "import",
-                                ],
-                                "type": "object",
-                              },
-                              "name": {
-                                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                                "type": "string",
-                              },
-                            },
-                            "required": [
-                              "name",
-                            ],
-                            "type": "object",
-                          },
-                        ],
+                        "$ref": "#/$defs/EntityEvent",
                       },
                       "minItems": 1,
                       "type": "array",
@@ -11729,77 +11509,11 @@ exports[`afora.json schema 1`] = `
                 "onCreate": {
                   "anyOf": [
                     {
-                      "anyOf": [
-                        {
-                          "description": "An event without a handler.",
-                          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                          "type": "string",
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "handler": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "import": {
-                                  "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                  "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                  "type": "string",
-                                },
-                              },
-                              "required": [
-                                "import",
-                              ],
-                              "type": "object",
-                            },
-                            "name": {
-                              "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                              "type": "string",
-                            },
-                          },
-                          "required": [
-                            "name",
-                          ],
-                          "type": "object",
-                        },
-                      ],
+                      "$ref": "#/$defs/EntityEvent",
                     },
                     {
                       "items": {
-                        "anyOf": [
-                          {
-                            "description": "An event without a handler.",
-                            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                            "type": "string",
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "handler": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "import": {
-                                    "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "import",
-                                ],
-                                "type": "object",
-                              },
-                              "name": {
-                                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                                "type": "string",
-                              },
-                            },
-                            "required": [
-                              "name",
-                            ],
-                            "type": "object",
-                          },
-                        ],
+                        "$ref": "#/$defs/EntityEvent",
                       },
                       "minItems": 1,
                       "type": "array",
@@ -11809,77 +11523,11 @@ exports[`afora.json schema 1`] = `
                 "onDelete": {
                   "anyOf": [
                     {
-                      "anyOf": [
-                        {
-                          "description": "An event without a handler.",
-                          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                          "type": "string",
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "handler": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "import": {
-                                  "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                  "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                  "type": "string",
-                                },
-                              },
-                              "required": [
-                                "import",
-                              ],
-                              "type": "object",
-                            },
-                            "name": {
-                              "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                              "type": "string",
-                            },
-                          },
-                          "required": [
-                            "name",
-                          ],
-                          "type": "object",
-                        },
-                      ],
+                      "$ref": "#/$defs/EntityEvent",
                     },
                     {
                       "items": {
-                        "anyOf": [
-                          {
-                            "description": "An event without a handler.",
-                            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                            "type": "string",
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "handler": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "import": {
-                                    "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "import",
-                                ],
-                                "type": "object",
-                              },
-                              "name": {
-                                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                                "type": "string",
-                              },
-                            },
-                            "required": [
-                              "name",
-                            ],
-                            "type": "object",
-                          },
-                        ],
+                        "$ref": "#/$defs/EntityEvent",
                       },
                       "minItems": 1,
                       "type": "array",
@@ -11889,77 +11537,11 @@ exports[`afora.json schema 1`] = `
                 "onUpdate": {
                   "anyOf": [
                     {
-                      "anyOf": [
-                        {
-                          "description": "An event without a handler.",
-                          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                          "type": "string",
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "handler": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "import": {
-                                  "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                  "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                  "type": "string",
-                                },
-                              },
-                              "required": [
-                                "import",
-                              ],
-                              "type": "object",
-                            },
-                            "name": {
-                              "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                              "type": "string",
-                            },
-                          },
-                          "required": [
-                            "name",
-                          ],
-                          "type": "object",
-                        },
-                      ],
+                      "$ref": "#/$defs/EntityEvent",
                     },
                     {
                       "items": {
-                        "anyOf": [
-                          {
-                            "description": "An event without a handler.",
-                            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                            "type": "string",
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "handler": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "import": {
-                                    "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "import",
-                                ],
-                                "type": "object",
-                              },
-                              "name": {
-                                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-                                "type": "string",
-                              },
-                            },
-                            "required": [
-                              "name",
-                            ],
-                            "type": "object",
-                          },
-                        ],
+                        "$ref": "#/$defs/EntityEvent",
                       },
                       "minItems": 1,
                       "type": "array",

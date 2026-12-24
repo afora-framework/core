@@ -695,17 +695,26 @@ function eventsDoc(decl: Decl, e: Emitter, providers: Providers): Doc[] {
 	const eventOf = e.use("eventOf");
 	const members = entries.map((entry): readonly [string, Doc] => {
 		// An entity with a class written by hand: its base, which that class extends.
-		const args = [
+		const args: Doc[] = [
 			literal(entry.name),
 			isImportedClass(decl) ? `${decl.name}Base` : decl.name,
 		];
+		let handler: string | undefined;
 		if (entry.handler !== undefined) {
 			const { module, name } = parseImportRef(entry.handler) as {
 				module: string;
 				name: string;
 			};
-			args.push(e.bind(module, name, providers.taken));
+			handler = e.bind(module, name, providers.taken);
 		}
+		if (entry.payload !== undefined) {
+			const options: [string, Doc][] = [
+				["payload", blueprintRefDoc(entry.payload, e)],
+			];
+			if (entry.from !== undefined) options.push(["from", literal(entry.from)]);
+			if (handler !== undefined) options.push(["handler", handler]);
+			args.push(objectDoc(options, true));
+		} else if (handler !== undefined) args.push(handler);
 		return [entry.name, call(eventOf, args)];
 	});
 	return [

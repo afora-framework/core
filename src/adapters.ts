@@ -13,6 +13,7 @@ export {
 export type {
 	ApplicationDescription,
 	CommandDescription,
+	EventPayloadDescription,
 	ExceptionDescription,
 	FieldDescription,
 	FieldsDescription,

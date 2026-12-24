@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- An event of an entity takes `payload` and `from` in `afora.json`: checked (`invalid_event_payload`), generated and extracted back. `$event` of a subscription is checked against the payload (#417).
 - `"generic": "health"` and `"ready"`: the standard use cases made for no repository, checked, generated and extracted back (#680).
 - `afora-codegen env` and `environmentVariablesOf`: the environment variables a spec declares, never their values (#680).
 
