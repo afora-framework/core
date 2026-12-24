@@ -130,6 +130,11 @@ import {
 } from "../tracing/tracing";
 import { useCaseLimitsOf } from "../use-case/limits";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
+import {
+	asksReadiness,
+	probeOf,
+	setReadinessProbe,
+} from "../use-case/readiness";
 import { responsePropertiesOf } from "../use-case/response";
 import {
 	type ApplicationReplacements,
@@ -219,6 +224,7 @@ import {
 	isLogFactory,
 	isProviderFactory,
 	type LogFactory,
+	pingProvider,
 	releaseProvider,
 	startDeferred,
 } from "./start";
@@ -1038,6 +1044,12 @@ const reachesCounted = (UseCase: AnyUseCaseClass): boolean =>
 		(dependency) => isUseCaseClass(dependency) && reachesCounted(dependency),
 	);
 
+const reachesReadiness = (UseCase: AnyUseCaseClass): boolean =>
+	asksReadiness(UseCase) ||
+	Object.values(UseCase.dependencies).some(
+		(dependency) => isUseCaseClass(dependency) && reachesReadiness(dependency),
+	);
+
 /** Checks the use cases of the resolved set: dependencies, records and errors. */
 function validateUseCases(
 	source: string,
@@ -1570,6 +1582,12 @@ function describeRegistry(
 			},
 		};
 	};
+	const describeProbe = (
+		UseCase: AnyUseCaseClass,
+	): { probe?: NonNullable<UseCaseDescription["probe"]> } => {
+		const probe = probeOf(UseCase);
+		return probe === undefined ? {} : { probe: { ...probe } };
+	};
 	// The names of the registered blueprints a use case or command is typed with.
 	const refsOf = (
 		blueprints: Record<string, AnyBlueprint | undefined>,
@@ -1820,6 +1838,7 @@ function describeRegistry(
 				),
 				implementation: describeImplementation(UseCase),
 				...describeGeneric(UseCase),
+				...describeProbe(UseCase),
 			};
 		}),
 		commands: each("commands", (entry) => {
@@ -2325,7 +2344,15 @@ export function applicationOf<
 				[CountingApplicationKey]: name,
 			})
 		: undefined;
+	// A readiness check gets the providers of the application that binds it.
+	const needsReadiness = [
+		...[...registry.useCases.values()].map(({ value }) => value),
+		...[...registry.commands.values()].flatMap(({ value }) =>
+			Object.values((value as AnyCommand).useCases),
+		),
+	].some((UseCase) => reachesReadiness(UseCase as AnyUseCaseClass));
 	const rebinds =
+		needsReadiness ||
 		bindsProviders ||
 		hasParents ||
 		logger !== undefined ||
@@ -2492,6 +2519,36 @@ export function applicationOf<
 			? undefined
 			: schedulerOf(schedules, runner, runtime);
 
+	// What a readiness check asks: the default provider, those of
+	// `providersOf`, then those only a repository declares, each by name.
+	const readiness = async (timeoutMs: number): Promise<readonly string[]> => {
+		if (!started) return ["application"];
+		const asked = new Map<IRepositoryProvider, string>();
+		if (provider !== undefined) {
+			asked.set(
+				provider,
+				defaultSlot === undefined ? "default" : slotEntry(defaultSlot).key,
+			);
+		}
+		for (const [key, { instance }] of named) {
+			if (!asked.has(instance)) asked.set(instance, key);
+		}
+		for (const [key, repository] of Object.entries(repositories)) {
+			const own = providerOfRepository(repository);
+			if (own !== undefined && !asked.has(own)) asked.set(own, key);
+		}
+		const answers = await Promise.all(
+			[...asked].map(async ([instance, key]) =>
+				(await pingProvider(instance, timeoutMs)) ? undefined : key,
+			),
+		);
+		const failed = answers.filter((key) => key !== undefined);
+		if (failed.length > 0) {
+			logger?.warn("readiness.failed", { failed });
+		}
+		return failed;
+	};
+
 	// A use case is bound once: a subclass whose dependencies are the bound
 	// repositories and the bound use cases, never mutating the declared class.
 	const boundUseCases = new Map<AnyUseCaseClass, AnyUseCaseClass>();
@@ -2517,6 +2574,7 @@ export function applicationOf<
 		boundUseCases.set(UseCase, Bound as unknown as AnyUseCaseClass);
 		// A `replace` names the declared use case: it replaces the bound one too.
 		markBoundUseCase(Bound as unknown as AnyUseCaseClass, UseCase);
+		if (asksReadiness(UseCase)) setReadinessProbe(Bound, readiness);
 		const dependencies = Object.fromEntries(
 			Object.entries(UseCase.dependencies).map(([key, dependency]) => [
 				key,

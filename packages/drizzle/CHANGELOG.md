@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The provider has `ping()`, for readiness checks (#680).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 - Postgres: a number out of the range of a `smallint`, `integer`, `bigint` or serial column, in a `where` or as the id of a read, an `update`, an `increment`, a `patch` or a `remove`, finds no row, and one in a cursor (`after`) has every row on one side. The query failed before.

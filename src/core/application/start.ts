@@ -252,6 +252,42 @@ export function isDeferredProvider(provider: unknown): boolean {
 	);
 }
 
+/** The answers being waited for, so that calls that overlap ask once. */
+const pinging = new WeakMap<object, Promise<boolean>>();
+
+/**
+ * Whether `provider` answers within `timeoutMs`: its `ping`, of the one made
+ * on start for a deferred provider. One without `ping` has nothing to ask.
+ * A call that comes while one waits gets the same answer, so a database that
+ * hangs is asked once per time limit, however often it is checked. @internal
+ */
+export function pingProvider(
+	provider: IRepositoryProvider,
+	timeoutMs: number,
+): Promise<boolean> {
+	const state = deferred.get(provider);
+	const made = state ? state.provider : provider;
+	if (made === undefined) return Promise.resolve(false);
+	if (typeof made.ping !== "function") return Promise.resolve(true);
+	const waiting = pinging.get(made);
+	if (waiting !== undefined) return waiting;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const answer = Promise.race([
+		(async () => made.ping?.())().then(
+			() => true,
+			() => false,
+		),
+		new Promise<boolean>((resolve) => {
+			timer = setTimeout(resolve, timeoutMs, false);
+		}),
+	]).finally(() => {
+		clearTimeout(timer);
+		pinging.delete(made);
+	});
+	pinging.set(made, answer);
+	return answer;
+}
+
 /** The environments the factory behind `provider` reads, if it is deferred. @internal */
 export function deferredEnvironments(
 	provider: unknown,

@@ -953,6 +953,11 @@ export interface UseCaseDescription {
 		/** The declared index of the repository that serves what it reads, when it says one does. */
 		readonly index?: string;
 	};
+	/** For a probe of `healthCheckOf` or `readinessCheckOf`: which one, and the time limit of readiness. */
+	readonly probe?: {
+		readonly kind: "health" | "ready";
+		readonly timeoutMs?: number;
+	};
 }
 
 /** A command: its metadata, context, operations and policies. */

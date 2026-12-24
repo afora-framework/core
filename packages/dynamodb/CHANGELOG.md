@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The provider has `ping()`, for readiness checks: a `GetItem` of a key no item has (#680).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 - `include` is refused over this provider, which has no `capabilities.groups`: the children of many parents would take a query for each (#355).
