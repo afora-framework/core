@@ -3,7 +3,7 @@ import { currentTime } from "../../core/clock";
 import { millisecondsOf } from "../../core/delivery/duration";
 import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
 import { coerceTextValues } from "../../core/output/coerce";
-import { ownInputOf } from "../../core/record/mask";
+import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import { OwnPatchKeys } from "../../core/repository/patch";
 import {
@@ -530,7 +530,7 @@ export const emailVerifyFinish = useCasePluginOf<
 				"a link is opened by mail scanners too, so a get consumes nothing",
 			),
 			blueprint: coded
-				? ownInputOf(
+				? withSecretKeys(
 						fields(() => ({
 							email: target.field("email").field,
 							code: Secret,
@@ -641,7 +641,7 @@ export const changeEmail = useCasePluginOf<"changeEmail", ChangeEmailMaker>(
 					options,
 					"it takes a password, and sends an email",
 				),
-				blueprint: ownInputOf(
+				blueprint: withSecretKeys(
 					fields(() => ({
 						id: idOf(target),
 						currentPassword: StringProperty,
