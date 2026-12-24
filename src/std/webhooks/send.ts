@@ -61,14 +61,18 @@ async function startOf(
 		reader.cancel().catch(() => {});
 	}
 	return {
-		text: new TextDecoder().decode(kept.subarray(0, length)),
+		// Before it is searched: a NUL inside a value would hide it.
+		text: new TextDecoder()
+			.decode(kept.subarray(0, length))
+			.replaceAll("\0", "")
+			.trim(),
 		cut: !ended || read > length,
 	};
 }
 
 /** The first `KEPT` bytes of `text`. */
 function clipped(text: string): string {
-	const bytes = new TextEncoder().encode(text.replaceAll("\0", "").trim());
+	const bytes = new TextEncoder().encode(text.trim());
 	return new TextDecoder()
 		.decode(bytes.subarray(0, KEPT))
 		.replace(/\uFFFD$/, "");
