@@ -63,6 +63,7 @@ The formula `publishable` gives `publishedAt`, `publish` and `unpublish`, with t
 {
 	"entities": {
 		"Post": {
+			"fields": { "title": "text" },
 			"formulas": [
 				"publishable"
 			]
@@ -101,6 +102,7 @@ The formula `archivable` gives `archivedAt`, `archive` and `unarchive`, with the
 {
 	"entities": {
 		"Post": {
+			"fields": { "title": "text" },
 			"formulas": [
 				"archivable"
 			]
@@ -139,6 +141,7 @@ The formula `taggable` gives the list `tags`, `tag` and `untag`, with their rout
 {
 	"entities": {
 		"Post": {
+			"fields": { "title": "text" },
 			"formulas": [
 				"taggable"
 			]
@@ -183,6 +186,7 @@ The formula `ownable` fills `ownerId` from the caller, and only the owner change
 {
 	"entities": {
 		"Post": {
+			"fields": { "title": "text" },
 			"formulas": [
 				"ownable"
 			]
@@ -332,6 +336,7 @@ The formula `softDeletable` gives `restore` with its route, and needs `"deletion
 {
 	"entities": {
 		"Post": {
+			"fields": { "title": "text" },
 			"formulas": [
 				"softDeletable"
 			]
@@ -339,6 +344,7 @@ The formula `softDeletable` gives `restore` with its route, and needs `"deletion
 	},
 	"repositories": {
 		"Posts": {
+			"entity": "Post",
 			"deletion": "soft"
 		}
 	},
