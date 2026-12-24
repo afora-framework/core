@@ -216,6 +216,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `apiKeysOf` | value | Reads the keys of `apiKeyCreate` in a sink with no `auth.apiKey`. | With `apiKeyCreate`, once an application has run on them for one minor release without a change. |
 | `ApiKeys`, `ApiKeysOptions` | type | What `apiKeysOf` gives and takes. | With `apiKeysOf`. |
 | `StdApiKeyOptions` | type | The options of `apiKeyCreate`. | With `apiKeysOf`. |
+| `StdSessionDevice` | type | The option `device` of `login`: what a session keeps of the request. | With `sessionList`, once an application has shown its users where they are signed in (#669). |
 | `EmailNotVerified` | value | What an `access` or a `login` with `verified` refuses with, a 403. | With `access.verified`. |
 | `EmailLinkNotSent` | value | What the job of `emailLinkSend` fails with. | With `EmailLinkMailer`. |
 | `AccountEmailNotSent` | value | What the jobs of `passwordResetSend` and `emailVerifySend` fail with. | With `EmailLinkMailer`. |
@@ -744,6 +745,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `StdListOptions`                   | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `StdNoHookOptions`                 | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `StdOwnerOption`                   | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
+| `StdTokenOptions`                  | type  | stable       | `@afora/core`              | The option `token` of `login`, `refresh` and `logout` ([Sessions that are stable](#sessions-that-are-stable)). |
 | `StdUseCaseContext`                | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `StdUseCaseErrors`                 | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `StdUseCaseOptions`                | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
@@ -789,8 +791,20 @@ Exports that are new since the audit, with their tier:
 - **`@afora/core/adapters`** (#75): what a sink that serves HTTP needs: `compileRoutes`, `HTTP_OPTION_KEYS`, `httpOptionsIssue` and the types `HttpOptions`, `HttpRequest`, `HttpResult`, `CompiledRoute`, `RouteTable`, `CompileRoutesSettings`, `Authenticator` and `AuthRequest`.
 - **`@afora/core/testing`** (#75): `httpProviderContract` and the type `HttpProviderContractSettings`, which packages that serve HTTP test against, as repository providers do with `providerContract`.
 - **`@afora/core/adapters`:** what providers and code generators need for schema evolution: `SCHEMA_VERSION_KEY` (a reserved storage key, like the other reserved keys), `schemaLockOf`, `diffSchemas`, `schemaLockProblemsOf`, and the types `RepositorySchema`, `ProviderMigrationResult`, `SchemaPlan`, `SchemaChange`, `SchemaChangeKind`, `SchemaChangeClass`, `SchemaLock`, `SchemaLockEntity` and `SchemaLockField`.
-- **`@afora/core/adapters`** (#60, promoted in #186): `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject` and `JwtTokenOptions`. The deprecated re-exports of `@afora/core/experimental` were removed in #305. `StdTokenOptions` stays experimental: the ready-made tokens and sessions ([Access](auth.md#tokens-and-sessions)) are promoted once an application has run on them (#61).
+- **`@afora/core/adapters`** (#60, promoted in #186): `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject` and `JwtTokenOptions`. The deprecated re-exports of `@afora/core/experimental` were removed in #305. `StdTokenOptions` followed in 27.2.0-beta.5, with [the sessions](#sessions-that-are-stable).
 - **`@afora/core/adapters`** (#262): `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery`, the query rules of `inMemoryProvider` for providers that filter, order and page rows themselves (`@afora/dynamodb`). They were experimental in 0.0.9; the deprecated re-exports of `@afora/core/experimental` were removed in #305.
+
+## Sessions that are stable
+
+Since 27.2.0-beta.5 (#669), the sessions of `login`, `refresh` and `logout` follow the compatibility policy:
+
+- **The record plugin `session`:** its name, its keys `subject` and `generation`, that `generation` is sensitive and in `change`, and that no entity opens `subject` to change.
+- **The option `sessions`** of `login`, `refresh` and `logout`: a repository of an entity with that plugin and the actions `create`, `findById`, `increment` and `delete`. In `afora.json`, the name of that repository.
+- **The option `token`,** whose type is now the stable `StdTokenOptions`: `refresh`, `scopes`, `scopesFrom`, `claims`, `versionFrom` and `rotate`, beside the options of `jwtOf`. For `logout` and `changePassword`, `{ versionFrom }` alone too.
+- **The claims:** `sid` in both tokens, `gen` and `jti` in the refresh token, `ver` in both with `versionFrom`. `token.claims` fills the access token, so it is refused where it would name one that token carries: `sid` with `sessions`, and `ver` with `versionFrom`. Without them, those two are yours to name, and so are `gen` and `jti` always. A token is otherwise opaque to a client.
+- **What they do:** one session for each login; a refresh token works once, with no grace window, so a client that sends one again because it lost the answer is signed out too; one used again ends its session, in a transaction too; `logout` takes the refresh token, ends that session alone and answers empty tokens whatever it was given. The refusal is `UseCaseInvalidCredentials`.
+
+It does not cover `attempts`, `verified` and `device` of `login`, `sessions` of `changePassword`, `passwordResetFinish` and `emailLinkFinish`, the plugin `sessionDevice`, `sessionList`, `sessionRevoke` and `sessionRevokeAll`, nor `auth.check`: all of them are experimental.
 
 ## `@afora/core/experimental`
 
@@ -877,7 +891,6 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `useCaseOriginOf`          | value | Introspection of use case plugins; its info holds live objects. `app.describe()` covers it.                           | A package (codegen, mcp) reads the origin of a use case class instead of `app.describe()`.                                        |
 | `UseCaseOriginInfo`        | type  | Type of `useCaseOriginOf`.                                                                                            | With `useCaseOriginOf`.                                                                                                           |
 | `useCaseTargetOf`          | value | Introspection of use case plugins; plugins get the target in `compile`.                                               | A use case plugin outside the core needs the target outside `compile`, and its second parameter (`source`) has been reviewed.     |
-| `StdTokenOptions`          | type  | Options of the ready-made tokens and sessions. The stable `LoginMaker` and `RefreshMaker` name it.                    | The ready-made sessions (`login`, `refresh`, `logout`) are promoted, once an application has run on them (#61).                   |
 | `EntityStorageSettings`    | type  | Moved before 27.0 ([why](#moved-before-270)); bookkeeping that may change.                                            | A stable signature needs to name it.                                                                                              |
 | `RepositoryExists`         | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `RepositoryExplain`        | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
@@ -940,3 +953,19 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `ServiceContractSettings`      | type  | testing | The settings of `serviceContract`.                                                              |
 | `httpProviderContract`         | value | testing | The cases an HTTP sink for a server runs against, as `@afora/hono` does.                        |
 | `HttpProviderContractSettings` | type  | testing | The settings of `httpProviderContract`.                                                         |
+| `guaranteesContract`           | value | testing | Experimental: the guarantees over a provider, as tests of a runner (#691).                      |
+| `runGuarantees`                | value | testing | Experimental: the same without a runner, with a report (#691).                                  |
+| `guarantees`                   | value | testing | Experimental: the list, as data (#691).                                                         |
+| `guaranteeEntities`            | value | testing | Experimental: the entities the checks store (#691).                                             |
+| `faultyProvider`               | value | testing | Experimental: a provider that fails or stops at a chosen point (#691).                          |
+| `GuaranteeBroken`              | value | testing | Experimental: thrown by a check that found something else stored (#691).                        |
+| `Guarantee`                    | type  | testing | Experimental: an entry of `guarantees` (#691).                                                  |
+| `GuaranteeCheck`               | type  | testing | Experimental: a check of a guarantee (#691).                                                    |
+| `GuaranteeCheckReport`         | type  | testing | Experimental: how a check ended (#691).                                                         |
+| `GuaranteeEntity`              | type  | testing | Experimental: an entry of `guaranteeEntities` (#691).                                           |
+| `GuaranteeReport`              | type  | testing | Experimental: how a guarantee ended (#691).                                                     |
+| `GuaranteesOptions`            | type  | testing | Experimental: the options of `guaranteesContract` (#691).                                       |
+| `GuaranteeWorld`               | type  | testing | Experimental: what a check runs over (#691).                                                    |
+| `FaultyProvider`               | type  | testing | Experimental: type of `faultyProvider` (#691).                                                  |
+| `ProviderFault`                | type  | testing | Experimental: where and how `faultyProvider` fails (#691).                                      |
+| `ProviderWrite`                | type  | testing | Experimental: a write, as `on` of a fault reads it (#691).                                      |

@@ -1,6 +1,5 @@
 import { optionalOf } from "../../core/blueprint/optional";
 import { currentTime } from "../../core/clock";
-import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
 import { ownInputOf } from "../../core/record/mask";
 import {
 	AccountEmailNotSent,
@@ -30,6 +29,7 @@ import {
 import { attemptsContextOf, attemptsOf } from "./attempts";
 import {
 	endedByReset,
+	endStoredSteps,
 	liveOf,
 	type RunOptions,
 	refuseIdempotent,
@@ -46,6 +46,7 @@ import {
 	Secret,
 	timeOf,
 } from "./sent-link";
+import { endedSessionsOf } from "./session-store";
 import {
 	checkOptions,
 	distinct,
@@ -274,7 +275,8 @@ export const passwordResetFinish = useCasePluginOf<
 		"Uses the link of a password reset once: stores the new password, ends every session of the account and asks the job for the notice. Experimental.",
 	requires: { actions: ["findByEmail"], plugins: ["authenticatable"] },
 	compile: (target, options) => {
-		checkOptions(target, options, ["links", "token", "job"]);
+		checkOptions(target, options, ["links", "token", "sessions", "job"]);
+		const sessions = endedSessionsOf(target, options);
 		refuseIdempotent(
 			target,
 			options,
@@ -343,7 +345,9 @@ export const passwordResetFinish = useCasePluginOf<
 			token: string,
 			plain: string,
 			run: RunOptions,
-		): Promise<{ email: unknown; changedAt: string } | undefined> => {
+		): Promise<
+			{ account: unknown; email: unknown; changedAt: string } | undefined
+		> => {
 			const link = await redeemed(purposeOf(target), token, run);
 			if (!link) return undefined;
 			const stored = convert ? await convert(plain) : plain;
@@ -354,6 +358,7 @@ export const passwordResetFinish = useCasePluginOf<
 			);
 			return (
 				saved && {
+					account: saved.id,
 					email: link.email,
 					changedAt: new Date(currentTime()).toISOString(),
 				}
@@ -373,7 +378,11 @@ export const passwordResetFinish = useCasePluginOf<
 				["token", "password"],
 			),
 			response: fields(() => ({ done: BooleanProperty })),
-			dependencies: { repository: target.repository, links },
+			dependencies: {
+				repository: target.repository,
+				links,
+				...(sessions ? { sessions } : {}),
+			},
 			errors: [invalid],
 			steps: [
 				{
@@ -383,6 +392,7 @@ export const passwordResetFinish = useCasePluginOf<
 					as: "changed",
 				},
 				{ ensure: "exists", value: "$changed", error: invalid },
+				...(sessions ? endStoredSteps("$changed.account") : []),
 				{
 					enqueue: job,
 					input: { email: "$changed.email", changedAt: "$changed.changedAt" },

@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 671 exports.
+Tier: stable. 672 exports.
 
 ### Access
 
@@ -1148,7 +1148,8 @@ scope the `access` of the operation asks for (`details.reason` is
 in, or a use case it runs would work in another one than the one checked
 (`"tenant"`), or is not the owner (`"owner"`), or
 nothing says whose count a `limits` of the operation is (`"limit"`), or is
-an API key that asks for another one (`"apiKey"`). A 403.
+an API key that asks for another one, or for the sessions of a person
+(`"apiKey"`), or calls with no session to keep (`"session"`). A 403.
 
 ### GetMaker
 
@@ -3313,6 +3314,15 @@ descriptors.
 
 The built-in stages by name; adapters add their own with `stageCatalogOf`.
 
+### StdTokenOptions
+
+*interface* · tier: stable · `import type { StdTokenOptions } from "@afora/core"`
+
+The tokens `login` and `refresh` issue: the options of `jwtOf`, plus what
+a token says of the entity. JSON, so it lives in an `afora.json`: the
+secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
+Experimental: it may change in any release.
+
 ### StdUseCaseContext
 
 *interface* · tier: stable · `import type { StdUseCaseContext } from "@afora/core"`
@@ -3348,6 +3358,7 @@ pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
+`sessionList`, `sessionRevoke` and `sessionRevokeAll` for the sessions of the caller;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
 email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
 for a password that was forgotten; `emailVerifyStart`, `emailVerifySend`,
@@ -7993,14 +8004,15 @@ The standard formulas, which `formulas` of `entityOf` picks from, as
 The standard formulas, by name: a written interface, so that one costs a
 type check only when it is used.
 
-### StdTokenOptions
+### StdSessionDevice
 
-*interface* · tier: experimental · `import type { StdTokenOptions } from "@afora/core/experimental"`
+*interface* · tier: experimental · `import type { StdSessionDevice } from "@afora/core/experimental"`
 
-The tokens `login` and `refresh` issue: the options of `jwtOf`, plus what
-a token says of the entity. JSON, so it lives in an `afora.json`: the
-secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
-Experimental: it may change in any release.
+What a session keeps of the request that opened it, each from the context
+key that holds it (`"context.userAgent"`), which the sink fills: the user
+agent, 200 characters at most, and the address, 64 at most, with no control
+character. It is what the request said: show it as text, and decide nothing
+on it. The entity of the sessions needs the `sessionDevice` record plugin.
 
 ### StepCatch
 
@@ -8615,7 +8627,7 @@ const { name } = await Greet.run({ name: "Ana" });
 
 ## @afora/core/testing
 
-Tier: testing. 37 exports.
+Tier: testing. 53 exports.
 
 ### ClockSpan
 
@@ -8652,6 +8664,62 @@ The defaults of {@link factoryOf}: values of the input, or a {@link Sequence} of
 *type* · tier: testing · `import type { FactoryInput } from "@afora/core/testing"`
 
 What the constructor of `Class` takes.
+
+### FaultyProvider
+
+*interface* · tier: testing · `import type { FaultyProvider } from "@afora/core/testing"`
+
+What `faultyProvider` gives. Experimental.
+
+### Guarantee
+
+*interface* · tier: testing · `import type { Guarantee } from "@afora/core/testing"`
+
+Something afora states, and the checks that try it. Experimental.
+
+### GuaranteeBroken
+
+*const* · tier: testing · `import { GuaranteeBroken } from "@afora/core/testing"`
+
+What a check of `guarantees` found stored does not hold what the guarantee
+says. `reason` gives what it expected and what it found.
+
+### GuaranteeCheck
+
+*interface* · tier: testing · `import type { GuaranteeCheck } from "@afora/core/testing"`
+
+One way to try a guarantee: with calls at once, or with a process that
+stops halfway. Experimental.
+
+### GuaranteeCheckReport
+
+*interface* · tier: testing · `import type { GuaranteeCheckReport } from "@afora/core/testing"`
+
+How a check ended on a provider. Experimental.
+
+### GuaranteeEntity
+
+*interface* · tier: testing · `import type { GuaranteeEntity } from "@afora/core/testing"`
+
+An entity the checks store, for a provider with a table for each. Experimental.
+
+### GuaranteeReport
+
+*interface* · tier: testing · `import type { GuaranteeReport } from "@afora/core/testing"`
+
+How a guarantee ended on a provider. Experimental.
+
+### GuaranteeWorld
+
+*interface* · tier: testing · `import type { GuaranteeWorld } from "@afora/core/testing"`
+
+What a check of a guarantee runs with. Experimental.
+
+### GuaranteesOptions
+
+*interface* · tier: testing · `import type { GuaranteesOptions } from "@afora/core/testing"`
+
+What `guaranteesContract` and `runGuarantees` take besides the provider. Experimental.
 
 ### HttpProviderContractSettings
 
@@ -8694,11 +8762,23 @@ What {@link providerContract} takes: which optional groups of cases to run,
 each defaulting to what the provider advertises in `capabilities`, except the
 schema evolution ones.
 
+### ProviderFault
+
+*interface* · tier: testing · `import type { ProviderFault } from "@afora/core/testing"`
+
+Where `faultyProvider` fails, and how. Experimental.
+
 ### ProviderSpy
 
 *interface* · tier: testing · `import type { ProviderSpy } from "@afora/core/testing"`
 
 The members `spyProvider` adds to the provider it wraps.
+
+### ProviderWrite
+
+*interface* · tier: testing · `import type { ProviderWrite } from "@afora/core/testing"`
+
+A write a provider is asked for, as `ProviderFault.on` gets it. Experimental.
 
 ### RaisedEvent
 
@@ -8873,6 +8953,72 @@ const users = factoryOf(User, { email: sequence((n) => `user${n}@example.com`) }
 const ana = users.build({ name: "Ana" }); // ana.email === "user1@example.com"
 ```
 
+### faultyProvider
+
+*function* · tier: testing · `import { faultyProvider } from "@afora/core/testing"`
+
+A provider that fails or stops at a chosen point of what it is asked for,
+and is `provider` before that. It shows what is left in the store by a
+process that ended there: run the call, wait for `happened`, then go on
+over `provider`. A call of a process that stopped never settles, so do not
+wait for it. Experimental.
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, inMemoryProvider, repositoryOf } from "@afora/core";
+import { faultyProvider } from "@afora/core/testing";
+
+class Note extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+const store = inMemoryProvider();
+const { provider, happened } = faultyProvider(store, { at: "after-commit" });
+const notesOver = (over: typeof store) =>
+	repositoryOf({ entity: Note, provider: over, actions: ["create", "count"] });
+
+void notesOver(provider).create({ title: "a" }); // never answers
+await happened;
+await notesOver(store).count(); // 1
+```
+
+### guaranteeEntities
+
+*const* · tier: testing · `import { guaranteeEntities } from "@afora/core/testing"`
+
+The entities the checks store. A provider with a table for each makes them
+from this list; one that keeps any entity does not need it. With a
+`migrate`, the provider is asked to create them before each check.
+Experimental.
+
+### guarantees
+
+*const* · tier: testing · `import { guarantees } from "@afora/core/testing"`
+
+What afora states and a provider has a part in, each with the checks that
+try it: `guaranteesContract` and `runGuarantees` run them, and
+`docs/guarantees.md` shows how they end on each provider. A guarantee is
+added to the list of its file: what is stored (`storage.ts`), what runs
+once or later (`calls.ts`), who comes in (`accounts.ts`), what is answered
+(`answers.ts`). Queries get a file of their own. Experimental.
+
+### guaranteesContract
+
+*function* · tier: testing · `import { guaranteesContract } from "@afora/core/testing"`
+
+Registers the checks of `guarantees` as tests of your runner, one for each,
+over the provider `makeProvider` gives: a fresh, empty one, called for each
+run of a check. A check that needs a capability the provider does not have
+passes without running; `runGuarantees` tells them apart. Experimental.
+
+**Example**
+
+```ts
+import { describe, expect, it } from "bun:test";
+import { inMemoryProvider } from "@afora/core";
+import { guaranteesContract } from "@afora/core/testing";
+
+guaranteesContract({ describe, it, expect }, () => inMemoryProvider());
+```
+
 ### httpProviderContract
 
 *function* · tier: testing · `import { httpProviderContract } from "@afora/core/testing"`
@@ -8974,6 +9120,28 @@ propertyContract({ describe, it, expect }, Sku, {
 Registers the behavior every `IRepositoryProvider` v2 must have. Pass the
 `describe`, `it` and `expect` of your runner and a factory of fresh, empty
 providers (called once per case).
+
+### runGuarantees
+
+*function* · tier: testing · `import { runGuarantees } from "@afora/core/testing"`
+
+Tries every guarantee of `guarantees` over a provider, with calls at once
+and with processes that stop halfway, and says how each one ended. Each
+check runs a second time over code that does not keep the guarantee, and
+counts only when it finds that one broken. `makeProvider` gives a fresh,
+empty provider, called for each run of a check. Experimental.
+
+**Example**
+
+```ts
+import { inMemoryProvider } from "@afora/core";
+import { runGuarantees } from "@afora/core/testing";
+
+const reports = await runGuarantees(() => inMemoryProvider(), {
+	only: ["unique-keys"],
+});
+reports[0]?.state; // "holds"
+```
 
 ### sequence
 

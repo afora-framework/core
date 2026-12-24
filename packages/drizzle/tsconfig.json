@@ -8,6 +8,6 @@
 			"@afora/core/testing": ["../../src/testing/index.ts"]
 		}
 	},
-	"include": ["src"],
+	"include": ["src", "tests"],
 	"exclude": ["node_modules", "dist"]
 }

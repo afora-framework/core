@@ -98,6 +98,7 @@ async function build(base: Provider) {
 					change: ctx.changeEmail(Users, {
 						job: "sendVerification",
 						attempts: few,
+						owner: { key: "id", context: "userId" },
 					}),
 				}),
 			}),
@@ -152,7 +153,11 @@ async function changes(provider: Provider) {
 	const change = (email: string) =>
 		sentTo(
 			email,
-			Access.run("change", { id, email, currentPassword: PASSWORD }),
+			Access.run(
+				"change",
+				{ id, email, currentPassword: PASSWORD },
+				{ context: { userId: id } },
+			),
 		);
 	const lost = await change("eva@x.dev");
 	// Taken between the read and the write: only the unique index sees it.

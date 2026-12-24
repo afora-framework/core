@@ -150,7 +150,12 @@ import {
 	type ITracer,
 } from "../tracing/tracing";
 import { useCaseLimitsOf } from "../use-case/limits";
-import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
+import {
+	isVersionedUseCase,
+	keepsWrites,
+	keepWrites,
+	useCaseOriginOf,
+} from "../use-case/plugin";
 import {
 	asksReadiness,
 	probeOf,
@@ -2833,6 +2838,7 @@ export function applicationOf<
 		// A `replace` names the declared use case: it replaces the bound one too.
 		markBoundUseCase(Bound as unknown as AnyUseCaseClass, UseCase);
 		if (asksReadiness(UseCase)) setReadinessProbe(Bound, readiness);
+		if (keepsWrites(UseCase)) keepWrites(Bound);
 		const dependencies = Object.fromEntries(
 			Object.entries(UseCase.dependencies).map(([key, dependency]) => [
 				key,
