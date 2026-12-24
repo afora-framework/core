@@ -154,6 +154,13 @@ export function isPatchKey(
 	);
 }
 
+/**
+ * Key of the options of `patch` with the keys out of the `change` list a
+ * standard use case writes itself: a proven email. Not exported by the
+ * package, so nothing else can give it.
+ */
+export const OwnPatchKeys: unique symbol = Symbol("afora.patch.own-keys");
+
 /** What `patch` writes: the values as stored, and the keys it clears. */
 interface PatchSet {
 	readonly set: RepositoryData;
@@ -168,7 +175,12 @@ interface PatchSet {
 export function patchSetOf(
 	context: RepositoryContext,
 	given: unknown,
+	options?: unknown,
 ): PatchSet {
+	const own =
+		(options as { readonly [OwnPatchKeys]?: readonly string[] } | undefined)?.[
+			OwnPatchKeys
+		] ?? [];
 	const { name: source, entity, scope } = context;
 	const fail = (reason: string, issues: readonly Issue[]): never => {
 		throw new InvalidRepositoryPatch({ source, details: { reason, issues } });
@@ -192,7 +204,7 @@ export function patchSetOf(
 		const refused =
 			key === scope?.key
 				? `holds the tenant of ${recordNameOf(entity)} and never changes`
-				: !isPatchKey(entity, key, scope?.key)
+				: !isPatchKey(entity, key, scope?.key) && !own.includes(key)
 					? `is not in the change list of ${recordNameOf(entity)}`
 					: undefined;
 		if (refused !== undefined || field === undefined) {

@@ -2,14 +2,18 @@ import { digestOfSecret, isSecret, newSecret } from "../../core/auth/secret";
 import { currentTime } from "../../core/clock";
 import { millisecondsOf } from "../../core/delivery/duration";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
+import { AccountEmailNotSent } from "../../core/use-case/exceptions";
+import { isService } from "../../core/use-case/service";
 import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interface";
 import { idKeyOf } from "../properties/identity";
 import { accountSlotOf } from "../record-plugins";
 import type { RunOptions } from "./auth";
 import {
+	failureOf,
 	type Link,
 	type LinkRows,
 	linkRowsOf,
+	type MailSender,
 	type Row,
 	storeNewest,
 	timeOf,
@@ -33,6 +37,7 @@ const LINK_KEYS = [
 	"requestedAt",
 	"expiresAt",
 	"uses",
+	"seal",
 ];
 const MINUTE = 60_000;
 
@@ -57,6 +62,63 @@ export const accountLinksOf = (
 		actions,
 		reused: "the row of an account is used again by its next link",
 	});
+
+/** The option `job`, checked: the one that runs `sender`. */
+export function jobOf(
+	target: UseCaseTargetInfo,
+	job: unknown,
+	sender: string,
+): string {
+	return typeof job === "string" && job !== ""
+		? job
+		: target.unavailable(
+				`the option job must name the job of the application that runs ${sender}: a message is sent outside the time of the answer, which would tell who has an account`,
+			);
+}
+
+/** What an account is asked for: from now, for `life` milliseconds. */
+export function askedFor(life: number): Asked {
+	const now = currentTime();
+	return {
+		requestedAt: new Date(now).toISOString(),
+		expiresAt: new Date(now + life).toISOString(),
+	};
+}
+
+/** Throws unless `attempts` counts by the email, whose mailbox the messages go to. */
+export function limitedByEmail(
+	target: UseCaseTargetInfo,
+	options: Options,
+): void {
+	const { by } = (options.attempts ?? {}) as { readonly by?: unknown };
+	if ((Array.isArray(by) ? by : [by]).includes("email")) return;
+	target.unavailable(
+		'it needs the option attempts, by "email" and, when the output knows it, by the address of the caller: { max: 5, window: { minutes: 15 }, by: ["email", "context.address"] }',
+	);
+}
+
+/** Sends messages to `to` with the option `mail`, checked; a failure is an `AccountEmailNotSent` of `source`. */
+export function deliveryOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+	source: string,
+): (to: string, content: object, run: RunOptions) => Promise<void> {
+	if (!isService(options.mail)) {
+		return target.unavailable(
+			"the option mail must be a service with send, as Mail of @afora/mail",
+		);
+	}
+	return async (to, content, { dependencies }) => {
+		try {
+			await (dependencies.mail as MailSender).send({ ...content, to });
+		} catch (error) {
+			throw new AccountEmailNotSent({
+				source,
+				details: { failure: failureOf(error) },
+			});
+		}
+	};
+}
 
 /** The option `expiresIn`, a duration from 1 minute to `longest`, in milliseconds. */
 export function durationOf(
@@ -85,6 +147,13 @@ export interface Asked {
 	readonly expiresAt: string;
 }
 
+/** What is sent in place of a token of 256 bits, and what a link of a change is sealed with. */
+interface Issued {
+	/** What the message has: a token, or the email and a short code. */
+	readonly token?: string;
+	readonly seal?: string;
+}
+
 /**
  * Makes a link of `purpose` for `account`, to be sent to `email`, in place of
  * the one before, and gives its token; `undefined` when a newer one is there.
@@ -95,9 +164,9 @@ export async function issuedFor(
 	email: string,
 	{ requestedAt, expiresAt }: Asked,
 	run: RunOptions,
+	{ token = newSecret(), seal }: Issued = {},
 ): Promise<string | undefined> {
 	const repository = linksIn(run);
-	const token = newSecret();
 	const subject = account.id as string | number;
 	const stored = await storeNewest(
 		repository,
@@ -109,6 +178,7 @@ export async function issuedFor(
 			requestedAt,
 			expiresAt,
 			uses: 0,
+			seal,
 		},
 	);
 	return stored ? token : undefined;
@@ -119,8 +189,9 @@ export async function redeemed(
 	purpose: string,
 	token: string,
 	run: RunOptions,
+	known: (token: string) => boolean = isSecret,
 ): Promise<Link | undefined> {
-	if (!isSecret(token)) return undefined;
+	if (!known(token)) return undefined;
 	const repository = linksIn(run);
 	const digest = await digestOf(purpose, token);
 	const link = await repository.findByDigest(digest);
@@ -135,6 +206,13 @@ export async function redeemed(
 	}
 	return (await usedOnce(repository, link)) ? link : undefined;
 }
+
+/**
+ * What a change of email was asked with, as a digest: once the account has
+ * another email or another password, the link does nothing.
+ */
+export const sealOf = ({ id, email, password }: Row): Promise<string> =>
+	digestOfSecret("account-seal", JSON.stringify([id, email, password]));
 
 /** Whether `link` was sent to `account`, at the email it has now. */
 export const isSentTo = (link: Row, account: Row): boolean =>

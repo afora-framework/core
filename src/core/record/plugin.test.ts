@@ -393,6 +393,7 @@ test("the written type of the standard plugins names those of the catalog", () =
 			taggable: true,
 			ownable: true,
 			authenticatable: true,
+			verifiable: true,
 			session: true,
 			emailLink: true,
 			accountLink: true,

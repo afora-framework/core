@@ -121,6 +121,16 @@ const holders = () =>
 		actions: ["findByEmail", "patch"],
 		provider: inMemoryProvider(),
 	}) as unknown as AnyRepository;
+class Verifiable extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.authenticatable, ctx.verifiable] },
+) {}
+const verifiables = () =>
+	repositoryOf({
+		entity: Verifiable,
+		actions: ["findById", "findByEmail", "patch"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
 class Key extends entityOf(
 	blueprintOf((ctx) => ({ name: ctx.string })),
 	{ versioned: true, plugins: (ctx) => [ctx.apiKey] },
@@ -261,6 +271,46 @@ const settings: Record<
 		],
 		missing: plains,
 	},
+	emailVerifyStart: {
+		target: verifiables,
+		options: [
+			{
+				job: "sendVerification",
+				attempts: { max: 5, window: { minutes: 15 }, by: "email" },
+			},
+		],
+		missing: plains,
+	},
+	emailVerifySend: {
+		target: verifiables,
+		options: [
+			{ links: AccountLinks, mail: Mail, url: "https://app.example/verify" },
+			{ links: AccountLinks, mail: Mail, code: true },
+		],
+		missing: plains,
+	},
+	emailVerifyFinish: {
+		target: verifiables,
+		options: [
+			{ links: AccountLinks },
+			{
+				links: AccountLinks,
+				code: true,
+				attempts: { max: 5, window: { minutes: 15 }, by: "email" },
+			},
+		],
+		missing: plains,
+	},
+	changeEmail: {
+		target: verifiables,
+		options: [
+			{
+				job: "sendVerification",
+				attempts: { max: 5, window: { minutes: 15 }, by: "email" },
+			},
+		],
+		missing: plains,
+	},
 	apiKeyCreate: {
 		target: keys,
 		options: [{ access: { scopes: ["admin"] }, scopes: ["posts:read"] }],
@@ -295,7 +345,13 @@ const forOneRepository = (runner: ContractRunner): ContractRunner => ({
  * one: that one case is left out here, and the tests of each register and
  * describe it.
  */
-const ENQUEUE = ["emailLinkStart", "passwordResetStart", "passwordResetFinish"];
+const ENQUEUE = [
+	"emailLinkStart",
+	"passwordResetStart",
+	"passwordResetFinish",
+	"emailVerifyStart",
+	"changeEmail",
+];
 const withoutRegistration: ContractRunner = {
 	...runner,
 	it: (name, body) => {

@@ -131,8 +131,18 @@ export const EmailLinkNotSent = exceptionOf({
 });
 
 /**
+ * The caller did not prove to have the email of their account: an `access`
+ * with `verified`, or a `login` with it. A 403.
+ */
+export const EmailNotVerified = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "EmailNotVerified",
+	message: "The email of this account is not verified.",
+});
+
+/**
  * The mail service failed to send a message about an account
- * (`passwordResetSend`), and the job tries again. As in `EmailLinkNotSent`,
+ * (`passwordResetSend`, `emailVerifySend`), and the job tries again. As in `EmailLinkNotSent`,
  * `details.failure` is the name of its error and its numeric code, since the
  * message may quote the email, which may have a token.
  */

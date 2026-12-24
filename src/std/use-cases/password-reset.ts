@@ -7,7 +7,6 @@ import {
 	UseCaseInvalidCredentials,
 } from "../../core/use-case/exceptions";
 import { useCasePluginOf } from "../../core/use-case/plugin";
-import { isService } from "../../core/use-case/service";
 import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interface";
 import type { UseCaseDependency } from "../../core/use-case/use-case";
 import { Email } from "../properties/contact";
@@ -16,10 +15,14 @@ import { DateTime } from "../properties/time";
 import {
 	type Asked,
 	accountLinksOf,
+	askedFor,
+	deliveryOf,
 	durationOf,
 	FINISH_ACTIONS,
 	isSentTo,
 	issuedFor,
+	jobOf,
+	limitedByEmail,
 	redeemed,
 	SEND_ACTIONS,
 } from "./account-link";
@@ -33,10 +36,8 @@ import {
 } from "./auth";
 import {
 	checkMailable,
-	failureOf,
 	isConflict,
 	type Link,
-	type MailSender,
 	messageOf,
 	pageOf,
 	postRouteOf,
@@ -52,7 +53,6 @@ import {
 	hooksOf,
 	joinDependencies,
 	metaOf,
-	type Options,
 } from "./shared";
 import type {
 	PasswordResetFinishMaker,
@@ -77,15 +77,7 @@ const NOTICE_TEXT =
 const purposeOf = (target: UseCaseTargetInfo): string =>
 	`password-reset:${target.entityName}`;
 
-/** The option `job`, checked. */
-function jobOf(target: UseCaseTargetInfo, options: Options): string {
-	const { job } = options;
-	return typeof job === "string" && job !== ""
-		? job
-		: target.unavailable(
-				"the option job must name the job of the application that runs passwordResetSend: a message is sent outside the time of the answer, which would tell who has an account",
-			);
-}
+const SENDER = "passwordResetSend";
 
 /** The repository of the accounts, as the steps call it. */
 interface Accounts {
@@ -117,17 +109,12 @@ export const passwordResetStart = useCasePluginOf<
 			"each request makes a new link, in place of the one before",
 		);
 		checkMailable(target);
-		const job = jobOf(target, options);
+		const job = jobOf(target, options.job, SENDER);
 		const life = durationOf(target, options, LIFE, LONGEST_LIFE);
 		const hooks = hooksOf(target, options);
 		const meta = metaOf(target, options, "PasswordResetStart");
 		const attempts = attemptsOf(target, options, meta.name as string);
-		const { by } = (options.attempts ?? {}) as { readonly by?: unknown };
-		if (!(Array.isArray(by) ? by : [by]).includes("email")) {
-			return target.unavailable(
-				'it needs the option attempts, by "email" and, when the output knows it, by the address of the caller: { max: 5, window: { minutes: 15 }, by: ["email", "context.address"] }',
-			);
-		}
+		limitedByEmail(target, options);
 		return {
 			...meta,
 			...attemptsContextOf(attempts),
@@ -147,13 +134,7 @@ export const passwordResetStart = useCasePluginOf<
 				...hooks.before(),
 				{
 					run: "newRequest",
-					fn: (): Asked => {
-						const now = currentTime();
-						return {
-							requestedAt: new Date(now).toISOString(),
-							expiresAt: new Date(now + life).toISOString(),
-						};
-					},
+					fn: () => askedFor(life),
 					as: "asked",
 				},
 				{
@@ -207,14 +188,9 @@ export const passwordResetSend = useCasePluginOf<
 			target,
 			options,
 			{ subject: NOTICE_SUBJECT, text: NOTICE_TEXT },
-			true,
+			null,
 		);
-		const { mail } = options;
-		if (!isService(mail)) {
-			return target.unavailable(
-				"the option mail must be a service with send, as Mail of @afora/mail",
-			);
-		}
+		const deliver = deliveryOf(target, options, meta.name as string);
 		const invalid = errorOf(
 			target,
 			options,
@@ -230,21 +206,10 @@ export const passwordResetSend = useCasePluginOf<
 			run: RunOptions,
 		): Promise<void> => {
 			const { email, requestedAt, expiresAt, changedAt } = asked;
-			const deliver = async (content: object): Promise<void> => {
-				try {
-					await (run.dependencies.mail as MailSender).send({
-						...content,
-						to: email,
-					});
-				} catch (error) {
-					throw new AccountEmailNotSent({
-						source: meta.name as string,
-						details: { failure: failureOf(error) },
-					});
-				}
-			};
 			// To the address the link was sent to, whatever happened since.
-			if (changedAt !== undefined) return deliver(notice);
+			if (changedAt !== undefined) {
+				return deliver(email, notice, run);
+			}
 			if (requestedAt === undefined || expiresAt === undefined) return;
 			// A job that ran late, or that was tried until now.
 			if (timeOf(expiresAt) <= currentTime()) return;
@@ -261,12 +226,13 @@ export const passwordResetSend = useCasePluginOf<
 				run,
 			);
 			if (token === undefined) return;
-			await deliver({
-				...message,
-				// In the fragment, which no server gets nor logs. As a function: a
-				// replacement text would read `$`.
-				text: message.text.replaceAll("{link}", () => `${url}#token=${token}`),
-			});
+			// In the fragment, which no server gets nor logs. As a function: a
+			// replacement text would read `$`.
+			const text = message.text.replaceAll(
+				"{link}",
+				() => `${url}#token=${token}`,
+			);
+			await deliver(email, { ...message, text }, run);
 		};
 
 		return {
@@ -285,7 +251,7 @@ export const passwordResetSend = useCasePluginOf<
 			dependencies: {
 				repository: target.repository,
 				links,
-				mail: mail as UseCaseDependency,
+				mail: options.mail as UseCaseDependency,
 			},
 			errors: distinct(invalid, AccountEmailNotSent),
 			steps: [
@@ -316,7 +282,7 @@ export const passwordResetFinish = useCasePluginOf<
 		checkMailable(target);
 		const meta = metaOf(target, options, "PasswordResetFinish");
 		const links = accountLinksOf(target, options, FINISH_ACTIONS);
-		const job = jobOf(target, options);
+		const job = jobOf(target, options.job, SENDER);
 		const version = versionOptionOf(
 			target,
 			options,

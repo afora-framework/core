@@ -889,8 +889,9 @@ function responsesOf(
 	if (access && access.public !== true) {
 		names.set(401, []);
 		if ((access.scopes?.length ?? 0) > 0 || access.owner) names.set(403, []);
+		if (access.verified) names.set(403, ["EmailNotVerified"]);
 	}
-	if (limitsForbid(operation)) names.set(403, []);
+	if (limitsForbid(operation) && !names.has(403)) names.set(403, []);
 	if (operation.versioned) names.set(409, []);
 	if (operation.idempotent) {
 		names.set(409, []);

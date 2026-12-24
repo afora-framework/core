@@ -87,6 +87,7 @@ describe("@afora/core/experimental", () => {
 			"DeliveryIndexes",
 			"DeliveryRejected",
 			"EmailLinkNotSent",
+			"EmailNotVerified",
 			"IdempotencyContractOrder",
 			"IdempotencyKey",
 			"IdempotencyKeyInUse",

@@ -92,18 +92,18 @@ export interface MailSender {
 }
 
 /**
- * The `from`, `subject` and `text` of the message, checked. With `notice`,
- * those of a message without a link: `noticeSubject` and `noticeText`.
+ * The `from`, `subject` and `text` of the message, checked. The text has
+ * `holds`, where the link or the code goes; with `null`, they are the
+ * `noticeSubject` and `noticeText` of a message that opens nothing.
  */
 export function messageOf(
 	target: UseCaseTargetInfo,
 	options: Options,
 	defaults: { readonly subject: string; readonly text: string },
-	notice = false,
+	holds: "{link}" | "{code}" | null = "{link}",
 ) {
-	const [subjectKey, textKey] = notice
-		? ["noticeSubject", "noticeText"]
-		: ["subject", "text"];
+	const [subjectKey, textKey] =
+		holds === null ? ["noticeSubject", "noticeText"] : ["subject", "text"];
 	const {
 		from,
 		[subjectKey]: subject = defaults.subject,
@@ -119,10 +119,12 @@ export function messageOf(
 			target.unavailable(`the option ${key} must be a text that is not empty`);
 		}
 	}
-	if (!notice && !(text as string).includes("{link}")) {
-		target.unavailable("the option text must have {link}, where the link goes");
+	if (holds !== null && !(text as string).includes(holds)) {
+		target.unavailable(
+			`the option text must have ${holds}, where the ${holds.slice(1, -1)} goes`,
+		);
 	}
-	if (notice && (text as string).includes("{link}")) {
+	if (holds === null && /\{(link|code)\}/.test(text as string)) {
 		target.unavailable(
 			`the option ${textKey} cannot have {link}: a notice says what happened, and opens nothing`,
 		);

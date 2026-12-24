@@ -21,6 +21,7 @@ import { inspectRepository } from "../../core/repository/state";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import { rawTypeOf } from "../../core/schema/schema";
 import {
+	EmailNotVerified,
 	UseCaseEntityConflict,
 	UseCaseEntityNotFound,
 	UseCaseInvalidCredentials,
@@ -64,6 +65,7 @@ import type {
 	RegisterMaker,
 	StdTokenOptions,
 } from "./types";
+import { checkVerifiable, verifyStepsOf } from "./verify-email";
 
 const TOKEN_KEYS = [
 	"refresh",
@@ -873,7 +875,14 @@ export const register = useCasePluginOf<"register", RegisterMaker>("register", {
 				noVersionInInput(target, "input", keys, name);
 				if (!takes) noTokenKeyInInput(target, "input", keys, name);
 			},
-			["takesTokenKeys"],
+			["takesTokenKeys", "verify"],
+			{
+				values: {},
+				input: {},
+				response: {},
+				returned: {},
+				after: verifyStepsOf(target, options),
+			},
 		);
 	},
 });
@@ -941,13 +950,33 @@ export function signedInOf(
 	};
 }
 
+/** The option `verified` of login, checked: whether it refuses an account whose email is not proven. */
+function verifiedLoginOf(
+	target: UseCaseTargetInfo,
+	{ verified }: Options,
+): boolean {
+	if (verified === undefined) return false;
+	if (verified !== true) {
+		return target.unavailable("the option verified must be true");
+	}
+	checkVerifiable(target);
+	return true;
+}
+
 /** Gives the authenticatable entity of an email, when the password matches. */
 export const login = useCasePluginOf<"login", LoginMaker>("login", {
 	description:
 		"Gives the authenticatable entity of an email when the password matches, with a token (and a refresh token) for it when the option token is given; with the option sessions, it stores a session for the device, which the refresh token names; with attempts, it refuses the attempts past a limit.",
 	...authenticatable(["findByEmail"]),
 	compile: (target, options) => {
-		checkOptions(target, options, ["as", "token", "sessions", "attempts"]);
+		checkOptions(target, options, [
+			"as",
+			"token",
+			"sessions",
+			"attempts",
+			"verified",
+		]);
+		const verified = verifiedLoginOf(target, options);
 		refuseIdempotent(target, options);
 		const sessions = sessionsOf(target, options);
 		const tokens = tokensOf(target, options, "Login", sessions);
@@ -977,7 +1006,11 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 				...(sessions ? { sessions } : {}),
 				...attempts.dependencies,
 			},
-			errors: distinct(invalid, ...attempts.errors),
+			errors: distinct(
+				invalid,
+				...attempts.errors,
+				...(verified ? [EmailNotVerified] : []),
+			),
 			steps: [
 				...attempts.take,
 				{
@@ -1002,6 +1035,16 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 				},
 				{ ensure: "true", value: "$matches", error: invalid },
 				...attempts.settle,
+				// Told only to whoever has the password.
+				...(verified
+					? [
+							{
+								ensure: "exists",
+								value: "$item.emailVerifiedAt",
+								error: EmailNotVerified,
+							},
+						]
+					: []),
 				...signedIn.steps,
 			],
 		};
