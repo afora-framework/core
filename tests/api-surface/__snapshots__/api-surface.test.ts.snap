@@ -560,7 +560,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type FormulaAdded<Repository extends AnyRepository, Name> = FormulaOptionsOf<EntityOfRepository<Repository>, Name> extends infer Options ? [ Options ] extends [ never ] ? None : Options : never;",
   ],
   "(internal) FormulaChange": [
-    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register";",
+    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke";",
   ],
   "(internal) FormulaContext": [
     "export type FormulaContext<Formulas, Properties = unknown> = { readonly [Name in keyof Formulas]: Formulas[Name] extends { readonly options: infer Options; } ? [ keyof Options ] extends [ never ] ? Formulas[Name] : (options: FormulaOptionInput<Options, Properties>) => IFormulaUse<Extract<Formulas[Name], AnyFormula>> : never; };",
@@ -979,7 +979,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type Override<Base, Overrides> = { [Key in keyof Base | keyof Overrides]: Key extends keyof Overrides ? Overrides[Key] : Key extends keyof Base ? Base[Key] : never; };",
   ],
   "(internal) OwnableParts": [
-    "export interface OwnableParts { readonly operations: { readonly create: Owned; readonly update: Owned; readonly delete: Owned; readonly restore: Owned; readonly publish: Owned; readonly unpublish: Owned; readonly archive: Owned; readonly unarchive: Owned; readonly tag: Owned; readonly untag: Owned; readonly register: Owned; }; }",
+    "export interface OwnableParts { readonly operations: { readonly create: Owned; readonly update: Owned; readonly delete: Owned; readonly restore: Owned; readonly publish: Owned; readonly unpublish: Owned; readonly archive: Owned; readonly unarchive: Owned; readonly tag: Owned; readonly untag: Owned; readonly register: Owned; readonly apiKeyCreate: Owned; readonly apiKeyRevoke: Owned; }; }",
   ],
   "(internal) OwnableRecord": [
     "export declare class OwnableRecord extends OwnableRecord_base { isOwnedBy(id: string | number): boolean; transferTo(id: string | number): this; }",
@@ -4781,7 +4781,7 @@ exports[`adapters entry (contract) 1`] = `
     "type FieldValue<Field, Mode extends FieldMode> = 0 extends 1 & Field ? Static<TSchema> : Field extends { readonly type: IPropertyType<infer SchemaType, infer Value>; } ? 0 extends 1 & SchemaType ? Static<TSchema> : Value : Field extends AnyRecordClass ? RecordValueOf<Field, Mode> : Field extends OptionalRecord<infer Record> ? RecordValueOf<Record, Mode> : Field extends { readonly properties: infer Properties extends IBlueprintCollection; } ? CollectionValue<Properties, Mode> : Field extends { readonly item: infer Item; } ? FieldValue<Item, Mode>[] : Field extends { readonly key: infer Key extends string; readonly variants: infer Variants; } ? VariantValue<Key, Variants, Mode> : Field extends { readonly [Cleared]: infer Inner; } ? FieldValue<Inner, Mode> | null : never;",
   ],
   "(internal) FormulaChange": [
-    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register";",
+    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke";",
   ],
   "(internal) FormulaDescriptor": [
     "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
@@ -6183,7 +6183,7 @@ exports[`experimental entry (not contract) 1`] = `
     "type FieldValue<Field, Mode extends FieldMode> = 0 extends 1 & Field ? Static<TSchema> : Field extends { readonly type: IPropertyType<infer SchemaType, infer Value>; } ? 0 extends 1 & SchemaType ? Static<TSchema> : Value : Field extends AnyRecordClass ? RecordValueOf<Field, Mode> : Field extends OptionalRecord<infer Record> ? RecordValueOf<Record, Mode> : Field extends { readonly properties: infer Properties extends IBlueprintCollection; } ? CollectionValue<Properties, Mode> : Field extends { readonly item: infer Item; } ? FieldValue<Item, Mode>[] : Field extends { readonly key: infer Key extends string; readonly variants: infer Variants; } ? VariantValue<Key, Variants, Mode> : Field extends { readonly [Cleared]: infer Inner; } ? FieldValue<Inner, Mode> | null : never;",
   ],
   "(internal) FormulaChange": [
-    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register";",
+    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke";",
   ],
   "(internal) FormulaContext": [
     "export type FormulaContext<Formulas, Properties = unknown> = { readonly [Name in keyof Formulas]: Formulas[Name] extends { readonly options: infer Options; } ? [ keyof Options ] extends [ never ] ? Formulas[Name] : (options: FormulaOptionInput<Options, Properties>) => IFormulaUse<Extract<Formulas[Name], AnyFormula>> : never; };",
@@ -6434,7 +6434,7 @@ exports[`experimental entry (not contract) 1`] = `
     "Ownable: IRecordPlugin<typeof OwnableRecord, "ownable">",
   ],
   "(internal) OwnableParts": [
-    "export interface OwnableParts { readonly operations: { readonly create: Owned; readonly update: Owned; readonly delete: Owned; readonly restore: Owned; readonly publish: Owned; readonly unpublish: Owned; readonly archive: Owned; readonly unarchive: Owned; readonly tag: Owned; readonly untag: Owned; readonly register: Owned; }; }",
+    "export interface OwnableParts { readonly operations: { readonly create: Owned; readonly update: Owned; readonly delete: Owned; readonly restore: Owned; readonly publish: Owned; readonly unpublish: Owned; readonly archive: Owned; readonly unarchive: Owned; readonly tag: Owned; readonly untag: Owned; readonly register: Owned; readonly apiKeyCreate: Owned; readonly apiKeyRevoke: Owned; }; }",
   ],
   "(internal) OwnableRecord": [
     "export declare class OwnableRecord extends OwnableRecord_base { isOwnedBy(id: string | number): boolean; transferTo(id: string | number): this; }",
@@ -7452,6 +7452,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "jobOf": [
     "export declare function jobOf<const UseCase extends AnyUseCaseClass>(name: string, useCase: UseCase): JobReference<UseCase>;",
+  ],
+  "keepsFormulaOptions": [
+    "export declare function keepsFormulaOptions(added: Readonly<Record<string, unknown>>, given: unknown): boolean;",
   ],
   "limitCounterContract": [
     "export declare function limitCounterContract(runner: ContractRunner, makeCounter: () => LimitCounter | Promise<LimitCounter>, options?: LimitCounterContractOptions): void;",
@@ -8550,7 +8553,7 @@ exports[`testing entry (contract) 1`] = `
     "export type FieldsDescription = Readonly<Record<string, FieldDescription>>;",
   ],
   "(internal) FormulaChange": [
-    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register";",
+    "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke";",
   ],
   "(internal) FormulaDescriptor": [
     "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",

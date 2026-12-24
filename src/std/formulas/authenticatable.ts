@@ -1,6 +1,10 @@
 import { Type } from "typebox";
+import { InvalidFormulaOption } from "../../core/formula/exceptions";
 import { formulaOf } from "../../core/formula/formula";
-import type { IFormula } from "../../core/formula/types/formula.interface";
+import type {
+	FormulaModel,
+	IFormula,
+} from "../../core/formula/types/formula.interface";
 import { propertyOf } from "../../core/property/property";
 import { Authenticatable } from "../record-plugins";
 import { CALLER } from "./caller";
@@ -68,6 +72,39 @@ export interface AuthenticatableParts {
 	};
 }
 
+/** The key of `verifiable` that says an email is proven, which only its link does. */
+const PROOF = "emailVerifiedAt";
+
+/** The options of `register`: `values`, and nothing of the proof of an email. */
+function registerOptionsOf(
+	model: FormulaModel,
+	values: Readonly<Record<string, unknown>> | undefined,
+): { readonly options?: Readonly<Record<string, unknown>> } {
+	const verifiable = model.has("verifiable");
+	const own = Object.keys(values ?? {}).find(
+		(key) =>
+			key === "email" || key === "password" || (verifiable && key === PROOF),
+	);
+	if (own !== undefined) {
+		throw new InvalidFormulaOption({
+			source: model.name,
+			details: {
+				formula: "authenticatable",
+				option: "values",
+				reason:
+					own === PROOF
+						? `"${own}" would say that no account has yet proven its email, or that every one has: emailVerifyFinish sets it`
+						: `"${own}" is what each caller of register gives`,
+			},
+		});
+	}
+	const options = {
+		...(values === undefined ? {} : { values }),
+		...(verifiable ? { omit: [PROOF] } : {}),
+	};
+	return Object.keys(options).length === 0 ? {} : { options };
+}
+
 /**
  * The `Authenticatable` plugin with the use cases of an account: `register`,
  * `login`, `refresh`, `logout` and `changePassword`, which a caller does only
@@ -89,11 +126,11 @@ export const authenticatable: IFormula<
 		token: { type: "value", field: Tokens },
 		values: { type: "value", field: Values, optional: true },
 	},
-	give: (_model, { token, values }) => ({
+	give: (model, { token, values }) => ({
 		useCases: {
 			register: {
 				plugin: "register",
-				...(values === undefined ? {} : { options: { values } }),
+				...registerOptionsOf(model, values),
 				route: { method: "post", path: "", status: 201 },
 			},
 			login: {

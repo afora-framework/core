@@ -16,9 +16,11 @@ import {
 	blueprintOf,
 	commandOf,
 	entityOf,
+	InvalidRepositoryData,
 	inMemoryProvider,
 	repositoryOf,
 	resourceOf,
+	UseCaseEntityNotFound,
 } from "../../index";
 import type { StdFormulasByName } from "./index";
 
@@ -380,6 +382,43 @@ describe("ownable", () => {
 		expect((await Desk.run("restore", { id }, as(ana))).item.id).toBe(id);
 	});
 
+	test("a row stored before the formula fails a list, and an upgrade step fills it (#655)", async () => {
+		const provider = inMemoryProvider();
+		class Before extends entityOf(Fields, { name: "Note" }) {}
+		const Old = repositoryOf({
+			entity: Before,
+			provider,
+			actions: ["create"],
+		});
+		await Old.create(new Before({ title: "Old" }));
+		class Plain extends entityOf(Fields, {
+			name: "Note",
+			formulas: (ctx) => [ctx.ownable],
+		}) {}
+		const Broken = repositoryOf({
+			entity: Plain,
+			provider,
+			actions: ["findMany"],
+		});
+		await expect(Broken.findMany()).rejects.toThrow(
+			InvalidRepositoryData,
+		);
+		const system = "0190a000-0000-7000-8000-000000000000";
+		class Upgraded extends entityOf(Fields, {
+			name: "Note",
+			formulas: (ctx) => [ctx.ownable],
+			schemaVersion: 2,
+			upgrade: { 2: (data) => ({ ownerId: system, ...data }) },
+		}) {}
+		const Filled = repositoryOf({
+			entity: Upgraded,
+			provider,
+			actions: ["findMany"],
+		});
+		const [note] = await Filled.findMany();
+		expect(note?.ownerId).toBe(system);
+	});
+
 	test("holds in an application that gives its own provider (#655)", async () => {
 		const Notes = notesOf();
 		const App = applicationOf({
@@ -417,6 +456,161 @@ describe("ownable", () => {
 				useCases: (ctx) => ({ publish: ctx.publish(Notes) }),
 			}),
 		).toThrow(/ownable/);
+		// With the owner of the formula, it loses nothing.
+		expect(() =>
+			commandOf({
+				name: "Desk",
+				useCases: (ctx) => ({
+					publish: ctx.publish(Notes, {
+						owner: { context: "userId" },
+						access: signed,
+					}),
+				}),
+			}),
+		).not.toThrow();
+	});
+
+	test("an API key is made and revoked only for its owner (#655)", () => {
+		class Key extends entityOf(Fields, {
+			name: "Key",
+			versioned: true,
+			plugins: (ctx) => [ctx.apiKey],
+			formulas: (ctx) => [ctx.ownable],
+		}) {}
+		const Keys = repositoryOf({
+			entity: Key,
+			actions: ["findById", "create", "update"],
+		});
+		const access = {
+			scopes: ["keys:edit"],
+			context: { userId: "subject" },
+		} as const;
+		const owner = { context: "userId" } as const;
+		const scopes = ["notes:read"] as const;
+		expect(() =>
+			commandOf({
+				name: "Desk",
+				useCases: (ctx) => ({ revoke: ctx.apiKeyRevoke(Keys, { access }) }),
+			}),
+		).toThrow(/ownable/);
+		expect(() =>
+			commandOf({
+				name: "Desk",
+				useCases: (ctx) => ({
+					make: ctx.apiKeyCreate(Keys, {
+						access,
+						scopes,
+						values: { ownerId: "someone" },
+					}),
+				}),
+			}),
+		).toThrow(/ownable/);
+		expect(() =>
+			commandOf({
+				name: "Desk",
+				useCases: (ctx) => ({
+					make: ctx.apiKeyCreate(Keys, { access, scopes, owner }),
+					revoke: ctx.apiKeyRevoke(Keys, { access, owner }),
+				}),
+			}),
+		).not.toThrow();
+	});
+
+	test("what it keeps for the owner is never public (#655)", () => {
+		expect(() =>
+			commandOf({
+				name: "Desk",
+				useCases: resourceOf(notesOf(), {
+					path: "/notes",
+					access: { ...access, publish: open },
+				}),
+			}),
+		).toThrow(/"publish".*ownable.*userId/s);
+		class Member extends entityOf(Fields, {
+			name: "Member",
+			formulas: (ctx) => [ctx.authenticatable({ token }), ctx.ownable],
+		}) {}
+		const Members = repositoryOf({
+			entity: Member,
+			actions: ["findById", "findByEmail", "create", "update"],
+		});
+		const serve = (register: typeof open | typeof signed) =>
+			commandOf({
+				name: "Accounts",
+				useCases: resourceOf(Members, {
+					path: "/members",
+					actions: [],
+					access: { register, login: open, refresh: open, logout: open },
+				}),
+			});
+		expect(() => serve(open)).toThrow(/"register".*ownable.*userId/s);
+		// Who is signed in makes the accounts they own.
+		expect(() => serve(signed)).not.toThrow();
+	});
+
+	test("create points to what another owns when it is written by hand, with a shared relation (#655)", async () => {
+		class Post extends entityOf(Fields, {
+			name: "Post",
+			formulas: (ctx) => [ctx.ownable],
+		}) {}
+		const entityWith = (without: readonly "create"[]) =>
+			entityOf(
+				blueprintOf((ctx) => ({ text: ctx.text, post: Post })),
+				{
+					name: "Comment",
+					formulas: (ctx) => [{ use: ctx.ownable, without }],
+				},
+			);
+		const provider = inMemoryProvider();
+		const Posts = repositoryOf({
+			entity: Post,
+			provider,
+			actions: ["findById", "create"],
+		});
+		const commentsOf = (entity: ReturnType<typeof entityWith>) =>
+			repositoryOf({
+				entity,
+				provider,
+				actions: ["findById", "create"],
+				relations: [Posts],
+			});
+		const ana = "0190a000-0000-7000-8000-000000000001";
+		const bia = "0190a000-0000-7000-8000-000000000002";
+		const Blog = commandOf({
+			name: "Blog",
+			useCases: resourceOf(Posts, { path: "/posts", actions: ["create"] }),
+		});
+		const { item } = await Blog.run(
+			"create",
+			{ title: "Hi" },
+			{ context: { userId: ana } },
+		);
+		const input = { text: "Nice", postId: item.id } as never;
+		class Kept extends entityWith([]) {}
+		const Strict = commandOf({
+			name: "Strict",
+			useCases: resourceOf(commentsOf(Kept), {
+				path: "/comments",
+				actions: ["create"],
+			}),
+		});
+		await expect(
+			Strict.run("create", input, { context: { userId: bia } } as never),
+		).rejects.toThrow(UseCaseEntityNotFound);
+		class Comment extends entityWith(["create"]) {}
+		const Comments = commentsOf(Comment);
+		const Talk = commandOf({
+			name: "Talk",
+			useCases: (ctx) => ({
+				create: ctx.create(Comments, {
+					owner: { context: "userId" },
+					relations: { post: { shared: true } },
+					access: signed,
+				}),
+			}),
+		});
+		const made = await Talk.run("create", input, { context: { userId: bia } });
+		expect(made.item.ownerId).toBe(bia);
 	});
 });
 
@@ -477,6 +671,68 @@ describe("authenticatable", () => {
 			refreshToken: "",
 		} as never);
 	});
+
+	test("a new account of a verifiable entity is not verified, and cannot be made so (#655)", async () => {
+		const personWith = (values?: Readonly<Record<string, unknown>>) =>
+			entityOf(Fields, {
+				name: "Person",
+				plugins: (ctx) => [ctx.verifiable],
+				formulas: (ctx) => [
+					ctx.authenticatable({
+						token,
+						...(values === undefined ? {} : { values }),
+					}),
+				],
+			});
+		class Verified extends personWith() {}
+		const Accounts = commandOf({
+			name: "Accounts",
+			useCases: resourceOf(
+				repositoryOf({
+					entity: Verified,
+					provider: inMemoryProvider(),
+					actions: ["findById", "findByEmail", "create", "update"],
+				}),
+				{ path: "/people", actions: [], access },
+			),
+		});
+		const input = {
+			title: "Ana",
+			email: "ana@example.com",
+			password: "Correct-horse-9-battery",
+		};
+		const { item } = await Accounts.run("register", input);
+		expect(item.isEmailVerified).toBeFalse();
+		await expect(
+			Accounts.run("register", {
+				...input,
+				email: "bia@example.com",
+				emailVerifiedAt: "2026-01-01T00:00:00.000Z",
+			}),
+		).rejects.toThrow();
+		expect(() =>
+			personWith({ emailVerifiedAt: "2026-01-01T00:00:00.000Z" }),
+		).toThrow(InvalidFormulaOption);
+	});
+
+	test.each(["email", "password"])(
+		"values cannot give every account one %s (#655)",
+		(key) => {
+			const given = "Correct-horse-9-battery";
+			const make = () =>
+				entityOf(Fields, {
+					formulas: (ctx) => [
+						ctx.authenticatable({ token, values: { [key]: given } }),
+					],
+				});
+			expect(make).toThrow(InvalidFormulaOption);
+			try {
+				make();
+			} catch (error) {
+				expect(String((error as Error).message)).not.toContain(given);
+			}
+		},
+	);
 
 	test("nobody may call what the resource gives no access to (#655)", () => {
 		expect(() =>

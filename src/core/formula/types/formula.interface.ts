@@ -31,7 +31,9 @@ export type FormulaChange =
 	| "unarchive"
 	| "tag"
 	| "untag"
-	| "register";
+	| "register"
+	| "apiKeyCreate"
+	| "apiKeyRevoke";
 
 /** A use case a formula gives: a use case plugin, made for the repository of the entity. @experimental */
 export interface FormulaUseCase {

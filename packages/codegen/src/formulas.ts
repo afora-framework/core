@@ -20,6 +20,7 @@ import {
 	formulaPlanOf,
 	InvalidFormula,
 	InvalidFormulaOption,
+	keepsFormulaOptions,
 	OpaqueFormulaKey,
 	operationNamesOf,
 	placeFormulas,
@@ -619,7 +620,13 @@ class Expander {
 			const part = plan?.parts.find(
 				(part) => part.kind === "operation" && part.name === spec.generic,
 			);
-			if (part === undefined) continue;
+			if (
+				part === undefined ||
+				(part.kind === "operation" &&
+					keepsFormulaOptions(part.value, spec.options))
+			) {
+				continue;
+			}
 			this.expansion.losing.set(
 				name,
 				issue(
