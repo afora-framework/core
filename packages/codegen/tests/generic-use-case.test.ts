@@ -152,6 +152,7 @@ describe("catalog", () => {
 					ctx.archivable,
 					ctx.taggable,
 					ctx.authenticatable,
+					ctx.verifiable,
 				],
 			},
 		) {}

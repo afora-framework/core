@@ -19,12 +19,70 @@ type QueryValue<Entity, Key extends string> = unknown extends Entity
 		? QueryValueOf<EntityValueOf<Entity>[Key]>
 		: unknown;
 
-/** Equality, or membership in a list. Conditions on different keys are ANDed. */
-export type RepositoryWhere<Entity = unknown> = {
+/** Equality, or membership in a list, by key: what every provider serves. */
+export type RepositoryEquality<Entity = unknown> = {
 	readonly [Key in QueryKey<Entity>]?:
 		| QueryValue<Entity, Key>
 		| { readonly in: readonly QueryValue<Entity, Key>[] };
 };
+
+/**
+ * A range of the values of a key: at most one lower end (`gt` or `gte`) and
+ * one upper end (`lt` or `lte`). An end given as `undefined` matches nothing.
+ */
+export interface RepositoryRange<Value> {
+	/** After the value. */
+	readonly gt?: Value;
+	/** The value, or after it. */
+	readonly gte?: Value;
+	/** Before the value. */
+	readonly lt?: Value;
+	/** The value, or before it. */
+	readonly lte?: Value;
+}
+
+/** Any value of a key but the one given, or those of the list; never a missing one. */
+export interface RepositoryNot<Value> {
+	readonly not: Value | { readonly in: readonly Value[] };
+}
+
+/**
+ * The operators a key of type `Value` takes: `not` for a scalar, and a range
+ * for a number or a text of no fixed values.
+ */
+type OperatorsOf<Value> = [Value] extends [string | number | bigint | boolean]
+	? [Value] extends [number | bigint]
+		?
+				| RepositoryNot<Value>
+				| (number extends Value ? RepositoryRange<Value> : never)
+		: string extends Value
+			? // A date with a time is a text to the types, and may be compared with a `Date`.
+				RepositoryNot<Value | Date> | RepositoryRange<Value | Date>
+			: RepositoryNot<Value>
+	: never;
+
+/**
+ * What an entity must hold, by key: a value (equality), `{ in: [...] }`,
+ * `{ not }` for a key that holds a scalar, or a range (`{ gte, lt }`) for one
+ * that has an order (a number, a date, an amount of one currency, a text).
+ * Conditions on different keys are ANDed.
+ */
+type RepositoryConditions<Entity = unknown> = {
+	readonly [Key in QueryKey<Entity>]?:
+		| QueryValue<Entity, Key>
+		| { readonly in: readonly QueryValue<Entity, Key>[] }
+		| OperatorsOf<NonNullable<QueryValue<Entity, Key>>>;
+};
+
+/**
+ * The conditions an entity must all hold and, in `or`, a list of others of
+ * which it must hold one. An entity with a key named `or` has no such operator:
+ * there `or` is the key.
+ */
+export type RepositoryWhere<Entity = unknown> = RepositoryConditions<Entity> &
+	("or" extends QueryKey<Entity>
+		? unknown
+		: { readonly or?: readonly RepositoryConditions<Entity>[] });
 
 /** Ordered lexicographically; ties retain provider order. Missing values sort first. */
 export interface RepositoryOrder<Key extends string = string> {
@@ -120,10 +178,14 @@ export interface ProviderQuery extends RepositoryQuery {
 
 /**
  * An access pattern a repository declares: queries whose `where` holds every
- * key of `where` by equality, and whose first order (if any) is `orderBy`.
+ * key of `where` by equality, and whose first order (if any) is `orderBy`. It
+ * serves a range of `orderBy` too.
  */
 export interface RepositoryIndex<Key extends string = string> {
-	/** The keys the query matches by equality, at least one. */
+	/**
+	 * The keys the query matches by equality; empty for an index that only
+	 * serves ranges of its `orderBy`.
+	 */
 	readonly where: readonly Key[];
 	/** The scalar key the rows are read in order of. */
 	readonly orderBy?: Key;
@@ -137,6 +199,12 @@ export interface RepositoryPlan {
 	readonly access: "id" | "unique" | "index" | "scan";
 	/** The declared index that serves the query, when `access` is `"index"`. */
 	readonly index?: string;
+	/**
+	 * How each branch of the `or` reaches its rows, when only the branches are
+	 * served: `access` is then the costliest of them. Empty for an `or` of no
+	 * branch, which reads nothing.
+	 */
+	readonly branches?: readonly RepositoryPlan[];
 }
 
 /**
@@ -281,7 +349,21 @@ export type ProviderDescription =
 
 /** Equality and `in` are mandatory; additional operators are advertised here. */
 export interface ProviderCapabilities {
+	/**
+	 * The operators of `where` the provider serves besides equality and `in`:
+	 * `"gt"`, `"gte"`, `"lt"`, `"lte"`, `"not"` and `"or"`. A query with any other is refused
+	 * with `InvalidRepositoryQuery` before the provider is called. A provider
+	 * reads them with `parseWhere`, or leaves its rows to `rowMatcherOf`.
+	 */
 	readonly operators?: readonly string[];
+	/**
+	 * Whether it serves those operators only beside `id`, a unique key or an
+	 * index that reads them, and refuses them otherwise: a query with a range
+	 * is then planned on an index ordered by its key, and is a scan without
+	 * one, and so is one that only the branches of an `or` would find rows for.
+	 * A provider that filters any row by them leaves it out.
+	 */
+	readonly indexedOperators?: boolean;
 	readonly transactions?: boolean;
 	/** Whether `findMany` honors `after` (`ProviderQuery`), which `findCursor` needs. */
 	readonly keyset?: boolean;

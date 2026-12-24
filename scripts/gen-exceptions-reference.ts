@@ -62,6 +62,8 @@ const HANDLING: Record<string, string> = {
 	DuplicateOperation: `${DECLARATION} Give each operation its own id.`,
 	Forbidden:
 		"An output answers 403. In your own code, check the scopes or the owner before calling, or let it through.",
+	EmailNotVerified:
+		"An output answers 403. Offer to send the verification again (`emailVerifyStart`), and call once the email is verified.",
 	EntityHoldsFile:
 		"Store where the file went (a URL, a storage key) in the entity, and keep the file in the input of the use case.",
 	FormulaConflict: `${DECLARATION} The message names the formula, the part and who has it: rename yours, or leave the part out with \`without\`.`,
@@ -211,6 +213,8 @@ const HANDLING: Record<string, string> = {
 		"An output answers 409. Pass your own error in the use case's options to name it in your domain.",
 	EmailLinkNotSent:
 		"The job tries again until the link would have expired. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
+	AccountEmailNotSent:
+		"The job tries again until the link would have expired, and a notice as its `retry` says. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
 	InvalidTeamDeclaration: `${DECLARATION} The message says which setting, and what it needs.`,
 	TeamInviteNotSent:
 		"The job tries again, as its `retry` says, and each message has a new link. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
@@ -221,7 +225,7 @@ const HANDLING: Record<string, string> = {
 	UseCaseInvalidCredentials:
 		"An output answers 401. Do not tell the caller which part did not match.",
 	UseCaseLimitReached:
-		"An output answers 429 with `Retry-After`. Wait `details.retryAfter` seconds. `details.code` says which limit it was: `too_many_attempts` for the `attempts` of `login` and `emailLinkStart`, `limit_reached` for the `limits` of a use case.",
+		"An output answers 429 with `Retry-After`. Wait `details.retryAfter` seconds. `details.code` says which limit it was: `too_many_attempts` for the `attempts` of `login` and of the use cases that send an email or take a code, `limit_reached` for the `limits` of a use case.",
 	UseCaseUnavailable: `${DECLARATION} Add the action to the repository, or the record plugin to the entity.`,
 };
 

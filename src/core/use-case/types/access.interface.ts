@@ -14,6 +14,13 @@ export interface Principal {
 	 * an `access` with `tenant`.
 	 */
 	readonly tenants?: Readonly<Record<string, readonly string[]>>;
+	/**
+	 * Whether the caller proved to have the email of their account, read by an
+	 * `access` with `verified`. Only `true` counts. `auth.verified` of an HTTP
+	 * sink reads it from the store; an authenticator written by hand says it.
+	 * Experimental.
+	 */
+	readonly emailVerified?: boolean;
 	/** Anything else the credentials say (a tenant, a role). */
 	readonly claims?: Readonly<Record<string, JsonValue>>;
 }
@@ -34,7 +41,9 @@ type PrincipalValue = "subject" | "scopes" | `claims.${string}`;
  *   whatever the request sent;
  * - `tenant`: the `scopes` may be held in the tenant the context key
  *   `tenant.context` names in the call, or everywhere. A call that names no
- *   tenant is refused. Needs `scopes`.
+ *   tenant is refused. Needs `scopes`;
+ * - `verified`: the caller proved to have the email of their account, else a
+ *   403 `EmailNotVerified`. Experimental.
  */
 export type AccessDeclaration =
 	| { readonly public: true }
@@ -44,4 +53,5 @@ export type AccessDeclaration =
 			readonly owner?: { readonly input: string; readonly claim?: string };
 			readonly context?: { readonly [contextKey: string]: PrincipalValue };
 			readonly tenant?: { readonly context: string };
+			readonly verified?: true;
 	  };

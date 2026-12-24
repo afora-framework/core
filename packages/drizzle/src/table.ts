@@ -392,7 +392,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 		if (
 			!isObject(declared) ||
 			!Array.isArray(declared.where) ||
-			declared.where.length === 0
+			(declared.where.length === 0 && declared.orderBy === undefined)
 		)
 			invalid(`The index "${name}" must have where, a list of keys.`);
 		for (const key of keys) {
@@ -416,8 +416,10 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 				);
 			// The order the provider asks for, so that the index serves it.
 			return pgIndex(indexName).on(
-				...(equal as [never, ...never[]]),
-				...(orderedColumns(table[orderBy], table.id) as never[]),
+				...([...equal, ...orderedColumns(table[orderBy], table.id)] as [
+					never,
+					...never[],
+				]),
 			);
 		});
 	const scopedUnique = (table: Record<string, unknown>) =>

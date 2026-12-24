@@ -54,6 +54,12 @@ import {
 	ScopeKey,
 	scopedProvider,
 } from "../use-case/scope";
+import {
+	matchesNothing,
+	operatorsOf,
+	type ParsedWhere,
+	parseWhere,
+} from "./conditions";
 import { assertVersion, ShowsCurrent } from "./current";
 import { decodeCursor, encodeCursor } from "./cursor";
 import {
@@ -73,8 +79,8 @@ import { inMemoryProvider } from "./in-memory";
 import { type IncludeReads, including } from "./include";
 import { markHeld } from "./lock";
 import { patchConditionOf, patchRefusalOf, patchSetOf } from "./patch";
-import { planQuery } from "./plan";
-import { isMembership, isMissingValue, prepareQuery } from "./query";
+import { type PlannedRepository, planQuery } from "./plan";
+import { prepareQuery } from "./query";
 import {
 	assertReferences,
 	parseEntity,
@@ -429,7 +435,12 @@ function ownWhere(
 ): RepositoryQuery["where"] {
 	const tenant = tenantOfCall(self);
 	if (tenant === undefined) return where;
-	return tenantWhere(where, tenant) ?? { ...where, [tenant.key]: undefined };
+	return (
+		tenantWhere(self.context.entity, where, tenant) ?? {
+			...where,
+			[tenant.key]: undefined,
+		}
+	);
 }
 
 /** `unscopedQueryOf`, narrowed to the tenant of the call for a scoped repository. */
@@ -450,38 +461,17 @@ function unscopedQueryOf(self: Internal, query: unknown): ProviderQuery {
 	);
 	return {
 		...prepared,
-		...(prepared.where === undefined
-			? {}
-			: { where: presentWhere(prepared.where) }),
 		withDeleted: prepared.withDeleted ?? stateOf(self).deletion === "hard",
 		...expiryOf(self, prepared.withExpired),
 	};
 }
 
 /**
- * `where` without the missing values (`undefined` or `null`) of its `in`
- * lists, which match no entity.
+ * Whether no entity can match `where`, as when it gives a key a missing value
+ * (`undefined` or `null`): the provider is not asked.
  */
-function presentWhere(
-	where: NonNullable<RepositoryQuery["where"]>,
-): NonNullable<RepositoryQuery["where"]> {
-	return Object.fromEntries(
-		Object.entries(where).map(([key, value]) => [
-			key,
-			isMembership(value)
-				? { in: value.in.filter((item) => !isMissingValue(item)) }
-				: value,
-		]),
-	);
-}
-
-/**
- * Whether `where` gives a key a missing value (`undefined` or `null`): such a
- * query matches no entity, so the provider is not asked.
- */
-function matchesNothing(where: RepositoryQuery["where"]): boolean {
-	return Object.values(where ?? {}).some(isMissingValue);
-}
+const isImpossible = (self: Internal, where: RepositoryQuery["where"]) =>
+	matchesNothing(parseWhere(self.context.entity, where));
 
 /**
  * The stored row of `id`, for a write given an id; `undefined` when there is
@@ -537,20 +527,54 @@ function oneValue(
 	value: unknown,
 ): ProviderQuery | undefined {
 	const query = unscopedQueryOf(self, { where: { [key]: value } });
-	const one = query.where?.[key];
-	if (one === undefined || one === null) return undefined;
-	if (isMembership(one)) {
+	const asked = parseWhere(self.context.entity, query.where).all.get(key);
+	if (asked === undefined || asked.kind === "nothing") return undefined;
+	if (asked.kind !== "equal") {
 		throw new InvalidRepositoryQuery({
 			source: self.context.name,
 			details: {
-				reason: `"${key}" takes one value, not { in }: use findMany for a membership.`,
+				reason: `"${key}" takes one value, not ${asked.kind === "in" ? "{ in }: use findMany for a membership" : `${asked.kind === "not" ? "{ not }" : "a range"}: use findMany`}.`,
 			},
 		});
 	}
 	if (stateOf(self).scope === undefined) return query;
 	const where = ownWhere(self, query.where);
-	return matchesNothing(where) ? undefined : { ...query, where };
+	return isImpossible(self, where) ? undefined : { ...query, where };
 }
+
+/**
+ * Throws `InvalidRepositoryQuery` when `where` uses an operator the provider
+ * does not serve (`capabilities.operators`), before anything is read.
+ */
+function assertOperators(
+	source: string,
+	{ capabilities }: IRepositoryProvider,
+	where: ParsedWhere,
+): void {
+	const served = capabilities?.operators ?? [];
+	const refused = [...operatorsOf(where)].filter(
+		(operator) => !served.includes(operator),
+	);
+	if (refused.length === 0) return;
+	throw new InvalidRepositoryQuery({
+		source,
+		details: {
+			reason: `The provider does not serve ${refused.map((name) => `"${name}"`).join(", ")} (capabilities.operators).`,
+		},
+	});
+}
+
+/** What the planner reads of `context`, whose rows `provider` keeps. */
+const plannedOf = (
+	{ unique, indexes }: RepositoryContext,
+	{ capabilities }: IRepositoryProvider,
+): PlannedRepository => ({
+	unique,
+	...(indexes === undefined ? {} : { indexes }),
+	...(capabilities?.indexedOperators === true
+		? { ranges: capabilities.indexes === false ? "none" : "indexed" }
+		: {}),
+});
 
 /**
  * `query` with the index that serves it, after the scan policy: a scan logs
@@ -564,7 +588,12 @@ function planned<Query extends RepositoryQuery>(
 	orderBy: RepositoryQuery["orderBy"] = query.orderBy,
 ): Query & ProviderQuery {
 	const state = stateOf(self);
-	const plan = planQuery(self.context, { where: query.where, orderBy });
+	const where = parseWhere(self.context.entity, query.where);
+	assertOperators(state.name, self.provider, where);
+	const plan = planQuery(plannedOf(self.context, self.provider), {
+		where,
+		orderBy,
+	});
 	if (plan.access === "scan" && state.scans !== "allow") {
 		const fields = {
 			repository: state.name,
@@ -601,7 +630,7 @@ const reading = (
 const INCLUDE_READS: IncludeReads = {
 	queryOf: (child, query) => queryOf(child as Internal, query),
 	planned: (child, method, query) => planned(child as Internal, method, query),
-	matchesNothing,
+	isImpossible: (child, where) => isImpossible(child as Internal, where),
 	viewOf,
 };
 
@@ -675,13 +704,13 @@ const findManyBy = (key: string): Method =>
 
 const findMany = reading(async (self, query: unknown) => {
 	const prepared = planned(self, "findMany", queryOf(self, query));
-	if (matchesNothing(prepared.where)) return [];
+	if (isImpossible(self, prepared.where)) return [];
 	return self.hydrateMany(await self.provider.findMany(self.context, prepared));
 });
 
 const exists = action(async (self, query: unknown) => {
 	const prepared = planned(self, "exists", queryOf(self, query));
-	if (matchesNothing(prepared.where)) return false;
+	if (isImpossible(self, prepared.where)) return false;
 	return (await self.provider.findOne(self.context, prepared)) !== undefined;
 });
 
@@ -706,12 +735,20 @@ const explain = action(
 			(key, value) => queryValueOf(context, key, value),
 			EXPLAIN_OPTIONS,
 		);
-		return planQuery(
-			context,
-			state.scope === undefined
-				? prepared
-				: { ...prepared, where: { ...prepared.where, [state.scope.key]: "" } },
-		);
+		const where = parseWhere(context.entity, prepared.where);
+		// What a provider made as an application starts serves is not known before.
+		if (state.provider.capabilities !== undefined) {
+			assertOperators(state.name, state.provider, where);
+		}
+		const { scope } = state;
+		const all =
+			scope === undefined
+				? where.all
+				: new Map(where.all).set(scope.key, { kind: "equal", value: "" });
+		return planQuery(plannedOf(context, state.provider), {
+			...prepared,
+			where: { ...where, all },
+		});
 	},
 );
 
@@ -726,7 +763,7 @@ const findPage = reading(async (self, query: unknown) => {
 		offset = 0,
 		index,
 	} = planned(self, "findPage", queryOf(self, query));
-	if (matchesNothing(where)) return { items: [], total: 0, limit, offset };
+	if (isImpossible(self, where)) return { items: [], total: 0, limit, offset };
 	const expiry = withExpired === undefined ? {} : { withExpired, now };
 	const [rows, total] = await Promise.all([
 		self.provider.findMany(self.context, {
@@ -789,10 +826,7 @@ function cursorReadOf(self: Internal, query: unknown): CursorRead {
 		CURSOR_OPTIONS,
 	);
 	const { limit = 20 } = prepared;
-	const where = ownWhere(
-		self,
-		prepared.where === undefined ? undefined : presentWhere(prepared.where),
-	);
+	const where = ownWhere(self, prepared.where);
 	if (limit < 1) fail("Expected a positive integer for limit.");
 	const withDeleted = prepared.withDeleted ?? stateOf(self).deletion === "hard";
 	// The id breaks ties, so every row has one position in the order.
@@ -824,7 +858,7 @@ function cursorReadOf(self: Internal, query: unknown): CursorRead {
 async function readCursor(self: Internal, read: CursorRead, after: unknown) {
 	const { context } = self;
 	const { where, orderBy, withDeleted, limit, index } = read;
-	if (matchesNothing(where)) return { items: [], limit, next: undefined };
+	if (isImpossible(self, where)) return { items: [], limit, next: undefined };
 	const rows = await self.provider.findMany(context, {
 		where,
 		orderBy,
@@ -1502,7 +1536,7 @@ const patch = writeAction(
 		const id = isIdValue(target)
 			? target
 			: storedIdOf(self, ownDataOf(self, target), "patch");
-		const { set, clear } = patchSetOf(context, given);
+		const { set, clear } = patchSetOf(context, given, options);
 		const { where, absent } = patchConditionOf(context, options);
 		assertPatching(context.name, self.provider);
 		const versioned = isVersionedEntityClass(context.entity);
@@ -1784,7 +1818,7 @@ const restore = writeAction(async (self, target: unknown, options: unknown) => {
 const count = action(async (self, query: unknown) => {
 	// The order does not change a count, so it does not keep an index out.
 	const prepared = planned(self, "count", queryOf(self, query), []);
-	if (matchesNothing(prepared.where)) return 0;
+	if (isImpossible(self, prepared.where)) return 0;
 	return self.provider.count(self.context, prepared);
 });
 
@@ -1863,7 +1897,8 @@ const INDEX_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /**
  * The indexes of `settings.indexes`, checked against `entity` and frozen:
- * each holds known, distinct `where` keys, at least one, and an optional
+ * each holds known, distinct `where` keys, at least one unless it has an
+ * `orderBy`, and an optional
  * scalar `orderBy` that is not sensitive (a sensitive key may be looked up by
  * equality, never ordered, as with a cursor); two indexes on the same keys and order throw.
  */
@@ -1914,7 +1949,7 @@ function indexesOf(
 			Array.isArray(value) ||
 			Object.keys(value).some((key) => key !== "where" && key !== "orderBy") ||
 			!Array.isArray(value.where) ||
-			value.where.length === 0
+			(value.where.length === 0 && value.orderBy === undefined)
 		) {
 			invalid(
 				name,

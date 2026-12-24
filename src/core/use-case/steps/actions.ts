@@ -19,6 +19,7 @@ import { isStepOf } from "./kind";
 import type { StepOutput, StepPosition } from "./list";
 import { runPatchStep } from "./patch";
 import type { StepExpression } from "./types/expression.interface";
+import { resolvedArgs, type WhereResolver } from "./where";
 
 /** A step as `useCaseOf` checked it. */
 export type Step = Readonly<Record<string, unknown>>;
@@ -218,6 +219,10 @@ export async function runStep(
 		if (!Array.isArray(resolved)) invalid("args must resolve to a list.");
 		return resolved as unknown[];
 	};
+	const resolver: WhereResolver = {
+		value,
+		refuse: (issues) => invalidUseCaseValue(issues, useCaseName, "input"),
+	};
 	const target = (field: string): Record<string, unknown> => {
 		const resolved = value(step[field]);
 		if (!isRecordInstance(resolved)) {
@@ -227,7 +232,7 @@ export async function runStep(
 	};
 
 	if (Object.hasOwn(step, "patch")) {
-		return { result: await runPatchStep(step, dependencies, value) };
+		return { result: await runPatchStep(step, dependencies, resolver) };
 	}
 	if (Object.hasOwn(step, "find")) {
 		const [repository, action] = (step.find as string).split(".") as [
@@ -235,10 +240,14 @@ export async function runStep(
 			string,
 		];
 		const methods = dependencies[repository] as Record<string, Method>;
+		const argsOf = (dependency: unknown, read: string): unknown[] =>
+			Array.isArray(step.args)
+				? resolvedArgs(dependency, read, step.args, resolver)
+				: list(step.args);
 		if (step.include !== undefined) {
-			const [query] = list(step.args);
+			const [query] = argsOf(methods, action);
 			const result = await (methods[action] as Method).call(methods, query, {
-				...includeOptionsOf(step.include, dependencies, value),
+				...includeOptionsOf(step.include, dependencies, resolver),
 				...(step.lock === true ? { lock: true } : {}),
 			});
 			if (lacksIncludes(result)) {
@@ -251,7 +260,7 @@ export async function runStep(
 		return {
 			result: await (methods[action] as Method).call(
 				methods,
-				...list(step.args),
+				...argsOf(methods, action),
 				...(step.lock === true ? [{ lock: true }] : []),
 			),
 		};

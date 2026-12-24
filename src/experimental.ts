@@ -189,8 +189,13 @@ export type {
 	TeamRoles,
 	TeamSettings,
 } from "./core/team/types/team.interface";
-// promote when: with `emailLinkSend`, what its job fails with.
-export { EmailLinkNotSent } from "./core/use-case/exceptions";
+// promote when: with `emailLinkSend`, `passwordResetSend` and
+// `emailVerifySend`, what their jobs fail with; and with `access.verified`.
+export {
+	AccountEmailNotSent,
+	EmailLinkNotSent,
+	EmailNotVerified,
+} from "./core/use-case/exceptions";
 // promote when: a package (codegen, mcp) reads the origin of a use case class
 // instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";
