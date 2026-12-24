@@ -540,7 +540,11 @@ export interface FormulaPartValues {
 	readonly events: NonNullable<FormulaParts["events"]>;
 	readonly job: Omit<JobSettings, "run"> & { readonly run: string };
 	readonly subscription: SubscriptionSettings;
-	readonly view: (entity: FormulaEntity) => AnyBlueprint;
+	/** Makes the view; `skip` takes each key it shows and that may be sensitive, which only a spec has. */
+	readonly view: (
+		entity: FormulaEntity,
+		skip?: (key: string) => void,
+	) => AnyBlueprint;
 }
 
 /** A part a formula gives an entity. @experimental */
@@ -567,7 +571,7 @@ export interface FormulaPlan {
 		readonly tenant?: true;
 		readonly deletion?: "soft";
 	}[];
-	/** The keys a formula takes by their kind and whose kind is not known; present only for some. */
+	/** The keys a formula takes by their kind, or uses, and whose kind and sensitivity are not known; present only for some. */
 	readonly unchecked?: readonly {
 		readonly formula: string;
 		readonly key: string;

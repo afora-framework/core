@@ -25,6 +25,7 @@ import {
 	repositoryOf,
 	resourceOf,
 	Text,
+	viewOf,
 } from "../../index";
 
 const Fields = blueprintOf((ctx) => ({
@@ -51,6 +52,14 @@ const thrown = (run: () => unknown): Error => {
 		return error as Error;
 	}
 	throw new Error("Expected it to throw");
+};
+
+const thrownOrNot = (run: () => unknown): unknown => {
+	try {
+		return void run();
+	} catch (error) {
+		return error;
+	}
 };
 
 describe("requires", () => {
@@ -131,6 +140,20 @@ describe("requires", () => {
 		expect(() =>
 			repositoryOf({ entity: Soft, actions, deletion: "soft" }),
 		).not.toThrow();
+	});
+
+	test("a key of the identity is not one to require, and the message says so (#653)", () => {
+		for (const requires of [
+			{ keys: { createdAt: "dateTime" } },
+			{ unique: ["id"] },
+		]) {
+			const error = thrown(() =>
+				entityWith(formulaOf("needy", { requires } as never)),
+			);
+			expect(error).toBeInstanceOf(InvalidFormula);
+			expect(error.message).toContain("identity");
+			expect(error.message).not.toContain("does not have");
+		}
 	});
 
 	test("a requirement that cannot be one is refused at the formula (#653)", () => {
@@ -372,6 +395,51 @@ describe("a sensitive key", () => {
 		expect(() => entityWith(worded)).not.toThrow();
 	});
 
+	test("named as an option is not used by the option (#653)", () => {
+		const Keyed = blueprintOf((ctx) => ({
+			title: ctx.text,
+			key: ctx.text,
+			token: ctx.text,
+			path: ctx.text,
+			secret: ctx.text,
+			plugin: ctx.text,
+			context: ctx.text,
+		}));
+		const declared = (options: Record<string, unknown>) => () =>
+			class extends entityOf(Keyed, {
+				name: "Item",
+				sensitive: ["key", "token", "path", "secret", "plugin", "context"],
+				formulas: [
+					formulaOf("grammar", {
+						useCases: {
+							find: {
+								plugin: "list",
+								route: { method: "get", path: "/{path}" },
+								options,
+							},
+						},
+						operations: { list: options },
+					}),
+				],
+			}) {};
+		for (const options of [
+			{ orderBy: [{ key: "title" }] },
+			{ owner: { key: "title", context: "token" } },
+			{ token: { secret: { env: "JWT_SECRET" }, scopesFrom: "title" } },
+		]) {
+			expect(declared(options)).not.toThrow();
+		}
+		for (const options of [
+			{ values: { secret: "x" } },
+			{ where: ["secret"] },
+			{ orderBy: [{ key: "key" }] },
+			{ owner: { key: "token", context: "userId" } },
+			{ token: { secret: { env: "S" }, claims: { a: "path" } } },
+		]) {
+			expect(declared(options)).toThrow(FormulaSensitiveKey);
+		}
+	});
+
 	test("may be used by a formula that says why, which describe() shows (#653)", () => {
 		const told = formulaOf("told", {
 			sensitive: { secret: "Finds an item by its code.", other: "Not here." },
@@ -417,6 +485,31 @@ describe("a sensitive key", () => {
 		expect(error).toBeInstanceOf(FormulaSensitiveKey);
 		expect(viewing({ sensitive: { secret: "Shown." } })).not.toThrow();
 	});
+
+	test("under another name in a view is refused as well (#653)", () => {
+		const renaming = (more: object) => () =>
+			applicationOf({
+				name: "app",
+				entities: {
+					Item: entityWith(
+						formulaOf("renaming", {
+							views: {
+								card: (entity) =>
+									viewOf(
+										entity as never,
+										{ hash: "$.secret" } as never,
+									) as never,
+							},
+							...more,
+						}),
+					),
+				},
+			});
+		expect(thrown(renaming({}))).toBeInstanceOf(FormulaSensitiveKey);
+		expect(
+			thrownOrNot(renaming({ sensitive: { secret: "Shown." } })),
+		).not.toBeInstanceOf(FormulaSensitiveKey);
+	});
 });
 
 describe("a key whose kind is not known, as an opaque one of a spec", () => {
@@ -458,5 +551,23 @@ describe("a key whose kind is not known, as an opaque one of a spec", () => {
 		expect(formulaPlanOf(Other)?.unchecked).toEqual([
 			{ formula: "searchable", key: "hidden" },
 		]);
+	});
+
+	test("one a part uses is left for the class to check, once: it may be sensitive (#653)", () => {
+		const uses = formulaOf("uses", {
+			requires: { keys: { hidden: "text" } },
+			indexes: {
+				byHidden: { where: ["hidden"] },
+				byBoth: { where: ["title", "hidden"] },
+			},
+		});
+		expect(formulaPlanOf(declare(uses))?.unchecked).toEqual([
+			{ formula: "uses", key: "hidden" },
+		]);
+		const told = formulaOf("told", {
+			sensitive: { hidden: "Finds an item." },
+			indexes: { byHidden: { where: ["hidden"] } },
+		});
+		expect(formulaPlanOf(declare(told))?.unchecked).toBeUndefined();
 	});
 });

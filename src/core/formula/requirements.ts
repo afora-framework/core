@@ -1,8 +1,10 @@
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isPlain } from "../use-case/steps/references";
+import { viewDefinitionOf } from "../view/definition";
 import {
 	FormulaRequirementMissing,
 	FormulaSensitiveKey,
+	InvalidFormula,
 	InvalidFormulaOption,
 	OpaqueFormulaKey,
 } from "./exceptions";
@@ -119,16 +121,30 @@ const keyOf = (model: FormulaModel, name: string) =>
 
 /**
  * Refuses the entity `model` for what `formula` requires and it lacks. What
- * only a repository has is asked by `checkRepositoryRequirements`. `skip`
+ * only a repository has is asked by `checkRepositoryRequirements`. A key of
+ * `identity` is not one to require: every entity made this way has it. `skip`
  * takes a key whose kind is not known. @internal
  */
 export function checkRequirements(
 	model: FormulaModel,
 	{ name: formula, requires = {} }: AnyFormula,
+	identity: readonly string[],
 	skip: (key: string) => void,
 ): void {
 	const lacks = (requirement: FormulaRequirement): never =>
 		missing(model.name, formula, model.name, requirement);
+	const given = [
+		...Object.keys(requires.keys ?? {}),
+		...(requires.unique ?? []),
+	].find((name) => identity.includes(name));
+	if (given !== undefined) {
+		throw new InvalidFormula({
+			source: model.name,
+			details: {
+				reason: `the formula "${formula}" requires "${given}", a key of the identity, which the entity always has: leave it out of requires`,
+			},
+		});
+	}
 	for (const plugin of requires.plugins ?? []) {
 		if (!model.has(plugin)) lacks({ kind: "plugin", name: plugin });
 	}
@@ -250,48 +266,94 @@ export function readableModel(
 /** A text that names a key, alone or in a path: `"password"`, `"$item.password"`. */
 const PATH = /^\$?[\w$]+(\.[\w$]+)*$/;
 
-/** The first of `names` that `value` uses: as a key, or in a text that is a path. */
+/** What of `names` is in `value`: as a key, or in a text that is a path. */
 function usedIn(
 	value: unknown,
-	names: readonly string[],
+	names: ReadonlySet<string>,
+	used = new Set<string>(),
 	seen = new Set<unknown>(),
-): string | undefined {
+): ReadonlySet<string> {
 	if (typeof value === "string") {
-		if (!PATH.test(value)) return undefined;
-		const segments = value.split(".");
-		return names.find((name) => segments.includes(name));
+		if (PATH.test(value)) {
+			for (const segment of value.split(".")) {
+				if (names.has(segment)) used.add(segment);
+			}
+		}
+		return used;
 	}
 	const held = isBlueprint(value)
 		? value.properties
 		: Array.isArray(value) || isPlain(value)
 			? value
 			: undefined;
-	if (held === undefined || seen.has(value)) return undefined;
+	if (held === undefined || seen.has(value)) return used;
 	seen.add(value);
 	for (const [key, item] of Object.entries(held)) {
-		if (!Array.isArray(held) && names.includes(key)) return key;
-		const found = usedIn(item, names, seen);
-		if (found !== undefined) return found;
+		if (!Array.isArray(held) && names.has(key)) used.add(key);
+		usedIn(item, names, used, seen);
 	}
-	return undefined;
+	// A view may give a key another name: its paths tell which one it is.
+	return usedIn(viewDefinitionOf(value)?.fields, names, used, seen);
 }
 
-/** `settings` without what names no key of the entity: who may call it, and the words that describe it. */
-const readPartOf = ({
-	access: _access,
-	description: _description,
-	tags: _tags,
-	...read
-}: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> =>
-	read;
+/** The values of `held`, whose own names are words of the option and no keys. */
+const valuesOf = (held: unknown): unknown =>
+	Array.isArray(held)
+		? held.map(valuesOf)
+		: isPlain(held)
+			? Object.values(held)
+			: held;
 
-/** The sensitive keys of `model` that `formula` does not say why it uses. */
+/** How the options with words of their own are read; those of any other are keys. */
+const OPTIONS: Readonly<Record<string, (value: unknown) => unknown>> = {
+	orderBy: valuesOf,
+	owner: (value) => {
+		// `context` names a value of the context, not a key.
+		if (!isPlain(value)) return value;
+		const { context: _context, ...owner } = value as Record<string, unknown>;
+		return valuesOf(owner);
+	},
+	token: valuesOf,
+};
+
+/**
+ * What of a part, or of its options, may use a key of the entity: not its
+ * route, what runs it, who may call it, nor the words that describe it.
+ */
+const readPartOf = (settings: unknown): unknown => {
+	if (!isPlain(settings)) return settings;
+	const {
+		access: _access,
+		description: _description,
+		plugin: _plugin,
+		route: _route,
+		tags: _tags,
+		...read
+	} = settings as Record<string, unknown>;
+	return Object.entries(read).map(([option, value]) =>
+		Object.hasOwn(OPTIONS, option) ? OPTIONS[option]?.(value) : value,
+	);
+};
+
+/** The settings with parts that may name keys, and what one is called in a message. */
+const READ_PARTS = [
+	["useCases", "use case"],
+	["operations", "options of the operation"],
+	["indexes", "index"],
+	["jobs", "job"],
+	["subscriptions", "subscription"],
+] as const;
+
+/** The keys of `model` that pass `is` and that `formula` does not say why it uses. */
 const undeclaredIn = (
 	model: FormulaModel,
 	{ sensitive = {} }: AnyFormula,
-): readonly string[] =>
-	Object.entries(model.keys).flatMap(([name, key]) =>
-		key.sensitive && !Object.hasOwn(sensitive, name) ? [name] : [],
+	is: (key: FormulaModelKey) => boolean,
+): ReadonlySet<string> =>
+	new Set(
+		Object.entries(model.keys).flatMap(([name, key]) =>
+			is(key) && !Object.hasOwn(sensitive, name) ? [name] : [],
+		),
 	);
 
 const refuseKey = (
@@ -303,50 +365,62 @@ const refuseKey = (
 	throw new FormulaSensitiveKey({ source, details: { formula, key, where } });
 };
 
+/** The keys a formula does not say why it uses: those that are sensitive, and those that may be. @internal */
+export interface UndeclaredKeys {
+	readonly sensitive: ReadonlySet<string>;
+	/** Those of an opaque property of a spec, which may be sensitive by itself. */
+	readonly opaque: ReadonlySet<string>;
+}
+
 /**
  * Refuses a sensitive key of the entity `model` that `formula` uses and does
  * not say why: in an option, in a record plugin it applies, or in one of
- * `parts`. Code of a use case cannot be read, so it is not checked. Gives the
- * reasons for the sensitive keys the entity has, and those left. @internal
+ * `parts`. Code of a use case cannot be read, so it is not checked. `skip`
+ * takes a key that is used and may be sensitive. Gives the reasons for the
+ * sensitive keys the entity has, and those left. @internal
  */
 export function checkSensitiveKeys(
 	model: FormulaModel,
 	formula: AnyFormula,
 	options: readonly { readonly option: string; readonly key: string }[],
 	parts: FormulaParts,
+	skip: (key: string) => void,
 ): {
 	readonly reasons: Readonly<Record<string, string>>;
-	readonly undeclared: readonly string[];
+	readonly undeclared: UndeclaredKeys;
 } {
-	const undeclared = undeclaredIn(model, formula);
+	const sensitive = undeclaredIn(model, formula, (key) => key.sensitive);
+	const opaque = undeclaredIn(
+		model,
+		formula,
+		(key) => !key.sensitive && isOpaqueKey(key),
+	);
 	const refuse = (key: string, where: string): never =>
 		refuseKey(model.name, formula.name, key, where);
-	if (undeclared.length > 0) {
+	if (sensitive.size > 0) {
 		const applied = formula.plugins.flatMap((plugin) =>
 			[plugin, ...plugin.requires].map(({ name }) => name),
 		);
-		for (const name of undeclared) {
+		for (const name of sensitive) {
 			const { plugin } = model.keys[name] as FormulaModelKey;
 			if (plugin !== undefined && applied.includes(plugin)) {
 				refuse(name, `its record plugin "${plugin}"`);
 			}
 		}
 		for (const { option, key } of options) {
-			if (undeclared.includes(key)) refuse(key, `its option "${option}"`);
+			if (sensitive.has(key)) refuse(key, `its option "${option}"`);
 		}
-		for (const [kind, word] of [
-			["useCases", "use case"],
-			["operations", "options of the operation"],
-			["indexes", "index"],
-			["jobs", "job"],
-			["subscriptions", "subscription"],
-		] as const) {
+	}
+	const names = new Set([...sensitive, ...opaque]);
+	if (names.size > 0) {
+		for (const [kind, word] of READ_PARTS) {
 			for (const [name, value] of Object.entries(parts[kind] ?? {})) {
 				const { options, ...rest } = value as Record<string, unknown>;
-				const key =
-					usedIn(readPartOf(rest), undeclared) ??
-					usedIn(isPlain(options) ? readPartOf(options) : options, undeclared);
-				if (key !== undefined) refuse(key, `its ${word} "${name}"`);
+				const read = [readPartOf(rest), readPartOf(options)];
+				for (const key of usedIn(read, names)) {
+					if (sensitive.has(key)) refuse(key, `its ${word} "${name}"`);
+					skip(key);
+				}
 			}
 		}
 	}
@@ -358,18 +432,27 @@ export function checkSensitiveKeys(
 				),
 			),
 		),
-		undeclared,
+		undeclared: { sensitive, opaque },
 	};
 }
 
-/** Refuses the view `name` that `formula` makes for `source` when it has one of `undeclared`. @internal */
+/**
+ * Refuses the view `name` that `formula` makes for `source` when it has one of
+ * the sensitive keys of `undeclared`, under any name; `skip` takes one that
+ * may be sensitive. @internal
+ */
 export function checkSensitiveView(
 	source: string,
 	formula: string,
 	name: string,
 	view: unknown,
-	undeclared: readonly string[],
+	{ sensitive, opaque }: UndeclaredKeys,
+	skip?: (key: string) => void,
 ): void {
-	const key = usedIn(view, undeclared);
-	if (key !== undefined) refuseKey(source, formula, key, `its view "${name}"`);
+	for (const key of usedIn(view, new Set([...sensitive, ...opaque]))) {
+		if (sensitive.has(key)) {
+			refuseKey(source, formula, key, `its view "${name}"`);
+		}
+		skip?.(key);
+	}
 }

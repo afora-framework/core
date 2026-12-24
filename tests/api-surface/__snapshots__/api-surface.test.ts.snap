@@ -6763,7 +6763,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type FormulaPart = { readonly [PartKind in keyof FormulaPartValues]: { readonly kind: PartKind; readonly name: string; readonly origin: FormulaOrigin; readonly kept: boolean; readonly value: FormulaPartValues[PartKind]; }; }[keyof FormulaPartValues];",
   ],
   "FormulaPartValues": [
-    "export interface FormulaPartValues { readonly useCase: FormulaUseCase; readonly operation: Readonly<Record<string, unknown>>; readonly index: RepositoryIndex; readonly events: NonNullable<FormulaParts["events"]>; readonly job: Omit<JobSettings, "run"> & { readonly run: string; }; readonly subscription: SubscriptionSettings; readonly view: (entity: FormulaEntity) => AnyBlueprint; }",
+    "export interface FormulaPartValues { readonly useCase: FormulaUseCase; readonly operation: Readonly<Record<string, unknown>>; readonly index: RepositoryIndex; readonly events: NonNullable<FormulaParts["events"]>; readonly job: Omit<JobSettings, "run"> & { readonly run: string; }; readonly subscription: SubscriptionSettings; readonly view: (entity: FormulaEntity, skip?: (key: string) => void) => AnyBlueprint; }",
   ],
   "FormulaParts": [
     "export interface FormulaParts { readonly useCases?: Readonly<Record<string, FormulaUseCase>>; readonly operations?: { readonly [Operation in FormulaOperation]?: Readonly<Record<string, unknown>>; }; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly events?: (entity: FormulaEntity) => EntityEvents; readonly jobs?: Readonly<Record<string, Omit<JobSettings, "run"> & { readonly run: string; }>>; readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>; readonly views?: Readonly<Record<string, (entity: FormulaEntity) => AnyBlueprint>>; }",

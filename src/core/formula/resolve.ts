@@ -302,11 +302,13 @@ const WORDS: Readonly<Record<string, string>> = {
  * What the formulas of the entity `model` give it: a function of the model and
  * of the entries, with no class, so that a spec gets the same plan. Throws
  * `InvalidFormula` for a part `without` cannot drop, and `FormulaConflict` for
- * one two formulas give. @internal
+ * one two formulas give. `identity` are the keys of the entity that `model`
+ * leaves out. @internal
  */
 export function resolveFormulas(
 	model: FormulaModel,
 	applied: readonly AppliedFormula[],
+	identity: readonly string[] = [],
 ): FormulaPlan {
 	const formulas: FormulaDescriptor[] = [];
 	const plan: FormulaPart[] = [];
@@ -349,9 +351,15 @@ export function resolveFormulas(
 			}
 		}
 		const skip = (key: string): void => {
-			unchecked.push(Object.freeze({ formula: formula.name, key }));
+			if (
+				!unchecked.some(
+					(each) => each.formula === formula.name && each.key === key,
+				)
+			) {
+				unchecked.push(Object.freeze({ formula: formula.name, key }));
+			}
 		};
-		checkRequirements(model, formula, skip);
+		checkRequirements(model, formula, identity, skip);
 		const keyOptions = checkedKeyOptions(model, formula, entry.options, skip);
 		const { tenant, deletion } = formula.requires ?? {};
 		if (tenant !== undefined || deletion !== undefined) {
@@ -408,6 +416,7 @@ export function resolveFormulas(
 			keyOptions,
 			// One left out gives nothing.
 			withoutParts(parts, without),
+			skip,
 		);
 		const add = (kind: FormulaPart["kind"], name: string, value: unknown) => {
 			plan.push(
@@ -426,6 +435,8 @@ export function resolveFormulas(
 				if (without.includes(name)) continue;
 				if (kind === "operation") {
 					for (const option of Object.keys(value as object)) {
+						// Who may call it, the resource settles.
+						if (option === "access") continue;
 						claim(formula, "option", `${name}.${option}`);
 					}
 					operations[name] = value as Readonly<Record<string, unknown>>;
@@ -433,8 +444,9 @@ export function resolveFormulas(
 				add(
 					kind,
 					name,
-					kind === "view" && undeclared.length > 0
-						? (entity: FormulaEntity) => {
+					kind === "view" &&
+						undeclared.sensitive.size + undeclared.opaque.size > 0
+						? (entity: FormulaEntity, skip?: (key: string) => void) => {
 								const view = (value as FormulaPartValues["view"])(entity);
 								checkSensitiveView(
 									model.name,
@@ -442,6 +454,7 @@ export function resolveFormulas(
 									name,
 									view,
 									undeclared,
+									skip,
 								);
 								return view;
 							}

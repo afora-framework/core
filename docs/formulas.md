@@ -61,7 +61,7 @@ The plugins and the use cases stay as they are: an entity that lists `plugins: (
 
 `resourceOf` is the one door for use cases. A command that only reads `Posts` gets none of them, so no route appears that you did not ask for. With `actions: []`, `resourceOf` gives only those of the formulas. The repository declares the actions they need, as for any standard use case: one it lacks throws `UseCaseUnavailable`.
 
-**Access.** An entry of `access` for an operation, as `publish` above, wins over the access of the formula. When `access` is one declaration for every operation and the formula has another, the command is refused and asks for an entry by operation: neither one is chosen for you. An entry that names no operation is refused too, and one that is `undefined` says nothing.
+**Access.** An entry of `access` for an operation, as `publish` above, wins over the access of any formula. When `access` is one declaration for every operation and the formula has another, the command is refused and asks for an entry by operation: neither one is chosen for you. The same goes for two formulas that give one operation a different access. An entry that names no operation is refused too, and one that is `undefined` says nothing.
 
 A formula adds operations you did not write, so none of them is open by silence. When neither the resource nor the formula says who may call one, as with `publish` and `unpublish`, the command is refused and asks for an entry. Write `{ public: true }` if anyone may.
 
@@ -130,9 +130,9 @@ A formula never replaces what you wrote. What it gives and something else alread
 
 | What                                                                                                     | When                                                              |
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| A key, a member or a record plugin the entity has; a part, or an option of an operation, of two formulas | `entityOf`                                                        |
+| A key, a member or a record plugin the entity has; a part, or an option of an operation other than `access`, of two formulas | `entityOf`                                                        |
 | An index of the same name, or on the same keys and order                                                 | `repositoryOf`                                                    |
-| An operation or a route of the command, also when the objects are spread                                 | `commandOf`                                                       |
+| An operation or a route of the command, or the access of one operation, also when the objects are spread                                 | `commandOf`                                                       |
 | A use case, a job, a subscription or a view of the same name                                             | `applicationOf`                                                   |
 | An event of the same name                                                                                | The first time the events are read, `applicationOf` at the latest |
 
@@ -177,7 +177,7 @@ new Note({ body: "Hi" }).pin().pinned; // true
 formulasOf(Note); // [{ name: "pinnable", version: "1.0.0" }]
 ```
 
-- **Use cases.** Each is `{ plugin, options?, route?, access? }`. `plugin` is one made by `useCasePluginOf`, or the name of one the command has, as `"publish"`: a name brings no use case into a bundle that only has the entity. The `path` of `route` comes after that of the resource. A use case cannot take the name of an operation of `resourceOf`, nor of a key of `access`. One made by the plugin of a standard operation, such as a `listByTitle` made by `"list"`, has the options the formulas of the entity add to that operation, so the owner another formula asks for holds there too. Its own options win over those of its own formula. One that it and another formula both set is `FormulaConflict`.
+- **Use cases.** Each is `{ plugin, options?, route?, access? }`. `plugin` is one made by `useCasePluginOf`, or the name of one the command has, as `"publish"`: a name brings no use case into a bundle that only has the entity. The `path` of `route` comes after that of the resource. A use case cannot take the name of an operation of `resourceOf`, nor of a key of `access`. One made by the plugin of a standard operation, such as a `listByTitle` made by `"list"`, has the options the formulas of the entity add to that operation, so the owner another formula asks for holds there too. Its own options win over those of its own formula. One that it and another formula both set is `FormulaConflict`, but for `access`: its own wins.
 - **Operations.** `operations: { create: { ... } }` adds options to a standard operation. The resource decides its `route` and `name`. The types of the operation follow the options, as for one written by hand; where the type of the formula does not tell them, its input is not checked by TypeScript, only when it runs.
 - **Events and views** are functions of the class of the entity, since they name it.
 - **Names.** Each part has a name of its own in the formula, whatever its kind, so that `without` can tell it. `keeps` lists those `without` may not drop, each a part the formula gives every entity it is applied to.
@@ -241,6 +241,8 @@ class Product extends entityOf(
 | `tenant: true` | The repository has a `scope` | `repositoryOf` |
 | `deletion: "soft"` | The repository keeps what it deletes | `repositoryOf` |
 
+A key of the identity, such as `id` or `createdAt`, is not one to require: every entity has it.
+
 The kinds are `text`, `email`, `integer`, `number`, `money`, `boolean`, `date`, `dateTime`, `object`, `list`, `record`, `entity` and `other`. An integer is also a `number`, and an email also a `text`.
 
 ### Options that name keys
@@ -286,7 +288,7 @@ const accounts = formulaOf("accounts", {
 });
 ```
 
-Without the entry, the formula is refused with `FormulaSensitiveKey`. The check covers its options that name keys, its record plugins, its indexes, jobs, subscriptions and views, and the options of its use cases and operations. It cannot read code: a `run` function, a plugin of your own or the `from` of an event may use a sensitive key without the formula saying so.
+Without the entry, the formula is refused with `FormulaSensitiveKey`. The check covers its options that name keys, its record plugins, its indexes, jobs, subscriptions and views, also one a view shows under another name, and the options of its use cases and operations. It cannot read code: a `run` function, a plugin of your own or the `from` of an event may use a sensitive key without the formula saying so.
 
 ## Seeing what a formula gave
 

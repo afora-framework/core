@@ -264,6 +264,7 @@ export function entityBuilderOf<
 			onDelete: options.onDelete,
 			emits: options.emits,
 		});
+		const identityKeys = identityKeysOf(DeclaredEntity);
 		const plan =
 			formulas.length === 0
 				? undefined
@@ -271,9 +272,10 @@ export function entityBuilderOf<
 						classModelOf(
 							options.name ?? "entity",
 							DeclaredEntity as unknown as AnyRecordClass,
-							identityKeysOf(DeclaredEntity),
+							identityKeys,
 						),
 						formulas,
+						identityKeys,
 					);
 		if (plan !== undefined) {
 			Object.defineProperty(DeclaredEntity, EntityFormulas, {

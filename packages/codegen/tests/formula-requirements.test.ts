@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { viewOf } from "@afora/core";
 import {
 	type AnyFormula,
 	formulaCatalogOf,
@@ -177,7 +178,48 @@ test("a repair writes a field and a plugin the spec takes (#653)", () => {
 	}
 });
 
+test("a key of the identity cannot be required, and has no repair (#653)", () => {
+	const needy = formulaOf("needy", { requires: { unique: ["id"] } });
+	const [issue, ...others] = issuesOf("needy", needy);
+	expect(others).toEqual([]);
+	expect(at(issue as SpecIssue)).toEqual([
+		"entities.Item.formulas",
+		"invalid_formula",
+	]);
+	expect(issue?.message).toContain("key of the identity");
+	expect(issue?.fix).toBeUndefined();
+});
+
+test("a view of a formula that shows a sensitive key is refused (#653)", () => {
+	const viewing = (field: string) =>
+		formulaOf("viewing", {
+			views: {
+				card: (entity) =>
+					viewOf(entity as never, { hash: field } as never) as never,
+			},
+		});
+	expect(issuesOf("viewing", viewing("$.pin")).map(at)).toEqual([
+		["entities.Item.formulas.0", "formula_sensitive_key"],
+	]);
+	expect(issuesOf("viewing", viewing("$.title"))).toEqual([]);
+	expect(
+		read(specWith("viewing"), viewing("$.token")).warnings.map(at),
+	).toEqual([["entities.Item.formulas.0", "formula_key_unchecked"]]);
+});
+
 describe("an opaque key", () => {
+	test("a part uses is a warning, once: it may be sensitive (#653)", () => {
+		const uses = formulaOf("uses", {
+			indexes: {
+				a: { where: ["token"] },
+				b: { where: ["title", "token"] },
+			},
+		});
+		expect(read(specWith("uses"), uses).warnings.map(at)).toEqual([
+			["entities.Item.formulas.0", "formula_key_unchecked"],
+		]);
+	});
+
 	test("whose kind a formula reads is refused (#653)", () => {
 		const reads = formulaOf("reads", {
 			give: (model) =>

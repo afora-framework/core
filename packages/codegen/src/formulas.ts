@@ -85,7 +85,7 @@ interface Expansion {
 	readonly plain: Path[];
 	/** Standard use cases written by hand that lose the options of a formula, by name; wrong once a command serves them. */
 	readonly losing: Map<string, SpecIssue>;
-	/** The keys formulas take by a kind that is not known. */
+	/** The keys formulas use of which the kind and the sensitivity are not known. */
 	readonly unchecked: SpecIssue[];
 }
 
@@ -303,6 +303,9 @@ function requirementFix(
 	}
 }
 
+/** The keys formulas use of which a spec does not say enough. */
+type UncheckedKeys = NonNullable<FormulaPlan["unchecked"]>;
+
 /** The `names` of a resource are not those of its operations. */
 class InvalidResourceNames extends Error {}
 
@@ -380,7 +383,12 @@ class Expander {
 			else if (entries.length > 0) {
 				try {
 					plan = formulaPlanOf(this.builder.declaration(name)) ?? null;
-					if (decl.via === undefined) this.unchecked(name, own, plan);
+					if (decl.via === undefined) {
+						this.unchecked(name, own, [
+							...(plan?.unchecked ?? []),
+							...this.viewed(name, plan),
+						]);
+					}
 				} catch (error) {
 					plan = null;
 					this.refuse(
@@ -400,9 +408,34 @@ class Expander {
 		return plan;
 	}
 
-	/** Warns of the keys of the entity `name` whose kind its formulas ask and is not known. */
-	private unchecked(name: string, own: Json, plan: FormulaPlan | null): void {
-		for (const { formula, key } of plan?.unchecked ?? []) {
+	/**
+	 * The keys that may be sensitive in the views the formulas of `plan` make
+	 * for the entity `name`. One that is sensitive throws, as it does in an
+	 * application; anything else wrong with a view is told when it is loaded.
+	 */
+	private viewed(name: string, plan: FormulaPlan | null): UncheckedKeys {
+		const keys: UncheckedKeys[number][] = [];
+		for (const part of plan?.parts ?? []) {
+			if (part.kind !== "view") continue;
+			const { formula } = part.origin;
+			try {
+				part.value(this.builder.declaration(name) as never, (key) =>
+					keys.push({ formula, key }),
+				);
+			} catch (error) {
+				if (error instanceof FormulaSensitiveKey) throw error;
+			}
+		}
+		return keys;
+	}
+
+	/** Warns of the keys of the entity `name` that its formulas use and whose kind and sensitivity are not known. */
+	private unchecked(name: string, own: Json, keys: UncheckedKeys): void {
+		const told = new Set<string>();
+		for (const { formula, key } of keys) {
+			const id = `${formula} ${key}`;
+			if (told.has(id)) continue;
+			told.add(id);
 			this.expansion.unchecked.push(
 				issue(
 					[
@@ -412,7 +445,7 @@ class Expander {
 						entryIndexOf(own.formulas as readonly unknown[], formula),
 					],
 					"formula_key_unchecked",
-					`The formula "${formula}" asks the kind of "${key}", an opaque property: it is checked when the application is loaded, not here.`,
+					`The formula "${formula}" uses "${key}", an opaque property: its kind, and whether it is sensitive, are checked when the application is loaded, not here.`,
 				),
 			);
 		}

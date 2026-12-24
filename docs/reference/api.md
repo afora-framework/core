@@ -8268,9 +8268,10 @@ so it stores nothing.
 
 Places the use cases and the operations of `plan` in a resource: their
 routes under its path, and their access. The entry of the resource for an
-operation wins over that of the formula; one declaration for all of them
-that differs from that of the formula is refused, since either could let in
-who the other does not.
+operation wins over that of any formula, and that a use case has of its own
+over the one it gets from the operation it is made as. One declaration for
+all of them that differs from that of a formula is refused, and so are two
+formulas that differ, since either could let in who the other does not.
 
 ### recentTracer
 
