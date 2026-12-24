@@ -111,8 +111,10 @@ export function checkFormulaOperations(
 ): void {
 	for (const UseCase of Object.values(useCases)) {
 		if (additions.has(UseCase)) continue;
-		const { plugin, repository } = useCaseOriginOf(UseCase) ?? {};
+		const { plugin, repository, formula } = useCaseOriginOf(UseCase) ?? {};
 		if (plugin === undefined || repository === undefined) continue;
+		// One of a formula was made with them.
+		if (formula !== undefined) continue;
 		const part = formulaPartsOf(repository.entity, "operation").find(
 			({ name }) => name === plugin.name,
 		);

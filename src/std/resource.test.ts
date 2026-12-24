@@ -36,6 +36,27 @@ function build() {
 }
 
 describe("resourceOf", () => {
+	test("refuses an access for what is not one of its operations (#652)", () => {
+		const Plain = repositoryOf({
+			entity: class extends entityOf(
+				blueprintOf((ctx) => ({ a: ctx.text })),
+			) {},
+			actions: ["findById", "create"],
+		});
+		const access = {
+			get: { public: true },
+			createPlain: { scopes: ["write"] },
+		} as never;
+		expect(() =>
+			resourceOf(Plain, {
+				path: "/plain",
+				actions: ["get", "create"],
+				names: { create: "createPlain" },
+				access,
+			}),
+		).toThrow('names "createPlain", which is not one of its operations');
+	});
+
 	test("gives the standard use cases, with the routes of a resource", () => {
 		const { Blog } = build();
 		expect(

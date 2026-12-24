@@ -45,6 +45,8 @@ export interface ApplicationDeliveriesSettings
 	readonly runtime: RuntimeServices | undefined;
 	/** Whether the application is stopping: nothing new runs until it stopped. */
 	readonly isStopping: () => boolean;
+	/** Throws for what the application cannot run yet, before anything is worked. */
+	readonly checkReady: () => void;
 }
 
 /** The queues every application has, those its event policies store in, and those it declares. */
@@ -112,10 +114,12 @@ export function applicationDeliveriesOf(
 	};
 	return Object.freeze({
 		drain: async (options) => {
+			settings.checkReady();
 			checkRunning();
 			return inRuntime(() => engine.drain(options));
 		},
 		start: (options) => {
+			settings.checkReady();
 			checkRunning();
 			inRuntime(() => engine.start(options));
 		},
