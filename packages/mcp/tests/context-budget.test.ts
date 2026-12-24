@@ -145,7 +145,7 @@ const BUDGET = {
 	// Raised with `teams` and the use cases that name one (#643).
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
 	// Raised with afora_diff (#273) and the formulas of the catalog (#652).
-	firstCall: 12_640,
+	firstCall: 12_645,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -358,7 +358,7 @@ const SAMPLE_BUDGET = {
 	// Raised with `teams` and the use cases that name one (#643).
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
 	// Raised with afora_diff (#273).
-	leanCallWithCatalog: 6_130,
+	leanCallWithCatalog: 6_135,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

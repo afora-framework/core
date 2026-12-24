@@ -5,6 +5,10 @@
  * weaker access treats as weaker.
  */
 import { completeSpec } from "./complete";
+import { selectedBy } from "./derive";
+import { fieldsOfDecl, flagOf } from "./graph";
+import { type Field, parseFields } from "./model";
+import { type Scope, scopeOf } from "./scope";
 import type { CodegenOptions, ResolvedSpec } from "./spec/types";
 
 /**
@@ -88,6 +92,10 @@ interface Operation {
 
 interface Model {
 	readonly kind: "spec" | "description";
+	/** The declarations of a spec, by name. */
+	readonly scope?: Scope;
+	/** The `formulas` each entity was written with. */
+	readonly formulas: Data;
 	readonly root: Data;
 	readonly operations: ReadonlyMap<string, Operation>;
 }
@@ -130,12 +138,34 @@ function modelOf(side: ApiDiffSide, options: CodegenOptions): Model {
 			'expected a spec (with "version") or a describe() output (with "useCases" and "commands")',
 		);
 	}
+	const written =
+		kind === "spec" ? merged(side.value, side.extended) : (side.value as Data);
+	const formulas = Object.fromEntries(
+		Object.entries(data(written.entities)).flatMap(([name, entity]) =>
+			data(entity).formulas === undefined
+				? []
+				: [[name, data(entity).formulas]],
+		),
+	);
 	const useCases = data(root.useCases);
 	const held = new Set<string>();
 	const operations = new Map<string, Operation>();
-	const outputsOf = (command: string): readonly string[] =>
+	const tagsOf = (value: unknown) => list(data(value).tags) as string[];
+	// The outputs whose commands hold the operation and whose `select` keeps it.
+	const outputsOf = (
+		command: string,
+		id: string,
+		tags: readonly string[],
+	): readonly string[] =>
 		Object.entries(data(root.outputs))
-			.filter(([, output]) => list(data(output).commands).includes(command))
+			.filter(([, output]) => {
+				if (!list(data(output).commands).includes(command)) return false;
+				const pipe = list(data(output).pipe).map((stage) =>
+					kind === "spec" ? stage : writtenStage(data(stage)),
+				);
+				const kept = selectedBy(pipe, [{ id, tags }], true);
+				return kept === undefined || kept.length > 0;
+			})
 			.map(([name]) => name)
 			.sort();
 	for (const [command, declared] of Object.entries(data(root.commands))) {
@@ -144,10 +174,15 @@ function modelOf(side: ApiDiffSide, options: CodegenOptions): Model {
 		for (const [operation, value] of Object.entries(data(entries))) {
 			const name = String(kind === "spec" ? value : data(value).ref);
 			held.add(name);
-			operations.set(`${command}.${operation}`, {
+			const id = `${command}.${operation}`;
+			const useCase = data(useCases[name]);
+			operations.set(id, {
 				name,
-				useCase: data(useCases[name]),
-				outputs: outputsOf(command),
+				useCase,
+				outputs: outputsOf(command, id, [
+					...tagsOf(declared),
+					...tagsOf(useCase),
+				]),
 			});
 		}
 	}
@@ -157,7 +192,159 @@ function modelOf(side: ApiDiffSide, options: CodegenOptions): Model {
 			operations.set(name, { name, useCase: data(useCase), outputs: [] });
 		}
 	}
-	return { kind, root, operations };
+	const scope = kind === "spec" ? scopeOf({ ...root }, {}, []) : undefined;
+	return { kind, root, operations, formulas, ...(scope ? { scope } : {}) };
+}
+
+/** A stage of `describe()` as a spec writes it, for `selectedBy`. */
+const writtenStage = (stage: Data): Data =>
+	stage.kind === "sink"
+		? { sink: stage.name }
+		: { transform: stage.name, options: stage.options };
+
+// ----------------------------------------------------- what a response shows
+
+/** The keys of a declaration that are masked, by their option or their type. */
+function maskedKeys(model: Model, name: string): ReadonlySet<string> {
+	const found = new Set<string>();
+	const declared = (section: string) => data(data(model.root[section])[name]);
+	for (const section of ["entities", "records", "blueprints"]) {
+		const item = declared(section);
+		for (const key of list(data(item.options).sensitive ?? item.sensitive)) {
+			found.add(String(key));
+		}
+		if (model.kind === "description") {
+			for (const [key, field] of Object.entries(data(item.fields))) {
+				if (data(field).sensitive === true) found.add(key);
+			}
+		}
+	}
+	const scope = model.scope;
+	const decl = scope?.decls.get(name);
+	if (scope && decl) {
+		for (const [key, field] of Object.entries(fieldsOfDecl(decl) ?? {})) {
+			if (flagOf(field, "sensitive", scope)) found.add(key);
+		}
+	}
+	return found;
+}
+
+/** Adds the paths `field` of a spec shows to a caller. */
+function shownInSpec(
+	model: Model,
+	field: Field,
+	path: string,
+	found: Set<string>,
+	seen: ReadonlySet<string>,
+) {
+	const scope = model.scope as Scope;
+	if (flagOf(field, "sensitive", scope)) return;
+	const inside = (fields: Readonly<Record<string, Field>>, name?: string) => {
+		const masked = name ? maskedKeys(model, name) : new Set<string>();
+		for (const [key, item] of Object.entries(fields)) {
+			if (masked.has(key)) continue;
+			shownInSpec(
+				model,
+				item,
+				path ? `${path}.${key}` : key,
+				found,
+				name ? new Set([...seen, name]) : seen,
+			);
+		}
+	};
+	if (field.kind === "inline") {
+		inside(field.fields);
+		return;
+	}
+	if (field.kind === "type") {
+		const decl = scope.decls.get(field.type);
+		const fields = decl && fieldsOfDecl(decl);
+		if (fields && !seen.has(field.type)) {
+			inside(fields, field.type);
+			return;
+		}
+	}
+	found.add(path);
+	// What holds other declarations in another way is told apart by its shape.
+	if (field.kind !== "type") found.add(`${path} as ${text(field)}`);
+}
+
+/** Adds the paths a field of `describe()` shows to a caller. */
+function shownInDescription(
+	model: Model,
+	field: Data,
+	path: string,
+	found: Set<string>,
+	seen: ReadonlySet<string>,
+) {
+	if (field.sensitive === true) return;
+	const ref = typeof field.ref === "string" ? field.ref : undefined;
+	const target =
+		ref === undefined
+			? undefined
+			: ["entities", "records", "blueprints"]
+					.map((section) => data(model.root[section])[ref])
+					.find(isData);
+	const fields = isData(field.fields)
+		? field.fields
+		: ref !== undefined && !seen.has(ref)
+			? data(target).fields
+			: undefined;
+	if (isData(fields)) {
+		const masked = ref ? maskedKeys(model, ref) : new Set<string>();
+		for (const [key, item] of Object.entries(fields)) {
+			if (masked.has(key)) continue;
+			shownInDescription(
+				model,
+				data(item),
+				path ? `${path}.${key}` : key,
+				found,
+				ref ? new Set([...seen, ref]) : seen,
+			);
+		}
+		return;
+	}
+	if (isData(field.item)) {
+		shownInDescription(model, field.item, path, found, seen);
+		return;
+	}
+	found.add(path);
+	if (field.kind !== "property") found.add(`${path} as ${text(field)}`);
+}
+
+/** The paths of the response of a use case that a caller sees, masked ones left out. */
+function shownBy(model: Model, useCase: Data): ReadonlySet<string> {
+	const found = new Set<string>();
+	if (model.kind === "description") {
+		for (const [key, field] of Object.entries(data(useCase.response))) {
+			shownInDescription(model, data(field), key, found, new Set());
+		}
+		if (isData(useCase.responseList)) {
+			shownInDescription(model, useCase.responseList, "", found, new Set());
+		}
+		return found;
+	}
+	const parsed = (value: unknown) =>
+		parseFields({ response: value }, [], [])?.response;
+	const entity =
+		typeof useCase.generic === "string"
+			? data(data(model.root.repositories)[String(useCase.repository)]).entity
+			: undefined;
+	const response = data(useCase.response);
+	const fields = isData(response.fields)
+		? parseFields(response.fields, [], [])
+		: undefined;
+	if (fields) {
+		for (const [key, field] of Object.entries(fields)) {
+			shownInSpec(model, field, key, found, new Set());
+		}
+		return found;
+	}
+	const whole = entity ?? useCase.response;
+	const field = whole === undefined ? undefined : parsed(whole);
+	if (field) shownInSpec(model, field, "", found, new Set());
+	else if (whole !== undefined) found.add(text(whole));
+	return found;
 }
 
 // ------------------------------------------------------------------- access
@@ -277,38 +464,60 @@ function compareLimits(
 	after: unknown,
 	report: Report,
 ) {
-	const byPer = (limits: unknown) =>
-		new Map(list(limits).map((limit) => [text(data(limit).per), data(limit)]));
-	const old = byPer(before);
-	const next = byPer(after);
 	const say = (effect: ApiChangeEffect, detail: string) =>
 		report(effect, "changed", "operation", name, detail);
-	for (const [per, limit] of old) {
-		const other = next.get(per);
-		if (!other) {
-			say("weaker", `lost the limit per ${per}`);
-			continue;
+	// Two limits may count the same thing over different windows.
+	const rest = list(after).map(data);
+	const unmatched = list(before)
+		.map(data)
+		.filter((limit) => {
+			const at = rest.findIndex((other) => same(limit, other));
+			if (at >= 0) rest.splice(at, 1);
+			return at < 0;
+		});
+	const old = [...unmatched];
+	const pair = (matches: (a: Data, b: Data) => boolean) => {
+		for (const limit of [...old]) {
+			const found = rest.filter((other) => matches(limit, other));
+			const rivals = old.filter((other) => matches(other, found[0] ?? {}));
+			if (found.length !== 1 || rivals.length !== 1) continue;
+			const other = found[0] as Data;
+			old.splice(old.indexOf(limit), 1);
+			rest.splice(rest.indexOf(other), 1);
+			const max = Number(other.max) - Number(limit.max);
+			const window = secondsOf(other.window) - secondsOf(limit.window);
+			const effect =
+				max >= 0 && window <= 0 && (max > 0 || window < 0)
+					? "weaker"
+					: max <= 0 && window >= 0 && (max < 0 || window > 0)
+						? "stronger"
+						: "unknown";
+			say(
+				effect,
+				`limit per ${text(limit.per)}: ${text(limit)} -> ${text(other)}`,
+			);
 		}
-		if (same(limit, other)) continue;
-		const max = Number(other.max) - Number(limit.max);
-		const window = secondsOf(other.window) - secondsOf(limit.window);
-		const effect =
-			max >= 0 && window <= 0 && (max > 0 || window < 0)
-				? "weaker"
-				: max <= 0 && window >= 0 && (max < 0 || window > 0)
-					? "stronger"
-					: "unknown";
-		say(effect, `limit per ${per}: ${text(limit)} -> ${text(other)}`);
+	};
+	pair((a, b) => same(a.per, b.per) && same(a.window, b.window));
+	pair((a, b) => same(a.per, b.per) && list(before).length === 1);
+	for (const limit of old) {
+		const others = rest.some((other) => same(other.per, limit.per));
+		say(
+			others ? "unknown" : "weaker",
+			`lost the limit per ${text(limit.per)} ${text(limit)}`,
+		);
 	}
-	for (const per of next.keys()) {
-		if (!old.has(per)) say("stronger", `gained a limit per ${per}`);
+	for (const limit of rest) {
+		say("stronger", `gained a limit per ${text(limit.per)} ${text(limit)}`);
 	}
 }
 
 // ------------------------------------------------- generic options and steps
 
 /** Options of a standard use case that say nothing about who may do what. */
-const PLAIN_OPTIONS = ["as", "maxLimit", "orderBy", "errors", "throws"];
+const PLAIN_OPTIONS = ["as", "orderBy", "errors", "throws"];
+/** What `list` gives at most when the option `maxLimit` is not set. */
+const MAX_LIMIT = 100;
 /** Those `describe()` repeats from the use case, compared there. */
 const REPEATED_OPTIONS = [
 	"access",
@@ -334,7 +543,13 @@ function compareOptions(
 		const old = before[key];
 		const next = after[key];
 		if (same(old, next) || REPEATED_OPTIONS.includes(key)) continue;
-		if (RESTRICTIONS.includes(key))
+		if (key === "maxLimit") {
+			const more = Number(next ?? MAX_LIMIT) > Number(old ?? MAX_LIMIT);
+			say(
+				more ? "unknown" : "stronger",
+				`option "maxLimit": ${text(old)} -> ${text(next)}`,
+			);
+		} else if (RESTRICTIONS.includes(key))
 			requirement(`the option "${key}"`, old, next, say);
 		else {
 			const effect = PLAIN_OPTIONS.includes(key)
@@ -351,19 +566,26 @@ function compareOptions(
 const guards = (step: unknown): boolean =>
 	/"(ensure|check|when|lock)"|context|principal|subject/i.test(text(step));
 
-/** Each guard of `before` is still in `after`, with no new step run before it. */
-function guardsKept(
+/** A step that only checks or computes: it reads, writes and returns nothing. */
+const isHarmless = (step: unknown): boolean =>
+	"ensure" in data(step) || "build" in data(step);
+
+/**
+ * Every step of `before` is in `after`, in order, and what is new comes after
+ * the last guard and only checks or computes.
+ */
+function stepsKept(
 	before: readonly unknown[],
 	after: readonly unknown[],
 ): boolean {
 	const old = before.map(text);
-	const next = after.map(text);
-	return before.every((step, index) => {
-		if (!guards(step)) return true;
-		const at = next.indexOf(old[index] as string);
-		const preceding = new Set(old.slice(0, index));
-		return at >= 0 && next.slice(0, at).every((item) => preceding.has(item));
-	});
+	const lastGuard = before.findLastIndex(guards);
+	let kept = 0;
+	for (const step of after) {
+		if (text(step) === old[kept]) kept++;
+		else if (!isHarmless(step) || kept <= lastGuard) return false;
+	}
+	return kept === old.length;
 }
 
 const isOpaque = (implementation: unknown): boolean =>
@@ -380,16 +602,16 @@ function compareImplementation(
 	const old = data(before).steps;
 	const next = data(after).steps;
 	const comparable = Array.isArray(old) && Array.isArray(next);
-	const kept = comparable && guardsKept(old, next);
+	const kept = comparable && stepsKept(old, next);
 	report(
 		kept ? "neutral" : "unknown",
 		"changed",
 		"operation",
 		name,
 		kept
-			? "implementation changed; the steps that check are the same"
+			? "implementation changed; only checks were added, after those there were"
 			: comparable
-				? "a step that checks, or reads who calls, changed, was removed or now runs after another step"
+				? "a step changed, was removed, or one that reads, writes or returns was added"
 				: "implementation changed, and what it checks cannot be compared",
 	);
 }
@@ -420,7 +642,43 @@ const PLAIN = [
 	"idempotent",
 	"versioned",
 	"probe",
+	"origin",
 ];
+/** What a route says that moves it, and nothing about what it takes from a request. */
+const PLAIN_ROUTE = ["method", "path", "status", "statuses"];
+
+function compareShown(
+	name: string,
+	before: ReadonlySet<string>,
+	after: ReadonlySet<string>,
+	masked: ReadonlySet<string>,
+	report: Report,
+) {
+	for (const path of after) {
+		if (before.has(path)) continue;
+		const lost = masked.has(path.split(".").at(-1) ?? path);
+		report(
+			lost ? "weaker" : "unknown",
+			"changed",
+			"operation",
+			name,
+			lost
+				? `the response shows "${path}", masked before`
+				: `the response gained "${path || "a value"}"`,
+		);
+	}
+}
+
+/** The keys masked by any declaration of a model. */
+function everyMasked(model: Model): ReadonlySet<string> {
+	const found = new Set<string>();
+	for (const section of ["entities", "records", "blueprints"]) {
+		for (const name of Object.keys(data(model.root[section]))) {
+			for (const key of maskedKeys(model, name)) found.add(key);
+		}
+	}
+	return found;
+}
 
 function compareOperation(
 	name: string,
@@ -483,7 +741,14 @@ function compareOperation(
 		if (COMPARED.includes(key) || key === "dependencies") continue;
 		// In a spec, `repository` belongs to `generic`, compared above.
 		if (key === "repository" || same(old[key], next[key])) continue;
-		say(PLAIN.includes(key) ? "neutral" : "unknown", `${key} changed`);
+		const moved =
+			key !== "route" ||
+			keysOf(data(old.route), data(next.route)).every(
+				(part) =>
+					PLAIN_ROUTE.includes(part) ||
+					same(data(old.route)[part], data(next.route)[part]),
+			);
+		say(PLAIN.includes(key) && moved ? "neutral" : "unknown", `${key} changed`);
 	}
 	if (before.name !== after.name) {
 		say("unknown", `served by ${after.name}, not ${before.name}`);
@@ -491,7 +756,7 @@ function compareOperation(
 	for (const output of after.outputs) {
 		if (before.outputs.includes(output)) continue;
 		say(
-			accessKind(next.access) === "undeclared" ? "weaker" : "neutral",
+			accessKind(next.access) === "undeclared" ? "weaker" : "unknown",
 			`now served by ${output} (access ${accessKind(next.access)})`,
 		);
 	}
@@ -501,28 +766,78 @@ function compareOperation(
 	}
 }
 
+/** What says that two operations are one that was renamed, the surest first. */
+const SAME_AS: readonly ((operation: Operation) => string | undefined)[] = [
+	({ name }) => name,
+	({ useCase }) => {
+		const route = data(useCase.route);
+		return route.path === undefined
+			? undefined
+			: `${text(route.method)} ${text(route.path)}`;
+	},
+	({ useCase }) => {
+		const generic = data(useCase.generic);
+		const name = generic.name ?? useCase.generic;
+		return name === undefined
+			? undefined
+			: `${text(name)} ${text(generic.repository ?? useCase.repository)}`;
+	},
+];
+
 function compareOperations(before: Model, after: Model, report: Report) {
-	const names = new Set([
-		...before.operations.keys(),
-		...after.operations.keys(),
-	]);
-	for (const name of names) {
-		const old = before.operations.get(name);
-		const next = after.operations.get(name);
-		if (old && next) compareOperation(name, old, next, report);
-		else if (old) {
-			report("neutral", "removed", "operation", name, "removed");
-		} else if (next) {
-			const kind = accessKind(next.useCase.access);
-			const served = next.outputs.length > 0;
-			report(
-				served && kind === "undeclared" ? "weaker" : "neutral",
-				"added",
-				"operation",
-				name,
-				`added, access ${kind}${served ? `, served by ${next.outputs.join(", ")}` : ""}`,
-			);
+	const masked = everyMasked(before);
+	const both = (name: string, old: Operation, next: Operation) => {
+		compareOperation(name, old, next, report);
+		compareShown(
+			name,
+			shownBy(before, old.useCase),
+			shownBy(after, next.useCase),
+			masked,
+			report,
+		);
+	};
+	const removed = new Map(before.operations);
+	const added = new Map<string, Operation>();
+	for (const [name, next] of after.operations) {
+		const old = removed.get(name);
+		if (old) {
+			removed.delete(name);
+			both(name, old, next);
+		} else added.set(name, next);
+	}
+	for (const name of removed.keys()) {
+		report("neutral", "removed", "operation", name, "removed");
+	}
+	// A renamed operation is removed and added, and also compared with what it was.
+	const unpaired = new Map(added);
+	const left = new Map(removed);
+	for (const key of SAME_AS) {
+		for (const [name, next] of unpaired) {
+			const wanted = key(next);
+			const found = [...left].find(([, old]) => key(old) === wanted);
+			if (wanted === undefined || !found) continue;
+			unpaired.delete(name);
+			left.delete(found[0]);
+			both(`${found[0]} -> ${name}`, found[1], next);
 		}
+	}
+	for (const [name, next] of added) {
+		const kind = accessKind(next.useCase.access);
+		const served = next.outputs.length > 0;
+		const effect = !served
+			? "neutral"
+			: kind === "undeclared"
+				? "weaker"
+				: kind === "public" && unpaired.has(name)
+					? "unknown"
+					: "neutral";
+		report(
+			effect,
+			"added",
+			"operation",
+			name,
+			`added, access ${kind}${served ? `, served by ${next.outputs.join(", ")}` : ""}`,
+		);
 	}
 }
 
@@ -542,7 +857,9 @@ const PLAIN_SINK_OPTIONS = [
 function checkingStages(pipe: unknown): unknown {
 	return list(pipe).map((stage) => {
 		const item = data(stage);
-		if (!isData(item.options)) return item;
+		if (!isData(item.options) || !("sink" in item || item.kind === "sink")) {
+			return item;
+		}
 		const options = Object.fromEntries(
 			Object.entries(item.options).filter(
 				([key]) => !PLAIN_SINK_OPTIONS.includes(key),
@@ -655,48 +972,58 @@ function compareTeams(before: Data, after: Data, report: Report) {
 	}
 }
 
-/** The paths that say a value is masked: `sensitive: true`, or a list of keys. */
-function sensitiveIn(value: unknown, path: string, found: Map<string, Data>) {
-	if (!isData(value)) return;
-	const sensitive = value.sensitive;
-	if (sensitive === true) found.set(path, value);
-	else if (Array.isArray(sensitive)) {
-		for (const key of sensitive) found.set(`${path}.${String(key)}`, value);
-	}
-	for (const [key, item] of Object.entries(value)) {
-		if (key !== "sensitive")
-			sensitiveIn(item, path ? `${path}.${key}` : key, found);
-	}
-}
-
-const FIELD_SECTIONS = [
-	"properties",
-	"blueprints",
-	"records",
-	"entities",
-	"environments",
-];
-
-function compareSensitive(before: Data, after: Data, report: Report) {
-	for (const section of FIELD_SECTIONS) {
-		const old = new Map<string, Data>();
-		const next = new Map<string, Data>();
-		sensitiveIn(before[section], section, old);
-		sensitiveIn(after[section], section, next);
-		for (const path of old.keys()) {
-			// A declaration that is gone leaks nothing.
-			const [, name] = path.split(".");
-			if (
-				!next.has(path) &&
-				data(after[section])[name as string] !== undefined
-			) {
+/** A key that was masked and is not, and one that callers may now change. */
+function compareFields(before: Model, after: Model, report: Report) {
+	for (const section of ["entities", "records", "blueprints", "environments"]) {
+		const next = data(after.root[section]);
+		for (const [name, declared] of Object.entries(data(before.root[section]))) {
+			// A declaration that is gone shows nothing.
+			if (next[name] === undefined) continue;
+			const masked = maskedKeys(after, name);
+			for (const key of maskedKeys(before, name)) {
+				if (masked.has(key)) continue;
 				report(
 					"weaker",
 					"changed",
 					"field",
-					path,
+					`${section}.${name}.${key}`,
 					"is no longer sensitive, so it is not masked",
 				);
+			}
+			const changeable = (item: unknown) =>
+				list(data(data(item).options).change ?? data(item).change);
+			for (const key of changeable(next[name])) {
+				if (changeable(declared).includes(key)) continue;
+				report(
+					"unknown",
+					"changed",
+					"field",
+					`${section}.${name}.${String(key)}`,
+					"may now be changed",
+				);
+			}
+		}
+	}
+}
+
+/** A formula may restrict what its operations do, so one that goes or changes is not ranked. */
+function compareFormulas(before: Data, after: Data, report: Report) {
+	const entries = (value: unknown) =>
+		new Map(
+			list(value).map((entry) => [
+				String(data(entry).use ?? data(entry).name ?? entry),
+				entry,
+			]),
+		);
+	for (const entity of keysOf(before, after)) {
+		const old = entries(before[entity]);
+		const next = entries(after[entity]);
+		for (const [name, entry] of old) {
+			const name_ = `entities.${entity}.formulas.${name}`;
+			if (!next.has(name)) {
+				report("unknown", "removed", "declaration", name_, "formula removed");
+			} else if (!same(entry, next.get(name))) {
+				report("unknown", "changed", "declaration", name_, "formula changed");
 			}
 		}
 	}
@@ -716,6 +1043,8 @@ function compareDeclarations(before: Data, after: Data, report: Report) {
 		const old = before[section];
 		const next = after[section];
 		if (same(old, next)) continue;
+		// Code put in place of other code cannot be ranked.
+		const code = (value: unknown) => text(value).includes('"import":');
 		if (!isData(old ?? {}) || !isData(next ?? {})) {
 			report("neutral", "changed", "declaration", section, "changed");
 			continue;
@@ -728,7 +1057,15 @@ function compareDeclarations(before: Data, after: Data, report: Report) {
 					: data(next)[name] === undefined
 						? "removed"
 						: "changed";
-			report("neutral", type, "declaration", `${section}.${name}`, type);
+			const imports =
+				type === "changed" && (code(data(old)[name]) || code(data(next)[name]));
+			report(
+				imports ? "unknown" : "neutral",
+				type,
+				"declaration",
+				`${section}.${name}`,
+				imports ? "points at other code, which is not compared" : type,
+			);
 		}
 	}
 	// What a command gives its operations, beyond the operations themselves.
@@ -814,7 +1151,8 @@ export function diffApi(
 		report,
 	);
 	compareTeams(data(old.root.teams), data(next.root.teams), report);
-	compareSensitive(old.root, next.root, report);
+	compareFields(old, next, report);
+	compareFormulas(old.formulas, next.formulas, report);
 	compareDeclarations(old.root, next.root, report);
 	changes.sort(
 		(a, b) =>

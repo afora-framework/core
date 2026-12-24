@@ -87,7 +87,10 @@ describe("diffApi", () => {
 		const after = spec({ Read: get() });
 		expect(
 			diff(before, after)
-				.changes.filter((change) => change.subject === "operation")
+				.changes.filter(
+					(change) =>
+						change.subject === "operation" && change.type !== "changed",
+				)
 				.map(({ type, name }) => `${type} ${name}`)
 				.sort(),
 		).toEqual(["added PostCommands.read", "removed PostCommands.get"]);
@@ -198,7 +201,8 @@ describe("diffApi", () => {
 				.changes.filter((change) => change.effect === "weaker")
 				.map((change) => change.subject)
 				.sort(),
-		).toEqual(["field", "output", "repository"]);
+			// The response of get shows what is no longer masked.
+		).toEqual(["field", "operation", "output", "repository"]);
 	});
 
 	test("a removed or changed check is unknown, other steps are not (#273)", () => {
@@ -217,7 +221,12 @@ describe("diffApi", () => {
 			"unknown:",
 		);
 		expect(
-			effects(old, spec({ Get: written([find, check, { log: "read" }]) }))[0],
+			effects(
+				old,
+				spec({
+					Get: written([find, check, { build: "Post", values: {}, as: "x" }]),
+				}),
+			)[0],
 		).toStartWith("neutral:");
 		expect(
 			effects(old, spec({ Get: written([find, { log: "x" }, check]) }))[0],
