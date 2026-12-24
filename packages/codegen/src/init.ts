@@ -10,6 +10,7 @@ import {
 	rename,
 	rm,
 	stat,
+	writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import {
@@ -375,7 +376,10 @@ async function unwritable(
 			() => true,
 			() => false,
 		);
-	if (exists && !(await can(absolute, fs.W_OK))) return "is not writable";
+	// One that is there can be written in place, whatever its directory takes.
+	if (exists) {
+		return (await can(absolute, fs.W_OK)) ? undefined : "is not writable";
+	}
 	// The deepest directory that is there: the others are made in it.
 	for (let dir = dirname(absolute); ; dir = dirname(dir)) {
 		const stats = await stat(dir).catch(() => undefined);
@@ -392,12 +396,30 @@ async function unwritable(
 	}
 }
 
+/** The markers that are alone on their line: where each starts, and whether it is `marker` as `init` writes it. */
+function markersOf(text: string, start: string, marker: string) {
+	const found: { readonly at: number; readonly exact: boolean }[] = [];
+	let at = 0;
+	for (const line of text.split("\n")) {
+		const alone = line.trim();
+		if (
+			alone.startsWith(start) &&
+			alone.endsWith("-->") &&
+			!alone.slice(0, -3).includes("-->")
+		) {
+			found.push({ at: at + line.indexOf(start), exact: alone === marker });
+		}
+		at += line.length + 1;
+	}
+	return found;
+}
+
 /** `text` with its afora block replaced (or added at the end); `undefined` unless its markers are none or one pair, in order. */
 function withBlock(text: string): string | undefined {
-	// Counted by how they start, so that an edited one is not taken for text.
-	const begins = text.split("<!-- afora:begin").length - 1;
-	const ends = text.split("<!-- afora:end").length - 1;
-	if (begins === 0 && ends === 0) {
+	// An edited marker counts too; one named within a line is text.
+	const begins = markersOf(text, "<!-- afora:begin", BEGIN);
+	const ends = markersOf(text, "<!-- afora:end", END);
+	if (begins.length === 0 && ends.length === 0) {
 		const separator =
 			text === "" || text.endsWith("\n\n")
 				? ""
@@ -406,13 +428,21 @@ function withBlock(text: string): string | undefined {
 					: "\n\n";
 		return `${text}${separator}${BLOCK}`;
 	}
-	const begin = text.indexOf(BEGIN);
-	const end = text.indexOf(END);
-	if (begins !== 1 || ends !== 1 || begin === -1 || end < begin) {
+	const [begin, end] = [begins[0], ends[0]];
+	if (
+		begins.length !== 1 ||
+		ends.length !== 1 ||
+		!begin?.exact ||
+		!end?.exact ||
+		end.at < begin.at ||
+		// What is between them is replaced: with another marker there, however
+		// it is written, it is not known to be only the block.
+		text.slice(begin.at + BEGIN.length, end.at).includes("<!-- afora:")
+	) {
 		return undefined;
 	}
-	const after = text.slice(end + END.length).replace(/^\r?\n/, "");
-	return `${text.slice(0, begin)}${BLOCK}${after}`;
+	const after = text.slice(end.at + END.length).replace(/^\r?\n/, "");
+	return `${text.slice(0, begin.at)}${BLOCK}${after}`;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -565,7 +595,7 @@ export async function initPlan(
 			(text) =>
 				withBlock(text) ?? {
 					refuse:
-						"has an afora:begin or afora:end marker that is not one pair, in order; fix the markers",
+						"has an afora:begin or afora:end marker that is not one pair, in order, each alone on its line; fix the markers",
 				},
 			BLOCK,
 		);
@@ -634,43 +664,73 @@ async function unmoved(root: string, change: InitChange): Promise<void> {
 	}
 }
 
+/** What a directory, or a file mounted alone, answers when a file may be written but not replaced. */
+const NOT_REPLACED = new Set(["EACCES", "EPERM", "EBUSY"]);
+
+const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code;
+
 /**
  * Writes a change beside its target, then renames it over it, so that the
- * target is at any time the old file or the new one, whole.
+ * target is at any time the old file or the new one, whole. Where only the
+ * file itself may be written, it is written in place; a write in place that
+ * fails leaves the whole new text beside it, or puts the old one back.
  */
 async function replace(root: string, change: InitChange): Promise<void> {
 	const { absolute, contents, path } = change;
-	const beside = join(
-		dirname(absolute),
-		`.afora-${globalThis.crypto.randomUUID()}.tmp`,
-	);
-	const failed = (error: unknown) =>
-		new Error(
-			`${path}: could not be written (${(error as NodeJS.ErrnoException).code ?? String(error)}); the files told before it are`,
+	const name = `.afora-${globalThis.crypto.randomUUID()}.tmp`;
+	const beside = join(dirname(absolute), name);
+	const failed = (error: unknown, left = "") => {
+		throw new Error(
+			`${path}: could not be written (${codeOf(error) ?? String(error)})${left}; the files told before it are`,
 		);
+	};
+	/** Writes in place when `error` allows it; `lost` handles a write that fails there. */
+	const inPlace =
+		(lost: (error: unknown) => unknown) => async (error: unknown) => {
+			if (!NOT_REPLACED.has(codeOf(error) ?? "")) failed(error);
+			await unmoved(root, change);
+			await writeFile(absolute, contents, "utf8").catch(lost);
+		};
+	await mkdir(dirname(absolute), { recursive: true }).catch(failed);
+	const stats = await stat(absolute).catch(() => undefined);
+	const mode = stats ? stats.mode & 0o7777 : 0o666;
+	// Exclusive: it never opens, or follows, what is there.
+	const file = await open(beside, "wx", mode).catch(
+		inPlace(async (error) => {
+			if (change.before !== undefined) {
+				await writeFile(absolute, change.before, "utf8").catch(() =>
+					failed(
+						error,
+						"; it is cut short, and its old text could not be put back",
+					),
+				);
+			}
+			failed(error);
+		}),
+	);
+	if (!file) return;
+	let keep = false;
 	try {
 		try {
-			await mkdir(dirname(absolute), { recursive: true });
-			const mode = (await stat(absolute).catch(() => undefined))?.mode;
-			// Exclusive: it never opens, or follows, what is there.
-			const file = await open(beside, "wx");
-			try {
-				await file.writeFile(contents, "utf8");
-				if (mode !== undefined) await file.chmod(mode & 0o7777);
-				await file.sync();
-			} finally {
-				await file.close();
-			}
+			await file.writeFile(contents, "utf8");
+			// What the umask took from the mode; some file systems have none to set.
+			if (stats) await file.chmod(mode).catch(() => {});
+			await file.sync();
 		} catch (error) {
-			throw failed(error);
+			failed(error);
+		} finally {
+			await file.close();
 		}
 		await unmoved(root, change);
-		await rename(beside, absolute).catch((error) => {
-			throw failed(error);
-		});
-	} catch (error) {
-		await rm(beside, { force: true }).catch(() => {});
-		throw error;
+		await rename(beside, absolute).catch(
+			inPlace((error) => {
+				keep = true;
+				failed(error, `; its whole new text is in ${name}, beside it`);
+			}),
+		);
+	} finally {
+		// Not there any more once renamed.
+		if (!keep) await rm(beside, { force: true }).catch(() => {});
 	}
 }
 

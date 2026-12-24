@@ -1,0 +1,56 @@
+import { describe, expect, test } from "bun:test";
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+} from "../../index";
+
+describe("the page of list", () => {
+	class Lesson extends entityOf(
+		blueprintOf((ctx) => ({ title: ctx.string })),
+		{ name: "Lesson" },
+	) {}
+	const Lessons = repositoryOf({
+		entity: Lesson,
+		provider: inMemoryProvider(),
+		actions: ["findPage"],
+	});
+	const Course = commandOf({
+		name: "Course",
+		useCases: (ctx) => ({ lessons: ctx.list(Lessons) }),
+	});
+
+	test("refuses a limit and an offset under 0 as invalid input", async () => {
+		for (const page of [{ limit: -1 }, { offset: -1 }]) {
+			const failure = await Course.run("lessons", page).catch(
+				(error: unknown) => error,
+			);
+			expect(failure).toMatchObject({ name: "InvalidUseCaseInput" });
+		}
+	});
+
+	test("takes the first values that are valid", async () => {
+		expect(await Course.run("lessons", { limit: 0, offset: 0 })).toMatchObject({
+			items: [],
+			total: 0,
+			limit: 0,
+			offset: 0,
+		});
+	});
+
+	test("refuses an offset no query takes as invalid input", async () => {
+		const max = Number.MAX_SAFE_INTEGER;
+		for (const offset of [max + 1, 1e300]) {
+			const failure = await Course.run("lessons", { offset }).catch(
+				(error: unknown) => error,
+			);
+			expect(failure).toMatchObject({ name: "InvalidUseCaseInput" });
+		}
+		expect(await Course.run("lessons", { offset: max })).toMatchObject({
+			items: [],
+			offset: max,
+		});
+	});
+});

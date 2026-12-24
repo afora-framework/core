@@ -11,8 +11,8 @@ exports[`the SQL of a repository without scope (#352) is what it was before scop
   "select "id" from "plain" where "plain"."id" = ? limit ?",
   "select "id" from "plain" where ("plain"."email" = ? and "plain"."id" <> ?) limit ?",
   "update "plain" set "email" = ?, "name" = ?, "visits" = ?, "version" = ?, "deletedAt" = ?, "expiresAt" = ? where ("plain"."id" = ? and "plain"."version" = ?) returning "id"",
-  "update "plain" set "visits" = coalesce("plain"."visits", 0) + ? where ("plain"."id" = ? and "plain"."deletedAt" is null) returning "id", "email", "name", "visits", "version", "deletedAt", "expiresAt"",
-  "insert into "plain" ("id", "email", "name", "visits", "version", "deletedAt", "expiresAt") values (?, ?, ?, ?, ?, ?, ?) on conflict ("plain"."id") do update set "visits" = coalesce("plain"."visits", 0) + ? where "plain"."deletedAt" is null returning "id", "email", "name", "visits", "version", "deletedAt", "expiresAt"",
+  "update "plain" set "visits" = coalesce("plain"."visits", 0) + ? where ("plain"."id" = ? and "plain"."deletedAt" is null) returning "plain"."id", "plain"."email", "plain"."name", "plain"."visits", "plain"."version", "plain"."deletedAt", "plain"."expiresAt"",
+  "insert into "plain" ("id", "email", "name", "visits", "version", "deletedAt", "expiresAt") values (?, ?, ?, ?, ?, ?, ?) on conflict ("plain"."id") do update set "visits" = coalesce("plain"."visits", 0) + ? where "plain"."deletedAt" is null returning "plain"."id", "plain"."email", "plain"."name", "plain"."visits", "plain"."version", "plain"."deletedAt", "plain"."expiresAt"",
   "delete from "plain" where "plain"."id" = ? returning "id"",
 ]
 `;

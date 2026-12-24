@@ -4,6 +4,14 @@
 
 A candidate of 27.2.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).
 
+## 27.1.0-rc.3 — 2026-12-23
+
+See the [root CHANGELOG](../../CHANGELOG.md) for what changed in `@afora/core`.
+
+### Fixed
+
+- A path parameter that is not valid percent-encoded text is a 400 `InvalidRequestPath` problem, no longer a 500. Any other error thrown outside an operation is still a masked 500, whatever its `status`.
+
 ## 27.1.0-rc.2 — 2026-12-22
 
 A candidate of 27.1.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).

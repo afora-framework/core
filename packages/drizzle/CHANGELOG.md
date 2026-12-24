@@ -10,6 +10,25 @@
 
 - On Postgres, the index that `drizzleTableOf` declares for an `indexes` entry with `orderBy` matches the order the provider asks for: `COLLATE "C"` on text columns, `ASC NULLS FIRST`, then `id`. A `findMany` it serves sorts only the rows tied on the key when descending, and nothing when ascending. SQLite is unchanged. An existing database keeps its index until you recreate it: see [An index with an `orderBy` on Postgres](README.md#an-index-with-an-orderby-on-postgres).
 
+## 27.1.0-rc.3 — 2026-12-23
+
+- Operations of a transaction wait for a transaction nested in it to end, and so do the others nested there, so a rollback undoes only what the nested one wrote. What the work of the nested one asks of the scope around it runs in the nested one.
+- Synchronous SQLite: `BEGIN` waits for the operations running outside of the transaction, which so stay out of it.
+- Synchronous SQLite: two providers over one client take turns together, so what one writes stays out of a transaction of the other. What the work of a transaction asks of the other provider runs in that transaction. `migrate` and the journal take turns as well, so an open transaction that is undone leaves what they wrote, and a journal undone with its transaction is made again.
+- When a transaction ends, a nested one still open is rejected with "The transaction has ended" and rolled back, and the operations nobody waited for end first.
+- Postgres: a transaction that a failed statement aborted rejects with the error of that statement, also with a driver that does not report it at the commit (`pg`).
+- Postgres: a number out of the range of a `smallint`, `integer`, `bigint` or serial column, in a `where` or as the id of a read, an `update`, an `increment` or a `remove`, finds no row, and one in a cursor (`after`) has every row on one side. The query failed before.
+- The backfill of `app.migrate` rewrites each row in a transaction that holds it (`FOR NO KEY UPDATE` on Postgres) and compares it with the row that was read, on Postgres and synchronous SQLite. On SQLite that transaction begins with `BEGIN IMMEDIATE`, so beside another process that writes the file it waits up to `busy_timeout`. An asynchronous SQLite driver, and one that runs no transaction (`neon-http`, `xata-http`, `pg-proxy`, `prisma/pg`, `durable-sqlite`), rewrites as before: make the entity `versioned`, or stop the writes meanwhile ([what stays unseen](../../docs/schema-evolution.md#while-the-application-writes)).
+- Postgres: a text in a JSON column that is JSON by itself (`"7"`, `"1e3"`, `"true"`), such as an `OwnerId` or a `ctx.json`, is read as that text. It came back as the number, the boolean or nothing, except on Bun SQL.
+- `migrate` follows the `casing` of the database for the columns of added, renamed and unique keys, as queries do. A database that an earlier version changed with a `casing` needs a repair by hand: see the [root CHANGELOG](../../CHANGELOG.md).
+- A destructive run keeps a column that the Drizzle table uses, also under another key than the one removed, and a renamed key never takes it.
+- An added column with an `sql` default, or a value its column stores in another form (a date, a boolean, JSON), gets that default. It got the JSON of the expression, or the value in another form. On SQLite, a default that is not constant (`CURRENT_TIMESTAMP`) is refused by the database when the table has rows.
+- `migrations: "apply"` refuses a table that lacks a column its plan does not add, as with no `lock` after an entity changed, and names the columns. It reported success before, and changed nothing.
+- On SQLite, a read over a table that lacks a column is an error, as on Postgres. SQLite gave the name of the column as its value. So `app.migrate({ mode: "check" })` fails until the columns are added, where it could report rows as up to date; on both databases the error says to add the column first.
+- `migrate` and its journal work on `sqlite-proxy`, whose rows are arrays: a column the table has is not added again, and a plan is applied once. A destructive removal there dropped nothing: drop such a column with a migration of your own.
+- An `increment` with `create` on an entity that expires works with a `casing`, and a unique violation the database finds names the key, not its column.
+- A new unique key gets its index also when another table, or another column, has one of the same name, and a key that is no longer unique never drops the index of another. Names already in a database are kept.
+
 ## 27.1.0-rc.2 — 2026-12-22
 
 A candidate of 27.1.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).

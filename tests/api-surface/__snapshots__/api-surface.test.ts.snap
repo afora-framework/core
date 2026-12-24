@@ -769,7 +769,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare class SessionRecord extends SessionRecord_base { }",
   ],
   "(internal) SessionRecord_base": [
-    "SessionRecord_base: import("../index.js").RecordConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ subject: typeof OwnerId; generation: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TInteger, number>>; }>, readonly [ "generation" ], never, unknown, never, never>",
+    "SessionRecord_base: import("../index.js").RecordConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ subject: typeof OwnerId; generation: import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TInteger, number>>; }>, readonly [ "generation" ], never, unknown, never, "generation">",
   ],
   "(internal) Shape": [
     "type Shape<Omitted, Values, Owner> = { readonly omit: readonly Omitted[]; readonly values: Values; } & ([ Owner ] extends [ undefined ] ? unknown : { readonly owner: Owner; });",
