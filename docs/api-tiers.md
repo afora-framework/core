@@ -931,3 +931,19 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `ServiceContractSettings`      | type  | testing | The settings of `serviceContract`.                                                              |
 | `httpProviderContract`         | value | testing | The cases an HTTP sink for a server runs against, as `@afora/hono` does.                        |
 | `HttpProviderContractSettings` | type  | testing | The settings of `httpProviderContract`.                                                         |
+| `guaranteesContract`           | value | testing | Experimental: the guarantees over a provider, as tests of a runner (#691).                      |
+| `runGuarantees`                | value | testing | Experimental: the same without a runner, with a report (#691).                                  |
+| `guarantees`                   | value | testing | Experimental: the list, as data (#691).                                                         |
+| `guaranteeEntities`            | value | testing | Experimental: the entities the checks store (#691).                                             |
+| `faultyProvider`               | value | testing | Experimental: a provider that fails or stops at a chosen point (#691).                          |
+| `GuaranteeBroken`              | value | testing | Experimental: thrown by a check that found something else stored (#691).                        |
+| `Guarantee`                    | type  | testing | Experimental: an entry of `guarantees` (#691).                                                  |
+| `GuaranteeCheck`               | type  | testing | Experimental: a check of a guarantee (#691).                                                    |
+| `GuaranteeCheckReport`         | type  | testing | Experimental: how a check ended (#691).                                                         |
+| `GuaranteeEntity`              | type  | testing | Experimental: an entry of `guaranteeEntities` (#691).                                           |
+| `GuaranteeReport`              | type  | testing | Experimental: how a guarantee ended (#691).                                                     |
+| `GuaranteesOptions`            | type  | testing | Experimental: the options of `guaranteesContract` (#691).                                       |
+| `GuaranteeWorld`               | type  | testing | Experimental: what a check runs over (#691).                                                    |
+| `FaultyProvider`               | type  | testing | Experimental: type of `faultyProvider` (#691).                                                  |
+| `ProviderFault`                | type  | testing | Experimental: where and how `faultyProvider` fails (#691).                                      |
+| `ProviderWrite`                | type  | testing | Experimental: a write, as `on` of a fault reads it (#691).                                      |

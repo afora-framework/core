@@ -100,6 +100,8 @@ jobs:
       - run: bun run build
       - run: bun run docs:api:check
       - run: bun run docs:coverage
+      # docs/guarantees.md is what the run gives, in memory and on SQLite (every provider: guarantees.yml)
+      - run: bun run docs:guarantees:check
       # bench/RESULTS.md, the chart and the block of the README are what bench/results/latest.json gives
       - run: bun run bench:check
 

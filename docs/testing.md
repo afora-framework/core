@@ -695,6 +695,7 @@ Neither kit imports the Std catalog, and both use only Web APIs, so they run on 
 | `expectEvents(source, names)`      | Testing events: asserts their names in order and empties the queue; `UnexpectedEvents` lists what was raised.                                               |
 | `manualClock(start?)`              | Testing time: a clock for `runtime`, `withRuntime` or `configure({ clock })` with `now()`, `set(date \| ms \| iso)` and `advance(ms \| { minutes, days… })`. |
 | `spyProvider()`                    | Testing an application: a provider that records its calls and fails on demand.                                                                               |
+| `guaranteesContract`                | Trying what afora guarantees over a provider, with calls at once and processes that stop: see [Guarantees by provider](guarantees.md). Experimental. |
 | `providerContract`                 | Writing a repository provider: the cases every `IRepositoryProvider` must pass.                                                                              |
 | `httpProviderContract`             | Writing an HTTP sink for a server (as `@afora/hono` and `@afora/fastify` are): its cases.                                                                    |
 | `serviceContract`                  | Writing a service: the cases of its kind and the checks every service shares (see [Services](#services)).                                                    |

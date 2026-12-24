@@ -137,6 +137,8 @@ const HANDLING: Record<string, string> = {
 	InvalidRepositoryPatch: INPUT,
 	InvalidRepositoryQuery:
 		"Fix the query: only declared keys, a supported ordering and pagination. When the query comes from a caller, validate it first.",
+	GuaranteeBroken:
+		"Raised in a test by a check of `guaranteesContract` or `runGuarantees`: the message says what the store has and what it should have. See [Guarantees by provider](../guarantees.md).",
 	InvalidSchemaMigration:
 		"Fix the options or the declaration. For a row that kept changing, run `app.migrate` again: it goes on with the rows left.",
 	InvalidStoredSchemaVersion:

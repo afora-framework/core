@@ -88,6 +88,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Guarantees by provider",
+					"path": "docs/guarantees.md",
+					"type": "guide"
+				},
+				{
 					"title": "Writing a package",
 					"path": "docs/writing-a-package.md",
 					"type": "guide"
