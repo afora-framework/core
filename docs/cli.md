@@ -104,6 +104,7 @@ afora schema check <file.ts>#App [--lock afora.lock.json]
 afora validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
 afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
 afora add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+afora eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
 afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
 afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
 afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
@@ -334,6 +335,22 @@ Experimental. Shows what a [standard formula](formulas.md#standard-formulas) wou
 
 ```bash
 bunx afora add publishable --to Post --access '{ "publish": { "scopes": ["editor"] }, "unpublish": { "scopes": ["editor"] } }' --dry
+```
+
+### afora eject
+
+Experimental. Writes what a formula gives an entity as declarations of `afora.json`, once you confirm, and generates the code again. The application stays the same: `describe()` before and after differs only in who gave each part. See [Writing a formula out](formulas.md#writing-a-formula-out).
+
+- **Arguments.** `<formula> --from <Entity>`, and the spec (`afora.json` by default).
+- **`--only`.** One use case, or one standard operation, of the formula. The rest of it stays, with that part in `without`.
+- **It goes one way.** What is written is yours, and a newer version of the formula no longer changes it. The command says so before it writes. Stored data is not touched.
+- **`--dry` and `--yes`.** As in `afora add`.
+- **A file in the way.** When `generate` would refuse a file written by hand, nothing is written, the spec included. A spec with `remotes` is written, and `afora generate` writes the code.
+- **An application in TypeScript.** It prints the declarations to paste, and changes no file.
+- **Exit.** `0` written, or shown; `1` nothing was written; `2` wrong usage.
+
+```bash
+bunx afora eject publishable --from Post --only publish
 ```
 
 ### afora explain
