@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- An event of an entity takes `payload` and `from` in `afora.json`: checked (`invalid_event_payload`), generated and extracted back. `$event` of a subscription is checked against the payload (#417).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

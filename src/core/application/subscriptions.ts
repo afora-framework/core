@@ -23,7 +23,9 @@ import {
 	type EntityEvent,
 	emittedEventsOf,
 	lifecycleEventsOf,
+	payloadOfEvent,
 } from "../entity/event";
+import type { DeclaredPayload } from "../entity/event-payload";
 import { collectedEntityOf } from "../entity/event-state";
 import { publishedOf } from "../event-policy/published";
 import type { PublishedEvent } from "../event-policy/types/event-policy.interface";
@@ -69,6 +71,8 @@ interface Subscription {
 	readonly event: string;
 	/** Whether the entity says it raises the event, in a cycle or in `emits`. */
 	readonly declared: boolean;
+	/** The payload the entity declares the event with, if any. */
+	readonly payload: DeclaredPayload | undefined;
 	readonly run: string;
 	readonly command: string;
 	readonly operation: string;
@@ -167,26 +171,36 @@ function dateOfEvent(entity: object, name: string): string | undefined {
 	];
 }
 
-/** The names of the events `entity` declares, in a cycle or in `emits`. */
-function declaredEventsOf(entity: object): ReadonlySet<string> {
-	const events = [
+/** The events `entity` declares as `name`, in a cycle or in `emits`. */
+const declaredEventsOf = (entity: object, name: string) =>
+	[
 		...Object.values(lifecycleEventsOf(entity)).flat(),
 		...emittedEventsOf(entity),
-	];
-	return new Set(events.map(({ name }) => name));
-}
+	].filter((event) => event.name === name);
 
 // ---------------------------------------------------------------- what an event gives
 
 /**
- * The fields `$event.<key>` names and the keys of them that arrive masked:
- * those of the entity that raised it. The declared payload of an event
- * (#417) takes their place here, and in `valuesOf`.
+ * What the event `name` of `entity` gives, whose fields `$event.<key>` names:
+ * the payload it declares, else the entity that raised it. Two when it is
+ * declared twice, once with a payload.
  */
-const fieldsOfEvent = (entity: object): unknown => entity;
+function fieldsOfEvent(entity: object, name: string): readonly unknown[] {
+	const each = declaredEventsOf(entity, name).map(
+		(event) => payloadOfEvent(event)?.blueprint ?? entity,
+	);
+	return each.length === 0 ? [entity] : [...new Set(each)];
+}
 
-/** What `$event` stands for when the operation runs. */
-const valuesOf = (event: PublishedEvent): unknown => event.entity;
+/**
+ * What `$event` stands for when the operation runs. An event stored before
+ * it had a `payload` gives the one its entity makes, else the entity, as it
+ * did then.
+ */
+const valuesOf = (
+	{ entity, payload }: PublishedEvent,
+	declared: DeclaredPayload | undefined,
+): unknown => payload ?? declared?.ofStored(entity) ?? entity;
 
 /** A place a path may reach, whether its values arrive masked, and whether one may have none. */
 interface Place {
@@ -268,10 +282,13 @@ const follow = (places: readonly Place[], segment: string) =>
 		),
 	);
 
-/** Where a path starts: the values of an event of `entity`. */
-const eventPlaces = (entity: object): readonly Place[] => [
-	{ field: fieldsOfEvent(entity), masked: false, absent: false },
-];
+/** Where a path starts: the values of the event `name` of `entity`. */
+const eventPlaces = (entity: object, name: string): readonly Place[] =>
+	fieldsOfEvent(entity, name).map((field) => ({
+		field,
+		masked: false,
+		absent: false,
+	}));
 
 /** The fields of the object `value` is, when `field` takes one whose keys are known. */
 function propertiesFor(
@@ -324,7 +341,12 @@ function mappingChecker(
 	on: string,
 	fail: (reason: string) => never,
 ) {
-	const date = dateOfEvent(entity, partsOf(on)?.[1] ?? "");
+	const name = partsOf(on)?.[1] ?? "";
+	const start = eventPlaces(entity, name);
+	const whole = start.some(({ field }) => field === entity);
+	const holder = whole ? "entity" : "payload";
+	// A payload says which of its keys it always has.
+	const date = whole ? dateOfEvent(entity, name) : undefined;
 	/** Checks the references of `value`; gives whether it has one. */
 	const checkReferences = (value: JsonValue): boolean => {
 		let found = false;
@@ -335,12 +357,12 @@ function mappingChecker(
 				if (root !== "event" || path.length === 0) {
 					fail(`"${text}" is not a value of the event: use "$event.<key>".`);
 				}
-				let places = eventPlaces(entity);
+				let places = start;
 				for (const segment of path) {
 					places = follow(places, segment);
 					if (places.length === 0) {
 						fail(
-							`"${text}" names "${segment}", which the entity of "${on}" does not have.`,
+							`"${text}" names "${segment}", which the ${holder} of "${on}" does not have.`,
 						);
 					}
 					if (places.some(({ masked }) => masked)) {
@@ -374,7 +396,7 @@ function mappingChecker(
 				path !== undefined &&
 				!isOptionalField(field) &&
 				!(path.length === 1 && path[0] === date) &&
-				path.reduce(follow, eventPlaces(entity)).some(({ absent }) => absent)
+				path.reduce(follow, start).some(({ absent }) => absent)
 			) {
 				fail(
 					`${name} is required, and "${value}" is a value the event may not have: take a key it always has, read the value in the operation by the id of the entity, or make ${name} optional.`,
@@ -531,12 +553,14 @@ function subscriptionOf(
 			run,
 		);
 	}
+	const definitions = declaredEventsOf(entity, event);
 	return {
 		name,
 		on,
 		entity,
 		event,
-		declared: declaredEventsOf(entity).has(event),
+		declared: definitions.length > 0,
+		payload: definitions.map(payloadOfEvent).find((each) => each),
 		run,
 		command: commandName,
 		operation,
@@ -899,7 +923,7 @@ export function subscriptionTargets(
 						`It was stored for "${stored.topic}", and the subscription now listens to "${on}".`,
 					);
 				}
-				const values = valuesOf(stored.event);
+				const values = valuesOf(stored.event, subscription.payload);
 				const resolved = (mapping: Mapping) =>
 					resolveValue(mapping, ({ path }) => followPath(values, path));
 				const input = resolved(subscription.input);

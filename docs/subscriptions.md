@@ -86,6 +86,8 @@ Nothing runs until `app.deliveries.start()` or `drain()` is called ([Running the
 
 When the entity has a [scoped repository](repositories.md#tenants) in the call, its scope key must still be the tenant of the call when the event is collected. Otherwise `run` throws `TenantMismatch` and nothing of the call is saved. A repository without a `scope` cannot tell the tenant, so nothing checks the key there: a use case that declares an unscoped repository may write an entity of any tenant through it, and so raise its events. The check follows the repository that collected the event, so a scoped repository that collects the same entity later in the call still refuses it.
 
+When the event declares a [payload](entities.md#the-payload-of-an-event), `$event` gives the keys of the payload and not those of the entity, as they were when the event was emitted. An event stored before the payload was declared still runs: its payload is made from the stored entity, and when that does not fit, `$event` reads the stored entity.
+
 A path goes into records and lists (`$event.address.city`, `$event.lines.0.sku`). A text that starts with `$` is written `{ literal: "$5 off" }`.
 
 **A value the event may not have** (an optional key, an item of a list, `updatedAt`, `deletedAt`) can only fill an optional key. `updatedAt` is always there for an event that only `onUpdate` raises, and `deletedAt` for one that only `onDelete` raises, so those take it. For a required one, take a key the entity always has, or let the operation read the entity by its id.
@@ -131,7 +133,7 @@ What the operation raises may start other subscriptions, as long as its command 
 | ------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
 | An entity or a command that is not registered                                                                | `UnregisteredApplicationReference` |
 | An operation the command does not have, a key or a constant that does not fit, a required key nobody gives, or one the use case requires that its command does not declare | `InvalidApplicationDeclaration`    |
-| A `$event` key the entity does not have, a sensitive one, or one it may lack for a required key              | `InvalidApplicationDeclaration`    |
+| A `$event` key the entity, or the payload of the event, does not have, a sensitive one, or one it may lack for a required key              | `InvalidApplicationDeclaration`    |
 | No `delivery`                                                                                                | `InvalidApplicationDeclaration`    |
 | A command that may raise the event, without `transaction: true`                                              | `InvalidApplicationDeclaration`    |
 | Operations made of steps that always start one another                                                       | `InvalidApplicationDeclaration`    |
