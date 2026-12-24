@@ -135,7 +135,7 @@ useCases: (ctx) => ({
 | ---------------------- | -------------------------------------------------------------- | ----------------- | ------------------------------------------------------------ | --------------------------------- |
 | `create`               | `create`                                                       |                   | the keys of the entity, see below                            | `{ <as>: entity }`                |
 | `get`                  | `findById`                                                     |                   | `{ id }`                                                     | `{ <as>: entity }`                |
-| `list`                 | `findPage`                                                     |                   | `{ limit?, offset? }`, `limit` from 1 to `maxLimit` (100), `offset` from 0        | `{ items, total, limit, offset }` |
+| `list`                 | `findPage`                                                     |                   | `{ limit?, offset? }`, `limit` from 0 to `maxLimit` (100), `offset` from 0                  | `{ items, total, limit, offset }` |
 | `update`               | `findById`, `update`                                           |                   | `{ id }` and each change key that is not sensitive, optional | `{ <as>: entity }`                |
 | `delete`               | `findById`, `delete`                                           |                   | `{ id }`                                                     | `{ <as>: entity }`, deleted       |
 | `restore`              | `restore` (so `deletion: "soft"`); `exists` too with `owner`   |                   | `{ id }`                                                     | `{ <as>: entity }`, alive         |
@@ -633,7 +633,7 @@ A command registers the standard use cases it holds, under their names, so they 
 ## Limits
 
 - No pluralization: `ctx.list(Posts)` is `ListPost`; name it (`{ name: "ListPosts" }`).
-- `list` filters by `owner` and by the keys of `where`, all by equality, and pages by `offset`, at most `maxLimit` entities a page.
+- `list` filters by `owner` and by the keys of `where`, all by equality, and pages by `offset`, at most `maxLimit` entities a page. A `limit` under 0, and an `offset` under 0 or above 9007199254740991 (`Number.MAX_SAFE_INTEGER`), are a 400.
 - `restore` does not follow `parents`: the children a soft delete reached stay deleted.
 - A key that holds an entity that may be absent, or a list of entities, is not taken by an input.
 - One behavior per property class: the input of a `Password` is always a plain password.

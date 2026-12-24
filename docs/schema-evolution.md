@@ -88,7 +88,7 @@ Writes store the current shape (and `$v`), so the rows converge as they are writ
 
 - A query filters and orders on the stored rows: `where: { locale: "pt" }` does not match an old row that lacks `locale`, nor `where: { title }` one that still has `name`. Run the backfill before relying on such queries.
 - Each read of an old row repeats the steps. On large lists, run the backfill.
-- `increment` of a key with `renamedFrom` reads the row first and, when it still holds the old key, writes it brought up (at the version read, for a versioned entity) before the provider adds the delta, so the delta adds to the old value instead of to 0. Without `capabilities.versioning`, a write of the same row in between can be lost; the backfill avoids it.
+- `increment` of a key with `renamedFrom` reads the row first and, when it still holds the old key, writes it brought up (at the version read, for a versioned entity) before the provider adds the delta, so the delta adds to the old value instead of to 0. For an entity that is not `versioned`, a write of the same row between that read and that write can be lost. Once the backfill has rewritten the rows, none holds the old key and nothing is brought up here.
 
 ## app.migrate
 
@@ -113,21 +113,41 @@ const report = await app.migrate({
 	mode: "check", // or "apply"
 	destructive: false, // removing keys, and the rows of a previous name, needs true
 	pageSize: 100,
-	lock, // the committed afora.lock.json, for the plan of provider.migrate
+	lock, // of the shape the store has, for the plan of provider.migrate
 });
 report.entities.Entry;
 // { scanned, upToDate, upgraded, removalPending, invalid: [{ id, issues }], movedFromPreviousNames, removedKeys, deferred, alreadyApplied, notes?, legacyRemaining? }
 ```
 
 - `check` only reads: it counts what `apply` would do and lists in `invalid` the rows the entity rejects once brought up (a tightened constraint, a duplicate the upgrade cannot fix, a missing reference), each with its issues.
-- `apply` first gives each provider the plan of its entity (`provider.migrate(context, plan)`, see below), then rewrites the rows below `schemaVersion` or with a `fill` or `renamedFrom` pending. It writes the brought-up data as it is (`updatedAt` and `version` are left alone), with `$v`. Invalid rows are left as they are. When the provider defers the plan (`{ deferred: true }`, see below), the rows of that entity are not walked: its report has `deferred: true` and every count at 0; run `app.migrate` again once the plan is applied.
+- `apply` first gives each provider the plan of its entity (`provider.migrate(context, plan)`, see below), then rewrites the rows below `schemaVersion` or with a `fill` or `renamedFrom` pending. It writes the brought-up data as it is (`updatedAt` and `version` are left alone), with `$v`. Invalid rows are left as they are. The application may keep writing meanwhile, [with some limits](#while-the-application-writes). When the provider defers the plan (`{ deferred: true }`, see below), the rows of that entity are not walked: its report has `deferred: true` and every count at 0; run `app.migrate` again once the plan is applied.
 - A provider with a `journal` (`inMemoryProvider`, `@afora/drizzle` with `migrations: "apply"`) records each plan it applied, and a later run skips it. A plan with changes is identified by its checksum, the SHA-256 of `{ from, plan }` as canonical JSON (keys sorted), where `plan` is `{ entity, changes, destructive }` and `from` the entry of the lock the plan was diffed from (the entity under its name or a previous name; `null` when the lock has none), so the same changes from another starting shape are another plan, and the checksum is the same on every run and runtime. `apply` asks the journal whether that checksum is the last plan recorded for the entity, and when it is, `provider.migrate` is not called and the report has `alreadyApplied: true`; the rows are still walked, as the backfill is idempotent. A plan applied and not deferred is recorded once its backfill ends, as `{ entity, plan, checksum, appliedAt }` (`MigrationJournalEntry`), and becomes the last of its entity. Only the last one counts: a key added, then dropped, then added back from the same shape makes a plan with the checksum of the first one, which is applied again since another plan was recorded after it. `check`, a plan without changes (no `lock`, or nothing changed) and a deferred plan never touch the journal, and a provider without one gets the plan on every run, as before.
 - A provider that adopted a table written by another one (`@afora/dynamodb` with its `legacy` option) says how many rows are still in the old layout with a method `legacyRemaining(context)` (not a member of `IRepositoryProvider`: a provider has it only when it adopts a layout), and the report gives it as `legacyRemaining`: in `check`, the rows `apply` would move; in `apply`, those left once `provider.migrate` moved them (0 when the move is done). It is absent for a provider without it.
 - Keys the blueprint no longer declares stay in the rows unless `destructive: true`: such a row counts in `removalPending`, and `removedKeys` lists their paths (`meta.old`, `blocks[].stale`).
 - With `previousNames`, the rows stored under each previous name are read with a context made for it (`context.name` is `<Old>Repository`, `context.entity` a subclass whose record name is `Old`) and inserted under the current name, unless a row with the id is already there. They are removed from the old name only with `destructive: true`.
+- `apply` refuses, before any write, to move the rows of an entity of the application: one that has a name another lists in `previousNames`, both with a repository on the same provider (`InvalidSchemaMigration`). In a rename, remove the old entity from the application, migrate, then remove the name from `previousNames`; if they are two entities, remove the name from `previousNames`. `check` does not refuse it, and counts those rows in `movedFromPreviousNames`. It compares the provider objects: two wrappers over one store are not seen as the same provider.
 - It is idempotent and resumable: a row already brought up counts as `upToDate`, a row already moved is not moved again (the ids of each page of a previous name are looked up under the current one in one `findMany`), so a run stopped halfway is run again.
 - `migrate` does not need the application to be started, but a provider of `providerFrom` only exists once it is.
 - Invalid options, or an entity without a repository, throw `InvalidSchemaMigration`.
+
+### While the application writes
+
+`apply` writes a row only while it is still the row it read. One that changed in between (an `increment`, an `update`, a soft delete) is read again, brought up and tried again, and one deleted for good is skipped, so neither is undone. A row that changes 100 times in a row before it can be written ends the run with `InvalidSchemaMigration`, which names it; run it again. A row already in shape takes no query of its own, and one to rewrite on Postgres takes a transaction, so a backfill there takes a little over twice as long as one that only writes, and more while other calls keep the database busy: 2 to 6 times as long in our measurements, with 4 to 7 of them writing without a pause. Run a large one in a quiet hour.
+
+How a changed row is told depends on the provider:
+
+| Provider | How |
+| --- | --- |
+| Any with `capabilities.versioning`, for a `versioned` entity | By the version it was read at, 1 for a row stored without one. A provider of yours must take a missing version as that 1, or the run ends with `InvalidSchemaMigration` |
+| `inMemoryProvider`, `@afora/dynamodb` | The write itself expects the row that was read |
+| `@afora/drizzle` on Postgres and synchronous SQLite | A transaction for each row to rewrite, which holds it and compares it first |
+| Any other: `@afora/drizzle` on an asynchronous SQLite driver (libsql) or on a driver that runs no transaction (`neon-http`, `xata-http`, `pg-proxy`, `prisma/pg`, `durable-sqlite`), a provider of yours | It is not: a write between the read of the page and the rewrite of the row is lost |
+
+On a provider of the last line, make the entity [`versioned`](entities.md#turning-versioned-on-for-stored-rows) or stop the writes while `apply` runs. A provider wrapped with [`wrapProvider`](repositories.md#wrapping-a-provider) keeps its line. What stays unseen:
+
+- **The first `increment` of a row stored without a version, on a provider of the last line.** It leaves the row at version 1, the one it was read as, so it can be lost. An `update` leaves version 2 and is seen. Stop the writes for the first run after the entity becomes `versioned`.
+- **Rows that move from a previous name**, on any provider: stop the code that writes under the old name first.
+- **Items of a [legacy layout](../packages/dynamodb/README.md#adopting-a-table-written-by-hand) on DynamoDB**, which move before the backfill: stop the old provider first.
 
 ## The lock
 
@@ -150,15 +170,23 @@ The pieces above, in the order a change goes through them. The example renames `
 
 1. **Change the code.** Edit the blueprint and declare what the change needs: `renamedFrom: "fullName"` on `name`, a `fill` on `locale` (or an `upgrade` step and a higher `schemaVersion` when the change is not a key-by-key one). From this commit on, every read brings an old row up in memory, so the new code works before any row is rewritten.
 2. **Check it before merging.** `afora-codegen schema check src/app.ts#App` (with `bunx --bun`) fails CI when a change declares nothing, and prints the stub to add. Once the code declares what it needs, `afora-codegen schema lock src/app.ts#App` writes the new `afora.lock.json`; commit it with the change.
-3. **Look first.** Against the store of production, `app.migrate({ mode: "check", lock })` reads every row and reports how many would be upgraded, and in `invalid` the rows the new shape rejects (a tightened constraint, a duplicate under a new unique key), each with its issues. Fix those rows, or the declaration, before going on.
-4. **Change the store's structure, before or with the deploy.** For SQL, the columns must exist before the new code writes: run `app.migrate({ mode: "apply", lock })` with `drizzleProvider({ migrations: "apply" })` and the lock of the release that store has (the `afora.lock.json` of its commit, not the one step 2 wrote, from which nothing changed), which adds and renames them, as a step of the deploy that runs before the new code serves; or write the SQL with `migrations: { file }` and apply it with drizzle-kit in your usual migration step ([`@afora/drizzle`](../packages/drizzle/README.md#schema-evolution)). A document store (in memory, DynamoDB) needs nothing here.
-5. **Deploy.** `await app.start({ lock })` refuses to start with `SchemaLockMismatch` when the code and the committed lock disagree on something a read cannot handle (an entity renamed without `previousNames`, a `schemaVersion` that went down).
-6. **Rewrite the rows.** `app.migrate({ mode: "apply", lock })`, from a one-off job or a deploy hook; with `migrations: "apply"`, the run of step 4 already did it. It is idempotent and resumable, so a run stopped halfway is run again. Until it runs, nothing breaks: reads keep bringing rows up.
+3. **Look first.** Against the store of production, `app.migrate({ mode: "check", lock })` reads every row and reports how many would be upgraded, and in `invalid` the rows the new shape rejects (a tightened constraint, a duplicate under a new unique key), each with its issues. Fix those rows, or the declaration, before going on. In a SQL store the code reads the columns it declares, so while one is missing the check fails and names it: run this step once the columns are there, after step 4, or first on a copy of the database.
+4. **Change the store's structure, before or with the deploy.** For SQL, the columns must exist before the new code writes: run `app.migrate({ mode: "apply", lock })` with `drizzleProvider({ migrations: "apply" })`, which adds and renames them, as a step of the deploy that runs before the new code serves; or write the SQL with `migrations: { file }` and apply it with drizzle-kit in your usual migration step ([`@afora/drizzle`](../packages/drizzle/README.md#schema-evolution)). A document store (in memory, DynamoDB) needs nothing here.
+5. **Deploy.** With the lock of step 2, `await app.start({ lock })` refuses to start with `SchemaLockMismatch` when the code and the committed lock disagree on something a read cannot handle (an entity renamed without `previousNames`, a `schemaVersion` that went down).
+6. **Rewrite the rows.** `app.migrate({ mode: "apply", lock })`, from a one-off job or a deploy hook; with `migrations: "apply"`, the run of step 4 already did it. It is idempotent and resumable, so a run stopped halfway is run again. Until it runs, nothing breaks: reads keep bringing rows up. The application may serve meanwhile, except on a provider that cannot tell a row changed ([While the application writes](#while-the-application-writes)).
 7. **Remove what is gone, later.** The old keys (`fullName`) stay in the rows until a run with `destructive: true`, which you run once you no longer need the old values.
+
+**Which lock.** The `lock` of `app.migrate` is that of the version in production, whose shape the store has: the `afora.lock.json` of the previous release, not the one step 2 wrote, from which nothing changed. Take it from the history, with the tag or the commit in production:
+
+```bash
+git show v1.4.0:afora.lock.json > production.lock.json
+```
+
+With the new lock the plan is empty, and `@afora/drizzle` refuses a table that lacks a column.
 
 ## Providers
 
-A provider needs nothing new to support schema evolution: the core brings rows up, and the backfill uses `findMany`, `update`, `insert` and `remove` (and `increment` of a renamed key, `findOne`). A provider that stores rows as documents keeps `$v` as any key; one with a fixed set of columns needs a column for it, or maps `context.schema.key` to one of its own.
+A provider needs nothing new to support schema evolution: the core brings rows up, and the backfill uses `findMany`, `update`, `insert` and `remove` (and `findOne`, to read a row again, and for `increment` of a renamed key). A provider that stores rows as documents keeps `$v` as any key; one with a fixed set of columns needs a column for it, or maps `context.schema.key` to one of its own.
 
 - `context.schema` (`RepositorySchema`), for an entity with `schemaVersion`: `{ version, key, previousNames }`.
 - `provider.migrate?(context, plan)` is optional. `app.migrate({ mode: "apply" })` calls it before the backfill of each entity, with `{ entity, changes, destructive }`: the changes of `diffSchemas` from the given `lock`, or none without one. A provider with a structural schema (SQL) turns them into DDL; it applies destructive changes only when `plan.destructive`. Document stores leave it out. `@afora/drizzle` with `createTables: true` also creates here the tables a new database lacks, with or without a `lock`. It gives nothing once the plan is applied, or `{ deferred: true }` (`ProviderMigrationResult`) when it only wrote it for later (`@afora/drizzle` with `migrations: { file }`): the store does not have the new shape yet, so `app.migrate` skips the backfill of the entity instead of writing rows a column is missing for. Either way it may give `notes`, one sentence for each thing of the plan it left undone, which the report of the entity has as `notes`. Its third argument, `related`, has the name, the entity, the unique keys and the scope of one repository for each entity of the application, for a provider that creates the table of one with that of another.

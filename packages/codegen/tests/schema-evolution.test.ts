@@ -100,6 +100,17 @@ describe("schema evolution: validation", () => {
 		).toContain("unknown_key@records.Note.schemaVersion");
 	});
 
+	test("a previous name may be another entity: app.migrate refuses to move its rows", () => {
+		expect(
+			codes(
+				edit((c) => {
+					c.entities.Post = { fields: { title: "text" } };
+					c.repositories.Posts = { entity: "Post", actions: ["findMany"] };
+				}),
+			),
+		).toEqual([]);
+	});
+
 	test("fill and renamedFrom are checked", () => {
 		expect(
 			codes(

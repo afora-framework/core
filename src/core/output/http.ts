@@ -16,6 +16,7 @@ import {
 	runInSpan,
 	startSpan,
 } from "../tracing/tracing";
+import { isPrincipal } from "../use-case/access";
 import { IDEMPOTENCY_HEADER } from "../use-case/idempotent";
 import { respondedWith, responseJsonOf } from "../use-case/response";
 import { HEADER_NAME } from "../use-case/route";
@@ -23,6 +24,7 @@ import { CallerSpanKey } from "../use-case/scope";
 import { takeStatus } from "../use-case/status";
 import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
+import { guardedInvoke } from "./access";
 import { coerceTextValues } from "./coerce";
 import { contractsDocumentFrom, DEFAULT_CONTRACTS_PATH } from "./contracts";
 import { etagKeyOf, etagOf, ifMatchOf } from "./etag";
@@ -406,7 +408,10 @@ function tokenCheckOf(
 		}
 		if (
 			!isObject(found) ||
-			(found as Readonly<Record<string, unknown>>)[versionFrom] !== claimed
+			(found as Readonly<Record<string, unknown>>)[versionFrom] !== claimed ||
+			// Whatever the repository says of its deletion.
+			((found as Readonly<Record<string, unknown>>).deletedAt ?? undefined) !==
+				undefined
 		) {
 			throw refused();
 		}
@@ -444,7 +449,7 @@ interface RequestTrace {
  *   `context.variables` (as is); a missing one leaves the key out.
  * - An operation with an `access` other than `public` asks
  *   `settings.authenticator` who calls; without one, or without credentials,
- *   it is a 401.
+ *   it is a 401, before the body is read.
  * - The header `Idempotency-Key` of an `idempotent` operation is the key of
  *   the call: a repeat gets the stored answer.
  * - `If-Match` of a `versioned` operation is the `version` of its input, and
@@ -605,6 +610,8 @@ export function compileRoutes(
 		)
 			? undefined
 			: etagKeyOf(operation.response);
+		// Not one whose `invoke` a transform replaced: that one decides.
+		const asksCaller = guardedInvoke.has(operation.invoke);
 		const hasContext = operation.context !== undefined;
 		// An input with a file is read from a multipart body when one is sent.
 		const takesFiles = body && fileKeysOf(operation.input).length > 0;
@@ -689,6 +696,11 @@ export function compileRoutes(
 					});
 					// auth.check: the entity of the token, read on each request.
 					if (principal && checkToken) await checkToken(principal);
+				}
+				// `invoke` asks the same: here it comes before the input is read,
+				// so that a caller nobody knows is told nothing about it.
+				if (asksCaller && !isPrincipal(principal)) {
+					throw new Unauthenticated({ source: operation.id });
 				}
 
 				let input: unknown;

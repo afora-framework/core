@@ -281,6 +281,77 @@ describe("increment", () => {
 		expect((await Counters.findById(id))?.views).toBe(20);
 	});
 
+	test("a delta whose sum the key could not hold is refused, and the row stays readable", async () => {
+		class Pack extends entityOf(
+			blueprintOf((ctx) => ({
+				hits: ctx.integer,
+				fives: ctx.integer.with({ multipleOf: 5 }),
+				price: ctx.number.with({ multipleOf: 0.01 }),
+				weight: ctx.number,
+				packed: ctx.number.with({ multipleOf: 5 }),
+			})),
+			{ change: ["hits", "fives", "price", "weight", "packed"] },
+		) {}
+		const Packs = repositoryOf({
+			entity: Pack,
+			provider: inMemoryProvider(),
+			actions: ["create", "increment", "findById", "findMany"],
+		});
+		const { id } = await Packs.create({
+			hits: 1,
+			fives: 5,
+			price: 0.1,
+			weight: 1,
+			packed: 5,
+		});
+		for (const [deltas, message] of [
+			[{ hits: 0.5 }, "Expected an integer."],
+			[{ hits: 1, fives: 3 }, "Expected a multiple of 5."],
+			[{ weight: Number.NaN }, "Expected a finite number."],
+			[{ weight: Number.POSITIVE_INFINITY }, "Expected a finite number."],
+			[{ packed: 2.5 }, "Expected a multiple of 5."],
+		] as const) {
+			const error = await Packs.increment(id, deltas).catch((caught) => caught);
+			expect(error).toBeInstanceOf(InvalidRepositoryIncrement);
+			expect(error.details.issues).toMatchObject([
+				{ code: "invalid_value", message },
+			]);
+		}
+		const kept = await Packs.findById(id);
+		expect([kept?.hits, kept?.fives, kept?.weight]).toEqual([1, 5, 1]);
+		expect(await Packs.findMany()).toHaveLength(1);
+		const next = await Packs.increment(id, {
+			hits: -1,
+			fives: 10,
+			price: 0.2,
+			weight: 0.5,
+		});
+		expect([next.hits, next.fives, next.weight]).toEqual([0, 15, 1.5]);
+		expect((await Packs.findById(id))?.price).toBeCloseTo(0.3);
+	});
+
+	test("the difference of two decimals a key holds is added", async () => {
+		for (const [step, from, to] of [
+			[0.01, 1, 1.01],
+			[0.1, 1, 1.1],
+		] as const) {
+			class Price extends entityOf(
+				blueprintOf((ctx) => ({
+					value: ctx.number.with({ multipleOf: step }),
+				})),
+				{ name: "Price", change: ["value"] },
+			) {}
+			const Prices = repositoryOf({
+				entity: Price,
+				provider: inMemoryProvider(),
+				actions: ["create", "increment", "findById"],
+			});
+			const { id } = await Prices.create({ value: from });
+			await Prices.increment(id, { value: to - from });
+			expect((await Prices.findById(id))?.value).toBeCloseTo(to);
+		}
+	});
+
 	test("only numeric keys of the change list, at type level and at runtime", async () => {
 		const Counters = make();
 		const { id } = await Counters.create({ name: "a", views: 0 });

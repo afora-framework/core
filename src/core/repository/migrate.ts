@@ -1,3 +1,4 @@
+import { InvalidSchemaMigration } from "../application/exceptions";
 import {
 	EntitySettings,
 	isVersionedEntityClass,
@@ -11,10 +12,18 @@ import {
 	InvalidRepositoryData,
 	InvalidRepositoryDeclaration,
 	RepositoryConcurrencyConflict,
+	RepositoryEntityNotFound,
 } from "./exceptions";
 import { resolveReferences } from "./references";
 import { asNumbered } from "./sequence";
 import { contextOf, type RepositoryState } from "./state";
+import {
+	canCompare,
+	copyOfStored,
+	ExpectedRow,
+	HeldRow,
+	sameStored,
+} from "./stored-row";
 import { EVERY_TENANT } from "./tenant";
 import type { ProviderQuery } from "./types/query.interface";
 import type {
@@ -151,6 +160,27 @@ type Upcasted =
 	  }
 	| { readonly row: RepositoryData; readonly invalid: readonly Issue[] };
 
+type Brought = Extract<Upcasted, { current: RepositoryData }>;
+
+/**
+ * `row` in the current shape. An `upgrade` step may edit in place what the
+ * row holds, so it gets a copy: `row` stays as it was read, to be compared.
+ */
+const broughtUp = (
+	{ name }: RepositoryState,
+	plan: UpcastPlan,
+	row: RepositoryData,
+	drop: boolean,
+	report?: UpcastReport,
+): RepositoryData =>
+	upcast(
+		name,
+		plan,
+		Object.keys(plan.upgrade).length > 0 ? copyOfStored(row) : row,
+		drop,
+		report,
+	);
+
 /**
  * `rows` in the current shape, each checked by the entity with the entities
  * it holds loaded: in one batch, or row by row when the batch fails, so one
@@ -171,21 +201,16 @@ async function upcastPage(
 		try {
 			return {
 				row,
-				current: upcast(state.name, plan, row, true, report),
+				current: broughtUp(state, plan, row, true, report),
 				report,
 			};
 		} catch (error) {
 			return { row, invalid: issuesOf(state.name, error) };
 		}
 	});
-	const valid = brought.filter(
-		(item): item is Extract<Upcasted, { current: RepositoryData }> =>
-			"current" in item,
-	);
+	const valid = brought.filter((item): item is Brought => "current" in item);
 	const parse = (data: RepositoryData) => state.entity.safeParse(data);
-	const resolvedOf = async (
-		items: readonly Extract<Upcasted, { current: RepositoryData }>[],
-	) =>
+	const resolvedOf = async (items: readonly Brought[]) =>
 		resolveReferences(
 			state,
 			items.map((item) => item.current),
@@ -233,19 +258,130 @@ interface Tally {
 	readonly removedKeys: Set<string>;
 }
 
-/** What is written for `item`: the current shape, its undeclared keys kept unless `destructive`. */
+/** What is written for `row`: the current shape, its undeclared keys kept unless `destructive`. */
 function writtenOf(
 	state: RepositoryState,
 	plan: UpcastPlan,
-	item: Extract<Upcasted, { current: RepositoryData }>,
+	row: RepositoryData,
 	destructive: boolean,
 ): RepositoryData {
-	const data = destructive
-		? item.current
-		: upcast(state.name, plan, item.row, false);
+	const data = broughtUp(state, plan, row, destructive);
 	return plan.versioned
 		? { ...data, [SCHEMA_VERSION_KEY]: plan.version }
 		: data;
+}
+
+/** How many times a row that keeps changing is read again before the run fails. */
+const REWRITE_ATTEMPTS = 100;
+
+/** A row that needs nothing more. */
+const SETTLED = Symbol("settled");
+
+/**
+ * How a row of `context` is rewritten: only while it is still the one that
+ * was read, as the application may be writing. Gives `SETTLED` once written;
+ * otherwise nothing was, and it gives the row stored now, `undefined` once
+ * removed.
+ *
+ * The version read tells for a row that has one; then the provider compares
+ * the row itself, in its `update` or in a transaction that holds the row. What
+ * is written there is made by `write` from the row held, so that a value that
+ * cannot be compared is the one stored now. A provider that does none of these
+ * writes the row as it was read, unless it finds a version other than the 1 a
+ * row without one is read as.
+ */
+function rewriteOf(
+	provider: IRepositoryProvider,
+	context: RepositoryContext,
+	versioned: boolean,
+) {
+	const { transaction } = provider as {
+		transaction?<Result>(
+			run: (tx: IRepositoryProvider) => Promise<Result>,
+			options: { readonly [HeldRow]: true },
+		): Promise<Result>;
+	};
+	const asked = provider.capabilities as
+		| { readonly [ExpectedRow]?: boolean; readonly [HeldRow]?: boolean }
+		| undefined;
+	const compares = asked?.[ExpectedRow] === true;
+	const hold =
+		asked?.[HeldRow] === true ? transaction?.bind(provider) : undefined;
+	const read = (from: IRepositoryProvider, id: unknown, lock: boolean) =>
+		from.findOne(context, {
+			where: { id },
+			withDeleted: true,
+			...(context.expiry === undefined ? {} : { withExpired: true }),
+			...(lock ? { [HeldRow]: true } : {}),
+		});
+	return async (
+		row: RepositoryData,
+		write: (row: RepositoryData) => RepositoryData,
+	): Promise<typeof SETTLED | RepositoryData | undefined> => {
+		const byVersion = versioned && typeof row.version === "number";
+		try {
+			const compared = compares && (!hold || canCompare(row));
+			if (!byVersion && !compared && hold) {
+				return await hold(
+					async (tx) => {
+						const now = await read(tx, row.id, true);
+						if (now === undefined || !sameStored(now, row, true)) return now;
+						await tx.update(context, write(now));
+						return SETTLED;
+					},
+					{ [HeldRow]: true },
+				);
+			}
+			await provider.update(
+				context,
+				write(row),
+				compared && !byVersion
+					? ({ [ExpectedRow]: row } as object)
+					: versioned
+						? { expectedVersion: byVersion ? (row.version as number) : 1 }
+						: undefined,
+			);
+			return SETTLED;
+		} catch (error) {
+			if (!(error instanceof Exception)) throw error;
+			if (error.is(RepositoryEntityNotFound)) return undefined;
+			if (!error.is(RepositoryConcurrencyConflict)) throw error;
+			return await read(provider, row.id, false);
+		}
+	};
+}
+
+/** What a row needs: to be written, only to lose keys in a `destructive` run, or nothing. */
+function stateOf(
+	plan: UpcastPlan,
+	{ report }: Brought,
+	destructive: boolean,
+): "upgraded" | "removalPending" | "upToDate" {
+	const removal = report.removed.length > 0;
+	if (
+		(plan.versioned && report.from < plan.version) ||
+		report.renamed.length > 0 ||
+		report.filled.length > 0 ||
+		(removal && destructive)
+	)
+		return "upgraded";
+	return removal ? "removalPending" : "upToDate";
+}
+
+/** Counts a row, as it was found or left. */
+function count(
+	tally: Tally,
+	plan: UpcastPlan,
+	item: Upcasted,
+	destructive: boolean,
+): void {
+	tally.scanned += 1;
+	if ("invalid" in item) {
+		tally.invalid.push({ id: String(item.row.id), issues: item.invalid });
+		return;
+	}
+	for (const key of item.report.removed) tally.removedKeys.add(key);
+	tally[stateOf(plan, item, destructive)] += 1;
 }
 
 /**
@@ -325,48 +461,34 @@ export async function migrateRepository(
 		}
 	}
 
+	const rewrite = rewriteOf(provider, context, versioned);
 	await walk(provider, context, pageSize, async (rows) => {
 		for (const item of await upcastPage(state, plan, rows)) {
-			tally.scanned += 1;
-			if ("invalid" in item) {
-				tally.invalid.push({ id: String(item.row.id), issues: item.invalid });
-				continue;
-			}
-			const { report } = item;
-			for (const key of report.removed) tally.removedKeys.add(key);
-			const pending =
-				(plan.versioned && report.from < plan.version) ||
-				report.renamed.length > 0 ||
-				report.filled.length > 0;
-			const removal = report.removed.length > 0;
-			if (pending || (removal && destructive)) {
-				tally.upgraded += 1;
-				if (apply) {
-					// A versioned row written in between is already current: kept.
-					const expected = item.row.version;
-					try {
-						await provider.update(
-							context,
-							writtenOf(state, plan, item, destructive),
-							versioned && typeof expected === "number"
-								? { expectedVersion: expected }
-								: undefined,
-						);
-					} catch (error) {
-						if (
-							!(error instanceof Exception) ||
-							!error.is(RepositoryConcurrencyConflict)
-						) {
-							throw error;
-						}
-						tally.upgraded -= 1;
-						tally.upToDate += 1;
-					}
+			let current = item;
+			for (let attempt = 1; ; attempt++) {
+				const stored =
+					apply &&
+					"current" in current &&
+					stateOf(plan, current, destructive) === "upgraded"
+						? await rewrite(current.row, (row) =>
+								writtenOf(state, plan, row, destructive),
+							)
+						: SETTLED;
+				if (stored === SETTLED) {
+					count(tally, plan, current, destructive);
+					break;
 				}
-			} else if (removal) {
-				tally.removalPending += 1;
-			} else {
-				tally.upToDate += 1;
+				// Removed since it was read: there is nothing to bring up.
+				if (stored === undefined) break;
+				if (attempt >= REWRITE_ATTEMPTS) {
+					throw new InvalidSchemaMigration({
+						source: state.name,
+						details: {
+							reason: `The row "${String(stored.id)}" changed each of the ${REWRITE_ATTEMPTS} times it was about to be rewritten. The rows before it are done: run app.migrate again while fewer calls write that row.`,
+						},
+					});
+				}
+				[current] = (await upcastPage(state, plan, [stored])) as [Upcasted];
 			}
 		}
 		return 0;
@@ -400,7 +522,7 @@ export async function migrateRepository(
 				if (!moved.has(id)) {
 					tally.movedFromPreviousNames += 1;
 					if (apply) {
-						const row = writtenOf(state, plan, item, destructive);
+						const row = writtenOf(state, plan, item.row, destructive);
 						await provider.insert(asNumbered(context, row), row);
 					}
 				}

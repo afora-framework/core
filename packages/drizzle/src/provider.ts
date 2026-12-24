@@ -1,4 +1,5 @@
 import {
+	Exception,
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
 	RepositoryConcurrencyConflict,
@@ -16,6 +17,7 @@ import { sequenceCounterOf, sequenceNumberOf } from "@afora/core/adapters";
 import {
 	and,
 	type Column,
+	entityKind,
 	eq,
 	getTableColumns,
 	getTableName,
@@ -37,11 +39,28 @@ import {
 	type BaseSQLiteDatabase,
 	getTableConfig as sqliteConfigOf,
 } from "drizzle-orm/sqlite-core";
+import { columnNameOf, type DdlDialect, quote } from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
+import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
+import {
+	hasEnded,
+	type OpenNested,
+	openNested,
+	runNested,
+} from "./open-nested";
+import {
+	innermost,
+	openPlace,
+	type Place,
+	placeNow,
+	runIn,
+	tellsPlaces,
+} from "./place";
 import { scopeOfTable } from "./scope-registry";
 import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
+import { type Turn, type Turns, turnsOf, turnsOfClient } from "./turns";
 
 /** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
 // biome-ignore-start lint/suspicious/noExplicitAny: the generics of Drizzle databases are driver specific
@@ -97,6 +116,10 @@ export interface Settings {
 	readonly tables: DrizzleProviderOptions["tables"];
 	readonly schemaVersionColumn: string;
 	readonly mappings: WeakMap<object, Mapping>;
+	/** How the JSON columns of Postgres are read. */
+	readonly json: JsonReader;
+	/** The dialect of the database, which names the columns. */
+	readonly dialect: DdlDialect;
 }
 
 /** The default column of the schema version. */
@@ -127,6 +150,33 @@ function badQuery(reason: string): never {
 }
 
 /**
+ * The key of `app.migrate` for a row that stays as it was read until the
+ * transaction ends, as `@afora/core` names it: in `capabilities`, in the
+ * query of a `findOne`, and in the options of the `transaction` it is read in.
+ */
+const HELD_ROW: unique symbol = Symbol.for("afora.repository.heldRow") as never;
+
+/** The sessions of Drizzle over a driver that runs no transaction. */
+const WITHOUT_TRANSACTIONS = new Set<unknown>([
+	"NeonHttpSession",
+	"PgRemoteSession",
+	"PrismaPgSession",
+	"SQLiteDOSession",
+	"XataHttpSession",
+]);
+
+/**
+ * Whether a transaction of `exec` holds a row it read: by `FOR NO KEY
+ * UPDATE` on Postgres, which still lets rows that refer to it be inserted,
+ * and on synchronous SQLite as nothing else runs meanwhile.
+ */
+function holdsRows(exec: Executor): boolean {
+	if (exec.resultKind === "async") return false;
+	const session = exec.session?.constructor;
+	return !WITHOUT_TRANSACTIONS.has(session?.[entityKind]);
+}
+
+/**
  * A query with the `after` of `findCursor`, the declared `index` that serves
  * it, and the `now` and `withExpired` of an entity that expires, on any
  * version of `@afora/core`. The index changes nothing: the database picks its
@@ -137,6 +187,7 @@ type KeysetQuery = RepositoryQuery & {
 	readonly index?: string;
 	readonly now?: string;
 	readonly withExpired?: boolean;
+	readonly [HELD_ROW]?: boolean;
 };
 
 /** The key holding the expiry of the entities of `context`, on any version of `@afora/core`. */
@@ -177,21 +228,33 @@ interface Mapping {
 /**
  * The columns a read of one table selects. Drizzle names them without their
  * table, and SQLite reads a quoted name no column has as a text: `"mood"`
- * would give the value "mood" in every row. Within another expression they
- * keep the table, and a column that is missing is an error, as on Postgres.
+ * would give the value "mood" in every row. With its table, a column that is
+ * missing is an error, as on Postgres. It is written once, as every read uses
+ * it, and a `numeric` read as a `bigint` comes as text, as Drizzle reads it:
+ * the driver would round it.
  */
+const qualified = (column: Column, dialect: DdlDialect): SQL => {
+	const name = `${quote(getTableName(column.table))}.${quote(columnNameOf(column, dialect))}`;
+	return sql
+		.raw(
+			column.columnType === "SQLiteNumericBigInt"
+				? `cast(${name} as text)`
+				: name,
+		)
+		.mapWith(column);
+};
+
 const selectionOf = (
 	columns: Readonly<Record<string, Column>>,
 	postgres: boolean,
+	{ json, dialect }: Settings,
 ): Record<string, Column | SQL> =>
-	postgres
-		? { ...columns }
-		: Object.fromEntries(
-				Object.entries(columns).map(([key, column]) => [
-					key,
-					sql`${sql`${column}`}`.mapWith(column),
-				]),
-			);
+	Object.fromEntries(
+		Object.entries(columns).map(([key, column]) => [
+			key,
+			postgres ? readOf(column, json) : qualified(column, dialect),
+		]),
+	);
 
 /**
  * The declared name of an entity (`recordName`, from the `name` option of
@@ -338,7 +401,7 @@ function mappingOfTable(
 		property,
 		schemaKey,
 		postgres,
-		selection: selectionOf(columns, postgres),
+		selection: selectionOf(columns, postgres, settings),
 	};
 	settings.mappings.set(table, mapping);
 	return mapping;
@@ -419,19 +482,53 @@ const isIn = (condition: unknown): condition is { in: readonly unknown[] } =>
 
 /** The position of `value` on `column` in an order: a missing value ties with a missing one. */
 function equality(column: Column, value: unknown): SQL {
-	return isMissing(value)
-		? isNull(column)
-		: eq(column, toColumn(column, value));
+	if (isMissing(value)) return isNull(column);
+	return canHold(column, value)
+		? eq(column, toColumn(column, value))
+		: sql`1 = 0`;
 }
 
+/**
+ * The bits of the integer columns of Postgres, which refuses a query with a
+ * number out of their range. By the kind of column: a custom one over an
+ * integer may store another number than the one it is given.
+ */
+const INTEGER_BITS: Readonly<Record<string, number>> = {
+	PgSmallInt: 16,
+	PgSmallSerial: 16,
+	PgInteger: 32,
+	PgSerial: 32,
+	PgBigInt53: 64,
+	PgBigInt64: 64,
+	PgBigSerial53: 64,
+	PgBigSerial64: 64,
+};
+
+/** Whether a row can hold `value` in `column`: not a number out of the range of its integer type. */
+function canHold(column: Column, value: unknown): boolean {
+	const bits = INTEGER_BITS[column.columnType];
+	if (
+		bits === undefined ||
+		(typeof value !== "number" && typeof value !== "bigint")
+	)
+		return true;
+	const limit = 2 ** (bits - 1);
+	return value >= -limit && value < limit;
+}
+
+/** The row of `id`: none when the column cannot hold it. */
+const isRow = (column: Column, id: string | number): SQL =>
+	canHold(column, id) ? eq(column, id) : sql`1 = 0`;
+
 function conditionOf(column: Column, condition: unknown): SQL {
-	// A missing value (`undefined` or `null`), also inside `in`, matches no row.
+	// A missing value (`undefined` or `null`), also inside `in`, matches no row,
+	// and neither does one the column cannot hold.
 	if (!isIn(condition))
-		return isMissing(condition)
+		return isMissing(condition) || !canHold(column, condition)
 			? sql`1 = 0`
 			: eq(column, toColumn(column, condition));
 	const present = condition.in
-		.filter((value) => !isMissing(value))
+		.filter((value) => !isMissing(value) && canHold(column, value))
 		.map((value) => toColumn(column, value));
 	return present.length > 0 ? inArray(column, present) : sql`1 = 0`;
 }
@@ -556,13 +653,22 @@ function orderOf(mapping: Mapping, query: RepositoryQuery): SQL[] {
 	return order;
 }
 
-/** `column` compared with a value by `operator`, strings by code point as in `orderOf`. */
+/**
+ * `column` compared with a value by `operator`, strings by code point as in
+ * `orderOf`. Every value it holds is on one side of a number out of its range.
+ */
 function compare(
 	mapping: Mapping,
 	column: Column,
 	operator: ">" | "<",
 	value: unknown,
 ): SQL {
+	if (!canHold(column, value)) {
+		const beyond = value as number | bigint;
+		return (operator === "<" ? beyond > 0 : beyond < 0)
+			? isNotNull(column)
+			: sql`1 = 0`;
+	}
 	const bound = sql.param(toColumn(column, value), column);
 	return operator === ">"
 		? sql`${collate(mapping, column)} > ${bound}`
@@ -630,13 +736,16 @@ export function violatedKey(
 	error: unknown,
 	mapping: Mapping,
 	scope?: string,
+	dialect?: DdlDialect,
 ): string | undefined {
 	const unquoted = (column: string) => column.trim().replace(/^"|"$/g, "");
 	// With `casing: "snake_case"` the database names `tenant_id` the key `tenantId`.
 	const keyOf = (column: string) => {
 		const entries = Object.entries(mapping.columns);
 		return (
-			entries.find(([, c]) => c.name === column)?.[0] ??
+			entries.find(
+				([, c]) => (dialect ? columnNameOf(c, dialect) : c.name) === column,
+			)?.[0] ??
 			entries.find(
 				([key, c]) =>
 					snakeCaseOf(c.name) === column || snakeCaseOf(key) === column,
@@ -719,15 +828,23 @@ const lacksSequences = (error: unknown): boolean =>
 			(code === "42P01" || /no such table|does not exist/.test(message)),
 	);
 
+/** Runs `work` in its turn. */
+type Guard = <Result>(
+	work: (exec: Executor) => Promise<Result>,
+) => Promise<Result>;
+
+/** `transaction` of a provider. */
+type Transaction = NonNullable<IRepositoryProvider["transaction"]>;
+
 /** One executor (a database or a transaction) as an `IRepositoryProvider`. */
 function providerOver(
 	settings: Settings,
 	exec: Executor,
 	hooks: {
-		/** Runs every operation of a root provider once no transaction holds it. */
-		guard<Result>(work: () => Promise<Result>): Promise<Result>;
-		/** Runs an insert that needs the connection of the scope for itself; `guard` where none does. */
-		alone?<Result>(work: () => Promise<Result>): Promise<Result>;
+		/** Runs an operation in its turn, with the connection to run it on. */
+		guard: Guard;
+		/** Runs an insert that needs that connection for itself; `guard` where none does. */
+		alone?: Guard;
 		transaction: IRepositoryProvider["transaction"];
 	},
 ): IRepositoryProvider {
@@ -747,6 +864,9 @@ function providerOver(
 		if (limit !== undefined || query.offset)
 			builder = builder.limit(limit ?? NO_LIMIT);
 		if (query.offset) builder = builder.offset(query.offset);
+		// Synchronous SQLite has one connection, which the transaction holds.
+		if (query[HELD_ROW] === true && mapping.postgres)
+			builder = builder.for("no key update");
 		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 
@@ -884,6 +1004,7 @@ function providerOver(
 
 	/** `insertNumbered` in a transaction of its own, or a savepoint of the current one. */
 	const numbered = async (
+		exec: Executor,
 		context: RepositoryContext,
 		mapping: Mapping,
 		data: RepositoryData,
@@ -925,12 +1046,19 @@ function providerOver(
 		try {
 			return await work();
 		} catch (error) {
-			const key = violatedKey(error, mapping, context.scope?.key);
+			const key = violatedKey(
+				error,
+				mapping,
+				context.scope?.key,
+				settings.dialect,
+			);
 			if (key === undefined) throw error;
-			throw new RepositoryUniqueViolation({
+			const violation = new RepositoryUniqueViolation({
 				source: context.name,
 				details: { key },
 			});
+			refusedByDatabase.add(violation);
+			throw violation;
 		}
 	};
 
@@ -941,7 +1069,7 @@ function providerOver(
 	const guarded = <Result>(
 		context: RepositoryContext,
 		operation: string,
-		work: () => Promise<Result>,
+		work: (exec: Executor) => Promise<Result>,
 		alone = false,
 	): Promise<Result> =>
 		shielded(context.name, operation, () =>
@@ -966,7 +1094,8 @@ function providerOver(
 		const { value } = scope;
 		return {
 			key: scope.key,
-			column,
+			// As the reads select it: a JSON column is read once.
+			selected: mapping.selection[scope.key] ?? column,
 			guard: fits(column, value) ? eq(column, value) : sql`1 = 0`,
 			refuses: (stored: unknown) => stored !== value,
 			mismatch: (id: string | number) =>
@@ -1018,6 +1147,7 @@ function providerOver(
 			generatedIds: true,
 			scopes: true,
 			sequences: true,
+			[HELD_ROW]: holdsRows(exec),
 		}),
 		findOne: (context, query = {}) =>
 			guarded(
@@ -1041,10 +1171,10 @@ function providerOver(
 				? guarded(
 						context,
 						"insert",
-						async () => {
+						async (at) => {
 							const mapping = mappingOf(settings, context);
 							return (await write(context, mapping, () =>
-								numbered(context, mapping, data),
+								numbered(at, context, mapping, data),
 							)) as Awaited<ReturnType<typeof numbered>>;
 						},
 						true,
@@ -1082,9 +1212,9 @@ function providerOver(
 					expected === undefined ? undefined : versionOf(context, mapping);
 				const tenant = tenantOf(context, mapping);
 				const [existing] = (await exec
-					.select({ id, ...(tenant ? { tenant: tenant.column } : {}) })
+					.select({ id, ...(tenant ? { tenant: tenant.selected } : {}) })
 					.from(mapping.table)
-					.where(eq(id, data.id as string))
+					.where(isRow(id, data.id as string))
 					.limit(1)) as { tenant?: unknown }[];
 				if (!existing) throw notFound(context, data.id as string);
 				if (tenant?.refuses(existing.tenant))
@@ -1098,7 +1228,7 @@ function providerOver(
 								.set(row)
 								.where(
 									and(
-										eq(id, data.id as string),
+										isRow(id, data.id as string),
 										tenant?.guard,
 										// A row stored before the entity was versioned has no
 										// version (null): it reads back as version 1.
@@ -1119,10 +1249,10 @@ function providerOver(
 				const [stored] = (await exec
 					.select({
 						...(version ? { version } : {}),
-						...(tenant ? { tenant: tenant.column } : {}),
+						...(tenant ? { tenant: tenant.selected } : {}),
 					})
 					.from(mapping.table)
-					.where(eq(id, data.id as string))
+					.where(isRow(id, data.id as string))
 					.limit(1)) as { version?: unknown; tenant?: unknown }[];
 				if (!stored) throw notFound(context, data.id as string);
 				if (tenant?.refuses(stored.tenant))
@@ -1155,9 +1285,9 @@ function providerOver(
 				const refusedRow = async () => {
 					if (!tenant) return;
 					const [stored] = (await exec
-						.select({ tenant: tenant.column })
+						.select({ tenant: tenant.selected })
 						.from(mapping.table)
-						.where(eq(idColumn, id))
+						.where(isRow(idColumn, id))
 						.limit(1)) as { tenant?: unknown }[];
 					if (stored && tenant.refuses(stored.tenant))
 						throw tenant.mismatch(id);
@@ -1188,7 +1318,7 @@ function providerOver(
 						exec
 							.update(mapping.table)
 							.set(changes)
-							.where(and(eq(idColumn, id), alive, fresh, tenant?.guard))
+							.where(and(isRow(idColumn, id), alive, fresh, tenant?.guard))
 							.returning(mapping.selection),
 					)) as Record<string, unknown>[];
 					if (!updated) {
@@ -1208,7 +1338,7 @@ function providerOver(
 							set:
 								fresh === undefined
 									? changes
-									: replacingExpired(mapping, changes, fresh),
+									: replacingExpired(mapping, changes, fresh, settings.dialect),
 							...(and(alive, tenant?.guard)
 								? { setWhere: and(alive, tenant?.guard) as SQL }
 								: {}),
@@ -1235,9 +1365,9 @@ function providerOver(
 					expected === undefined ? undefined : versionOf(context, mapping);
 				if (tenant) {
 					const [before] = (await exec
-						.select({ tenant: tenant.column })
+						.select({ tenant: tenant.selected })
 						.from(mapping.table)
-						.where(eq(column, id))
+						.where(isRow(column, id))
 						.limit(1)) as { tenant?: unknown }[];
 					if (before && tenant.refuses(before.tenant))
 						throw tenant.mismatch(id);
@@ -1246,7 +1376,7 @@ function providerOver(
 					.delete(mapping.table)
 					.where(
 						and(
-							eq(column, id),
+							isRow(column, id),
 							tenant?.guard,
 							// A row stored before the entity was versioned has no
 							// version (null): it reads back as version 1.
@@ -1263,10 +1393,10 @@ function providerOver(
 					const [stored] = (await exec
 						.select({
 							...(version ? { version } : {}),
-							...(tenant ? { tenant: tenant.column } : {}),
+							...(tenant ? { tenant: tenant.selected } : {}),
 						})
 						.from(mapping.table)
-						.where(eq(column, id))
+						.where(isRow(column, id))
 						.limit(1)) as { version?: unknown; tenant?: unknown }[];
 					if (stored && tenant?.refuses(stored.tenant))
 						throw tenant.mismatch(id);
@@ -1298,6 +1428,7 @@ function replacingExpired(
 	mapping: Mapping,
 	changes: Readonly<Record<string, unknown>>,
 	fresh: SQL,
+	dialect: DdlDialect,
 ): Record<string, unknown> {
 	const set: Record<string, unknown> = {};
 	for (const [dataKey, column] of Object.entries(mapping.columns)) {
@@ -1305,227 +1436,289 @@ function replacingExpired(
 		if (key === "id") continue;
 		const kept = Object.hasOwn(changes, key) ? changes[key] : column;
 		set[key] =
-			sql`CASE WHEN ${fresh} THEN ${kept} ELSE excluded.${sql.identifier(column.name)} END`;
+			sql`CASE WHEN ${fresh} THEN ${kept} ELSE excluded.${sql.identifier(columnNameOf(column, dialect))} END`;
 	}
 	return set;
 }
 
-/**
- * The use of the one connection of a transaction, shared by the scopes nested
- * in it. An insert with sequences holds a savepoint over several statements:
- * what another operation ran in between would be undone with it, so it runs
- * alone. The others run beside each other, as without one.
- */
-interface Lane {
-	/** How many operations are running. */
-	running: number;
-	/** Settles when the insert that runs alone ends. */
-	held: Promise<void> | undefined;
-	/** Tells the insert about to run alone that no operation is running. */
-	idle: (() => void) | undefined;
+/** One executor, and how a transaction begins over it. */
+interface Connection {
+	readonly exec: Executor;
+	/** Runs `work` in a transaction, or in a savepoint of the current one. */
+	transaction<Result>(
+		work: (inner: Connection) => Promise<Result>,
+	): Promise<Result>;
+	/** Whether the database ended the transaction it is in. */
+	over(): boolean;
+	/** The same connection through `db`, another Drizzle database over its client. */
+	through?(db: Executor): Connection;
 }
 
-async function enter(lane: Lane): Promise<void> {
-	while (lane.held) await lane.held;
-	lane.running += 1;
-}
-
-function leave(lane: Lane): void {
-	lane.running -= 1;
-	if (lane.running === 0) lane.idle?.();
-}
-
-const assertAlive = (alive: () => boolean): void => {
-	if (!alive())
-		invalid("The transaction has ended; its provider cannot be used.");
-};
-
-/** Runs the operations of a scope of `lane`, which fail once `alive()` is false. */
-function whileAlive(lane: Lane, alive: () => boolean) {
-	return async <Result>(work: () => Promise<Result>): Promise<Result> => {
-		while (lane.held) await lane.held;
-		assertAlive(alive);
-		lane.running += 1;
-		try {
-			return await work();
-		} finally {
-			leave(lane);
-		}
-	};
-}
-
-/** `whileAlive` for an operation nothing else may run beside. */
-function aloneIn(lane: Lane, alive: () => boolean) {
-	return async <Result>(work: () => Promise<Result>): Promise<Result> => {
-		while (lane.held) await lane.held;
-		assertAlive(alive);
-		let release: () => void = () => {};
-		lane.held = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		try {
-			if (lane.running > 0) {
-				await new Promise<void>((resolve) => {
-					lane.idle = resolve;
-				});
-				lane.idle = undefined;
-				assertAlive(alive);
-			}
-			return await work();
-		} finally {
-			lane.held = undefined;
-			release();
-		}
-	};
-}
+/** The connection of an asynchronous driver, which runs its own transactions. */
+const connectionOf = (exec: Executor): Connection => ({
+	exec,
+	transaction: (work) =>
+		exec.transaction((tx: Executor) => work(connectionOf(tx))),
+	over: () => false,
+});
 
 let savepoints = 0;
 
 /**
- * Transactions over a SQL executor, as `db.transaction` runs them; with
- * `outer`, those nested in a scope. The statements that begin and end one take
- * their turn in the lane, and what runs in it does not hold it: it may use the
- * scope around.
+ * The connection of a synchronous SQLite driver (`bun:sqlite`,
+ * `better-sqlite3`). These run the callback of `db.transaction` to its first
+ * `await`, so the transactions of such a database are driven by hand with
+ * `BEGIN` and `SAVEPOINT`.
  */
-function nestedTransactions(
-	settings: Settings,
+function manualConnection(
+	db: Executor,
+	/** Of the transaction it is in: why a savepoint of it could not be undone. */
+	broken?: { by?: { readonly error: unknown } },
+	start: SQL = sql`BEGIN`,
+): Connection {
+	/** Runs a statement of the transaction; a driver error leaves without the SQL. */
+	const statement = (query: SQL) =>
+		shielded(SOURCE, "transaction", () => db.run(query));
+	return {
+		exec: db,
+		over: () => broken?.by !== undefined,
+		through: (other) => manualConnection(other, broken),
+		async transaction(work) {
+			const root = broken === undefined;
+			const name = `afora_sp_${++savepoints}`;
+			await statement(root ? start : sql.raw(`SAVEPOINT ${name}`));
+			// SQLite ends the whole transaction on some errors: every scope of it
+			// has ended then, as what one wrote would be outside of it.
+			const whole: NonNullable<typeof broken> = broken ?? {};
+			try {
+				const result = await work(manualConnection(db, whole));
+				if (whole.by !== undefined) throw whole.by.error;
+				await statement(root ? sql`COMMIT` : sql.raw(`RELEASE ${name}`));
+				return result;
+			} catch (error) {
+				if (whole.by !== undefined) {
+					// It may still be open, and there is nothing more to say if not.
+					if (root) await statement(sql`ROLLBACK`).catch(() => {});
+				} else if (root) await statement(sql`ROLLBACK`);
+				else {
+					try {
+						await statement(sql.raw(`ROLLBACK TO ${name}`));
+						await statement(sql.raw(`RELEASE ${name}`));
+					} catch {
+						whole.by = { error };
+					}
+				}
+				throw error;
+			}
+		},
+	};
+}
+
+/** The unique violations a statement failed with, not those a read found before it. */
+const refusedByDatabase = new WeakSet<Exception>();
+
+/** An open transaction, or savepoint. */
+interface Scope extends Place {
+	readonly outer: Scope | undefined;
+	/** Those of the provider it was opened with. */
+	readonly settings: Settings;
+	/** Of the connection its outermost transaction runs on, when it is a single one. */
+	readonly root: Turns | undefined;
+	readonly connection: Connection;
+	/** Of its operations and of those nested in it. */
+	readonly turns: Turns;
+	/** The transactions open in it. */
+	readonly nested: OpenNested;
+	/** What its operations failed with, which its work may have caught. */
+	readonly failures: unknown[];
+}
+
+/**
+ * Throws when one of the `failures` left the transaction of `exec` aborted.
+ * Postgres answers its COMMIT with a rollback, which is not an error, and a
+ * driver may not tell (`pg`).
+ */
+async function assertCommits(
 	exec: Executor,
-	outer?: { readonly lane: Lane; readonly alive: () => boolean },
-): IRepositoryProvider["transaction"] {
-	return async <Result>(
+	failures: readonly unknown[],
+): Promise<void> {
+	if (failures.length === 0 || typeof exec.execute !== "function") return;
+	try {
+		await exec.execute(sql`SELECT 1`);
+	} catch (aborted) {
+		// The first error of the database is the one that aborted it.
+		const first = failures.find(
+			(error) => !(error instanceof Exception) || refusedByDatabase.has(error),
+		);
+		throw first ?? aborted;
+	}
+}
+
+const assertOpen = (scope: Scope): void => {
+	if (!scope.alive() || scope.connection.over()) throw hasEnded();
+};
+
+/**
+ * Transactions over a connection; with `outer`, those nested in a scope. One
+ * takes the turn of `turns` for itself from its first statement to its last.
+ */
+function transactionsOver(
+	settings: Settings,
+	connection: Connection,
+	turns: Turns | undefined,
+	outer?: Scope,
+): Transaction {
+	const transact = async <Result>(
 		run: (provider: IRepositoryProvider) => Promise<Result>,
-	) => {
+		stopped: Promise<never>,
+	): Promise<Result> => {
 		// What `run` threw passes as it is; a failure of the driver (to begin,
 		// commit or roll back) leaves without the SQL or its parameters.
 		let failure: { readonly error: unknown } | undefined;
-		const lane = outer?.lane ?? {
-			running: 0,
-			held: undefined,
-			idle: undefined,
-		};
-		await enter(lane);
-		let entered = true;
-		const left = () => {
-			if (entered) leave(lane);
-			entered = false;
-		};
-		try {
-			if (outer) assertAlive(outer.alive);
-			return (await exec.transaction(async (tx: Executor) => {
-				left();
-				let alive = true;
+		const around = placeNow();
+		const begin = () => {
+			// The one around may have ended while this one waited for its turn.
+			if (outer) assertOpen(outer);
+			return connection.transaction(async (inner) => {
+				let running = true;
+				const scope: Scope = {
+					outer,
+					settings,
+					root: outer ? outer.root : turns,
+					around,
+					connection: inner,
+					turns: turnsOf(),
+					nested: openNested(),
+					failures: [],
+					alive: () => running && (outer?.alive() ?? true),
+				};
+				let result: Result;
 				try {
-					return await run(scoped(settings, tx, lane, () => alive));
+					// Or while it began.
+					if (outer) assertOpen(outer);
+					result = await Promise.race([
+						runIn(scope, () => run(scoped(settings, scope))),
+						stopped,
+					]);
 				} catch (error) {
 					failure = { error };
 					throw error;
 				} finally {
-					alive = false;
-					// An insert holding its savepoint ends before the transaction does.
-					await enter(lane);
-					entered = true;
+					running = false;
+					// One nested that nobody waited for rolls back before this one ends,
+					// and the operations asked for by then end in it.
+					await scope.nested.end(hasEnded());
+					await scope.turns.alone(() => {});
 				}
-			})) as Result;
+				await assertCommits(inner.exec, scope.failures);
+				return result;
+			});
+		};
+		try {
+			return await (turns ? turns.alone(begin) : begin());
 		} catch (error) {
 			if (failure && failure.error === error) throw error;
 			throw driverFailure(error, SOURCE, "transaction");
-		} finally {
-			left();
 		}
 	};
+	return (run) => runNested(outer?.nested, (stopped) => transact(run, stopped));
 }
 
-function scoped(
-	settings: Settings,
-	tx: Executor,
-	lane: Lane,
-	alive: () => boolean,
-): IRepositoryProvider {
-	return providerOver(settings, tx, {
-		guard: whileAlive(lane, alive),
-		alone: aloneIn(lane, alive),
-		transaction: nestedTransactions(settings, tx, { lane, alive }),
+/** Runs `work` in the turn of `at`, an open transaction. */
+async function runAt<Result>(
+	at: Scope,
+	kind: keyof Turns,
+	work: (exec: Executor) => Promise<Result>,
+): Promise<Result> {
+	assertOpen(at);
+	return at.turns[kind](async () => {
+		if (at.connection.over()) throw hasEnded();
+		try {
+			return await work(at.connection.exec);
+		} catch (error) {
+			// One that runs alone has a savepoint of its own, undone by now.
+			if (kind === "share") at.failures.push(error);
+			throw error;
+		}
+	});
+}
+
+function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
+	const inTurnOf =
+		(kind: keyof Turns): Guard =>
+		async (work) =>
+			runAt(innermost(scope), kind, work);
+	return providerOver(settings, scope.connection.exec, {
+		guard: inTurnOf("share"),
+		alone: inTurnOf("alone"),
+		transaction: async (run) => {
+			const at = innermost(scope);
+			assertOpen(at);
+			return transactionsOver(settings, at.connection, at.turns, at)(run);
+		},
 	});
 }
 
 /**
- * Synchronous SQLite drivers (`bun:sqlite`, `better-sqlite3`) run the callback
- * of `db.transaction` to its first `await`, so the transactions of such a
- * database are driven by hand with `BEGIN` and `SAVEPOINT`, and one at a time:
- * the other operations wait for it, as the database has a single connection.
+ * The provider of a synchronous SQLite database, which has a single
+ * connection: a transaction waits for the operations that run outside of it,
+ * and those asked for meanwhile, other transactions included, wait for it.
+ *
+ * The turns are of the client, so every provider over it takes them, whatever
+ * Drizzle database it was given. The work of a transaction may ask another of
+ * these providers and wait for the answer, which could never come in turn: it
+ * runs in that transaction, whose connection it is.
  */
-function manualScope(
+function singleConnection(
 	settings: Settings,
 	db: Executor,
-	root: { held: Promise<void> | undefined } | undefined,
-	alive: () => boolean,
-): IRepositoryProvider {
-	const state = root ?? { held: undefined };
-	/** Runs a statement of the transaction; a driver error leaves without the SQL. */
-	const statement = (query: SQL) =>
-		shielded(SOURCE, "transaction", () => db.run(query));
-	const guard = async <Result>(
-		work: () => Promise<Result>,
-	): Promise<Result> => {
-		if (!alive())
-			invalid("The transaction has ended; its provider cannot be used.");
-		if (root === undefined) while (state.held) await state.held;
-		return work();
+): { readonly provider: IRepositoryProvider; readonly turn: Turn } {
+	const connection = manualConnection(db);
+	// Where the runtime cannot tell who asks, that wait would have no end.
+	const turns = tellsPlaces()
+		? turnsOfClient((db as { readonly $client?: object }).$client ?? db)
+		: turnsOf();
+	/** The transaction over the client that the caller runs in. */
+	const around = () =>
+		openPlace((place): place is Scope => (place as Scope).root === turns);
+	/** That of another provider. */
+	const joined = (): Scope | undefined => {
+		const at = around();
+		return at?.settings === settings ? undefined : at;
 	};
-	return providerOver(settings, db, {
-		guard,
-		async transaction<Result>(
-			run: (provider: IRepositoryProvider) => Promise<Result>,
-		) {
-			if (root === undefined) while (state.held) await state.held;
-			if (!alive())
-				invalid("The transaction has ended; its provider cannot be used.");
-			let release: () => void = () => {};
-			if (root === undefined) {
-				state.held = new Promise<void>((resolve) => {
-					release = resolve;
-				});
-			}
-			const name = `afora_sp_${++savepoints}`;
-			try {
-				await statement(
-					root === undefined ? sql`BEGIN` : sql.raw(`SAVEPOINT ${name}`),
-				);
-			} catch (error) {
-				// Nothing began: the other operations need not wait for it.
-				if (root === undefined) {
-					state.held = undefined;
-					release();
-				}
-				throw error;
-			}
-			let open = true;
-			try {
-				const result = await run(
-					manualScope(settings, db, state, () => open && alive()),
-				);
-				open = false;
-				await statement(
-					root === undefined ? sql`COMMIT` : sql.raw(`RELEASE ${name}`),
-				);
-				return result;
-			} catch (error) {
-				open = false;
-				if (root === undefined) await statement(sql`ROLLBACK`);
-				else {
-					await statement(sql.raw(`ROLLBACK TO ${name}`));
-					await statement(sql.raw(`RELEASE ${name}`));
-				}
-				throw error;
-			} finally {
-				open = false;
-				if (root === undefined) {
-					state.held = undefined;
-					release();
-				}
-			}
+	const begin = transactionsOver(settings, connection, turns);
+	// It takes its turn to write before it reads: SQLite refuses at once the
+	// write of one that read before another process wrote.
+	const beginHolding = transactionsOver(
+		settings,
+		manualConnection(db, undefined, sql`BEGIN IMMEDIATE`),
+		turns,
+	);
+	const provider = providerOver(settings, db, {
+		guard: async (work) => {
+			const at = joined();
+			return at === undefined
+				? turns.share(() => work(db))
+				: runAt(at, "share", () => work(db));
+		},
+		transaction: async (run, options?: { readonly [HELD_ROW]?: boolean }) => {
+			const at = joined();
+			if (at === undefined)
+				return options?.[HELD_ROW] === true ? beginHolding(run) : begin(run);
+			assertOpen(at);
+			const inner = at.connection.through?.(db) ?? at.connection;
+			return transactionsOver(settings, inner, at.turns, at)(run);
 		},
 	});
+	return {
+		provider,
+		turn: (kind, work) => {
+			// Its caller may be in a transaction, which would wait for it for ever.
+			if (!tellsPlaces()) return work();
+			const at = around();
+			return at === undefined ? turns[kind](work) : runAt(at, kind, work);
+		},
+	};
 }
 
 function isSyncSqlite(db: Executor): boolean {
@@ -1573,16 +1766,19 @@ export function drizzleProvider(
 		tables,
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
 		mappings: new WeakMap(),
+		json: jsonReaderOf(db),
+		dialect: (db as Executor).dialect,
 	};
-	const alwaysAlive = () => true;
-	const provider = isSyncSqlite(db)
-		? manualScope(settings, db, undefined, alwaysAlive)
-		: providerOver(settings, db, {
-				guard: (work) => work(),
-				transaction: nestedTransactions(settings, db),
-			});
+	const single = isSyncSqlite(db) ? singleConnection(settings, db) : undefined;
+	const provider =
+		single?.provider ??
+		providerOver(settings, db, {
+			guard: (work) => work(db),
+			transaction: transactionsOver(settings, connectionOf(db), undefined),
+		});
 	if (migrations === undefined) return provider as DrizzleProvider;
+	const turn: Turn = single?.turn ?? ((_, work) => work());
 	return Object.assign(provider, {
-		...evolutionOf(settings, db, migrations, createTables),
+		...evolutionOf(settings, db, migrations, createTables, turn),
 	}) as DrizzleProvider;
 }

@@ -16,6 +16,7 @@ import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
 import * as pg from "drizzle-orm/pg-core";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import * as lite from "drizzle-orm/sqlite-core";
+import { drizzle as drizzleProxy } from "drizzle-orm/sqlite-proxy";
 import {
 	type DrizzleProviderOptions,
 	drizzleProvider,
@@ -675,6 +676,31 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			}
 		});
 
+		it("of another entity over the table is added by migrating that one first", async () => {
+			const store = await open[dialect]();
+			const Cat = entity("Cat", ["name"]);
+			const Dog = entity("Dog", ["name", "bark"], [], ["bark"]);
+			const pet = (keys: readonly string[]) =>
+				make("pet", {
+					...identity(),
+					...Object.fromEntries(keys.map((key) => [key, (text as Any)(key)])),
+				});
+			await migrate(store, { Cat }, { tables: { Cat: pet(["name"]) } });
+			const shared = pet(["name", "bark"]);
+			const app = appOf(
+				store,
+				{ Cat, Dog },
+				{ tables: { Cat: shared, Dog: shared } },
+			);
+			const lock = lockOf({ Cat, Dog: entity("Dog", ["name"]) });
+			await expect(app.migrate({ mode: "apply", lock })).rejects.toThrow(
+				"entities: [",
+			);
+			await app.migrate({ mode: "apply", lock, entities: ["Dog"] });
+			await app.migrate({ mode: "apply", lock });
+			expect(await store.columns("pet")).toContain("bark");
+		});
+
 		it("is added with the lock of the shape the table has", async () => {
 			const store = await stored();
 			await migrate(store, { Note }, { from: { Note: V1 } });
@@ -739,7 +765,13 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 				{ Note },
 				{ options: { migrations: undefined, createTables: undefined } },
 			);
-			await expect(app.repositories.Notes.findMany({})).rejects.toThrow("mood");
+			for (const read of [
+				() => app.repositories.Notes.findMany({}),
+				() => app.migrate({ mode: "check", lock: lockOf({ Note: V1 }) }),
+			]) {
+				await expect(read()).rejects.toThrow("mood");
+				await expect(read()).rejects.toThrow("The table lacks a column");
+			}
 			const provider = drizzleProvider({
 				db: store.db,
 				tables: {
@@ -928,5 +960,154 @@ describe("one provider over two schemas of the search_path", () => {
 				),
 			).toEqual([{ table_schema: "public" }, { table_schema: "tenant" }]);
 		}
+	});
+});
+
+describe("an upsert under a casing", () => {
+	for (const dialect of ["sqlite", "postgres"] as const)
+		it(`replaces an expired row, on ${dialect}`, async () => {
+			const store = await open[dialect]("snake_case");
+			await store.run(
+				`CREATE TABLE "quota" ("id" text PRIMARY KEY, "used_count" integer, "expires_at" text)`,
+			);
+			const { text, integer } = (dialect === "sqlite" ? lite : pg) as typeof pg;
+			const make = (
+				dialect === "sqlite" ? lite.sqliteTable : pg.pgTable
+			) as Any;
+			const provider = drizzleProvider({
+				db: store.db,
+				tables: {
+					Quota: make("quota", {
+						id: text().primaryKey(),
+						usedCount: integer(),
+						expiresAt: text(),
+					}),
+				},
+			});
+			const context = {
+				entity: entity("Quota", []),
+				name: "Quotas",
+				unique: ["id"],
+				env: {},
+				expiry: { key: "expiresAt" },
+			} as Any;
+			const add = (day: number) =>
+				provider.increment?.(context, "a", { usedCount: 1 }, {
+					create: { usedCount: 1, expiresAt: `2026-01-0${day + 1}` },
+					now: `2026-01-0${day}`,
+				} as Any) as Promise<Any>;
+			expect((await add(1)).usedCount).toBe(1);
+			expect((await add(1)).usedCount).toBe(2);
+			expect(await add(3)).toEqual({
+				id: "a",
+				usedCount: 1,
+				expiresAt: "2026-01-04",
+			});
+		});
+});
+
+describe("SQLite", () => {
+	it("reads a numeric bigint without losing digits", async () => {
+		const store = await open.sqlite();
+		await store.run(`CREATE TABLE "account" ("id" text, "total" numeric)`);
+		await store.run(`INSERT INTO "account" VALUES ('a', 9007199254740993)`);
+		const provider = drizzleProvider({
+			db: store.db,
+			tables: {
+				Account: lite.sqliteTable("account", {
+					id: lite.text().primaryKey(),
+					total: lite.numeric({ mode: "bigint" }),
+				}),
+			},
+		});
+		const context = {
+			entity: entity("Account", []),
+			name: "Accounts",
+			unique: ["id"],
+			env: {},
+		} as Any;
+		expect(await provider.findOne(context)).toEqual({
+			id: "a",
+			total: 9007199254740993n,
+		});
+	});
+
+	it("migrates through a driver that gives rows as arrays, each plan once", async () => {
+		const sqlite = new Database(":memory:");
+		const all = (query: string) => sqlite.query(query).all() as Any[];
+		for (const [name, column] of [
+			["user", "account_email"],
+			["user_account", "email"],
+		])
+			sqlite.run(
+				`CREATE TABLE "${name}" ("id" text PRIMARY KEY, "${column}" text, "old" text, "createdAt" text, "updatedAt" text, "deletedAt" text)`,
+			);
+		sqlite.run(
+			`CREATE UNIQUE INDEX "user_account_email_unique" ON "user" ("account_email")`,
+		);
+		const store = {
+			get db() {
+				return drizzleProxy(async (query, params, method) => {
+					const statement = sqlite.prepare(query);
+					if (method === "run") {
+						statement.run(...(params as Any));
+						return { rows: [] };
+					}
+					const rows = statement.values(...(params as Any));
+					return { rows: method === "get" ? (rows[0] as Any) : rows };
+				});
+			},
+		} as Any;
+		const V1 = entity("UserAccount", ["email", "old"]);
+		const V2 = entity("UserAccount", ["email", "note"], ["email"], ["note"]);
+		const run = {
+			entities: { UserAccount: V2 },
+			tables: {
+				UserAccount: lite.sqliteTable(
+					"user_account",
+					Object.fromEntries(
+						["id", "email", "note", "createdAt", "updatedAt", "deletedAt"].map(
+							(key) => [key, lite.text()],
+						),
+					),
+				),
+			},
+			from: { UserAccount: V1 },
+		};
+		const migrate = (): Promise<Any> =>
+			applicationOf({
+				name: "columns",
+				entities: run.entities,
+				repositories: {
+					UserAccounts: repositoryOf({
+						entity: V2,
+						provider: drizzleProvider({
+							db: store.db,
+							tables: run.tables,
+							migrations: "apply",
+						} as DrizzleProviderOptions),
+						actions: ["findMany"],
+					} as Any),
+				},
+			} as Any).migrate({
+				mode: "apply",
+				destructive: true,
+				lock: schemaLockOf(
+					applicationOf({ name: "columns", entities: run.from }).describe(),
+				),
+			} as Any);
+		expect((await migrate()).entities.UserAccount).toMatchObject({
+			alreadyApplied: false,
+		});
+		expect(
+			all(`PRAGMA table_info("user_account")`).map((each) => each.name),
+		).toEqual(["id", "email", "createdAt", "updatedAt", "deletedAt", "note"]);
+		const own = distinctUniqueNameOf("user_account", ["email"]);
+		expect(
+			all(`PRAGMA index_list("user_account")`).map((each) => each.name),
+		).toContain(own);
+		expect((await migrate()).entities.UserAccount).toMatchObject({
+			alreadyApplied: true,
+		});
 	});
 });

@@ -194,6 +194,7 @@ DynamoDB has no schema to change, so `migrate` only writes the keys of declared 
 
 - The schema version key (`$v`, `context.schema.key`) and any other key of the stored value are kept as they are in `data`, so rows round-trip it.
 - An entity renamed with `previousNames: ["Post"]` reads its old rows from the partition of the old repository name (`E#PostRepository`), since every item is keyed by `context.name`; the backfill writes them under the new name.
+- The backfill writes an item only while it is still the one it read, in the condition of the write, so the application may keep writing meanwhile. See [While the application writes](../../docs/schema-evolution.md#while-the-application-writes).
 
 ## Adopting a table written by hand
 

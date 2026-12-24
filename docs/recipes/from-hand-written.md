@@ -293,11 +293,11 @@ report.entities.Entry; // { scanned, upToDate, upgraded, invalid: [{ id, issues 
 **Moving without downtime.**
 
 1. Declare the change. From this deploy on, every read brings an old row up in memory, so the new code works before any row is rewritten.
-2. Run `app.migrate({ mode: "check" })` against production. It reports how many rows would be upgraded, and in `invalid` the rows the entity rejects, each with its issues. Fix those rows, or the declaration.
+2. Run `app.migrate({ mode: "check" })` against production. It reports how many rows would be upgraded, and in `invalid` the rows the entity rejects, each with its issues. Fix those rows, or the declaration. In a SQL store, add or rename the columns first: the check reads them, and fails while one is missing.
 3. Run `app.migrate({ mode: "apply" })` from a job or a deploy hook. It is idempotent and resumable. Until it runs, nothing breaks.
 4. Later, once you no longer need the old values, run it with `destructive: true` to remove the old keys from the rows.
 
-A query filters on the stored rows, so `where: { locale: "pt" }` does not match an old row that lacks `locale` until step 3 has run. For SQL, commit the lock (`afora-codegen schema lock`) and pass it to `app.migrate`, so the provider adds and renames the columns: see [From commit to production](../schema-evolution.md#from-commit-to-production).
+A query filters on the stored rows, so `where: { locale: "pt" }` does not match an old row that lacks `locale` until step 3 has run. For SQL, commit the lock (`afora-codegen schema lock`) and pass the one of the version in production to `app.migrate`, so the provider adds and renames the columns: see [From commit to production](../schema-evolution.md#from-commit-to-production).
 
 **What to delete after.** The function that renamed keys on read, and its tests. Keep the `renamedFrom`, `fill` and `upgrade` declarations: they cost nothing once the rows are current, and they read any old row a backup brings back.
 

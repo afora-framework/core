@@ -157,14 +157,15 @@ export const Authenticatable = recordPluginOf(
 /**
  * The session of one device: `subject`, the id of the entity that logged in,
  * and `generation`, how many times its refresh token was exchanged, added to
- * by `increment` on each refresh. The entity of the repository given as
- * `sessions` to `login`, `refresh` and `logout` has it.
+ * by `increment` on each refresh. `generation` is sensitive, so no input of
+ * `update` takes it and responses mask it. The entity of the repository given
+ * as `sessions` to `login`, `refresh` and `logout` has it.
  *
  * @public Exported so declarations can name the plugin's class.
  */
 export class SessionRecord extends recordOf(
 	blueprintOf((ctx) => ({ subject: OwnerId, generation: ctx.integer })),
-	{ change: ["generation"] },
+	{ sensitive: ["generation"], change: ["generation"] },
 ) {}
 
 /** A `subject` and a `generation`: the session of one device, for `sessions`. */
