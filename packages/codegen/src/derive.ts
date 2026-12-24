@@ -18,7 +18,9 @@ import { isImportObject } from "./provider";
 import { lockOf } from "./read-lock";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
+import { factorActionsOf } from "./second-factor";
 import { serviceCallOf } from "./service-step";
+import { sessionActionsOf } from "./sessions";
 import { isObject } from "./spec/field";
 import type {
 	CodegenOptions,
@@ -208,8 +210,6 @@ const WRITE_STEPS = [
 	"increment",
 	"patch",
 ] as const;
-/** What the option `sessions` of a standard use case calls, as the validator asks. */
-const SESSION_ACTIONS = ["create", "findById", "increment", "delete"];
 
 const isFindAction = (action: string): boolean =>
 	/^find(?:Many)?By./.test(action) ||
@@ -279,13 +279,16 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 				token.versionFrom !== undefined;
 	if (raises) own("increment", [...path, "options", "token"]);
 	if (sessions !== undefined && info.options.includes("sessions")) {
-		for (const action of SESSION_ACTIONS) {
+		for (const action of sessionActionsOf(info.name)) {
 			uses.add(sessions, action, [...path, "options", "sessions"]);
 		}
 	}
 	const linked = LINK_ACTIONS[info.name] ?? [];
 	for (const action of linked) {
 		uses.add(options.links, action, [...path, "options", "links"]);
+	}
+	for (const action of factorActionsOf(info.name)) {
+		uses.add(options.factors, action, [...path, "options", "factors"]);
 	}
 	if (
 		info.name === "emailLinkFinish" &&
@@ -616,7 +619,9 @@ export function repositoriesReached(
 			pending.push(...calledBy(decl));
 			if (typeof repository === "string") pending.push(repository);
 			if (isObject(options)) {
-				pending.push(...stringsOf([options.sessions, options.links]));
+				pending.push(
+					...stringsOf([options.sessions, options.links, options.factors]),
+				);
 			}
 		} else if (decl?.kind === "repository") {
 			found.add(decl);

@@ -1,0 +1,257 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { Value } from "typebox/value";
+import { stepOf, totpOf } from "../../../src/core/auth/totp";
+import {
+	deriveSpec,
+	extractSpec,
+	generate,
+	normalizeSpec,
+	type Spec,
+	specSchema,
+	validateSpec,
+} from "../src";
+import { makeProject, removeProject, run } from "./project";
+
+// #668: a second factor for sign-in, declared in afora.json.
+
+const SECRET = "AFORA_CODEGEN_SECOND_FACTOR_SECRET";
+process.env[SECRET] = "a-secret-of-at-least-thirty-two-characters";
+
+const projects: string[] = [];
+afterAll(async () => {
+	await Promise.all(projects.map(removeProject));
+});
+
+const token = {
+	secret: { env: SECRET },
+	versionFrom: "sessionVersion",
+	refresh: { expiresIn: 3600 },
+};
+const access = { context: { userId: "subject" } };
+const mine = {
+	factors: "Factors",
+	attempts: { max: 5, window: { minutes: 15 } },
+	owner: { key: "id", context: "userId" },
+};
+
+const spec: Spec = {
+	version: 1,
+	name: "factors",
+	output: { dir: "src/domain" },
+	provider: "inMemory",
+	entities: {
+		Member: {
+			fields: { sessionVersion: "integer" },
+			change: ["sessionVersion"],
+			sensitive: ["sessionVersion"],
+			plugins: ["authenticatable"],
+		},
+		Factor: { fields: {}, versioned: true, plugins: ["secondFactor"] },
+	},
+	repositories: {
+		Members: {
+			entity: "Member",
+			actions: ["findById", "findByEmail", "create", "update"],
+		},
+		Factors: {
+			entity: "Factor",
+			actions: ["findBySubject", "findByChallenge", "create", "update"],
+		},
+	},
+	useCases: {
+		Register: {
+			generic: "register",
+			repository: "Members",
+			options: { values: { sessionVersion: 0 } },
+		},
+		Login: {
+			generic: "login",
+			repository: "Members",
+			options: { token, factors: "Factors" },
+			route: { method: "post", path: "/login" },
+		},
+		LoginVerify: {
+			generic: "loginVerify",
+			repository: "Members",
+			options: { token, factors: "Factors", attempts: mine.attempts },
+			route: { method: "post", path: "/login/verify" },
+		},
+		StartFactor: {
+			generic: "totpStart",
+			repository: "Members",
+			options: { ...mine, issuer: "Shop" },
+			access,
+			route: { method: "post", path: "/factor" },
+		},
+		ConfirmFactor: {
+			generic: "totpConfirm",
+			repository: "Members",
+			options: mine,
+			access,
+			route: { method: "post", path: "/factor/confirm" },
+		},
+		StopFactor: {
+			generic: "totpStop",
+			repository: "Members",
+			options: mine,
+			access,
+			route: { method: "post", path: "/factor/stop" },
+		},
+		NewCodes: {
+			generic: "totpRecovery",
+			repository: "Members",
+			options: mine,
+			access,
+			route: { method: "post", path: "/factor/codes" },
+		},
+	},
+	commands: {
+		Auth: {
+			useCases: {
+				register: "Register",
+				login: "Login",
+				verify: "LoginVerify",
+				start: "StartFactor",
+				confirm: "ConfirmFactor",
+				stop: "StopFactor",
+				codes: "NewCodes",
+			},
+		},
+	},
+};
+
+// biome-ignore lint/suspicious/noExplicitAny: a JSON draft the tests mutate freely
+type Draft = any;
+const draft = (change: (spec: Draft) => void): Draft => {
+	const copy = JSON.parse(JSON.stringify(spec));
+	change(copy);
+	return copy;
+};
+const issuesOf = (value: unknown) =>
+	validateSpec(value).map((i) => `${i.code}@${i.path.join(".")}`);
+
+describe("a second factor in afora.json (#668)", () => {
+	test("is declared by the schema and accepted (#668)", () => {
+		expect(validateSpec(spec)).toEqual([]);
+		expect(Value.Check(specSchema, spec)).toBe(true);
+	});
+
+	const at = (useCase: string, key: string) =>
+		`invalid_generic_option@useCases.${useCase}.options.${key}`;
+	test.each<[string, string, (c: Draft) => void]>([
+		[
+			"a login that does not ask for it",
+			at("Login", "factors"),
+			(c) => delete c.useCases.Login.options.factors,
+		],
+		[
+			"a second step with another token version",
+			at("LoginVerify", "token"),
+			(c) => delete c.useCases.LoginVerify.options.token.versionFrom,
+		],
+		[
+			"factors of an entity with no plugin",
+			at("Login", "factors"),
+			(c) => (c.useCases.Login.options.factors = "Members"),
+		],
+		[
+			"factors that are not versioned",
+			at("Login", "factors"),
+			(c) => delete c.entities.Factor.versioned,
+		],
+		[
+			"factors that expire",
+			at("Login", "factors"),
+			(c) => (c.entities.Factor.expires = { after: { days: 1 } }),
+		],
+		[
+			"factors with a field nothing gives",
+			at("StartFactor", "factors"),
+			(c) => (c.entities.Factor.fields.note = "string"),
+		],
+		[
+			"factors with no action to find a challenge",
+			at("LoginVerify", "factors"),
+			(c) =>
+				(c.repositories.Factors.actions = [
+					"findBySubject",
+					"create",
+					"update",
+				]),
+		],
+		[
+			"a second step with no attempts",
+			at("LoginVerify", "attempts"),
+			(c) => delete c.useCases.LoginVerify.options.attempts,
+		],
+		[
+			"more attempts than a code stands",
+			at("StopFactor", "attempts"),
+			(c) => (c.useCases.StopFactor.options.attempts.max = 11),
+		],
+		[
+			"attempts counted by what the input says",
+			at("NewCodes", "attempts"),
+			(c) => (c.useCases.NewCodes.options.attempts.by = "email"),
+		],
+		[
+			"the second factor of whoever the input names",
+			at("ConfirmFactor", "owner"),
+			(c) => delete c.useCases.ConfirmFactor.options.owner,
+		],
+		[
+			"no issuer",
+			at("StartFactor", "issuer"),
+			(c) => delete c.useCases.StartFactor.options.issuer,
+		],
+	])("refuses %s (#668)", (_name, expected, change) => {
+		expect(issuesOf(draft(change))).toContain(expected);
+	});
+
+	test("no key of it is opened to change (#668)", () => {
+		const opened = draft((c) => (c.entities.Factor.change = ["secret"]));
+		expect(issuesOf(opened).some((at) => at.includes("Factor.change"))).toBe(
+			true,
+		);
+	});
+
+	test("derives the actions of its repository (#668)", () => {
+		const bare = draft((c) => delete c.repositories.Factors.actions);
+		const { actions } = (deriveSpec(bare).spec as Draft).repositories.Factors;
+		expect([...actions].sort()).toEqual(
+			[...(spec as Draft).repositories.Factors.actions].sort(),
+		);
+	});
+
+	test("generates, runs, and extracts the same spec (#668)", async () => {
+		const dir = await makeProject(generate(spec));
+		projects.push(dir);
+		const domain = await import(join(dir, "src/domain/index.ts"));
+		const { Auth } = domain.App.commands;
+		const ana = { email: "ana@x.dev", password: "S3nha!forte" };
+		const { item } = await Auth.run("register", ana);
+		const own = { context: { userId: item.id } };
+		const { secret } = await Auth.run(
+			"start",
+			{ id: item.id, currentPassword: ana.password },
+			own,
+		);
+		const { recoveryCodes } = await Auth.run(
+			"confirm",
+			{ id: item.id, code: await totpOf(secret, stepOf(Date.now())) },
+			own,
+		);
+		const { token, challenge } = await Auth.run("login", ana);
+		expect(token).toBeUndefined();
+		const entered = await Auth.run("verify", {
+			challenge,
+			code: recoveryCodes[0],
+		});
+		expect(entered.token).toBeString();
+
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.output).toBe("");
+		expect(normalizeSpec(extractSpec(domain.App))).toEqual(normalizeSpec(spec));
+	}, 120_000);
+});

@@ -50,6 +50,7 @@ import {
 	startSpan,
 	traced,
 } from "../tracing/tracing";
+import { keepsWrites } from "../use-case/plugin";
 import { isUseCaseCatalog } from "../use-case/plugin-catalog";
 import {
 	applicationReplacementsOf,
@@ -665,7 +666,10 @@ function declareCommand<
 			});
 			return { value, status, events, late };
 		};
-		const provider = providerOfCall();
+		// Asked for whatever the use case, since it checks the command too.
+		const shared = providerOfCall();
+		// A refusal must not roll back what such a use case wrote.
+		const provider = keepsWrites(UseCase) ? undefined : shared;
 		const started = clock();
 		const outcome = await guard(
 			{ layer: ExceptionLayers.Command, source: where },

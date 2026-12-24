@@ -1,9 +1,11 @@
 import type { AnyRepository } from "../repository/types/repository.interface";
 import { useCaseOriginOf } from "../use-case/plugin";
+import { isPlain } from "../use-case/steps/references";
 import type { AccessDeclaration } from "../use-case/types/access.interface";
 import type { AnyUseCaseClass } from "../use-case/use-case";
 import { formulaPartsOf } from "./entity";
 import { FormulaConflict, InvalidFormula } from "./exceptions";
+import { textOf } from "./place";
 import type { FormulaOrigin } from "./types/formula.interface";
 
 /**
@@ -41,10 +43,25 @@ const batches = new WeakSet<object>();
 /** The formulas that added options to each class `resourceOf` made of a standard operation. */
 const additions = new WeakMap<object, readonly FormulaOrigin[]>();
 
+/** Those that added options to `UseCase`, or to the class an application made it from to give it a provider. */
+function additionsOf(
+	UseCase: AnyUseCaseClass,
+): readonly FormulaOrigin[] | undefined {
+	for (
+		let current: unknown = UseCase;
+		typeof current === "function";
+		current = Object.getPrototypeOf(current)
+	) {
+		const added = additions.get(current);
+		if (added !== undefined) return added;
+	}
+	return undefined;
+}
+
 /** The first formula that added options to `UseCase`, a standard operation of a resource. @internal */
 export const formulaAddingTo = (
 	UseCase: AnyUseCaseClass,
-): FormulaOrigin | undefined => additions.get(UseCase)?.[0];
+): FormulaOrigin | undefined => additionsOf(UseCase)?.[0];
 
 /**
  * Adds `batch` to `useCases` under a key of its own, which spreading them into
@@ -101,6 +118,24 @@ export function servedAs(
 }
 
 /**
+ * Whether the options `given` to a use case written by hand have every one a
+ * formula adds to its operation, as `added`, so that none is lost. The access
+ * is its author's to say: the option `owner` holds whatever it is. @internal
+ */
+export function keepsFormulaOptions(
+	added: Readonly<Record<string, unknown>>,
+	given: unknown,
+): boolean {
+	return Object.entries(added).every(
+		([option, value]) =>
+			option === "access" ||
+			(isPlain(given) &&
+				Object.hasOwn(given, option) &&
+				textOf(given[option]) === textOf(value)),
+	);
+}
+
+/**
  * Refuses a standard operation written by hand over an entity whose formulas
  * add options to it: those options, such as the owner, would be lost. The
  * class `resourceOf` made has them, wherever it is passed. @internal
@@ -110,15 +145,17 @@ export function checkFormulaOperations(
 	useCases: Readonly<Record<string, AnyUseCaseClass>>,
 ): void {
 	for (const UseCase of Object.values(useCases)) {
-		if (additions.has(UseCase)) continue;
-		const { plugin, repository, formula } = useCaseOriginOf(UseCase) ?? {};
+		if (additionsOf(UseCase) !== undefined) continue;
+		const { plugin, repository, options, formula } =
+			useCaseOriginOf(UseCase) ?? {};
 		if (plugin === undefined || repository === undefined) continue;
 		// One of a formula was made with them.
 		if (formula !== undefined) continue;
 		const part = formulaPartsOf(repository.entity, "operation").find(
 			({ name }) => name === plugin.name,
 		);
-		if (part === undefined) continue;
+		if (part === undefined || keepsFormulaOptions(part.value, options))
+			continue;
 		throw new FormulaConflict({
 			source,
 			details: {

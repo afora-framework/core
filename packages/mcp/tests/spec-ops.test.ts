@@ -1714,6 +1714,17 @@ describe("guarantees", () => {
 		});
 	}
 
+	for (const generic of ["changePassword", "passwordResetFinish"]) {
+		test(`the sessions ${generic} ends are a guarantee (#669)`, () => {
+			expect(
+				lost(
+					standard(generic, { sessions: "Sessions" }),
+					standard(generic, {}),
+				),
+			).toEqual(["session: Edit ends every one in Sessions"]);
+		});
+	}
+
 	test("a link that lives longer is a loss, and a shorter one is not (#468)", () => {
 		const link = (options: object) => standard("emailLinkStart", options);
 		expect(lost(link({ expiresIn: 300 }), link({ expiresIn: 600 }))).toEqual([
@@ -1816,6 +1827,26 @@ describe("guarantees", () => {
 			"limit: Edit by email, 5 in 3600 s",
 			"limit: Edit by account, 5 in 3600 s",
 		]);
+	});
+
+	test("a sign-in that asks for a second factor is a guarantee, and its attempts (#668)", () => {
+		const factors = "Factors";
+		for (const generic of ["login", "emailLinkFinish"]) {
+			expect(
+				lost(standard(generic, { factors }), standard(generic, {})),
+			).toEqual(["session: Edit asks for a second factor in Factors"]);
+		}
+		const verify = (max: number, expiresIn = 60) =>
+			standard("loginVerify", {
+				factors,
+				token: { secret: { env: "JWT_SECRET" }, expiresIn },
+				attempts: { max, window: { minutes: 15 } },
+			});
+		expect(lost(verify(5), verify(6, 90))).toEqual([
+			"session: Edit gives a token of 60 s at most",
+			"limit: Edit by account, 5 in 900 s",
+		]);
+		expect(lost(verify(5), verify(4))).toEqual([]);
 	});
 
 	test("the limits of a use case are a guarantee, and looser ones a loss (#276)", () => {

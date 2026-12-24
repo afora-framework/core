@@ -22,6 +22,19 @@ export type FormulaEntity = AnyEntityClass & AnyRecordClass;
 /** An operation `resourceOf` serves, whose options a formula may add to. */
 export type FormulaOperation = "create" | "get" | "list" | "update" | "delete";
 
+/** A standard use case, other than those, that changes an entity: a formula may add options to it. @experimental */
+export type FormulaChange =
+	| "restore"
+	| "publish"
+	| "unpublish"
+	| "archive"
+	| "unarchive"
+	| "tag"
+	| "untag"
+	| "register"
+	| "apiKeyCreate"
+	| "apiKeyRevoke";
+
 /** A use case a formula gives: a use case plugin, made for the repository of the entity. @experimental */
 export interface FormulaUseCase {
 	/**
@@ -45,9 +58,13 @@ export interface FormulaUseCase {
 export interface FormulaParts {
 	/** The use cases `resourceOf` serves with those of the resource, by operation name. */
 	readonly useCases?: Readonly<Record<string, FormulaUseCase>>;
-	/** Options added to the standard operations of `resourceOf`. */
+	/**
+	 * Options added to the standard operations of `resourceOf`, and to the
+	 * standard use cases of other formulas, by the name of what makes them:
+	 * `publish: { owner }` reaches the one of `publishable`.
+	 */
 	readonly operations?: {
-		readonly [Operation in FormulaOperation]?: Readonly<
+		readonly [Operation in FormulaOperation | FormulaChange]?: Readonly<
 			Record<string, unknown>
 		>;
 	};
@@ -330,27 +347,39 @@ export type FormulaContext<Formulas, Properties = unknown> = {
 		: never;
 };
 
-/** The names of the formulas that take options. */
-type WithOptions<Formulas> = {
+/**
+ * Says of a catalog, in its written interface, that no option of its formulas
+ * names keys: an entity built with it then costs no check of its keys, and
+ * no walk through the catalog to know it. `NamingKeys` of it has to be
+ * `never`. For the types alone. @internal
+ */
+export declare const NamesNoKeys: unique symbol;
+
+/** The names of the formulas with an option that names keys. @internal */
+export type NamingKeys<Formulas> = {
 	[Name in keyof Formulas]: Formulas[Name] extends {
 		readonly options: infer Options;
 	}
-		? [keyof Options] extends [never]
-			? never
-			: Name
+		? {
+				[Option in keyof Options]: Options[Option] extends {
+					readonly type: "key" | "keys";
+				}
+					? Name
+					: never;
+			}[keyof Options]
 		: never;
 }[keyof Formulas];
 
 /**
- * `FormulaContext` for an entity of `Properties`, which only the options of a
- * formula depend on: a catalog without any costs no entity the check of its
- * keys. @internal
+ * `FormulaContext` for an entity of `Properties`, which only the options that
+ * name keys depend on. @internal
  */
-export type EntityFormulaContext<Formulas, Properties> = [
-	WithOptions<Formulas>,
-] extends [never]
-	? FormulaContext<Formulas>
-	: FormulaContext<Formulas, Properties>;
+export type EntityFormulaContext<Formulas, Properties> =
+	typeof NamesNoKeys extends keyof Formulas
+		? FormulaContext<Formulas>
+		: [NamingKeys<Formulas>] extends [never]
+			? FormulaContext<Formulas>
+			: FormulaContext<Formulas, Properties>;
 
 /** @internal The formulas by name. */
 export type FormulasByName<Formulas extends readonly AnyFormula[]> = {

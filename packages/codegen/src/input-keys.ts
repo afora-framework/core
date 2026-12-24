@@ -84,6 +84,11 @@ const OWN_SECRETS: Readonly<Record<string, readonly string[]>> = {
 	emailLinkFinish: ["token", "browser"],
 	passwordResetFinish: ["token", "password"],
 	changeEmail: ["currentPassword"],
+	loginVerify: ["challenge", "code"],
+	totpStart: ["currentPassword", "code"],
+	totpConfirm: ["code"],
+	totpStop: ["currentPassword", "code"],
+	totpRecovery: ["currentPassword", "code"],
 	teamJoin: ["token"],
 };
 
@@ -112,6 +117,11 @@ const ENTITY_KEYS: Readonly<Record<string, readonly string[]>> = {
 	changeEmail: ["id", "email"],
 	apiKeyCreate: ["scopes", "expiresAt"],
 	apiKeyRevoke: ["id"],
+	sessionRevoke: ["id"],
+	totpStart: ["id"],
+	totpConfirm: ["id"],
+	totpStop: ["id"],
+	totpRecovery: ["id"],
 };
 
 /**
@@ -215,9 +225,12 @@ export function derivedFromInput(
 function tokenKeysOf(spec: Json): { made: string[]; version: string[] } {
 	const { token } = optionsOf(spec);
 	if (!isObject(token)) return { made: [], version: [] };
-	const issues = ["login", "refresh", "emailLinkFinish"].includes(
-		String(spec.generic),
-	);
+	const issues = [
+		"login",
+		"refresh",
+		"emailLinkFinish",
+		"loginVerify",
+	].includes(String(spec.generic));
 	return {
 		made: issues
 			? stringsOf([
