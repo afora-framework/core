@@ -65,6 +65,7 @@ export const cardReferences = ({
 const SAID: readonly string[] = [
 	"properties",
 	"recordPlugins",
+	"formulas",
 	"useCases",
 	"policies",
 	"coreExceptions",

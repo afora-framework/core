@@ -133,7 +133,9 @@ describe("the receipt lists what the spec declares (#464)", () => {
 			expect(JSON.stringify(given)).not.toMatch(/safe|secure|guarantee/i);
 			const operations = Object.entries(spec.commands ?? {}).flatMap(
 				([command, { useCases }]) =>
-					Object.keys(useCases).map((operation) => `${command}.${operation}`),
+					Object.keys(useCases ?? {}).map(
+						(operation) => `${command}.${operation}`,
+					),
 			);
 			for (const route of given.routes ?? [])
 				expect(operations).toContain(route.operation);

@@ -98,6 +98,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Use cases](use-cases.md)                            | Method injection, context and metadata, the steps DSL and its tables, use case plugins.                    |
 | [Commands](commands.md)                              | Operations, use case plugins by catalog, transactions, event policies and `publishEvents`.                 |
 | [Standard use cases](std-use-cases.md)               | `ctx.create(Posts)` and the others: what each needs, takes and does, their options, ownership.             |
+| [Formulas](formulas.md)                              | One declaration that gives an entity its keys, use cases, routes, indexes, events and jobs. Experimental.  |
 | [Outputs](outputs.md)                                | Stages, the `select` and `openapi` ones, `statusOf` and `problemOf`, catalogs of stages.                   |
 | [HTTP providers](providers.md)                       | Hono, Fastify, Express, Elysia: the same options and hooks, one behavior; writing a provider.              |
 | [Access](auth.md)                                    | `access` and `@Access`: scopes, owner, context from the caller; `Unauthenticated` and `Forbidden`; limits and API keys, experimental. |

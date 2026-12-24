@@ -808,6 +808,23 @@ const EntityExpires = Type.Union(
 	},
 );
 
+const FormulaEntry = Type.Union([
+	Type.String({ minLength: 1 }),
+	Type.Object(
+		{
+			use: Type.String({ minLength: 1 }),
+			without: Type.Optional(
+				StringList("The parts of the formula to leave out."),
+			),
+		},
+		{
+			additionalProperties: true,
+			description:
+				'{ "use": "publishable", "without": ["unpublish"] }, with the options of the formula beside them.',
+		},
+	),
+]);
+
 const RecordDeclaration = Type.Object(
 	{
 		fields: Fields,
@@ -834,6 +851,12 @@ const RecordDeclaration = Type.Object(
 			StringList(
 				"Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session, emailLink, apiKey, teamMember, teamInvitation.",
 			),
+		),
+		formulas: Type.Optional(
+			Type.Array(FormulaEntry, {
+				description:
+					'Entities only: behaviors, each a record plugin with its use cases, routes and indexes: ["publishable"]. The "resources" of a command serve them. Experimental.',
+			}),
 		),
 		events: Type.Optional(EntityEvents),
 		id: Type.Optional(
@@ -1816,16 +1839,57 @@ const UseCaseDeclaration = Type.Union(
 	},
 );
 
+const Resource = Type.Object(
+	{
+		path: Type.String({ pattern: "^/" }),
+		actions: Type.Optional(
+			Type.Array(
+				Type.Unsafe<string>({
+					enum: ["create", "get", "list", "update", "delete"],
+				}),
+				{
+					uniqueItems: true,
+					description:
+						"All by default; [] gives only the operations of the formulas.",
+				},
+			),
+		),
+		names: Type.Optional(
+			Type.Unsafe<object>({
+				type: "object",
+				additionalProperties: { type: "string", pattern: KEY },
+				description: "Operation -> its name in the command.",
+			}),
+		),
+		access: Type.Optional(
+			Type.Unsafe<object>({
+				type: "object",
+				description:
+					'One for every operation, or one by operation: { "publish": { "scopes": ["posts:publish"] } }.',
+			}),
+		),
+	},
+	{ additionalProperties: false },
+);
+
 const CommandDeclaration = Type.Object(
 	{
 		description: Type.Optional(Type.String()),
 		tags: Type.Optional(StringList("Tags, for documentation.")),
 		context: Type.Optional(BlueprintRef),
-		useCases: Type.Record(Type.String({ pattern: KEY }), Type.String(), {
-			minProperties: 1,
-			description:
-				'Operation name -> name of a declared use case (e.g. { "register": "Register" }).',
-		}),
+		useCases: Type.Optional(
+			Type.Record(Type.String({ pattern: KEY }), Type.String(), {
+				minProperties: 1,
+				description:
+					'Operation name -> name of a declared use case (e.g. { "register": "Register" }). Required without "resources".',
+			}),
+		),
+		resources: Type.Optional(
+			Type.Record(Type.String({ pattern: NAME }), Resource, {
+				description:
+					'Repository -> { "path": "/posts" }: create, get, list, update and delete over it with their routes, and the use cases of the formulas of its entity. Experimental.',
+			}),
+		),
 		transaction: Type.Optional(
 			Type.Boolean({
 				default: false,

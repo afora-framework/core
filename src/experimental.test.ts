@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(42);
+		expect(exports.length).toBe(49);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -86,13 +86,17 @@ describe("@afora/core/experimental", () => {
 			"DeliveryIndexes",
 			"DeliveryRejected",
 			"EmailLinkNotSent",
+			"FormulaConflict",
 			"IdempotencyContractOrder",
 			"IdempotencyKey",
 			"IdempotencyKeyInUse",
 			"IdempotencyKeyReused",
 			"InvalidDeliveryRequest",
+			"InvalidFormula",
+			"InvalidFormulaOption",
 			"InvalidIdempotencyKey",
 			"InvalidTeamDeclaration",
+			"StdFormulas",
 			"TeamInviteNotSent",
 			"TeamNeedsOwner",
 			"TracedDelivery",
@@ -101,12 +105,18 @@ describe("@afora/core/experimental", () => {
 			"deliveriesOf",
 			"deliveryContract",
 			"eventPolicyDescriptionOf",
+			"formulaCatalogOf",
+			"formulaOf",
+			"formulaPlanOf",
+			"formulasOf",
 			"idempotencyContract",
 			"idempotencyKeysOf",
 			"jobOf",
 			"limitCounterContract",
 			"memoryCounter",
+			"operationNamesOf",
 			"outboxEvents",
+			"placeFormulas",
 			"recentTracer",
 			"scheduleProblemOf",
 			"sliceOf",
@@ -115,6 +125,7 @@ describe("@afora/core/experimental", () => {
 			"tracedDeliveriesOf",
 			"useCaseOriginOf",
 			"useCaseTargetOf",
+			"withFormulaIndexes",
 		]);
 	});
 });

@@ -4,6 +4,12 @@ import { canonicalDelivery } from "./delivery";
 import { eventListsOf } from "./entity-events";
 import { canonicalExpires } from "./entity-expires";
 import { canonicalEntitySchema } from "./entity-schema";
+import {
+	canonicalFormulas,
+	canonicalResources,
+	compactResources,
+	foldFormulas,
+} from "./formulas";
 import { flagOf } from "./graph";
 import { canonicalIdempotency } from "./idempotency";
 import { canonicalJobs } from "./jobs";
@@ -262,6 +268,7 @@ function canonicalRecord(
 		...(change ? { change } : {}),
 		...canonicalDerive(value),
 		...(plugins ? { plugins } : {}),
+		...(entity ? canonicalFormulas(value.formulas) : {}),
 		...(Object.keys(events).length > 0 ? { events } : {}),
 		...(entity &&
 		(value.id === "uuid" || value.id === "key" || value.id === "serial")
@@ -506,7 +513,7 @@ function canonicalUseCase(value: Json): Json {
 	};
 }
 
-function canonicalCommand(value: Json): Json {
+function canonicalCommand(value: Json, scope: Scope): Json {
 	const tags = keep(value.tags);
 	return {
 		...(typeof value.description === "string"
@@ -516,6 +523,7 @@ function canonicalCommand(value: Json): Json {
 		...(value.context === undefined
 			? {}
 			: { context: canonicalBlueprintRef(value.context) }),
+		...canonicalResources(value.resources, scope),
 		useCases: isObject(value.useCases) ? { ...value.useCases } : value.useCases,
 		...(value.transaction === true ? { transaction: true } : {}),
 		...(Array.isArray(value.environments) && value.environments.length > 0
@@ -586,8 +594,18 @@ export function normalizeSpec(
 	options: CodegenOptions = {},
 ): Spec {
 	const complete = completeSpec(input, extended, options);
-	return normalizeComplete(complete.spec as Spec, complete.extended);
+	return writtenForm(complete.spec as Spec, complete.extended);
 }
+
+/** The canonical form of a complete spec as its author writes it: what formulas give is theirs. */
+export const writtenForm = (
+	complete: Spec,
+	extended: Readonly<Record<string, ResolvedSpec>>,
+): Spec =>
+	foldFormulas(
+		normalizeComplete(complete, extended) as unknown as Json,
+		complete,
+	) as unknown as Spec;
 
 /** The canonical form of a spec already complete. */
 export function normalizeComplete(
@@ -704,7 +722,7 @@ export function normalizeComplete(
 					case "useCases":
 						return [name, canonicalUseCase(value)];
 					case "commands":
-						return [name, canonicalCommand(value)];
+						return [name, canonicalCommand(value, scope)];
 					case "outputs":
 						return [name, canonicalOutput(value)];
 					default: {
@@ -843,6 +861,7 @@ export function compactSpec(normalized: Spec): Spec {
 	}
 	if (isObject(spec.commands)) {
 		for (const value of Object.values(spec.commands)) {
+			if (isObject(value)) compactResources(value);
 			if (isObject(value) && isObject(value.context)) {
 				value.context.fields = compactFields(value.context.fields);
 			}

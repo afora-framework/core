@@ -59,6 +59,25 @@ import {
 	isDeclaredException,
 } from "../exception/exception";
 import { isExportedException } from "../exception/exported";
+import {
+	checkFormulaDeclarations,
+	formulaOfDeclaration,
+	formulaViewsOf,
+	setFormulaDeclarations,
+	withFormulaDeclarations,
+} from "../formula/application";
+import { formulaOfEvent, formulaPlanOf, formulasOf } from "../formula/entity";
+import { FormulaConflict } from "../formula/exceptions";
+import { indexOriginsOf } from "../formula/indexes";
+import {
+	formulaAddingTo,
+	resourceBatchesOf,
+	servedAs,
+} from "../formula/resource";
+import type {
+	FormulaDescriptor,
+	FormulaOrigin,
+} from "../formula/types/formula.interface";
 import { memoryCounter } from "../limits/counter";
 import {
 	ApplicationLoggerKey,
@@ -245,6 +264,7 @@ import type {
 	ApplicationContext,
 	ApplicationDescription,
 	ApplicationSettings,
+	CommandDescription,
 	EventPayloadDescription,
 	FieldDescription,
 	FieldsDescription,
@@ -738,6 +758,23 @@ function resolve(
 		byKey.set(entry.key, entry);
 	};
 	const conflict = (reason: string, first: Entry, second: Entry): never => {
+		const formula = [second, first].find(
+			({ collection, value }) =>
+				collection === "useCases" &&
+				useCaseOriginOf(value)?.formula !== undefined,
+		);
+		if (formula !== undefined) {
+			const other = formula === second ? first : second;
+			throw new FormulaConflict({
+				source,
+				details: {
+					formula: useCaseOriginOf(formula.value)?.formula?.formula as string,
+					part: KIND_OF[formula.collection],
+					name: formula.name,
+					owner: `"${other.from}"`,
+				},
+			});
+		}
 		throw new ApplicationConflict({
 			source,
 			details: {
@@ -803,6 +840,35 @@ function resolve(
 				name,
 				value,
 				key: keyOf(collection, value),
+				from: source,
+			});
+		}
+	}
+	for (const entity of [...registry.entities.values()]) {
+		if (entity.from !== source) continue;
+		for (const { name, view, origin } of formulaViewsOf(entity)) {
+			if (registry.blueprints.has(name)) {
+				throw new FormulaConflict({
+					source,
+					details: {
+						formula: origin.formula,
+						part: "view",
+						name,
+						owner: "the application, or another formula,",
+					},
+				});
+			}
+			if (!isBlueprint(view)) {
+				invalid(
+					source,
+					`The view "${name}" of the formula "${origin.formula}" is not a blueprint.`,
+				);
+			}
+			add({
+				collection: "blueprints",
+				name,
+				value: view,
+				key: keyOf("blueprints", view),
 				from: source,
 			});
 		}
@@ -966,6 +1032,14 @@ function validateViews(source: string, registry: Registry): void {
 			details: { holder: `view "${entry.name}"`, reference: missing },
 		});
 	}
+}
+
+/** `{ origin }` for what a formula declares, else nothing. */
+function originOfDeclaration(declaration: unknown): {
+	readonly origin?: FormulaOrigin;
+} {
+	const origin = formulaOfDeclaration(declaration);
+	return origin === undefined ? {} : { origin };
 }
 
 /** `{ view }` for the blueprint of a view, else nothing. */
@@ -1419,7 +1493,14 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 			readonly change: readonly string[];
 		};
 	};
-	const plugins = pluginsOf(Record).map((plugin) => plugin.toJSON());
+	const formulas =
+		entry.collection === "entities" ? formulaPlanOf(Record) : undefined;
+	const plugins = pluginsOf(Record).map((plugin) => {
+		const origin = formulas?.plugins[plugin.name];
+		return origin === undefined
+			? plugin.toJSON()
+			: { ...plugin.toJSON(), origin };
+	});
 	const skip = new Set<string>(plugins.flatMap((plugin) => plugin.keys));
 	const settings =
 		entry.collection === "entities"
@@ -1445,11 +1526,15 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 		entry.collection === "entities" ? lifecycleEventsOf(Record) : {};
 	const emitted =
 		entry.collection === "entities" ? emittedEventsOf(Record) : [];
-	const describedEvent = (event: EventDefinition) => ({
-		name: event.name,
-		handler: eventHasHandler(event),
-		...payloadDescriptionOf(event, entry.name, scope),
-	});
+	const describedEvent = (event: EventDefinition) => {
+		const origin = formulaOfEvent(event);
+		return {
+			name: event.name,
+			handler: eventHasHandler(event),
+			...payloadDescriptionOf(event, entry.name, scope),
+			...(origin === undefined ? {} : { origin }),
+		};
+	};
 	const events = {
 		...Object.fromEntries(
 			Object.entries(lifecycle).map(([cycle, list]) => [
@@ -1484,6 +1569,22 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 			: {}),
 		...(declaresOwnMembers(Record) ? { implementation: "class" as const } : {}),
 	};
+}
+
+/** The indexes of a repository, each with the formula it comes from, if one. */
+function describedIndexes({
+	entity,
+	indexes,
+}: RepositoryInspection): ApplicationDescription["repositories"][string]["indexes"] {
+	const origins = indexOriginsOf(entity);
+	return origins.size === 0
+		? indexes
+		: Object.fromEntries(
+				Object.entries(indexes).map(([name, index]) => {
+					const origin = origins.get(name);
+					return [name, origin === undefined ? index : { ...index, origin }];
+				}),
+			);
 }
 
 /** What `describe` gives of what an application replaces: each key, opaque. */
@@ -1602,6 +1703,62 @@ function describeRegistry(
 			);
 		}
 		return value;
+	};
+	/** What the entity lists in `formulas`, with the classes among the options by name. */
+	const describeFormulas = (
+		entity: unknown,
+	): { formulas?: readonly FormulaDescriptor[] } => {
+		const formulas = formulasOf(entity);
+		return formulas.length === 0
+			? {}
+			: { formulas: describeOption(formulas) as readonly FormulaDescriptor[] };
+	};
+	/** The formula a use case comes from, or that added options to it. */
+	const originOf = (UseCase: AnyUseCaseClass): { origin?: FormulaOrigin } => {
+		const formula =
+			useCaseOriginOf(UseCase)?.formula ?? formulaAddingTo(UseCase);
+		return formula === undefined
+			? {}
+			: { origin: { formula: formula.formula, version: formula.version } };
+	};
+	/** The resources of a command over entities with formulas, by repository. */
+	const describeResources = (
+		command: AnyCommand,
+	): { resources?: NonNullable<CommandDescription["resources"]> } => {
+		const batches = resourceBatchesOf(command);
+		return batches.length === 0
+			? {}
+			: {
+					resources: Object.fromEntries(
+						batches.map((batch) => {
+							const { repository, path, actions, access, made } = batch;
+							const operationOf = (operation: string) =>
+								servedAs(command.useCases, batch, operation);
+							const names = Object.fromEntries(
+								Object.keys(made).flatMap((operation) => {
+									const name = operationOf(operation);
+									return name === undefined || name === operation
+										? []
+										: [[operation, name]];
+								}),
+							);
+							return [
+								repositories.get(
+									(inspectRepository(repository) as RepositoryInspection).state,
+								) as string,
+								{
+									path,
+									// One written by hand over it is not of the resource.
+									actions: actions.filter(
+										(action) => operationOf(action) !== undefined,
+									),
+									...(access === undefined ? {} : { access }),
+									...(Object.keys(names).length === 0 ? {} : { names }),
+								},
+							];
+						}),
+					),
+				};
 	};
 	const describeGeneric = (
 		UseCase: AnyUseCaseClass,
@@ -1753,9 +1910,13 @@ function describeRegistry(
 				scope,
 			),
 			...describedView(entry.value, scope),
+			...originOfDeclaration(entry.value),
 		})),
 		records: each("records", (entry) => recordDescriptionOf(entry, scope)),
-		entities: each("entities", (entry) => recordDescriptionOf(entry, scope)),
+		entities: each("entities", (entry) => ({
+			...recordDescriptionOf(entry, scope),
+			...describeFormulas(entry.value),
+		})),
 		environments: each("environments", (entry) => ({
 			from: entry.from,
 			fields: fieldsDescriptionOf(
@@ -1770,7 +1931,7 @@ function describeRegistry(
 				entity: scope.entities.get(info.entity) as string,
 				actions: info.actions,
 				deletion: info.deletion,
-				indexes: info.indexes,
+				indexes: describedIndexes(info),
 				scans: info.scans,
 				relations: info.relations.map(
 					(relation) => repositories.get(relation) as string,
@@ -1883,6 +2044,7 @@ function describeRegistry(
 				implementation: describeImplementation(UseCase),
 				...describeGeneric(UseCase),
 				...describeProbe(UseCase),
+				...originOf(UseCase),
 			};
 		}),
 		commands: each("commands", (entry) => {
@@ -1906,6 +2068,7 @@ function describeRegistry(
 						{ ref: useCaseRefs.get(UseCase) as string },
 					]),
 				),
+				...describeResources(command),
 				transaction: command.transaction,
 				...(command.environments.length === 0
 					? {}
@@ -2296,9 +2459,27 @@ export function applicationOf<
 		extended,
 		registry.repositories.values(),
 	);
+	const entities = [...registry.entities.values()];
+	const formulaSubscriptions = withFormulaDeclarations(
+		name,
+		"subscription",
+		settings.subscriptions,
+		entities,
+		[...registry.commands.values()],
+		extended,
+	);
+	const formulaJobs = withFormulaDeclarations(
+		name,
+		"job",
+		settings.jobs,
+		entities,
+		[...registry.commands.values()],
+		extended,
+	);
+	const formulaParts = [formulaSubscriptions.parts, formulaJobs.parts];
 	const subscriptions = applicationSubscriptionsOf(
 		name,
-		settings.subscriptions,
+		formulaSubscriptions.declared,
 		extended,
 		{
 			entities: registry.entities,
@@ -2314,7 +2495,7 @@ export function applicationOf<
 	);
 	const jobs = jobsOf({
 		source: name,
-		jobs: settings.jobs,
+		jobs: formulaJobs.declared,
 		queues: settings.queues,
 		delivery,
 		extended,
@@ -2822,6 +3003,7 @@ export function applicationOf<
 	// In strict mode, the check while it runs, for its use cases.
 	let runningStrictWrites: StrictWrites | undefined;
 	const start = async (lock: unknown) => {
+		checkFormulaDeclarations(name, formulaParts);
 		if (lock !== undefined) {
 			if (!isLock(lock)) {
 				invalid(
@@ -3384,6 +3566,7 @@ export function applicationOf<
 	setSchedules(application, schedules);
 	publisherOrigins.set(application, Object.freeze(origins));
 	serviceSettings.set(application, services);
+	setFormulaDeclarations(application, formulaParts);
 	serviceOrigins.set(application, Object.freeze(serviceFrom));
 	return application as never;
 }

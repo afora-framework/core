@@ -156,6 +156,34 @@ export type PropertySpec =
 			readonly import: string;
 	  };
 
+/** One of the `formulas` of an entity: its name, or with the parts it leaves out and its options. @experimental */
+export type FormulaEntrySpec =
+	| string
+	| {
+			readonly use: string;
+			/** The names of the parts to leave out. */
+			readonly without?: readonly string[];
+			readonly [option: string]: unknown;
+	  };
+
+/** A resource of a command: `resourceOf` over a repository. @experimental */
+export interface ResourceSpec {
+	/** The path of the collection: `"/posts"`. */
+	readonly path: string;
+	/** The standard operations to give; all five by default. */
+	readonly actions?: readonly (
+		| "create"
+		| "get"
+		| "list"
+		| "update"
+		| "delete"
+	)[];
+	/** Who may call them: one declaration for every operation, or one by operation. */
+	readonly access?: AccessSpec | Readonly<Record<string, AccessSpec>>;
+	/** What the command calls an operation, by operation: `{ publish: "publishPage" }`. */
+	readonly names?: Readonly<Record<string, string>>;
+}
+
 export interface BlueprintSpec {
 	readonly fields: FieldsSpec;
 }
@@ -172,6 +200,14 @@ export interface RecordSpec {
 	readonly derive?: Readonly<Record<string, string>>;
 	/** Names of the Std record plugins (`authenticatable`...). */
 	readonly plugins?: readonly string[];
+	/**
+	 * Entities only: the formulas it has, each a name or
+	 * `{ use, without?, ...options }`. Their record plugins are not listed in
+	 * `plugins`.
+	 *
+	 * @experimental
+	 */
+	readonly formulas?: readonly FormulaEntrySpec[];
 	/** Entities only: the events each lifecycle cycle raises, and those its methods raise (`emits`). */
 	readonly events?: EntityEventsSpec;
 	/**
@@ -1018,8 +1054,15 @@ export interface CommandSpec {
 	readonly description?: string;
 	readonly tags?: readonly string[];
 	readonly context?: BlueprintRefSpec;
-	/** Operation name -> name of a use case. */
-	readonly useCases: Readonly<Record<string, string>>;
+	/** Operation name -> name of a use case; required without `resources`. */
+	readonly useCases?: Readonly<Record<string, string>>;
+	/**
+	 * The resources it serves, by repository: the standard operations over
+	 * each, with the use cases of the formulas of its entity.
+	 *
+	 * @experimental
+	 */
+	readonly resources?: Readonly<Record<string, ResourceSpec>>;
 	/** `false` by default. */
 	readonly transaction?: boolean;
 	/** The environments it depends on, given to its use cases and event handlers. */
@@ -1227,6 +1270,8 @@ export interface DerivedValue {
 	readonly value: unknown;
 	/** The paths of the declarations it was derived from. */
 	readonly from: readonly (readonly (string | number)[])[];
+	/** The formula it comes from, when one gives it. */
+	readonly origin?: { readonly formula: string; readonly version: string };
 }
 
 /** A spec with what it leaves out filled in, and what was filled in. */
