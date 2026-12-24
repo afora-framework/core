@@ -6,6 +6,7 @@ import {
 	jwtOf,
 	sinkOf,
 } from "../../adapters";
+import { outboxEvents } from "../../experimental";
 import {
 	applicationOf,
 	blueprintOf,
@@ -18,6 +19,8 @@ import {
 	StdUseCases,
 } from "../../index";
 import { manualClock } from "../../testing/index";
+import { Delivery, deliveriesOf } from "../delivery";
+import { sessionsWhere } from "./session-store";
 
 // #669: a caller sees where they are signed in and ends what they choose. The
 // use cases read ids from outside, so what they refuse is most of the file.
@@ -712,8 +715,10 @@ describe("a new password and the sessions (#669)", () => {
 	});
 });
 
+const policy = { publisher: "broker", topic: "auth" } as never;
+
 describe("a command with a transaction (#669)", () => {
-	test("the session of a refresh token used again ends, though the refresh is refused (#669)", async () => {
+	const reused = async (extend: boolean, more: object = {}) => {
 		const provider = inMemoryProvider();
 		const Members = repositoryOf({
 			entity: Member,
@@ -725,24 +730,140 @@ describe("a command with a transaction (#669)", () => {
 			provider,
 			actions: deviceActions,
 		});
-		const Auth = commandOf({
+		const Refresh = ctx.refresh(Members, { token, sessions: Devices });
+		const Declared = commandOf({
 			name: "Auth",
 			transaction: true,
+			...more,
 			useCases: (ctx) => ({
 				register: ctx.register(Members, { values: { sessionVersion: 0 } }),
 				login: ctx.login(Members, { token, sessions: Devices }),
-				refresh: ctx.refresh(Members, { token, sessions: Devices }),
+				refresh: extend ? class Mine extends Refresh {} : Refresh,
 			}),
 		});
+		const Deliveries = deliveriesOf({ provider });
+		const App = applicationOf({
+			name: "App",
+			provider,
+			entities: { Member, Device, Delivery },
+			repositories: { Members, Devices, Deliveries },
+			publishers: { broker: { publish: async () => {} } },
+			delivery: { repository: Deliveries },
+			commands: { Auth: Declared },
+		} as never) as unknown as {
+			commands: { Auth: typeof Declared };
+			repositories: { Devices: typeof Devices };
+		};
+		const { Auth } = App.commands;
 		const ana = { email: "ana@x.dev", password: PASSWORD };
 		await Auth.run("register", { name: "A", ...ana });
 		const { refreshToken } = await Auth.run("login", ana);
-		const next = await Auth.run("refresh", { refreshToken });
-		for (const used of [refreshToken, next.refreshToken]) {
-			await expect(
-				Auth.run("refresh", { refreshToken: used }),
-			).rejects.toMatchObject({ name: "UseCaseInvalidCredentials" });
+		await Auth.run("refresh", { refreshToken });
+		await expect(Auth.run("refresh", { refreshToken })).rejects.toMatchObject({
+			name: "UseCaseInvalidCredentials",
+		});
+		return (await App.repositories.Devices.findMany()).length;
+	};
+
+	test("the session of a refresh token used again ends, though the refresh is refused (#669)", async () => {
+		expect(await reused(false)).toBe(0);
+	});
+
+	test("with a policy that stores the events too (#669)", async () => {
+		expect(await reused(false, { events: outboxEvents(policy) })).toBe(0);
+	});
+
+	test("a class that extends refresh runs in the transaction, all of it (#669)", async () => {
+		expect(await reused(true)).toBe(1);
+	});
+
+	test("the checks of the first call are those of any use case (#669)", async () => {
+		const Members = repositoryOf({
+			entity: Member,
+			provider: inMemoryProvider(),
+			actions: ["findById"],
+		});
+		const Devices = repositoryOf({
+			entity: Device,
+			provider: inMemoryProvider(),
+			actions: deviceActions,
+		});
+		const make = () =>
+			commandOf({
+				name: "Auth",
+				transaction: true,
+				events: outboxEvents(policy),
+				useCases: (ctx) => ({
+					refresh: ctx.refresh(Members, { token, sessions: Devices }),
+				}),
+			});
+		expect(make).toThrow(/share one provider/);
+	});
+
+	test("outboxEvents without an application is told by refresh as by any (#669)", async () => {
+		const provider = inMemoryProvider();
+		const Auth = commandOf({
+			name: "Auth",
+			transaction: true,
+			events: outboxEvents(policy),
+			useCases: (ctx) => ({
+				refresh: ctx.refresh(
+					repositoryOf({ entity: Member, provider, actions: ["findById"] }),
+					{
+						token,
+						sessions: repositoryOf({
+							entity: Device,
+							provider,
+							actions: deviceActions,
+						}),
+					},
+				),
+			}),
+		});
+		await expect(
+			Auth.run("refresh", { refreshToken: "x" }),
+		).rejects.toMatchObject({ name: "InvalidCommandDeclaration" });
+	});
+});
+
+describe("what a query and a device send (#669)", () => {
+	test("one id is asked for as it is, so that an index of it serves (#669)", () => {
+		expect<unknown>(
+			sessionsWhere("01a173d2-051c-77bb-8166-a371e999573e"),
+		).toEqual({
+			subject: "01a173d2-051c-77bb-8166-a371e999573e",
+		});
+		expect<unknown>(sessionsWhere("12")).toEqual({
+			subject: { in: ["12", 12] },
+		});
+	});
+
+	test("the separators of lines leave a label too (#669)", async () => {
+		const { join, Devices } = build();
+		await (await join("ana@x.dev")).enter("a\u2028b\u2029c");
+		expect((await Devices.findMany())[0]?.label).toBe("abc");
+	});
+
+	test("which claims an application may name (#669)", () => {
+		const Members = repositoryOf({
+			entity: Member,
+			actions: ["findById", "findByEmail"],
+		});
+		const Devices = repositoryOf({ entity: Device, actions: deviceActions });
+		const claiming =
+			(claim: string, more: object = {}, sessions = false) =>
+			() =>
+				ctx.login(Members, {
+					token: { ...token, ...more, claims: { [claim]: "id" } },
+					...(sessions ? { sessions: Devices } : {}),
+				});
+		for (const claim of ["sid", "gen", "jti", "ver"]) {
+			expect(claiming(claim)).not.toThrow();
 		}
-		expect(await Devices.findMany()).toHaveLength(0);
+		for (const claim of ["gen", "jti"]) {
+			expect(claiming(claim, {}, true)).not.toThrow();
+		}
+		expect(claiming("sid", {}, true)).toThrow(/"sid"/);
+		expect(claiming("ver", { versionFrom: "sessionVersion" })).toThrow(/"ver"/);
 	});
 });

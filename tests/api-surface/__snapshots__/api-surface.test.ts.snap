@@ -3380,7 +3380,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type UseCaseCollection = Readonly<Record<string, UseCaseDependency>>;",
   ],
   "UseCaseCompilation": [
-    "export interface UseCaseCompilation extends Omit<UseCaseStepsSettings<any, any, any, any>, "steps"> { readonly steps: readonly Readonly<Record<string, unknown>>[]; readonly index?: string; readonly versioned?: boolean; readonly postOnly?: boolean; readonly keepsWrites?: boolean; }",
+    "export interface UseCaseCompilation extends Omit<UseCaseStepsSettings<any, any, any, any>, "steps"> { readonly steps: readonly Readonly<Record<string, unknown>>[]; readonly index?: string; readonly versioned?: boolean; readonly postOnly?: boolean; }",
   ],
   "UseCaseConstructor": [
     "export type UseCaseConstructor<Input extends IBlueprintCollection, Output extends UseCaseOutput, Dependencies extends UseCaseCollection, Context extends IBlueprintCollection | undefined = undefined> = (abstract new (input: BlueprintInput<Input>, ...options: OptionsArgs<Context>) => AbstractUseCase<Input, Output, Dependencies> & UseCaseInstanceContext<Context>) & UseCaseStatics<Input, Output, Dependencies, Context>;",
@@ -7250,7 +7250,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type UseCaseLimitKey = "subject" | \`claims.\${string}\` | \`context.\${string}\` | \`input.\${string}\`;",
   ],
   "UseCaseOriginInfo": [
-    "export interface UseCaseOriginInfo { readonly plugin: AnyUseCasePlugin; readonly repository: AnyRepository; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; readonly versioned?: true; readonly postOnly?: true; readonly keepsWrites?: true; readonly formula?: FormulaUseCaseOrigin; }",
+    "export interface UseCaseOriginInfo { readonly plugin: AnyUseCasePlugin; readonly repository: AnyRepository; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; readonly versioned?: true; readonly postOnly?: true; readonly formula?: FormulaUseCaseOrigin; }",
   ],
   "ValueMask": [
     "export interface ValueMask { readonly [key: string]: true | ValueMask | undefined; }",

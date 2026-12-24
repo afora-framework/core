@@ -134,6 +134,18 @@ export function checkSessions(
 			);
 		}
 	}
+	const { token } = options;
+	if (
+		isObject(token) &&
+		token.versionFrom !== undefined &&
+		isObject(token.claims) &&
+		Object.hasOwn(token.claims, "ver")
+	) {
+		invalid(
+			"token",
+			'"claims" cannot name "ver" with "versionFrom": the tokens carry the token version in it.',
+		);
+	}
 	if (options.device !== undefined && known.includes("device")) {
 		checkDevice(options, repository, scope, invalid);
 	}

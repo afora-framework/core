@@ -31,7 +31,7 @@ function shortened(given: unknown, longest: number): string | undefined {
 	if (typeof given !== "string") return undefined;
 	const text = given
 		.slice(0, longest * 8)
-		.replace(/\p{C}+/gu, "")
+		.replace(/[\p{C}\u2028\u2029]+/gu, "")
 		.trim();
 	return [...text].slice(0, longest).join("").trim() || undefined;
 }

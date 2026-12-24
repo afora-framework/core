@@ -22,7 +22,7 @@ import {
 	UseCaseEntityNotFound,
 	UseCaseInvalidCredentials,
 } from "../../core/use-case/exceptions";
-import { useCasePluginOf } from "../../core/use-case/plugin";
+import { keepWrites, useCasePluginOf } from "../../core/use-case/plugin";
 import { isPlain } from "../../core/use-case/steps/references";
 import type {
 	UseCaseCompilation,
@@ -1240,11 +1240,8 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 			UseCaseInvalidCredentials,
 		);
 		recordVerifier(sessions, target, tokens.verifyRefresh);
-		return {
+		const compilation: UseCaseCompilation = {
 			...metaOf(target, options, "Refresh"),
-			// The end of a session whose refresh token was used again stands,
-			// though the refresh is refused.
-			keepsWrites: sessions !== undefined,
 			blueprint: ownInputOf(
 				fields(() => ({ refreshToken: StringProperty })),
 				["refreshToken"],
@@ -1312,6 +1309,9 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 				},
 			],
 		};
+		// The end of a session whose refresh token was used again stands, though
+		// the refresh is refused.
+		return sessions ? keepWrites(compilation) : compilation;
 	},
 });
 

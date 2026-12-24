@@ -96,17 +96,16 @@ export async function endSession(
  * an account as text, and the session of one with a number holds the number.
  */
 export function sessionsWhere(subject: unknown): {
-	readonly subject: { readonly in: readonly unknown[] };
+	readonly subject: unknown;
 } {
 	const text = String(subject);
 	const number = Number(text);
 	return {
-		subject: {
-			in:
-				/^[1-9]\d*$/.test(text) && Number.isSafeInteger(number)
-					? [text, number]
-					: [subject],
-		},
+		subject:
+			/^[1-9]\d*$/.test(text) && Number.isSafeInteger(number)
+				? { in: [text, number] }
+				: // As it is: a declared index serves an equality.
+					subject,
 	};
 }
 

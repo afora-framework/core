@@ -163,6 +163,14 @@ describe("the sessions of the caller in afora.json (#669)", () => {
 			(c) => delete c.useCases.Login.options.sessions,
 		],
 		[
+			"a claim ver beside a token version",
+			at("Login", "token"),
+			(c) => {
+				c.useCases.Login.options.token.claims = { ver: "name" };
+				c.useCases.Login.options.token.versionFrom = "sessionVersion";
+			},
+		],
+		[
 			"a claim sid beside sessions",
 			at("Login", "token"),
 			(c) => (c.useCases.Login.options.token.claims = { sid: "name" }),
