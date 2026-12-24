@@ -351,20 +351,25 @@ export function placeFormulas(
 		});
 	};
 
+	// Their author did not write these operations: none is open by silence.
+	const [silent, ...more] = useCases.filter(
+		({ name }) => checkedAccessOf(name) === undefined,
+	);
+	if (silent !== undefined) {
+		const { name, origin } = silent;
+		throw new InvalidFormula({
+			source,
+			details: {
+				reason: `nothing says who may call "${name}", which the formula "${origin.formula}" adds${more.length === 0 ? "" : ` (nor ${more.map((part) => `"${part.name}"`).join(", ")})`}: give the resource an entry for it in access, as { ${name}: { scopes: ["..."] } }, or { ${name}: { public: true } } if anyone may`,
+				withoutAccess: [name, ...more.map((part) => part.name)],
+			},
+		});
+	}
+
 	return {
 		useCases: useCases.map(({ name, origin, value }) => {
 			const { plugin, route } = value;
 			const options = optionsOf.get(name) ?? {};
-			const allowed = checkedAccessOf(name);
-			if (allowed === undefined) {
-				// Its author did not write this operation: it is never open by silence.
-				throw new InvalidFormula({
-					source,
-					details: {
-						reason: `nothing says who may call "${name}", which the formula "${origin.formula}" adds: give the resource an entry for it in access, as { ${name}: { scopes: ["..."] } }, or { ${name}: { public: true } } if anyone may`,
-					},
-				});
-			}
 			return {
 				name,
 				plugin,
@@ -372,7 +377,7 @@ export function placeFormulas(
 				...(route === undefined
 					? {}
 					: { route: { ...route, path: `${path}${route.path ?? ""}` } }),
-				access: allowed,
+				access: checkedAccessOf(name) as AccessDeclaration,
 				origin,
 			};
 		}),

@@ -103,6 +103,8 @@ afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
 afora schema check <file.ts>#App [--lock afora.lock.json]
 afora validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
 afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
 afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
 afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
 afora new package <name> --kind provider|sink|service|property [--dir path] [--license]
@@ -294,7 +296,7 @@ Compares the API of two versions, and says whether each change lets more callers
   - `weaker`: more callers, or more data, get through. An access that went from declared to public or to none; a lost scope, owner, verified email requirement, context key, tenant or limit (limits that count the same thing over different windows are told apart), or a looser limit; the option `owner`, `verified`, `attempts`, `sessions` or `team` of a standard use case removed; an operation added, or newly served, with no `access`; an output that no longer requires one; a repository that lost its `scope`; a role of a team that gained a scope; a key that is masked no longer, because it left `sensitive` or its property type no longer masks it.
   - `stronger`: fewer get through: the same, gained.
   - `neutral`: one of the changes listed below, which cannot open anything.
-  - `unknown`: **everything else**, so also every change the command does not know. It fails `--fail-on weaker`. An added or newly served operation is one, whatever its access, and so are an added or changed subscription, job or schedule, another `import`, a changed `provider`, `transaction`, `deletion`, `expires` or `context`, and a field a response or a view did not show.
+  - `unknown`: **everything else**, so also every change the command does not know. It fails `--fail-on weaker`. An added or newly served operation is one, whatever its access, and so are an added formula (told in one line with what it gives) and an added or changed subscription, job or schedule, another `import`, a changed `provider`, `transaction`, `deletion`, `expires` or `context`, and a field a response or a view did not show.
 - **What is `neutral`.** Only:
   - a `description`, `tags` or `deprecated` of a declaration, and the `title`, `version`, `description`, `info`, `servers` and `tags` of a sink (tags that make an operation newly served are `unknown`);
   - the errors a use case says it may throw, and an exception added or removed;
@@ -314,6 +316,35 @@ bunx afora diff base/afora.json afora.json --fail-on weaker
 ```
 
 See [Refuse weaker access in CI](recipes/api-diff.md).
+
+### afora add
+
+Experimental. Shows what a [standard formula](formulas.md#standard-formulas) would give an entity, then writes it in `afora.json` once you confirm.
+
+- **Arguments.** `<formula> --to <Entity>`, and the spec (`afora.json` by default).
+- **What it shows.** First, each operation that anyone may call (`OPEN`), that needs an access (`NEEDS AN ACCESS`), or that no command serves (`NOT SERVED`). Then the keys, the use cases with their route and who may call them, the standard operations it changes, indexes, events, jobs, subscriptions and views, each with the option it comes from when there is one; what [rows already stored](formulas.md#standard-formulas) lack; what else changes in the API, as `afora diff` tells it; and the lines that change in the file.
+- **`--access`.** Who may call each use case, by its name: `--access '{ "publish": { "scopes": ["editor"] } }'`. Nothing is written while one has none. A resource with one access for all of it is not changed: write one for each operation there first.
+- **`--options` and `--without`.** The options of the formula, as a JSON object, and the parts to leave out, separated by commas.
+- **`--dry` and `--yes`.** `--dry` never writes. In a terminal the command asks before it writes; elsewhere it writes only with `--yes`. The code comes from `afora generate`, which it does not run.
+- **An application in TypeScript** (`src/app.ts#App`). It prints what to write, and changes no file.
+- **`--format json`.** `{ "written", "formulas", "api", "issues", "valid", "edits" }`, with no question asked.
+- **Exit.** `0` written, or shown with `--dry`; `1` nothing was written, or the formula cannot be applied; `2` wrong usage.
+
+```bash
+bunx afora add publishable --to Post --access '{ "publish": { "scopes": ["editor"] }, "unpublish": { "scopes": ["editor"] } }' --dry
+```
+
+### afora explain
+
+Experimental. Lists each part of an entity, and of what serves it, with where it comes from: written here, a plugin, a resource, or a formula with its version and option.
+
+- **Arguments.** `<Entity>`, and the spec or `<file.ts>#App`.
+- **`--format`.** `text` (the default) or `json`, `{ "entity", "parts": [{ "kind", "name", "from", "detail" }] }`.
+- **Exit.** `0` listed; `1` the spec is not valid or has no such entity; `2` wrong usage.
+
+```bash
+bunx afora explain Post
+```
 
 ### afora env
 

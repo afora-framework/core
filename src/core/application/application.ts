@@ -1721,9 +1721,15 @@ function describeRegistry(
 	const originOf = (UseCase: AnyUseCaseClass): { origin?: FormulaOrigin } => {
 		const formula =
 			useCaseOriginOf(UseCase)?.formula ?? formulaAddingTo(UseCase);
-		return formula === undefined
-			? {}
-			: { origin: { formula: formula.formula, version: formula.version } };
+		if (formula === undefined) return {};
+		const { formula: name, version, option } = formula;
+		return {
+			origin: {
+				formula: name,
+				version,
+				...(option === undefined ? {} : { option }),
+			},
+		};
 	};
 	/** The resources of a command over entities with formulas, by repository. */
 	const describeResources = (

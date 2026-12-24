@@ -605,7 +605,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type FormulaOptionsOf<Entity, Operation> = Entity extends { readonly [EntityFormulas]: infer Applied extends readonly FormulaEntry[]; } ? [ AddedArgument<Applied[number], Operation> ] extends [ never ] ? never : AddedArgument<Applied[number], Operation> extends (added: infer Options) => void ? Options : never : never;",
   ],
   "(internal) FormulaOrigin": [
-    "export interface FormulaOrigin { readonly formula: string; readonly version: string; }",
+    "export interface FormulaOrigin { readonly formula: string; readonly version: string; readonly option?: string; }",
   ],
   "(internal) FormulaParts": [
     "export interface FormulaParts { readonly useCases?: Readonly<Record<string, FormulaUseCase>>; readonly operations?: { readonly [Operation in FormulaOperation | FormulaChange]?: Readonly<Record<string, unknown>>; }; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly events?: (entity: FormulaEntity) => EntityEvents; readonly jobs?: Readonly<Record<string, Omit<JobSettings, "run"> & { readonly run: string; }>>; readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>; readonly views?: Readonly<Record<string, (entity: FormulaEntity) => AnyBlueprint>>; }",
@@ -4793,7 +4793,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type FormulaOperation = "create" | "get" | "list" | "update" | "delete";",
   ],
   "(internal) FormulaOrigin": [
-    "export interface FormulaOrigin { readonly formula: string; readonly version: string; }",
+    "export interface FormulaOrigin { readonly formula: string; readonly version: string; readonly option?: string; }",
   ],
   "(internal) FormulaParts": [
     "export interface FormulaParts { readonly useCases?: Readonly<Record<string, FormulaUseCase>>; readonly operations?: { readonly [Operation in FormulaOperation | FormulaChange]?: Readonly<Record<string, unknown>>; }; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly events?: (entity: FormulaEntity) => EntityEvents; readonly jobs?: Readonly<Record<string, Omit<JobSettings, "run"> & { readonly run: string; }>>; readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>; readonly views?: Readonly<Record<string, (entity: FormulaEntity) => AnyBlueprint>>; }",
@@ -7097,7 +7097,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type FormulaOptionValues<Options> = { readonly [Name in Exclude<keyof Options, OptionalOption<Options>>]: OptionValue<Options[Name]>; } & { readonly [Name in OptionalOption<Options>]?: OptionValue<Options[Name]>; };",
   ],
   "FormulaOrigin": [
-    "export interface FormulaOrigin { readonly formula: string; readonly version: string; }",
+    "export interface FormulaOrigin { readonly formula: string; readonly version: string; readonly option?: string; }",
   ],
   "FormulaPart": [
     "export type FormulaPart = { readonly [PartKind in keyof FormulaPartValues]: { readonly kind: PartKind; readonly name: string; readonly origin: FormulaOrigin; readonly kept: boolean; readonly value: FormulaPartValues[PartKind]; }; }[keyof FormulaPartValues];",
@@ -7166,7 +7166,7 @@ exports[`experimental entry (not contract) 1`] = `
     "InvalidDeliveryRequest: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
   "InvalidFormula": [
-    "InvalidFormula: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+    "InvalidFormula: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; readonly withoutAccess?: readonly string[]; }>",
   ],
   "InvalidFormulaOption": [
     "InvalidFormulaOption: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly option: string; readonly reason: string; }>",
@@ -8565,7 +8565,7 @@ exports[`testing entry (contract) 1`] = `
     "export type FormulaOperation = "create" | "get" | "list" | "update" | "delete";",
   ],
   "(internal) FormulaOrigin": [
-    "export interface FormulaOrigin { readonly formula: string; readonly version: string; }",
+    "export interface FormulaOrigin { readonly formula: string; readonly version: string; readonly option?: string; }",
   ],
   "(internal) FormulaParts": [
     "export interface FormulaParts { readonly useCases?: Readonly<Record<string, FormulaUseCase>>; readonly operations?: { readonly [Operation in FormulaOperation | FormulaChange]?: Readonly<Record<string, unknown>>; }; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly events?: (entity: FormulaEntity) => EntityEvents; readonly jobs?: Readonly<Record<string, Omit<JobSettings, "run"> & { readonly run: string; }>>; readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>; readonly views?: Readonly<Record<string, (entity: FormulaEntity) => AnyBlueprint>>; }",

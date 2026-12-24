@@ -220,7 +220,7 @@ async function writeDraft(args: Json, project: Project): Promise<unknown> {
 			...(left.length > 0 ? { left } : {}),
 			...(source === "app" ? FROM_APP : {}),
 		},
-		{ before: spec },
+		{ before: spec, dry: args.dry === true },
 	);
 	return withGeneration(project, file, saved, args.generate);
 }
@@ -271,7 +271,7 @@ async function writePatch(args: Json, project: Project): Promise<unknown> {
 		file,
 		next,
 		{ action: "patched", ...(source === "app" ? FROM_APP : {}) },
-		{ before: spec, accept },
+		{ before: spec, accept, dry: args.dry === true },
 	);
 	return withGeneration(project, file, saved, args.generate);
 }
@@ -325,6 +325,7 @@ export const aforaSpecUpsertTool: ToolDefinition = {
 				description: "Over the draft: { kind, name, declaration }.",
 			},
 			spec: { type: "string", description: SPEC_PATH_DESCRIPTION },
+			dry: { type: "boolean", description: "Answer only, write nothing." },
 			generate: GENERATE_INPUT,
 		},
 		additionalProperties: false,
@@ -332,6 +333,9 @@ export const aforaSpecUpsertTool: ToolDefinition = {
 	readOnly: false,
 	async handle(args, project) {
 		checkGenerate(args.generate);
+		if (args.dry !== undefined && typeof args.dry !== "boolean") {
+			throw new ToolError("`dry` must be a boolean.");
+		}
 		if (args.draft === undefined) {
 			for (const key of ["answers", "upserts", "replace"]) {
 				if (args[key] !== undefined) {
@@ -360,7 +364,7 @@ export const aforaSpecUpsertTool: ToolDefinition = {
 				name,
 				...(source === "app" ? FROM_APP : {}),
 			},
-			{ before: spec },
+			{ before: spec, dry: args.dry === true },
 		);
 		return withGeneration(project, file, saved, args.generate);
 	},

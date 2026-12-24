@@ -6,6 +6,8 @@
  */
 import { completeSpec } from "./complete";
 import { selectedBy } from "./derive";
+import { givenPartsOf } from "./formula-parts";
+import { expansionOf } from "./formulas";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { type Field, parseFields } from "./model";
 import { type Scope, scopeOf } from "./scope";
@@ -96,6 +98,10 @@ interface Model {
 	readonly scope?: Scope;
 	/** The `formulas` each entity was written with. */
 	readonly formulas: Data;
+	/** What those formulas gave. */
+	readonly given: GivenByFormulas;
+	/** Whether each resource was read, so that its operations say all of it. */
+	readonly served: boolean;
 	readonly root: Data;
 	readonly operations: ReadonlyMap<string, Operation>;
 }
@@ -129,10 +135,12 @@ function modelOf(side: ApiDiffSide, options: CodegenOptions): Model {
 		throw new TypeError("expected a spec or a describe() output, an object");
 	}
 	let root: Data = side.value;
+	let complete: object | undefined;
 	const kind = "version" in root ? "spec" : "description";
 	if (kind === "spec") {
-		const complete = completeSpec(root, side.extended, options);
-		root = merged(complete.spec as unknown as Data, complete.extended);
+		const { spec, extended } = completeSpec(root, side.extended, options);
+		complete = spec as object;
+		root = merged(spec as unknown as Data, extended);
 	} else if (!isData(root.useCases) || !isData(root.commands)) {
 		throw new TypeError(
 			'expected a spec (with "version") or a describe() output (with "useCases" and "commands")',
@@ -193,7 +201,100 @@ function modelOf(side: ApiDiffSide, options: CodegenOptions): Model {
 		}
 	}
 	const scope = kind === "spec" ? scopeOf({ ...root }, {}, []) : undefined;
-	return { kind, root, operations, formulas, ...(scope ? { scope } : {}) };
+	return {
+		kind,
+		root,
+		operations,
+		formulas,
+		served: complete === undefined || !expansionOf(complete)?.issues.length,
+		given: kind === "spec" ? givenInSpec(complete) : givenInDescription(root),
+		...(scope ? { scope } : {}),
+	};
+}
+
+/** What the formula `formula` of `entity` gave, by `"<Entity>.<formula>"`. */
+class GivenByFormulas {
+	/** The names of its keys and of its operations. */
+	readonly parts = new Map<string, Set<string>>();
+	/** The record plugins formulas gave each entity. */
+	readonly plugins = new Map<string, Set<string>>();
+
+	private static into(
+		map: Map<string, Set<string>>,
+		at: string,
+		name: string,
+	): void {
+		map.set(at, (map.get(at) ?? new Set()).add(name));
+	}
+
+	part(entity: string, formula: unknown, name: string): void {
+		GivenByFormulas.into(this.parts, `${entity}.${String(formula)}`, name);
+	}
+
+	plugin(entity: string, name: string): void {
+		GivenByFormulas.into(this.plugins, entity, name);
+	}
+}
+
+function givenInSpec(complete: object | undefined): GivenByFormulas {
+	const given = new GivenByFormulas();
+	if (complete === undefined) return given;
+	for (const [entity, plan] of expansionOf(complete)?.plans ?? []) {
+		for (const plugin of Object.keys(plan.plugins)) {
+			given.plugin(entity, plugin);
+		}
+		for (const { name, origin } of givenPartsOf(complete, entity)) {
+			given.part(entity, origin.formula, name);
+		}
+	}
+	return given;
+}
+
+function givenInDescription(root: Data): GivenByFormulas {
+	const given = new GivenByFormulas();
+	for (const [entity, declared] of Object.entries(data(root.entities))) {
+		for (const plugin of list(data(declared).plugins)) {
+			const { name, origin, keys } = data(plugin);
+			if (origin === undefined) continue;
+			given.plugin(entity, String(name));
+			for (const key of list(keys)) {
+				given.part(entity, data(origin).formula, String(key));
+			}
+		}
+	}
+	for (const [command, declared] of Object.entries(data(root.commands))) {
+		for (const [operation, held] of Object.entries(
+			data(data(declared).operations),
+		)) {
+			const { origin, generic } = data(
+				data(root.useCases)[String(data(held).ref)],
+			);
+			if (origin === undefined) continue;
+			const { entity } = data(
+				data(root.repositories)[String(data(generic).repository)],
+			);
+			given.part(
+				String(entity),
+				data(origin).formula,
+				`${command}.${operation}`,
+			);
+		}
+	}
+	return given;
+}
+
+/**
+ * An entity without its formulas and the record plugins they gave it, which
+ * are told with each formula.
+ */
+function withoutFormulas(model: Model, name: string, entity: unknown): unknown {
+	if (!isData(entity)) return entity;
+	const { formulas: _, plugins, ...rest } = entity;
+	const given = model.given.plugins.get(name);
+	const own = list(plugins).filter(
+		(plugin) => !given?.has(String(data(plugin).name ?? plugin)),
+	);
+	return own.length === 0 ? rest : { ...rest, plugins: own };
 }
 
 /** A stage of `describe()` as a spec writes it, for `selectedBy`. */
@@ -1007,7 +1108,12 @@ function compareFields(before: Model, after: Model, report: Report) {
 }
 
 /** A formula may restrict what its operations do, so one that goes or changes is not ranked. */
-function compareFormulas(before: Data, after: Data, report: Report) {
+function compareFormulas(
+	before: Data,
+	after: Data,
+	given: GivenByFormulas,
+	report: Report,
+) {
 	const entries = (value: unknown) =>
 		new Map(
 			list(value).map((entry) => [
@@ -1018,6 +1124,17 @@ function compareFormulas(before: Data, after: Data, report: Report) {
 	for (const entity of keysOf(before, after)) {
 		const old = entries(before[entity]);
 		const next = entries(after[entity]);
+		for (const [name] of next) {
+			if (old.has(name)) continue;
+			const parts = [...(given.parts.get(`${entity}.${name}`) ?? [])];
+			report(
+				"unknown",
+				"added",
+				"declaration",
+				`entities.${entity}.formulas.${name}`,
+				`formula added${parts.length === 0 ? "" : `: it gives ${parts.join(", ")}`}`,
+			);
+		}
 		for (const [name, entry] of old) {
 			const name_ = `entities.${entity}.formulas.${name}`;
 			if (!next.has(name)) {
@@ -1107,8 +1224,12 @@ function compareDeclarations(before: Model, after: Model, report: Report) {
 			continue;
 		}
 		for (const name of keysOf(data(old), data(next))) {
-			const a = data(old)[name];
-			const b = data(next)[name];
+			let a = data(old)[name];
+			let b = data(next)[name];
+			if (section === "entities" && a !== undefined && b !== undefined) {
+				a = withoutFormulas(before, name, a);
+				b = withoutFormulas(after, name, b);
+			}
 			if (same(a, b)) continue;
 			const type =
 				a === undefined ? "added" : b === undefined ? "removed" : "changed";
@@ -1135,8 +1256,14 @@ function compareDeclarations(before: Model, after: Model, report: Report) {
 	for (const name of keysOf(commands, others)) {
 		if (commands[name] === undefined || others[name] === undefined) continue;
 		const rest = (command: unknown) => {
-			const { useCases: _, operations: __, ...more } = data(bare(command));
-			return more;
+			const {
+				useCases: _,
+				operations: __,
+				resources,
+				...more
+			} = data(bare(command));
+			// Each operation of a resource was compared on its own.
+			return before.served && after.served ? more : { ...more, resources };
 		};
 		const a = rest(commands[name]);
 		const b = rest(others[name]);
@@ -1215,7 +1342,7 @@ export function diffApi(
 	);
 	compareTeams(data(old.root.teams), data(next.root.teams), report);
 	compareFields(old, next, report);
-	compareFormulas(old.formulas, next.formulas, report);
+	compareFormulas(old.formulas, next.formulas, next.given, report);
 	compareDeclarations(old, next, report);
 	changes.sort(
 		(a, b) =>

@@ -70,7 +70,7 @@ class Post extends entityOf(
 ) {}
 ```
 
-In a database with columns, add the column and fill it before the version that requires it runs. The other standard formulas add only optional keys, which an old row may lack. See [Schema evolution](schema-evolution.md).
+In a database with columns, add the column with a migration of your own, and fill it, before the version that requires it runs: `app.migrate` does not add the column of a record plugin, and refuses a table that lacks it. The other standard formulas add only optional keys, which an old row may lack, and need their column too. See [Schema evolution](schema-evolution.md).
 
 ### `publishable`, `archivable` and `taggable`
 
@@ -693,6 +693,16 @@ const accounts = formulaOf("accounts", {
 
 Without the entry, the formula is refused with `FormulaSensitiveKey`. The check covers its options that name keys, its record plugins, its indexes, jobs, subscriptions and views, also one a view shows under another name, and the options of its use cases and operations. It cannot read code: a `run` function, a plugin of your own or the `from` of an event may use a sensitive key without the formula saying so. Nor does it see an option of a use case named after the key, or a parameter of a route.
 
-## Seeing what a formula gave
+## Seeing what a formula gives
 
-`formulasOf(Post)` lists the formulas of an entity. `app.describe()` lists them under `entities.Post.formulas`, and gives an `origin` (`{ formula, version }`) to each record plugin, event, index, use case, job, subscription and view that comes from one. A standard operation has the `origin` of the first formula that added options to it. `commands.Blog.resources` has the `resourceOf` calls over entities with formulas. An application without formulas has none of these keys.
+**Before.** [`afora add`](cli.md#afora-add) shows what a standard formula would give an entity, and writes it only when you confirm. What anyone may call, and what still needs an access, comes first:
+
+```bash
+bunx afora add publishable --to Post --dry
+```
+
+`afora_spec_upsert` of `@afora/mcp` answers the same list under `formulas` for each write that adds a formula, and with `dry: true` writes nothing.
+
+**After.** [`afora explain Post`](cli.md#afora-explain) lists each part of the entity, and of what serves it, with where it comes from. The generated code has a comment beside `formulas`, and beside each resource, with what each formula gives. [`afora diff`](cli.md#afora-diff) tells an added formula in one line, then the operations it adds or changes.
+
+`formulasOf(Post)` lists the formulas of an entity. `app.describe()` lists them under `entities.Post.formulas`, and gives an `origin` (`{ formula, version, option? }`) to each record plugin, event, index, use case, job, subscription and view that comes from one; `option` is the option of the formula that gave the part, when one did. A standard operation has the `origin` of the first formula that added options to it. `commands.Blog.resources` has the `resourceOf` calls over entities with formulas. An application without formulas has none of these keys.

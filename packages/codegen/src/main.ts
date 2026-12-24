@@ -30,6 +30,7 @@ import {
 import { discoverCatalog, mergeCatalogs, replacedLine } from "./discover";
 import { ENV_FORMATS, environmentText, environmentVariablesOf } from "./env";
 import { extractSpec } from "./extract";
+import { addCommand, explainCommand } from "./formula-command";
 import { generate, InvalidSpecError } from "./generate";
 import {
 	AGENT_FILES,
@@ -112,6 +113,14 @@ Usage:
                                                     server serves (to src/client, or --out)
   afora-codegen diff <old> <new> [--fail-on weaker|any] [--format text|json]
                                                     compare the API of two specs or two describe() outputs
+  afora-codegen add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+                                                    show what a standard formula gives an entity
+                                                    (keys, use cases, who may call them, stored
+                                                    rows), then write it once confirmed, or with
+                                                    --yes; with --dry, only show it
+  afora-codegen explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+                                                    list each part of an entity and where it
+                                                    comes from
   afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
   afora-codegen env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
@@ -1067,6 +1076,8 @@ export interface MainOptions {
 	 * show `check` and `generate` in a terminal, or as one JSON document.
 	 */
 	readonly reporter?: Reporter;
+	/** Asks a person before `add` writes; without it, `add` writes only with `--yes`. */
+	readonly confirm?: (question: string) => Promise<boolean>;
 }
 
 /** The clients `init` sets up, and those a directory tells, for a prompt that picks one. */
@@ -1231,6 +1242,23 @@ export async function main(
 		if (command === "validators") return await validators(args);
 		if (command === "diagram") return await diagram(args);
 		if (command === "diff") return await diff(args);
+		if (command === "add" || command === "explain") {
+			const run = command === "add" ? addCommand : explainCommand;
+			return await run(args, {
+				bin,
+				usage,
+				flag,
+				say,
+				warn,
+				report,
+				print: (text) =>
+					reporter({ kind: "line", stream: "out", text, raw: true }),
+				catalogs: catalogOptions,
+				imports: importFlags,
+				application: loadApplication,
+				...(options.confirm ? { confirm: options.confirm } : {}),
+			});
+		}
 		if (command === "client") return await client(args);
 		if (command === "init") return await init(args);
 		if (command === "extract") {

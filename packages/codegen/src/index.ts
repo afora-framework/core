@@ -58,6 +58,15 @@ export {
 } from "./discover";
 export { type EnvironmentVariable, environmentVariablesOf } from "./env";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
+export {
+	type ExplainedPart,
+	explainEntity,
+	type FormulaPreview,
+	type FormulasPreview,
+	type PreviewPart,
+	previewFormulas,
+	previewText,
+} from "./formula-preview";
 export { writableSpec } from "./formulas";
 export {
 	BANNER,
