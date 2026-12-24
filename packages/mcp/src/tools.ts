@@ -36,4 +36,11 @@ export const tools: readonly ToolDefinition[] = [
 	aforaDiagramTool,
 	aforaExtractTool,
 	aforaDocsTool,
-].map((tool) => (tool.readOnly ? tool : takingTurns(tool)));
+].map((tool) =>
+	tool.readOnly
+		? tool
+		: takingTurns(
+				tool,
+				(args) => tool.name !== "afora_generate" || args.dryRun !== true,
+			),
+);

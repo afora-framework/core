@@ -123,7 +123,8 @@ const HANDLING: Record<string, string> = {
 	InvalidRepositoryIncrement: INPUT,
 	InvalidRepositoryQuery:
 		"Fix the query: only declared keys, a supported ordering and pagination. When the query comes from a caller, validate it first.",
-	InvalidSchemaMigration: DECLARATION,
+	InvalidSchemaMigration:
+		"Fix the options or the declaration. For a row that kept changing, run `app.migrate` again: it goes on with the rows left.",
 	InvalidStoredSchemaVersion:
 		"A row written by newer code, or a broken `upgrade` step: deploy the newer code, or fix the step.",
 	InvalidUseCaseDeclaration: DECLARATION,

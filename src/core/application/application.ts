@@ -189,14 +189,15 @@ import { schemaLockOf, schemaLockProblemsOf } from "./schema";
 import {
 	checkCapabilities,
 	checkTransactions,
+	closeAll,
 	deferredEnvironments,
 	deferredProvider,
 	isDeferredProvider,
 	isLogFactory,
 	isProviderFactory,
 	type LogFactory,
+	releaseProvider,
 	startDeferred,
-	stopProvider,
 } from "./start";
 import {
 	type ApplicationSubscriptions,
@@ -2518,7 +2519,7 @@ export function applicationOf<
 					logger,
 					tracer,
 					runtime,
-					isStopping: () => stopping !== undefined,
+					isStopping: () => stops > 0 && (holding > 0 || !started),
 				});
 	const context: ApplicationContext = Object.freeze({
 		name,
@@ -2535,8 +2536,10 @@ export function applicationOf<
 	}) as ApplicationContext;
 
 	let starting: Promise<unknown> | undefined;
-	/** Resolves once every `stop()` under way ended, however it did. */
+	/** Resolves once every `stop()` under way let go of what a start made. */
 	let stopping: Promise<unknown> | undefined;
+	/** The `stop()` calls that have not let go yet, and those that have not ended. */
+	let holding = 0;
 	let stops = 0;
 	let started = false;
 	// In strict mode, ends the check of writes once it stops.
@@ -2633,30 +2636,44 @@ export function applicationOf<
 		started = true;
 	};
 
+	/** Undoes what a start made, at once, and gives what closes its providers. */
+	const letGo = (): (() => Promise<void>)[] => {
+		started = false;
+		leaveStrict?.();
+		leaveStrict = undefined;
+		if (startedApplication() === application) setStartedApplication(undefined);
+		return allProviders.map(releaseProvider);
+	};
+	/** Forgets the log made on start, unless another start came after. */
+	const forgetLog = () => {
+		if (isLogFactory(declaredLog) && starting === undefined)
+			log?.set(undefined);
+	};
+
 	const stopApplication = async (
 		wasStarting: Promise<unknown> | undefined,
 		end: () => void,
 	) => {
 		try {
-			// First, while the providers it marks its deliveries in are open.
-			if (delivery !== undefined) await deliveries.stop();
-			started = false;
-			if (wasStarting) {
-				await wasStarting.catch(() => undefined);
-				// What it set when it ended, after this stop was asked for.
+			let closes: (() => Promise<void>)[] = [];
+			let settings: NonNullable<typeof log>["settings"];
+			try {
+				// First, while the providers it marks its deliveries in are open.
+				if (delivery !== undefined) await deliveries.stop();
 				started = false;
+				if (wasStarting) await wasStarting.catch(() => undefined);
+				closes = letGo();
+				// Those of a start that comes while the providers close are its own.
+				settings = log?.settings;
+			} finally {
+				if (--holding === 0) stopping = undefined;
+				end();
 			}
-			leaveStrict?.();
-			leaveStrict = undefined;
-			if (startedApplication() === application)
-				setStartedApplication(undefined);
-			for (const instance of allProviders) await stopProvider(instance);
-			await log?.flush();
-			if (isLogFactory(declaredLog)) log?.set(undefined);
+			await closeAll(closes);
+			await log?.flush(settings);
+			forgetLog();
 		} finally {
-			// Before its promise settles, so that who awaited it finds it ended.
-			if (--stops === 0) stopping = undefined;
-			end();
+			stops--;
 		}
 	};
 
@@ -2970,7 +2987,7 @@ export function applicationOf<
 			if (starting !== undefined) return starting;
 			const before = stopping;
 			const own: Promise<unknown> = (async () => {
-				// What it makes would be closed by a stop that has not ended.
+				// A stop would let go of what this start makes.
 				if (before !== undefined) await before;
 				if (register) {
 					const current = startedApplication();
@@ -3002,12 +3019,13 @@ export function applicationOf<
 			})().then(
 				() => application,
 				async (error: unknown) => {
+					const closes = allProviders
+						.filter(isDeferredProvider)
+						.map(releaseProvider);
 					// Unless a stop took its place, and another start came after.
 					if (starting === own) starting = undefined;
-					for (const instance of allProviders) {
-						if (isDeferredProvider(instance)) await stopProvider(instance);
-					}
-					if (isLogFactory(declaredLog)) log?.set(undefined);
+					await closeAll(closes);
+					forgetLog();
 					throw error;
 				},
 			);
@@ -3019,6 +3037,7 @@ export function applicationOf<
 			const wasStarting = starting;
 			starting = undefined;
 			stops++;
+			holding++;
 			// Not made of the promise it returns: a failure that nobody awaits
 			// stays an unhandled rejection.
 			let end = () => {};
