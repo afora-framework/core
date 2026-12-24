@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- `afora_project` gives the `payloads` of an entity: the events that carry one, with its blueprint or its keys (#417).
 - `afora_diff`: what changed in the API since an older spec of the project, read-only (#273).
 
 ## 27.2.0-beta.4 — 2026-12-22

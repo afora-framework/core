@@ -43,7 +43,8 @@ export function publishingProblem(
 
 /**
  * What a publisher is given for `event` of a call: its topic and the event as
- * JSON. `entity` is the entity as it is now, unless given.
+ * JSON. `entity` is the entity as it is now, unless given; an event with a
+ * payload has that instead, and `null` as its entity.
  */
 export function publishedOf(
 	event: EntityEvent,
@@ -52,7 +53,12 @@ export function publishedOf(
 	entity: JsonValue = entityJsonOf(event),
 ): PublishPayload {
 	const commandName = command.commandName;
-	const id = (entity as { id?: unknown } | null)?.id;
+	const { payload } = event;
+	const id = (
+		(payload === undefined ? entity : event.entity) as {
+			id?: unknown;
+		} | null
+	)?.id;
 	const values: Readonly<Record<string, string>> = {
 		event: event.name,
 		command: commandName,
@@ -69,6 +75,7 @@ export function publishedOf(
 			command: commandName,
 			operation,
 			entity,
+			...(payload === undefined ? {} : { payload }),
 		}),
 	};
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- An event of an entity takes `payload` and `from` in `afora.json`: checked (`invalid_event_payload`), generated and extracted back. `$event` of a subscription is checked against the payload (#417).
 - `afora-codegen diff` and `diffApi`: what changed in the API between two specs or two `describe()` outputs, and whether each change weakens access (#273).
 
 ## 27.2.0-beta.4 — 2026-12-22

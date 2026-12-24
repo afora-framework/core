@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Events
+
+- `eventOf(name, Entity, { payload, from, handler })` declares what an event carries: a blueprint, filled from the entity by key, by path or by a function. The payload is made and validated when the event is emitted, and one that does not fit throws `InvalidEventPayload`. `publishEvents` and `outboxEvents` send it as `payload`, with `entity: null`, and `$event` of a subscription reads it. `describe()`, `afora.json` and `afora_project` show it. An event without a payload is as before, and one stored before its payload was declared is still delivered. See [The payload of an event](docs/entities.md#the-payload-of-an-event) (#417).
+
 ### Comparing two versions of an API (#273)
 
 - `afora diff <old> <new>` and `afora-codegen diff`: what changed between two specs or two `describe()` outputs, and whether each change lets more callers through. `--fail-on weaker` fails a build on a weaker access, and on one that cannot be ranked. `diffApi` is exported by `@afora/codegen`. See [afora diff](docs/cli.md#afora-diff).
