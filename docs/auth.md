@@ -778,7 +778,7 @@ export const Api = outputOf({
 - **Give `sessions` to `changePassword` and `passwordResetFinish`** when a person can see their sessions: the repository then needs `findMany` and `delete`. With `token.versionFrom` as well, a login with the old password that is in progress meanwhile is refused at its first refresh; without it, that session stays.
 - **An access token issued before lives until it expires,** 15 minutes by default, whatever ended its session. [`auth.check`](#checking-the-token-on-each-request) compares the token version, so it stops at once what a new password ended, and does not see that one session was revoked. Keep `expiresIn` short.
 
-<!-- card: sessions-of-caller | keywords: sessions, devices, signed in, sign out everywhere, log out all, revoke, end session, active sessions, user agent, sessionList, sessionRevoke | names: Device=entity, Devices=repository, Sessions=useCase, EndSession=useCase, EndSessions=useCase -->
+<!-- card: signed-in-devices | keywords: devices, signed in, sign out everywhere, log out all, revoke, end session, user agent, sessionList, sessionRevoke | names: Device=entity, Devices=repository, Sessions=useCase, EndSession=useCase, EndSessions=useCase -->
 Give `login`, `refresh` and `logout` `"sessions": "Devices"` and a `token` with `refresh`. Input of `EndSessions`: `{ "keepCurrent"?: true }`.
 
 ```json afora:partial
