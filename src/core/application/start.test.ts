@@ -335,34 +335,43 @@ describe("providerFrom", () => {
 		expect(await base.repositories.Notes.count()).toBe(1);
 	});
 
-	test("a start during the stop starts again, with a provider of its own (#484)", async () => {
+	/** An application whose providers log when made and closed; `gate` holds back the first of each. */
+	const loggedApp = (
+		gate: { made?: Promise<unknown>; closed?: Promise<unknown> } = {},
+	) => {
 		const log: string[] = [];
-		const closing = Promise.withResolvers<void>();
 		let count = 0;
 		const app = applicationOf({
-			name: "again",
+			name: "logged",
 			entities: { Note },
 			repositories: { Notes },
-			provider: providerFrom([], () => {
+			provider: providerFrom([], async () => {
 				const name = ++count;
+				if (name === 1) await gate.made;
 				log.push(`made ${name}`);
 				return {
 					...inMemoryProvider(),
 					close: async () => {
-						if (name === 1) await closing.promise;
+						if (name === 1) await gate.closed;
 						log.push(`closed ${name}`);
 					},
 				};
 			}),
 		});
+		return { app, log };
+	};
+
+	test("a start during the stop starts again, with a provider of its own", async () => {
+		const closing = Promise.withResolvers<void>();
+		const { app, log } = loggedApp({ closed: closing.promise });
 		await app.start();
-		const first = app.stop();
+		const stop = app.stop();
 		const again = app.start();
 		expect(app.start()).toBe(again);
 		await again;
 		expect(log).toEqual(["made 1", "made 2"]);
 		closing.resolve();
-		await first;
+		await stop;
 		expect(log).toEqual(["made 1", "made 2", "closed 1"]);
 		expect(app.started).toBe(true);
 		await app.repositories.Notes.create({ name: "a" });
@@ -469,6 +478,42 @@ describe("providerFrom", () => {
 		expect(flushed).toEqual([1, 2]);
 	});
 
+	test("a stop during the start ends it", async () => {
+		const making = Promise.withResolvers<void>();
+		const { app, log } = loggedApp({ made: making.promise });
+		const start = app.start();
+		const stop = app.stop();
+		making.resolve();
+		await Promise.all([start, stop]);
+		expect(app.started).toBe(false);
+		expect(log).toEqual(["made 1", "closed 1"]);
+		await expect(app.repositories.Notes.count()).rejects.toThrow(
+			ApplicationNotStarted,
+		);
+	});
+
+	test("several starts and stops at once end as the last one asked", async () => {
+		const { app, log } = loggedApp();
+		const open = () =>
+			log.filter((line) => line.startsWith("made")).length -
+			log.filter((line) => line.startsWith("closed")).length;
+		await app.start();
+		await Promise.all([
+			app.stop(),
+			app.stop(),
+			app.start(),
+			app.start(),
+			app.stop(),
+			app.start(),
+		]);
+		expect(app.started).toBe(true);
+		expect(open()).toBe(1);
+		await app.repositories.Notes.create({ name: "a" });
+		await Promise.all([app.stop(), app.start(), app.stop(), app.stop()]);
+		expect(app.started).toBe(false);
+		expect(open()).toBe(0);
+	});
+
 	test("a start that fails leaves the one after it alone", async () => {
 		let count = 0;
 		const app = applicationOf({
@@ -520,7 +565,7 @@ describe("providerFrom", () => {
 		);
 	});
 
-	test("a start after a stop that failed starts (#484)", async () => {
+	test("a start after a stop that failed starts", async () => {
 		let closes = 0;
 		const app = applicationOf({
 			name: "failing",
@@ -532,9 +577,9 @@ describe("providerFrom", () => {
 			},
 		});
 		await app.start();
-		const stopping = app.stop();
+		const stop = app.stop();
 		const again = app.start();
-		await expect(stopping).rejects.toThrow("cannot close");
+		await expect(stop).rejects.toThrow("cannot close");
 		await again;
 		expect(app.started).toBe(true);
 		await app.stop();
