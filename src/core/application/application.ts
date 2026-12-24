@@ -2918,6 +2918,7 @@ export function applicationOf<
 					tracer,
 					runtime,
 					isStopping: () => stops > 0 && (holding > 0 || !started),
+					checkReady: () => checkFormulaDeclarations(name, formulaParts),
 				});
 	const context: ApplicationContext = Object.freeze({
 		name,

@@ -107,7 +107,7 @@ Site.operations; // publish, unpublish, publishNote, unpublishNote
 
 `access` still names each operation as the resource does. Passing the use case on under another key by hand, `publishNote: publish`, is the same.
 
-**Jobs and subscriptions** run a use case of the formula, so one command of the application has to serve it, and only one. An application that no command serves yet can be declared, for another one that `extends` it to serve; `start()` refuses it.
+**Jobs and subscriptions** run a use case of the formula, so one command of the application has to serve it, and only one. An application that no command serves yet can be declared, for another one that `extends` it to serve; `start()`, `deliveries.drain()` and `deliveries.start()` refuse it. Two applications that each serve the same job of one they both extend cannot be extended together, as with any job declared twice.
 
 ## Leaving a part out
 
@@ -177,7 +177,7 @@ new Note({ body: "Hi" }).pin().pinned; // true
 formulasOf(Note); // [{ name: "pinnable", version: "1.0.0" }]
 ```
 
-- **Use cases.** Each is `{ plugin, options?, route?, access? }`. `plugin` is one made by `useCasePluginOf`, or the name of one the command has, as `"publish"`: a name brings no use case into a bundle that only has the entity. The `path` of `route` comes after that of the resource. A use case cannot take the name of an operation of `resourceOf`, nor of a key of `access`.
+- **Use cases.** Each is `{ plugin, options?, route?, access? }`. `plugin` is one made by `useCasePluginOf`, or the name of one the command has, as `"publish"`: a name brings no use case into a bundle that only has the entity. The `path` of `route` comes after that of the resource. A use case cannot take the name of an operation of `resourceOf`, nor of a key of `access`. One made by the plugin of a standard operation, such as a `listByTitle` made by `"list"`, has the options the formulas of the entity add to that operation, so the owner another formula asks for holds there too. Its own options win over those of its own formula. One that it and another formula both set is `FormulaConflict`.
 - **Operations.** `operations: { create: { ... } }` adds options to a standard operation. The resource decides its `route` and `name`. The types of the operation follow the options, as for one written by hand; where the type of the formula does not tell them, its input is not checked by TypeScript, only when it runs.
 - **Events and views** are functions of the class of the entity, since they name it.
 - **Names.** Each part has a name of its own in the formula, whatever its kind, so that `without` can tell it. `keeps` lists those `without` may not drop, each a part the formula gives every entity it is applied to.
