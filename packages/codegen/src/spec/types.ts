@@ -253,10 +253,21 @@ export type EntityExpiresSpec =
 	  }
 	| { readonly at: string };
 
-/** An event of an entity: its name, with the handler written by hand when it has one. */
+/** An event of an entity: its name, with the handler written by hand and the payload when it has them. */
 export type EntityEventSpec =
 	| string
-	| { readonly name: string; readonly handler?: ImportRef };
+	| {
+			readonly name: string;
+			readonly handler?: ImportRef;
+			/** What the event carries in place of the entity whole: a blueprint, by name or in place. */
+			readonly payload?: BlueprintRefSpec;
+			/**
+			 * The key of the entity each key of the payload is copied from, or a
+			 * path inside an object: `{ postId: "id" }`. A key left out takes the
+			 * one of its own name.
+			 */
+			readonly from?: Readonly<Record<string, string>>;
+	  };
 
 /**
  * The events of an entity: those of each lifecycle cycle and, in `emits`,

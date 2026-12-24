@@ -18,6 +18,7 @@ import type {
 import { genericUseCase, stdProperty } from "./catalog";
 import { chainedWith } from "./chained-with";
 import { isEmailLink } from "./email-link";
+import { describedPayload } from "./event-payload";
 import { describedFormulas, isStdFormula } from "./formulas";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
@@ -815,16 +816,28 @@ export function extractSpec(
 						Object.entries(value.events).map(([cycle, list]) => [
 							cycle,
 							(list ?? []).map((event) =>
-								event.handler
+								event.handler || event.payload !== undefined
 									? {
 											name: event.name,
-											handler: {
-												import: importFor(
-													options.imports,
-													`entities.${name}.events.${event.name}`,
-													`The handler of the event "${event.name}" of the entity "${name}"`,
-												),
-											},
+											...describedPayload(
+												event.payload,
+												(fields) => extraction.json(fields),
+												() =>
+													new ExtractionError(
+														`The payload of the event "${event.name}" of the entity "${name}" is taken with a function, which a spec cannot hold, so it is not portable. Name the key of the entity each key is copied from ("from: { postId: "id" }"), or keep this entity in TypeScript.`,
+													),
+											),
+											...(event.handler
+												? {
+														handler: {
+															import: importFor(
+																options.imports,
+																`entities.${name}.events.${event.name}`,
+																`The handler of the event "${event.name}" of the entity "${name}"`,
+															),
+														},
+													}
+												: {}),
 										}
 									: event.name,
 							),

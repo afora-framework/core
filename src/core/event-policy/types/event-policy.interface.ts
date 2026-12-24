@@ -3,6 +3,7 @@ import type {
 	CommandEventInfo,
 	CommandTransactionInfo,
 } from "../../command/types/command.interface";
+import type { EventPayload } from "../../entity/event-payload";
 import type { JsonValue } from "../../json";
 import type { Kind } from "../../symbols/kind";
 
@@ -65,14 +66,23 @@ export interface IEventPolicyCatalog {
 	resolve(name: string, options?: EventPolicyOptions): CommandEventHandler;
 }
 
-/** An event as a publisher receives it: JSON, the entity masked by its `toJSON`. */
+/**
+ * An event as a publisher receives it: JSON, with the entity masked by its
+ * `toJSON`, or the payload the event declares.
+ */
 export interface PublishedEvent {
 	/** The name given to `eventOf`. */
 	readonly name: string;
 	readonly command: string;
 	readonly operation: string;
-	/** The entity as JSON: sensitive values are masked. */
+	/** The entity as JSON: sensitive values are masked. `null` for an event with a `payload`. */
 	readonly entity: JsonValue;
+	/**
+	 * The payload the event declares (`eventOf(name, Entity, { payload })`),
+	 * as it was when the event was emitted, its sensitive values masked. Absent
+	 * for an event without one, and for one stored before it had one.
+	 */
+	readonly payload?: EventPayload;
 }
 
 /**

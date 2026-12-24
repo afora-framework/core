@@ -9,6 +9,8 @@ import { repositoriesOfAuth } from "./api-key";
 import { catalog } from "./catalog";
 import { completeSpec } from "./complete";
 import { sendsLinks } from "./email-link";
+import { eventEntriesOf } from "./entity-events";
+import { payloadTypesOf } from "./event-payload";
 import {
 	fieldsOfDecl,
 	parentRepositoriesOf,
@@ -240,6 +242,10 @@ function usesOf(decl: Decl, scope: Scope): string[] {
 		case "environment":
 			return [
 				...usesOfFields(fieldsOfDecl(decl) ?? {}),
+				...(decl.kind === "entity" ? eventEntriesOf(spec.events) : []).flatMap(
+					({ payload }) =>
+						isObject(payload) ? usesOfFields(fieldsInPlace(payload)) : [],
+				),
 				...strings(spec.plugins).map((name) => `recordPlugins.${name}`),
 				...(Array.isArray(spec.formulas) ? spec.formulas : [])
 					.flatMap((entry) => strings(isObject(entry) ? entry.use : entry))
@@ -299,6 +305,7 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 			return [
 				...(decl.view === undefined ? [] : viewNamesOf(decl.view)),
 				...typesIn(fieldsOfDecl(decl) ?? {}),
+				...(decl.kind === "entity" ? payloadTypesOf(own) : []),
 			];
 		case "repository":
 			return [

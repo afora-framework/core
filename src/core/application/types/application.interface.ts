@@ -350,7 +350,8 @@ export interface SubscriptionSettings {
 	readonly run: string;
 	/**
 	 * The input of the operation, as JSON: `"$event.<key>"` is a value of the
-	 * entity that raised the event, `{ literal: x }` a text that starts with `$`.
+	 * payload the event declares, else of the entity that raised it, and
+	 * `{ literal: x }` a text that starts with `$`.
 	 */
 	readonly input?: Readonly<Record<string, unknown>>;
 	/**
@@ -813,6 +814,20 @@ export type FieldDescription =
 /** The fields of a blueprint, record or entity in a description, by name. */
 export type FieldsDescription = Readonly<Record<string, FieldDescription>>;
 
+/** The payload an event declares, in place of the entity whole. */
+export interface EventPayloadDescription {
+	/** The name of the registered blueprint that is the payload, if it is one. */
+	readonly ref?: string;
+	readonly fields: FieldsDescription;
+	/**
+	 * The key or the path of the entity each key of the payload is copied
+	 * from, for those whose name differs, or `"opaque"` for a function, which
+	 * a spec cannot hold. Absent when every key has the name of
+	 * the one it takes.
+	 */
+	readonly from?: Readonly<Record<string, string>> | "opaque";
+}
+
 /** A record or an entity: its fields (an entity's identity and its plugins' keys left out), options and plugins. */
 export interface RecordDescription {
 	readonly from: string;
@@ -850,6 +865,8 @@ export interface RecordDescription {
 					readonly handler: boolean;
 					/** The formula it comes from; present only for one of a formula. @experimental */
 					readonly origin?: FormulaOrigin;
+					/** Present only when the event declares one. */
+					readonly payload?: EventPayloadDescription;
 				}[]
 			>
 		>
