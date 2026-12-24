@@ -1,5 +1,26 @@
 # Changelog
 
+## 27.2.0-beta.3 — 2026-12-22
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- `validateSpec` refuses a standard `refresh` without `token.refresh` (`invalid_generic_option` at `options.token`), and `specWarnings` has the new warning `login_without_refresh_token` (#553).
+- A required key with a `default` that nothing gives is refused in the `context` of a job (`missing_job_context`), in the input of a schedule (`missing_schedule_input`) and in that of an `enqueue` step (`invalid_step`) (#554).
+- The `default` of an enum makes its key optional in the input of the generated `create` and `register` (#554).
+- `useCaseIdsOf` bounds its work and its paths, and says so with `truncated` (#525).
+- The standard use cases `emailLinkStart`, `emailLinkSend` and `emailLinkFinish`, and the record plugin `emailLink`, all experimental, are validated (`invalid_generic_option`), generated and extracted back. A `create` or a `register` that takes the key of `verified` from its input is refused too (#560).
+- `validateSpec` no longer follows lists of steps below the depth it refuses, so a spec nested far too deep is refused sooner, with `invalid_step`.
+- `extract` warns on standard error of an application that stores `TracedDelivery`: a spec gives it as `Delivery` (#490).
+- The field `{ "sequence": { "per" } }` of an entity is validated, generated and extracted back (#353). New issue code: `invalid_sequence`. A provider of the catalog names the factory of the table of the counters in `tables.sequences`. The types `SequenceField` and `SequenceOptionsSpec` are exported.
+- `validateSpec` refuses two repositories, extended specs included, that would count a sequence of one entity apart (#353).
+- `ensure` takes an expression, experimental, validated, generated and extracted back (#358). Issue: `invalid_expression`, at the place in the tree. `read_then_write_without_transaction` reads it too. The types `StepExpressionSpec` and `StepOperandSpec` are exported.
+- Steps take `when`, and `cases` with lists of steps, experimental: validated, generated and extracted back, each issue at its place in the list (#359). What reads the steps of a spec (`actions` left out, warnings, jobs, imports) reads the lists too. In the JSON Schema, a step and an expression are `$defs.Step` and `$defs.StepExpression`.
+- Steps take `each`, with steps that run per item of a list, experimental: validated, generated and extracted back (#360).
+- Steps that call something take `catch` and `retry`, experimental: validated, generated and extracted back (#361). A `retry` that a command with a transaction reaches after a write is the new issue `retry_after_write`.
+- `specGraphOf`, `sliceOf`, `specOfNodes` and `findNode` read a spec as a graph: a declaration with what it refers to, in place of the whole spec (#475).
+- `patchSpec(spec, patch)`: the spec after a JSON Patch or a JSON Merge Patch, with no path or key that reaches a prototype and with limits on the operations, the patch and the result; it throws `InvalidPatch` (#468).
+- `specWarnings` has the new warning `auth_check_without_find_by_id`, for the `auth.check` of a sink (#526).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

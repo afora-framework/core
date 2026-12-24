@@ -83,6 +83,7 @@ export const Users = repositoryOf({
 export const App = applicationOf({
 	name: "app",
 	provider,
+	entities: { User },
 	repositories: { Users },
 });
 
@@ -100,7 +101,7 @@ await users.findPage({
 
 `findCursor` works too: the provider reads by cursor (`capabilities.keyset`), turning the position into a keyset condition (`WHERE (name, id) > (...)`, written out with the null order and collation of `orderBy`) instead of an `OFFSET`, so a deep page costs the same as the first when the order keys are indexed.
 
-`tables` maps a repository to its Drizzle table: by the name of the repository (`UserRepository`) and, failing that, by the name of the entity (`User`). Without more, both come from the name of the entity class, which a bundler that minifies (without `keepNames`) changes, so the table is no longer found. Declare the name to make it independent of the class: `class User extends entityOf(blueprint, { name: "User" }) {}` (`@afora/core` 0.0.6 or later; `@afora/codegen` generates it). Create the schema with `drizzle-kit` or your own migrations. The provider never changes it unless you opt in to `migrations` (see [Schema evolution](#schema-evolution)).
+`tables` maps a repository to its Drizzle table: by the name of the repository (`UserRepository`) and, failing that, by the name of the entity (`User`). Without more, both come from the name of the entity class, which a bundler that minifies (without `keepNames`) changes, so the table is no longer found. Declare the name to make it independent of the class: `class User extends entityOf(blueprint, { name: "User" }) {}` (`@afora/core` 0.0.6 or later; `@afora/codegen` generates it). Create the schema with `drizzle-kit`, your own migrations, or [`createTables`](#the-first-run-of-a-project). The provider never changes it unless you opt in to `migrations` (see [Schema evolution](#schema-evolution)).
 
 ## Mapping rules
 
@@ -244,6 +245,42 @@ export const tickets = sqliteTable("tickets", {
 });
 ```
 
+## Sequences
+
+`capabilities.sequences` is true. An entity with a [`ctx.sequence`](../../docs/repositories.md#sequences) keeps the last number of each parent in a table of its own, `afora_sequences`, which the database must have. `drizzleSequencesTable(dialect)` gives it as any other Drizzle table: export it from the module drizzle-kit reads, and give it to the provider.
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+import { drizzleSequencesTable, drizzleTableOf } from "@afora/drizzle";
+
+class Deploy extends entityOf(
+	blueprintOf((ctx) => ({
+		projectId: ctx.string,
+		number: ctx.sequence({ per: "projectId" }),
+	})),
+	{ name: "Deploy" },
+) {}
+
+export const deploy = drizzleTableOf(Deploy, {
+	dialect: "postgres",
+	indexes: { byNumber: { where: ["projectId", "number"] } },
+});
+export const aforaSequences = drizzleSequencesTable("postgres");
+
+// drizzleProvider({ db, tables })
+export const tables = { Deploy: deploy, afora_sequences: aforaSequences };
+```
+
+One table serves every entity. It has two columns, `counter` (`text`, the primary key) and `value` (`bigint` on Postgres, `integer` on SQLite, not null). With the option `migrations`, `app.migrate` creates it, or writes its DDL, when it migrates an entity with a sequence and the database has none, also with [`createTables`](#the-first-run-of-a-project); codegen writes it in the generated `schema.ts`. A `create` without it throws `InvalidRepositoryDeclaration`, which names the table. The key of the sequence is a nullable integer column (`bigint` on Postgres), as rows from before the sequence have no number.
+
+- **How a number is taken.** `create` adds 1 to the counter and inserts the row as one unit, so what refuses the row gives the number back. On Postgres the row of the counter stays locked until the commit: another `create` under the same parent waits, and one under another parent does not.
+- **Parents in another order.** Work that creates under A then B, and work that creates under B then A, wait for each other, and Postgres ends one with a deadlock error (`40P01`). Create in one order, by the key of the parent for instance, or run the work again.
+- **In `REPEATABLE READ` or `SERIALIZABLE`** a `create` that waited for another of the same parent fails with `40001` once that one commits, as any update of the same row does: run the work again. In `READ COMMITTED`, the default, it goes on with the next number.
+- **Started together** (`Promise.all`) in one command, a `create` with a sequence runs alone on the connection, and the other operations wait for it.
+- **The first number** of a parent is one above the highest stored. That query reads the rows of the parent once: an index on the keys, as above, makes it short.
+- **The counters are named by the SQL table**, so renaming it starts them again from the highest number stored, and the number of a last row that was removed could then be given again.
+- An asynchronous driver needs `db.transaction`. One without it (D1, `neon-http`) cannot create an entity with a sequence.
+
 ## Transactions
 
 `capabilities.transactions` is true. `provider.transaction(run)` uses `db.transaction`, and a nested one a savepoint. Synchronous SQLite drivers (`bun:sqlite`, `better-sqlite3`) cannot run an asynchronous `db.transaction` callback, so there the provider issues `BEGIN` / `SAVEPOINT` itself, and as there is one connection a transaction and the operations outside of it wait for each other: `BEGIN` waits for the ones that are running, and those asked for later wait for the end. Do not await one of them inside the transaction: it waits for the transaction, which waits for it. The turns belong to the client, so two providers over one client (one `db`, or two `drizzle()` of the same client) wait for each other too. What such work asks of the other provider does not wait: it runs with it, one of the other's own as a savepoint, and is undone with it. On a runtime without `AsyncLocalStorage` each provider keeps turns of its own: use one per client there. The scoped provider throws once its callback ends. Use it with `commandOf({ transaction: true })`.
@@ -257,6 +294,89 @@ The provider sets no isolation level: a transaction runs at the default of the d
 
 **Two processes on one SQLite file.** Turns are taken within one client: another process, or another client, on the same file is not held. SQLite itself keeps them apart. When one of them writes after a transaction read and before it writes, the transaction fails with `database is locked` (an `UnexpectedError`), whatever `busy_timeout` says: waiting could not help, as what the transaction read is no longer current. Nothing of it is stored, so the call can be repeated. `busy_timeout` does help a write that only waits for its turn, and the backfill of `app.migrate`, whose transactions take that turn before they read (`BEGIN IMMEDIATE`): set it, as without it either fails at once while the other process writes.
 
+## The first run of a project
+
+A new database has no tables. With `createTables: true`, beside `migrations`, `app.migrate` creates the ones that are missing, from the Drizzle tables the provider has:
+
+<!-- docs:code file: first-run.ts -->
+```ts
+import { Database } from "bun:sqlite";
+import { applicationOf, repositoryOf } from "@afora/core";
+import { drizzleProvider } from "@afora/drizzle";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { tables } from "./schema";
+import { User } from "./user";
+
+/** The application over the SQLite file at `path`, or over `:memory:`. */
+export async function openApp(path: string) {
+	const provider = drizzleProvider({
+		db: drizzle(new Database(path)),
+		tables,
+		migrations: "apply",
+		createTables: true,
+	});
+	const app = applicationOf({
+		name: "app",
+		entities: { User },
+		repositories: {
+			Users: repositoryOf({
+				entity: User,
+				provider,
+				actions: ["create", "findByEmail"],
+			}),
+		},
+	});
+	await app.migrate({ mode: "apply" });
+	return app;
+}
+```
+
+The first run needs no `afora.lock.json`: call it before `app.start()`, or as a step of the deploy. **From the first change of an entity on, it needs the lock** of the shape the tables have, which says what changed. It is the `afora.lock.json` that `afora schema lock` wrote for the version in production, before the entities changed. Take it from the history, and give it to `app.migrate`:
+
+```sh
+git show v1.4.0:afora.lock.json > production.lock.json   # the lock of the version in production
+```
+
+`app.migrate({ mode: "apply", lock })` then adds the new column. Without the lock, or with one written after the change, the plan does not have it: `migrate` throws `InvalidRepositoryDeclaration` with the columns the table lacks, and changes nothing. The lock records the keys of the blueprint: the `version` of an entity that becomes `versioned` and the `expiresAt` of one that gets `expires` need a migration of your own. When two entities share one table and one of them adds a column, migrate that one first, with `entities: ["Dog"]` beside the `lock`; when each adds its own, add the columns with a migration of your own. See [From commit to production](../../docs/schema-evolution.md#from-commit-to-production). A test opens a database of its own in the same way:
+
+```ts
+import { expect, test } from "bun:test";
+import { openApp } from "./first-run";
+import { User } from "./user";
+
+test("finds a user by email", async () => {
+	const app = await openApp(":memory:");
+	const { Users } = app.repositories;
+	await Users.create(new User({ name: "Ana", email: "ana@example.com" }));
+	expect((await Users.findByEmail("ana@example.com"))?.name).toBe("Ana");
+});
+```
+
+A project generated from `afora.json` sets the same options there, and the tables of `delivery` and `idempotency` are created with the others:
+
+```json
+{
+	"provider": {
+		"use": "drizzle",
+		"options": {
+			"db": { "import": "./db.ts#db" },
+			"migrations": "apply",
+			"createTables": true
+		}
+	}
+}
+```
+
+- **What is created.** The table of each entity `app.migrate` goes through, that of each previous name of the entity (`previousNames`) the provider has, and the tables of the provider that their foreign keys point to. Each has the columns with their defaults, the primary key, the unique keys (on `(tenant, key)` for a scoped repository), the checks, the foreign keys and the indexes that Drizzle declares, under the names drizzle-kit gives them, in one transaction. A unique key of the entity that its Drizzle table does not declare gets its unique index in the same transaction.
+- **What is not touched.** A table that exists is never dropped, recreated or compared with its declaration, so running it again changes nothing. An index added to `indexes` later is not created on it: use drizzle-kit, or a migration of your own.
+- **With `migrations: { file }`** the same DDL goes to the file, and `app.migrate` defers the backfill, as below.
+- **With a lock older than the entities**, a new database gets the current shape at once: the changes of the plan are not applied to a table that was just created. A missing table is created also when the journal has the last plan of its entity, and that plan is not run again on the tables that exist.
+- **What is refused**, before a table of that entity is created (those of the entities before it stay): a Postgres table that is not in the current schema but is found through the `search_path`, a table in a schema of its own (`pgSchema`), with a column of an enum type (`pgEnum`) or with row level security, and with `"apply"` a foreign key to a table that is missing and that the provider does not have. Create those with drizzle-kit. A type of an extension (`citext`) needs the extension installed.
+- **Two processes** that start at once on a new database both end with the tables. On SQLite, set a `busy_timeout` (`PRAGMA busy_timeout = 5000`), or the second one fails while the first writes, and has to run again.
+- `app.migrate({ mode: "check" })` only reads, so it fails while a table is missing.
+
+`createTables` without `migrations` throws `InvalidRepositoryDeclaration`.
+
 ## Schema evolution
 
 `drizzleProvider({ db, tables, migrations })` opts in to `migrate(context, plan)`, which `app.migrate` of `@afora/core` calls with the structural changes of an entity (a `SchemaPlan`) before its backfill. Without `migrations` the provider has no `migrate` and never changes the schema.
@@ -264,19 +384,25 @@ The provider sets no isolation level: a transaction runs at the default of the d
 - `migrations: "apply"` runs the DDL on `db`, in one transaction per entity (on synchronous SQLite it waits for the transaction that is open), and `migrate` returns nothing, so `app.migrate` goes on with the backfill.
 - `migrations: { file: "drizzle/0007_afora.sql" }` writes it to that file instead, in the format of drizzle-kit (statements split by `--> statement-breakpoint`), and leaves the database alone. `migrate` then returns `{ deferred: true }`, so `app.migrate` skips the backfill of that entity: the new columns do not exist yet. Make the file a migration drizzle-kit knows with `drizzle-kit generate --custom --name=afora`, then point `file` at it; after `app.migrate` writes it, apply it with `drizzle-kit migrate`, then run `app.migrate({ mode: "apply", lock })` again: the table is up to date, so nothing is written (the file is left as it is), `migrate` returns nothing and the backfill runs.
 - The file holds one run of `app.migrate`: it calls `migrate` once per entity, so the plans of the entities of one run go to the file one after the other, and a plan for an entity the run has seen already is the start of the next run, which writes the file over instead of adding to it. A run that writes nothing leaves the file alone. Point `file` at a new path for each migration you keep (drizzle-kit records the files it applied).
-- **The journal.** With `migrations: "apply"` the provider also has a `journal`: `app.migrate` records each plan it applied (entity, the plan as JSON, its SHA-256 checksum, the time, its position among the plans of the entity) in a table of its own, `afora_migrations`, which the provider creates with `CREATE TABLE IF NOT EXISTS` on first use, the same on SQLite and Postgres. A later run with the same plan, while it is the last one applied to the entity, finds it there and skips `migrate` (the report says `alreadyApplied: true`), in this process or another one over the same database. The table has a fixed shape, as it cannot migrate itself through the plans it records; leave it out of your drizzle-kit schema. With `{ file }` there is no journal: drizzle-kit keeps the history of the files it applied.
+- **The journal.** With `migrations: "apply"` the provider also has a `journal`: `app.migrate` records each plan it applied (entity, the plan as JSON, its SHA-256 checksum, the time, its position among the plans of the entity) in a table of its own, `afora_migrations`, which the provider creates with `CREATE TABLE IF NOT EXISTS` on first use, the same on SQLite and Postgres; on Postgres it is that of the current schema, so one provider can migrate a schema per tenant by its `search_path`. A later run with the same plan, while it is the last one applied to the entity, finds it there and skips `migrate` (the report says `alreadyApplied: true`), in this process or another one over the same database. The table has a fixed shape, as it cannot migrate itself through the plans it records; leave it out of your drizzle-kit schema. With `{ file }` there is no journal: drizzle-kit keeps the history of the files it applied.
 
 The DDL comes from the Drizzle table, which already holds the new shape (update `schema.ts` first), compared with the columns the table has (`PRAGMA table_xinfo` on SQLite, `information_schema.columns` in the current schema on Postgres):
 
-| Change of the plan                 | DDL                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `added-required`, `added-optional` | `ALTER TABLE ... ADD COLUMN` with the SQL type of its Drizzle column (which must exist). Nullable, unless the column is `notNull()` with a `default(...)`, a value or an `sql` expression, which fills the stored rows: `NOT NULL DEFAULT ...`. SQLite adds no column whose default is not constant (`CURRENT_TIMESTAMP`, `(unixepoch())`) to a table that has rows: the run fails and changes nothing, so add that one with a migration of your own.                               |
-| `renamed` (`from`)                 | `ALTER TABLE ... RENAME COLUMN "<old column>" TO "<column>"`. The old column is the one the table has named as the old key (`fullName`), with the `casing` of the database, or as its snake_case (`full_name`), unless another key uses it. With none, `"apply"` throws `InvalidRepositoryDeclaration` and changes nothing (the values would be lost), and a file gets an `ADD COLUMN` of the new column with a comment saying the values must be moved by a migration of your own. |
-| `removed`                          | `ALTER TABLE ... DROP COLUMN`, only when `plan.destructive` (`app.migrate({ destructive: true })`), of the column named exactly as the key. A column the Drizzle table still uses, under any key, is kept, and so is one with another name, such as `tax_id` for `taxId`: drop it with a migration of your own.                                                                                                                                                                     |
-| `unique-added`, `unique-removed`   | `CREATE UNIQUE INDEX IF NOT EXISTS "<table>_<column>_unique"`, and `DROP INDEX IF EXISTS` of that name; on Postgres first `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` of it, since drizzle-kit declares `.unique()` as a constraint. When another table or column has an index of that name, the new one gets a name of its own, with a digest before `_unique`, and that alone is dropped.                                                                                         |
-| `context.schema` is set            | The schema version column (below), when the table lacks it.                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Change of the plan                 | DDL                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `added-required`, `added-optional` | `ALTER TABLE ... ADD COLUMN` with the SQL type of its Drizzle column (which must exist). Nullable, unless the column is `notNull()` with a `default(...)`, a value or `sql`, which fills the stored rows: `NOT NULL DEFAULT ...`. SQLite takes only a constant one here. A new key that is unique also gets its unique index, unless its column has a default, the same in every row stored: the report says so. |
+| `renamed` (`from`)                 | `ALTER TABLE ... RENAME COLUMN "<old column>" TO "<column>"`. The old column is the one the table has named as the old key (`fullName`), by the `casing` of the database, or as its snake_case (`full_name`), and that no other key uses. With neither, `"apply"` throws `InvalidRepositoryDeclaration` and changes nothing (the values would be lost), and a file gets an `ADD COLUMN` of the new column with a comment saying the values must be moved by a migration of your own. |
+| `removed`                          | `ALTER TABLE ... DROP COLUMN`, only when `plan.destructive` (`app.migrate({ destructive: true })`), of the column named as the key (`taxId`). One with another SQL name (`tax_id`, also when the `casing` gives it) is kept, since a guess could drop another column, and so is one that another key uses: the `notes` of the report say so, and you drop it with a migration of your own. |
+| `unique-added`, `unique-removed`   | `CREATE UNIQUE INDEX IF NOT EXISTS "<table>_<column>_unique"`, unless the table has a unique index on that column (on the tenant and it, within a scope), and `DROP INDEX` (or `DROP CONSTRAINT` on Postgres, where drizzle-kit declares `.unique()` as one) of those on it whose name ends that way. A partial index and one on an expression are yours: they do not stand for the key, and are kept, as is one with a name of your own, which the report says. |
+| `context.schema` is set            | The schema version column (below), when the table lacks it.                                                                                                                                                                                                                                                                                                                                                            |
 
-Columns have the names queries use, so those that declare none follow the `casing` of the database. What the table has already is skipped, so `migrate` can run again. Nested keys (`a.b`) live in JSON columns, and type changes, tightened constraints and entity renames are about the data: the upgrade on read and the backfill handle them, and a file lists them as comments. A missing table, or an added key without a Drizzle column, throws `InvalidRepositoryDeclaration`. With `"apply"`, so does a table that lacks a column of its Drizzle table that the plan does not add, as when there is no `lock` or it was written after the entity changed: give the lock of the shape the table has ([which lock](../../docs/schema-evolution.md#from-commit-to-production)), or add the column with a migration of your own. When two entities share one table and one of them adds a column, migrate that one first, with `app.migrate({ mode: "apply", lock, entities: ["Dog"] })`; when each adds its own, add the columns with a migration of your own.
+**Names.** A column that declares no name of its own (`t.text()`) has the one the `casing` of the database gives it, here as in every query. An index is told by its table and its columns, not by its name alone: when another one has the name (`user` with `account_email` and `user_account` with `email` give the same, and Postgres keeps only the first 63 bytes), the new index is `<table>_<column>_<digest>_unique`, and the index of another table is never dropped. When that name is taken too, `migrate` throws `InvalidRepositoryDeclaration`.
+
+**A partial index in the place of a unique key.** When you made one by hand under the usual name (`... WHERE "deletedAt" IS NULL`) and deleted rows repeat a value, `migrate` fails on its `CREATE UNIQUE INDEX` and changes nothing, since a unique key holds among deleted rows too: delete those rows for good or give them other values, then run it again.
+
+What the table has already is skipped, so `migrate` can run again. Nested keys (`a.b`) live in JSON columns, and type changes, tightened constraints and entity renames are about the data: the upgrade on read and the backfill handle them, and a file lists them as comments. A missing table (without [`createTables`](#the-first-run-of-a-project)), a column of the Drizzle table that the table lacks and no change of the plan adds, or an added key without a Drizzle column, throws `InvalidRepositoryDeclaration`.
+
+An application that starts without `migrate`, or a provider without `migrations`, compares nothing: a read or a write of a table that lacks a column fails with the [error of the driver](#driver-errors), on SQLite as on Postgres.
 
 **The schema version.** An entity declared with `schemaVersion` stores its version under `$v` (`context.schema.key`). The provider maps that key to a column named `schema_version` (by SQL name or table key; another one with `schemaVersionColumn`), so rows round-trip it: declare `schemaVersion: integer("schema_version")` in the table. Writing `$v` to a table without it throws `InvalidRepositoryDeclaration`, and a row with `NULL` is read without `$v` (version 1 for the core).
 
@@ -311,10 +437,12 @@ and generates `drizzleProvider({ db, tables })`.
 - with one dialect, in `schema.ts` of the output directory, which exports the tables and `tables`, by entity name; a provider without a `tables` option is given it, so `"options": { "db": { "import": "./db.ts#db" } }` is enough;
 - with both (`dialect: ["sqlite", "postgres"]`), in `schema.sqlite.ts` and `schema.pg.ts`, one for each drizzle-kit config; the provider needs a `tables` option of your own that picks the tables of the database it connects to (`afora-codegen check` says so).
 
+An entity with a [sequence](#sequences) adds the table of the counters, as `afora_sequences` of `tables`.
+
 A spec that gives `tables` with the plain `providers` entry keeps its hand-written `schema.ts`: nothing is generated over it.
 
 A Drizzle provider is an opaque provider: `db` and `tables` are not JSON, so `drizzleProvider` does not register a descriptor, and `extractSpec` needs an import mapping for it (`--import provider=./db.ts#provider`) instead of guessing options.
 
 ## Tests
 
-`bun run test:drizzle` runs `providerContract` against in-memory `bun:sqlite` and PGlite, over tables written by hand and over tables of `drizzleTableOf` (with `migrations: "apply"`, so the journal too), plus a test for each rule of `drizzleTableOf` and repository-level tests (relations, soft deletion, `findPage`, `findCursor`, a command with a transaction, records that expire over a Postgres timestamp).
+`bun run test:drizzle` runs `providerContract` against in-memory `bun:sqlite` and PGlite, over tables written by hand and over tables of `drizzleTableOf` (with `migrations: "apply"`, so the journal too), plus a test for each rule of `drizzleTableOf` and repository-level tests (relations, soft deletion, `findPage`, `findCursor`, a command with a transaction, records that expire over a Postgres timestamp). The cases of [sequences](#sequences) over two connections of a Postgres server run when `AFORA_POSTGRES_URL` names one.

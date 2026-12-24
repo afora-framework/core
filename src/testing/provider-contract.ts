@@ -78,6 +78,14 @@ export interface ProviderContractOptions {
 	 */
 	readonly scopes?: boolean;
 	/**
+	 * Run the cases of sequences (`context.sequences`). Their entity is named
+	 * `NumberedAccounts`, with the keys `tenantId`, `parentId`, `name`,
+	 * `deletedAt` and an integer `number`, absent in some rows; a store with a
+	 * fixed schema also needs the counters of the provider. Defaults to
+	 * `provider.capabilities?.sequences`.
+	 */
+	readonly sequences?: boolean;
+	/**
 	 * Run the cases of schema evolution, through repositories and
 	 * `app.migrate` over the basic methods: an old row read back upgraded,
 	 * the backfill in check and apply, rows moved from a previous name.
@@ -112,7 +120,8 @@ type GatedCapability =
 	| "atomic"
 	| "expiry"
 	| "generatedIds"
-	| "scopes";
+	| "scopes"
+	| "sequences";
 
 type Row = Record<string, unknown>;
 
@@ -154,6 +163,41 @@ function scopedContextsOf(): (tenant?: string) => RepositoryContext {
 			},
 			env: {},
 		}) as unknown as RepositoryContext;
+}
+
+/**
+ * The contexts of an entity whose `number` is counted per `parentId`: of a
+ * plain repository, of one scoped to a tenant, and of one that declares no
+ * sequence yet, over the same rows.
+ */
+function numberedContextsOf() {
+	class NumberedAccount extends entityOf(
+		blueprintOf((ctx) => ({
+			tenantId: ctx.string,
+			parentId: ctx.string,
+			name: ctx.string,
+			number: ctx.sequence({ per: "parentId" }),
+		})),
+		{ name: "NumberedAccounts" },
+	) {}
+	const before = {
+		entity: NumberedAccount,
+		name: "NumberedAccounts",
+		unique: ["id"],
+		env: {},
+	} as unknown as RepositoryContext;
+	const plain: RepositoryContext = {
+		...before,
+		sequences: { number: { per: "parentId" } },
+	};
+	return {
+		before,
+		plain,
+		scoped: (value: string): RepositoryContext => ({
+			...plain,
+			scope: { key: "tenantId", value },
+		}),
+	};
 }
 
 /** A fresh entity class (providers may key tables by it) and its context. */
@@ -2085,6 +2129,157 @@ export function providerContract(
 					).toBe("two");
 				},
 			);
+		});
+
+		describe("sequences", () => {
+			const sequenced = gated("sequences");
+			const numbered = async () => {
+				const provider = await makeProvider();
+				const contexts = numberedContextsOf();
+				/** Inserts a row and gives the number the provider assigned. */
+				const insert = async (
+					overrides: Row = {},
+					context = contexts.plain,
+					through: IRepositoryProvider = provider,
+				) => {
+					const { email: _, ...data } = row({
+						tenantId: "one",
+						parentId: "a",
+						...overrides,
+					});
+					const result = (await through.insert(context, data)) as
+						| { readonly sequences?: Readonly<Record<string, number>> }
+						| undefined;
+					return result?.sequences?.number;
+				};
+				return { provider, ...contexts, insert };
+			};
+			const transactional = (provider: IRepositoryProvider) =>
+				options.transactions ?? provider.capabilities?.transactions === true;
+
+			sequenced(
+				"numbers the rows of each parent from 1, and stores the number",
+				async () => {
+					const { provider, plain, insert } = await numbered();
+					const given = [
+						await insert(),
+						await insert(),
+						await insert({ parentId: "b" }),
+						await insert({ id: "last" }),
+					];
+					expect(given).toEqual([1, 2, 1, 3]);
+					const found = await provider.findOne(plain, {
+						where: { id: "last" },
+					});
+					expect(found?.number).toBe(3);
+				},
+			);
+
+			sequenced("concurrent inserts get consecutive numbers", async () => {
+				const { insert } = await numbered();
+				const given = await Promise.all(
+					Array.from({ length: 12 }, (_, index) =>
+						insert({ parentId: index % 2 === 0 ? "a" : "b" }),
+					),
+				);
+				for (const parity of [0, 1]) {
+					const own = given.filter((_, index) => index % 2 === parity);
+					expect(own.sort((a, b) => Number(a) - Number(b))).toEqual([
+						1, 2, 3, 4, 5, 6,
+					]);
+				}
+			});
+
+			sequenced("each tenant of a scope has its own numbers", async () => {
+				const { scoped, insert } = await numbered();
+				const [one, two] = [scoped("one"), scoped("two")];
+				expect([
+					await insert({}, one),
+					await insert({}, one),
+					await insert({ tenantId: "two" }, two),
+					await insert({}, one),
+				]).toEqual([1, 2, 1, 3]);
+			});
+
+			sequenced(
+				"counted per the key of a scope, repositories with it and without share the numbers",
+				async () => {
+					const { plain, scoped, insert } = await numbered();
+					const sequences = { number: { per: "tenantId" } };
+					const all = { ...plain, sequences };
+					const one = { ...scoped("one"), sequences };
+					expect([
+						await insert({}, one),
+						await insert({}, all),
+						await insert({}, one),
+						await insert({ tenantId: "two" }, all),
+					]).toEqual([1, 2, 3, 1]);
+				},
+			);
+
+			sequenced("the number of a removed row is not given again", async () => {
+				const { provider, plain, insert } = await numbered();
+				await insert();
+				await insert({ id: "removed" });
+				await provider.remove(plain, "removed");
+				expect(await insert()).toBe(3);
+			});
+
+			sequenced(
+				"the first number follows the highest one stored before the sequence",
+				async () => {
+					const { before, insert } = await numbered();
+					await insert({ number: 4 }, before);
+					await insert({ number: 7, deletedAt: "2026-01-01" }, before);
+					await insert({}, before);
+					await insert({ number: 20, parentId: "b" }, before);
+					expect(await insert()).toBe(8);
+					expect(await insert({ parentId: "b" })).toBe(21);
+					expect(await insert({ parentId: "c" })).toBe(1);
+				},
+			);
+
+			sequenced(
+				"a row that comes with a number keeps it, and the next is higher",
+				async () => {
+					const { insert } = await numbered();
+					await insert();
+					expect(await insert({ number: 5 })).toBe(5);
+					expect(await insert({ number: 3 })).toBe(3);
+					expect(await insert()).toBe(6);
+				},
+			);
+
+			sequenced(
+				"a rejected insert repeats no number, and leaves no gap with transactions",
+				async () => {
+					const { provider, insert } = await numbered();
+					await insert({ id: "taken" });
+					const error = await failure(insert({ id: "taken" }));
+					expect(error instanceof RepositoryUniqueViolation).toBe(true);
+					const next = await insert();
+					expect(transactional(provider) ? next === 2 : Number(next) > 1).toBe(
+						true,
+					);
+				},
+			);
+
+			sequenced("a transaction rolled back leaves no gap", async () => {
+				const { provider, plain, insert } = await numbered();
+				if (!transactional(provider)) return;
+				await insert();
+				await failure(
+					(provider.transaction as NonNullable<typeof provider.transaction>)(
+						async (child) => {
+							expect(await insert({}, plain, child)).toBe(2);
+							expect(await insert({ parentId: "b" }, plain, child)).toBe(1);
+							throw new Error("rolled back");
+						},
+					),
+				);
+				expect(await insert()).toBe(2);
+				expect(await insert({ parentId: "b" })).toBe(1);
+			});
 		});
 
 		describe("schema evolution", () => {

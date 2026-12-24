@@ -7,11 +7,9 @@ import {
 	repositoryOf,
 } from "../../index";
 
-describe("the page of list", () => {
-	class Lesson extends entityOf(
-		blueprintOf((ctx) => ({ title: ctx.string })),
-		{ name: "Lesson" },
-	) {}
+class Lesson extends entityOf(blueprintOf((ctx) => ({ title: ctx.string }))) {}
+
+function lessons() {
 	const Lessons = repositoryOf({
 		entity: Lesson,
 		provider: inMemoryProvider(),
@@ -21,36 +19,41 @@ describe("the page of list", () => {
 		name: "Course",
 		useCases: (ctx) => ({ lessons: ctx.list(Lessons) }),
 	});
+	return Course;
+}
 
-	test("refuses a limit and an offset under 0 as invalid input", async () => {
+describe("the page of list", () => {
+	test("refuses a limit and an offset under 0 as invalid input (#468)", async () => {
 		for (const page of [{ limit: -1 }, { offset: -1 }]) {
-			const failure = await Course.run("lessons", page).catch(
-				(error: unknown) => error,
-			);
+			const failure = await lessons()
+				.run("lessons", page)
+				.catch((error: unknown) => error);
 			expect(failure).toMatchObject({ name: "InvalidUseCaseInput" });
 		}
-	});
-
-	test("takes the first values that are valid", async () => {
-		expect(await Course.run("lessons", { limit: 0, offset: 0 })).toMatchObject({
-			items: [],
-			total: 0,
-			limit: 0,
-			offset: 0,
-		});
 	});
 
 	test("refuses an offset no query takes as invalid input", async () => {
 		const max = Number.MAX_SAFE_INTEGER;
 		for (const offset of [max + 1, 1e300]) {
-			const failure = await Course.run("lessons", { offset }).catch(
-				(error: unknown) => error,
-			);
+			const failure = await lessons()
+				.run("lessons", { offset })
+				.catch((error: unknown) => error);
 			expect(failure).toMatchObject({ name: "InvalidUseCaseInput" });
 		}
-		expect(await Course.run("lessons", { offset: max })).toMatchObject({
+		expect(await lessons().run("lessons", { offset: max })).toMatchObject({
 			items: [],
 			offset: max,
+		});
+	});
+
+	test("takes the first values that are valid", async () => {
+		expect(
+			await lessons().run("lessons", { limit: 0, offset: 0 }),
+		).toMatchObject({
+			items: [],
+			total: 0,
+			limit: 0,
+			offset: 0,
 		});
 	});
 });

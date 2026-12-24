@@ -1,4 +1,6 @@
 import { type TSchema, Type } from "typebox";
+import { EXPRESSION_OPERATORS } from "../expression-operators";
+import { MAX_RETRIES, MAX_RETRY_DELAY } from "../retry-bounds";
 
 const NAME = "^[A-Z][A-Za-z0-9]*$";
 const IMPORT = "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$";
@@ -159,6 +161,27 @@ export const fieldDefinition = Type.Union(
 		Type.Object(
 			{ money: MoneyOptions, ...Modifiers },
 			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				sequence: Type.Object(
+					{
+						per: Type.Optional(
+							Type.String({
+								minLength: 1,
+								description:
+									"A required key of the entity (text, number or entity), which then never changes.",
+							}),
+						),
+					},
+					{ additionalProperties: false },
+				),
+			},
+			{
+				additionalProperties: false,
+				description:
+					'A number create assigns, 1, 2, 3... (ctx.sequence), only in an entity: counted inside each value of the key "per", or in the whole repository with {}, and in each tenant of a scope. No input takes it, and it never changes.',
+			},
 		),
 		Type.Object(
 			{ fields: FieldsOf, ...Modifiers },
@@ -929,7 +952,62 @@ const StepErrorRef = Type.Union([
 	Type.Object({ core: Type.String() }, { additionalProperties: false }),
 ]);
 
-const Step = Type.Union(
+/** The definition of an expression, `$defs.StepExpression`. */
+const stepExpressionDefinition = Type.Object(
+	Object.fromEntries(
+		Object.entries(EXPRESSION_OPERATORS).map(([operator, takes]) => [
+			operator,
+			Type.Optional(
+				takes === "one"
+					? Type.Unknown()
+					: Type.Array(
+							Type.Unknown(),
+							takes === "pair" ? { minItems: 2, maxItems: 2 } : { minItems: 1 },
+						),
+			),
+		]),
+	),
+	{
+		additionalProperties: false,
+		minProperties: 1,
+		maxProperties: 1,
+		description:
+			'Experimental: one operator. An operand is a "$reference", a literal, a list, { "literal": <object> } or an expression. Only true holds.',
+	},
+);
+
+const StepExpression = Type.Ref("#/$defs/StepExpression");
+const StepWhen = Type.Optional(StepExpression);
+const StepRef = Type.Ref("#/$defs/Step");
+const StepList = Type.Optional(Type.Array(StepRef));
+
+/** The definitions of what a step makes of its errors, `$defs.StepCatch` and `$defs.StepRetry`. */
+const stepCatchDefinition = Type.Record(Type.String(), StepErrorRef, {
+	minProperties: 1,
+	description: "Exception name -> one of `errors`.",
+});
+const stepRetryDefinition = Type.Object(
+	{
+		times: Type.Integer({ minimum: 1, maximum: MAX_RETRIES }),
+		delay: Type.Optional(
+			Type.Integer({
+				minimum: 0,
+				maximum: MAX_RETRY_DELAY,
+				description: "Milliseconds.",
+			}),
+		),
+		when: Type.Array(Type.String({ minLength: 1 }), {
+			minItems: 1,
+			description: "Exception names.",
+		}),
+	},
+	{ additionalProperties: false },
+);
+const StepCatch = Type.Optional(Type.Ref("#/$defs/StepCatch"));
+const StepRetry = Type.Optional(Type.Ref("#/$defs/StepRetry"));
+
+/** The definition of a step, `$defs.Step`: its lists hold steps. */
+const stepDefinition = Type.Union(
 	[
 		Type.Object(
 			{
@@ -939,6 +1017,9 @@ const Step = Type.Union(
 				}),
 				args: StepArgs,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -967,6 +1048,16 @@ const Step = Type.Union(
 				other: Type.Optional(StepValue),
 				error: StepErrorRef,
 				details: Type.Optional(StepValue),
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				ensure: StepExpression,
+				error: StepErrorRef,
+				details: Type.Optional(StepValue),
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -975,6 +1066,7 @@ const Step = Type.Union(
 				build: Type.String({ description: "A declared record or entity." }),
 				values: StepValue,
 				as: Type.String(),
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -990,6 +1082,7 @@ const Step = Type.Union(
 					}),
 				),
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -999,6 +1092,7 @@ const Step = Type.Union(
 				method: Type.String(),
 				args: StepArgs,
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1007,6 +1101,9 @@ const Step = Type.Union(
 				create: Type.String({ description: "A repository dependency." }),
 				value: StepValue,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1015,6 +1112,9 @@ const Step = Type.Union(
 				update: Type.String({ description: "A repository dependency." }),
 				value: StepValue,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1023,6 +1123,9 @@ const Step = Type.Union(
 				delete: Type.String({ description: "A repository dependency." }),
 				value: StepValue,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1033,6 +1136,9 @@ const Step = Type.Union(
 				}),
 				value: StepValue,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1041,6 +1147,9 @@ const Step = Type.Union(
 				call: Type.String({ description: "A use case dependency." }),
 				input: StepValue,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1058,6 +1167,7 @@ const Step = Type.Union(
 					Type.Unknown({ description: "Stores it once per key." }),
 				),
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1068,14 +1178,68 @@ const Step = Type.Union(
 				args: StepArgs,
 				params: Type.Optional(BlueprintRef),
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
-		Type.Object({ return: StepValue }, { additionalProperties: false }),
+		Type.Object(
+			{ return: StepValue, when: StepWhen },
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				each: Type.String({
+					pattern: "^\\$",
+					description:
+						"A $reference to a list: `steps` run once per item, in order.",
+				}),
+				item: Type.String(),
+				steps: Type.Array(StepRef, { minItems: 1 }),
+				collect: Type.Optional(
+					Type.String({
+						pattern: "^\\$",
+						description: "What each run gives to the list of `as`.",
+					}),
+				),
+				limit: Type.Optional(Type.Integer({ minimum: 1 })),
+				as: StepAs,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				cases: Type.String({
+					pattern: "^\\$",
+					description:
+						"A $reference: absent runs when it is undefined or null, else present.",
+				}),
+				present: StepList,
+				absent: StepList,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				cases: Type.String({
+					pattern: "^\\$",
+					description: "A $reference: its value names the list of `of` to run.",
+				}),
+				of: Type.Record(Type.String(), Type.Array(StepRef), {
+					minProperties: 1,
+				}),
+				default: StepList,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
 	],
 	{
 		description:
-			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run or return (exactly one, last).",
+			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again.",
 	},
 );
 
@@ -1265,7 +1429,7 @@ const GenericUseCaseDeclaration = Type.Object(
 	{
 		generic: Type.String({
 			description:
-				"A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh or logout.",
+				"A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, emailLinkStart, emailLinkSend or emailLinkFinish.",
 		}),
 		repository: Type.String({
 			pattern: NAME,
@@ -1275,7 +1439,7 @@ const GenericUseCaseDeclaration = Type.Object(
 		options: Type.Optional(
 			Type.Record(Type.String({ pattern: KEY }), Type.Unknown(), {
 				description:
-					'"errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
+					'"errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); those of emailLink* are in docs/auth.md; those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
 			}),
 		),
 		description: Type.Optional(Type.String()),
@@ -1328,7 +1492,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 			Type.Union(
 				[
 					Type.Object(
-						{ steps: Type.Array(Step, { minItems: 1 }) },
+						{ steps: Type.Array(StepRef, { minItems: 1 }) },
 						{ additionalProperties: false },
 					),
 					ImportRef,
@@ -1550,7 +1714,13 @@ export const specSchema = Type.Object(
 	{
 		additionalProperties: false,
 		title: "afora.json",
-		$defs: { Field: fieldDefinition },
+		$defs: {
+			Field: fieldDefinition,
+			Step: stepDefinition,
+			StepExpression: stepExpressionDefinition,
+			StepCatch: stepCatchDefinition,
+			StepRetry: stepRetryDefinition,
+		},
 	},
 );
 

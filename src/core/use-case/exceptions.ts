@@ -20,6 +20,8 @@ export const InvalidUseCaseStep = exceptionOf({
 		readonly code?: string;
 		/** The issues of the `args` a `run` gave its `params` (`code: "invalid_args"`). */
 		readonly issues?: readonly Issue[];
+		/** Where in the step at `index`, as a JSON Pointer from it: inside an expression (`/ensure/and/0/eq/1`) or in a list nested in it (`/present/0`). */
+		readonly pointer?: string;
 	}) => `Invalid step ${index}: ${reason}`,
 });
 
@@ -96,6 +98,19 @@ export const UseCaseInvalidCredentials = exceptionOf({
 	layer: ExceptionLayers.UseCase,
 	name: "UseCaseInvalidCredentials",
 	message: "Invalid credentials.",
+});
+
+/**
+ * The mail service failed to send a sign-in link (`emailLinkSend`), and the
+ * job tries again. `details.failure` is the name of its error, and its code
+ * when that is a number: the message may quote the email, which has the token
+ * of the link, so it is left out, and so is the cause.
+ */
+export const EmailLinkNotSent = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "EmailLinkNotSent",
+	message: ({ failure }: { readonly failure: string }) =>
+		`The mail service did not send the sign-in link: ${failure}.`,
 });
 
 /**

@@ -1,6 +1,6 @@
 import { type MoneyValue, moneyFromDecimal, moneyToDecimal } from "@afora/core";
 import type { WebhookOptions } from "@afora/core/adapters";
-import { headerValueOf } from "../checks";
+import { hasControlCharacter, headerValueOf } from "../checks";
 import {
 	InvalidPaymentDeclaration,
 	InvalidPaymentResponse,
@@ -103,6 +103,13 @@ export function apiPix(options: ApiPixOptions): PaymentGateway<typeof pix> {
 	}
 	if (!options.oauth?.clientId || !options.oauth?.clientSecret) {
 		fail("apiPix needs the OAuth2 clientId and clientSecret.");
+	}
+	for (const key of ["clientId", "clientSecret"] as const) {
+		if (hasControlCharacter(String(options.oauth[key]))) {
+			fail(
+				`The OAuth2 ${key} of apiPix has a line break or another control character.`,
+			);
+		}
 	}
 	if (typeof options.key !== "string" || options.key.length === 0) {
 		fail("apiPix needs the Pix key the charges are paid to.");

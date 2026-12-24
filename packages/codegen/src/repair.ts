@@ -1,3 +1,12 @@
+import {
+	applied,
+	PatchError,
+	PROTOTYPE_KEYS,
+	pointerOf,
+	segmentsOf,
+	startsWith,
+	valueAt,
+} from "./json-patch";
 import { isObject } from "./spec/field";
 import {
 	COLLECTIONS,
@@ -10,192 +19,6 @@ import {
 } from "./spec/types";
 
 type Path = readonly (string | number)[];
-
-// ------------------------------------------------------------ JSON Pointer
-
-/** Segments no patch goes through: they would reach the prototype of an object. */
-const PROTOTYPE_KEYS: ReadonlySet<string> = new Set([
-	"__proto__",
-	"constructor",
-	"prototype",
-]);
-const INDEX = /^(?:0|[1-9][0-9]*)$/;
-
-/** The JSON Pointer (RFC 6901) of `path`: `["a/b", 0]` is `/a~1b/0`. */
-function pointerOf(path: Path): string {
-	return path
-		.map(
-			(segment) =>
-				`/${String(segment).replaceAll("~", "~0").replaceAll("/", "~1")}`,
-		)
-		.join("");
-}
-
-/** The segments of a JSON Pointer; throws for one that is malformed or reaches a prototype. */
-function segmentsOf(pointer: string): string[] {
-	if (pointer === "") return [];
-	if (!pointer.startsWith("/") || /~(?![01])/.test(pointer)) {
-		throw new PatchError(`"${pointer}" is not a JSON Pointer.`);
-	}
-	const segments = pointer
-		.slice(1)
-		.split("/")
-		.map((segment) => segment.replaceAll("~1", "/").replaceAll("~0", "~"));
-	if (segments.some((segment) => PROTOTYPE_KEYS.has(segment))) {
-		throw new PatchError(`"${pointer}" reaches a prototype.`);
-	}
-	return segments;
-}
-
-// -------------------------------------------------------------- JSON Patch
-
-/** An operation that does not apply; `repairSpec` then leaves its whole fix out. */
-class PatchError extends Error {}
-
-/** The value at `segment` of `node`, which must hold one. */
-function childOf(node: unknown, segment: string): unknown {
-	if (Array.isArray(node)) {
-		if (INDEX.test(segment) && Number(segment) < node.length) {
-			return node[Number(segment)];
-		}
-	} else if (isObject(node) && Object.hasOwn(node, segment)) {
-		return node[segment];
-	}
-	throw new PatchError(`There is no "${segment}".`);
-}
-
-const valueAt = (document: unknown, segments: readonly string[]): unknown =>
-	segments.reduce(childOf, document);
-
-/** `document` with the value at `segments` given by `change`: what is on the way is copied, the rest shared. */
-function changed(
-	document: unknown,
-	segments: readonly string[],
-	change: (value: unknown) => unknown,
-): unknown {
-	const [segment, ...rest] = segments;
-	if (segment === undefined) return change(document);
-	const next = changed(childOf(document, segment), rest, change);
-	if (Array.isArray(document)) return document.with(Number(segment), next);
-	return { ...(document as Record<string, unknown>), [segment]: next };
-}
-
-function added(
-	document: unknown,
-	segments: readonly string[],
-	value: unknown,
-): unknown {
-	const last = segments.at(-1);
-	if (last === undefined) return value;
-	return changed(document, segments.slice(0, -1), (parent) => {
-		if (Array.isArray(parent)) {
-			const index = last === "-" ? parent.length : Number(last);
-			if ((last !== "-" && !INDEX.test(last)) || index > parent.length) {
-				throw new PatchError(`"${last}" is not an index.`);
-			}
-			return parent.toSpliced(index, 0, value);
-		}
-		if (!isObject(parent)) throw new PatchError("Nothing can be added there.");
-		return { ...parent, [last]: value };
-	});
-}
-
-function removed(document: unknown, segments: readonly string[]): unknown {
-	const last = segments.at(-1);
-	if (last === undefined) throw new PatchError("The document stays.");
-	return changed(document, segments.slice(0, -1), (parent) => {
-		childOf(parent, last);
-		if (Array.isArray(parent)) return parent.toSpliced(Number(last), 1);
-		const { [last]: _removed, ...rest } = parent as Record<string, unknown>;
-		return rest;
-	});
-}
-
-/**
- * A `move`. A key renamed inside one object keeps its place, so what is
- * generated keeps its order; a move never overwrites a key.
- */
-function moved(
-	document: unknown,
-	from: readonly string[],
-	to: readonly string[],
-): unknown {
-	const value = valueAt(document, from);
-	if (from.length < to.length && startsWith(to, from)) {
-		throw new PatchError("A value cannot move into itself.");
-	}
-	const [source, target] = [from.at(-1), to.at(-1)];
-	const parent = to.slice(0, -1);
-	const holder = valueAt(document, parent);
-	if (source === undefined || target === undefined || !isObject(holder)) {
-		return added(removed(document, from), to, value);
-	}
-	if (Object.hasOwn(holder, target)) {
-		throw new PatchError(`"${target}" is taken.`);
-	}
-	if (pointerOf(parent) !== pointerOf(from.slice(0, -1))) {
-		return added(removed(document, from), to, value);
-	}
-	return changed(document, parent, () =>
-		Object.fromEntries(
-			Object.entries(holder).map(([key, held]) => [
-				key === source ? target : key,
-				held,
-			]),
-		),
-	);
-}
-
-/** Whether two JSON values are the same, whatever the order of their keys. */
-function sameJson(a: unknown, b: unknown): boolean {
-	if (a === b) return true;
-	if (Array.isArray(a) || Array.isArray(b)) {
-		return (
-			Array.isArray(a) &&
-			Array.isArray(b) &&
-			a.length === b.length &&
-			a.every((item, index) => sameJson(item, b[index]))
-		);
-	}
-	if (!isObject(a) || !isObject(b)) return false;
-	const keys = Object.keys(a);
-	return (
-		keys.length === Object.keys(b).length &&
-		keys.every((key) => Object.hasOwn(b, key) && sameJson(a[key], b[key]))
-	);
-}
-
-/** `document` after one operation; throws a `PatchError` when it does not apply. */
-function applied(document: unknown, operation: SpecPatchOperation): unknown {
-	const path = segmentsOf(operation.path);
-	switch (operation.op) {
-		case "add":
-			return added(document, path, operation.value);
-		case "replace":
-			return changed(document, path, () => operation.value);
-		case "remove":
-			return removed(document, path);
-		case "move":
-			return moved(document, segmentsOf(operation.from), path);
-		case "copy":
-			return added(
-				document,
-				path,
-				valueAt(document, segmentsOf(operation.from)),
-			);
-		case "test":
-			if (!sameJson(valueAt(document, path), operation.value)) {
-				throw new PatchError(`"${operation.path}" holds another value.`);
-			}
-			return document;
-		default:
-			throw new PatchError("Unknown operation.");
-	}
-}
-
-const startsWith = (path: readonly string[], prefix: readonly string[]) =>
-	path.length >= prefix.length &&
-	prefix.every((segment, index) => segment === path[index]);
 
 /**
  * What the fixes already applied did to the pointers of the next ones, which
@@ -327,10 +150,9 @@ function* repositoryPositions(
 	for (const [name, useCase] of entriesOf(spec.useCases)) {
 		const path = ["useCases", name];
 		yield [[...path, "repository"], at(useCase, "repository")];
-		yield [
-			[...path, "options", "sessions"],
-			at(useCase, "options", "sessions"),
-		];
+		for (const option of ["sessions", "links"]) {
+			yield [[...path, "options", option], at(useCase, "options", option)];
+		}
 	}
 	for (const [name, output] of entriesOf(spec.outputs)) {
 		for (const [index, stage] of itemsOf(at(output, "pipe"))) {
@@ -349,6 +171,12 @@ function* dependencyPositions(
 			for (const [key, held] of entriesOf(at(useCase, ...keys))) {
 				yield [["useCases", name, ...keys, key], held];
 			}
+		}
+		if (at(useCase, "generic") === "emailLinkSend") {
+			yield [
+				["useCases", name, "options", "mail"],
+				at(useCase, "options", "mail"),
+			];
 		}
 	}
 }

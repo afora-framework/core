@@ -19,12 +19,23 @@ export const MEMORY_SENTENCE = "Data is kept in memory; there is no database.";
 export const SQLITE_SENTENCE =
 	"Data is kept in a SQLite database: the file named by the environment variable `DATABASE_PATH` (an in-memory database, `:memory:`, when it is not set). The tables are created when the app starts.";
 
+/** Why a run of `version` cannot keep its data in `db`, if it cannot. */
+export const storageProblem = (
+	version: BriefVersion,
+	db: Db,
+): string | undefined =>
+	db === "sqlite" && briefEntry(version).start
+		? `Brief ${version} starts from applications that keep their data in memory: it takes --db memory only.`
+		: undefined;
+
 /** The brief a run of `version` on `db` is given, as sent to the model. */
 export async function briefText(
 	version: BriefVersion,
 	db: Db = "memory",
 ): Promise<string> {
 	const { file } = briefEntry(version);
+	const refused = storageProblem(version, db);
+	if (refused !== undefined) throw new Error(refused);
 	const text = await readFile(join(ROOT, file), "utf8");
 	if (db === "memory") return text;
 	if (!text.includes(MEMORY_SENTENCE)) {

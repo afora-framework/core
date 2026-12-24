@@ -67,6 +67,8 @@ export interface OperationDescriptor {
 	readonly idempotent?: true;
 	/** Present when its optional input `version` is the one the stored entity must have: `If-Match` over HTTP. */
 	readonly versioned?: true;
+	/** Present when a sink that serves HTTP may route it only as a `post`, with its input in the body. */
+	readonly postOnly?: true;
 	/** Set by transforms; `{}` initially. */
 	readonly meta: Readonly<Record<string, unknown>>;
 	/**

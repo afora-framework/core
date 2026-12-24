@@ -13,6 +13,7 @@ import type {
 	RepositoryContext,
 	RepositoryData,
 } from "@afora/core/adapters";
+import { sequenceCounterOf, sequenceNumberOf } from "@afora/core/adapters";
 import {
 	and,
 	type Column,
@@ -24,6 +25,7 @@ import {
 	inArray,
 	isNotNull,
 	isNull,
+	lt,
 	ne,
 	or,
 	type SQL,
@@ -37,16 +39,10 @@ import {
 	type BaseSQLiteDatabase,
 	getTableConfig as sqliteConfigOf,
 } from "drizzle-orm/sqlite-core";
+import { columnNameOf, type DdlDialect, quote } from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
-import {
-	columnNameOf,
-	type Dialect,
-	journalOf,
-	migrateOf,
-	quote,
-	snakeCaseOf,
-} from "./migrate";
+import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import {
 	hasEnded,
@@ -63,6 +59,7 @@ import {
 	tellsPlaces,
 } from "./place";
 import { scopeOfTable } from "./scope-registry";
+import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
 import { type Turn, type Turns, turnsOf, turnsOfClient } from "./turns";
 
 /** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
@@ -83,7 +80,9 @@ export interface DrizzleProviderOptions {
 	 * The table of each repository: keyed by the name of the repository
 	 * (`UserRepository`) or, failing that, by the name of the entity (`User`).
 	 * Both come from the `name` option of `entityOf` when it has one, and from
-	 * the name of the class otherwise, which a minifier changes.
+	 * the name of the class otherwise, which a minifier changes. The table of
+	 * the counters of sequences (`drizzleSequencesTable`) goes here too, as
+	 * `afora_sequences`; without it the provider uses the one of that name.
 	 */
 	readonly tables: Readonly<Record<string, DrizzleTable>>;
 	/**
@@ -96,6 +95,14 @@ export interface DrizzleProviderOptions {
 	 * applies each plan once.
 	 */
 	readonly migrations?: "apply" | { readonly file: string };
+	/**
+	 * With `migrations`, `migrate` also creates the table of an entity when
+	 * the database lacks it, as `tables` declares it: columns, primary key,
+	 * unique keys, foreign keys and indexes, on the database or in the file. A
+	 * table that exists is never dropped, recreated or compared. `false` by
+	 * default: a missing table is then an error.
+	 */
+	readonly createTables?: boolean;
 	/**
 	 * The column holding the schema version of each row (the `$v` key of
 	 * `context.schema`), by its SQL name or its key in the Drizzle table.
@@ -112,7 +119,7 @@ export interface Settings {
 	/** How the JSON columns of Postgres are read. */
 	readonly json: JsonReader;
 	/** The dialect of the database, which names the columns. */
-	readonly dialect: Dialect;
+	readonly dialect: DdlDialect;
 }
 
 /** The default column of the schema version. */
@@ -190,7 +197,7 @@ const expiryKeyOf = (context: RepositoryContext): string | undefined =>
 /**
  * The provider of `drizzleProvider`: it runs transactions, reads by cursor,
  * honors expected versions, increments atomically, leaves expired records
- * out and gives the ids the database assigns (`Serial`).
+ * out, gives the ids the database assigns (`Serial`) and numbers sequences.
  */
 export type DrizzleProvider = IRepositoryProvider & {
 	readonly capabilities: {
@@ -201,6 +208,7 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly expiry: true;
 		readonly generatedIds: true;
 		readonly scopes: true;
+		readonly sequences: true;
 	};
 };
 
@@ -216,6 +224,37 @@ interface Mapping {
 	/** What a read selects, by data key. */
 	readonly selection: Readonly<Record<string, Column | SQL>>;
 }
+
+/**
+ * The columns a read of one table selects. Drizzle names them without their
+ * table, and SQLite reads a quoted name no column has as a text: `"mood"`
+ * would give the value "mood" in every row. With its table, a column that is
+ * missing is an error, as on Postgres. It is written once, as every read uses
+ * it, and a `numeric` read as a `bigint` comes as text, as Drizzle reads it:
+ * the driver would round it.
+ */
+const qualified = (column: Column, dialect: DdlDialect): SQL => {
+	const name = `${quote(getTableName(column.table))}.${quote(columnNameOf(column, dialect))}`;
+	return sql
+		.raw(
+			column.columnType === "SQLiteNumericBigInt"
+				? `cast(${name} as text)`
+				: name,
+		)
+		.mapWith(column);
+};
+
+const selectionOf = (
+	columns: Readonly<Record<string, Column>>,
+	postgres: boolean,
+	{ json, dialect }: Settings,
+): Record<string, Column | SQL> =>
+	Object.fromEntries(
+		Object.entries(columns).map(([key, column]) => [
+			key,
+			postgres ? readOf(column, json) : qualified(column, dialect),
+		]),
+	);
 
 /**
  * The declared name of an entity (`recordName`, from the `name` option of
@@ -324,26 +363,11 @@ function checkScope(context: RepositoryContext, mapping: Mapping): void {
 	verified.set(mapping, done);
 }
 
-/**
- * What a read of `column` selects on SQLite. Drizzle names the columns of one
- * table without it, and SQLite reads a quoted name no column has as a text:
- * `"mood"` would give the value "mood" in every row. With its table, a column
- * that is missing is an error, as on Postgres. It is written once, as every
- * read uses it, and a `numeric` read as a `bigint` comes as text, as Drizzle
- * reads it: the driver would round it.
- */
-function qualified(column: Column, dialect: Dialect): SQL {
-	const name = `${quote(getTableName(column.table))}.${quote(columnNameOf(column, dialect))}`;
-	return sql
-		.raw(
-			column.columnType === "SQLiteNumericBigInt"
-				? `cast(${name} as text)`
-				: name,
-		)
-		.mapWith(column);
-}
-
-function mappingOf(settings: Settings, context: RepositoryContext): Mapping {
+/** The mapping of the table of `context`, refused when it cannot hold its scope. */
+export function mappingOf(
+	settings: Settings,
+	context: RepositoryContext,
+): Mapping {
 	const mapping = mappingOfTable(settings, context);
 	checkScope(context, mapping);
 	return mapping;
@@ -377,14 +401,7 @@ function mappingOfTable(
 		property,
 		schemaKey,
 		postgres,
-		selection: Object.fromEntries(
-			Object.entries(columns).map(([key, column]) => [
-				key,
-				postgres
-					? readOf(column, settings.json)
-					: qualified(column, settings.dialect),
-			]),
-		),
+		selection: selectionOf(columns, postgres, settings),
 	};
 	settings.mappings.set(table, mapping);
 	return mapping;
@@ -719,7 +736,7 @@ export function violatedKey(
 	error: unknown,
 	mapping: Mapping,
 	scope?: string,
-	dialect?: Dialect,
+	dialect?: DdlDialect,
 ): string | undefined {
 	const unquoted = (column: string) => column.trim().replace(/^"|"$/g, "");
 	// With `casing: "snake_case"` the database names `tenant_id` the key `tenantId`.
@@ -776,8 +793,45 @@ export function violatedKey(
 	return undefined;
 }
 
+/** Statements run one after another, each given the rows of the one before. */
+// biome-ignore lint/suspicious/noExplicitAny: a query builder, and its rows
+type Statements<Result> = Generator<any, Result, any[]>;
+
+/** Runs `statements`, awaiting each one. */
+async function inTurn<Result>(statements: Statements<Result>): Promise<Result> {
+	let step = statements.next();
+	while (!step.done) {
+		let rows: unknown[];
+		try {
+			rows = await step.value;
+		} catch (error) {
+			step = statements.throw(error);
+			continue;
+		}
+		step = statements.next(rows);
+	}
+	return step.value;
+}
+
+/** Runs `statements` on a synchronous driver, with nothing else in between. */
+function atOnce<Result>(statements: Statements<Result>): Result {
+	let step = statements.next();
+	while (!step.done) step = statements.next(step.value.all());
+	return step.value;
+}
+
+/** Whether `error` says the table of the counters does not exist. */
+const lacksSequences = (error: unknown): boolean =>
+	causesOf(error).some(
+		({ message, code }) =>
+			message.includes(SEQUENCES_TABLE) &&
+			(code === "42P01" || /no such table|does not exist/.test(message)),
+	);
+
 /** Runs `work` in its turn. */
-type Guard = <Result>(work: () => Promise<Result>) => Promise<Result>;
+type Guard = <Result>(
+	work: (exec: Executor) => Promise<Result>,
+) => Promise<Result>;
 
 /** `transaction` of a provider. */
 type Transaction = NonNullable<IRepositoryProvider["transaction"]>;
@@ -787,8 +841,10 @@ function providerOver(
 	settings: Settings,
 	exec: Executor,
 	hooks: {
-		/** Runs an operation in its turn. */
+		/** Runs an operation in its turn, with the connection to run it on. */
 		guard: Guard;
+		/** Runs an insert that needs that connection for itself; `guard` where none does. */
+		alone?: Guard;
 		transaction: IRepositoryProvider["transaction"];
 	},
 ): IRepositoryProvider {
@@ -815,12 +871,13 @@ function providerOver(
 	};
 
 	/** Throws when another row holds a unique value of `data`. */
-	const assertUnique = async (
+	function* uniqueChecks(
+		exec: Executor,
 		context: RepositoryContext,
 		mapping: Mapping,
 		data: RepositoryData,
 		own: boolean,
-	): Promise<void> => {
+	): Statements<void> {
 		const id = columnOf(mapping, "id");
 		const scope = context.scope?.key;
 		for (const key of context.unique) {
@@ -834,7 +891,7 @@ function providerOver(
 				scope === undefined || key === "id" || key === scope
 					? undefined
 					: equality(columnOf(mapping, scope), data[scope]);
-			const [found] = await exec
+			const [found] = yield exec
 				.select({ id })
 				.from(mapping.table)
 				.where(and(eq(column, toColumn(column, value)), others, tenant))
@@ -845,6 +902,139 @@ function providerOver(
 					details: { key },
 				});
 			}
+		}
+	}
+
+	const assertUnique = (
+		context: RepositoryContext,
+		mapping: Mapping,
+		data: RepositoryData,
+		own: boolean,
+	): Promise<void> => inTurn(uniqueChecks(exec, context, mapping, data, own));
+
+	/**
+	 * The insert of an entity with sequences, over the transaction `tx`: the
+	 * counters first, so that the transaction starts with a write (a SQLite
+	 * one that reads first may not be let write) and two of the same counter
+	 * wait for each other; then the row, with their numbers. Whatever fails
+	 * undoes the counters too, so no number is lost.
+	 */
+	function* insertNumbered(
+		tx: Executor,
+		context: RepositoryContext,
+		mapping: Mapping,
+		data: RepositoryData,
+	): Statements<{ id: string | number; sequences: Record<string, number> }> {
+		const counters =
+			settings.tables[SEQUENCES_TABLE] ??
+			drizzleSequencesTable(mapping.postgres ? "postgres" : "sqlite");
+		const schema = mapping.postgres
+			? pgConfigOf(mapping.table).schema
+			: undefined;
+		const table = getTableName(mapping.table);
+		const sequences: Record<string, number> = {};
+		for (const key of Object.keys(context.sequences ?? {})) {
+			const column = columnOf(mapping, key);
+			const { id, where } = sequenceCounterOf(context, key, data);
+			const counter = `${schema === undefined ? "" : `${schema}.`}${table}:${id}`;
+			const given = sequenceNumberOf(data[key]);
+			if (given !== undefined) {
+				// A row moved with its number: the next ones are higher.
+				yield tx
+					.update(counters)
+					.set({ value: given })
+					.where(and(eq(counters.counter, counter), lt(counters.value, given)))
+					.returning({ value: counters.value });
+				sequences[key] = given;
+				continue;
+			}
+			const next = { value: sql`${counters.value} + 1` };
+			const last = { value: counters.value };
+			let [made] = yield tx
+				.update(counters)
+				.set(next)
+				.where(eq(counters.counter, counter))
+				.returning(last);
+			if (!made) {
+				// The first number follows the highest one stored.
+				const { renamedFrom = {} } = context.sequences?.[key] ?? {};
+				// The column a key had before it was renamed, while the table has it.
+				const older = (name: string): Column | undefined =>
+					mapping.columns[renamedFrom[name] ?? name];
+				const rows = and(
+					...Object.entries(where).map(([by, value]) => {
+						if (value === null) return sql`1 = 0`;
+						const held = columnOf(mapping, by);
+						const before = older(by);
+						const same = exactly(mapping, held, value);
+						return before === undefined || before === held
+							? same
+							: or(same, and(isNull(held), exactly(mapping, before, value)));
+					}),
+				);
+				const before = older(key);
+				const numbers =
+					before === undefined || before === column
+						? column
+						: sql`COALESCE(${column}, ${before})`;
+				[made] = yield tx
+					.insert(counters)
+					.values({
+						counter,
+						value: sql`(SELECT COALESCE(MAX(${numbers}), 0) + 1 FROM ${mapping.table}${rows === undefined ? sql`` : sql` WHERE ${rows}`})`,
+					})
+					.onConflictDoUpdate({ target: counters.counter, set: next })
+					.returning(last);
+			}
+			sequences[key] = Number(made?.value);
+		}
+		const numbered = { ...data, ...sequences };
+		const row = dataOf(mapping, numbered);
+		yield* uniqueChecks(tx, context, mapping, numbered, false);
+		if (data.id === undefined) delete row[mapping.property.id as string];
+		const [stored] = yield tx
+			.insert(mapping.table)
+			.values(row)
+			.returning({ id: columnOf(mapping, "id") });
+		return {
+			id: (data.id ?? assignedIdOf(stored?.id)) as string | number,
+			sequences,
+		};
+	}
+
+	/** `insertNumbered` in a transaction of its own, or a savepoint of the current one. */
+	const numbered = async (
+		exec: Executor,
+		context: RepositoryContext,
+		mapping: Mapping,
+		data: RepositoryData,
+	) => {
+		try {
+			if (!isSyncSqlite(exec)) {
+				return await exec.transaction((tx: Executor) =>
+					inTurn(insertNumbered(tx, context, mapping, data)),
+				);
+			}
+			// Without an await while it holds the lock of the database: another
+			// connection of this process would wait for it and never let it end.
+			const name = `afora_sq_${++savepoints}`;
+			exec.run(sql.raw(`SAVEPOINT ${name}`));
+			try {
+				const made = atOnce(insertNumbered(exec, context, mapping, data));
+				exec.run(sql.raw(`RELEASE ${name}`));
+				return made;
+			} catch (error) {
+				exec.run(sql.raw(`ROLLBACK TO ${name}`));
+				exec.run(sql.raw(`RELEASE ${name}`));
+				throw error;
+			}
+		} catch (error) {
+			if (lacksSequences(error)) {
+				invalid(
+					`"${context.name}" has a sequence, and the database has no table "${SEQUENCES_TABLE}" for its counters: create it from drizzleSequencesTable, see the README.`,
+				);
+			}
+			throw error;
 		}
 	};
 
@@ -879,9 +1069,14 @@ function providerOver(
 	const guarded = <Result>(
 		context: RepositoryContext,
 		operation: string,
-		work: () => Promise<Result>,
+		work: (exec: Executor) => Promise<Result>,
+		alone = false,
 	): Promise<Result> =>
-		shielded(context.name, operation, () => hooks.guard(work));
+		shielded(context.name, operation, () =>
+			alone && hooks.alone !== undefined
+				? hooks.alone(work)
+				: hooks.guard(work),
+		);
 
 	const notFound = (context: RepositoryContext, id: string | number) =>
 		new RepositoryEntityNotFound({ source: context.name, details: { id } });
@@ -951,6 +1146,7 @@ function providerOver(
 			expiry: true,
 			generatedIds: true,
 			scopes: true,
+			sequences: true,
 			[HELD_ROW]: holdsRows(exec),
 		}),
 		findOne: (context, query = {}) =>
@@ -971,27 +1167,39 @@ function providerOver(
 				return Number(found?.total ?? 0);
 			}),
 		insert: (context, data) =>
-			guarded(context, "insert", async () => {
-				const mapping = mappingOf(settings, context);
-				const row = dataOf(mapping, data);
-				await assertUnique(context, mapping, data, false);
-				if (data.id === undefined) {
-					// The database assigns the id (an auto-increment, serial or
-					// identity column): the row goes without one.
-					delete row[mapping.property.id as string];
-					const [made] = (await write(context, mapping, () =>
-						exec
-							.insert(mapping.table)
-							.values(row)
-							.returning({ id: columnOf(mapping, "id") }),
-					)) as { readonly id: unknown }[];
-					return { id: assignedIdOf(made?.id) as string | number };
-				}
-				await write(context, mapping, () =>
-					exec.insert(mapping.table).values(row),
-				);
-				return undefined;
-			}),
+			context.sequences !== undefined
+				? guarded(
+						context,
+						"insert",
+						async (at) => {
+							const mapping = mappingOf(settings, context);
+							return (await write(context, mapping, () =>
+								numbered(at, context, mapping, data),
+							)) as Awaited<ReturnType<typeof numbered>>;
+						},
+						true,
+					)
+				: guarded(context, "insert", async () => {
+						const mapping = mappingOf(settings, context);
+						const row = dataOf(mapping, data);
+						await assertUnique(context, mapping, data, false);
+						if (data.id === undefined) {
+							// The database assigns the id (an auto-increment, serial or
+							// identity column): the row goes without one.
+							delete row[mapping.property.id as string];
+							const [made] = (await write(context, mapping, () =>
+								exec
+									.insert(mapping.table)
+									.values(row)
+									.returning({ id: columnOf(mapping, "id") }),
+							)) as { readonly id: unknown }[];
+							return { id: assignedIdOf(made?.id) as string | number };
+						}
+						await write(context, mapping, () =>
+							exec.insert(mapping.table).values(row),
+						);
+						return undefined;
+					}),
 		update: (context, data, options = {}) =>
 			guarded(context, "update", async () => {
 				const mapping = mappingOf(settings, context);
@@ -1220,7 +1428,7 @@ function replacingExpired(
 	mapping: Mapping,
 	changes: Readonly<Record<string, unknown>>,
 	fresh: SQL,
-	dialect: Dialect,
+	dialect: DdlDialect,
 ): Record<string, unknown> {
 	const set: Record<string, unknown> = {};
 	for (const [dataKey, column] of Object.entries(mapping.columns)) {
@@ -1420,15 +1628,15 @@ function transactionsOver(
 async function runAt<Result>(
 	at: Scope,
 	kind: keyof Turns,
-	work: () => Promise<Result>,
+	work: (exec: Executor) => Promise<Result>,
 ): Promise<Result> {
 	assertOpen(at);
 	return at.turns[kind](async () => {
 		if (at.connection.over()) throw hasEnded();
 		try {
-			return await work();
+			return await work(at.connection.exec);
 		} catch (error) {
-			// What runs alone has undone by now what it wrote.
+			// One that runs alone has a savepoint of its own, undone by now.
 			if (kind === "share") at.failures.push(error);
 			throw error;
 		}
@@ -1436,8 +1644,13 @@ async function runAt<Result>(
 }
 
 function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
+	const inTurnOf =
+		(kind: keyof Turns): Guard =>
+		async (work) =>
+			runAt(innermost(scope), kind, work);
 	return providerOver(settings, scope.connection.exec, {
-		guard: async (work) => runAt(innermost(scope), "share", work),
+		guard: inTurnOf("share"),
+		alone: inTurnOf("alone"),
 		transaction: async (run) => {
 			const at = innermost(scope);
 			assertOpen(at);
@@ -1484,7 +1697,9 @@ function singleConnection(
 	const provider = providerOver(settings, db, {
 		guard: async (work) => {
 			const at = joined();
-			return at === undefined ? turns.share(work) : runAt(at, "share", work);
+			return at === undefined
+				? turns.share(() => work(db))
+				: runAt(at, "share", () => work(db));
 		},
 		transaction: async (run, options?: { readonly [HELD_ROW]?: boolean }) => {
 			const at = joined();
@@ -1540,6 +1755,13 @@ export function drizzleProvider(
 			migrations.file.length === 0)
 	)
 		invalid('Expected migrations to be "apply" or { file } with a path.');
+	const { createTables = false } = options;
+	if (typeof createTables !== "boolean")
+		invalid("Expected createTables to be a boolean.");
+	if (createTables && migrations === undefined)
+		invalid(
+			'createTables needs migrations, "apply" or { file }: it says where the tables are created.',
+		);
 	const settings: Settings = {
 		tables,
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
@@ -1551,14 +1773,12 @@ export function drizzleProvider(
 	const provider =
 		single?.provider ??
 		providerOver(settings, db, {
-			guard: (work) => work(),
+			guard: (work) => work(db),
 			transaction: transactionsOver(settings, connectionOf(db), undefined),
 		});
 	if (migrations === undefined) return provider as DrizzleProvider;
 	const turn: Turn = single?.turn ?? ((_, work) => work());
-	// A file is applied later by drizzle-kit, which keeps its own history.
 	return Object.assign(provider, {
-		migrate: migrateOf(settings, db, migrations, turn),
-		...(migrations === "apply" ? { journal: journalOf(db, turn) } : {}),
+		...evolutionOf(settings, db, migrations, createTables, turn),
 	}) as DrizzleProvider;
 }

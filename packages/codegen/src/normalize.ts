@@ -8,8 +8,10 @@ import { flagOf } from "./graph";
 import { canonicalIdempotency } from "./idempotency";
 import { canonicalJobs } from "./jobs";
 import { type Field, parseField } from "./model";
+import { everyStepOf, withLists } from "./nested-steps";
 import { canonicalSchedules } from "./schedules";
 import { type Scope, scopeOf } from "./scope";
+import { canonicalSequence } from "./sequence";
 import { isListResponseSpec, isObject } from "./spec/field";
 import {
 	COLLECTIONS,
@@ -49,12 +51,15 @@ export function canonicalField(field: Field): Json {
 						? { file: canonicalFile(field) }
 						: field.kind === "money"
 							? { money: canonicalMoney(field) }
-							: { fields: canonicalFields(field.fields) };
+							: field.kind === "sequence"
+								? { sequence: canonicalSequence(field) }
+								: { fields: canonicalFields(field.fields) };
 	const evolution =
 		field.kind === "inline" ||
 		field.kind === "variant" ||
 		field.kind === "file" ||
-		field.kind === "money"
+		field.kind === "money" ||
+		field.kind === "sequence"
 			? {}
 			: {
 					...(field.fill === undefined ? {} : { fill: field.fill }),
@@ -334,12 +339,23 @@ function cloneJson<Value>(value: Value): Value {
 /** A core exception is `{ core }` in a step; a declared one is its name. */
 function canonicalStep(step: unknown): unknown {
 	if (!isObject(step)) return step;
-	const copy = cloneJson(step) as Json;
-	if (Object.hasOwn(copy, "ensure")) {
-		const name = errorNameOf(copy.error);
-		if (name !== undefined && catalog().coreExceptions.includes(name)) {
-			copy.error = { core: name };
-		}
+	const copy = withLists(cloneJson(step) as Json, (steps) =>
+		steps.map(canonicalStep),
+	) as Json;
+	const canonicalError = (error: unknown): unknown => {
+		const name = errorNameOf(error);
+		return name !== undefined && catalog().coreExceptions.includes(name)
+			? { core: name }
+			: error;
+	};
+	if (Object.hasOwn(copy, "ensure")) copy.error = canonicalError(copy.error);
+	if (isObject(copy.catch)) {
+		copy.catch = Object.fromEntries(
+			Object.entries(copy.catch).map(([name, target]) => [
+				name,
+				canonicalError(target),
+			]),
+		);
 	}
 	if (Object.hasOwn(copy, "run") && copy.params !== undefined) {
 		copy.params = canonicalBlueprintRef(copy.params) as Json;
@@ -797,11 +813,9 @@ export function compactSpec(normalized: Spec): Spec {
 				} else if (isObject(ref)) ref.fields = compactFields(ref.fields);
 			}
 			const implementation = value.implementation;
-			if (isObject(implementation) && Array.isArray(implementation.steps)) {
-				for (const step of implementation.steps) {
-					if (isObject(step) && isObject(step.params)) {
-						step.params.fields = compactFields(step.params.fields);
-					}
+			for (const { step } of everyStepOf(implementation)) {
+				if (isObject(step.params)) {
+					step.params.fields = compactFields(step.params.fields);
 				}
 			}
 		}

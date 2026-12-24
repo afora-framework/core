@@ -44,10 +44,11 @@ const FORMATS_LIMIT = 10_146;
 
 /**
  * Gzipped bytes `@afora/core/steps` may weigh by itself: the step engine
- * (`@esteira/core`) and what a step runs on. It measured 28.3 kB (December
- * 2026).
+ * (`@esteira/core`) and what a step runs on. It measured 28.3 kB in beta 2 and
+ * 30.6 kB in beta 3, with expressions, `when`, `cases`, `each`, `catch` and
+ * `retry` (December 2026).
  */
-const STEPS_LIMIT = 29_500;
+const STEPS_LIMIT = 31_500;
 
 /** The smallest application with a command and no steps. */
 const APPLICATION = `import { applicationOf, blueprintOf, commandOf, useCaseOf } from ${JSON.stringify(dist)};

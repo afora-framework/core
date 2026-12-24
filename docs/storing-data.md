@@ -64,9 +64,10 @@ export const App = applicationOf({
 - **Ids.** `id: Serial` lets the database assign the id: `create` inserts the row without it and sets the one `RETURNING` gives back. Leave it out for UUID v7 ids (a `text` column), or use `Uuid` for existing UUIDs of any version and `Key` for a natural key ([Entities](entities.md#ids)).
 - **Unique keys.** The provider checks `unique` keys before it writes, so a duplicate is a `RepositoryUniqueViolation` (a 409) with the key named. That check does not close the race between two writers: declare the unique index too, as the derived table does with `.unique()`, and the provider translates the database's error into the same exception.
 - **Nested values.** A nested record or list goes in a JSON column (`text({ mode: "json" })` on SQLite, `jsonb` on Postgres). An entity held by another is stored by its id and loaded through `relations`.
+- **Sequences.** An entity with a [`ctx.sequence`](repositories.md#sequences) needs one more table, `afora_sequences`, for its counters: export `drizzleSequencesTable("sqlite")` next to the others ([Sequences](../packages/drizzle/README.md#sequences)).
 - **Transactions.** `commandOf({ transaction: true })` runs every use case of a call in one database transaction, and rolls it back when the call fails ([Commands](commands.md)).
 
-Create the tables with drizzle-kit (point it at the module that exports them) or your own migrations: the provider changes no schema unless you opt in (step 5). `@afora/codegen` can write that module from `afora.json` ([Codegen and extraction](../packages/drizzle/README.md#codegen-and-extraction)). The [package README](../packages/drizzle/README.md#mapping-rules) has the rest of the mapping rules: dates, booleans, versions and increments.
+Create the tables with drizzle-kit (point it at the module that exports them) or your own migrations: the provider changes no schema unless you opt in (step 5). For a new project and for tests on `:memory:`, `drizzleProvider({ db, tables, migrations: "apply", createTables: true })` creates the missing ones when you call `app.migrate({ mode: "apply" })`, which needs the `lock` from the first change of an entity on ([The first run of a project](../packages/drizzle/README.md#the-first-run-of-a-project)). `@afora/codegen` can write that module from `afora.json` ([Codegen and extraction](../packages/drizzle/README.md#codegen-and-extraction)). The [package README](../packages/drizzle/README.md#mapping-rules) has the rest of the mapping rules: dates, booleans, versions and increments.
 
 <!-- card: provider-setup | keywords: provider, database, drizzle, inMemory, sqlite, postgres, db, storage, persist, options, import, dynamodb -->
 `provider` is `"inMemory"`, `{ "use": "drizzle", "options": … }` or `{ "import": … }`, relative to `output.dir`. A repository that sets its own `provider` keeps it, so remove those for the database to apply.
@@ -157,6 +158,7 @@ What changes from SQL:
 - **Unique keys** are marker items written in the same `TransactWriteItems` as the entity, so they hold under concurrent writers without an index.
 - **Reads.** By id and by a unique key, a read is a direct lookup. Any other `where` reads the partition of the repository and filters in memory, which suits thousands of items, not millions. `findCursor` by id pages in DynamoDB.
 - **No transactions**, and **no `Serial` ids**: a command with `transaction: true`, or a repository with `create` over a `Serial` entity, is refused when it is declared or bound.
+- **Sequences** need no other table. Their numbers are unique and increasing, but a `create` that fails may leave a gap ([Sequences](repositories.md#sequences)).
 
 The table definition, its limits (400 KB per item, 100 items per write) and the retry options are in the [package README](../packages/dynamodb/README.md#single-table-layout).
 

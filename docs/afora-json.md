@@ -115,7 +115,7 @@ An entity takes `"id"`, how its ids are made: `"uuid7"` (the default, as when it
 
 The spec therefore says the type of an id on the wire: a string for `"uuid7"`, `"uuid"` and `"key"`, and an integer (a JSON number) for `"serial"`. A client built from the spec types the `id` of an entity from it, as `string` or `number`, and need not accept any JSON. `catalog().idStrategies` lists the values with their `wire` type, and `idWireTypeOf(entity)` reads it from a declaration (`"string"` when `id` is left out). `toOpenAPI` and `jsonSchemaOf` give the generated entity the same type (`type: "string"` or `type: "integer"`), which the tests of `@afora/codegen` compare.
 
-Each use case says where its ids are. `useCaseIdsOf(spec, name)` gives the paths of its input and its response that hold an id, dotted with `[]` for the item of a list, each with the wire type of its entity: an entity is given whole (its `id`, and the ids of the entities it holds), a standard use case takes the entity of a key by its id (`authorId`), and a field of type `id` is a string. For a spec whose `serial` `Post` holds a `uuid7` `Author` (`"author": "Author"`), served by the standard `get` and `create`:
+Each use case says where its ids are. `useCaseIdsOf(spec, name)` gives the paths of its input and its response that hold an id, dotted with `[]` for the item of a list, each with the wire type of its entity: an entity is given whole (its `id`, and the ids of the entities it holds), a standard use case takes the entity of a key by its id (`authorId`), and a field of type `id` is a string. The answer is bounded: at most 1,000 paths per side, 20,000 fields and variants read per side and 64 types one inside another, far above what a domain needs; past a bound it has `truncated: true` and paths are missing. For a spec whose `serial` `Post` holds a `uuid7` `Author` (`"author": "Author"`), served by the standard `get` and `create`:
 
 ```ts
 import { type Spec, useCaseIdsOf } from "@afora/codegen";
@@ -161,6 +161,8 @@ An entity takes `schemaVersion`, `previousNames` and `upgrade` (each step an imp
 ```
 
 They are generated as `.with({ fill, renamedFrom })` and the options of `entityOf`, and extracted back (`entities.<Name>.upgrade.<n>` in `imports` for a step). `afora-codegen schema lock src/app.ts#App [--out afora.lock.json]` writes the [schema lock](schema-evolution.md#the-lock), and `afora-codegen schema check src/app.ts#App [--lock afora.lock.json]` fails in CI when the lock is stale, a change lacks its declaration or a version was not bumped, printing an `upgrade` stub for each missing step.
+
+**The default of an enum.** `{ "enum": ["draft", "published"], "default": "draft" }`, on a field or in `properties`, makes the key optional in the input of the standard `create` and `register`, and the entity gets `"draft"` when the input leaves it out. An enum without `default` is required. `update`, and the `input` and `context` of a use case written in the spec, do not use it. An enum inside a nested blueprint or a list is not filled, and a key that is a parameter of the route's path stays required. `with.default`, of any type, is only the demo value.
 
 ## Variant fields
 
@@ -233,6 +235,29 @@ A field that holds an amount of money ([`ctx.money`](std-properties.md#money)) i
 	}
 }
 ```
+
+## Sequences
+
+A number that `create` assigns, counted from 1 inside a parent ([Sequences](repositories.md#sequences)), is `{ "sequence": { "per": "projectId" } }` in the fields of an entity:
+
+```json
+{
+	"entities": {
+		"Deploy": {
+			"fields": {
+				"projectId": "string",
+				"number": { "sequence": { "per": "projectId" } }
+			}
+		}
+	}
+}
+```
+
+`{ "sequence": {} }` counts in the whole repository, and a repository with a [`scope`](#tenants) counts in each tenant either way. It takes no `optional`, `list`, `with`, `fill` nor `renamedFrom`. No input takes the key: the standard use cases leave it out, and naming it in `values`, `computed` or `owner` is `invalid_generic_option`.
+
+`invalid_sequence` is a `per` that is not a required field of the entity holding a text, a number or an entity, or one that is sensitive or in `change`; a sequence in `change`; one in `unique` whose `per` is not the key of the scope of its repository; two repositories, extended specs included, that create its entity over one provider with other scopes, unless `per` is the key of the only one; and one declared outside of an entity or inside another field. A provider that does not assign numbers (`capabilities.sequences`) is refused when the application is declared. When codegen writes the tables of the provider, it adds the one of the counters.
+
+It is generated as `ctx.sequence({ per })` and extracted back from `describe()`.
 
 ## A list as the response
 
@@ -755,7 +780,61 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 
 `lessThan` keeps refusing once the count has passed the limit (5 sold of 3), where `notEquals` would let the sale through. Both sides must be finite numbers or both `Date`s (compared by time); anything else throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. The guard reads and then writes, so two concurrent calls can both read 2 of 3: the command that holds it sets `transaction: true`, and on Postgres, MySQL or libsql a unique key or code holds the limit (see [Commands](commands.md)).
 
-`check`, `generate` and the MCP tools warn when it is not so: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. A `call` is followed into a use case of steps or a standard one; code and a `run` function are not read. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
+`ensure` also takes an expression (experimental), for a condition made of several, a list or a default:
+
+```json
+{ "ensure": { "or": [{ "eq": ["$post.ownerId", "$context.userId"] }, { "in": ["$context.role", ["admin", "editor"]] }] }, "error": "NotAllowed" }
+```
+
+The operators and what they give are in [Expressions](use-cases.md#expressions). `check` reports a wrong operator (`invalid_expression`) and a reference to what is not there at their place in the tree (`useCases.Edit.implementation.steps.2.ensure.or.0.eq.1`).
+
+A step can also have a condition, and a list can be chosen by a value (experimental): `when` skips the step unless its expression is `true`, a `return` with `when` ends the use case early, and `cases` runs one of its lists:
+
+```json
+[
+	{ "when": { "eq": ["$post.status", "published"] }, "return": { "post": "$post" } },
+	{
+		"cases": "$input.title",
+		"present": [{ "change": "$post", "key": "title", "value": "$input.title" }]
+	}
+]
+```
+
+`cases` takes `present` and `absent`, or `of` with a list per value and an optional `default`. What each does, and which names are in scope after it, is in [Conditions and cases](use-cases.md#conditions-and-cases). An issue inside a list is at its place (`useCases.Edit.implementation.steps.2.of.draft.0.value`).
+
+`each` (experimental) runs steps once per item of a list, in order:
+
+```json
+{
+	"each": "$others",
+	"item": "other",
+	"steps": [
+		{ "change": "$other", "key": "isCurrent", "value": false },
+		{ "update": "versions", "value": "$other", "as": "saved" }
+	],
+	"collect": "$saved",
+	"limit": 100,
+	"as": "unset"
+}
+```
+
+`collect` with `as`, and `limit`, are optional ([A step per item](use-cases.md#a-step-per-item)).
+
+A step that calls something takes `catch` and `retry` (experimental):
+
+```json
+{
+	"create": "deploys",
+	"value": { "site": "$input.site" },
+	"as": "deploy",
+	"retry": { "times": 4, "delay": 50, "when": ["RepositoryUniqueViolation"] },
+	"catch": { "RepositoryUniqueViolation": "DeployBusy" }
+}
+```
+
+`catch` maps the name of an exception to one of the `errors` of the use case, by name or as `{ "core": "UseCaseEntityConflict" }`. A `retry` that a command with `"transaction": true` reaches after a write is the issue `retry_after_write` ([Errors and retries](use-cases.md#errors-and-retries)).
+
+`check`, `generate` and the MCP tools warn when a guard has no transaction: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`, expressions, `when` and `cases` with `of` included) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. A `call` is followed into a use case of steps or a standard one; code and a `run` function are not read. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
 
 <!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum, oversell, transaction | names: Events=repository, Ticket=entity, Tickets=repository, BuyTicket=useCase, EventNotFound=exception, EventSoldOut=exception -->
 A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transaction: a derived command gets it where the provider isolates, and one you write sets `transaction: true`. Give both errors a `status`, or they are 422.
@@ -842,7 +921,7 @@ A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transact
 
 ## When steps are not enough
 
-Steps are a sequence with no branching, no loops and no expressions (see [what steps have, and when to write code](use-cases.md#what-steps-have-and-when-to-write-code)). When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change. Ordering checks are not expressions: `ensure` compares two values.
+Steps are a sequence, with [conditions and cases](use-cases.md#conditions-and-cases) and [a step per item](use-cases.md#a-step-per-item) of a list (see [what steps have, and when to write code](use-cases.md#what-steps-have-and-when-to-write-code)). When a rule needs more, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change.
 
 `Reserve` takes stock away from an item, and fits in steps:
 
@@ -1053,7 +1132,7 @@ It generates `export const CreatePost = StdUseCases.context.create(Posts, { name
 
 `create` also takes `computed`, a list of keys of the entity the input does not take, which its `before` gives back (see [Computed keys](std-use-cases.md#computed-keys)).
 
-The use cases that write (all but `get`, `list` and `login`) take the [hooks](std-use-cases.md#before-and-after) too: `before` and `after` are imports, as the `fn` of a `run` step, `dependencies` name declared use cases, repositories, environments, a job (`"jobs.<name>"`), `"CurrentDelivery"` or `"Logger"`, as those of a use case written in the spec, and `throws` lists exceptions as `errors` does (a name, or `{ "core": "Name" }`):
+The use cases that write (all but `get`, `list` and `login`, and those of the [link sent by email](auth.md#a-link-sent-by-email), which have options of their own) take the [hooks](std-use-cases.md#before-and-after) too: `before` and `after` are imports, as the `fn` of a `run` step, `dependencies` name declared use cases, repositories, environments, a job (`"jobs.<name>"`), `"CurrentDelivery"` or `"Logger"`, as those of a use case written in the spec, and `throws` lists exceptions as `errors` does (a name, or `{ "core": "Name" }`):
 
 ```json afora:useCases
 "CreateEntry": {
@@ -1106,7 +1185,35 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
 - **A status chosen at run time.** `"route": { "method": "get", "path": "/health", "statuses": [503] }` declares the other statuses the use case may answer with, each with the same response; an entry that is not a 2xx with a body (not `204` or `205`), a 4xx or a 5xx, that is `400` or `500` (kept for problems), a duplicate or the route `status` is an `invalid_route` issue. The status itself is chosen with `withStatus(503, body)`, in a hand-written `execute` or in the function of a `run` step whose result the `return` step gives (see [A status chosen at run time](use-cases.md#a-status-chosen-at-run-time)).
 - **Checked against the spec.** For a use case written in the spec, each key a route places must be a key of the input (`setCookie`, of the response), no key may have two places, the `owner` of an access must name an input key and its `context` keys and the one of its `tenant` must be in the context: `invalid_route` and `invalid_access`. For a standard use case only the shape is checked, since its input follows the repository; the generated code checks the rest when it loads.
 - **The route of a sink still wins.** The `route` option of a `hono` (or `fastify`, `express`, `elysia`, `openapi`) stage, by operation id, overrides the method, path, status, `statuses` and `body` (a `delete` that reads a JSON body), as in TypeScript.
-- **Tokens.** `login` and `refresh` take `"token": { "secret": { "env": "JWT_SECRET" }, ... }` in `options`, and a sink `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" } } }`; the secret is always the name of an environment variable (see [Tokens and sessions](auth.md#tokens-and-sessions)). `"versionFrom"` and `"rotate"` in `token` end sessions: `logout` (with `"owner": { "key": "id", "context": "userId" }`) and `changePassword` take `"token": { "versionFrom": "sessionVersion" }` to add 1 to that version (a required integer of the entity, in its `change` and `sensitive`), and the repository lists `increment`. The sink option `"check": { "repository": "Members", "versionFrom": "sessionVersion" }` beside `"jwt"` checks the access token against that version on each request; the repository is the one the application registers under that name (see [Checking the token on each request](auth.md#checking-the-token-on-each-request)). `login`, `refresh` and `logout` take `"sessions": "Devices"`, the name of a repository whose entity has the plugin `"session"` and lists `create`, `findById`, `increment` and `delete` ([Sessions per device](auth.md#sessions-per-device)); the validator refuses another (`invalid_generic_option`), and `extractSpec` writes the name back. A `refresh` needs `"refresh": { "expiresIn": 604800 }` in its `token`, the life in seconds of the refresh token it answers (`invalid_generic_option` at `options.token`).
+- **Tokens.** `login` and `refresh` take `"token": { "secret": { "env": "JWT_SECRET" }, ... }` in `options`, and a sink `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" } } }`; the secret is always the name of an environment variable (see [Tokens and sessions](auth.md#tokens-and-sessions)). `"versionFrom"` and `"rotate"` in `token` end sessions: `logout` (with `"owner": { "key": "id", "context": "userId" }`) and `changePassword` take `"token": { "versionFrom": "sessionVersion" }` to add 1 to that version (a required integer of the entity, in its `change` and `sensitive`), and the repository lists `increment`. The sink option `"check": { "repository": "Members", "versionFrom": "sessionVersion" }` beside `"jwt"` checks the access token against that version on each request; the repository is the one the application registers under that name (see [Checking the token on each request](auth.md#checking-the-token-on-each-request)). `login`, `refresh` and `logout` take `"sessions": "Devices"`, the name of a repository whose entity has the plugin `"session"` and lists `create`, `findById`, `increment` and `delete` ([Sessions per device](auth.md#sessions-per-device)); the validator refuses another (`invalid_generic_option`), and `extractSpec` writes the name back. A `refresh` needs `"refresh": { "expiresIn": 604800 }` in its `token`, the life in seconds of the refresh token it answers (`invalid_generic_option` at `options.token`); a `login` of the same entity whose `token` has none gets the warning `login_without_refresh_token`. The repository of `check` needs `findById`: one whose written `actions` lack it, or that the spec does not declare, gets the warning `auth_check_without_find_by_id`.
+- **A link sent by email.** `emailLinkStart`, `emailLinkSend` and `emailLinkFinish`, experimental, take their [options](auth.md#a-link-sent-by-email) as JSON: `"links": "Links"` is the name of a repository whose entity has the plugin `"emailLink"` and `"versioned": true`, `"mail": "mail"` a key of `services`, and `"job": "sendLink"` a key of `jobs` whose `run` is the use case `{ "generic": "emailLinkSend" }`. The validator refuses any other name with `invalid_generic_option`, and with the same code a `create` or a `register` that takes the key of `"verified"` from its input. The cookie is not written in the `route`: the use case adds it, and `extractSpec` leaves it out.
+
+  ```json
+  {
+  	"services": { "mail": { "use": "smtpMail", "options": { "host": "smtp.example.com", "from": "door@app.example" } } },
+  	"delivery": {},
+  	"jobs": { "sendLink": { "run": "SendLink" } },
+  	"useCases": {
+  		"StartLink": {
+  			"generic": "emailLinkStart",
+  			"repository": "Readers",
+  			"options": { "job": "sendLink" },
+  			"access": { "public": true }
+  		},
+  		"SendLink": {
+  			"generic": "emailLinkSend",
+  			"repository": "Readers",
+  			"options": { "links": "Links", "mail": "mail", "url": { "env": "SIGN_IN_PAGE" } }
+  		},
+  		"FinishLink": {
+  			"generic": "emailLinkFinish",
+  			"repository": "Readers",
+  			"options": { "links": "Links", "token": { "secret": { "env": "JWT_SECRET" } } },
+  			"access": { "public": true }
+  		}
+  	}
+  }
+  ```
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.
 
 <!-- card: route-path-status | keywords: route, path, path parameter, {id}, status, 201, 204, method, get, post, patch, delete, url, endpoint, rest | names: Posts=repository, CreatePost=useCase, GetPost=useCase, DeletePost=useCase -->

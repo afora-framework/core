@@ -55,6 +55,7 @@ import type {
 	RestoreMaker,
 	UpdateMaker,
 } from "./types";
+import { noVerifiedInInput } from "./verified";
 
 /**
  * The declaration of `create` and of `register`, which adds `checks` and
@@ -85,10 +86,30 @@ export function createCompilation(
 	]);
 	const owner = ownerOf(target, options, { self: false });
 	const shared = sharedOf(target, options);
-	const hooks = hooksOf(target, options);
 	const omitted = keysOf(target, options, "omit");
 	const computed = keysOf(target, options, "computed");
 	const constants = valuesOf(target, options, "values");
+	const path = String(
+		(options.route as { readonly path?: unknown } | undefined)?.path ?? "",
+	);
+	const defaults: Readonly<Record<string, unknown>> = Object.fromEntries(
+		target.fields
+			.filter(
+				(plan) =>
+					inputDefaultOf(plan) !== undefined &&
+					!omitted.includes(plan) &&
+					!computed.includes(plan) &&
+					!Object.hasOwn(constants, plan.key) &&
+					plan.key !== owner?.plan.key &&
+					plan.key !== target.scope?.key &&
+					// A parameter of the path of the route is always given.
+					!path.includes(`{${plan.key}}`),
+			)
+			.map((plan) => [plan.key, inputDefaultOf(plan)]),
+	);
+	// Filled first, so that `before` and `after` see what the entity gets.
+	const fills = Object.keys(defaults).length > 0;
+	const hooks = hooksOf(target, options, fills ? "$filled" : "$input");
 	const notFound = errorOf(target, options, "notFound", UseCaseEntityNotFound);
 	const ownerError = errorOf(target, options, "owner", notFound);
 
@@ -227,7 +248,12 @@ export function createCompilation(
 			}
 			continue;
 		}
-		take(plan.input.key, plan.input.field);
+		take(
+			plan.input.key,
+			Object.hasOwn(defaults, key)
+				? optionalOf(plan.input.field)
+				: plan.input.field,
+		);
 		inputKeys.push(key);
 		const given = `${hooks.input}.${plan.input.key}`;
 		if (plan.kind === "entity") {
@@ -244,16 +270,29 @@ export function createCompilation(
 			values[key] = given;
 		}
 	}
+	const meta = metaOf(target, options, verb);
+	noVerifiedInInput(target, "input", inputKeys, meta.name);
 	taken?.(inputKeys);
 
 	return {
-		...metaOf(target, options, verb),
+		...meta,
 		blueprint: fields(() => input),
 		response: fields(() => ({ [asOf(target, options)]: target.entity })),
 		...contextOf(owner),
 		dependencies: joinDependencies(target, dependencies, hooks),
 		errors: distinct(...used),
 		steps: [
+			...(fills
+				? [
+						{
+							run: "fillDefaults",
+							fn: (given: Readonly<Record<string, unknown>>) =>
+								filledWith(defaults, given),
+							args: ["$input"],
+							as: "filled",
+						},
+					]
+				: []),
 			...hooks.before(),
 			...checks(hooks.input),
 			...steps,
@@ -263,6 +302,30 @@ export function createCompilation(
 			{ return: { [asOf(target, options)]: "$item" } },
 		],
 	};
+}
+
+/**
+ * The `default` the enum of a key declares, which the entity gets when the
+ * input leaves the key out; the `default` of any other property is only its
+ * demo value.
+ */
+function inputDefaultOf(plan: UseCaseFieldPlan): unknown {
+	const field = plan.input.field as {
+		readonly type?: { readonly inputDefault?: unknown };
+	};
+	return plan.kind === "property" ? field.type?.inputDefault : undefined;
+}
+
+/** `given`, with the value of `defaults` for each key it leaves out. */
+function filledWith(
+	defaults: Readonly<Record<string, unknown>>,
+	given: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+	const filled = { ...given };
+	for (const [key, value] of Object.entries(defaults)) {
+		if (filled[key] === undefined) filled[key] = value;
+	}
+	return filled;
 }
 
 /**

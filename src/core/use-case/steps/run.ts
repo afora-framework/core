@@ -1,7 +1,8 @@
 import { callerHolds } from "../caller";
-import { runStep, type Step, type StepFrame } from "./actions";
-import { type Bound, type CompiledSteps, StepsEngineKey } from "./engine";
+import type { Step, StepFrame } from "./actions";
+import { type CompiledSteps, StepsEngineKey } from "./engine";
 import { stepHostOf } from "./host";
+import { type Bound, runSteps, stepsCallOf } from "./list";
 import { followPath, type ParsedReference, resolveValue } from "./references";
 
 /** What running the steps reads of the use case they belong to. */
@@ -20,7 +21,7 @@ interface Host {
  * awaited, over the dependencies `execute` resolved, so that scope, events and
  * trace frames work as in a hand-written `execute`. The wrapper of the
  * constructor validates the response `return` gives. A list made by `stepsOf`
- * runs on its engine, over the same frame and the same `runStep`; the `steps`
+ * runs on its engine, in the same call and through the same `enterStep`; the `steps`
  * a subclass declares in its place are interpreted.
  */
 export async function executeSteps(
@@ -51,19 +52,16 @@ export async function executeSteps(
 			dependencies,
 			value: (raw) => resolveValue(raw, lookup),
 			enqueue: host?.enqueue,
+			attempt: host?.attempt,
+			retryRefusal: host?.retryRefusal,
+			trace: host?.trace,
 			holds: (scope) => callerHolds(this, scope),
 		};
 	};
-	if (compiled?.steps === steps) return compiled.run(frameOf);
-
-	const named = new Map<string, { readonly result: unknown }>();
-	const frame = frameOf((name) => named.get(name));
-	for (const [index, step] of steps.entries()) {
-		if (Object.hasOwn(step, "return")) return frame.value(step.return);
-		const output = await runStep(step, index, frame);
-		if (typeof step.as === "string") named.set(step.as, output);
-	}
-	return undefined;
+	const call = stepsCallOf(frameOf);
+	if (compiled?.steps === steps) await compiled.run(call);
+	else await runSteps(steps, call);
+	return call.returned?.result;
 }
 
 /** The steps a use case class interprets; `undefined` when its `execute` is hand-written. */

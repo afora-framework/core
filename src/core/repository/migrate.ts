@@ -15,6 +15,7 @@ import {
 	RepositoryEntityNotFound,
 } from "./exceptions";
 import { resolveReferences } from "./references";
+import { asNumbered } from "./sequence";
 import { contextOf, type RepositoryState } from "./state";
 import {
 	canCompare,
@@ -27,6 +28,7 @@ import { EVERY_TENANT } from "./tenant";
 import type { ProviderQuery } from "./types/query.interface";
 import type {
 	IRepositoryProvider,
+	RelatedRepository,
 	RepositoryContext,
 	RepositoryData,
 } from "./types/repository.interface";
@@ -47,6 +49,8 @@ export interface RepositoryMigration {
 	readonly mode: "check" | "apply";
 	readonly destructive: boolean;
 	readonly pageSize: number;
+	/** The repositories of the application, one per entity, for `provider.migrate`. */
+	readonly related?: readonly RelatedRepository[];
 	/** Given to `provider.migrate` in `apply`, before the rows are walked. */
 	readonly plan: SchemaPlan;
 	/**
@@ -436,16 +440,24 @@ export async function migrateRepository(
 		removedKeys: new Set(),
 	};
 	const alreadyApplied = apply && options.alreadyApplied === true;
+	let notes: { readonly notes?: readonly string[] } = {};
 	if (apply && !alreadyApplied) {
-		const migrated = await provider.migrate?.(context, options.plan);
+		const migrated = await provider.migrate?.(
+			context,
+			options.plan,
+			options.related,
+		);
+		if (Array.isArray(migrated?.notes) && migrated.notes.length > 0)
+			notes = { notes: migrated.notes };
 		// The plan was written for later: the store does not have the new
 		// shape (a column, the version key), so no row can be written in it.
-		if (
-			typeof migrated === "object" &&
-			migrated !== null &&
-			migrated.deferred === true
-		) {
-			return { ...reportOf(tally), deferred: true, alreadyApplied: false };
+		if (migrated?.deferred === true) {
+			return {
+				...reportOf(tally),
+				deferred: true,
+				alreadyApplied: false,
+				...notes,
+			};
 		}
 	}
 
@@ -510,10 +522,8 @@ export async function migrateRepository(
 				if (!moved.has(id)) {
 					tally.movedFromPreviousNames += 1;
 					if (apply) {
-						await provider.insert(
-							context,
-							writtenOf(state, plan, item.row, destructive),
-						);
+						const row = writtenOf(state, plan, item.row, destructive);
+						await provider.insert(asNumbered(context, row), row);
 					}
 				}
 				if (apply && destructive) {
@@ -537,6 +547,7 @@ export async function migrateRepository(
 		...reportOf(tally),
 		deferred: false,
 		alreadyApplied,
+		...notes,
 		...(typeof remaining === "number" ? { legacyRemaining: remaining } : {}),
 	};
 }

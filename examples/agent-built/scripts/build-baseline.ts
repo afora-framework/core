@@ -30,6 +30,7 @@ import {
 } from "./claude.ts";
 import { toolLoop } from "./loop.ts";
 import { baselineInstructions } from "./prompts.ts";
+import { copyStart } from "./start.ts";
 import { briefText, type Db, isDb } from "./storage.ts";
 import { BASELINE_TOOL_DEFINITIONS, baselineTools } from "./workspace.ts";
 
@@ -60,6 +61,7 @@ export async function buildBaselineRun(
 		`${JSON.stringify({ extends: "../../../tsconfig.json", include: ["**/*.ts"], exclude: ["node_modules"] }, null, "\t")}\n`,
 	);
 	const brief = await briefText(version, db);
+	await copyStart(version, "baseline", dir);
 	const system = baselineInstructions(db, version);
 	const startedAt = new Date().toISOString();
 	await writeRunJson(dir, { brief: version, db, ...options, startedAt });

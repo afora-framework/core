@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { sliceOf, specGraphOf, specOfNodes } from "@afora/codegen";
 import {
 	type ContextItem,
 	type ContextMeasure,
 	measureContext,
 	SAMPLE_PROJECT,
 } from "../scripts/context-budget";
+import { toolsOf } from "../src/tools";
 
 /**
  * The most each item may cost, in estimated tokens (characters / 4), as
@@ -20,26 +22,30 @@ const BUDGET = {
 		// Raised from 110 on purpose: `section` and `name` (phase 3) let an agent
 		// read the catalog by section instead of whole, which saves far more.
 		// Lowered from 230 (#466).
-		afora_catalog: 220,
+		// Lowered from 220 (#475).
+		afora_catalog: 216,
 		afora_schema: 140,
 		// Raised from 140 on purpose: `derived` (#466) shows what a spec leaves out,
 		// which is about a sixth of it, when an agent has to see it.
-		afora_spec_read: 170,
+		// Raised from 170 with `about` (#468).
+		afora_spec_read: 177,
 		// A route table in, a draft of the spec out (#467).
 		afora_from_contract: 155,
 		afora_project: 275,
 		afora_extract: 220,
-		afora_spec_validate: 240,
+		// The tools that take `spec` lowered, 240 to 222 here, with a shorter line on it (#468).
+		afora_spec_validate: 222,
 		// Raised from 300 and 210 on purpose: `generate` (phase 4) writes and
 		// generates in one call, which saves a turn of every tool definition.
 		// Lowered from 340: it no longer sends an agent to a page of the docs (#466).
 		// Raised from 328 on purpose: `draft`, `answers` and `upserts` write what
 		// afora_from_contract compiled, in place of a spec of about 700 tokens (#467).
 		// Raised from 390 with `replace` of afora_spec_upsert (#467).
-		afora_spec_upsert: 414,
-		afora_spec_remove: 265,
-		afora_spec_write: 250,
-		afora_generate: 215,
+		// Raised from 414 with `ops` and `accept`: a change then sends the change, not the declaration (#468).
+		afora_spec_upsert: 440,
+		afora_spec_remove: 245,
+		afora_spec_write: 235,
+		afora_generate: 193,
 		afora_diagram: 270,
 		// Raised from 165 on purpose: `need` (#465) answers with a card of about
 		// 300 tokens where an agent read a page of thousands.
@@ -63,10 +69,14 @@ const BUDGET = {
 		// Raised once, to 21_000, for the whole of 27.2.0 beta 2: jobs, queues,
 		// schedules, subscriptions, idempotency and tenant access enter the schema.
 		// Agents read the outline of a spec and not the schema since #466.
-		"afora://spec/schema": 21_000,
+		// Raised from 21_000 for beta 3: expressions, `when`, `cases`, `each` and
+		// sequences enter the schema (#358, #359, #360, #353), then `catch` and
+		// `retry` (#361).
+		"afora://spec/schema": 21_400,
 		// Raised from 6_100 with the kind `holds` (#363).
-		// Raised from 6_110 with the record plugin of a login, whose `generation` is sensitive (27.1.0-rc.3).
-		"afora://catalog": 6_112,
+		// Raised from 6_110 with the kind `sequence` (#353).
+		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
+		"afora://catalog": 6_640,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -87,7 +97,8 @@ const BUDGET = {
 	// Raised from 2_730 with afora_from_contract and the draft of afora_spec_upsert:
 	// a brief with a route table then takes about 3 requests where it took 26 (#467).
 	// Raised from 2_940 with `replace` of afora_spec_upsert (#467).
-	totalTools: 2_972,
+	// Lowered from 2_972 with the line on `spec` (#468).
+	totalTools: 2_945,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).
@@ -101,8 +112,9 @@ const BUDGET = {
 	// Raised from 10_820 with afora_from_contract (#467).
 	// Raised from 11_050 with `replace` of afora_spec_upsert (#467).
 	// Raised from 11_084 with the guide of #371, merged.
-	// Raised from 11_088 with the catalog (27.1.0-rc.3).
-	firstCall: 11_091,
+	// Raised from 11_088 with the kind `sequence` (#353).
+	// Raised from 11_150 with the email link in the catalog (#560).
+	firstCall: 11_610,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -136,6 +148,20 @@ const limitOf = (item: ContextItem): number | undefined =>
 		: item.kind === "resource"
 			? BUDGET.resources[item.name]
 			: BUDGET.instructions;
+
+test("afora_probe costs a client nothing until the server is started with it (#468)", () => {
+	const tools = toolsOf();
+	const toolsWithProbe = toolsOf({ probe: true });
+	const listed = (all: readonly { readonly name: string }[]) =>
+		all.map(({ name }) => name);
+	expect(listed(tools)).not.toContain("afora_probe");
+	expect(listed(toolsWithProbe)).toEqual([...listed(tools), "afora_probe"]);
+	const { name, description, inputSchema } = toolsWithProbe.at(
+		-1,
+	) as (typeof tools)[number];
+	const text = JSON.stringify({ name, description, inputSchema });
+	expect(Math.ceil(text.length / 4)).toBeLessThanOrEqual(90);
+});
 
 describe("the context the server costs an agent", async () => {
 	const measure: ContextMeasure = await measureContext();
@@ -247,9 +273,11 @@ const SAMPLE_BUDGET = {
 	calls: {
 		// Lowered from 6_560: the names by section (#466). The whole of it is `section: "all"`.
 		// Raised from 705: `errors` beside each, and how to get the whole (#466).
-		afora_catalog: 745,
-		// Raised from 6_600 with the same entry (27.1.0-rc.3).
-		'afora_catalog {"section":"all"}': 6_601,
+		// Raised from 745 with the names of the email link (#560).
+		afora_catalog: 820,
+		// Raised from 6_600 with the kind `sequence` (#353).
+		// Raised from 6_670 with the email link (#560).
+		'afora_catalog {"section":"all"}': 7_130,
 		'afora_catalog {"section":"index"}': 260,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -258,7 +286,9 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_470 with `access.tenant`, the kind `holds` (#363) and `idempotent` (#371).
 		// Raised from 1_520 with the step enqueue (#486).
 		// Raised from 1_540 with `versioned` on a contract (#371).
-		'afora_schema {"kind":"useCase"}': 1_570,
+		// Raised from 1_570 with the expression an `ensure` takes (#358).
+		// Raised from 1_800 with catch and retry (#361).
+		'afora_schema {"kind":"useCase"}': 1_930,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
@@ -273,7 +303,9 @@ const SAMPLE_BUDGET = {
 	// Raised from 5_455 with afora_from_contract (#467).
 	// Raised from 5_680 with `replace` of afora_spec_upsert (#467).
 	// Raised from 5_716 with the guide of #371, merged.
-	leanCallWithCatalog: 5_720,
+	// Raised from 5_720 with the kind `sequence` (#353).
+	// Raised from 5_730 with the names of the email link (#560).
+	leanCallWithCatalog: 5_805,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {
@@ -334,6 +366,20 @@ describe("the context the server costs an agent on a project that is not empty",
 		).toBe(
 			`lean call with the catalog: ${Math.min(tokens, SAMPLE_BUDGET.leanCallWithCatalog)} tokens, budget ${SAMPLE_BUDGET.leanCallWithCatalog}`,
 		);
+	});
+});
+
+describe("a slice of the spec", () => {
+	test("BuyTicket of examples/agent-built, is under 400 tokens (#475)", async () => {
+		const path = "../../../examples/agent-built/afora.json";
+		const spec = JSON.parse(
+			await readFile(resolve(import.meta.dir, path), "utf8"),
+		);
+		const { nodes, names } = sliceOf(specGraphOf(spec), "BuyTicket");
+		const tokens = Math.ceil(
+			JSON.stringify({ ...specOfNodes(nodes), names }).length / 4,
+		);
+		expect(tokens).toBeLessThan(400);
 	});
 });
 

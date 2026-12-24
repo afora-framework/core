@@ -8,12 +8,12 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
 
 ## Workflow
 
-1. \`afora_spec_read\`: the current spec.
-2. \`afora_catalog\`: the names you can use, by section; with \`name\`, what one is. Do not guess names.
+1. \`afora_spec_read\`: the current spec; with \`about\`, one part.
+2. \`afora_catalog\`: the names you can use, by section; with \`about\`, what one is. Do not guess names.
 3. A new application: \`afora_spec_write\` with the whole spec, once. It also sets top-level keys (\`provider\`,
    \`providers\`, \`services\`, \`log\`, \`publishers\`, \`delivery\`, \`idempotency\`, \`queues\`, \`jobs\`, \`schedules\`).
-   A change: \`afora_spec_upsert\`, **one declaration at a time**, each after what it references (a blueprint before the
-   entity that uses it, the entity before its repository, both before the use cases, then the output).
+   A change: \`afora_spec_upsert\` with \`ops\`, all in one call, or **one declaration at a time**, each after what it references.
+   Restore what \`guarantees.lost\` lists, unless meant.
    Each write validates the whole spec, and an invalid one is not written: fix what \`issues\` says and retry.
    \`afora_schema\` with \`kind\`: the shape of one, a line per key.
 4. \`generate: true\` on the last write generates too: fix the spec until the TypeScript diagnostics are
@@ -52,8 +52,8 @@ It is derived when the spec is read, and \`afora_spec_read\` \`{ "derived": true
 - **Repository actions follow the keys.** \`findBy<Key>\` only for unique keys (id, \`unique\`, slug fields, unique plugin keys);
   \`findManyBy<Key>\` only for keys that are not unique; \`findMany\`, \`exists\`, \`count\` and \`findPage\` need no key.
 - **Prefer a standard use case** (\`{ "generic": "create", "repository": "Posts" }\`: create, get, list, update, delete, restore,
-  publish, archive, tag, register, login, changePassword; \`useCases\` of \`afora_catalog\`) to steps, and steps to code. A rule that
-  branches or loops goes in code: \`"implementation": { "import": "../handlers/x.ts#Name" }\`.
+  publish, archive, tag, register, login, changePassword; \`useCases\` of \`afora_catalog\`) to steps, and steps to code. Steps take
+  \`cases\` and \`each\`; else code: \`"implementation": { "import": "../handlers/x.ts#Name" }\`.
 
 ## Shape
 

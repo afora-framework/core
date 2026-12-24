@@ -5,6 +5,7 @@
  * - marker: `pk = U#<context.name>#<key>`, `sk = markerOf(value)`
  * - marker of a scoped repository: `pk = T#<JSON of [context.name, key, scope.key, tenant]>`,
  *   `sk = markerOf(value)`
+ * - counter of a sequence: `pk = S#<JSON of [context.name, counter]>`, `sk = "n"`
  */
 
 import type { AttributeValue } from "@aws-sdk/client-dynamodb";
@@ -34,6 +35,24 @@ export const scopedUniquePk = (
 	key: string,
 	scope: MarkerTenant,
 ): string => `T#${markerOf([name, key, scope.key, scope.tenant ?? null])}`;
+
+/** What the partitions of the counters of a repository start with. */
+export const counterPrefix = (name: string): string =>
+	`S#[${JSON.stringify(name)},`;
+
+/**
+ * The key of the item with the last number of `counter`, one of a sequence
+ * of a repository (or of what says that its counters were started, a list).
+ * Each has a partition of its own, so the creates of two parents never wait
+ * for each other, and no partition of another kind starts with `S#`.
+ */
+export const counterKey = (
+	name: string,
+	counter: string | readonly unknown[],
+): { readonly pk: string; readonly sk: string } => ({
+	pk: `${counterPrefix(name)}${JSON.stringify(counter)}]`,
+	sk: "n",
+});
 
 /**
  * The partition of the markers of `key` in a legacy layout whose entities

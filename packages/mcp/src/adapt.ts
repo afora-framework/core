@@ -251,10 +251,26 @@ function idKeysOf(entity: Json | undefined): string[] {
 		: keys;
 }
 
-/** The steps of a use case; none when it is not written in them. */
+/** The steps of a use case, those of nested lists too; none when it is not written in them. */
 const stepsOf = (useCase: unknown): readonly Json[] => {
-	const steps = at(useCase, "implementation", "steps");
-	return Array.isArray(steps) ? steps.filter(isObject) : [];
+	const visit = (steps: unknown): Json[] =>
+		Array.isArray(steps)
+			? steps
+					.filter(isObject)
+					.flatMap((step) => [
+						step,
+						...(Object.hasOwn(step, "each") ? visit(step.steps) : []),
+						...(Object.hasOwn(step, "cases")
+							? [
+									step.present,
+									step.absent,
+									step.default,
+									...(isObject(step.of) ? Object.values(step.of) : []),
+								].flatMap(visit)
+							: []),
+					])
+			: [];
+	return visit(at(useCase, "implementation", "steps"));
 };
 
 /** The key of the owner a use case compares with the caller: of its option, or of an `ensure` in its steps. */
@@ -346,8 +362,9 @@ function guardOf(useCase: Json, repository: string, entity: unknown): Guard {
 			? step.build === entity
 			: isHere(step.find ?? step.create ?? step.update ?? step.delete);
 		if (isText(step.as)) bound.set(step.as, here);
-		// What it answers is not a check.
-		if (step.return !== undefined || !textsIn(step).some(ofCaller)) continue;
+		// What it answers is not a check; the `when` it answers under may be one.
+		const { return: _answer, ...checked } = step;
+		if (!textsIn(checked).some(ofCaller)) continue;
 		if (step.ensure === "equals") {
 			const other = ofCaller(step.other) ? step.value : step.other;
 			const [, root = "", key = ""] =
@@ -627,6 +644,7 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 		for (const name of [
 			useCase.repository,
 			at(useCase, "options", "sessions"),
+			at(useCase, "options", "links"),
 			...Object.values(objectAt(useCase, "dependencies")),
 		]) {
 			const found = scope.get(String(name));

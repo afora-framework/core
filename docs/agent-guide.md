@@ -48,6 +48,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
 - One of several objects (variantOf): `{ "variant": { "key": "type", "of": { "click": "Click", "visit": { "fields": { "path": "string" } } } } }`.
   Each value of `of` is a declared blueprint, record or entity, or fields in place; none declares `key`, which the field
   adds with the name of the variant (`{ "type": "click", ... }`). `optional` and `list` apply; an entity among them needs a relation.
+- A number `create` assigns, 1, 2, 3 in each shop, only in an entity: `{ "sequence": { "per": "shopId" } }`.
 - A property of your own: `{ "base": "integer", "with": {...} }`, `{ "enum": [...] }`, `{ "file": {...} }`, `{ "money": {...} }`, or
   `{ "opaque": true, "import": "./my-property" }` for a hand-written one (imported as it is).
 
@@ -136,17 +137,25 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   write `class Name extends <Name>Base` with `execute` at that path, importing the base from that file. Any use case can list an imported one
   as a dependency; two hand-written classes in one module that depend on each other are an `import_cycle` (give each a module), and an import of
   a file the generator writes in output.dir (`./greet.use-case`, `./use-cases`) is a `generated_file` (keep handlers outside, e.g. ../handlers).
-- Steps run in order and `return` is last, exactly once: `find` ("<repo>.<read action>"), `ensure` (exists | absent | true | false | holds |
+- Steps run in order and `return` is last, exactly once (but for `when`, `cases` and `each`, below): `find` ("<repo>.<read action>"), `ensure` (exists | absent | true | false | holds |
   equals | notEquals | lessThan | atMost | atLeast | greaterThan; `other` for the comparisons, required by them and refused by the rest;
   lessThan (<), atMost (<=), atLeast (>=) and greaterThan (>) take two finite numbers or two Dates, else InvalidUseCaseStep `invalid_comparison`;
   a count guard is `find <repo>.count` + `ensure lessThan` the capacity, which keeps refusing past it where notEquals would not;
   `holds` passes when the caller has the scope `value`, in the tenant of `access.tenant` or everywhere, and needs a non-public `access` (`{}` is enough);
-  `error` a declared exception name or a core one, listed in `errors`; optional `details`), `build` (a record or
+  `error` a declared exception name or a core one, listed in `errors`; optional `details`; experimental: in place of a kind, a condition
+  `{ "and": [{ "eq": ["$a.status", "x"] }, { "not": "$b" }] }` with eq ne lt lte gt gte in and or not exists coalesce, and no `value`), `build` (a record or
   entity name, `values`, `as`), `change` ($ref, `key` in the class's change keys, `value`), `invoke` ($ref, `method`, `args`),
   `create` / `update` / `delete` / `restore` (repository key, `value`), `call` (use case key, `input`) and `run` (a unique name, `fn` is
   `{ "import": "../x.ts#fn" }`, `args`; the function gets (...args, { context })). `as` binds the result.
+- Experimental: any step takes `when`, a condition as above; skipped, its `as` is undefined. `{ "when": ..., "return": ... }` ends early and commits.
+  `{ "cases": "$ref", "present": [steps], "absent": [steps] }` (absent: undefined or null) or `{ "cases": "$ref", "of": { "draft": [steps] }, "default": [steps] }`
+  runs one list. A name bound in a list is in scope after it only when every list that does not return binds it, `default` (or both `present` and `absent`) included.
+  `{ "each": "$list", "item": "one", "steps": [steps], "collect": "$saved", "limit": 100, "as": "all" }` runs the steps per item, in order; `collect` and `as`
+  go together, and `limit` throws before running. The item and what the steps bind are not in scope after it.
+- Experimental: `find`, `create`, `update`, `delete`, `restore`, `call` and `run` take `"catch": { "<exception name>": "<one of errors>" }` (rethrows, the original as cause)
+  and `"retry": { "times": 3, "delay": 50, "when": ["<exception name>"] }` (`times` 1 to 10 more, `delay` in ms). In a command with a transaction, no `retry` after a write.
 - Values: `"$input.key"`, `"$context.key"`, `"$env.<dependency>.VAR"`, `"$name.path.0"` (a bound result); a literal; `{ "literal": "$5" }` for a string that
-  starts with $; or an object/array of values. No expressions: compute with `run`.
+  starts with $; or an object/array of values. No expressions in a value: compute with `run`.
 - A standard use case needs none of that: `{ "generic": "create", "repository": "Posts", "options": {...} }` is a use case made for a
   declared repository, its input, response and steps following the entity. Prefer it for create, get, list, update, delete, restore
   (soft deletion), publish/unpublish, archive/unarchive, tag/untag (entities with those plugins), register, login and changePassword
@@ -295,14 +304,14 @@ A use case is implemented by `steps` or by code, and both keep the same declared
 `invoke`, `create`, `update`, `delete`, `restore`, `call`, `run`, `return`. The spec then governs the whole rule: the validator checks every
 reference, and the rule round-trips as data. Use steps when the rule reads as "find this, make sure of that, write, return".
 
-**Steps have no branching, no loops and no expressions, and never will**: a rule that is data must stay readable as a list. So:
+**Steps loop only with `each`**, have conditions only in `ensure`, `when` and `cases`, and no expressions in values: a rule that is data must stay readable as a list. So:
 
 - One value computed from others (a hash, a total, a slug): keep the steps and add a `run` step with an imported function,
   `{ "run": "total", "fn": { "import": "./pricing.ts#total" }, "args": ["$input.price", "$input.quantity"], "params": { "fields": { "price": "integer", "quantity": "integer" } }, "as": "total" }`.
   The function is code; the flow stays data. A `run` with `"args"` must declare `"params"` (fields matching the args by position, or a blueprint
   by name), or validation fails with `run_without_params`: the args are checked before the function runs, and a wrong one is an
   `InvalidUseCaseStep` naming the field, instead of the function running on a value of the wrong type. A `run` without `"args"` needs none.
-- A rule that **branches** (if the stock is short, back-order, else reserve), **loops** over a list with effects, needs several `run` steps
+- A rule that **branches** once or twice (if the stock is short, back-order, else reserve) fits `when` and `cases`, and one that **loops** over a list with effects fits `each`. One that branches at every turn, needs several `run` steps
   in a row, or reads better as five lines of code than as fifteen steps: write it in code,
   `"implementation": { "import": "../handlers/reserve#Reserve" }`. The spec still declares its input, response, context, dependencies,
   errors, route and access; only `execute` is hand-written.

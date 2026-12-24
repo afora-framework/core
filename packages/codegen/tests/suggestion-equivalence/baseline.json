@@ -181,7 +181,7 @@
 		{
 			"code": "unknown_step",
 			"path": ["useCases", "Get", "implementation", "steps", 0],
-			"message": "Unknown step; expected one of find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, return."
+			"message": "Unknown step; expected one of find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each, return."
 		},
 		{
 			"code": "unbound_reference",
@@ -193,7 +193,7 @@
 		{
 			"code": "invalid_step",
 			"path": ["useCases", "Get", "implementation", "steps", 1, "ensure"],
-			"message": "ensure must be one of exists, absent, true, false, holds, equals, notEquals, lessThan, atMost, atLeast, greaterThan."
+			"message": "ensure must be one of exists, absent, true, false, holds, equals, notEquals, lessThan, atMost, atLeast, greaterThan, or an expression."
 		}
 	],
 	"step: action of a dependency misspelled": [

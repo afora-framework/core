@@ -1,16 +1,15 @@
-import { catalog, replacedLine } from "@afora/codegen";
+import { catalog, findNode, replacedLine, sliceOf } from "@afora/codegen";
+import { docsLibrary } from "../docs";
 import { ToolError } from "../extract";
+import {
+	type CardNode,
+	type CatalogNode,
+	entryName,
+	graphOf,
+	TAKEN,
+} from "../graph";
 import { catalogsOf } from "../spec-file";
 import type { Json, ToolDefinition } from "./shared";
-
-/** The name an entry of the catalog goes by: the string itself, else its `name`, `action` or `kind`. */
-function entryName(entry: unknown): string | undefined {
-	if (typeof entry === "string") return entry;
-	if (typeof entry !== "object" || entry === null) return undefined;
-	const { name, action, kind } = entry as Json;
-	const named = name ?? action ?? kind;
-	return typeof named === "string" ? named : undefined;
-}
 
 /** A list of names longer than this, as JSON, is told by its length: nobody reads it whole to write a spec. */
 const LONG = 2_000;
@@ -65,7 +64,7 @@ function catalogPart(
 	if (section === undefined && name === undefined) {
 		return {
 			...namesOf(full, sections),
-			note: 'useCases have their options beside them, recordPlugins the keys they add, and `long` counts the lists left out. What a name is: afora_catalog({ name }). The rules of a section: afora_catalog({ section }). Everything: section: "all".',
+			note: 'useCases have their options beside them, recordPlugins the keys they add, and `long` counts the lists left out. What a name is: afora_catalog({ about }). The rules of a section: afora_catalog({ section }). Everything: section: "all".',
 			...notes,
 		};
 	}
@@ -110,10 +109,90 @@ function catalogPart(
 		: { section, name, entries: found.map(({ entry }) => entry), ...notes };
 }
 
+/** The cards told with an entry: the others are only named. */
+const CARDS_TOLD = 2;
+/** The most cards named: an entry such as `text` is in most of them. */
+const CARDS_NAMED = 5;
+
+/** `findByEmail` is `findBy<Key>` in the catalog, with the section it may be given with. */
+const entryOfAction = (about: string): string =>
+	about.replace(
+		/^(repositoryActions\.)?(findManyBy|findBy)[A-Z]\w*$/,
+		"$1$2<Key>",
+	);
+
+/** A name of a list that only says which names are taken: `set`, `reservedRecordKeys.set`. */
+function takenAs(full: Json, about: string): Json | undefined {
+	const at = about.indexOf(".");
+	const name = about.slice(at + 1);
+	const sections = [...TAKEN].filter(
+		(section) =>
+			(at === -1 || about.slice(0, at) === section) &&
+			Array.isArray(full[section]) &&
+			(full[section] as unknown[]).some((entry) => entryName(entry) === name),
+	);
+	return sections.length === 0
+		? undefined
+		: {
+				about: name,
+				section: sections[0],
+				...(sections.length > 1 ? { also: sections.slice(1) } : {}),
+				note: "This name is taken: a declaration or a key cannot be called so.",
+			};
+}
+
+/** One entry of the catalog, whatever its section, and the cards that use it. */
+function aboutEntry(full: Json, notes: Json, about: unknown): unknown {
+	if (typeof about !== "string" || about === "") {
+		throw new ToolError("`about` must be a non-empty string.");
+	}
+	const cards = docsLibrary()
+		.cards()
+		.entries.map(({ item }) => item);
+	const graph = graphOf(full, cards);
+	const entries = new Map(
+		[...graph.values()]
+			.filter((node) => node.kind === "catalog")
+			.map((node) => [`${node.section}.${node.name}`, node]),
+	);
+	const { ids, suggestions } = findNode(entries, entryOfAction(about));
+	const [found, ...others] = ids;
+	if (found === undefined) {
+		const taken = takenAs(full, about);
+		if (taken !== undefined) return { ...taken, ...notes };
+		throw new ToolError(
+			`Nothing in the catalog is named ${JSON.stringify(about)}.${
+				suggestions.length === 0
+					? " afora_catalog({}) lists the names, and afora_catalog({ name }) looks for one in every section."
+					: ` Did you mean ${suggestions.map((near) => `"${near}"`).join(" or ")}? afora_catalog({ name }) looks for a name in every section.`
+			}`,
+		);
+	}
+	const { id, section, name, entry } = entries.get(found) as CatalogNode;
+	const [, ...near] = sliceOf(graph, id).nodes as [CatalogNode, ...CardNode[]];
+	const more = near.slice(CARDS_TOLD, CARDS_TOLD + CARDS_NAMED);
+	return {
+		about: name,
+		section,
+		entry,
+		...(others.length > 0 ? { also: others } : {}),
+		cards: near
+			.slice(0, CARDS_TOLD)
+			.map(({ card }) => ({ id: card.id, page: card.page, rule: card.rule })),
+		...(more.length > 0 ? { more: more.map(({ card }) => card.id) } : {}),
+		...(near.length > 0
+			? {
+					note: "The fragment of a card, with the names of your spec: afora_docs({ need: id }).",
+				}
+			: {}),
+		...notes,
+	};
+}
+
 export const aforaCatalogTool: ToolDefinition = {
 	name: "afora_catalog",
 	description:
-		"The names an afora.json can use (properties, record plugins, repository actions, ensure kinds, providers, stages, policies, services, standard use cases and their options), read from @afora/core and the project's packages. `name` says what one is, `section` gives a section with its rules. Call it before writing a declaration; do not guess names.",
+		"The names an afora.json can use (properties, plugins, actions, ensure kinds, providers, stages, services, standard use cases and their options), read from @afora/core and the project's packages. `about` says what one is, `section` gives a section with its rules. Call it before writing a declaration; do not guess names.",
 	inputSchema: {
 		type: "object",
 		properties: {
@@ -125,7 +204,11 @@ export const aforaCatalogTool: ToolDefinition = {
 			name: {
 				type: "string",
 				description:
-					"Only the entries of this name (a property, plugin, action, ensure kind, use case, exception...), in `section` or in every section.",
+					"Every entry of this name, in `section` or in all of them.",
+			},
+			about: {
+				type: "string",
+				description: "One entry, by name, and the cards that use it.",
 			},
 		},
 		additionalProperties: false,
@@ -164,6 +247,14 @@ export const aforaCatalogTool: ToolDefinition = {
 			...(issues.length > 0 ? { catalogIssues: issues } : {}),
 			...(replaced.length > 0 ? { replaced: replaced.map(replacedLine) } : {}),
 		};
+		if (args.about !== undefined) {
+			if (args.section !== undefined || args.name !== undefined) {
+				throw new ToolError(
+					"`about` goes alone, without `section` nor `name`.",
+				);
+			}
+			return aboutEntry(full, notes, args.about);
+		}
 		return catalogPart(full, notes, args.section, args.name);
 	},
 };

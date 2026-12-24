@@ -135,7 +135,7 @@ The same exception goes up through every use case and command that called the on
 
 Repository calls are logged only through a use case: calling a repository directly, outside one, logs nothing. Arguments, inputs and responses are never logged, as they can hold sensitive values; log them yourself where you need them.
 
-The same points make spans when the application has a `trace`: one per command operation, use case and repository call, nested as the calls are. See [Tracing](tracing.md).
+The same points make spans when the application has a `trace`: one per command operation, use case and repository call, nested as the calls are. So do the operations of an output, the steps, the service calls and the event handlers. See [Tracing](tracing.md).
 
 ## A log made on start
 

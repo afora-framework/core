@@ -26,11 +26,14 @@ import { frozenJson, type JsonValue } from "../json";
 import type { Issue } from "../parse/types/parse.interface";
 import { sensitivePathOf } from "../record/sensitive";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
+import type { ITraceSpan } from "../tracing/tracing";
 import {
+	CallerSpanKey,
 	CurrentDeliveryKey,
 	type ExecutionScope,
 	ScopeKey,
 } from "../use-case/scope";
+import { everyStep } from "../use-case/steps/nested";
 import {
 	followPath,
 	isLiteralEscape,
@@ -549,11 +552,11 @@ export function jobInputIssuesOf(
 	return parsed.issues ?? contextIssuesOf(job, contextFor(job, parsed.value));
 }
 
-/** The steps of `UseCase` that enqueue, with their index. */
-function enqueueStepsOf(UseCase: unknown): (readonly [number, string])[] {
-	return [...(interpretedStepsOf(UseCase) ?? []).entries()]
+/** The steps of `UseCase` that enqueue, with where they are. */
+function enqueueStepsOf(UseCase: unknown): (readonly [string, string])[] {
+	return everyStep(interpretedStepsOf(UseCase) ?? [])
 		.filter(([, step]) => Object.hasOwn(step, "enqueue"))
-		.map(([index, step]) => [index, step.enqueue as string]);
+		.map(([position, step]) => [position.join("/"), step.enqueue as string]);
 }
 
 /** Refuses a use case that enqueues a job which is not in `jobs`, or runs another use case. */
@@ -584,12 +587,12 @@ function checkUse(
 			});
 		}
 	}
-	for (const [index, job] of enqueueStepsOf(UseCase)) {
+	for (const [position, job] of enqueueStepsOf(UseCase)) {
 		if (jobs.has(job)) continue;
 		throw new UnregisteredApplicationReference({
 			source,
 			details: {
-				holder: `step ${index} of use case "${name}"`,
+				holder: `step ${position} of use case "${name}"`,
 				reference: `the job "${job}"`,
 			},
 		});
@@ -807,6 +810,7 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 		job: Job,
 		payload: JsonValue,
 		delivery: { readonly id: string; readonly attempt: number },
+		span: ITraceSpan | undefined,
 	): Promise<void> => {
 		const reject = (what: string, issues: readonly Issue[]): never => {
 			throw new DeliveryRejected({
@@ -829,12 +833,17 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 				{
 					...(context === undefined ? {} : { context }),
 					[CurrentDeliveryKey]: delivery,
+					[CallerSpanKey]: span,
 				} as never,
 			);
 			return;
 		}
 		const Bound = settings.boundUseCase(job.useCase);
-		const scope: ExecutionScope = { providers: new Map(), delivery };
+		const scope: ExecutionScope = {
+			providers: new Map(),
+			delivery,
+			...(span === undefined ? {} : { span }),
+		};
 		await new Bound(payload, { context, [ScopeKey]: scope }).execute();
 	};
 
@@ -867,8 +876,8 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 				? undefined
 				: {
 						...job.attempts,
-						handle: ({ id, attempt, payload }) =>
-							run(job, payload, Object.freeze({ id, attempt })),
+						handle: ({ id, attempt, payload }, span) =>
+							run(job, payload, Object.freeze({ id, attempt }), span),
 					};
 		},
 	};

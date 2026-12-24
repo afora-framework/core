@@ -94,9 +94,23 @@ export {
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
 } from "./core/output/exceptions";
+// promote when: with `emailLinkSend`, what its job fails with.
+export { EmailLinkNotSent } from "./core/use-case/exceptions";
 // promote when: a package (codegen, mcp) reads the origin of a use case class
 // instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";
+// promote when: with the forms of steps that take an expression (`ensure`, `when`),
+// once its operators have not changed for one minor release.
+export type {
+	StepExpression,
+	StepExpressionOperator,
+	StepOperand,
+} from "./core/use-case/steps/types/expression.interface";
+// promote when: with the `catch` and `retry` of a step.
+export type {
+	StepCatch,
+	StepRetry,
+} from "./core/use-case/steps/types/steps.interface";
 // promote when: a use case plugin outside the core needs the target outside
 // `compile`, and its second parameter (`source`, a name for the error) has
 // been reviewed.
@@ -106,7 +120,9 @@ export type { UseCaseOriginInfo } from "./core/use-case/types/plugin.interface";
 // promote when: the ready-made sessions (`login`, `refresh`, `logout`) are
 // promoted, once an application has run on them (#61). The stable
 // `LoginMaker` and `RefreshMaker` already name it.
-export type { StdTokenOptions } from "./std/use-cases/types";
+// promote when: the use cases of the email link are promoted, once an
+// application has run on them with limits on attempts (#272, #276).
+export type { EmailLinkMailer, StdTokenOptions } from "./std/use-cases/types";
 
 // Moved out of stable before the 27.0 freeze (#59): types unused by the
 // examples, the packages and the docs, and covered by a stable export. See
@@ -150,10 +166,24 @@ export type {
 	RepositoryRestore,
 	RepositoryUpdate,
 } from "./core/repository/types/repository.interface";
+// promote when: its text and its limits went one minor release without a change.
+export {
+	type RecentRequest,
+	type RecentSpan,
+	type RecentTracer,
+	type RecentTracerOptions,
+	recentTracer,
+} from "./core/tracing/recent";
 // promote when: the outbox, jobs and schedules run on it, and a test with two
 // instances on a Postgres server has run in CI for one minor release without
 // a change to the stored shape.
-export { Delivery, DeliveryIndexes, deliveriesOf } from "./std/delivery";
+export {
+	Delivery,
+	DeliveryIndexes,
+	deliveriesOf,
+	TracedDelivery,
+	tracedDeliveriesOf,
+} from "./std/delivery";
 // promote when: two instances on a Postgres server have run it in CI for one
 // minor release without a change to the stored shape.
 export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";

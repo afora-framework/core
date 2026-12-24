@@ -34,7 +34,8 @@ import { isMarked } from "../record/marks";
 import { sensitiveKeysOf } from "../record/mask";
 import { isRepository } from "../repository/repository";
 import { findState, type RepositoryState } from "../repository/state";
-import { CurrentDeliveryKey } from "../use-case/scope";
+import { CallerSpanKey, CurrentDeliveryKey } from "../use-case/scope";
+import { everyStep } from "../use-case/steps/nested";
 import {
 	followPath,
 	isLiteralEscape,
@@ -100,7 +101,15 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const KEYS = ["on", "run", "input", "context", "queue"];
 const DEFAULT_QUEUE = "default";
 /** The steps that raise no event: a `call` is read in the use case it calls. */
-const READING_STEPS = ["find", "ensure", "return", "call", "enqueue"];
+const READING_STEPS = [
+	"find",
+	"ensure",
+	"return",
+	"call",
+	"enqueue",
+	"cases",
+	"each",
+];
 /** The actions of a repository that write: one with none of them raises no event. */
 const WRITING_ACTIONS = ["create", "update", "delete", "restore", "increment"];
 /** The steps that cannot stop a use case by a rule of its own. */
@@ -531,13 +540,20 @@ function subscriptionOf(
 /**
  * The events, as `on` writes them without the entity, that every call of
  * `UseCase` raises, by entity: of one made of steps, with no step that could
- * stop it by a rule (`ensure`, `run`, `invoke`, `call`). None for any other.
+ * stop it by a rule (`ensure`, `run`, `invoke`, `call`) or that runs only in
+ * some calls (`when`, `cases`, `each`). None for any other.
  */
 function certainEventsOf(
 	UseCase: AnyUseCaseClass,
 ): readonly { readonly entity: object; readonly event: string }[] {
 	const steps = interpretedStepsOf(UseCase);
-	if (steps === undefined || !steps.every(isStepOf(CERTAIN_STEPS))) return [];
+	if (
+		steps === undefined ||
+		!steps.every(isStepOf(CERTAIN_STEPS)) ||
+		steps.some((step) => step.when !== undefined)
+	) {
+		return [];
+	}
 	const changed = new Set<unknown>();
 	return steps.flatMap((step) => {
 		if (Object.hasOwn(step, "change")) {
@@ -722,8 +738,9 @@ function entitiesRaisedBy(command: AnyCommand): ReadonlySet<object> {
 		if (seen.has(UseCase)) return;
 		seen.add(UseCase);
 		const steps = interpretedStepsOf(UseCase);
-		const reads = steps?.every(isStepOf(READING_STEPS)) === true;
-		for (const step of steps ?? []) {
+		const every = everyStep(steps ?? []).map(([, step]) => step);
+		const reads = steps !== undefined && every.every(isStepOf(READING_STEPS));
+		for (const step of every) {
 			if (Object.hasOwn(step, "build")) found.add(step.build as object);
 		}
 		for (const dependency of Object.values(UseCase.dependencies)) {
@@ -862,7 +879,7 @@ export function subscriptionTargets(
 		};
 		targets.set(name, {
 			...DEFAULT_ATTEMPTS,
-			async handle({ id, attempt, payload }) {
+			async handle({ id, attempt, payload }, span) {
 				const stored =
 					eventFromStored(payload) ?? reject("Expected a stored event.");
 				if (stored.topic !== on) {
@@ -889,6 +906,7 @@ export function subscriptionTargets(
 				await command.run(operation, input, {
 					...(contextBlueprint === undefined ? {} : { context }),
 					[CurrentDeliveryKey]: { id, attempt },
+					[CallerSpanKey]: span,
 				});
 			},
 		});

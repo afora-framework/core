@@ -9,10 +9,11 @@ Usage:
                                                     write the code (to output.dir, or --out) and
                                                     read and pin the contracts of the remotes; with
                                                     --check, write nothing and fail when it would
-  afora dev [afora.json] [--out dir] [--run "<command>"] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora dev [afora.json] [--out dir] [--run "<command>"] [--trace] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
                                                     watch the spec, what it extends and its
                                                     catalogs: check and generate on each change,
-                                                    and restart --run when a file changed
+                                                    and restart --run when a file changed;
+                                                    with --trace, print each request it handles
   afora extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
                                                     print the afora.json of an application
   afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
@@ -38,7 +39,7 @@ Usage:
                                                     write a package for afora that builds, passes
                                                     the contract test of its kind and is found by
                                                     afora check (no network, nothing overwritten)
-  afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--probe]
                                                     run the MCP server of the project on stdio
                                                     (needs @afora/mcp)
   afora --version                                   the versions of the afora packages

@@ -50,6 +50,7 @@ import {
 } from "./provider";
 import { checkRemotes } from "./remotes";
 import { checkRepositoryScope } from "./repository-scope";
+import { checkRetriesInTransactions } from "./retry";
 import { isRooted } from "./rooted";
 import { checkSchedules } from "./schedules";
 import {
@@ -60,6 +61,12 @@ import {
 	scopeOf,
 	usableProviderKeys,
 } from "./scope";
+import {
+	checkEntitySequences,
+	checkRepositorySequences,
+	checkSharedCounters,
+	misplacedSequence,
+} from "./sequence";
 import { isIdentifier, isObject } from "./spec/field";
 import {
 	COLLECTIONS,
@@ -254,6 +261,11 @@ function checkField(
 		);
 	}
 	if (field.kind === "enum") return;
+	if (field.kind === "sequence") {
+		// Of an entity, checked with the rest of it.
+		if (owner !== "entity") issues.push(misplacedSequence(path));
+		return;
+	}
 	if (field.kind === "file") {
 		if (owner === "environment") {
 			issues.push(
@@ -912,6 +924,7 @@ function checkRecord(
 
 	if (owner === "entity") {
 		checkEntitySchema(decl.name, decl.spec, path, issues);
+		if (fields) checkEntitySequences(decl, fields, path, scope, issues);
 	}
 
 	if (
@@ -1469,6 +1482,11 @@ function checkRepository(
 		scope,
 		issues,
 	);
+	checkRepositorySequences(
+		decl,
+		target?.kind === "entity" ? target : undefined,
+		issues,
+	);
 	checkRepositoryScope(
 		decl,
 		target?.kind === "entity" ? target : undefined,
@@ -1751,11 +1769,13 @@ function check(
 		services,
 		issues,
 	);
+	checkSharedCounters(input, scope, issues);
 	checkDelivery(input, scope, issues);
 	checkIdempotency(input, scope, issues);
 	checkJobs(input, scope, issues);
 	checkSchedules(input, scope, issues);
 	checkSubscriptions(input, scope, issues);
+	checkRetriesInTransactions(scope, issues);
 	checkRemotes(
 		input.remotes,
 		(name) => scope.decls.has(name),

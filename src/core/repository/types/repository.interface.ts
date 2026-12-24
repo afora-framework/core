@@ -9,6 +9,10 @@ import type {
 } from "../../entity/abstract-entity";
 import type { AnyEntityClass } from "../../entity/event";
 import type { IdValue } from "../../entity/types/id.interface";
+import type {
+	CountedSequence,
+	SequenceSettings,
+} from "../../property/types/property-type.interface";
 import type { RecordSettings } from "../../record/types/record.interface";
 import type { AbstractRepository } from "../repository";
 import type {
@@ -467,16 +471,38 @@ export interface RepositoryContext<Environment = unknown> {
 	 * holds the condition whenever the rows must be those of the tenant.
 	 */
 	readonly scope?: { readonly key: string; readonly value?: IdValue };
+	/**
+	 * For an entity with sequences (`sequenceOf`), each one by its key, with
+	 * the key it is counted `per`: the numbers `insert` assigns, one counter
+	 * for each value of `per` and, in a scoped repository, each tenant
+	 * (`sequenceCounterOf` names it). Only a provider with
+	 * `capabilities.sequences` is asked to insert such an entity.
+	 */
+	readonly sequences?: Readonly<Record<string, CountedSequence>>;
 	/** The variables of the `environmentDependencies` of the repository. */
 	readonly env: Environment;
 }
 
 /**
- * What `IRepositoryProvider.migrate` gives when it did not apply the plan to
- * the store (it wrote it to a file to be run later): `app.migrate` skips the
- * backfill of the entity and reports it `deferred`.
+ * What `IRepositoryProvider.migrate` may give. With `deferred` it did not
+ * apply the plan to the store (it wrote it to a file to be run later):
+ * `app.migrate` skips the backfill of the entity and reports it `deferred`.
+ * `notes` says what of the plan it left undone, for the report.
  */
-export type ProviderMigrationResult = { readonly deferred: true };
+export type ProviderMigrationResult = {
+	readonly deferred?: true;
+	readonly notes?: readonly string[];
+};
+
+/**
+ * A repository of the application, as `IRepositoryProvider.migrate` is given
+ * them beside the one it migrates: the table of one entity may need that of
+ * another, for a foreign key.
+ */
+export type RelatedRepository = Pick<
+	RepositoryContext,
+	"entity" | "name" | "unique" | "scope"
+>;
 
 /**
  * How a repository reads and writes: plain values of its entity, by its
@@ -503,12 +529,23 @@ export interface IRepositoryProvider<Environment = unknown> {
 	 * assigns (`Serial`), `data` has no `id` and the provider (one with
 	 * `capabilities.generatedIds`) gives `{ id }`, the one assigned; any
 	 * other insert gives nothing.
+	 *
+	 * With `context.sequences`, `data` has no value for their keys: a provider
+	 * with `capabilities.sequences` stores the next number of each and gives
+	 * `{ id, sequences }`, the numbers by key. The first number follows the
+	 * highest one stored in its counter, deleted and expired rows included,
+	 * and no number is given twice, even once its row is removed. A row that
+	 * comes with a number (`app.migrate` moves it from a previous name) keeps
+	 * it, and the numbers after it are higher.
 	 */
 	insert(
 		context: RepositoryContext<Environment>,
 		data: RepositoryData,
 		// biome-ignore lint/suspicious/noConfusingVoidType: an `async insert() {}` gives Promise<void>
-	): Promise<void | { readonly id: IdValue }>;
+	): Promise<void | {
+		readonly id: IdValue;
+		readonly sequences?: Readonly<Record<string, number>>;
+	}>;
 	/**
 	 * With `options.expectedVersion`, writes only when the stored `version` is
 	 * that one, and throws `RepositoryConcurrencyConflict` otherwise; only a
@@ -565,11 +602,13 @@ export interface IRepositoryProvider<Environment = unknown> {
 	 * `plan.destructive`. Gives `{ deferred: true }` when it did not apply
 	 * the plan to the store (it wrote it to a file to be run later): the
 	 * backfill of the entity is then skipped, as its rows cannot be written
-	 * in the new shape yet.
+	 * in the new shape yet. `{ notes }` says what of the plan it left undone.
+	 * `related` has the repositories of the application, one for each entity.
 	 */
 	migrate?(
 		context: RepositoryContext<Environment>,
 		plan: SchemaPlan,
+		related?: readonly RelatedRepository[],
 		// biome-ignore lint/suspicious/noConfusingVoidType: an `async migrate() {}` gives Promise<void>
 	): Promise<void | ProviderMigrationResult>;
 	/**
