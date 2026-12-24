@@ -1,6 +1,6 @@
 {
 	"memory": {
-		"source": "171f0319e5231818",
+		"source": "9a0aed5b70d4d8a5",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -46,6 +46,12 @@
 				"locked": "holds",
 				"stopped-halfway": "holds"
 			},
+			"tenant-conditions": {
+				"race": "holds"
+			},
+			"cursors": {
+				"race": "holds"
+			},
 			"idempotent-calls": {
 				"race": "holds",
 				"stopped-after-commit": "holds",
@@ -71,6 +77,10 @@
 			"schedules": {
 				"race": "holds"
 			},
+			"webhooks": {
+				"race": "holds",
+				"stopped-before-the-mark": "holds"
+			},
 			"single-use-links": {
 				"race": "holds",
 				"stopped-halfway": "holds"
@@ -80,11 +90,21 @@
 			},
 			"team-owner": {
 				"race": "holds"
+			},
+			"password-reset": {
+				"race": "holds",
+				"late-write": "holds",
+				"stopped-halfway": "holds"
+			},
+			"email-change": {
+				"race": "holds",
+				"late-write": "holds",
+				"cancelled": "holds"
 			}
 		}
 	},
 	"sqlite": {
-		"source": "171f0319e5231818",
+		"source": "9a0aed5b70d4d8a5",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -130,6 +150,12 @@
 				"locked": "holds",
 				"stopped-halfway": "holds"
 			},
+			"tenant-conditions": {
+				"race": "holds"
+			},
+			"cursors": {
+				"race": "holds"
+			},
 			"idempotent-calls": {
 				"race": "holds",
 				"stopped-after-commit": "holds",
@@ -155,6 +181,10 @@
 			"schedules": {
 				"race": "holds"
 			},
+			"webhooks": {
+				"race": "holds",
+				"stopped-before-the-mark": "holds"
+			},
 			"single-use-links": {
 				"race": "holds",
 				"stopped-halfway": "holds"
@@ -164,11 +194,21 @@
 			},
 			"team-owner": {
 				"race": "holds"
+			},
+			"password-reset": {
+				"race": "holds",
+				"late-write": "holds",
+				"stopped-halfway": "holds"
+			},
+			"email-change": {
+				"race": "holds",
+				"late-write": "holds",
+				"cancelled": "holds"
 			}
 		}
 	},
 	"postgres": {
-		"source": "171f0319e5231818",
+		"source": "9a0aed5b70d4d8a5",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -214,6 +254,12 @@
 				"locked": "holds",
 				"stopped-halfway": "holds"
 			},
+			"tenant-conditions": {
+				"race": "holds"
+			},
+			"cursors": {
+				"race": "holds"
+			},
 			"idempotent-calls": {
 				"race": "holds",
 				"stopped-after-commit": "holds",
@@ -239,6 +285,10 @@
 			"schedules": {
 				"race": "holds"
 			},
+			"webhooks": {
+				"race": "holds",
+				"stopped-before-the-mark": "holds"
+			},
 			"single-use-links": {
 				"race": "holds",
 				"stopped-halfway": "holds"
@@ -248,11 +298,21 @@
 			},
 			"team-owner": {
 				"race": "holds"
+			},
+			"password-reset": {
+				"race": "holds",
+				"late-write": "holds",
+				"stopped-halfway": "holds"
+			},
+			"email-change": {
+				"race": "holds",
+				"late-write": "holds",
+				"cancelled": "holds"
 			}
 		}
 	},
 	"dynamodb": {
-		"source": "171f0319e5231818",
+		"source": "9a0aed5b70d4d8a5",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -298,6 +358,12 @@
 				"locked": "not-offered",
 				"stopped-halfway": "not-offered"
 			},
+			"tenant-conditions": {
+				"race": "holds"
+			},
+			"cursors": {
+				"race": "holds"
+			},
 			"idempotent-calls": {
 				"race": "holds",
 				"stopped-after-commit": "not-offered",
@@ -323,6 +389,10 @@
 			"schedules": {
 				"race": "holds"
 			},
+			"webhooks": {
+				"race": "not-offered",
+				"stopped-before-the-mark": "not-offered"
+			},
 			"single-use-links": {
 				"race": "holds",
 				"stopped-halfway": "holds"
@@ -332,6 +402,16 @@
 			},
 			"team-owner": {
 				"race": "not-offered"
+			},
+			"password-reset": {
+				"race": "holds",
+				"late-write": "holds",
+				"stopped-halfway": "holds"
+			},
+			"email-change": {
+				"race": "holds",
+				"late-write": "holds",
+				"cancelled": "holds"
 			}
 		}
 	}

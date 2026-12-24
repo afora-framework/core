@@ -48,8 +48,12 @@ async function prepared(make: MakeProvider): Promise<IRepositoryProvider> {
 
 const lacking = (
 	{ capabilities = {} }: IRepositoryProvider,
-	needs: readonly (keyof ProviderCapabilities)[] = [],
-) => needs.filter((capability) => capabilities[capability] !== true);
+	needs: readonly (keyof ProviderCapabilities)[],
+	operators: GuaranteeCheck["operators"] = [],
+): string[] => [
+	...needs.filter((capability) => capabilities[capability] !== true),
+	...operators.filter((one) => !capabilities.operators?.includes(one)),
+];
 
 const reasonOf = (error: unknown): string => {
 	if (!(error instanceof Error)) return String(error);
@@ -68,10 +72,11 @@ export async function runCheck(
 	const { id } = check;
 	const attempt = async (careless: boolean) => {
 		const provider = await prepared(make);
-		const missing = lacking(provider, [
-			...(guarantee.needs ?? []),
-			...(check.needs ?? []),
-		]);
+		const missing = lacking(
+			provider,
+			[...(guarantee.needs ?? []), ...(check.needs ?? [])],
+			check.operators,
+		);
 		if (missing.length > 0) return { missing };
 		try {
 			await check.run({ provider, callers, careless });

@@ -151,6 +151,79 @@ describe("runGuarantees", () => {
 		});
 	});
 
+	/** Whether `where`, of the query of a read, asks with one of `words`. */
+	const asksWith = (query: unknown, words: readonly string[]) => {
+		const where = (query as { where?: object } | undefined)?.where;
+		return words.some((word) => JSON.stringify(where)?.includes(`"${word}":`));
+	};
+	for (const words of [["or"], ["not"], ["gte", "lt"]]) {
+		test(`tells a provider that forgets the tenant beside ${words.join(", ")} (#691)`, async () => {
+			const provider = altered(["findMany", "count"], (inner, call) =>
+				asksWith(call.args[0], words)
+					? withoutTenant(inner, call)
+					: (inner as never as Record<string, (...all: unknown[]) => unknown>)[
+							call.operation
+						]?.(call.context, ...call.args),
+			);
+			const [report] = await runGuarantees(provider, {
+				only: ["tenant-conditions"],
+			});
+			expect(report?.state).toBe("broken");
+		});
+	}
+
+	test("does not run a check whose operators the provider lacks (#691)", async () => {
+		const plain = () => {
+			const provider = inMemoryProvider();
+			const capabilities = { ...provider.capabilities, operators: ["gt"] };
+			return Object.defineProperties(
+				{},
+				{
+					...Object.getOwnPropertyDescriptors(provider),
+					capabilities: { value: capabilities },
+				},
+			) as IRepositoryProvider;
+		};
+		const reports = await runGuarantees(plain, {
+			only: ["tenant-conditions", "cursors"],
+		});
+		expect(reports.map(({ state }) => state)).toEqual([
+			"not-offered",
+			"not-offered",
+		]);
+	});
+
+	test("tells a cursor that skips a row between two pages (#691)", async () => {
+		const provider = altered(["findMany"], async (inner, { context, args }) => {
+			const query = args[0] as { after?: unknown };
+			const rows = await inner.findMany(context, query as never);
+			return query.after ? rows.slice(1) : rows;
+		});
+		const [report] = await runGuarantees(provider, { only: ["cursors"] });
+		expect(report?.checks[0]).toMatchObject({ id: "race", state: "broken" });
+		expect(report?.checks[0]?.reason).toContain("GuaranteeBroken: rows given");
+	});
+
+	test("tells a link that is not marked as used, for a password and for an email (#691)", async () => {
+		const provider = altered(["update"], () => undefined);
+		const reports = await runGuarantees(provider, {
+			only: ["password-reset", "email-change"],
+		});
+		expect(reports.map(({ state }) => state)).toEqual(["broken", "broken"]);
+	});
+
+	test("tells a delivery of a webhook that is lost (#691)", async () => {
+		const provider = () =>
+			wrapProvider(inMemoryProvider(), {
+				around: async ({ operation, context }, next) =>
+					(operation === "insert" && context.entity.name === "Delivery"
+						? undefined
+						: await next()) as never,
+			});
+		const [report] = await runGuarantees(provider, { only: ["webhooks"] });
+		expect(report?.state).toBe("broken");
+	});
+
 	const check = {
 		id: "try",
 		kind: "concurrency",

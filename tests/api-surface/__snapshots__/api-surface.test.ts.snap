@@ -8728,6 +8728,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) QueryKey": [
     "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;",
   ],
+  "(internal) QueryOperator": [
+    "export type QueryOperator = "gt" | "gte" | "lt" | "lte" | "not" | "or";",
+  ],
   "(internal) QueryValue": [
     "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : unknown;",
   ],
@@ -9197,7 +9200,7 @@ exports[`testing entry (contract) 1`] = `
     "GuaranteeBroken: import("../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
   "GuaranteeCheck": [
-    "export interface GuaranteeCheck { readonly id: string; readonly kind: "concurrency" | "failure"; readonly holds: string; readonly careless: string; readonly needs?: readonly (keyof ProviderCapabilities)[]; run(world: GuaranteeWorld): Promise<void>; }",
+    "export interface GuaranteeCheck { readonly id: string; readonly kind: "concurrency" | "failure"; readonly operators?: readonly QueryOperator[]; readonly holds: string; readonly careless: string; readonly needs?: readonly (keyof ProviderCapabilities)[]; run(world: GuaranteeWorld): Promise<void>; }",
   ],
   "GuaranteeCheckReport": [
     "export interface GuaranteeCheckReport { readonly id: string; readonly state: "holds" | "not-offered" | "broken" | "blind"; readonly reason?: string; }",

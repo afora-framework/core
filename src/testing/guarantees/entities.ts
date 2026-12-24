@@ -40,6 +40,20 @@ export class Note extends entityOf(
 	{ name: "GuaranteeNote", unique: ["slug"], change: ["text", "views"] },
 ) {}
 
+/** The row of a tenant that queries look for. */
+export class Entry extends entityOf(
+	blueprintOf((ctx) => ({
+		tenantId: ctx.string,
+		kind: ctx.string,
+		open: ctx.boolean,
+		rank: ctx.integer,
+	})),
+	{ name: "GuaranteeEntry" },
+) {}
+export const EntryIndexes = {
+	byRank: { where: ["tenantId"], orderBy: "rank" },
+} as const;
+
 export class Ticket extends entityOf(
 	blueprintOf((ctx) => ({
 		eventId: ctx.string,
@@ -103,6 +117,27 @@ export function memberOf(): typeof Member {
 	return GuaranteeMember as typeof Member;
 }
 
+/** An account with a password: versioned, as a reset and a change of email ask. */
+export class User extends entityOf(
+	blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
+	{
+		name: "GuaranteeUser",
+		versioned: true,
+		sensitive: ["sessionVersion"],
+		change: ["sessionVersion"],
+		plugins: (ctx) => [ctx.authenticatable, ctx.verifiable],
+	},
+) {}
+
+export class AccountLink extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "GuaranteeAccountLink",
+		versioned: true,
+		plugins: (ctx) => [ctx.accountLink],
+	},
+) {}
+
 /**
  * The entities the checks store. A provider with a table for each makes them
  * from this list; one that keeps any entity does not need it. With a
@@ -113,6 +148,12 @@ export const guaranteeEntities: readonly GuaranteeEntity[] = Object.freeze([
 	{ name: "GuaranteeAccount", entity: Account },
 	{ name: "GuaranteePage", entity: Page },
 	{ name: "GuaranteeNote", entity: Note, scope: "tenantId" },
+	{
+		name: "GuaranteeEntry",
+		entity: Entry,
+		scope: "tenantId",
+		indexes: EntryIndexes,
+	},
 	{ name: "GuaranteeTicket", entity: Ticket },
 	{ name: "GuaranteeOrder", entity: Order },
 	{ name: "GuaranteeEffect", entity: Effect },
@@ -121,6 +162,8 @@ export const guaranteeEntities: readonly GuaranteeEntity[] = Object.freeze([
 	{ name: "GuaranteeSession", entity: Session },
 	{ name: "GuaranteeTeam", entity: Team },
 	{ name: "GuaranteeMember", entity: Member },
+	{ name: "GuaranteeUser", entity: User },
+	{ name: "GuaranteeAccountLink", entity: AccountLink },
 	{ name: "Delivery", entity: Delivery, indexes: DeliveryIndexes },
 	{ name: "IdempotencyKey", entity: IdempotencyKey },
 ]);

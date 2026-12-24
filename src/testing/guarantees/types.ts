@@ -1,3 +1,4 @@
+import type { QueryOperator } from "../../core/repository/conditions";
 import type { ProviderCapabilities } from "../../core/repository/types/query.interface";
 import type {
 	AnyRepositoryEntity,
@@ -26,6 +27,8 @@ export interface GuaranteeCheck {
 	readonly id: string;
 	/** What makes it hard: calls at once, or a failure at a chosen point. */
 	readonly kind: "concurrency" | "failure";
+	/** The operators of `where` it asks for: a provider without one does not run it. */
+	readonly operators?: readonly QueryOperator[];
 	/** What must hold in the store once it ends. */
 	readonly holds: string;
 	/** What the careless variant does instead. */

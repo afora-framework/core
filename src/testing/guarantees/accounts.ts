@@ -17,6 +17,7 @@ import {
 	Team,
 } from "./entities";
 import { clientOf } from "./http";
+import { testSecret } from "./secret";
 import {
 	holds,
 	interrupted,
@@ -27,7 +28,6 @@ import {
 } from "./support";
 import type { Guarantee } from "./types";
 
-const SECRET = "AFORA_GUARANTEES_SECRET";
 const EMAIL = "ana@example.com";
 const REFUSED = 401;
 
@@ -45,12 +45,8 @@ const Mail = serviceOf<{
  * `sessions: false` gives tokens that no session holds.
  */
 function doorOf(provider: IRepositoryProvider, sessions = true) {
-	const { env } = (
-		globalThis as { process?: { env?: Record<string, string | undefined> } }
-	).process ?? { env: undefined };
-	if (env) env[SECRET] ??= "a-secret-that-only-these-checks-use";
 	const token = {
-		secret: { env: SECRET },
+		secret: testSecret(),
 		expiresIn: 60,
 		refresh: { expiresIn: 3600 },
 	} as const;

@@ -12,6 +12,7 @@ import {
 	succeeded,
 	together,
 } from "./support";
+import { callsIn, type Within } from "./tenant";
 import type { Guarantee } from "./types";
 
 const UNIQUE = "RepositoryUniqueViolation";
@@ -117,38 +118,9 @@ const scopedNotes = (provider: IRepositoryProvider) =>
 		scope: { key: "tenantId", context: "tenantId" },
 	});
 type ScopedNotes = ReturnType<typeof scopedNotes>;
-type Within = <Result>(
-	tenantId: string,
-	work: (notes: ScopedNotes) => Promise<Result>,
-) => Promise<Result>;
-
-/** Runs work over the notes in a call of a tenant, as a use case does. */
-async function tenantsOf(provider: IRepositoryProvider): Promise<Within> {
-	const Notes = scopedNotes(provider);
-	return async <Result>(
-		tenantId: string,
-		work: (notes: ScopedNotes) => Promise<Result>,
-	) => {
-		let result: Result | undefined;
-		class Call extends useCaseOf({
-			name: "GuaranteeTenantCall",
-			blueprint: Nothing,
-			context: blueprintOf((ctx) => ({ tenantId: ctx.string })),
-			response: Nothing,
-			dependencies: { notes: Notes },
-		}) {
-			override async execute({ notes } = this.dependencies) {
-				result = await work(notes as ScopedNotes);
-				return {};
-			}
-		}
-		await Call.run({}, { context: { tenantId } });
-		return result as Result;
-	};
-}
 
 /** `each` notes of each tenant, created at once, with the same slugs in both. */
-const notesOfBoth = async (within: Within, each: number) =>
+const notesOfBoth = async (within: Within<ScopedNotes>, each: number) =>
 	succeeded(
 		await together(each * 2, (n) => {
 			const tenant = TENANTS[n % 2] as string;
@@ -529,7 +501,7 @@ export const storageGuarantees: readonly Guarantee[] = [
 					"While both tenants write, no read of one, by id, by unique key, by list, page, cursor or count, finds a row of the other.",
 				careless: "takes the tenant from what the caller sent",
 				async run({ provider, callers, careless }) {
-					const within = await tenantsOf(provider);
+					const within = callsIn(scopedNotes(provider));
 					const rows = await notesOfBoth(within, callers);
 					const reached = succeeded(
 						await together(rows.length, async (n) => {
@@ -585,7 +557,7 @@ export const storageGuarantees: readonly Guarantee[] = [
 					"With both tenants writing to every row of the other at once, each row has only the changes of its own, and one unique value is in both.",
 				careless: "takes the tenant from what the caller sent",
 				async run({ provider, callers, careless }) {
-					const within = await tenantsOf(provider);
+					const within = callsIn(scopedNotes(provider));
 					const rows = await notesOfBoth(within, callers);
 					const reached = succeeded(
 						await together(rows.length * 2, async (n) => {
