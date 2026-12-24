@@ -215,10 +215,7 @@ function withResources(
 }
 
 /** What to write by hand in an application in TypeScript. */
-function editsInTypeScript(
-	edits: readonly SpecEdit[],
-	entity: string,
-): string {
+function editsInTypeScript(edits: readonly SpecEdit[], entity: string): string {
 	const lines: string[] = [];
 	const [formulas, ...accesses] = edits;
 	const entries = ((formulas?.value ?? []) as readonly unknown[]).map(

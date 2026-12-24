@@ -197,11 +197,11 @@ The formula `taggable` gives the list `tags`, `tag` and `untag`, with their rout
 
 `create` fills `ownerId` from the caller. `update`, `delete`, `restore`, and the use cases of `publishable`, `archivable`, `taggable`, `authenticatable` and the plugin `apiKey`, make or change an entity only for its owner: for anyone else it does not exist, a 404. The caller is `userId` of the context, which the access of these use cases takes from the `subject` of the token, so they need no entry in the resource. An entry of yours replaces that access: give it a `userId` too.
 
-What the formula keeps for its owner cannot be public: a public call has no `userId`, so every one would fail, and the resource is refused. That includes `register`. An entity that is itself the account is its own owner: do not give it `ownable`. When accounts belong to who makes them, give `register` an access that asks for a caller.
+What the formula keeps for its owner cannot be public in a resource: nothing in a public call says who the owner is, so the resource is refused. That includes `register`. When your server puts `userId` in the context itself, with `context.variables` or `context.headers` of the output, leave the operation out of the resource and write it by hand with `access: { public: true }` and the same `owner`. A header is what the client says, unless a proxy of yours sets it. An entity that is itself the account is its own owner: do not give it `ownable`. When accounts belong to who makes them, give `register` an access that asks for a caller.
 
-A standard use case written by hand over the entity needs the same `owner`, as `ctx.apiKeyRevoke(Keys, { access, owner: { context: "userId" } })` for an entity with the plugin `apiKey`. Without it the command is refused.
+A standard use case written by hand over the entity needs the same `owner`, as `ctx.apiKeyRevoke(Keys, { access, owner: { context: "userId" } })` for an entity with the plugin `apiKey`. Without it the command is refused. `owner: { key: "ownerId", context: "userId" }` is the same owner.
 
-`create` also looks at what the input names. A comment on a post of someone else gets a 404 when the post is `ownable` too. To let it point to any post, leave `create` out of the formula and write it by hand with a [shared relation](std-use-cases.md):
+`create` also looks at what the input names. A comment on a post of someone else gets a 404 when the post is `ownable` too. To let it point to any post, write `create` by hand, with the same `owner` and a [shared relation](std-use-cases.md):
 
 ```ts
 import {
@@ -220,7 +220,7 @@ class Comment extends entityOf(
 	blueprintOf((ctx) => ({ text: ctx.text, post: Post })),
 	{
 		name: "Comment",
-		formulas: (ctx) => [{ use: ctx.ownable, without: ["create"] }],
+		formulas: (ctx) => [ctx.ownable],
 	},
 ) {}
 
