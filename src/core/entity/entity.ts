@@ -17,8 +17,8 @@ import type {
 	RecordPluginContext,
 } from "../record/types/plugin.interface";
 import { rawTypeOf } from "../schema/schema";
-import { Kind } from "../symbols/kind";
 import type { ISchema } from "../schema/types/schema.interface";
+import { Kind } from "../symbols/kind";
 import {
 	AbstractEntity,
 	completeOf,

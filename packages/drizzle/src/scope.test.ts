@@ -349,7 +349,7 @@ describe("the unique index of a scoped table (#352)", () => {
 	it("is what migrate adds for a new unique key, and the plain one is not", async () => {
 		const sqlite = new Database(":memory:");
 		sqlite.run(
-			"CREATE TABLE notes (id TEXT PRIMARY KEY, tenantId TEXT, email TEXT, name TEXT)",
+			"CREATE TABLE notes (id TEXT PRIMARY KEY, createdAt TEXT, updatedAt TEXT, deletedAt TEXT, version INTEGER, tenantId TEXT, email TEXT, name TEXT, visits TEXT)",
 		);
 		const table = drizzleTableOf(Note, {
 			dialect: "sqlite",
@@ -390,6 +390,39 @@ describe("the unique index of a scoped table (#352)", () => {
 			.map((row) => (row as { name: string }).name);
 		expect(names).toContain("notes_tenantId_email_unique");
 		expect(names).not.toContain("notes_email_unique");
+	});
+
+	it("is under a name of its own when the index of another table has the usual one", async () => {
+		const sqlite = new Database(":memory:");
+		sqlite.run(
+			"CREATE TABLE notes (id TEXT PRIMARY KEY, tenant_id TEXT, email TEXT)",
+		);
+		sqlite.run("CREATE TABLE other (email TEXT)");
+		sqlite.run("CREATE INDEX notes_tenant_id_email_unique ON other (email)");
+		const provider = drizzleProvider({
+			db: sqliteDrizzle(sqlite, { casing: "snake_case" }),
+			tables: {
+				Note: sqliteTable("notes", {
+					id: text().primaryKey(),
+					tenantId: text(),
+					email: text(),
+				}),
+			},
+			migrations: "apply",
+		});
+		await provider.migrate?.(contextOf(Note, "Note", { key: "tenantId" }), {
+			entity: "Note",
+			destructive: false,
+			changes: [{ key: "email", change: "unique-added" }],
+		} as never);
+		const add = (tenant: string) =>
+			sqlite.run(
+				"INSERT INTO notes (id, tenant_id, email) VALUES (?, ?, 'e')",
+				[crypto.randomUUID(), tenant],
+			);
+		add("one");
+		add("two");
+		expect(() => add("one")).toThrow("notes.tenant_id, notes.email");
 	});
 });
 
@@ -569,6 +602,23 @@ describe("the key a unique violation names (#352)", () => {
 			"UNIQUE constraint failed: notes.tenant_id, notes.email",
 		])
 			expect(violatedKey(new Error(message), m, "tenantId")).toBe("email");
+	});
+	it("is found by the casing of the database", () => {
+		const table = sqliteTable("notes", {
+			tenant_id: text(),
+			tax_id: text(),
+		});
+		const { dialect } = sqliteDrizzle(new Database(":memory:"), {
+			casing: "camelCase",
+		}) as unknown as { dialect: never };
+		expect(
+			violatedKey(
+				new Error("UNIQUE constraint failed: notes.tenantId, notes.taxId"),
+				{ table, columns: getTableColumns(table) } as never,
+				"tenant_id",
+				dialect,
+			),
+		).toBe("tax_id");
 	});
 	it("is read from the name of the constraint when the driver gives no columns", () => {
 		const m = mapping();

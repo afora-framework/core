@@ -274,6 +274,36 @@ export function providerContract(
 				expect(await provider.count(context)).toBe(1);
 			});
 
+			it("gives a JSON value back as it was stored, a text that looks like JSON included", async () => {
+				for (const address of [
+					"7",
+					"1e3",
+					"true",
+					"null",
+					"123456789012345678901",
+					'{"city":"Rio"}',
+					'"quoted"',
+					"",
+					7,
+					true,
+					{ city: "7", list: ["null", 1, null, { zip: "1e3" }] },
+				]) {
+					const { provider, context, seed } = await fixture();
+					const data = row({ address });
+					await seed(data);
+					const where = { id: data.id };
+					expect(await provider.findOne(context, { where })).toEqual(data);
+					const [read] = await provider.findMany(context);
+					expect(read).toEqual(data);
+					// The whole row written as it was read.
+					await provider.update(context, { ...read, name: "changed" } as Row);
+					expect(await provider.findOne(context, { where })).toEqual({
+						...data,
+						name: "changed",
+					});
+				}
+			});
+
 			it("remove deletes the row", async () => {
 				const { provider, context, seed } = await fixture();
 				const [a, b] = [row(), row()];
@@ -1122,6 +1152,67 @@ export function providerContract(
 						}),
 					);
 					expect(await provider.count(context)).toBe(0);
+				},
+			);
+
+			transactional(
+				"SEC-80: a write of the scope around is kept when a nested transaction open beside it rolls back",
+				async () => {
+					const { provider, context, transaction } = await open();
+					const [undone, beside, nested] = [row(), row(), row()];
+					await transaction(async (tx) => {
+						const wrote = Promise.withResolvers<void>();
+						const go = Promise.withResolvers<void>();
+						const failing = failure(
+							tx.transaction?.(async (inner) => {
+								await inner.insert(context, undone);
+								wrote.resolve();
+								await go.promise;
+								throw new Error("inner");
+							}) ?? Promise.resolve(),
+						);
+						await wrote.promise;
+						const writing = [
+							tx.insert(context, beside),
+							tx.transaction?.((inner) => inner.insert(context, nested)),
+						];
+						// Time for a provider that does not wait to write them.
+						await new Promise((resolve) => setTimeout(resolve, 10));
+						go.resolve();
+						expect(((await failing) as Error).message).toBe("inner");
+						await Promise.all(writing);
+					});
+					expect(ids(await provider.findMany(context)).sort()).toEqual(
+						[beside.id, nested.id].sort(),
+					);
+				},
+			);
+
+			transactional(
+				"SEC-81: a write made outside just before a transaction that rolls back is kept",
+				async () => {
+					const { provider, context, transaction } = await open();
+					// The transaction begins at each point of the write.
+					for (let ticks = 0; ticks < 12; ticks++) {
+						const outside = row();
+						const writing = provider.insert(context, outside);
+						for (let tick = 0; tick < ticks; tick++) await null;
+						const error = await failure(
+							transaction(async (tx) => {
+								await tx.count(context);
+								throw new Error("rollback");
+							}),
+						);
+						expect((error as Error).message).toBe("rollback");
+						await writing;
+						expect(
+							(
+								await provider.findOne(context, {
+									where: { id: outside.id },
+								})
+							)?.id,
+						).toBe(outside.id);
+					}
 				},
 			);
 		});

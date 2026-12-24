@@ -20,6 +20,9 @@ import { coerceTextValues } from "./coerce";
 import { Forbidden, InvalidOutputStage, Unauthenticated } from "./exceptions";
 import type { OperationCallOptions } from "./types/output.interface";
 
+/** The `invoke` of the operations whose use case asks who calls, as the output made them. */
+export const guardedInvoke = new WeakSet<object>();
+
 /** What a guard lets through. */
 interface GuardedCall {
 	/** What `command.run` takes: the call options without the caller. */
