@@ -41,6 +41,21 @@ There is no fix when no repository is involved, or when the new name is already 
 | `unresolved_extends`  | A spec named in `extends` was not loaded; give a relative path to its `afora.json` or a package that ships one.                                                   |
 | `unsupported_version` | `version` is not `1`.                                                                                                                                              |
 
+## Formulas
+
+| Code                          | When                                                                                                                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `formula_conflict`            | A formula gives what the spec, or another formula, already has: a field, a record plugin, an operation, the name of a use case or a route.                             |
+| `formula_key_unchecked`       | Warning. A formula uses an opaque property. The spec does not say its kind, nor if it is sensitive: the application checks both.                                       |
+| `formula_not_served`          | Warning. The formulas of an entity have use cases, and no command has a resource that serves them.                                                                     |
+| `formula_opaque_key`          | What a formula gives depends on the kind of an opaque property, which the spec does not say.                                                                           |
+| `formula_requirement_missing` | An entity, or its repository, lacks what a formula requires. Has a `fix` to review when adding a key, a record plugin, a unique key or `"deletion": "soft"` is enough. |
+| `formula_sensitive_key`       | A formula uses a sensitive key of the entity and does not say why.                                                                                                     |
+| `invalid_formula`             | An entry of `formulas` is not a formula, or lists one twice, or `without` names a part it does not give.                                                               |
+| `invalid_formula_option`      | An option of a formula is missing, unknown, of a wrong value, or names a key the entity does not have or of a kind the option does not take.                           |
+| `invalid_resource`            | A resource of a command is not one: no `path`, unknown or empty `actions`, or `names` of operations it does not have.                                                  |
+| `unknown_formula`             | An entry of `formulas` names a formula that does not exist.                                                                                                            |
+
 ## Declarations and names
 
 | Code                    | When                                                                                                            |

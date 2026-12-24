@@ -25,6 +25,25 @@ const TEXT_KINDS: Readonly<Record<string, FormulaKeyKind>> = {
 	email: "email",
 };
 
+/** The properties whose kind is not known: the placeholders of a spec for the opaque ones. */
+const opaqueProperties = new WeakSet<object>();
+const opaqueKeys = new WeakSet<FormulaModelKey>();
+
+/**
+ * Says that the kind of a key of `Property` is not known, as that of an opaque
+ * property in a spec: a formula that reads it is refused, since what it gives
+ * could differ from what the application has.
+ *
+ * @experimental
+ */
+export function opaqueFormulaKey(Property: object): void {
+	opaqueProperties.add(Property);
+}
+
+/** Whether the kind of `key` is not known. @internal */
+export const isOpaqueKey = (key: FormulaModelKey): boolean =>
+	opaqueKeys.has(key);
+
 interface RawSchema {
 	readonly type?: unknown;
 	readonly format?: unknown;
@@ -121,7 +140,7 @@ export function classModelOf(
 	for (const [key, field] of Object.entries(Entity.blueprint.properties)) {
 		if (identity.includes(key)) continue;
 		const plugin = applied.find((candidate) => candidate.keys.includes(key));
-		keys[key] = Object.freeze({
+		const read = Object.freeze({
 			kind: formulaKeyKindOf(field as BlueprintField),
 			optional: isOptionalField(fieldOf(field as BlueprintField) as never),
 			sensitive: options.sensitive.includes(key),
@@ -129,6 +148,10 @@ export function classModelOf(
 			change: options.change.includes(key),
 			...(plugin === undefined ? {} : { plugin: plugin.name }),
 		});
+		if (opaqueProperties.has(fieldOf(field as BlueprintField) as object)) {
+			opaqueKeys.add(read);
+		}
+		keys[key] = read;
 	}
 	return formulaModelOf(
 		name,
