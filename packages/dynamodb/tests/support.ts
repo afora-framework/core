@@ -201,6 +201,8 @@ export function miniDynamo(seed: Record<string, readonly Item[]> = {}) {
 			const compare = (a: Item, b: Item) =>
 				Buffer.compare(order(a), order(b)) * (backward ? -1 : 1);
 			const start = input.ExclusiveStartKey as Item | undefined;
+			if (start && !meets(start, input.KeyConditionExpression, input))
+				throw new Error("The provided starting key is outside the range.");
 			const items = [...tableOf(input.TableName).values()]
 				.filter(
 					(item) =>

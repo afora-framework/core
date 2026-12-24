@@ -12,7 +12,7 @@ import {
 import { recordNameOf } from "../record/name";
 import { Kind } from "../symbols/kind";
 import { InvalidRepositoryPatch } from "./exceptions";
-import { isMembership, isMissingValue, prepareQuery } from "./query";
+import { isMissingValue, prepareQuery } from "./query";
 import { REFERENCES } from "./references";
 import type { ProviderQuery } from "./types/query.interface";
 import type {
@@ -154,6 +154,13 @@ export function isPatchKey(
 	);
 }
 
+/**
+ * Key of the options of `patch` with the keys out of the `change` list a
+ * standard use case writes itself: a proven email. Not exported by the
+ * package, so nothing else can give it.
+ */
+export const OwnPatchKeys: unique symbol = Symbol("afora.patch.own-keys");
+
 /** What `patch` writes: the values as stored, and the keys it clears. */
 interface PatchSet {
 	readonly set: RepositoryData;
@@ -168,7 +175,12 @@ interface PatchSet {
 export function patchSetOf(
 	context: RepositoryContext,
 	given: unknown,
+	options?: unknown,
 ): PatchSet {
+	const own =
+		(options as { readonly [OwnPatchKeys]?: readonly string[] } | undefined)?.[
+			OwnPatchKeys
+		] ?? [];
 	const { name: source, entity, scope } = context;
 	const fail = (reason: string, issues: readonly Issue[]): never => {
 		throw new InvalidRepositoryPatch({ source, details: { reason, issues } });
@@ -192,7 +204,7 @@ export function patchSetOf(
 		const refused =
 			key === scope?.key
 				? `holds the tenant of ${recordNameOf(entity)} and never changes`
-				: !isPatchKey(entity, key, scope?.key)
+				: !isPatchKey(entity, key, scope?.key) && !own.includes(key)
 					? `is not in the change list of ${recordNameOf(entity)}`
 					: undefined;
 		if (refused !== undefined || field === undefined) {
@@ -229,8 +241,8 @@ interface PatchCondition {
 }
 
 /**
- * The `where` of the options of `patch`, which takes what `findMany` takes,
- * but where `undefined` or `null` asks for a key with no value. Throws
+ * The `where` of the options of `patch`, which takes equality and `{ in }`,
+ * and where `undefined` or `null` asks for a key with no value. Throws
  * `InvalidRepositoryQuery` for one that is not valid.
  */
 export function patchConditionOf(
@@ -245,16 +257,13 @@ export function patchConditionOf(
 		options,
 		(key, value) => recordFieldDataOf(properties[key], value, REFERENCES),
 		["where"],
+		{ equalityOnly: true },
 	);
 	const absent: string[] = [];
 	const present: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(where ?? {})) {
 		if (isMissingValue(value)) absent.push(key);
-		else {
-			present[key] = isMembership(value)
-				? { in: value.in.filter((item) => !isMissingValue(item)) }
-				: value;
-		}
+		else present[key] = value;
 	}
 	return {
 		...(Object.keys(present).length === 0 ? {} : { where: present }),

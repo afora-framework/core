@@ -41,6 +41,21 @@ There is no fix when no repository is involved, or when the new name is already 
 | `unresolved_extends`  | A spec named in `extends` was not loaded; give a relative path to its `afora.json` or a package that ships one.                                                   |
 | `unsupported_version` | `version` is not `1`.                                                                                                                                              |
 
+## Formulas
+
+| Code                          | When                                                                                                                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `formula_conflict`            | A formula gives what the spec, or another formula, already has: a field, a record plugin, an operation, the name of a use case or a route.                             |
+| `formula_key_unchecked`       | Warning. A formula uses an opaque property. The spec does not say its kind, nor if it is sensitive: the application checks both.                                       |
+| `formula_not_served`          | Warning. The formulas of an entity have use cases, and no command has a resource that serves them.                                                                     |
+| `formula_opaque_key`          | What a formula gives depends on the kind of an opaque property, which the spec does not say.                                                                           |
+| `formula_requirement_missing` | An entity, or its repository, lacks what a formula requires. Has a `fix` to review when adding a key, a record plugin, a unique key or `"deletion": "soft"` is enough. |
+| `formula_sensitive_key`       | A formula uses a sensitive key of the entity and does not say why.                                                                                                     |
+| `invalid_formula`             | An entry of `formulas` is not a formula, or lists one twice, or `without` names a part it does not give.                                                               |
+| `invalid_formula_option`      | An option of a formula is missing, unknown, of a wrong value, or names a key the entity does not have or of a kind the option does not take.                           |
+| `invalid_resource`            | A resource of a command is not one: no `path`, unknown or empty `actions`, or `names` of operations it does not have.                                                  |
+| `unknown_formula`             | An entry of `formulas` names a formula that does not exist.                                                                                                            |
+
 ## Declarations and names
 
 | Code                    | When                                                                                                            |
@@ -167,6 +182,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_class`        | A `build` step does not name a declared record or entity.                                                                        |
 | `invalid_import`       | An `import` is not `{ "import": "./file.ts#name" }` (module, `#`, exported name), for example the `fn` of a `run` step, an event handler, a service, a publisher or a schema upgrade. |
 | `invalid_include`      | The `include` of a `find` step names a repository whose `parents` do not name the one read, or has an option it does not take or a wrong value, or the read gives no entity (`count`, `exists`). |
+| `invalid_where`        | The `where` of a step has a range of a key without an order or of a sensitive one, an operator that does not go with a range, two ends on the same side, a date that is not one, an `or` that is not a list of conditions, has an empty one or is inside another, a `not` that is not a value or a list of them, or one of these in the `where` of a `patch`. |
 | `invalid_view`         | A [view](../afora-json.md#views) has a field of no known form, a nested view of something its path does not hold, a sensitive value given to a function, an `include` that is wrong, or gives more than can be checked: 10,000 fields, with those of the records and blueprints in it, 64 levels, or 100,000 fields in all the views the spec declares (those of the specs it extends do not count). |
 | `unknown_path`         | A path of a view names a key its source does not have, or is not a path (`$.author.name`).                                        |
 | `unknown_view`         | A field of a view names a view that is not declared.                                                                             |
@@ -323,6 +339,7 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 | Code                                  | When                                                                                                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, itself or through a `call` to a use case of steps or a standard one, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
+| `optional_bound` | An end of a range, or the value of a `not`, in the `where` of a `find` step is an optional key of the input. When it is left out the query matches nothing: use the option `filter` of the standard `list`, or a step for each case. |
 | `subscription_event_undeclared` | A subscription listens to an event that its entity, with a class written by hand, does not name in `events`. It is stored after the commit, and a misspelled one never runs. |
 | `holds_without_caller` | An output serves an operation whose own steps ask for a scope of the caller (`ensure: "holds"`), and its use case has no `access`, or a public one. No sink authenticates the call, so the step always fails. `"access": {}` is enough. |
 | `unknown_handled_exception` | A name in the `on` of the `catch` of a `try` is not an exception of the spec, of the core or of a package of afora, so the entry may be for nothing. Right when code throws it: declare it in `exceptions`. |

@@ -288,18 +288,34 @@ type CheckKeys<Value, Expected, Scope> = Value extends unknown
 			}
 	: never;
 
+/** The objects of `Expected` that have a key of `Value`. */
+type SharingKeys<Value, Expected> = Expected extends object
+	? [keyof Value & keyof Expected] extends [never]
+		? never
+		: Expected
+	: never;
+
+/** Whether `Value` has every key of the objects of `Expected` it can be: a range is no `{ in }`. */
+type IsWhole<Value, Expected> = [Expected] extends [never]
+	? false
+	: [Exclude<RequiredKeys<Expected>, keyof Value>] extends [never]
+		? true
+		: false;
+
 type CheckMapping<Value, Expected, Scope> = unknown extends Expected
 	? {
 			readonly [Key in keyof Value]: StepValueCheck<Value[Key], unknown, Scope>;
 		}
 	: [Exclude<RequiredKeys<Expected>, keyof Value>] extends [never]
 		? CheckKeys<Value, Expected, Scope>
-		: CheckKeys<Value, Expected, Scope> & {
-				readonly [Key in Exclude<
-					RequiredKeys<Expected>,
-					keyof Value
-				>]: ExpectedAt<Expected, Key>;
-			};
+		: IsWhole<Value, SharingKeys<Value, Expected>> extends true
+			? CheckKeys<Value, Expected, Scope>
+			: CheckKeys<Value, Expected, Scope> & {
+					readonly [Key in Exclude<
+						RequiredKeys<Expected>,
+						keyof Value
+					>]: ExpectedAt<Expected, Key>;
+				};
 
 type ElementAt<Expected, Index> = unknown extends Expected
 	? unknown

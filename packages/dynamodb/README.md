@@ -1,6 +1,6 @@
 # @afora/dynamodb
 
-A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality and `in`, `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, declared indexes served from GSIs, expected versions, atomic increments, records that expire and [tenants](#tenants), and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
+A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality, `in` and [ranges](#ranges), `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, declared indexes served from GSIs, expected versions, atomic increments, records that expire and [tenants](#tenants), and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
 
 ```bash
 bun add @afora/core typebox @afora/dynamodb @aws-sdk/client-dynamodb @aws-sdk/lib-dynamodb
@@ -178,6 +178,19 @@ const Entries = repositoryOf({
 - **The cap.** A repository declares at most as many indexes as there are GSIs, five by default. One more throws `InvalidRepositoryDeclaration` on its first read or write.
 - **The option.** `indexes: ["byA", "byB"]` names the GSIs, by position (keys `byApk`, `byAsk`...); the number of names is the cap. `indexes: false` is for a table without GSIs: reads by an index query the partition as before, nothing is written for them, and `capabilities.indexes` is `false`.
 - **Costs.** Each GSI an item is in costs a write of its own on every `Put` that changes its keys, and the storage of a copy of the item (projection `ALL`). A read costs what it reads in its index partition, not in the whole repository.
+
+### Ranges
+
+A [range](../../docs/repositories.md#ranges) (`gt`, `gte`, `lt`, `lte`) is served where the table can answer it:
+
+- **On the `orderBy` of the index that serves the query**, as a `BETWEEN` on the sort key of the GSI, so only the items in the range are read. An index with an empty `where` serves ranges alone, `{ where: [], orderBy: "createdAt" }`: all its items share one partition key of the GSI, which takes up to 1,000 writes a second.
+- **Beside `id` or a unique key**, on any key: the range filters the items they find.
+
+Any other range throws `InvalidRepositoryQuery` before a request is sent, with the index to declare in its message. That includes a range of a second key beside an index: read the range of the index and filter the rest in your code.
+
+### Or and not
+
+[`or` and `not`](../../docs/repositories.md#or-and-not) filter the items that `id`, a unique key or a declared index finds by the other conditions, so a page may read more items than it gives. Alone they throw `InvalidRepositoryQuery` before a request is sent: the branches of an `or` are not read one by one, so make one query for each and merge them in your code.
 
 ### Backfill
 

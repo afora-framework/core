@@ -21,6 +21,7 @@ import { inspectRepository } from "../../core/repository/state";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import { rawTypeOf } from "../../core/schema/schema";
 import {
+	EmailNotVerified,
 	UseCaseEntityConflict,
 	UseCaseEntityNotFound,
 	UseCaseInvalidCredentials,
@@ -36,7 +37,7 @@ import type { AnyExceptionClass } from "../../core/use-case/use-case";
 import { idKeyOf } from "../properties/identity";
 import { StringProperty } from "../properties/primitives";
 import { currentHasher, type PasswordHasher, uuidv7 } from "../runtime";
-import { attemptsContextOf, attemptsOf } from "./attempts";
+import { attemptsContextOf, attemptsOf, passwordAttemptsOf } from "./attempts";
 import { createCompilation } from "./crud";
 import { derivedNote } from "./derived";
 import {
@@ -64,6 +65,7 @@ import type {
 	RegisterMaker,
 	StdTokenOptions,
 } from "./types";
+import { checkVerifiable, verifyStepsOf } from "./verify-email";
 
 const TOKEN_KEYS = [
 	"refresh",
@@ -226,6 +228,43 @@ function versionOf(
 	}
 	noVersionInInput(target, "version", [versionFrom], by);
 	return { key: versionFrom, rotate: rotate === true };
+}
+
+/**
+ * By entity, the token version key of each use case that gives refresh tokens
+ * (`undefined` when they carry none), and of each password reset, which ends
+ * the tokens issued before through that key: one that does not carry it would
+ * outlive the reset.
+ */
+const issuedVersions = new WeakMap<object, Map<string, string | undefined>>();
+const resetVersions = new WeakMap<object, Map<string, string | undefined>>();
+
+/**
+ * Records `key`, the token version of `by`, and throws `UseCaseUnavailable`
+ * when a refresh token of the entity does not carry the one a password reset
+ * adds 1 to, whichever is declared first.
+ */
+export function endedByReset(
+	target: UseCaseTargetInfo,
+	side: "issues" | "resets",
+	key: string | undefined,
+	by: string,
+): void {
+	const [own, other] =
+		side === "issues"
+			? [issuedVersions, resetVersions]
+			: [resetVersions, issuedVersions];
+	const entity = recordedClassOf(target.entity);
+	const clash = [...(other.get(entity) ?? [])].find(([, held]) => held !== key);
+	if (clash) {
+		const [issuer, reset, version] =
+			side === "issues" ? [by, clash[0], clash[1]] : [clash[0], by, key];
+		target.unavailable(
+			`${reset} ends the sessions of an account through its token version "${version}", which the refresh tokens of ${issuer} do not carry: give both the same token.versionFrom`,
+		);
+	}
+	const recorded = own.get(entity) ?? new Map<string, string | undefined>();
+	own.set(entity, recorded.set(by, key));
 }
 
 /** What a `run` step gives its function after the args: the bound dependencies of the call. */
@@ -503,10 +542,11 @@ const closeSessionOf =
  * the token options of `login` (checked as such), or `{ versionFrom }`
  * alone. `undefined` without the option.
  */
-function versionOptionOf(
+export function versionOptionOf(
 	target: UseCaseTargetInfo,
 	options: Options,
 	verb: string,
+	needsIncrement = true,
 ): TokenVersion | undefined {
 	const given = options.token;
 	if (given === undefined) return undefined;
@@ -529,7 +569,7 @@ function versionOptionOf(
 			`the option token of ${verb} is for token.versionFrom, the token version it adds 1 to`,
 		);
 	}
-	if (!target.actions.includes("increment")) {
+	if (needsIncrement && !target.actions.includes("increment")) {
 		return target.unavailable(
 			'with token.versionFrom, it needs the action "increment", which adds 1 to the token version',
 		);
@@ -645,6 +685,14 @@ export function tokensOf(
 		],
 		metaOf(target, options, verb).name,
 	);
+	if (refresh !== undefined) {
+		endedByReset(
+			target,
+			"issues",
+			version?.key,
+			metaOf(target, options, verb).name as string,
+		);
+	}
 	// With sessions, the steps give the session after the entity; without, the
 	// second argument is the options of the `run` step, never a session.
 	const issue = async (
@@ -827,7 +875,14 @@ export const register = useCasePluginOf<"register", RegisterMaker>("register", {
 				noVersionInInput(target, "input", keys, name);
 				if (!takes) noTokenKeyInInput(target, "input", keys, name);
 			},
-			["takesTokenKeys"],
+			["takesTokenKeys", "verify"],
+			{
+				values: {},
+				input: {},
+				response: {},
+				returned: {},
+				after: verifyStepsOf(target, options),
+			},
 		);
 	},
 });
@@ -836,11 +891,10 @@ export const register = useCasePluginOf<"register", RegisterMaker>("register", {
 export function refuseIdempotent(
 	target: UseCaseTargetInfo,
 	options: Readonly<Record<string, unknown>>,
+	why = "idempotent stores the answer, and this one holds tokens",
 ): void {
 	if (options.idempotent !== true) return;
-	target.unavailable(
-		"idempotent stores the answer, and this one holds tokens: it cannot be idempotent",
-	);
+	target.unavailable(`${why}: it cannot be idempotent`);
 }
 
 /**
@@ -896,13 +950,33 @@ export function signedInOf(
 	};
 }
 
+/** The option `verified` of login, checked: whether it refuses an account whose email is not proven. */
+function verifiedLoginOf(
+	target: UseCaseTargetInfo,
+	{ verified }: Options,
+): boolean {
+	if (verified === undefined) return false;
+	if (verified !== true) {
+		return target.unavailable("the option verified must be true");
+	}
+	checkVerifiable(target);
+	return true;
+}
+
 /** Gives the authenticatable entity of an email, when the password matches. */
 export const login = useCasePluginOf<"login", LoginMaker>("login", {
 	description:
 		"Gives the authenticatable entity of an email when the password matches, with a token (and a refresh token) for it when the option token is given; with the option sessions, it stores a session for the device, which the refresh token names; with attempts, it refuses the attempts past a limit.",
 	...authenticatable(["findByEmail"]),
 	compile: (target, options) => {
-		checkOptions(target, options, ["as", "token", "sessions", "attempts"]);
+		checkOptions(target, options, [
+			"as",
+			"token",
+			"sessions",
+			"attempts",
+			"verified",
+		]);
+		const verified = verifiedLoginOf(target, options);
 		refuseIdempotent(target, options);
 		const sessions = sessionsOf(target, options);
 		const tokens = tokensOf(target, options, "Login", sessions);
@@ -932,7 +1006,11 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 				...(sessions ? { sessions } : {}),
 				...attempts.dependencies,
 			},
-			errors: distinct(invalid, ...attempts.errors),
+			errors: distinct(
+				invalid,
+				...attempts.errors,
+				...(verified ? [EmailNotVerified] : []),
+			),
 			steps: [
 				...attempts.take,
 				{
@@ -957,6 +1035,16 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 				},
 				{ ensure: "true", value: "$matches", error: invalid },
 				...attempts.settle,
+				// Told only to whoever has the password.
+				...(verified
+					? [
+							{
+								ensure: "exists",
+								value: "$item.emailVerifiedAt",
+								error: EmailNotVerified,
+							},
+						]
+					: []),
 				...signedIn.steps,
 			],
 		};
@@ -972,10 +1060,22 @@ export const changePassword = useCasePluginOf<
 		"Changes the password of the authenticatable entity of an id, when the current password given matches, and stores it; with token.versionFrom, then adds 1 to its token version, so that no refresh token issued before refreshes.",
 	...authenticatable(["findById", "update"]),
 	compile: (target, options) => {
-		checkOptions(target, options, ["as", "owner", "token", ...HOOKS]);
+		checkOptions(target, options, [
+			"as",
+			"owner",
+			"token",
+			"attempts",
+			...HOOKS,
+		]);
 		const owner = ownerOf(target, options);
 		const hooks = hooksOf(target, options);
 		const version = versionOptionOf(target, options, "changePassword");
+		const meta = metaOf(target, options, "ChangePassword");
+		const tries = passwordAttemptsOf(
+			target,
+			options.attempts,
+			meta.name as string,
+		);
 		const notFound = errorOf(
 			target,
 			options,
@@ -990,7 +1090,7 @@ export const changePassword = useCasePluginOf<
 		);
 		const password = target.field("password");
 		return {
-			...metaOf(target, options, "ChangePassword"),
+			...meta,
 			blueprint: withSecretKeys(
 				fields(() => ({
 					id: idOf(target),
@@ -1003,12 +1103,13 @@ export const changePassword = useCasePluginOf<
 			...contextOf(owner),
 			dependencies: joinDependencies(
 				target,
-				{ repository: target.repository },
+				{ repository: target.repository, ...tries.dependencies },
 				hooks,
 			),
-			errors: distinct(notFound, invalid, ...hooks.throws),
+			errors: distinct(notFound, invalid, ...tries.errors, ...hooks.throws),
 			steps: [
 				...loadSteps(owner, notFound),
+				...tries.take,
 				{
 					invoke: "$item",
 					method: "verifyPassword",
@@ -1016,6 +1117,7 @@ export const changePassword = useCasePluginOf<
 					as: "matches",
 				},
 				{ ensure: "true", value: "$matches", error: invalid },
+				...tries.settle,
 				...hooks.before("$item"),
 				...(password.convert
 					? [

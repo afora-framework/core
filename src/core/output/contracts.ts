@@ -85,6 +85,8 @@ export const RESERVED_NAMES: ReadonlySet<string> = new Set(
 const DECLARATION_NAME = /^[A-Z][A-Za-z0-9]*$/;
 /** A key a spec can write unquoted. */
 const KEY = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+/** An end of a range in the input of a `list` with `filter`: `"total.gte"`. */
+const RANGE_END = /\.(?:gte?|lte?)$/;
 
 /** `value` as JSON: a `RegExp` as its source, what JSON cannot hold left out. */
 function jsonOf(value: unknown): JsonValue {
@@ -410,10 +412,10 @@ class ContractsWriter {
 		});
 	}
 
-	fields(properties: IBlueprintCollection): Json {
+	fields(properties: IBlueprintCollection, input = false): Json {
 		return Object.fromEntries(
 			Object.entries(properties).map(([key, field]) => {
-				this.key(key);
+				this.key(input ? key.replace(RANGE_END, "") : key);
 				return [key, this.field(field)];
 			}),
 		);
@@ -609,6 +611,7 @@ export function contractsDocumentFrom(
 			input: {
 				fields: writer.fields(
 					operation.input.properties as IBlueprintCollection,
+					true,
 				),
 			},
 			response: isBlueprintList(response)

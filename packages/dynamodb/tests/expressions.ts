@@ -1,7 +1,8 @@
 /*
  * The part of the expressions of DynamoDB the provider writes, evaluated over
  * plain items: conditions (`AND`, `OR`, `NOT`, parentheses, `=`, `>`, `<`,
- * `attribute_exists`, `attribute_not_exists`, `attribute_type` of `NULL`, `begins_with`, `IN`) and
+ * `attribute_exists`, `attribute_not_exists`, `attribute_type` of `NULL`, `begins_with`, `IN`,
+ * `BETWEEN`) and
  * updates (`SET` with `+` and `if_not_exists`, `REMOVE`). Anything else throws.
  */
 
@@ -140,6 +141,13 @@ export function meets(
 			return list.some((value) => equal(left, value));
 		}
 		const right = operand();
+		if (operator === "BETWEEN") {
+			reader.expect("AND");
+			const last = operand();
+			if (greater(right, last))
+				throw new Error("BETWEEN takes its first value before its last.");
+			return !greater(right, left) && !greater(left, last);
+		}
 		if (operator === "=") return equal(left, right);
 		if (operator === ">") return greater(left, right);
 		if (operator === "<") return greater(right, left);

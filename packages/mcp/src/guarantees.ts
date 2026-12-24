@@ -12,6 +12,7 @@ import { lockLines } from "./held-rows";
 import { type Reach, reachBeyond, reachesOf, shown } from "./reach";
 import { isObject, keysWith, objects, strings, withInherited } from "./receipt";
 import { createIn } from "./step-kind";
+import { holdingCaller, keysOfCondition, leavesOf } from "./where-guarantees";
 
 /**
  * What a spec holds that a change can take away without making it invalid:
@@ -67,15 +68,6 @@ const pathsIn = (value: unknown): string[] =>
 		: typeof value === "object" && value !== null
 			? Object.values(value).flatMap(pathsIn)
 			: [];
-
-/** Each value inside `value`, with its path: `where.organizer`. */
-function leavesOf(value: unknown, path = ""): [path: string, leaf: unknown][] {
-	return typeof value === "object" && value !== null
-		? Object.entries(value).flatMap(([key, held]) =>
-				leavesOf(held, path === "" ? key : `${path}.${key}`),
-			)
-		: [[path, value]];
-}
 
 /** What a use case does with the kind `verb` of a step: `finds`, `patches`. */
 const plural = (verb: string): string =>
@@ -291,9 +283,8 @@ interface Reading {
 
 /** The keys a condition at `path` of a step is on: `ownerId` for `0.where.ownerId`, or for `findByOwnerId`. */
 function conditionOf(step: Json, path: string): string[] {
-	const parts = path.split(".");
-	const where = parts.indexOf("where");
-	if (where >= 0) return parts.slice(where + 1);
+	const keys = keysOfCondition(path);
+	if (keys !== undefined) return keys;
 	const key = /\.find(?:Many|Page|Cursor)?By([A-Z]\w*)$/.exec(
 		String(step.find),
 	)?.[1];
@@ -379,8 +370,11 @@ function stepsRead(
 					errors: thrown,
 				});
 			};
-			const caller = (value: unknown) =>
-				leavesOf(value).filter(([, leaf]) => readsCaller(leaf));
+			const caller = (value: unknown, query = false) => {
+				const leaves = leavesOf(value, "", true);
+				const callers = leaves.filter(([, leaf]) => readsCaller(leaf));
+				return query ? holdingCaller(callers, leaves) : callers;
+			};
 			if (step.ensure !== undefined) {
 				const compared =
 					typeof step.ensure === "string"
@@ -447,13 +441,16 @@ function stepsRead(
 				["patch", { id: step.id, set: step.set, where: step.where }],
 			] as const) {
 				if (step[verb] === undefined) continue;
-				for (const [path, leaf] of caller(value)) {
+				for (const [path, leaf] of caller(
+					value,
+					verb === "find" || verb === "patch",
+				)) {
 					tell(
 						`owner: ${name} ${plural(verb)} ${step[verb]} with ${path === "" ? "" : `${path} = `}${text(leaf)}${pickedAfter(step, verb, path)}`,
 					);
 				}
 			}
-			for (const [path, leaf] of caller(step.include)) {
+			for (const [path, leaf] of caller(step.include, true)) {
 				tell(`owner: ${name} ${step.find} includes ${path} = ${text(leaf)}`);
 			}
 			for (const [key, value] of changedBy(step)) {
@@ -548,6 +545,9 @@ function accessLines(name: string, access: unknown): string[] {
 		...(isObject(access.tenant)
 			? [`access: ${name} in the tenant ${access.tenant.context}`]
 			: []),
+		...(access.verified === true
+			? [`access: ${name} needs a verified email`]
+			: []),
 	];
 }
 
@@ -563,6 +563,9 @@ function ownerLines(name: string, { options }: Json): string[] {
 function signInLines(name: string, { generic, options }: Json): string[] {
 	if (typeof generic !== "string" || !isObject(options)) return [];
 	return [
+		...(generic === "login" && options.verified === true
+			? [`session: ${name} needs a verified email`]
+			: []),
 		...(typeof options.verified === "string"
 			? [`owner: ${name} needs an email proven in ${options.verified}`]
 			: []),
@@ -612,6 +615,29 @@ function livesOf(name: string, { generic, options }: Json): [string, number][] {
 			: [];
 	if (generic === "emailLinkStart") {
 		return life("a link", given.expiresIn ?? DEFAULT_LIFE);
+	}
+	if (generic === "passwordResetStart") {
+		return life(
+			"a link",
+			given.expiresIn === undefined ? DEFAULT_LIFE : secondsOf(given.expiresIn),
+		);
+	}
+	const verifies: Readonly<Record<string, [unknown, number]>> = {
+		emailVerifyStart: [given.expiresIn, 86_400],
+		changeEmail: [given.expiresIn, 3_600],
+		...(isObject(given.verify)
+			? { register: [given.verify.expiresIn, 86_400] }
+			: {}),
+	};
+	const verify = Object.hasOwn(verifies, generic as string)
+		? verifies[generic as string]
+		: undefined;
+	if (verify !== undefined) {
+		const [expiresIn, usual] = verify;
+		return life(
+			"a link",
+			expiresIn === undefined ? usual : secondsOf(expiresIn),
+		);
 	}
 	if (generic === "teamInvite") {
 		return life("an invitation", given.expiresIn ?? INVITATION_LIFE);
@@ -668,16 +694,21 @@ function limitsOf(
 		seconds: secondsOf(window),
 	});
 	const counts = Array.isArray(limits) ? limits.filter(isObject) : [];
+	const pathsOf = ({ by }: Json): unknown[] => [
+		...(by === undefined ? [] : [by].flat()),
+		// The wrong passwords, whoever gives them.
+		...(generic === "changePassword" || generic === "changeEmail"
+			? ["account"]
+			: []),
+	];
 	const perOf = ({ per }: Json) =>
 		(Array.isArray(per) ? [...per].sort() : [per]).join(" and ");
 	return [
 		...(typeof generic === "string" && isObject(attempts)
-			? (Array.isArray(attempts.by) ? attempts.by : [attempts.by]).map(
-					(path): [string, Limit] => [
-						`limit: ${name} by ${path}`,
-						limitOf(attempts),
-					],
-				)
+			? pathsOf(attempts).map((path): [string, Limit] => [
+					`limit: ${name} by ${path}`,
+					limitOf(attempts),
+				])
 			: []),
 		// Several of one key, as a minute and a day, are told apart by their order.
 		...counts.map((limit, index): [string, Limit] => {

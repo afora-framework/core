@@ -493,6 +493,7 @@ export interface RepositoryParentSpec {
 
 /** An index of a repository: the keys matched by equality, and the order. */
 export interface RepositoryIndexSpec {
+	/** The keys matched by equality; `[]` when it only takes a range of `orderBy`. */
 	readonly where: readonly string[];
 	readonly orderBy?: string;
 }
@@ -830,6 +831,8 @@ export type AccessSpec =
 			readonly context?: Readonly<Record<string, string>>;
 			/** The scopes are those the caller holds in the tenant this context key names, or everywhere. */
 			readonly tenant?: { readonly context: string };
+			/** The caller has a verified email. Experimental. */
+			readonly verified?: true;
 	  };
 
 /** One of the `limits` of a use case, as the core declares it. */
@@ -879,6 +882,32 @@ export interface UseCaseSpec {
 }
 
 /**
+ * A standard use case a platform calls, made for no repository:
+ * `"health"` says the process is up (`GET /health`) and `"ready"` asks the
+ * providers of the application (`GET /ready`, 503 when one does not answer).
+ * Both are public unless `access` says otherwise.
+ */
+export interface ProbeUseCaseSpec {
+	readonly generic: "health" | "ready";
+	/** Of `"ready"` only: how long each provider gets to answer, 2000 by default. */
+	readonly options?: { readonly timeoutMs?: number };
+	readonly description?: string;
+	readonly tags?: readonly string[];
+	readonly deprecated?: boolean;
+	readonly route?: RouteSpec;
+	readonly access?: AccessSpec;
+	readonly repository?: undefined;
+	readonly idempotent?: undefined;
+	readonly limits?: undefined;
+	readonly input?: undefined;
+	readonly response?: undefined;
+	readonly context?: undefined;
+	readonly dependencies?: undefined;
+	readonly errors?: undefined;
+	readonly implementation?: undefined;
+}
+
+/**
  * A standard use case made for a repository (`StdUseCases`): what it takes,
  * returns and does follows the repository and its entity.
  */
@@ -891,6 +920,7 @@ export interface GenericUseCaseSpec {
 	 * Its options, as JSON; exceptions in `errors` by name, or `{ "core": "Name" }`.
 	 * Among them `owner` (`{ key?, context }`, `key: "id"` for an entity that is
 	 * the caller), `relations` (`create`, `register`: `{ <key>: { shared: true } }`)
+	 * `filter` (`list`: optional keys of the input, by equality or `{ key, range: true }`)
 	 * and `maxLimit` (`list`, 100 by default).
 	 */
 	readonly options?: Readonly<Record<string, unknown>>;
@@ -1183,7 +1213,7 @@ export interface Spec {
 	readonly repositories?: Readonly<Record<string, RepositorySpec>>;
 	readonly exceptions?: Readonly<Record<string, ExceptionSpec>>;
 	readonly useCases?: Readonly<
-		Record<string, UseCaseSpec | GenericUseCaseSpec>
+		Record<string, UseCaseSpec | GenericUseCaseSpec | ProbeUseCaseSpec>
 	>;
 	readonly commands?: Readonly<Record<string, CommandSpec>>;
 	readonly outputs?: Readonly<Record<string, OutputSpec>>;

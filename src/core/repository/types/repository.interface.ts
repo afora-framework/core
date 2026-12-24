@@ -20,6 +20,7 @@ import type {
 import type {
 	ProviderCapabilities,
 	ProviderQuery,
+	RepositoryEquality,
 	RepositoryExists,
 	RepositoryExplain,
 	RepositoryFindCursor,
@@ -28,7 +29,6 @@ import type {
 	RepositoryForEachPage,
 	RepositoryIndex,
 	RepositoryQuery,
-	RepositoryWhere,
 } from "./query.interface";
 import type { MigrationJournal, SchemaPlan } from "./schema.interface";
 
@@ -190,8 +190,8 @@ export interface RepositoryPatchOptions<Entity> {
 	 * have no value.
 	 */
 	readonly where?: {
-		readonly [Key in keyof RepositoryWhere<Entity>]?:
-			| RepositoryWhere<Entity>[Key]
+		readonly [Key in keyof RepositoryEquality<Entity>]?:
+			| RepositoryEquality<Entity>[Key]
 			| null
 			| undefined;
 	};
@@ -694,6 +694,12 @@ export interface IRepositoryProvider<Environment = unknown> {
 	transaction?<Result>(
 		run: (provider: IRepositoryProvider<Environment>) => Promise<Result>,
 	): Promise<Result>;
+	/**
+	 * Resolves when the store answers and rejects when it does not, with the
+	 * cheapest request it takes. A readiness check (`readinessCheckOf`) calls
+	 * it, with a time limit of its own; a provider without it is not asked.
+	 */
+	ping?(): Promise<void>;
 	/** Releases what the provider holds (connections, files); `app.stop()` calls it. */
 	close?(): void | Promise<void>;
 	/**

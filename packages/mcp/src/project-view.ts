@@ -272,6 +272,7 @@ function accessText(access: Json | undefined): string {
 		parts.push(`tenant: ${String(access.tenant.context)}`);
 	if (isObject(access.owner))
 		parts.push(`owner: ${String(access.owner.input)}`);
+	if (access.verified === true) parts.push("verified email");
 	return parts.join("; ");
 }
 
@@ -869,7 +870,11 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 	const useCases: Record<string, UseCaseFacts> = {};
 	for (const [name, value] of Object.entries(collection("useCases"))) {
 		if (!isObject(value)) continue;
-		const generic = isObject(value.generic) ? value.generic.name : undefined;
+		const generic = isObject(value.generic)
+			? value.generic.name
+			: isObject(value.probe)
+				? value.probe.kind
+				: undefined;
 		const kind = isObject(value.implementation)
 			? value.implementation.kind
 			: undefined;

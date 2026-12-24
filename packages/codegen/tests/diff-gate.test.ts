@@ -374,6 +374,13 @@ const WEAKER: [string, (after: Any) => void, ((both: Any) => void)?][] = [
 		(s) => (s.repositories.Posts.deletion = "hard"),
 		(s) => (s.repositories.Posts.deletion = "soft"),
 	],
+	[
+		"an added health operation",
+		(s) => {
+			s.useCases.Health = { generic: "health", access: { public: true } };
+			s.commands.Blog.useCases.health = "Health";
+		},
+	],
 ];
 
 // What a version may change and still pass the gate: nothing here opens anything.
@@ -435,6 +442,17 @@ const ORDINARY: [string, (after: Any) => void, ((both: Any) => void)?][] = [
 	[
 		"an operation no longer served",
 		(s) => delete s.commands.Blog.useCases.list,
+	],
+	[
+		"a health operation removed",
+		(s) => {
+			delete s.useCases.Health;
+			delete s.commands.Blog.useCases.health;
+		},
+		(s) => {
+			s.useCases.Health = { generic: "health", access: { public: true } };
+			s.commands.Blog.useCases.health = "Health";
+		},
 	],
 ];
 
@@ -520,4 +538,87 @@ test("a section the diff does not know is unknown (#273)", () => {
 			{ ...description, gadgets: "two" },
 		),
 	).toEqual(["unknown gadgets"]);
+});
+
+// What accounts, lists, formulas and probes added, over `describe()`.
+const described = (
+	useCase: Record<string, unknown>,
+	entity: Record<string, unknown> = {},
+) => ({
+	value: {
+		name: "a",
+		entities: { Post: { fields: {}, ...entity } },
+		useCases: { Get: useCase },
+		commands: { Blog: { operations: { get: { ref: "Get" } } } },
+		outputs: { Api: { commands: ["Blog"], pipe: [] } },
+	},
+});
+
+const made = (options: Record<string, unknown>) => ({
+	access: {},
+	generic: { name: "list", repository: "Posts", options },
+});
+
+test.each([
+	[
+		"a lost verified email",
+		"weaker",
+		described({ access: { verified: true } }),
+		described({ access: {} }),
+	],
+	[
+		"login without verified",
+		"weaker",
+		described(made({ verified: true })),
+		described(made({})),
+	],
+	[
+		"register without verify",
+		"unknown",
+		described(made({ verify: { job: "Send" } })),
+		described(made({})),
+	],
+	[
+		"attempts removed",
+		"weaker",
+		described(made({ attempts: { max: 5 } })),
+		described(made({})),
+	],
+	[
+		"more attempts",
+		"unknown",
+		described(made({ attempts: { max: 5 } })),
+		described(made({ attempts: { max: 500 } })),
+	],
+	[
+		"a filter of a list",
+		"unknown",
+		described(made({})),
+		described(made({ filter: ["title"] })),
+	],
+	[
+		"a where with or",
+		"unknown",
+		described(made({ where: { status: "open" } })),
+		described(made({ where: { or: [{ status: "open" }, { status: "x" }] } })),
+	],
+	[
+		"a formula that requires less",
+		"unknown",
+		described({}, { formulas: [{ name: "f", requires: { tenant: true } }] }),
+		described({}, { formulas: [{ name: "f" }] }),
+	],
+	[
+		"a formula that now uses a sensitive key",
+		"unknown",
+		described({}, { formulas: [{ name: "f" }] }),
+		described(
+			{},
+			{ formulas: [{ name: "f", sensitive: { password: "why" } }] },
+		),
+	],
+])("%s is %s (#273)", (_, effect, before, after) => {
+	const effects = diffApi(before, after).changes.map((change) => change.effect);
+	expect(effects).toContain(effect as never);
+	if (effect === "unknown") expect(effects).not.toContain("weaker");
 });

@@ -395,6 +395,12 @@ function compareAccess(
 			say("stronger", `access requires the scope ${text(scope)}`);
 	}
 	requirement("the owner requirement", old.owner, next.owner, say);
+	requirement(
+		"the verified email requirement",
+		old.verified,
+		next.verified,
+		say,
+	);
 	const context = data(old.context);
 	const nextContext = data(next.context);
 	for (const key of keysOf(context, nextContext)) {
@@ -414,7 +420,7 @@ function compareAccess(
 				: `access tenant: ${text(old.tenant)} -> ${text(next.tenant)}`,
 		);
 	}
-	const known = ["public", "scopes", "owner", "context", "tenant"];
+	const known = ["public", "scopes", "owner", "context", "tenant", "verified"];
 	for (const key of keysOf(old, next)) {
 		if (!known.includes(key) && !same(old[key], next[key])) {
 			say(

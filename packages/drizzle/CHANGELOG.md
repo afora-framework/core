@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `capabilities.operators` lists `gt`, `gte`, `lt` and `lte`: a range in a `where` is a comparison in SQL, on Postgres and SQLite. Texts compare by code point (`COLLATE "C"` on Postgres, `BINARY` on SQLite), whatever the collation of the column (#659).
+- `or` and `not` in a `where` are an `OR` and a `NOT` in SQL, with the condition of a tenant beside the `OR` (#661).
+- An integer column of Postgres takes a fraction in a `where` by equality: no row has it, where the query failed before (#661).
+- `drizzleTableOf` makes the index of a repository index with an empty `where` and an `orderBy` (#659).
+- The provider has `ping()`, for readiness checks (#680).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 - Postgres: a number out of the range of a `smallint`, `integer`, `bigint` or serial column, in a `where` or as the id of a read, an `update`, an `increment`, a `patch` or a `remove`, finds no row, and one in a cursor (`after`) has every row on one side. The query failed before.

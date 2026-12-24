@@ -213,6 +213,9 @@ function validate(options: McpToolsOptions): string | undefined {
 		if (isObject(given.auth) && given.auth.team !== undefined) {
 			return "mcpTools has no option auth.team: give tenants to the caller in an authenticator given in the hooks.";
 		}
+		if (isObject(given.auth) && given.auth.verified !== undefined) {
+			return "mcpTools has no option auth.verified: say emailVerified of the caller in an authenticator given in the hooks.";
+		}
 		if (isObject(given.auth) && given.auth.apiKey !== undefined) {
 			return "mcpTools has no option auth.apiKey: give the authenticator of apiKeysOf({ repository }) in the hooks.";
 		}
@@ -233,9 +236,12 @@ function accessNote(operation: OperationDescriptor): string | undefined {
 	const access = operation.access;
 	if (!access || access.public === true) return undefined;
 	const scopes = access.scopes ?? [];
+	const caller = access.verified
+		? "an authenticated caller with a verified email"
+		: "an authenticated caller";
 	return scopes.length > 0
-		? `Requires an authenticated caller with the scopes: ${scopes.join(", ")}${access.tenant === undefined ? "" : `, held everywhere or in the tenant of the context key "${access.tenant.context}"`}.`
-		: "Requires an authenticated caller.";
+		? `Requires ${caller}${access.verified ? " and" : " with"} the scopes: ${scopes.join(", ")}${access.tenant === undefined ? "" : `, held everywhere or in the tenant of the context key "${access.tenant.context}"`}.`
+		: `Requires ${caller}.`;
 }
 
 const kebab = (text: string) =>

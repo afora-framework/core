@@ -1,4 +1,5 @@
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
+import { idKeyOf } from "../../core/entity/id";
 import { currentCounter } from "../../core/limits/counter";
 import {
 	countWithin,
@@ -50,6 +51,89 @@ const NONE: Attempts = {
 	dependencies: {},
 };
 
+/** The `max` and the `window` of the option `attempts`, checked. */
+function limitOf(
+	target: UseCaseTargetInfo,
+	{ max, window }: Readonly<Record<string, unknown>>,
+): { readonly max: number; readonly windowMs: number } {
+	if (!isLimitMax(max)) {
+		return target.unavailable(
+			"the option attempts.max must be a whole number above 0",
+		);
+	}
+	const windowMs = windowMsOf(window);
+	return windowMs === undefined
+		? target.unavailable(
+				"the option attempts.window must be a duration from 1 second to 366 days, as { minutes: 15 }",
+			)
+		: { max, windowMs };
+}
+
+/** Tells that a count was not taken back: it stays until its window ends. */
+const notSettled = (
+	dependencies: Readonly<Record<string, unknown>>,
+	useCase: string,
+	error: unknown,
+): void =>
+	(dependencies.logger as ILogger).warn("attempts-not-settled", {
+		useCase,
+		error: (error as Error)?.name ?? "Error",
+	});
+
+/** What the steps of a use case get of the application. */
+interface Run {
+	readonly dependencies: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Counts the wrong passwords given for one account, `max` in `window`, whoever
+ * gives them: for the use cases that ask for the current password of an account
+ * found by id. An attempt is counted before the password is checked, so that
+ * several at once do not pass the limit, and taken back when it is right.
+ */
+export function passwordAttemptsOf(
+	target: UseCaseTargetInfo,
+	attempts: unknown,
+	name: string,
+): Pick<Attempts, "errors" | "take" | "settle" | "dependencies"> {
+	if (attempts === undefined) return NONE;
+	if (
+		!isPlain(attempts) ||
+		Object.keys(attempts).some((key) => key !== "max" && key !== "window")
+	) {
+		return target.unavailable(
+			"the option attempts must be { max, window }: it counts the wrong passwords of the account",
+		);
+	}
+	const limit = limitOf(target, attempts);
+	const counted = `${target.entityName}.${name}`;
+	const take = async (id: string | number) => {
+		const counter = currentCounter();
+		const key = await limitKeyOf("attempts", counted, "account", [idKeyOf(id)]);
+		const resetsAt = await countWithin(counter, key, limit, {
+			source: name,
+			code: "too_many_attempts",
+		});
+		return { counter, key, resetsAt };
+	};
+	const settle = async (
+		{ counter, key, resetsAt }: Awaited<ReturnType<typeof take>>,
+		{ dependencies }: Run,
+	): Promise<void> => {
+		try {
+			await counter.undo(key, resetsAt);
+		} catch (error) {
+			notSettled(dependencies, name, error);
+		}
+	};
+	return {
+		errors: [UseCaseLimitReached],
+		take: [{ run: "countPassword", fn: take, args: ["$item.id"], as: "tried" }],
+		settle: [{ run: "settlePassword", fn: settle, args: ["$tried"] }],
+		dependencies: { logger: Logger },
+	};
+}
+
 /**
  * The option `attempts: { max, window, by }`, checked, for the use case named
  * `name`. An attempt is counted before the account is read, so that a blocked
@@ -70,18 +154,7 @@ export function attemptsOf(
 			"the option attempts must be { max, window, by }",
 		);
 	}
-	const { max, window } = attempts;
-	if (!isLimitMax(max)) {
-		return target.unavailable(
-			"the option attempts.max must be a whole number above 0",
-		);
-	}
-	const windowMs = windowMsOf(window);
-	if (windowMs === undefined) {
-		return target.unavailable(
-			"the option attempts.window must be a duration from 1 second to 366 days, as { minutes: 15 }",
-		);
-	}
+	const limit = limitOf(target, attempts);
 	const paths: readonly unknown[] = Array.isArray(attempts.by)
 		? attempts.by
 		: [attempts.by];
@@ -117,12 +190,10 @@ export function attemptsOf(
 		const given = (context ?? {}) as Readonly<Record<string, unknown>>;
 		const count = async (path: string, values: readonly unknown[]) => {
 			const key = await limitKeyOf("attempts", counted, path, values);
-			const resetsAt = await countWithin(
-				counter,
-				key,
-				{ max, windowMs },
-				{ source: name, code: "too_many_attempts" },
-			);
+			const resetsAt = await countWithin(counter, key, limit, {
+				source: name,
+				code: "too_many_attempts",
+			});
 			return [key, resetsAt] as const;
 		};
 		// Who calls first: a blocked address spends no attempt of an email.
@@ -146,9 +217,7 @@ export function attemptsOf(
 	};
 	const settle = async (
 		{ counter, email, others }: Taken,
-		{
-			dependencies,
-		}: { readonly dependencies: Readonly<Record<string, unknown>> },
+		{ dependencies }: Run,
 	): Promise<void> => {
 		try {
 			// Not a reset of the others: whoever has an account would sign in to
@@ -158,11 +227,7 @@ export function attemptsOf(
 			}
 			if (email !== undefined) await counter.reset(email);
 		} catch (error) {
-			// The password was right: the count stays until its window ends.
-			(dependencies.logger as ILogger).warn("attempts-not-settled", {
-				useCase: name,
-				error: (error as Error)?.name ?? "Error",
-			});
+			notSettled(dependencies, name, error);
 		}
 	};
 

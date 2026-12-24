@@ -291,7 +291,7 @@ Compares the API of two versions, and says whether each change lets more callers
 - **Arguments.** `<old> <new>`: two spec files, each read with what it `extends` and valid, or two JSON files of `app.describe()`. The two must be of the same kind.
 - **What it lists.** Operations (`<Command>.<operation>`) added, removed and changed; outputs, repositories, teams, fields, formulas and every other declaration that differs. A renamed operation is one removed and one added, and is also compared with what it was (`C.old -> C.new`), paired by its use case, else its route, else its standard use case and repository.
 - **Effect.** Each change is:
-  - `weaker`: more callers, or more data, get through. An access that went from declared to public or to none; a lost scope, owner, context key (such as one asking for a verified account), tenant or limit (limits that count the same thing over different windows are told apart), or a looser limit; the option `owner`, `verified`, `attempts`, `sessions` or `team` of a standard use case removed; an operation added, or newly served, with no `access`; an output that no longer requires one; a repository that lost its `scope`; a role of a team that gained a scope; a key that is masked no longer, because it left `sensitive` or its property type no longer masks it.
+  - `weaker`: more callers, or more data, get through. An access that went from declared to public or to none; a lost scope, owner, verified email requirement, context key, tenant or limit (limits that count the same thing over different windows are told apart), or a looser limit; the option `owner`, `verified`, `attempts`, `sessions` or `team` of a standard use case removed; an operation added, or newly served, with no `access`; an output that no longer requires one; a repository that lost its `scope`; a role of a team that gained a scope; a key that is masked no longer, because it left `sensitive` or its property type no longer masks it.
   - `stronger`: fewer get through: the same, gained.
   - `neutral`: one of the changes listed below, which cannot open anything.
   - `unknown`: **everything else**, so also every change the command does not know. It fails `--fail-on weaker`. An added or newly served operation is one, whatever its access, and so are an added or changed subscription, job or schedule, another `import`, a changed `provider`, `transaction`, `deletion`, `expires` or `context`, and a field a response or a view did not show.
@@ -314,6 +314,22 @@ bunx afora diff base/afora.json afora.json --fail-on weaker
 ```
 
 See [Refuse weaker access in CI](recipes/api-diff.md).
+
+### afora env
+
+Lists the environment variables the spec declares: the fields of its `environments`, and each `{ "env": "NAME" }` a credential is read from (token secrets, remotes, service and provider options), with those of the specs it extends. It prints names, whether each is required and where it is declared, and never a value, neither of the machine nor a default of the spec.
+
+- **Argument.** The spec file, `afora.json` by default.
+- **`--format`.** `list` (the default); `dotenv`, one `NAME=` line with a comment for each, as a template for a platform; `json`, an array of `{ "name", "required", "from" }`.
+- **Catalog flags.** As in `check`.
+- **Output.** Sorted by name. Exit `0`; `1` for an invalid spec; `2` for an unknown format.
+
+```bash
+bunx afora env
+bunx afora env --format dotenv > .env.example
+```
+
+It reads the spec, not the code: a variable that hand-written code reads from `process.env` is not listed.
 
 ### afora diagram
 
@@ -380,7 +396,7 @@ bunx afora new package @acme/afora-koa --kind sink --dir packages/koa --license
 
 | Kind       | `src/index.ts`                                                                                                              | The test                          | `"afora"` field                                          |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------- |
-| `provider` | a factory made with `providerOf` over a `Map`, with the query rules `selectRows` and `matchesQuery`, and its `capabilities` | `providerContract`                | `providers: [{ name, export: "<name>Provider" }]`        |
+| `provider` | a factory made with `providerOf` over a `Map`, with the query rules `selectRows` and `rowMatcherOf`, and its `capabilities` | `providerContract`                | `providers: [{ name, export: "<name>Provider" }]`        |
 | `sink`     | a sink made with `sinkOf` that serves HTTP through `compileRoutes`, with a standard `fetch(request)`                        | `httpProviderContract`            | `stages: [{ name, export: "<name>Sink", kind: "sink" }]` |
 | `service`  | an interface, an implementation in memory, the declaration `serviceOf`, and a builder made with `serviceFactoryOf`          | `serviceContract`, with two cases | `services: [{ name, export: "<name>Service" }]`          |
 | `property` | a property made with `propertyOf`, and a `blueprintPluginOf` that adds it to `ctx`                                          | `propertyContract`                | none: a property is code the application imports         |

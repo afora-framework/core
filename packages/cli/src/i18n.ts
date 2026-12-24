@@ -23,6 +23,7 @@ interface CommandWords {
 	readonly client: string;
 	readonly diff: string;
 	readonly diagram: string;
+	readonly env: string;
 	readonly init: string;
 	readonly mcp: string;
 	readonly new: string;
@@ -121,6 +122,7 @@ export const en: Messages = {
 		client: "write a typed client of the use cases",
 		diff: "compare the API of two specs or two describe() outputs",
 		diagram: "print a diagram of the application",
+		env: "list the environment variables the spec declares",
 		init: "set up an agent for the project",
 		mcp: "serve the project to agents over MCP",
 		new: "write a package: provider, sink, service or property",
@@ -205,6 +207,7 @@ export const pt: Messages = {
 		client: "escreve um cliente tipado dos casos de uso",
 		diff: "compara a API de duas especificações ou de duas saídas de describe()",
 		diagram: "imprime um diagrama da aplicação",
+		env: "lista as variáveis de ambiente que a especificação declara",
 		init: "configura um agente para o projeto",
 		mcp: "serve o projeto a agentes via MCP",
 		new: "escreve um pacote: provider, sink, service ou property",

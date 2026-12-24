@@ -6,7 +6,10 @@ import {
 	RESERVED_RECORD_KEYS,
 	stageKindOf,
 } from "@afora/core/adapters";
-import { StdFormulas } from "@afora/core/experimental";
+import {
+	type FormulaRequirements,
+	StdFormulas,
+} from "@afora/core/experimental";
 import { ENSURE_KINDS, type EnsureKindInfo } from "./ensure-kinds";
 
 /** The key a versioned entity adds to its identity. */
@@ -102,6 +105,10 @@ export interface FormulaInfo {
 	readonly plugins: readonly string[];
 	/** The options it takes. */
 	readonly options: readonly string[];
+	/** What the entity must have; present only when it asks for something. */
+	readonly requires?: FormulaRequirements;
+	/** Why it uses each sensitive key it does; present only when it uses some. */
+	readonly sensitive?: Readonly<Record<string, string>>;
 }
 
 /** A standard use case: what its repository and its entity must have. */
@@ -304,6 +311,10 @@ function build(): Catalog {
 				: { description: formula.description }),
 			plugins: formula.plugins.map((plugin) => plugin.name),
 			options: Object.keys(formula.options),
+			...(formula.requires === undefined ? {} : { requires: formula.requires }),
+			...(formula.sensitive === undefined
+				? {}
+				: { sensitive: formula.sensitive }),
 		})),
 		reservedRecordKeys: [...RESERVED_RECORD_KEYS],
 		reservedEntityKeys: [...RESERVED_ENTITY_KEYS],
@@ -461,6 +472,13 @@ const GENERIC_IDS: Readonly<
 	emailLinkStart: NO_IDS,
 	emailLinkSend: NO_IDS,
 	emailLinkFinish: MAKES,
+	passwordResetStart: NO_IDS,
+	passwordResetSend: NO_IDS,
+	passwordResetFinish: NO_IDS,
+	emailVerifyStart: NO_IDS,
+	emailVerifySend: NO_IDS,
+	emailVerifyFinish: NO_IDS,
+	changeEmail: { input: ["id"], response: [] },
 	apiKeyCreate: MAKES,
 	apiKeyRevoke: BY_ID,
 	teamCreate: MAKES,
@@ -487,7 +505,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		...GENERIC_HOOKS,
 	],
 	get: ["as", "owner"],
-	list: ["owner", "where", "orderBy", "maxLimit"],
+	list: ["owner", "where", "filter", "orderBy", "maxLimit"],
 	update: ["as", "owner", ...GENERIC_HOOKS],
 	delete: ["as", "owner", ...GENERIC_HOOKS],
 	restore: ["as", "owner", ...GENERIC_HOOKS],
@@ -504,10 +522,11 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"values",
 		"relations",
 		"takesTokenKeys",
+		"verify",
 		...GENERIC_HOOKS,
 	],
-	login: ["as", "token", "sessions", "attempts"],
-	changePassword: ["as", "owner", "token", ...GENERIC_HOOKS],
+	login: ["as", "token", "sessions", "attempts", "verified"],
+	changePassword: ["as", "owner", "token", "attempts", ...GENERIC_HOOKS],
 	refresh: ["token", "sessions"],
 	logout: ["owner", "token", "sessions"],
 	emailLinkStart: [
@@ -529,6 +548,46 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"verified",
 	],
 	emailLinkFinish: ["as", "links", "token", "sessions", "create", "verified"],
+	passwordResetStart: [
+		"job",
+		"expiresIn",
+		"attempts",
+		"before",
+		"dependencies",
+		"throws",
+	],
+	passwordResetSend: [
+		"links",
+		"mail",
+		"url",
+		"from",
+		"subject",
+		"text",
+		"noticeSubject",
+		"noticeText",
+	],
+	passwordResetFinish: ["links", "token", "job"],
+	emailVerifyStart: [
+		"job",
+		"expiresIn",
+		"attempts",
+		"before",
+		"dependencies",
+		"throws",
+	],
+	emailVerifySend: [
+		"links",
+		"mail",
+		"url",
+		"code",
+		"from",
+		"subject",
+		"text",
+		"noticeSubject",
+		"noticeText",
+	],
+	emailVerifyFinish: ["links", "code", "attempts"],
+	changeEmail: ["job", "expiresIn", "attempts", "owner"],
 	apiKeyCreate: [
 		"as",
 		"owner",
@@ -642,6 +701,7 @@ export function scalarPluginKeys(name: string): readonly string[] {
 
 /** The keys each Std record plugin fills from the others when they are left out, as the core has it. */
 const DERIVED: Readonly<Record<string, readonly string[]>> = {
+	accountLink: ["slot"],
 	teamInvitation: ["invitation"],
 	teamMember: ["membership"],
 };

@@ -52,7 +52,11 @@ function declare({ keys = true }: { readonly keys?: boolean } = {}) {
 	) {}
 	class Person extends entityOf(
 		blueprintOf((ctx) => ({ email: ctx.email })),
-		{ name: "Person", unique: ["email"] },
+		{
+			name: "Person",
+			unique: ["email"],
+			plugins: (ctx) => [ctx.verifiable],
+		},
 	) {}
 	class Member extends entityOf(
 		blueprintOf(() => ({})),
@@ -358,6 +362,7 @@ describe("auth.team (#643)", () => {
 			check: { repository: "People", versionFrom: "version" },
 			apiKey: AUTH.apiKey,
 			team: AUTH.team,
+			verified: { repository: "People" },
 		};
 		for (const [option, value] of Object.entries(alone)) {
 			const { App } = build({ jwt: AUTH.jwt, [option]: value });

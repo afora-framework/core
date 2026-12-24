@@ -15,7 +15,6 @@ import {
 import { classModelOf } from "../formula/model";
 import { formulaPluginsOf, resolveFormulas } from "../formula/resolve";
 import type {
-	FormulaContext,
 	FormulaEntity,
 	FormulaEntry,
 } from "../formula/types/formula.interface";
@@ -95,11 +94,7 @@ export function entityBuilderOf<
 	Formulas = Record<never, never>,
 >(
 	settings: EntityBuilderSettings<Identity, Catalogs, Formulas>,
-): EntityBuilder<
-	Identity,
-	RecordPluginContext<Catalogs>,
-	FormulaContext<Formulas>
-> {
+): EntityBuilder<Identity, RecordPluginContext<Catalogs>, Formulas> {
 	const {
 		identity,
 		generateId,
@@ -269,6 +264,7 @@ export function entityBuilderOf<
 			onDelete: options.onDelete,
 			emits: options.emits,
 		});
+		const identityKeys = identityKeysOf(DeclaredEntity);
 		const plan =
 			formulas.length === 0
 				? undefined
@@ -276,9 +272,10 @@ export function entityBuilderOf<
 						classModelOf(
 							options.name ?? "entity",
 							DeclaredEntity as unknown as AnyRecordClass,
-							identityKeysOf(DeclaredEntity),
+							identityKeys,
 						),
 						formulas,
+						identityKeys,
 					);
 		if (plan !== undefined) {
 			Object.defineProperty(DeclaredEntity, EntityFormulas, {
@@ -302,7 +299,7 @@ export function entityBuilderOf<
 	}) as unknown as EntityBuilder<
 		Identity,
 		RecordPluginContext<Catalogs>,
-		FormulaContext<Formulas>
+		Formulas
 	>;
 }
 

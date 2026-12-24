@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `afora diff` (#273).
+- `afora env` (#680).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

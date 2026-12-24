@@ -3,7 +3,28 @@
 ## Unreleased
 
 - **Formulas: one declaration gives an entity all a behavior needs.** `entityOf(blueprint, { formulas: (ctx) => [ctx.publishable] })` applies the record plugin, and `resourceOf` over a repository of the entity serves `publish` and `unpublish`, with their routes. A formula made by `formulaOf` holds record plugins, use cases with route and access, options of the standard operations, indexes, events, jobs, subscriptions and views; `{ use, without: ["unpublish"] }` leaves parts out. A use case a formula adds needs an access, from the formula or from `resourceOf`, and is refused without one. `names` of `resourceOf` calls an operation something else, for a command with two resources that have it, and `access` with an entry for no operation of the resource is refused, with formulas or without. What a formula gives and something else already has is refused with `FormulaConflict`, which names the formula, and `app.describe()` says which formula gave each part. An application without formulas is described as before. Experimental. See [Formulas](docs/formulas.md) (#652).
+- **A formula checks the entity it is applied to.** `requires` names the keys, with their kind, the record plugins and the unique keys an entity must have, and the `scope` or soft deletion of its repository; one that lacks something is refused with `FormulaRequirementMissing`. An option of type `"key"` or `"keys"` takes only keys of the entity of the kinds it lists, checked by TypeScript too. A formula that uses a sensitive key says why in `sensitive`, which `describe()` shows, or is refused with `FormulaSensitiveKey`. `check` reports the same in `afora.json`. Experimental. See [What it requires](docs/formulas.md#what-it-requires) (#653).
 - **Formulas and resources in `afora.json`.** An entity takes `formulas` and a command takes `resources`, checked by `check`, generated as `formulas` and `resourceOf`, and extracted back unchanged. `afora_spec_read` with `derived: true` gives them apart from what can be written back. `useCases` may be left out of a command with `resources`, so it is optional in the type `CommandSpec`. A spec with neither generates the same code. `@afora/core/experimental` has `formulaPlanOf`, `placeFormulas` and `withFormulaIndexes`, for tools that read what a formula gives. Experimental. See [Formulas and resources](docs/afora-json.md#formulas-and-resources) (#652).
+
+### Repositories
+
+- `where` takes a range on a key that has an order: `{ where: { createdAt: { gte: from, lt: to } } }`, with `gt`, `gte`, `lt` and `lte`, on `findMany`, `findPage`, `findCursor`, `forEachPage`, `count`, `exists`, `explain` and the `where` of an `include`. Numbers compare by value, texts by code point and dates with a time in the form afora writes. A missing value is in no range, and an end that is `undefined` or `null` matches nothing. A key without an order (a boolean, an enum, an object), a sensitive key and an end of another type throw `InvalidRepositoryQuery` before anything is read. A date with a time that was stored in another form than UTC with milliseconds is ordered by its text: see [Ranges](docs/repositories.md#ranges) (#659).
+- `where` takes `or`, a list of conditions of which one holds beside the others, and `{ not }`, which leaves out a value or `{ in }`: `{ where: { or: [{ authorId }, { public: true }], status: { not: "archived" } } }`. A missing value matches nothing, under `not` too. The tenant, soft deletion and expiry hold beside the `or`. An `or` whose branches all reach an index is no scan, and `explain` gives the plan of each in `branches`. An entity with a key named `or` keeps it, without the operator. See [Or and not](docs/repositories.md#or-and-not) (#661).
+- The values of a `not` are checked by the type of the key, as the ends of a range are: one of another type throws `InvalidRepositoryQuery`. In a step, what a reference gives to a `not` or to a branch of an `or` is a value, and never an operator (#661).
+- An index serves a range of its `orderBy`, and may have an empty `where` for ranges alone: `{ where: [], orderBy: "createdAt" }` (#659).
+- A provider lists the operators it serves in `capabilities.operators`, and the repository refuses the others before it calls it, so a provider written for an earlier version keeps its contract. `providerContract` checks the four when they are listed. `@afora/core/adapters` exports `parseWhere`, `rowMatcherOf` and `orderKindOf` for providers, experimental, and `selectRows` takes the entity as its last parameter (#659).
+- `{ in: "text" }`, with something else than a list, and an object that is no operator, `{}` included, on a key that holds a scalar throw `InvalidRepositoryQuery`; `{ in: undefined }` matches nothing (#659).
+- In the steps of a use case only the operators written in the step are operators: a reference or an `{ expr }` that gives an object for a key that holds a scalar, or an end that does not fit, is invalid input (a 400). `{ in: [...] }` from a reference is still a list. Outside of steps, never pass an unvalidated object to `where` (#659).
+- `capabilities.indexedOperators` says that a provider reads a range only through an index ordered by its key, as `@afora/dynamodb` does: queries are planned on such an index, and `explain` and `scans: "reject"` agree with the provider (#659).
+
+### Standard use cases
+
+- `list` takes `filter`, the keys a caller may leave out: `{ filter: ["status", { key: "createdAt", range: true }] }` gives the optional inputs `status`, `"createdAt.gte"`, `"createdAt.lt"` and the other two ends, which are query parameters as they are. A filter only narrows what `where`, `owner` and the scope give, and an input that is not declared is a 400 (#659). The contracts of an output and the clients made from them have the same keys; an older `@afora/codegen` refuses contracts with a range, so update it with the server.
+
+### `afora.json`
+
+- The `where` of a `find` step takes ranges, and the standard `list` takes `filter`. `validateSpec` checks the key, the operator and the ends (`invalid_where`, `type_mismatch`), and `specWarnings` tells an end that is an optional key of the input, which matches nothing when it is left out (`optional_bound`) (#659). A `json` of the input, or something inside one, given for a key that holds scalars is a `type_mismatch`: declare the input with the type of the key.
+- The `where` of a `find` step, and of its `include`, takes `or` and `not`, checked by `validateSpec` (`invalid_where`) (#661).
 
 ### Events
 
@@ -14,6 +35,20 @@
 
 - `afora diff <old> <new>` and `afora-codegen diff`: what changed between two specs or two `describe()` outputs, and whether each change lets more callers through. `--fail-on weaker` fails a build on a weaker access, and on one that cannot be ranked. `diffApi` is exported by `@afora/codegen`. See [afora diff](docs/cli.md#afora-diff).
 - The MCP tool `afora_diff` compares an older spec of the project with the current one.
+
+### Accounts
+
+- **A forgotten password:** `passwordResetStart`, `passwordResetSend` and `passwordResetFinish` send a link to the address of an account and set a new password with it. The answer is the same for any address, a link works once and for a short time, only its digest is stored, and every session opened before ends. The entity of the accounts must be `versioned`. The entity of the links has the new record plugin `accountLink`. Experimental. See [A forgotten password](docs/auth.md#a-forgotten-password) (#666).
+- `AccountEmailNotSent`, in `@afora/core/experimental`, is what the job of a password reset fails with when the mail service does (#666).
+- **A verified email:** the record plugin `verifiable` adds the optional `emailVerifiedAt`, and `emailVerifyStart`, `emailVerifySend` and `emailVerifyFinish` set it with a link or a short code. `changeEmail` keeps the address of an account until the new one is verified, and counts wrong passwords by account. The entity of the accounts must be `versioned`. `register` takes `verify`, and `login` takes `verified`. An entity without the plugin has no new column. Experimental. See [A verified email](docs/auth.md#a-verified-email) (#667).
+- `changePassword` takes `attempts: { max, window }`, which counts the wrong passwords given for an account and answers a 429 past `max`. Without it nothing changes. Experimental (#667).
+- `access: { verified: true }` is for a caller whose email is verified; any other gets a 403, `EmailNotVerified`. The option `auth.verified` of the HTTP sinks names the repository of the accounts, and an authenticator may give `emailVerified`. Experimental (#667).
+
+### Running in a container (#680)
+- `healthCheckOf` and `readinessCheckOf`, and `"generic": "health"` and `"ready"` in `afora.json`: `GET /health` says the process is up; `GET /ready` asks each provider of the application, with a time limit, and answers 503 with the names of those that did not answer, never an error, an address or a credential. Both are public by default. See [Health and readiness](docs/std-use-cases.md#health-and-readiness).
+- `IRepositoryProvider` has an optional `ping()`, which `drizzleProvider` and `dynamoDbProvider` implement. `describe()` gives `probe` for a use case made by one of the two.
+- The templates of `create-afora` have a `Dockerfile` (and `Dockerfile.node` for `memory` and `dynamodb`), a `.dockerignore`, `/health` and `/ready`, and end the open requests and stop the application on SIGTERM. `drizzle` has `bun run db:migrate`. See [Run in a container](docs/recipes/container.md).
+- `afora env` lists the environment variables a spec declares, never their values.
 
 ## 27.2.0-beta.4 — 2026-12-22
 

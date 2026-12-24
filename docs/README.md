@@ -132,6 +132,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 - [Uploading a file to a storage](recipes/file-upload.md)
 - [Running on AWS Lambda](recipes/lambda.md) (its code is type-checked by `bun run docs:code` and the handler tested in `packages/lambda`)
 - [Refuse weaker access in CI](recipes/api-diff.md): `afora diff` against the base branch
+- [Run in a container](recipes/container.md): the images of `create-afora`, `/health` and `/ready`, the termination signal and migrations
 - [Overriding a repository method in a test](recipes/override-repository-method.md)
 
 [From a hand-written application to the current core](recipes/from-hand-written.md) is a longer page, for an application that wrote some features by hand before afora had them: a DynamoDB provider, updates that overwrite, listings that read everything, clients passed beside the application, renames applied on read, an OpenAPI document and MCP tools. For each one, it gives what replaces it, how to move without downtime and what to delete. Its code is type-checked by `bun run docs:code`, not run.

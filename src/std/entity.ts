@@ -4,7 +4,7 @@ import { entityBuilderOf } from "../core/entity/entity";
 import { vouching } from "../core/entity/trust";
 import type { EntityBuilder } from "../core/entity/types/entity.interface";
 import type { StoredFields } from "../core/property/types/property-options.interface";
-import { type StdFormulaContext, StdFormulas } from "./formulas/index";
+import { StdFormulas, type StdFormulasByName } from "./formulas/index";
 import { Id } from "./properties/identity";
 import { CreatedAt, DeletedAt, ExpiresAt, UpdatedAt } from "./properties/time";
 import { type StdPlugins, StdRecordPlugins } from "./record-plugins";
@@ -86,7 +86,7 @@ function idNow(): string {
 export const entityOf: EntityBuilder<
 	StdIdentity,
 	StdPlugins,
-	StdFormulaContext
+	StdFormulasByName
 > = entityBuilderOf(
 	vouching(
 		{
