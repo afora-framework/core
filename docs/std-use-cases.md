@@ -172,6 +172,17 @@ When the entity has [formulas](formulas.md), the result also has their use cases
 | `apiKeyCreate`         | `create`                                                       | `apiKey`          | as `create`, `scopes` and `expiresAt?`                       | `{ <as>: entity, key }`           |
 | `apiKeyRevoke`         | `findById`, `update`                                           | `apiKey`          | `{ id }`                                                     | `{ <as>: entity }`                |
 
+A [formula](formulas.md#standard-formulas) gives some of them with their routes, when the entity lists it and `resourceOf` serves it:
+
+| Formula           | Use cases                                                  |
+| ----------------- | ---------------------------------------------------------- |
+| `publishable`     | `publish`, `unpublish`                                     |
+| `archivable`      | `archive`, `unarchive`                                     |
+| `taggable`        | `tag`, `untag`                                             |
+| `authenticatable` | `register`, `login`, `refresh`, `logout`, `changePassword` |
+| `softDeletable`   | `restore`                                                  |
+| `ownable`         | The option `owner` in those that change the entity         |
+
 Those of a team are experimental, and need the option `team`: see [Teams](teams.md).
 
 The two of the API keys are experimental, take no hooks, and have options of their own, in [API keys](auth.md#api-keys): `scopes`, `prefix`, `maxLife` and [`team`](teams.md#the-api-keys-of-a-team).

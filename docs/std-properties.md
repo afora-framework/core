@@ -327,6 +327,8 @@ Every method that changes a key goes through the record's `set`, so on an entity
 | `TeamInvitation`  | `ctx.teamInvitation`  | `teamId`, `email`, `role`, `invitedBy`, `expiresAt`, `digest?` (sensitive), `invitation` (unique, derived) | `seal(digest)`; experimental, see [Teams](teams.md#inviting) | `teamInvite`, `teamInviteSend`, `teamInvitations`, `teamJoin` |
 | `ApiKey` (experimental) | `ctx.apiKey`    | `digest` (sensitive), `prefix`, `scopes`, `createdBy`, `expiresAt?`, `revokedAt?` | `revoke(at?)`, `isRevoked` | [`apiKeyCreate`, `apiKeyRevoke`](auth.md#api-keys) |
 
+The [formulas](formulas.md#standard-formulas) `publishable`, `archivable`, `taggable`, `ownable` and `authenticatable` each give the plugin of that name with its use cases and their routes. No formula gives the others.
+
 - **`Publishable`.** `publishedAt` is absent while the record is a draft. `publish(at?)` sets it, to now when `at` is not given, `unpublish()` clears it, and `isPublished` tells which.
 - **`Archivable`.** `archivedAt` is absent while the record is active; `archive(at?)` sets it, `restore()` clears it, `isArchived` tells. It is not soft deletion: an archived entity is still found by every query, and an entity's own `deletedAt` is what `delete` sets on a soft-deleting repository.
 - **`Taggable`.** `tag(...tags)` adds each tag the record does not have yet, so each tag is kept once; `untag(...tags)` removes them; `hasTag(tag)` tells.
