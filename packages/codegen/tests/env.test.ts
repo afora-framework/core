@@ -67,6 +67,23 @@ describe("afora env", () => {
 		]);
 	});
 
+	test("reads the specs extended at any depth (#680)", () => {
+		const fields = (name: string) =>
+			({
+				version: 1,
+				environments: { E: { fields: { [name]: "string" } } },
+			}) as unknown as Spec;
+		const own = { version: 1, extends: ["./a.json"] } as unknown as Spec;
+		expect(
+			environmentVariablesOf(own, {
+				"./a.json": {
+					spec: fields("FIRST"),
+					extends: { "./b.json": { spec: fields("SECOND") } },
+				},
+			}).map(({ name }) => name),
+		).toEqual(["FIRST", "SECOND"]);
+	});
+
 	test("the command prints names, never a value, as a list, dotenv or JSON (#680)", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "afora-env-"));
 		dirs.push(dir);

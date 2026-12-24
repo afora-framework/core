@@ -5,7 +5,9 @@
  * scripts/images.ts, a job of CI.
  */
 import { describe, expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { Agent, get } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sh } from "../scripts/project";
 import { templateFiles } from "../src/copy";
@@ -55,69 +57,156 @@ test("the npm package of create-afora holds the Dockerfiles and the ignore files
 	}
 });
 
-/** A server with the shutdown of a template, whose requests take `ms`. */
-const server = (ms: number) => `
-import { shutdownOn } from ${JSON.stringify(join(TEMPLATES_DIR, "memory/src/shutdown.ts"))};
-const server = Bun.serve({
-	port: 0,
-	fetch: async () => {
-		console.log("request");
-		await Bun.sleep(${ms});
-		return new Response("done");
-	},
-});
-shutdownOn(() => server.stop(), () => console.log("stopped"), 1500);
-console.log(server.url.href);
+const SHUTDOWN = join(TEMPLATES_DIR, "memory/src/shutdown.ts");
+
+/**
+ * A server with the shutdown of a template: /slow takes `ms`, /stream never
+ * ends, and `start` is how long the application takes to start.
+ */
+const script = (
+	runtime: "bun" | "node",
+	{ ms = 300, start = 0, stop = "" } = {},
+) => `
+import { createServer } from "node:http";
+import { bunServer, nodeServer, onStopSignal } from ${JSON.stringify(SHUTDOWN)};
+const serving = onStopSignal(1500);
+console.log("starting");
+await new Promise((done) => setTimeout(done, ${start}));
+const stop = async () => { ${stop} console.log("stopped"); };
+const slow = () => new Promise((done) => setTimeout(done, ${ms}));
+if (${JSON.stringify(runtime)} === "bun") {
+	const server = Bun.serve({
+		port: 0,
+		idleTimeout: 60,
+		fetch: async (request) => {
+			const path = new URL(request.url).pathname;
+			if (path === "/stream") {
+				return new Response(new ReadableStream({ start: (c) => c.enqueue("x") }));
+			}
+			if (path === "/slow") { console.log("request"); await slow(); }
+			return new Response("done");
+		},
+	});
+	serving(bunServer(server), stop);
+	console.log("url " + server.url.href);
+} else {
+	const server = createServer(async (request, response) => {
+		if (request.url === "/stream") return void response.write("x");
+		if (request.url === "/slow") { console.log("request"); await slow(); }
+		response.end("done");
+	});
+	server.listen(0, "127.0.0.1", () => {
+		console.log("url http://127.0.0.1:" + server.address().port + "/");
+		serving(nodeServer(server), stop);
+	});
+}
 `;
 
-async function start(ms: number) {
-	const child = Bun.spawn([process.execPath, "-e", server(ms)], {
-		stdout: "pipe",
-	});
+async function started(
+	runtime: "bun" | "node",
+	options: Parameters<typeof script>[1] = {},
+	waitFor = /url (\S+)\n/,
+) {
+	const dir = await mkdtemp(join(tmpdir(), "create-afora-stop-"));
+	await writeFile(join(dir, "server.ts"), script(runtime, options));
+	// Node gets it as Dockerfile.node would: built into one file.
+	if (runtime === "node") {
+		const built = sh(
+			["bun", "build", "server.ts", "--target", "node", "--outfile", "s.mjs"],
+			dir,
+		);
+		if (built.code !== 0) throw new Error(built.output);
+	}
+	const child = Bun.spawn(
+		runtime === "bun" ? [process.execPath, "server.ts"] : ["node", "s.mjs"],
+		{ cwd: dir, stdout: "pipe", stderr: "ignore" },
+	);
 	const reader = child.stdout.getReader();
 	let out = "";
-	const until = async (text: string) => {
-		while (!out.includes(text)) {
-			const { value, done } = await reader.read();
-			if (done) throw new Error(`The server ended: ${out}`);
-			out += new TextDecoder().decode(value);
+	const read = async () => {
+		const { value, done } = await reader.read();
+		if (!done) out += new TextDecoder().decode(value);
+		return !done;
+	};
+	const until = async (text: RegExp) => {
+		while (!text.test(out)) {
+			if (!(await read())) throw new Error(`The server ended: ${out}`);
 		}
 	};
-	await until("\n");
-	const url = out.slice(0, out.indexOf("\n"));
-	const rest = async () => {
-		for (;;) {
-			const { value, done } = await reader.read();
-			if (done) return out;
-			out += new TextDecoder().decode(value);
-		}
+	await until(waitFor);
+	const url = /url (\S+)/.exec(out)?.[1] ?? "";
+	const end = async () => {
+		const code = await child.exited;
+		while (await read());
+		await rm(dir, { recursive: true, force: true });
+		return { code, stopped: out.includes("stopped") };
 	};
-	return { child, url, until, rest };
+	return { child, url, until, end };
 }
 
-describe("a termination signal", () => {
+describe.each(["bun", "node"] as const)("a termination signal on %s", (runtime) => {
 	test("lets an open request end, stops the application and exits 0 (#680)", async () => {
-		const { child, url, until, rest } = await start(300);
-		const answer = fetch(url).then((response) => response.text());
-		await until("request");
+		const { child, url, until, end } = await started(runtime);
+		const answer = fetch(`${url}slow`).then((response) => response.text());
+		await until(/request/);
 		child.kill("SIGTERM");
 		expect(await answer).toBe("done");
-		expect(await rest()).toContain("stopped");
-		expect(await child.exited).toBe(0);
-	}, 20_000);
+		expect(await end()).toEqual({ code: 0, stopped: true });
+	}, 30_000);
 
-	test("ends the process after the time limit when a request does not end (#680)", async () => {
-		const { child, url, until } = await start(600_000);
-		const answer = fetch(url).then(
-			() => "answered",
-			() => "dropped",
-		);
-		await until("request");
+	test("ends while a client keeps sending on its connection (#680)", async () => {
+		const { child, url, until, end } = await started(runtime);
+		const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+		const send = (path: string) =>
+			new Promise<void>((done) => {
+				get(`${url}${path}`, { agent }, (response) => {
+					response.resume();
+					response.on("end", () => done());
+				}).on("error", () => done());
+			});
+		const first = send("slow");
+		await until(/request/);
 		child.kill("SIGTERM");
-		expect(await child.exited).toBe(1);
-		expect(await answer).toBe("dropped");
-	}, 20_000);
+		let gone = false;
+		const busy = (async () => {
+			await first;
+			while (!gone) {
+				await send("");
+				await Bun.sleep(20);
+			}
+		})();
+		expect(await end()).toEqual({ code: 0, stopped: true });
+		gone = true;
+		await busy;
+		agent.destroy();
+	}, 30_000);
 
+	test("cuts an open stream and still stops the application (#680)", async () => {
+		const { child, url, end } = await started(runtime);
+		const response = await fetch(`${url}stream`);
+		const reader = response.body?.getReader();
+		await reader?.read();
+		child.kill("SIGTERM");
+		expect(await end()).toEqual({ code: 0, stopped: true });
+		await reader?.cancel().catch(() => undefined);
+	}, 30_000);
+
+	test("that arrives while the application starts is not lost (#680)", async () => {
+		const { child, end } = await started(runtime, { start: 300 }, /starting/);
+		child.kill("SIGTERM");
+		expect(await end()).toEqual({ code: 0, stopped: true });
+	}, 30_000);
+
+	test("exits 1 when the application does not stop in time (#680)", async () => {
+		const { child, end } = await started(runtime, {
+			stop: "await new Promise((done) => setTimeout(done, 600_000));",
+		});
+		child.kill("SIGTERM");
+		expect(await end()).toEqual({ code: 1, stopped: false });
+	}, 30_000);
+});
+
+describe("the files of the templates", () => {
 	test("is handled by the same file in every template (#680)", async () => {
 		const [first, ...others] = await Promise.all(
 			TEMPLATE_NAMES.map((template) => read(template, "src/shutdown.ts")),
@@ -125,3 +214,12 @@ describe("a termination signal", () => {
 		for (const other of others) expect(other).toBe(first as string);
 	});
 });
+
+test.each(TEMPLATE_NAMES)(
+	"the .dockerignore of %s leaves out every .env, at any depth (#680)",
+	async (template) => {
+		const lines = (await read(template, "_dockerignore")).split("\n");
+		expect(lines).toContain("**/.env");
+		expect(lines).toContain("**/.env.*");
+	},
+);

@@ -149,6 +149,40 @@ describe("health and readiness", () => {
 		await app.stop();
 	});
 
+	test("a ping that never settles is not asked again by later checks (#680)", async () => {
+		let asked = 0;
+		const app = appOf({
+			main: () => {
+				asked++;
+				return new Promise<void>(() => {});
+			},
+		});
+		await app.start();
+		expect((await call(app, "Probes.ready")).status).toBe(503);
+		// Past the time the result of a check is kept.
+		await Bun.sleep(1100);
+		expect((await call(app, "Probes.ready")).status).toBe(503);
+		expect(asked).toBe(1);
+		await app.stop();
+	});
+
+	test("checks within a second share one result (#680)", async () => {
+		let asked = 0;
+		const app = appOf({
+			main: async () => {
+				asked++;
+			},
+		});
+		await app.start();
+		await call(app, "Probes.ready");
+		await call(app, "Probes.ready");
+		expect(asked).toBe(1);
+		await Bun.sleep(1100);
+		await call(app, "Probes.ready");
+		expect(asked).toBe(2);
+		await app.stop();
+	});
+
 	test("ready answers 503 before start and after stop (#680)", async () => {
 		const app = appOf({ main: async () => {} });
 		expect((await call(app, "Probes.ready")).status).toBe(503);

@@ -75,10 +75,13 @@ export function environmentVariablesOf(
 			if (!DATA.has(key)) walk(item, `${path}.${key}`);
 		}
 	};
-	const specs = [
-		spec,
-		...Object.values(extended).map((resolved) => resolved.spec),
-	] as unknown as Obj[];
+	const chain = (of: Readonly<Record<string, ResolvedSpec>>): Spec[] =>
+		Object.values(of).flatMap((resolved) => [
+			resolved.spec,
+			...chain(resolved.extends ?? {}),
+		]);
+	// One extended along two paths is one set of declarations.
+	const specs = [...new Set([spec, ...chain(extended)])] as unknown as Obj[];
 	for (const each of specs) {
 		const environments = isObject(each.environments) ? each.environments : {};
 		for (const [name, environment] of Object.entries(environments)) {

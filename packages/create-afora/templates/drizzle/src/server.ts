@@ -1,13 +1,13 @@
-import { App, api } from "./api.ts";
-import { shutdownOn } from "./shutdown.ts";
+import { bunServer, onStopSignal } from "./shutdown.ts";
+
+// Listened for before the application starts, so that a signal is not lost.
+const serving = import.meta.main ? onStopSignal() : undefined;
+const { App, api } = await import("./api.ts");
 
 export { api };
 
-if (import.meta.main) {
+if (serving) {
 	const server = Bun.serve({ fetch: api.fetch });
-	shutdownOn(
-		() => server.stop(),
-		() => App.stop(),
-	);
+	serving(bunServer(server), () => App.stop());
 	console.log(`Serving ${server.url}openapi.json`);
 }

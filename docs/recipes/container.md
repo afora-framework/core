@@ -11,7 +11,7 @@ docker build -t app .
 docker run -p 3000:3000 app
 ```
 
-`memory` and `dynamodb` also have a `Dockerfile.node`, which builds `src/server.node.ts` into one file and runs it on Node (`docker build -f Dockerfile.node -t app .`). `drizzle` runs on Bun only, since it opens its database with `bun:sqlite`; mount a volume at `/app/data`, where the file is.
+`memory` and `dynamodb` also have a `Dockerfile.node`, which builds `src/server.node.ts` into one file and runs it on Node (`docker build -f Dockerfile.node -t app .`). `drizzle` runs on Bun only, since it opens its database with `bun:sqlite`; mount a volume at `/app/data`, where the file is, and run one instance for that volume: SQLite on a volume is not shared between instances.
 
 Commit the lockfile of the project: with a `bun.lock` the image installs exactly what it says.
 
@@ -22,11 +22,15 @@ Commit the lockfile of the project: with a `bun.lock` the image installs exactly
 | `GET /health` | 200 `{ "status": "ok" }` while the process serves. It asks nothing of anything.                | liveness: restart when it fails      |
 | `GET /ready`  | 200 `{ "status": "ready", "failed": [] }`, or 503 with the names of the providers that failed  | readiness: send traffic while it works |
 
+`/ready` asks the providers of the data only: it does not check queues, publishers or remote services. Its result is kept for one second.
+
 They are the standard use cases `healthCheckOf` and `readinessCheckOf`, `"generic": "health"` and `"ready"` in [afora.json](../afora-json.md#health-and-readiness). See [Health and readiness](../std-use-cases.md#health-and-readiness) for what readiness asks. Both are public: a platform has no token. `/ready` names a provider as the application does (`default`, or its key in `providersOf`) and never gives its error, address or credentials. If it should not be reachable from outside, block the path at the platform.
 
 ## Stopping
 
-`src/shutdown.ts` handles SIGTERM and Ctrl-C: the server stops taking requests, the open ones end, `app.stop()` lets the deliveries finish and closes the providers, and the process exits. If that takes more than `SHUTDOWN_TIMEOUT_MS` (10000 by default), it exits with code 1: keep it under the time the platform waits before it kills the process.
+`src/shutdown.ts` handles SIGTERM and Ctrl-C, from before the application starts. The server stops taking requests and answers the open ones with `Connection: close` (Node) or closes their connections once answered (Bun). Then `app.stop()` lets the deliveries finish and closes the providers, and the process exits with code 0.
+
+`SHUTDOWN_TIMEOUT_MS` (10000 by default) is the whole time of this; keep it under the time the platform waits before it kills the process. The open requests get 6 tenths of it. After that their connections are closed, so a long request or a stream (server-sent events) is cut, and the application still stops in what is left. If it does not stop in time, the process exits with code 1.
 
 The `CMD` of the images is in its list form, so the server is the process the signal reaches. A shell script in front of it would have to pass the signal on.
 
@@ -39,7 +43,7 @@ Bring the database to the new shape before the new version takes traffic.
 | `drizzle`  | `docker run … app bun src/migrate.ts`            |
 | `dynamodb` | `docker run … app bun scripts/create-table.ts`   |
 
-While both versions run, the old one reads what the new one changed. A new table, a new optional column or a new index is safe to apply first. A removed or renamed column, or a new required one, is not: release it in two steps, first a version that no longer needs the old shape, then the change of the database. [Schema evolution](../schema-evolution.md) has the cases, and `afora schema check` tells which a change is. The `drizzle` template also applies its migrations when it opens the database, which is what a SQLite file on a volume needs.
+While both versions run, the old one reads what the new one changed. A new table, a new optional column or a new index is safe to apply first. A removed or renamed column, or a new required one, is not: release it in two steps, first a version that no longer needs the old shape, then the change of the database. [Schema evolution](../schema-evolution.md) has the cases, and `afora schema check` tells which a change is. The `drizzle` template also applies its migrations when it opens the database, which suits one instance over a SQLite file. If you move it to Postgres with several replicas, take `migrate(...)` out of `src/db.ts` and run it only as its own step, before the new version takes traffic: otherwise every replica migrates as it starts.
 
 ## Variables
 

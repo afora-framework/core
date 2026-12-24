@@ -302,6 +302,9 @@ const KEYS = [
 	"exceptions",
 ] as const satisfies readonly ApplicationCollectionKey[];
 
+/** How long the result of a readiness check is kept. */
+const READINESS_KEPT_MS = 1000;
+
 /** One registered declaration. */
 interface Entry {
 	readonly collection: ApplicationCollectionKey;
@@ -2746,8 +2749,7 @@ export function applicationOf<
 
 	// What a readiness check asks: the default provider, those of
 	// `providersOf`, then those only a repository declares, each by name.
-	const readiness = async (timeoutMs: number): Promise<readonly string[]> => {
-		if (!started) return ["application"];
+	const ask = async (timeoutMs: number): Promise<readonly string[]> => {
 		const asked = new Map<IRepositoryProvider, string>();
 		if (provider !== undefined) {
 			asked.set(
@@ -2772,6 +2774,28 @@ export function applicationOf<
 			logger?.warn("readiness.failed", { failed });
 		}
 		return failed;
+	};
+	// A result is kept for a moment, so that /ready, which is public, asks the
+	// providers once a second at most however often it is called.
+	const results = new Map<
+		number,
+		{ until: number; failed: Promise<readonly string[]> }
+	>();
+	const readiness = async (timeoutMs: number): Promise<readonly string[]> => {
+		if (!started) {
+			results.clear();
+			return ["application"];
+		}
+		const held = results.get(timeoutMs);
+		if (held !== undefined && performance.now() < held.until) {
+			return held.failed;
+		}
+		const next = { until: Number.POSITIVE_INFINITY, failed: ask(timeoutMs) };
+		results.set(timeoutMs, next);
+		void next.failed.then(() => {
+			next.until = performance.now() + READINESS_KEPT_MS;
+		});
+		return next.failed;
 	};
 
 	// A use case is bound once: a subclass whose dependencies are the bound
@@ -3105,6 +3129,7 @@ export function applicationOf<
 				if (inspection.scope !== undefined) assertScopes(key, made);
 			}
 		}
+		results.clear();
 		started = true;
 	};
 
