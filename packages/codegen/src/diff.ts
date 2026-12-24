@@ -830,25 +830,83 @@ function compareOperations(before: Model, after: Model, report: Report) {
 			both(`${found[0]} -> ${name}`, found[1], next);
 		}
 	}
+	const guarded = new Set<string>();
 	for (const [name, next] of added) {
 		const kind = accessKind(next.useCase.access);
 		const served = next.outputs.length > 0;
 		// A renamed one is compared with what it was.
-		const effect = !served
-			? "neutral"
-			: kind === "undeclared"
-				? "weaker"
-				: unpaired.has(name)
-					? "unknown"
-					: "neutral";
+		let effect: ApiChangeEffect = "neutral";
+		if (served && kind === "undeclared") effect = "weaker";
+		else if (served && unpaired.has(name)) {
+			effect = kind === "public" ? "unknown" : openedBy(before, after, next);
+			if (effect === "neutral") guarded.add(name);
+		}
 		report(
 			effect,
 			"added",
 			"operation",
 			name,
-			`added, access ${kind}${served ? `, served by ${next.outputs.join(", ")}` : ""}`,
+			`added, access ${accessSummary(next.useCase.access)}${served ? `, served by ${next.outputs.join(", ")}` : ""}`,
 		);
 	}
+	return guarded;
+}
+
+/** The use case of an operation and those it calls, itself or through another. */
+function calledBy(model: Model, operation: Operation): readonly string[] {
+	const useCases = data(model.root.useCases);
+	const called = new Set([operation.name]);
+	// A set gives what is added to it while it is walked.
+	for (const name of called) {
+		const useCase = data(useCases[name]);
+		for (const holder of [
+			useCase,
+			data(useCase.options),
+			data(useCase.generic),
+		]) {
+			const dependencies = data(
+				holder.dependencies ?? data(holder.options).dependencies,
+			);
+			for (const value of Object.values(dependencies)) {
+				const ref = String(data(value).ref ?? value);
+				if (useCases[ref] !== undefined) called.add(ref);
+			}
+		}
+	}
+	return [...called];
+}
+
+/**
+ * Whether a new guarded operation opens a use case there was: one that was not
+ * served, or one served with an access the new operation does not ask for.
+ */
+function openedBy(
+	before: Model,
+	after: Model,
+	next: Operation,
+): ApiChangeEffect {
+	const found = new Set<ApiChangeEffect>();
+	for (const name of calledBy(after, next)) {
+		const prior = [...before.operations.values()].filter(
+			(operation) => operation.name === name,
+		);
+		if (prior.length === 0) continue;
+		const served = prior.filter((operation) => operation.outputs.length > 0);
+		if (served.length === 0) found.add("unknown");
+		for (const operation of served) {
+			compareAccess(
+				name,
+				operation.useCase.access,
+				next.useCase.access,
+				(effect) => found.add(effect),
+			);
+		}
+	}
+	return found.has("weaker")
+		? "weaker"
+		: found.has("unknown")
+			? "unknown"
+			: "neutral";
 }
 
 // ------------------------------------------------------- the rest of the API
@@ -1051,8 +1109,14 @@ function bare(declaration: unknown): unknown {
 	return rest;
 }
 
-/** The names that what runs in `model` leads to, itself or through another. */
-function reachedBy(model: Model): ReadonlySet<string> {
+/**
+ * The names that what runs in `model` leads to, itself or through another,
+ * leaving out the new operations that pass: what only they reach passes too.
+ */
+function reachedBy(
+	model: Model,
+	without: ReadonlySet<string>,
+): ReadonlySet<string> {
 	const declared = new Map<string, string>();
 	const roots: unknown[] = [];
 	for (const [section, value] of Object.entries(model.root)) {
@@ -1065,10 +1129,16 @@ function reachedBy(model: Model): ReadonlySet<string> {
 			for (const [name, item] of Object.entries(value)) {
 				declared.set(name, text(item));
 			}
+		} else if (section === "commands") {
+			// What they serve is told operation by operation, below.
+			for (const command of Object.values(value)) {
+				const { useCases: _, operations: __, ...rest } = data(command);
+				roots.push(rest);
+			}
 		} else roots.push(value);
 	}
-	for (const { name, useCase, outputs } of model.operations.values()) {
-		if (outputs.length > 0) roots.push(name, useCase);
+	for (const [id, { name, useCase, outputs }] of model.operations) {
+		if (outputs.length > 0 && !without.has(id)) roots.push(name, useCase);
 	}
 	const reached = new Set<string>();
 	const queue = roots.map(text);
@@ -1095,8 +1165,13 @@ function onlyShowsLess(before: unknown, after: unknown): boolean {
 	);
 }
 
-function compareDeclarations(before: Model, after: Model, report: Report) {
-	const reached = reachedBy(after);
+function compareDeclarations(
+	before: Model,
+	after: Model,
+	guarded: ReadonlySet<string>,
+	report: Report,
+) {
+	const reached = reachedBy(after, guarded);
 	for (const section of keysOf(before.root, after.root)) {
 		if (OWN_SECTIONS.includes(section)) continue;
 		const old = before.root[section];
@@ -1206,7 +1281,7 @@ export function diffApi(
 	const report: Report = (effect, type, subject, name, detail) => {
 		changes.push({ effect, type, subject, name, detail });
 	};
-	compareOperations(old, next, report);
+	const guarded = compareOperations(old, next, report);
 	compareOutputs(data(old.root.outputs), data(next.root.outputs), report);
 	compareRepositories(
 		data(old.root.repositories),
@@ -1216,7 +1291,7 @@ export function diffApi(
 	compareTeams(data(old.root.teams), data(next.root.teams), report);
 	compareFields(old, next, report);
 	compareFormulas(old.formulas, next.formulas, report);
-	compareDeclarations(old, next, report);
+	compareDeclarations(old, next, guarded, report);
 	changes.sort(
 		(a, b) =>
 			ORDER.indexOf(a.effect) - ORDER.indexOf(b.effect) ||

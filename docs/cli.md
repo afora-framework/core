@@ -294,14 +294,15 @@ Compares the API of two versions, and says whether each change lets more callers
   - `weaker`: more callers, or more data, get through. An access that went from declared to public or to none; a lost scope, owner, verified email requirement, context key, tenant or limit (limits that count the same thing over different windows are told apart), or a looser limit; the option `owner`, `verified`, `attempts`, `sessions` or `team` of a standard use case removed; an operation added, or newly served, with no `access`; an output that no longer requires one; a repository that lost its `scope`; a role of a team that gained a scope; a key that is masked no longer, because it left `sensitive` or its property type no longer masks it.
   - `stronger`: fewer get through: the same, gained.
   - `neutral`: one of the changes listed below, which cannot open anything.
-  - `unknown`: **everything else**, so also every change the command does not know. It fails `--fail-on weaker`. An added or newly served operation is one, whatever its access, and so are an added or changed subscription, job or schedule, another `import`, a changed `provider`, `transaction`, `deletion`, `expires` or `context`, and a field a response or a view did not show.
+  - `unknown`: **everything else**, so also every change the command does not know. It fails `--fail-on weaker`. An added operation that is public is one (unless it renames another), and so is one that opens a use case there was and nothing served, or that was served with an access the new one does not keep; a newly served operation is one, whatever its access, and so are an added or changed subscription, job or schedule, which run with no caller, another `import`, a changed `provider`, `transaction`, `deletion`, `expires` or `context`, and a field a response or a view did not show.
 - **What is `neutral`.** Only:
   - a `description`, `tags` or `deprecated` of a declaration, and the `title`, `version`, `description`, `info`, `servers` and `tags` of a sink (tags that make an operation newly served are `unknown`);
   - the errors a use case says it may throw, and an exception added or removed;
   - a field removed from a view or a response;
+  - an added operation served with an `access` that is not public, reported with that access, and what only such operations reach (their entities, views and blueprints). A new operation is otherwise ordinary work; one that renames another is compared with it, and one that uses (itself or through `dependencies`) a use case there was must ask at least what that one was served with;
   - a renamed operation that differs in nothing else;
   - an operation or an output removed, an operation no longer served, and an added operation that no output serves or added output (what it serves is reported operation by operation);
-  - an entity, record, blueprint, view or repository removed, or added when nothing that is served or runs reaches it;
+  - an entity, record, blueprint, view or repository removed, or added when nothing else that is served or runs reaches it;
   - the steps of a use case, when every old step is still there, in order, only `ensure` and `build` steps were added, after those that check, and a `return` gives at most what it gave.
 - **Notes.** Code cannot be compared: a use case with hand-written code on both sides is named in a `note:`, and so are hand-written stages.
 - **`--fail-on`.** `weaker` fails on `weaker` and on `unknown`; `any` fails on any change. Without it the command only reports.

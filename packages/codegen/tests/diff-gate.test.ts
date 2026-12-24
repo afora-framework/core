@@ -622,3 +622,160 @@ test.each([
 	expect(effects).toContain(effect as never);
 	if (effect === "unknown") expect(effects).not.toContain("weaker");
 });
+
+// A new operation that asks who calls is the most ordinary change of all.
+const guarded = { scopes: ["posts:peek"], context: { teamId: "claims.team" } };
+
+const peek = (s: Any, access: unknown, useCase = "Peek") => {
+	s.useCases.Peek = {
+		generic: "get",
+		repository: "Posts",
+		route: { method: "get", path: "/peek/{id}" },
+		...(access === undefined ? {} : { access }),
+	};
+	s.commands.Blog.useCases.peek = useCase;
+};
+
+/** A guarded operation with declarations only it reaches. */
+const peekAtNotes = (s: Any) => {
+	s.entities.Memo = { fields: { text: "string" } };
+	s.views.MemoView = { of: "Memo", fields: { text: "$.text" } };
+	s.repositories.Memos = { entity: "Memo", actions: ["findById"] };
+	s.useCases.ReadMemo = {
+		access: { scopes: ["memos:read"] },
+		input: { fields: { id: "string" } },
+		response: "MemoView",
+		dependencies: { memos: "Memos" },
+		implementation: {
+			steps: [
+				{ find: "memos.findById", args: ["$input.id"], as: "memo" },
+				{ ensure: "exists", value: "$memo", error: "NotYours" },
+				{ return: "$memo" },
+			],
+		},
+		errors: ["NotYours"],
+	};
+	s.commands.Blog.useCases.readMemo = "ReadMemo";
+};
+
+describe("--fail-on weaker, on a new operation", () => {
+	const run = async (
+		change: (after: Any) => void,
+		both: (spec: Any) => void = () => {},
+	) => {
+		const before = base();
+		const after = base();
+		both(before);
+		both(after);
+		change(after);
+		return gate(before, after);
+	};
+
+	test.each([
+		["a guarded one", (s: Any) => peek(s, guarded)],
+		["a guarded one over new declarations", peekAtNotes],
+	])(
+		"exits 0 on %s, and says its access (#273)",
+		async (_, change) => {
+			const { code, said } = await run(change);
+			expect({ code, said: code === 0 ? "" : said }).toEqual({
+				code: 0,
+				said: "",
+			});
+			expect(said).toContain("added, access restricted");
+			expect(said).toContain("scopes");
+		},
+		60_000,
+	);
+
+	const unserved = (s: Any) => {
+		s.useCases.Peek = {
+			generic: "get",
+			repository: "Posts",
+			access: guarded,
+		};
+	};
+	test.each([
+		["a public one", (s: Any) => peek(s, { public: true }), undefined],
+		["one with no access", (s: Any) => peek(s, undefined), undefined],
+		[
+			"one that serves a use case that was not served",
+			(s: Any) => (s.commands.Blog.useCases.peek = "Peek"),
+			unserved,
+		],
+	])(
+		"exits 1 on %s (#273)",
+		async (_, change, both) => {
+			expect((await run(change, both)).code).toBe(1);
+		},
+		60_000,
+	);
+
+	test.each(["subscription", "job", "schedule"])(
+		"an added %s stays unknown, it runs without a caller (#273)",
+		async (kind) => {
+			const { said, code } = await run(
+				(s) => {
+					if (kind === "subscription") s.subscriptions = told("Tasks.tidy");
+					else s.jobs = { ...s.jobs, Sweep: { run: "Tidy" } };
+					if (kind === "schedule") {
+						s.schedules = { Nightly: { job: "Sweep", every: { days: 1 } } };
+					}
+				},
+				(s) => {
+					stored(s);
+					if (kind === "schedule") s.jobs = { Sweep: { run: "Tidy" } };
+				},
+			);
+			expect(code).toBe(1);
+			expect(said).toContain("unknown");
+		},
+		60_000,
+	);
+});
+
+test.each([
+	["was not served", undefined, { scopes: ["a"] }, "unknown"],
+	[
+		"was served with a stronger access",
+		"Api",
+		{ scopes: ["a", "b"] },
+		"weaker",
+	],
+	["was served with the same access", "Api", { scopes: ["a"] }, "neutral"],
+])(
+	"a new operation that calls a use case that %s is %s (#273)",
+	(_, served, access, effect) => {
+		const side = (added: boolean) => ({
+			value: {
+				name: "a",
+				useCases: {
+					Purge: { access },
+					...(added
+						? {
+								Peek: {
+									access: { scopes: ["a"] },
+									dependencies: {
+										purge: { kind: "useCase", ref: "Purge" },
+									},
+								},
+							}
+						: {}),
+				},
+				commands: {
+					Blog: {
+						operations: {
+							...(served ? { purge: { ref: "Purge" } } : {}),
+							...(added ? { peek: { ref: "Peek" } } : {}),
+						},
+					},
+				},
+				outputs: { Api: { commands: ["Blog"], pipe: [] } },
+			},
+		});
+		const found = diffApi(side(false), side(true)).changes.find(
+			(change) => change.name === "Blog.peek",
+		);
+		expect(found?.effect).toBe(effect as never);
+	},
+);
