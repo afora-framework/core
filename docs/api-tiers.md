@@ -193,6 +193,10 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `EventDefinition`                  | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `EventHandlerContext`              | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `eventOf`                          | value | stable       | `@afora/core`              | Reader path: [Entities](entities.md).                                                                                  |
+| `EventPayload`                     | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md#the-payload-of-an-event).                                              |
+| `EventPayloadHandlerContext`       | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md#the-payload-of-an-event).                                              |
+| `EventPayloadOptions`              | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md#the-payload-of-an-event).                                              |
+| `InvalidEventPayload`              | value | stable       | `@afora/core`              | Exception users catch ([Entities](entities.md#the-payload-of-an-event)).                                               |
 | `DeletedEntity`                    | value | stable       | `@afora/core`              | Exception users catch ([Entities](entities.md)).                                                                       |
 | `ImmutableEntityKey`               | value | stable       | `@afora/core`              | Exception users catch ([Entities](entities.md)).                                                                       |
 | `InvalidEntityExpiry`              | value | stable       | `@afora/core`              | Exception users catch ([Entities](entities.md)).                                                                       |
@@ -252,6 +256,16 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
 | `DeliveryRejected` | value | experimental | `@afora/core/experimental` | What a publisher throws when an event can never be published. |
+| `formulaOf` | value | Declares a formula ([Formulas](formulas.md)). | The standard formulas and one domain kit are built on it without a change to its shape (#652). |
+| `formulaCatalogOf` | value | The formulas an entity builder picks from. | With `formulaOf`. |
+| `formulasOf` | value | The formulas of an entity. | With `formulaOf`. |
+| `StdFormulas` | value | The standard formulas. | With `formulaOf`. |
+| `InvalidFormula`, `InvalidFormulaOption`, `FormulaConflict` | value | What a formula, or an entity that lists one, is refused with. | With `formulaOf`. |
+| `FormulaSettings`, `FormulaParts`, `FormulaUseCase`, `FormulaEntity`, `FormulaOptionSpec`, `FormulaOptionSpecs`, `FormulaOptionValues`, `FormulaModel`, `FormulaModelKey`, `FormulaKeyKind` | type | What `formulaOf` takes, and what `give` reads. | With `formulaOf`. |
+| `IFormula`, `AnyFormula`, `IFormulaUse`, `IFormulaCatalog`, `FormulaEntry`, `StdFormulasByName`, `StdFormulaContext` | type | What `formulaOf`, a catalog and `formulas` of `entityOf` are typed with. | With `formulaOf`. |
+| `formulaPlanOf`, `placeFormulas`, `withFormulaIndexes` | value | What the formulas of an entity give it, and where a resource and a repository put it, for codegen. | With `formulaOf`, to `@afora/core/adapters`. |
+| `FormulaPlan`, `FormulaPart`, `FormulaPartValues`, `FormulaPlace`, `PlacedFormulas`, `PlacedUseCase`, `PlacedOperation` | type | What those take and give. | With `formulaPlanOf`. |
+| `FormulaDescriptor`, `FormulaOrigin` | type | How `formulasOf` and `app.describe()` give a formula. | With `formulaOf`. |
 | `checkedUseCase` | value | experimental | `@afora/core/experimental` | Refuses a use case class that differs from its spec; called by the `application.ts` of `@afora/codegen`. |
 | `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
 | `CurrentDeliveryInfo` | type | experimental | `@afora/core/experimental` | What `CurrentDelivery` gives: the id and the attempt. |
@@ -719,6 +733,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 
 ## Added after 0.0.9
 
+- **`@afora/core` and `@afora/core/adapters`** (#417): the exception `InvalidEventPayload` and the types `EventPayload`, `EventPayloadOptions` and `EventPayloadHandlerContext`, for the `payload` of `eventOf`; stable. In `adapters`, the type `EventPayloadDescription`, which `describe()` gives.
 - **`@afora/core` and `@afora/core/adapters`** (#608): the exception `InvalidRepositoryPatch` and the types `RepositoryPatchSet` and `RepositoryPatchOptions`, for the action `patch` of `repositoryOf`; stable, shown in [Repositories](repositories.md#repositories). `IRepositoryProvider` gains the optional `patch` and `ProviderCapabilities` the optional `patch`, with the type `ProviderPatchOptions`; `ProviderCall` gains the operation `"patch"`. The step `patch` is experimental, and so is `RepositoryPatch` (`@afora/core/experimental`). Additive.
 - **`@afora/core` and `@afora/core/client`** (#418): `clearableOf`, the field of an input that `null` clears; stable, since the input of the standard `update` and the generated clients are made of it, shown in [Blueprints](blueprints.md#a-key-that-null-clears). `FieldDescription` of `@afora/core/adapters` gains the optional `clearable`. Additive.
 - **`@afora/core`** (#352): the exceptions `TenantMismatch` and `RepositoryScopeRequired`, and the types `RepositoryScope` and `ScopedRepositoryCreateInput`, for `repositoryOf({ scope })`; stable, shown in [Tenants](repositories.md#tenants). `RepositorySettings` takes a fifth type parameter, with a default. `RepositoryContext` gains the optional `scope` and `ProviderCapabilities` the optional `scopes`. Additive.

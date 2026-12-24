@@ -3,6 +3,7 @@ export {
 	type Catalog,
 	catalog,
 	type FactoryInfo,
+	type FormulaInfo,
 	type GenericUseCaseInfo,
 	type IdStrategyInfo,
 	type IdWireType,
@@ -45,6 +46,7 @@ export {
 	replacedLine,
 } from "./discover";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
+export { writableSpec } from "./formulas";
 export {
 	BANNER,
 	GENERATED_FILES,
@@ -102,6 +104,7 @@ export type {
 	FieldsSpec,
 	FileField,
 	FileOptionsSpec,
+	FormulaEntrySpec,
 	GenericUseCaseSpec,
 	IdempotencySpec,
 	ImportRef,
@@ -129,6 +132,7 @@ export type {
 	RepositoryScopeSpec,
 	RepositorySpec,
 	ResolvedSpec,
+	ResourceSpec,
 	RouteSpec,
 	ScheduleSpec,
 	SequenceField,

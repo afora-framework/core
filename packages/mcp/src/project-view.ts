@@ -7,6 +7,7 @@ import {
 	useCaseIdsOf,
 } from "@afora/codegen";
 import { deriveViewOf } from "./derive-view";
+import { payloadsViewOf } from "./payloads-view";
 import { sequencesViewOf } from "./sequence-view";
 
 type Json = Record<string, unknown>;
@@ -140,7 +141,11 @@ export interface ProjectView {
 		readonly sequences?: Readonly<Record<string, string | null>>;
 		/** The keys filled when a new entity leaves them out, with the key each is copied from (`null` for a function). */
 		readonly derive?: Readonly<Record<string, string | null>>;
+		/** The events that carry a payload in place of the entity: its blueprint by name, or its keys. */
+		readonly payloads?: Readonly<Record<string, string | readonly string[]>>;
 		readonly plugins: readonly string[];
+		/** The formulas it lists, with the parts left out; their plugins are in `plugins` too. */
+		readonly formulas?: readonly (string | Json)[];
 		/** How its id is made (`entities.<Name>.id`), and its type on the wire. */
 		readonly id: EntityIdView;
 	}[];
@@ -396,6 +401,21 @@ export const HTTP_SINKS: readonly string[] = [
 /** What the note on operations with no access at all says: `afora_spec_write` leaves it out when `served_without_access` covers them. */
 export const NO_ACCESS_AT_ALL = "declare no access, so anyone may call them";
 
+/** The formulas of an entity, as `describe()` or a spec says them, in the form of a spec. */
+function formulasViewOf(formulas: unknown): {
+	formulas?: readonly (string | Json)[];
+} {
+	if (!Array.isArray(formulas) || formulas.length === 0) return {};
+	return {
+		formulas: formulas.map((entry) => {
+			if (!isObject(entry)) return String(entry);
+			const { name, version: _, options, use = name, ...rest } = entry;
+			const said = { use, ...(isObject(options) ? options : {}), ...rest };
+			return Object.keys(said).length === 1 ? String(use) : said;
+		}),
+	};
+}
+
 function viewOf(facts: ProjectFacts): ProjectView {
 	const notes: string[] = [];
 	const operations: ProjectView["operations"][number][] = [];
@@ -525,12 +545,14 @@ function viewOf(facts: ProjectFacts): ProjectView {
 			fields: Object.keys(isObject(entity.fields) ? entity.fields : {}),
 			...sequencesViewOf(entity.fields),
 			...deriveViewOf(entity.derive),
+			...payloadsViewOf(entity.events),
 			plugins: (Array.isArray(entity.plugins) ? entity.plugins : []).map(
 				(plugin) =>
 					typeof plugin === "string"
 						? plugin
 						: String((plugin as Json).name ?? "plugin"),
 			),
+			...formulasViewOf(entity.formulas),
 			id: idViewOf(strategyOf(entity.id)),
 		})),
 		...viewsOf(facts.views),
@@ -921,9 +943,11 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 		entities[name] = {
 			fields: value.fields,
 			plugins: value.plugins,
+			formulas: value.formulas,
 			id: describedStrategyOf(value),
 			versioned: value.versioned,
 			derive: value.derive,
+			events: value.events,
 		};
 	}
 	const repositories: Record<string, Json> = {};
@@ -1028,6 +1052,11 @@ export function projectDifferences(
 		if (canonical(inApp.derive) !== canonical(inFile.derive)) {
 			differences.push(
 				`The entity "${inApp.name}" derives ${shown(inApp.derive)} in the application and ${shown(inFile.derive)} in afora.json.`,
+			);
+		}
+		if (canonical(inApp.payloads) !== canonical(inFile.payloads)) {
+			differences.push(
+				`The events of the entity "${inApp.name}" have the payloads ${shown(inApp.payloads)} in the application and ${shown(inFile.payloads)} in afora.json.`,
 			);
 		}
 		if (inApp.id.strategy !== inFile.id.strategy) {

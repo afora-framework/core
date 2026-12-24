@@ -516,20 +516,45 @@ const Log = Type.Union(
 const StringList = (description: string) =>
 	Type.Array(Type.String(), { description });
 
+const BlueprintRef = Type.Union(
+	[
+		Type.String({
+			pattern: NAME,
+			description: "The name of a declared blueprint.",
+		}),
+		Type.Object({ fields: Fields }, { additionalProperties: false }),
+	],
+	{
+		description:
+			'A blueprint by name ("RegisterInput") or declared in place ({ "fields": {...} }).',
+	},
+);
+
+/** The definition of an event of an entity, `$defs.EntityEvent`. */
 const EntityEvent = Type.Union([
 	Type.String({ pattern: KEY, description: "An event without a handler." }),
 	Type.Object(
 		{
 			name: Type.String({ pattern: KEY }),
 			handler: Type.Optional(ImportRef),
+			payload: Type.Optional(BlueprintRef),
+			from: Type.Optional(
+				Type.Record(Type.String({ pattern: "^.+$" }), Type.String(), {
+					additionalProperties: false,
+					description:
+						'The key of the entity each key of the payload is copied from, or a path inside an object: { "postId": "id" }. A key left out takes the one of its own name.',
+				}),
+			),
 		},
 		{ additionalProperties: false },
 	),
 ]);
 
+const EntityEventRef = Type.Ref("#/$defs/EntityEvent");
+
 const EntityEventList = Type.Union([
-	EntityEvent,
-	Type.Array(EntityEvent, { minItems: 1 }),
+	EntityEventRef,
+	Type.Array(EntityEventRef, { minItems: 1 }),
 ]);
 
 const EntityEvents = Type.Object(
@@ -542,7 +567,7 @@ const EntityEvents = Type.Object(
 	{
 		additionalProperties: false,
 		description:
-			'Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }.',
+			'Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.',
 	},
 );
 
@@ -783,6 +808,23 @@ const EntityExpires = Type.Union(
 	},
 );
 
+const FormulaEntry = Type.Union([
+	Type.String({ minLength: 1 }),
+	Type.Object(
+		{
+			use: Type.String({ minLength: 1 }),
+			without: Type.Optional(
+				StringList("The parts of the formula to leave out."),
+			),
+		},
+		{
+			additionalProperties: true,
+			description:
+				'{ "use": "publishable", "without": ["unpublish"] }, with the options of the formula beside them.',
+		},
+	),
+]);
+
 const RecordDeclaration = Type.Object(
 	{
 		fields: Fields,
@@ -809,6 +851,12 @@ const RecordDeclaration = Type.Object(
 			StringList(
 				"Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session, emailLink, accountLink, apiKey, teamMember, teamInvitation.",
 			),
+		),
+		formulas: Type.Optional(
+			Type.Array(FormulaEntry, {
+				description:
+					'Entities only: behaviors, each a record plugin with its use cases, routes and indexes: ["publishable"]. The "resources" of a command serve them. Experimental.',
+			}),
 		),
 		events: Type.Optional(EntityEvents),
 		id: Type.Optional(
@@ -964,20 +1012,6 @@ const RepositoryDeclaration = Type.Object(
 		),
 	},
 	{ additionalProperties: false },
-);
-
-const BlueprintRef = Type.Union(
-	[
-		Type.String({
-			pattern: NAME,
-			description: "The name of a declared blueprint.",
-		}),
-		Type.Object({ fields: Fields }, { additionalProperties: false }),
-	],
-	{
-		description:
-			'A blueprint by name ("RegisterInput") or declared in place ({ "fields": {...} }).',
-	},
 );
 
 const Exception = Type.Object(
@@ -1803,16 +1837,57 @@ const UseCaseDeclaration = Type.Union(
 	},
 );
 
+const Resource = Type.Object(
+	{
+		path: Type.String({ pattern: "^/" }),
+		actions: Type.Optional(
+			Type.Array(
+				Type.Unsafe<string>({
+					enum: ["create", "get", "list", "update", "delete"],
+				}),
+				{
+					uniqueItems: true,
+					description:
+						"All by default; [] gives only the operations of the formulas.",
+				},
+			),
+		),
+		names: Type.Optional(
+			Type.Unsafe<object>({
+				type: "object",
+				additionalProperties: { type: "string", pattern: KEY },
+				description: "Operation -> its name in the command.",
+			}),
+		),
+		access: Type.Optional(
+			Type.Unsafe<object>({
+				type: "object",
+				description:
+					'One for every operation, or one by operation: { "publish": { "scopes": ["posts:publish"] } }.',
+			}),
+		),
+	},
+	{ additionalProperties: false },
+);
+
 const CommandDeclaration = Type.Object(
 	{
 		description: Type.Optional(Type.String()),
 		tags: Type.Optional(StringList("Tags, for documentation.")),
 		context: Type.Optional(BlueprintRef),
-		useCases: Type.Record(Type.String({ pattern: KEY }), Type.String(), {
-			minProperties: 1,
-			description:
-				'Operation name -> name of a declared use case (e.g. { "register": "Register" }).',
-		}),
+		useCases: Type.Optional(
+			Type.Record(Type.String({ pattern: KEY }), Type.String(), {
+				minProperties: 1,
+				description:
+					'Operation name -> name of a declared use case (e.g. { "register": "Register" }). Required without "resources".',
+			}),
+		),
+		resources: Type.Optional(
+			Type.Record(Type.String({ pattern: NAME }), Resource, {
+				description:
+					'Repository -> { "path": "/posts" }: create, get, list, update and delete over it with their routes, and the use cases of the formulas of its entity. Experimental.',
+			}),
+		),
 		transaction: Type.Optional(
 			Type.Boolean({
 				default: false,
@@ -2011,6 +2086,7 @@ export const specSchema = Type.Object(
 		title: "afora.json",
 		$defs: {
 			Field: fieldDefinition,
+			EntityEvent,
 			Step: stepDefinition,
 			StepExpression: stepExpressionDefinition,
 			StepCatch: stepCatchDefinition,

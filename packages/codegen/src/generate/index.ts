@@ -17,7 +17,7 @@ import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
 import { declaredBy, jobNameOf } from "../jobs";
 import { type Field, parseField, parseFields } from "../model";
 import { listsOf } from "../nested-steps";
-import { defaultMessageOf, normalizeComplete } from "../normalize";
+import { defaultMessageOf, writtenForm } from "../normalize";
 import { pipeKindOf } from "../output";
 import { POLICY_MODULES } from "../policy";
 import { dialectsOf, isImportObject, parseImportRef } from "../provider";
@@ -163,8 +163,10 @@ export function objectDoc(
 	props: readonly (readonly [key: string, value: Doc])[],
 	expand = false,
 	shorthand = false,
+	/** What is spread before them, each with its `...`. */
+	spread: readonly Doc[] = [],
 ): Doc {
-	if (props.length === 0) return "{}";
+	if (props.length + spread.length === 0) return "{}";
 	return group(
 		[
 			"{",
@@ -172,11 +174,14 @@ export function objectDoc(
 				line,
 				join(
 					[",", line],
-					props.map(([key, value]) =>
-						shorthand && value === key && isShorthand(key)
-							? key
-							: [keyDoc(key), ": ", value],
-					),
+					[
+						...spread,
+						...props.map(([key, value]) =>
+							shorthand && value === key && isShorthand(key)
+								? key
+								: [keyDoc(key), ": ", value],
+						),
+					],
 				),
 			]),
 			ifBreak(","),
@@ -607,6 +612,7 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 			],
 		]);
 	}
+	if (entity) options.push(...formulasDoc(decl.spec.formulas));
 	const id = entity ? decl.spec.id : undefined;
 	if (id === "uuid" || id === "key" || id === "serial") {
 		options.push([
@@ -682,6 +688,42 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	];
 }
 
+/** The `formulas` option of an entity: `(ctx) => [ctx.publishable]`. */
+function formulasDoc(formulas: unknown): [string, Doc][] {
+	if (!Array.isArray(formulas) || formulas.length === 0) return [];
+	const entries = (formulas as (string | Record<string, unknown>)[]).map(
+		(entry): Doc => {
+			if (typeof entry === "string") return `ctx.${entry}`;
+			const { use, without, ...options } = entry;
+			const formula: Doc =
+				Object.keys(options).length === 0
+					? `ctx.${use}`
+					: callWithObject(`ctx.${use}`, literal(options));
+			return without === undefined
+				? formula
+				: objectDoc([
+						["use", formula],
+						["without", literal(without)],
+					]);
+		},
+	);
+	return [
+		[
+			"formulas",
+			[
+				"(ctx) => ",
+				group([
+					"[",
+					indent([softline, join([",", line], entries)]),
+					ifBreak(","),
+					softline,
+					"]",
+				]),
+			],
+		],
+	];
+}
+
 /**
  * `export const PostEvents: { readonly created: EventDefinition } = { created: eventOf("created", Post) };`
  * after an entity whose spec names events (bound to `PostBase` when the class is written by hand); the type breaks the circle between the class and its events.
@@ -694,17 +736,26 @@ function eventsDoc(decl: Decl, e: Emitter, providers: Providers): Doc[] {
 	const eventOf = e.use("eventOf");
 	const members = entries.map((entry): readonly [string, Doc] => {
 		// An entity with a class written by hand: its base, which that class extends.
-		const args = [
+		const args: Doc[] = [
 			literal(entry.name),
 			isImportedClass(decl) ? `${decl.name}Base` : decl.name,
 		];
+		let handler: string | undefined;
 		if (entry.handler !== undefined) {
 			const { module, name } = parseImportRef(entry.handler) as {
 				module: string;
 				name: string;
 			};
-			args.push(e.bind(module, name, providers.taken));
+			handler = e.bind(module, name, providers.taken);
 		}
+		if (entry.payload !== undefined) {
+			const options: [string, Doc][] = [
+				["payload", blueprintRefDoc(entry.payload, e)],
+			];
+			if (entry.from !== undefined) options.push(["from", literal(entry.from)]);
+			if (handler !== undefined) options.push(["handler", handler]);
+			args.push(objectDoc(options, true));
+		} else if (handler !== undefined) args.push(handler);
 		return [entry.name, call(eventOf, args)];
 	});
 	return [
@@ -1681,14 +1732,28 @@ function commandDoc(
 	if (spec.context !== undefined) {
 		props.push(["context", blueprintRefDoc(spec.context, e)]);
 	}
+	const resources = Object.entries(
+		(spec.resources ?? {}) as Record<string, Record<string, unknown>>,
+	).map(
+		([repository, resource]): Doc => [
+			"...",
+			callHuggingLast(
+				e.use("resourceOf"),
+				[e.ref(repository)],
+				Object.entries(resource).map(([key, value]) => [key, literal(value)]),
+			),
+			`(${e.use("StdUseCases")}.context)`,
+		],
+	);
 	props.push([
 		"useCases",
 		objectDoc(
-			Object.entries(spec.useCases as Record<string, string>).map(
+			Object.entries((spec.useCases ?? {}) as Record<string, string>).map(
 				([op, name]) => [op, useCaseRefDoc(name, e, scope, providers)] as const,
 			),
-			false,
+			resources.length > 0,
 			true,
+			resources,
 		),
 	]);
 	if (spec.transaction === true) props.push(["transaction", "true"]);
@@ -1873,7 +1938,7 @@ export function generate(
 	if (issues.length > 0) throw new InvalidSpecError(issues);
 	const { extended } = complete;
 	// The canonical form leaves out what a property or plugin already implies.
-	const spec = normalizeComplete(complete.spec as Spec, extended);
+	const spec = writtenForm(complete.spec as Spec, extended);
 	const input = spec as unknown as Record<string, unknown>;
 	// Each remote from its pinned document: generate reads nothing itself.
 	const remotes = remotesOf(spec);

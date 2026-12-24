@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 659 exports.
+Tier: stable. 663 exports.
 
 ### Access
 
@@ -987,6 +987,25 @@ An immutable event declaration; only `eventOf` creates definitions.
 
 What the handler of an event gets next to the entity.
 
+### EventPayload
+
+*type* · tier: stable · `import type { EventPayload } from "@afora/core"`
+
+The payload of an occurrence: frozen JSON, built from the entity as the
+event was emitted, with the values its blueprint marks sensitive masked.
+
+### EventPayloadHandlerContext
+
+*interface* · tier: stable · `import type { EventPayloadHandlerContext } from "@afora/core"`
+
+What the handler of an event with a payload gets next to the entity.
+
+### EventPayloadOptions
+
+*interface* · tier: stable · `import type { EventPayloadOptions } from "@afora/core"`
+
+The payload {@link eventOf } declares an event with, in place of the entity whole.
+
 ### EventPolicyFactory
 
 *type* · tier: stable · `import type { EventPolicyFactory } from "@afora/core"`
@@ -1504,6 +1523,14 @@ that cannot name a record, or its own name; `source` is the entity name.
 *const* · tier: stable · `import { InvalidEnvironment } from "@afora/core"`
 
 A variable of the environment is missing or rejected by its blueprint.
+
+### InvalidEventPayload
+
+*const* · tier: stable · `import { InvalidEventPayload } from "@afora/core"`
+
+What the `from` of an event gives does not fit its `payload`, as the event
+is emitted; `source` is the name of the event, `key` and `errors` are those
+of the first issue, and `issues` has all of them (not enumerable).
 
 ### InvalidEventPolicy
 
@@ -2322,7 +2349,8 @@ A `publishedAt`, with `publish`, `unpublish` and `isPublished`.
 
 *interface* · tier: stable · `import type { PublishedEvent } from "@afora/core"`
 
-An event as a publisher receives it: JSON, the entity masked by its `toJSON`.
+An event as a publisher receives it: JSON, with the entity masked by its
+`toJSON`, or the payload the event declares.
 
 ### PublisherNotBound
 
@@ -4320,7 +4348,13 @@ Defines an event without executing its handler. Without a handler, the
 event only carries the entity, for a policy such as `publishEvents`, and
 `handle()` does nothing.
 
-**Throws** {TypeError} when `entityClass` is not an entity class, or `handler` is given and is not a function.
+Given `{ payload, from, handler }` in place of a handler, the event carries
+a payload of its own, which policies and subscriptions give in place of the
+entity: `from` takes it from the entity as the event is emitted, and
+`payload`, a blueprint, validates it. One it rejects throws
+{@link InvalidEventPayload } at `emit`.
+
+**Throws** {TypeError} when `entityClass` is not an entity class, `handler` is given and is not a function, or the payload cannot be taken from the entity.
 
 **Example**
 
@@ -4343,6 +4377,12 @@ const PostPublished: EventDefinition = eventOf(
 const post = new Post({ title: "Hi" });
 post.publish();
 for (const event of post.pullEvents()) await event.handle();
+
+// With a payload: what leaves the process is this, not the whole entity.
+const PostRenamed: EventDefinition = eventOf("post.renamed", Post, {
+	payload: blueprintOf((ctx) => ({ id: ctx.id, name: ctx.string })),
+	from: (post) => ({ id: post.id, name: post.title }), // or { name: "title" }
+});
 ```
 
 ### eventPolicyOf
@@ -5197,6 +5237,12 @@ call them. A repository that lacks the action of an operation throws
 `UseCaseUnavailable` when the command is declared. For anything else an
 operation needs (`omit`, `owner`, hooks), write that one with `ctx` and
 spread the rest: `(ctx) => ({ ...resourceOf(Posts, options)(ctx), create: ctx.create(Posts, { ... }) })`.
+
+The use cases the formulas of the entity give (`formulas` of `entityOf`)
+come with them, under `path` and with their access; `actions: []` gives only
+those. One whose access neither the formula nor `access` says is refused.
+`names` calls an operation something else in the command, for two resources
+that have it.
 
 ### select
 
@@ -6067,7 +6113,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 114 exports.
+Tier: adapters. 115 exports.
 
 ### ApplicationDescription
 
@@ -6127,6 +6173,12 @@ The options of `jwtOf` where they are described (`describe()`,
 *const* · tier: adapters · `import { ENTITY_IDENTITY_KEYS } from "@afora/core/adapters"`
 
 The keys every entity has, which only the entity itself changes.
+
+### EventPayloadDescription
+
+*interface* · tier: adapters · `import type { EventPayloadDescription } from "@afora/core/adapters"`
+
+The payload an event declares, in place of the entity whole.
 
 ### EventPolicyDescription
 
@@ -7032,7 +7084,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 117 exports.
+Tier: experimental (may change in any release). 154 exports.
 
 ### AccountEmailNotSent
 
@@ -7042,6 +7094,12 @@ The mail service failed to send a message about an account
 (`passwordResetSend`), and the job tries again. As in `EmailLinkNotSent`,
 `details.failure` is the name of its error and its numeric code, since the
 message may quote the email, which may have a token.
+
+### AnyFormula
+
+*type* · tier: experimental · `import type { AnyFormula } from "@afora/core/experimental"`
+
+Any formula.
 
 ### ApiKeys
 
@@ -7204,6 +7262,136 @@ of the link, so it is left out, and so is the cause.
 
 What `entityOf` stores under `EntitySettings`.
 
+### FormulaConflict
+
+*const* · tier: experimental · `import { FormulaConflict } from "@afora/core/experimental"`
+
+A formula gives a part that something else already has: `part` is its kind
+(a key, a use case, a route...), `name` the part, `owner` who has it, and
+`source` the entity, the repository, the command or the application where
+they meet. A formula never replaces what was written by hand.
+
+### FormulaDescriptor
+
+*interface* · tier: experimental · `import type { FormulaDescriptor } from "@afora/core/experimental"`
+
+One of the `formulas` of an entity, as `formulasOf` lists it.
+
+### FormulaEntity
+
+*type* · tier: experimental · `import type { FormulaEntity } from "@afora/core/experimental"`
+
+The class of the entity, as a formula makes events and views of it.
+
+### FormulaEntry
+
+*type* · tier: experimental · `import type { FormulaEntry } from "@afora/core/experimental"`
+
+What `formulas` of an entity lists: a formula, or one with parts left out.
+
+### FormulaKeyKind
+
+*type* · tier: experimental · `import type { FormulaKeyKind } from "@afora/core/experimental"`
+
+What kind of value a key of the entity holds, for a formula.
+
+### FormulaModel
+
+*interface* · tier: experimental · `import type { FormulaModel } from "@afora/core/experimental"`
+
+The entity a formula is applied to, as `give` reads it.
+
+### FormulaModelKey
+
+*interface* · tier: experimental · `import type { FormulaModelKey } from "@afora/core/experimental"`
+
+What a formula reads of a key of the entity it is applied to: never its values.
+
+### FormulaOptionSpec
+
+*interface* · tier: experimental · `import type { FormulaOptionSpec } from "@afora/core/experimental"`
+
+An option of a formula: a value of `field`.
+
+### FormulaOptionSpecs
+
+*type* · tier: experimental · `import type { FormulaOptionSpecs } from "@afora/core/experimental"`
+
+The options of a formula, by name.
+
+### FormulaOptionValues
+
+*type* · tier: experimental · `import type { FormulaOptionValues } from "@afora/core/experimental"`
+
+What a formula with `Options` is called with, and what its `give` reads.
+
+### FormulaOrigin
+
+*interface* · tier: experimental · `import type { FormulaOrigin } from "@afora/core/experimental"`
+
+The formula a part of an application comes from, in `describe()`.
+
+### FormulaPart
+
+*type* · tier: experimental · `import type { FormulaPart } from "@afora/core/experimental"`
+
+A part a formula gives an entity.
+
+### FormulaPartValues
+
+*interface* · tier: experimental · `import type { FormulaPartValues } from "@afora/core/experimental"`
+
+The kinds of parts of a formula, but for its record plugins.
+
+### FormulaParts
+
+*interface* · tier: experimental · `import type { FormulaParts } from "@afora/core/experimental"`
+
+What a formula gives besides its record plugins. Every name is given once in
+a formula, whatever its part, so that `without` can tell it.
+
+### FormulaPlace
+
+*interface* · tier: experimental · `import type { FormulaPlace } from "@afora/core/experimental"`
+
+Where a resource serves the use cases of the formulas of its entity.
+
+### FormulaPlan
+
+*interface* · tier: experimental · `import type { FormulaPlan } from "@afora/core/experimental"`
+
+What the formulas of an entity give it, in the order it lists them.
+
+### FormulaSettings
+
+*interface* · tier: experimental · `import type { FormulaSettings } from "@afora/core/experimental"`
+
+What `formulaOf` takes after the name.
+
+### FormulaUseCase
+
+*interface* · tier: experimental · `import type { FormulaUseCase } from "@afora/core/experimental"`
+
+A use case a formula gives: a use case plugin, made for the repository of the entity.
+
+### IFormula
+
+*interface* · tier: experimental · `import type { IFormula } from "@afora/core/experimental"`
+
+A formula, made by `formulaOf`: what a behavior gives an entity, under one name.
+
+### IFormulaCatalog
+
+*interface* · tier: experimental · `import type { IFormulaCatalog } from "@afora/core/experimental"`
+
+The formulas an entity builder picks from, made by `formulaCatalogOf`.
+
+### IFormulaUse
+
+*interface* · tier: experimental · `import type { IFormulaUse } from "@afora/core/experimental"`
+
+A formula with its options, as `ctx.searchable({ ... })` gives it.
+
 ### IdempotencyContractOptions
 
 *interface* · tier: experimental · `import type { IdempotencyContractOptions } from "@afora/core/experimental"`
@@ -7255,6 +7443,21 @@ The `idempotency` of an application.
 `app.deliveries` was asked for something it cannot do: a queue the
 application does not have, a `retry` or a `discard` of a delivery that is
 not dead, an invalid option; `details.reason` says what.
+
+### InvalidFormula
+
+*const* · tier: experimental · `import { InvalidFormula } from "@afora/core/experimental"`
+
+`formulaOf` or `formulaCatalogOf` was given what cannot be a formula or a
+catalog: an invalid name or version, one name for two parts, a job that runs
+a use case the formula has not; or an entity lists in `formulas` what is not
+one, or leaves out a part it cannot. `source` is the formula, or the entity.
+
+### InvalidFormulaOption
+
+*const* · tier: experimental · `import { InvalidFormulaOption } from "@afora/core/experimental"`
+
+An entity gives a formula an option it does not take, leaves out one it needs, or gives a value the option refuses; `source` is the entity.
 
 ### InvalidIdempotencyKey
 
@@ -7341,6 +7544,24 @@ What {@link memoryCounter} takes.
 *interface* · tier: experimental · `import type { OutboxEventsOptions } from "@afora/core/experimental"`
 
 The options of the `outboxEvents` policy.
+
+### PlacedFormulas
+
+*interface* · tier: experimental · `import type { PlacedFormulas } from "@afora/core/experimental"`
+
+What the formulas of an entity give a resource.
+
+### PlacedOperation
+
+*interface* · tier: experimental · `import type { PlacedOperation } from "@afora/core/experimental"`
+
+What the formulas add to a standard operation of a resource.
+
+### PlacedUseCase
+
+*interface* · tier: experimental · `import type { PlacedUseCase } from "@afora/core/experimental"`
+
+A use case of a formula, as a resource serves it.
 
 ### PublishedDelivery
 
@@ -7546,6 +7767,26 @@ What `apiKeyCreate` takes besides the options of `create`. Experimental.
 The option `attempts` of `login`, `emailLinkStart` and `passwordResetStart`: how many a caller
 may make in a window of time, before a 429 (`UseCaseLimitReached`).
 Experimental: it may change in any release.
+
+### StdFormulaContext
+
+*type* · tier: experimental · `import type { StdFormulaContext } from "@afora/core/experimental"`
+
+What `formulas` of `entityOf` picks from.
+
+### StdFormulas
+
+*const* · tier: experimental · `import { StdFormulas } from "@afora/core/experimental"`
+
+The standard formulas, which `formulas` of `entityOf` picks from, as
+`(ctx) => [ctx.publishable]`.
+
+### StdFormulasByName
+
+*interface* · tier: experimental · `import type { StdFormulasByName } from "@afora/core/experimental"`
+
+The standard formulas, by name: a written interface, so that one costs a
+type check only when it is used.
 
 ### StdTokenOptions
 
@@ -7758,6 +7999,78 @@ which store the entity `Delivery`. Time is a `manualClock`: nothing waits.
 The name and options of a policy made by `eventPolicyOf`; `undefined` for
 any other value, such as a handler written by hand.
 
+### formulaCatalogOf
+
+*function* · tier: experimental · `import { formulaCatalogOf } from "@afora/core/experimental"`
+
+A catalog of `formulas`, by name: what an entity builder gives `formulas` to
+pick from, as `(ctx) => [ctx.publishable]`. A formula that takes options is
+a function of them there.
+
+**Throws** {
+
+### formulaOf
+
+*function* · tier: experimental · `import { formulaOf } from "@afora/core/experimental"`
+
+Declares a formula: what a behavior gives an entity, under one name. Its
+`plugins` are applied to the entities that list it in `formulas`; its use
+cases are served by `resourceOf`, with their route and access; its indexes
+go to the repositories of the entity, and its jobs, subscriptions and views
+to the applications that hold it. `give` makes parts out of the entity and
+of the options the formula takes.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, recordOf, recordPluginOf } from "@afora/core";
+import { formulaOf } from "@afora/core/experimental";
+
+const Pinnable = recordPluginOf(
+	"pinnable",
+	class extends recordOf(blueprintOf((ctx) => ({ pinned: ctx.optional.boolean }))) {
+		pin(): this {
+			return this.set("pinned", true);
+		}
+	},
+);
+const pinnable = formulaOf("pinnable", { plugins: [Pinnable] });
+
+class Note extends entityOf(blueprintOf((ctx) => ({ body: ctx.text })), {
+	formulas: [pinnable],
+}) {}
+
+new Note({ body: "Hi" }).pin().pinned; // true
+```
+
+### formulaPlanOf
+
+*function* · tier: experimental · `import { formulaPlanOf } from "@afora/core/experimental"`
+
+What the formulas of `entity`, a class made by `entityOf`, give it; `undefined` without any.
+
+### formulasOf
+
+*function* · tier: experimental · `import { formulasOf } from "@afora/core/experimental"`
+
+The formulas of `entity`, a class made by `entityOf`, in the order it lists
+them; none for anything else.
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+import { formulasOf } from "@afora/core/experimental";
+
+class Post extends entityOf(blueprintOf((ctx) => ({ title: ctx.text })), {
+	formulas: (ctx) => [ctx.publishable],
+}) {}
+
+formulasOf(Post); // [{ name: "publishable", version: "1.0.0" }]
+```
+
 ### idempotencyContract
 
 *function* · tier: experimental · `import { idempotencyContract } from "@afora/core/experimental"`
@@ -7807,6 +8120,14 @@ each count on their own, so give them a shared counter instead.
 
 **Throws** {TypeError} when `maxKeys` is not a whole number above 0.
 
+### operationNamesOf
+
+*function* · tier: experimental · `import { operationNamesOf } from "@afora/core/experimental"`
+
+The operation a command has for each of `operations`, those a resource
+gives: itself, or what `names` calls it. A name for none of them, one that
+is not an identifier, and one of two operations are refused with `invalid`.
+
 ### outboxEvents
 
 *const* · tier: experimental · `import { outboxEvents } from "@afora/core/experimental"`
@@ -7825,6 +8146,16 @@ the provider of the others. After the commit each event runs its own
 handler, unless `handle: false`; one that fails stops the call with
 `CommandEventFailed`, and the deliveries stay. `execute` applies no policy,
 so it stores nothing.
+
+### placeFormulas
+
+*function* · tier: experimental · `import { placeFormulas } from "@afora/core/experimental"`
+
+Places the use cases and the operations of `plan` in a resource: their
+routes under its path, and their access. The entry of the resource for an
+operation wins over that of the formula; one declaration for all of them
+that differs from that of the formula is refused, since either could let in
+who the other does not.
 
 ### recentTracer
 
@@ -7916,6 +8247,14 @@ What a use case plugin reads of `repository`: its entity, its actions and
 a plan of every key, to derive blueprints and steps from. `source` names
 who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 `repository` was not made by `repositoryOf`.
+
+### withFormulaIndexes
+
+*function* · tier: experimental · `import { withFormulaIndexes } from "@afora/core/experimental"`
+
+The indexes `declared` for the repository `source` with those the formulas
+of `entity` give. One of a name, or of the keys and order, of another is
+refused.
 
 ## @afora/core/steps
 
@@ -8043,8 +8382,9 @@ The members `spyProvider` adds to the provider it wraps.
 *interface* · tier: testing · `import type { RaisedEvent } from "@afora/core/testing"`
 
 An event as {@link eventsOf} gives it: its `name`, the `topic` it was
-published to (only for a publisher), and the entity it carries as its
-`payload` (the instance for an entity, its JSON for a publisher).
+published to (only for a publisher), and as its `payload` the one it
+declares, else the entity it carries (the instance for an entity, its JSON
+for a publisher).
 
 ### Sequence
 
