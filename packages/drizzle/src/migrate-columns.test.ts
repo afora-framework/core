@@ -1006,6 +1006,136 @@ describe("an upsert under a casing", () => {
 		});
 });
 
+describe("a column whose name differs in the case alone", () => {
+	const V1 = entity("User", ["name", "email"]);
+	const Unique = entity("User", ["name", "email"], ["email"]);
+	const NameOnly = entity("User", ["name"]);
+	const tableOf = (make: Any, text: Any, keys: readonly string[]) =>
+		make(
+			"user",
+			Object.fromEntries(
+				["id", "createdAt", "updatedAt", "deletedAt", ...keys].map((key) => [
+					key,
+					key === "id" ? text(key).primaryKey() : text(key),
+				]),
+			),
+		);
+	const migrated = async (
+		dialect: "sqlite" | "postgres",
+		entities: { from: Any; to: Any },
+		{ keys = ["name", "email"], ddl = [] as string[] } = {},
+	) => {
+		const store = await open[dialect]();
+		await store.run(
+			`CREATE TABLE "user" ("id" text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, "name" text, "Email" text)`,
+		);
+		for (const each of ddl) await store.run(each);
+		await store.run(
+			`INSERT INTO "user" ("id", "name", "Email") VALUES ('1', 'Ana', 'a@x.y')`,
+		);
+		const table =
+			dialect === "sqlite"
+				? tableOf(lite.sqliteTable, lite.text, keys)
+				: tableOf(pg.pgTable, pg.text, keys);
+		const lockOf = (User: Any) =>
+			schemaLockOf(
+				applicationOf({ name: "case", entities: { User } }).describe(),
+			);
+		await applicationOf({
+			name: "case",
+			entities: { User: entities.to },
+			repositories: {
+				Users: repositoryOf({
+					entity: entities.to,
+					provider: drizzleProvider({
+						db: store.db,
+						tables: { User: table },
+						migrations: "apply",
+					} as DrizzleProviderOptions),
+					actions: ["findMany"],
+				} as Any),
+			},
+		} as Any).migrate({
+			mode: "apply",
+			lock: lockOf(entities.from),
+			destructive: true,
+		});
+		return store;
+	};
+	const columns = ["id", "createdAt", "updatedAt", "deletedAt", "name"];
+
+	it("gets the index of a new unique key, on sqlite", async () => {
+		const store = await migrated("sqlite", { from: V1, to: Unique });
+		expect(await store.uniques()).toEqual(["user: user_email_unique (Email)"]);
+	});
+
+	it("keeps the unique index it has, and drops it with the key, on sqlite", async () => {
+		const ddl = [`CREATE UNIQUE INDEX user_email_unique ON "user" ("Email")`];
+		const kept = await migrated("sqlite", { from: V1, to: Unique }, { ddl });
+		expect(await kept.uniques()).toEqual(["user: user_email_unique (Email)"]);
+		const dropped = await migrated("sqlite", { from: Unique, to: V1 }, { ddl });
+		expect(await dropped.uniques()).toEqual([]);
+	});
+
+	it("is the column of an added key, on sqlite", async () => {
+		const Optional = entity("User", ["name", "email"], [], ["email"]);
+		const store = await migrated("sqlite", { from: NameOnly, to: Optional });
+		expect(await store.columns("user")).toEqual([...columns, "Email"]);
+	});
+
+	it("is dropped with its unique index when the key is removed, on sqlite", async () => {
+		const store = await migrated(
+			"sqlite",
+			{ from: Unique, to: NameOnly },
+			{
+				keys: ["name"],
+				ddl: [`CREATE UNIQUE INDEX user_email_unique ON "user" ("Email")`],
+			},
+		);
+		expect(await store.columns("user")).toEqual(columns);
+	});
+
+	it("is renamed with its values and its unique index, on sqlite", async () => {
+		class User extends entityOf(
+			blueprintOf((ctx) => ({
+				name: ctx.string,
+				contact: ctx.string.with({ renamedFrom: "email" } as Any),
+			})),
+			{ name: "User", unique: ["contact"] },
+		) {}
+		const store = await migrated(
+			"sqlite",
+			{ from: Unique, to: User },
+			{
+				keys: ["name", "contact"],
+				ddl: [`CREATE UNIQUE INDEX user_email_unique ON "user" ("Email")`],
+			},
+		);
+		expect(await store.columns("user")).toEqual([...columns, "contact"]);
+		expect(await store.rows(`SELECT contact FROM "user"`)).toEqual([
+			{ contact: "a@x.y" },
+		]);
+		expect(await store.uniques()).toEqual([
+			"user: user_email_unique (contact)",
+		]);
+	});
+
+	it("is another column on postgres", async () => {
+		const Optional = entity("User", ["name", "email"], [], ["email"]);
+		const added = await migrated("postgres", { from: NameOnly, to: Optional });
+		expect(await added.columns("user")).toEqual([...columns, "Email", "email"]);
+		await expect(
+			migrated("postgres", { from: V1, to: Unique }),
+		).rejects.toThrow('has no column "email"');
+		const removed = await migrated(
+			"postgres",
+			{ from: V1, to: NameOnly },
+			{ keys: ["name"] },
+		);
+		expect(await removed.columns("user")).toEqual([...columns, "Email"]);
+	});
+});
+
 describe("SQLite", () => {
 	it("reads a numeric bigint without losing digits", async () => {
 		const store = await open.sqlite();
