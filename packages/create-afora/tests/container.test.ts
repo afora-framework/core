@@ -144,67 +144,70 @@ async function started(
 	return { child, url, until, end };
 }
 
-describe.each(["bun", "node"] as const)("a termination signal on %s", (runtime) => {
-	test("lets an open request end, stops the application and exits 0 (#680)", async () => {
-		const { child, url, until, end } = await started(runtime);
-		const answer = fetch(`${url}slow`).then((response) => response.text());
-		await until(/request/);
-		child.kill("SIGTERM");
-		expect(await answer).toBe("done");
-		expect(await end()).toEqual({ code: 0, stopped: true });
-	}, 30_000);
+describe.each(["bun", "node"] as const)(
+	"a termination signal on %s",
+	(runtime) => {
+		test("lets an open request end, stops the application and exits 0 (#680)", async () => {
+			const { child, url, until, end } = await started(runtime);
+			const answer = fetch(`${url}slow`).then((response) => response.text());
+			await until(/request/);
+			child.kill("SIGTERM");
+			expect(await answer).toBe("done");
+			expect(await end()).toEqual({ code: 0, stopped: true });
+		}, 30_000);
 
-	test("ends while a client keeps sending on its connection (#680)", async () => {
-		const { child, url, until, end } = await started(runtime);
-		const agent = new Agent({ keepAlive: true, maxSockets: 1 });
-		const send = (path: string) =>
-			new Promise<void>((done) => {
-				get(`${url}${path}`, { agent }, (response) => {
-					response.resume();
-					response.on("end", () => done());
-				}).on("error", () => done());
+		test("ends while a client keeps sending on its connection (#680)", async () => {
+			const { child, url, until, end } = await started(runtime);
+			const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+			const send = (path: string) =>
+				new Promise<void>((done) => {
+					get(`${url}${path}`, { agent }, (response) => {
+						response.resume();
+						response.on("end", () => done());
+					}).on("error", () => done());
+				});
+			const first = send("slow");
+			await until(/request/);
+			child.kill("SIGTERM");
+			let gone = false;
+			const busy = (async () => {
+				await first;
+				while (!gone) {
+					await send("");
+					await Bun.sleep(20);
+				}
+			})();
+			expect(await end()).toEqual({ code: 0, stopped: true });
+			gone = true;
+			await busy;
+			agent.destroy();
+		}, 30_000);
+
+		test("cuts an open stream and still stops the application (#680)", async () => {
+			const { child, url, end } = await started(runtime);
+			const response = await fetch(`${url}stream`);
+			const reader = response.body?.getReader();
+			await reader?.read();
+			child.kill("SIGTERM");
+			expect(await end()).toEqual({ code: 0, stopped: true });
+			await reader?.cancel().catch(() => undefined);
+		}, 30_000);
+
+		test("that arrives while the application starts is not lost (#680)", async () => {
+			const { child, end } = await started(runtime, { start: 300 }, /starting/);
+			child.kill("SIGTERM");
+			expect(await end()).toEqual({ code: 0, stopped: true });
+		}, 30_000);
+
+		test("exits 1 when the application does not stop in time (#680)", async () => {
+			const { child, end } = await started(runtime, {
+				stop: "await new Promise((done) => setTimeout(done, 600_000));",
 			});
-		const first = send("slow");
-		await until(/request/);
-		child.kill("SIGTERM");
-		let gone = false;
-		const busy = (async () => {
-			await first;
-			while (!gone) {
-				await send("");
-				await Bun.sleep(20);
-			}
-		})();
-		expect(await end()).toEqual({ code: 0, stopped: true });
-		gone = true;
-		await busy;
-		agent.destroy();
-	}, 30_000);
-
-	test("cuts an open stream and still stops the application (#680)", async () => {
-		const { child, url, end } = await started(runtime);
-		const response = await fetch(`${url}stream`);
-		const reader = response.body?.getReader();
-		await reader?.read();
-		child.kill("SIGTERM");
-		expect(await end()).toEqual({ code: 0, stopped: true });
-		await reader?.cancel().catch(() => undefined);
-	}, 30_000);
-
-	test("that arrives while the application starts is not lost (#680)", async () => {
-		const { child, end } = await started(runtime, { start: 300 }, /starting/);
-		child.kill("SIGTERM");
-		expect(await end()).toEqual({ code: 0, stopped: true });
-	}, 30_000);
-
-	test("exits 1 when the application does not stop in time (#680)", async () => {
-		const { child, end } = await started(runtime, {
-			stop: "await new Promise((done) => setTimeout(done, 600_000));",
-		});
-		child.kill("SIGTERM");
-		expect(await end()).toEqual({ code: 1, stopped: false });
-	}, 30_000);
-});
+			child.kill("SIGTERM");
+			expect(await end()).toEqual({ code: 1, stopped: false });
+		}, 30_000);
+	},
+);
 
 describe("the files of the templates", () => {
 	test("is handled by the same file in every template (#680)", async () => {
@@ -223,3 +226,12 @@ test.each(TEMPLATE_NAMES)(
 		expect(lines).toContain("**/.env.*");
 	},
 );
+
+test("the default stop limit is under the 10 s docker stop gives (#680)", async () => {
+	for (const template of ["memory", "drizzle", "dynamodb"]) {
+		const source = await Bun.file(
+			join(TEMPLATES_DIR, template, "src/shutdown.ts"),
+		).text();
+		expect(source).toContain("SHUTDOWN_TIMEOUT_MS) || 9000");
+	}
+});

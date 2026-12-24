@@ -30,7 +30,9 @@ They are the standard use cases `healthCheckOf` and `readinessCheckOf`, `"generi
 
 `src/shutdown.ts` handles SIGTERM and Ctrl-C, from before the application starts. The server stops taking requests and answers the open ones with `Connection: close` (Node) or closes their connections once answered (Bun). Then `app.stop()` lets the deliveries finish and closes the providers, and the process exits with code 0.
 
-`SHUTDOWN_TIMEOUT_MS` (10000 by default) is the whole time of this; keep it under the time the platform waits before it kills the process. The open requests get 6 tenths of it. After that their connections are closed, so a long request or a stream (server-sent events) is cut, and the application still stops in what is left. If it does not stop in time, the process exits with code 1.
+`SHUTDOWN_TIMEOUT_MS` (9000 by default, under the 10 seconds `docker stop` waits) is the whole time of this; keep it under the time the platform waits before it kills the process. The open requests get 6 tenths of it. After that their connections are closed, so a long request or a stream (server-sent events) is cut, and the application still stops in what is left. If it does not stop in time, the process exits with code 1.
+
+Closing a connection does not stop its handler. One that outlives the cut goes on while the application stops, and can find its provider already closed; when it makes several writes outside a [transaction](../commands.md), some can be done and others not. Run writes that belong together in a transaction, and give the limit enough time for the longest request.
 
 The `CMD` of the images is in its list form, so the server is the process the signal reaches. A shell script in front of it would have to pass the signal on.
 

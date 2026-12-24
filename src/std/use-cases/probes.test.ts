@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { pingProvider } from "../../core/application/start";
 import type { IRepositoryProvider } from "../../core/repository/types/repository.interface";
 import {
 	applicationOf,
@@ -251,5 +252,35 @@ describe("health and readiness", () => {
 	test("an option a probe does not take is refused (#680)", () => {
 		expect(() => readinessCheckOf({ timeoutMs: 0 })).toThrow();
 		expect(() => healthCheckOf({ limits: [] } as never)).toThrow();
+	});
+});
+
+describe("a ping that never settles", () => {
+	test("is abandoned after 30 s, and one new ping is sent (#680)", async () => {
+		const settle: (() => void)[] = [];
+		const provider = {
+			ping: () => new Promise<void>((resolve) => settle.push(resolve)),
+		} as unknown as IRepositoryProvider;
+		const start = Date.now();
+		const at = (seconds: number) => setSystemTime(start + seconds * 1000);
+		try {
+			at(0);
+			expect(await pingProvider(provider, 1)).toBe(false);
+			at(29);
+			expect(await pingProvider(provider, 1)).toBe(false);
+			expect(settle).toHaveLength(1);
+			at(30);
+			const second = pingProvider(provider, 1000);
+			expect(settle).toHaveLength(2);
+			// The abandoned one settles late and leaves the new one alone.
+			settle[0]?.();
+			await Bun.sleep(1);
+			const third = pingProvider(provider, 1000);
+			expect(settle).toHaveLength(2);
+			settle[1]?.();
+			expect(await Promise.all([second, third])).toEqual([true, true]);
+		} finally {
+			setSystemTime();
+		}
 	});
 });

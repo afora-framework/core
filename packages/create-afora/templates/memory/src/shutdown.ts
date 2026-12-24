@@ -51,7 +51,7 @@ export function nodeServer(server: Server): Closable {
  * that arrives meanwhile is kept until then.
  */
 export function onStopSignal(
-	timeoutMs = Number(process.env.SHUTDOWN_TIMEOUT_MS) || 10_000,
+	timeoutMs = Number(process.env.SHUTDOWN_TIMEOUT_MS) || 9000,
 ): (server: Closable, stop: () => unknown) => void {
 	let signalled = false;
 	let shutdown: (() => Promise<void>) | undefined;

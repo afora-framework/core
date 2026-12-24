@@ -28,7 +28,7 @@ bun run start       # the API on http://localhost:3000 (POST /api/users, GET /op
 
 ## In a container
 
-`docker build -t app .`, then `docker run -p 3000:3000 app`: the image runs on Bun, as a user that is not root. `Dockerfile.node` is the same on Node (`docker build -f Dockerfile.node .`). `GET /health` says the process is up and `GET /ready` that its providers answer; on SIGTERM the server ends the open requests, stops the application and exits (`SHUTDOWN_TIMEOUT_MS`, 10000 by default). See [Run in a container](https://github.com/afora-framework/core/blob/main/docs/recipes/container.md).
+`docker build -t app .`, then `docker run -p 3000:3000 app`: the image runs on Bun, as a user that is not root. `Dockerfile.node` is the same on Node (`docker build -f Dockerfile.node .`). `GET /health` says the process is up and `GET /ready` that its providers answer; on SIGTERM the server ends the open requests, stops the application and exits (`SHUTDOWN_TIMEOUT_MS`, 9000 by default). See [Run in a container](https://github.com/afora-framework/core/blob/main/docs/recipes/container.md).
 
 ## Next
 

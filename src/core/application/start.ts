@@ -253,13 +253,18 @@ export function isDeferredProvider(provider: unknown): boolean {
 }
 
 /** The answers being waited for, so that calls that overlap ask once. */
-const pinging = new WeakMap<object, Promise<boolean>>();
+const pinging = new WeakMap<
+	object,
+	{ answer: Promise<boolean>; since: number }
+>();
+/** After this long, a ping that has not settled is abandoned and another is sent. */
+const PING_ABANDONED_MS = 30_000;
 
 /**
  * Whether `provider` answers within `timeoutMs`: its `ping`, of the one made
  * on start for a deferred provider. One without `ping` has nothing to ask.
  * A call that comes while a ping has not settled waits for that one, so a
- * database that hangs is not asked again while it does. @internal
+ * database that hangs is asked again only once in 30 s. @internal
  */
 export async function pingProvider(
 	provider: IRepositoryProvider,
@@ -270,19 +275,23 @@ export async function pingProvider(
 	if (made === undefined) return false;
 	if (typeof made.ping !== "function") return true;
 	let running = pinging.get(made);
-	if (running === undefined) {
-		running = (async () => made.ping?.())()
+	if (!running || Date.now() - running.since >= PING_ABANDONED_MS) {
+		const answer = (async () => made.ping?.())()
 			.then(
 				() => true,
 				() => false,
 			)
-			.finally(() => pinging.delete(made));
+			.finally(() => {
+				// An abandoned ping that settles late leaves the newer one.
+				if (pinging.get(made)?.answer === answer) pinging.delete(made);
+			});
+		running = { answer, since: Date.now() };
 		pinging.set(made, running);
 	}
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		return await Promise.race([
-			running,
+			running.answer,
 			new Promise<boolean>((resolve) => {
 				timer = setTimeout(resolve, timeoutMs, false);
 			}),
