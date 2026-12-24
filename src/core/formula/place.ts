@@ -322,7 +322,7 @@ export function placeFormulas(
 		}
 		return first?.access;
 	};
-	/** `accessOf`, but for an operation kept for its owner that anyone may call: it would refuse every call. */
+	/** `accessOf`, but for an operation kept for its owner that anyone may call: nothing says who calls. */
 	const checkedAccessOf = (
 		operation: string,
 	): AccessDeclaration | undefined => {
@@ -346,7 +346,7 @@ export function placeFormulas(
 		throw new InvalidFormula({
 			source,
 			details: {
-				reason: `"${operation}" is public, and the formula "${guard?.origin.formula}" keeps it for the owner, who is "${context}" of the context: a public call has none, so every one would fail. Give it an access that asks for a caller, as { ${operation}: { context: { ${context}: "subject" } } }, or leave it out of what the formula guards, with { use, without: ["${guard?.name}"] }`,
+				reason: `"${operation}" is public, and the formula "${guard?.origin.formula}" keeps it for the owner, who is "${context}" of the context: nothing in a public call says who that is. Give it an access that asks for a caller, as { ${operation}: { context: { ${context}: "subject" } } }, or leave it out of what the formula guards, with { use, without: ["${guard?.name}"] }. When the server puts "${context}" in the context itself, write "${operation}" by hand with the same owner`,
 			},
 		});
 	};
