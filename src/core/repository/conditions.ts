@@ -147,6 +147,16 @@ export const holdsIntegers = (
 	key: string,
 ): boolean => shapeOf(entity, key).integer;
 
+/** Whether `key` holds scalars, so that an object given for it can only be an operator. */
+export const isScalarKey = (
+	entity: AnyRepositoryEntity,
+	key: string,
+): boolean => shapeOf(entity, key).scalar;
+
+/** Whether `name` is an operator that takes an end of a range. */
+export const isRangeOperator = (name: string): boolean =>
+	(RANGE_OPERATORS as readonly string[]).includes(name);
+
 /** How a `where` is read, besides what the entity says. */
 export interface WhereReading {
 	/** The name of the repository, for the source of the exception. */
@@ -192,6 +202,18 @@ function boundOf(
 				: { value: date.toISOString() };
 		}
 	}
+}
+
+/** What an end of a range of `key` has to be, when `value` is not one; nothing for a key without an order. */
+export function boundRefusal(
+	entity: AnyRepositoryEntity,
+	key: string,
+	value: unknown,
+): string | undefined {
+	const shape = shapeOf(entity, key);
+	if (shape.order === undefined) return undefined;
+	const bound = boundOf(value, shape);
+	return "expected" in bound ? bound.expected : undefined;
 }
 
 /** The condition `written` asks of `key` of `entity`. */

@@ -108,6 +108,25 @@ export function findState(repository: unknown): RepositoryState | undefined {
 	return undefined;
 }
 
+/** The entity of each object of methods a use case has of a repository. */
+const entitiesOfBound = new WeakMap<object, RepositoryState["entity"]>();
+
+/** Keeps `entity` as that of `bound`, the object of methods a use case has of its repository. */
+export function keepBoundEntity(
+	bound: object,
+	entity: RepositoryState["entity"],
+): void {
+	entitiesOfBound.set(bound, entity);
+}
+
+/** The entity `dependency`, as `execute` has it, reads: `undefined` for what is no repository. */
+export const boundEntityOf = (
+	dependency: unknown,
+): RepositoryState["entity"] | undefined =>
+	typeof dependency === "object" && dependency !== null
+		? entitiesOfBound.get(dependency)
+		: undefined;
+
 /** The state of the repository class of `repository`, or of a class it extends. */
 export function stateOf(repository: object): RepositoryState {
 	const state = findState(repository);

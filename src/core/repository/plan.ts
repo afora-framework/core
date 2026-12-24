@@ -15,6 +15,12 @@ export interface PlannedQuery {
 export interface PlannedRepository {
 	readonly unique: readonly string[];
 	readonly indexes?: Readonly<Record<string, RepositoryIndex>>;
+	/**
+	 * Set for a provider that never filters rows by a range
+	 * (`capabilities.indexedOperators`): it reads one through an index ordered
+	 * by its key, or not at all.
+	 */
+	readonly ranges?: "indexed" | "none" | undefined;
 }
 
 const ID: RepositoryPlan = Object.freeze({ access: "id" });
@@ -29,6 +35,8 @@ const SCAN: RepositoryPlan = Object.freeze({ access: "scan" });
  * `index`: the one with the most keys; on a tie, one ordered by a key the
  * query asks a range of, then the first declared. An index with no `where`
  * keys serves only a range of the key it is ordered by. The rest is a `scan`.
+ * With `ranges`, an index serves a query with ranges only when it is
+ * ordered by the key of the only one.
  * It reads nothing, and expects a query `prepareQuery` checked.
  */
 export function planQuery(
@@ -54,6 +62,8 @@ export function planQuery(
 	)) {
 		const inOrder = orderBy !== undefined && ranged.has(orderBy);
 		if (!where.every((key) => equal.has(key))) continue;
+		const served = repository.ranges === "indexed" && inOrder ? 1 : 0;
+		if (repository.ranges !== undefined && ranged.size > served) continue;
 		if (where.length === 0 && !inOrder) continue;
 		if (first !== undefined && orderBy !== first) continue;
 		const rank = where.length * 2 + (inOrder ? 1 : 0);

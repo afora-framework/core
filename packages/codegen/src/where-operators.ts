@@ -10,6 +10,7 @@ import {
 	mayLack,
 	type StepType,
 	shapesOf,
+	typeAt,
 	typeOfName,
 } from "./step-types";
 import { sensitiveKeysOf } from "./use-case";
@@ -157,6 +158,52 @@ export function checkOperators(value: unknown, check: OperatorCheck): boolean {
 		}
 	}
 	return true;
+}
+
+/** The references a value of a `where` may be: itself, or what a `coalesce` gives. */
+function referencesIn(value: unknown): readonly string[] {
+	if (typeof value === "string") return [value];
+	if (!isObject(value)) return [];
+	const given = isObject(value.expr) ? value.expr : value;
+	return Array.isArray(given.coalesce)
+		? given.coalesce.flatMap(referencesIn)
+		: [];
+}
+
+/**
+ * The first reference of `value` that reads a `json` key of the input, or
+ * something inside one, when `value` is compared with a key that holds
+ * scalars. Such a value may be an object, which a `where` refuses when the
+ * step runs: a key of the type of the entity is refused where the input is.
+ */
+export function jsonInputOf(
+	value: unknown,
+	{
+		entity,
+		key,
+		scope,
+		input,
+	}: {
+		readonly entity: Decl;
+		readonly key: string;
+		readonly scope: Scope;
+		readonly input: StepType | undefined;
+	},
+): string | undefined {
+	if (input === undefined) return undefined;
+	if (orderedOf(fieldOf(entity, key), scope)?.scalar !== true) return undefined;
+	return referencesIn(value).find((text) => {
+		const [root, ...path] = text.split(".");
+		return (
+			root === "$input" &&
+			path.some((_, at) => {
+				const type = typeAt(input, path.slice(0, at + 1), scope);
+				if ("missing" in type || type.kind !== "type") return false;
+				const held = rootOf(type.type, scope);
+				return held?.kind === "std" && held.info.name === "json";
+			})
+		);
+	});
 }
 
 /** What `checkListFilter` needs of the check of the use case. */

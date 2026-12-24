@@ -71,6 +71,7 @@ import { AbstractRepository, isRepository } from "../repository/repository";
 import {
 	actionGetters,
 	findState,
+	keepBoundEntity,
 	type RepositoryState,
 	repositoryDeclarationOf,
 	type StrictWritesHolder,
@@ -1073,6 +1074,7 @@ function bindRepository(
 	const repositoryName = recordNameOf(Entity);
 	const declared = findState(repository);
 	const bound: Record<string, unknown> = Object.create(null);
+	keepBoundEntity(bound, Entity);
 	// What the methods of the repository get as `this`: the bound methods, and the
 	// repository for the rest, as the receiver, so that its getters see the view.
 	const view = writingThrough(repository, (key, receiver) => {

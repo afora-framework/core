@@ -2,8 +2,9 @@ import { isOptionalField } from "../../blueprint/is-optional";
 import type { BlueprintField } from "../../blueprint/types/blueprint.interface";
 import { recordNameOf } from "../../record/name";
 import { isPatchKey } from "../../repository/patch";
-import { findState } from "../../repository/state";
+import { boundEntityOf, findState } from "../../repository/state";
 import { isLiteralEscape, isPlain } from "./references";
+import { resolvedCondition, type WhereResolver } from "./where";
 
 type Json = Readonly<Record<string, unknown>>;
 type Method = (...args: unknown[]) => unknown;
@@ -72,12 +73,17 @@ export function checkPatchStep(
  */
 function conditionOf(
 	where: Json,
-	value: (raw: unknown) => unknown,
+	repository: unknown,
+	resolver: WhereResolver,
 ): Record<string, unknown> {
+	const entity = boundEntityOf(repository);
 	return Object.fromEntries(
 		Object.entries(where).map(([key, raw]) => {
 			if (isWrittenNull(raw)) return [key, null];
-			const resolved = value(raw);
+			const resolved =
+				entity === undefined
+					? resolver.value(raw)
+					: resolvedCondition(entity, key, raw, resolver);
 			const none =
 				resolved === undefined ||
 				resolved === null ||
@@ -93,12 +99,13 @@ function conditionOf(
 export async function runPatchStep(
 	step: Json,
 	dependencies: Json,
-	value: (raw: unknown) => unknown,
+	resolver: WhereResolver,
 ): Promise<unknown> {
 	const repository = dependencies[step.patch as string] as Record<
 		string,
 		Method
 	>;
+	const { value } = resolver;
 	const id = value(step.id);
 	// As a read by an id that is not there.
 	if (id === undefined || id === null) return undefined;
@@ -108,6 +115,6 @@ export async function runPatchStep(
 		value(step.set),
 		step.where === undefined
 			? undefined
-			: { where: conditionOf(step.where as Json, value) },
+			: { where: conditionOf(step.where as Json, repository, resolver) },
 	);
 }

@@ -856,7 +856,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type OperationsWithFormulas<Repository extends AnyRepository, Actions extends ResourceAction> = { readonly [Action in Actions]: FormulaOptionsOf<EntityOfRepository<Repository>, Action> extends infer Options ? [ Options ] extends [ never ] ? ResourceUseCases<Repository>[Action] : [ Options ] extends [ UnknownFormulaOptions ] ? LooseUseCase<Repository, IBlueprintCollection> : NamesItsKeys<Options> extends true ? OperationWith<Repository, Action, Options> : LooseUseCase<Repository, OwnerContext<Repository, Options>> : never; };",
   ],
   "(internal) OperatorsOf": [
-    "type OperatorsOf<Value> = [ Value ] extends [ number | bigint ] ? number extends Value ? RepositoryRange<Value> : never : [ Value ] extends [ string ] ? string extends Value ? RepositoryRange<Value> : never : never;",
+    "type OperatorsOf<Value> = [ Value ] extends [ number | bigint ] ? number extends Value ? RepositoryRange<Value> : never : [ Value ] extends [ string ] ? string extends Value ? RepositoryRange<Value | Date> : never : never;",
   ],
   "(internal) OptionValue": [
     "type OptionValue<Spec> = Spec extends { readonly field: infer Field extends BlueprintField; } ? BlueprintInput<{ readonly value: Field; }> extends { readonly value: infer Value; } ? Value : never : never;",
@@ -1001,7 +1001,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type ProviderArgsOf<Fn> = Fn extends (context: never, ...args: infer Args) => unknown ? Readonly<Args> : never;",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
   ],
   "(internal) ProviderDescription": [
     "export type ProviderDescription = { readonly kind: "provider"; readonly name: string; readonly options: ProviderOptions; } | { readonly kind: "opaque"; };",
@@ -4800,7 +4800,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface OperationCallOptions { readonly context?: unknown; readonly principal?: Principal | null; readonly native?: unknown; readonly idempotencyKey?: string; }",
   ],
   "(internal) OperatorsOf": [
-    "type OperatorsOf<Value> = [ Value ] extends [ number | bigint ] ? number extends Value ? RepositoryRange<Value> : never : [ Value ] extends [ string ] ? string extends Value ? RepositoryRange<Value> : never : never;",
+    "type OperatorsOf<Value> = [ Value ] extends [ number | bigint ] ? number extends Value ? RepositoryRange<Value> : never : [ Value ] extends [ string ] ? string extends Value ? RepositoryRange<Value | Date> : never : never;",
   ],
   "(internal) OptionalKeys": [
     "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
@@ -5346,7 +5346,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type PropertyReference = { readonly ref: string; } | PropertyDescription;",
   ],
   "ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
   ],
   "ProviderDescription": [
     "export type ProviderDescription = { readonly kind: "provider"; readonly name: string; readonly options: ProviderOptions; } | { readonly kind: "opaque"; };",
@@ -6190,7 +6190,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface OperationDescriptor { readonly kind: "operation"; readonly version: 1; readonly id: string; readonly command: string; readonly name: string; readonly useCase: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly input: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly context?: AnyBlueprint; readonly errors: readonly AnyExceptionClass[]; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly limits?: readonly UseCaseLimit[]; readonly idempotent?: true; readonly versioned?: true; readonly postOnly?: true; readonly meta: Readonly<Record<string, unknown>>; invoke(input: unknown, options?: OperationCallOptions): Promise<unknown>; }",
   ],
   "(internal) OperatorsOf": [
-    "type OperatorsOf<Value> = [ Value ] extends [ number | bigint ] ? number extends Value ? RepositoryRange<Value> : never : [ Value ] extends [ string ] ? string extends Value ? RepositoryRange<Value> : never : never;",
+    "type OperatorsOf<Value> = [ Value ] extends [ number | bigint ] ? number extends Value ? RepositoryRange<Value> : never : [ Value ] extends [ string ] ? string extends Value ? RepositoryRange<Value | Date> : never : never;",
   ],
   "(internal) OptionValue": [
     "type OptionValue<Spec> = Spec extends { readonly field: infer Field extends BlueprintField; } ? BlueprintInput<{ readonly value: Field; }> extends { readonly value: infer Value; } ? Value : never : never;",
@@ -6256,7 +6256,7 @@ exports[`experimental entry (not contract) 1`] = `
     "interface Props<Input = unknown, Output = Input> { readonly version: 1; readonly vendor: string; readonly validate: (value: unknown) => Result<Output> | Promise<Result<Output>>; readonly types?: Types<Input, Output> | undefined; }",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
   ],
   "(internal) ProviderIncrementOptions": [
     "export interface ProviderIncrementOptions { readonly set?: RepositoryData; readonly create?: RepositoryData; readonly now?: string; }",
@@ -7475,7 +7475,7 @@ exports[`steps entry (not contract) 1`] = `
     "type Operands = readonly [ StepOperand, ...StepOperand[] ];",
   ],
   "(internal) OperatorsOf": [
-    "type OperatorsOf<Value> = [ Value ] extends [ number | bigint ] ? number extends Value ? RepositoryRange<Value> : never : [ Value ] extends [ string ] ? string extends Value ? RepositoryRange<Value> : never : never;",
+    "type OperatorsOf<Value> = [ Value ] extends [ number | bigint ] ? number extends Value ? RepositoryRange<Value> : never : [ Value ] extends [ string ] ? string extends Value ? RepositoryRange<Value | Date> : never : never;",
   ],
   "(internal) OptionalKeys": [
     "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
@@ -7520,7 +7520,7 @@ exports[`steps entry (not contract) 1`] = `
     "interface Props<Input = unknown, Output = Input> { readonly version: 1; readonly vendor: string; readonly validate: (value: unknown) => Result<Output> | Promise<Result<Output>>; readonly types?: Types<Input, Output> | undefined; }",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
   ],
   "(internal) ProviderIncrementOptions": [
     "export interface ProviderIncrementOptions { readonly set?: RepositoryData; readonly create?: RepositoryData; readonly now?: string; }",
@@ -8397,7 +8397,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface OperationDescriptor { readonly kind: "operation"; readonly version: 1; readonly id: string; readonly command: string; readonly name: string; readonly useCase: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly input: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly context?: AnyBlueprint; readonly errors: readonly AnyExceptionClass[]; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly limits?: readonly UseCaseLimit[]; readonly idempotent?: true; readonly versioned?: true; readonly postOnly?: true; readonly meta: Readonly<Record<string, unknown>>; invoke(input: unknown, options?: OperationCallOptions): Promise<unknown>; }",
   ],
   "(internal) OperatorsOf": [
-    "type OperatorsOf<Value> = [ Value ] extends [ number | bigint ] ? number extends Value ? RepositoryRange<Value> : never : [ Value ] extends [ string ] ? string extends Value ? RepositoryRange<Value> : never : never;",
+    "type OperatorsOf<Value> = [ Value ] extends [ number | bigint ] ? number extends Value ? RepositoryRange<Value> : never : [ Value ] extends [ string ] ? string extends Value ? RepositoryRange<Value | Date> : never : never;",
   ],
   "(internal) OptionalKeys": [
     "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
@@ -8466,7 +8466,7 @@ exports[`testing entry (contract) 1`] = `
     "interface Props<Input = unknown, Output = Input> { readonly version: 1; readonly vendor: string; readonly validate: (value: unknown) => Result<Output> | Promise<Result<Output>>; readonly types?: Types<Input, Output> | undefined; }",
   ],
   "(internal) ProviderCapabilities": [
-    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
+    "export interface ProviderCapabilities { readonly operators?: readonly string[]; readonly indexedOperators?: boolean; readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly expiry?: boolean; readonly generatedIds?: true; readonly scopes?: boolean; readonly sequences?: boolean; readonly locks?: boolean; }",
   ],
   "(internal) ProviderDescription": [
     "export type ProviderDescription = { readonly kind: "provider"; readonly name: string; readonly options: ProviderOptions; } | { readonly kind: "opaque"; };",

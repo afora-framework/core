@@ -1341,7 +1341,8 @@ export function dynamoDbProvider(
 	/**
 	 * The declared index that serves `query` (`query.index`), when its GSI
 	 * can: no condition on `id` or a marked unique key (read by key, strongly),
-	 * and a present value by equality for each key of its `where`.
+	 * and a present value by equality for each key of its `where`; or another
+	 * one, ordered by the key `query` asks a range of, when that one cannot.
 	 */
 	function servedBy(
 		context: RepositoryContext,
@@ -1351,8 +1352,29 @@ export function dynamoDbProvider(
 		const where = query.where ?? {};
 		if (where.id !== undefined) return undefined;
 		if (markedKeyOf(context, where) !== undefined) return undefined;
-		const index = layoutOf(context).find((one) => one.name === query.index);
-		if (index === undefined) return undefined;
+		const layout = layoutOf(context);
+		const named = layout.find((one) => one.name === query.index);
+		if (named === undefined) return undefined;
+		const served = servedFrom(context, query, named);
+		if (served !== undefined || query.ranges.size !== 1) return served;
+		// An index chosen by its equality alone does not read the range: one
+		// ordered by its key does.
+		for (const index of layout) {
+			if (index.orderBy === undefined || !query.ranges.has(index.orderBy))
+				continue;
+			const other = servedFrom(context, query, index);
+			if (other !== undefined) return other;
+		}
+		return undefined;
+	}
+
+	/** The read of `query` through `index`, when its GSI can serve it. */
+	function servedFrom(
+		context: RepositoryContext,
+		query: LookupQuery,
+		index: IndexLayout,
+	): Served | undefined {
+		const where = query.where ?? {};
 		const values = index.where.map((key) => where[key]);
 		if (!values.every((value) => isPresent(value) && !isMembership(value)))
 			return undefined;
@@ -2209,6 +2231,7 @@ export function dynamoDbProvider(
 			sequences: true,
 			indexes: gsis !== false,
 			operators: OPERATORS,
+			indexedOperators: true,
 			[EXPECTED_ROW]: true,
 		}),
 

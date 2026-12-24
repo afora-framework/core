@@ -48,7 +48,8 @@ type OperatorsOf<Value> = [Value] extends [number | bigint]
 		: never
 	: [Value] extends [string]
 		? string extends Value
-			? RepositoryRange<Value>
+			? // A date with a time is a text to the types, and its ends may be a `Date`.
+				RepositoryRange<Value | Date>
 			: never
 		: never;
 
@@ -330,6 +331,13 @@ export interface ProviderCapabilities {
 	 * reads them with `parseWhere`, or leaves its rows to `rowMatcherOf`.
 	 */
 	readonly operators?: readonly string[];
+	/**
+	 * Whether it serves those operators only beside `id`, a unique key or an
+	 * index that reads them, and refuses them otherwise: a query with a range
+	 * is then planned on an index ordered by its key, and is a scan without
+	 * one. A provider that filters any row by them leaves it out.
+	 */
+	readonly indexedOperators?: boolean;
 	readonly transactions?: boolean;
 	/** Whether `findMany` honors `after` (`ProviderQuery`), which `findCursor` needs. */
 	readonly keyset?: boolean;

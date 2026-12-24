@@ -148,6 +148,38 @@ describe.each(stores.filter(({ here }) => here))(
 			}
 		});
 
+		test("a repository reads a range by the index ordered by its key, whatever others match (#659)", async () => {
+			const Entries = repositoryOf({
+				entity: Entry,
+				provider: dynamoDbProvider(await make()),
+				actions: ["create", "findMany", "count", "exists", "explain"],
+				indexes: {
+					byKindTitle: { where: ["kind", "title"] },
+					byN: { where: ["kind"], orderBy: "n" },
+				},
+				scans: "reject",
+			});
+			for (const n of [1, 2, 3]) {
+				await Entries.create({ slug: `s${n}`, kind: "k", title: "a", n });
+			}
+			const where = { kind: "k", title: "a", n: { gte: 2 } };
+			expect(await Entries.explain({ where })).toEqual({
+				access: "index",
+				index: "byN",
+			});
+			expect(await Entries.count({ where })).toBe(2);
+			expect(await Entries.exists({ where })).toBe(true);
+			expect(await Entries.findMany({ where })).toHaveLength(2);
+			// What the provider would refuse is a scan, refused before it.
+			const both = { ...where, slug: { gt: "a" } };
+			expect(await Entries.explain({ where: both })).toEqual({
+				access: "scan",
+			});
+			await expect(Entries.count({ where: both })).rejects.toBeInstanceOf(
+				InvalidRepositoryQuery,
+			);
+		});
+
 		test("a repository reads by a range, of an order alone too (#659)", async () => {
 			const Entries = repositoryOf({
 				entity: Entry,
@@ -214,14 +246,15 @@ describe("what a range reads of DynamoDB", () => {
 		]) {
 			for (const query of [
 				{ where: { n: { gt: 1 } } },
-				{ where: { kind: "k", n: { gt: 1 } }, index: "byKind" },
-				{ where: { kind: "k", n: { gt: 1 } }, index: "byTitle" },
+				{
+					where: { kind: "k", at: { gt: "2027-01-01T00:00:00Z" } },
+					index: "byKind",
+				},
 				{ where: { kind: "k", at: { gt: "2027-01-01T00:00:00Z" } } },
 				{
 					where: { kind: "k", n: { gt: 1 }, title: { gt: "a" } },
 					index: "byN",
 				},
-				{ where: { kind: { in: ["k"] }, n: { gt: 1 } }, index: "byN" },
 			] as ProviderQuery[]) {
 				const { client, commands } = recordingClient();
 				const provider = dynamoDbProvider({

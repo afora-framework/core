@@ -72,7 +72,7 @@ import { inMemoryProvider } from "./in-memory";
 import { type IncludeReads, including } from "./include";
 import { markHeld } from "./lock";
 import { patchConditionOf, patchRefusalOf, patchSetOf } from "./patch";
-import { planQuery } from "./plan";
+import { type PlannedRepository, planQuery } from "./plan";
 import { isMissingValue, prepareQuery } from "./query";
 import {
 	assertReferences,
@@ -558,6 +558,18 @@ function assertOperators(
 	});
 }
 
+/** What the planner reads of `context`, whose rows `provider` keeps. */
+const plannedOf = (
+	{ unique, indexes }: RepositoryContext,
+	{ capabilities }: IRepositoryProvider,
+): PlannedRepository => ({
+	unique,
+	...(indexes === undefined ? {} : { indexes }),
+	...(capabilities?.indexedOperators === true
+		? { ranges: capabilities.indexes === false ? "none" : "indexed" }
+		: {}),
+});
+
 /**
  * `query` with the index that serves it, after the scan policy: a scan logs
  * `repository-scan` with `scans: "warn"`, and throws `InvalidRepositoryQuery`
@@ -572,7 +584,10 @@ function planned<Query extends RepositoryQuery>(
 	const state = stateOf(self);
 	const where = parseWhere(self.context.entity, query.where);
 	assertOperators(state.name, self.provider, where);
-	const plan = planQuery(self.context, { where, orderBy });
+	const plan = planQuery(plannedOf(self.context, self.provider), {
+		where,
+		orderBy,
+	});
 	if (plan.access === "scan" && state.scans !== "allow") {
 		const fields = {
 			repository: state.name,
@@ -724,7 +739,10 @@ const explain = action(
 			scope === undefined
 				? where.all
 				: new Map(where.all).set(scope.key, { kind: "equal", value: "" });
-		return planQuery(context, { ...prepared, where: { all } });
+		return planQuery(plannedOf(context, state.provider), {
+			...prepared,
+			where: { all },
+		});
 	},
 );
 

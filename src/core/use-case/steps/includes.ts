@@ -5,13 +5,18 @@ import {
 	includeRefusal,
 	lacksGroups,
 } from "../../repository/include";
-import { findState, type RepositoryState } from "../../repository/state";
+import {
+	boundEntityOf,
+	findState,
+	type RepositoryState,
+} from "../../repository/state";
 import type { AnyUseCaseClass } from "../use-case";
 import type { Step } from "./actions";
 import type { ExpressionPath } from "./expression";
 import { everyStep } from "./nested";
 import { isPlain, isStepName } from "./references";
 import { interpretedStepsOf } from "./run";
+import { resolvedQuery, type WhereResolver } from "./where";
 
 /** Why the `include` of a `find` cannot be, with where in the step it is. */
 export interface IncludeProblem {
@@ -78,13 +83,20 @@ export function includeProblem(
 export function includeOptionsOf(
 	include: unknown,
 	dependencies: Readonly<Record<string, unknown>>,
-	value: (raw: unknown) => unknown,
+	resolver: WhereResolver,
 ): { readonly include: Readonly<Record<string, unknown>> } {
 	return {
 		include: Object.fromEntries(
 			Object.entries(include as object).map(([name, options]) => [
 				name,
-				{ ...(value(options) as object), repository: dependencies[name] },
+				{
+					...(resolvedQuery(
+						boundEntityOf(dependencies[name]),
+						options,
+						resolver,
+					) as object),
+					repository: dependencies[name],
+				},
 			]),
 		),
 	};

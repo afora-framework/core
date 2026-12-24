@@ -10,7 +10,9 @@
 - `where` takes a range on a key that has an order: `{ where: { createdAt: { gte: from, lt: to } } }`, with `gt`, `gte`, `lt` and `lte`, on `findMany`, `findPage`, `findCursor`, `forEachPage`, `count`, `exists`, `explain` and the `where` of an `include`. Numbers compare by value, texts by code point and dates with a time in the form afora writes. A missing value is in no range, and an end that is `undefined` or `null` matches nothing. A key without an order (a boolean, an enum, an object), a sensitive key and an end of another type throw `InvalidRepositoryQuery` before anything is read. A date with a time that was stored in another form than UTC with milliseconds is ordered by its text: see [Ranges](docs/repositories.md#ranges) (#659).
 - An index serves a range of its `orderBy`, and may have an empty `where` for ranges alone: `{ where: [], orderBy: "createdAt" }` (#659).
 - A provider lists the operators it serves in `capabilities.operators`, and the repository refuses the others before it calls it, so a provider written for an earlier version keeps its contract. `providerContract` checks the four when they are listed. `@afora/core/adapters` exports `parseWhere`, `rowMatcherOf` and `orderKindOf` for providers, experimental, and `selectRows` takes the entity as its last parameter (#659).
-- `{ in: "text" }`, with something else than a list, and an object with unknown names on a key that holds a scalar throw `InvalidRepositoryQuery`; `{ in: undefined }` matches nothing (#659).
+- `{ in: "text" }`, with something else than a list, and an object that is no operator, `{}` included, on a key that holds a scalar throw `InvalidRepositoryQuery`; `{ in: undefined }` matches nothing (#659).
+- In the steps of a use case only the operators written in the step are operators: a reference or an `{ expr }` that gives an object for a key that holds a scalar, or an end that does not fit, is invalid input (a 400). `{ in: [...] }` from a reference is still a list. Outside of steps, never pass an unvalidated object to `where` (#659).
+- `capabilities.indexedOperators` says that a provider reads a range only through an index ordered by its key, as `@afora/dynamodb` does: queries are planned on such an index, and `explain` and `scans: "reject"` agree with the provider (#659).
 
 ### Standard use cases
 
@@ -18,7 +20,7 @@
 
 ### `afora.json`
 
-- The `where` of a `find` step takes ranges, and the standard `list` takes `filter`. `validateSpec` checks the key, the operator and the ends (`invalid_where`, `type_mismatch`), and `specWarnings` tells an end that is an optional key of the input, which matches nothing when it is left out (`optional_bound`) (#659).
+- The `where` of a `find` step takes ranges, and the standard `list` takes `filter`. `validateSpec` checks the key, the operator and the ends (`invalid_where`, `type_mismatch`), and `specWarnings` tells an end that is an optional key of the input, which matches nothing when it is left out (`optional_bound`) (#659). A `json` of the input, or something inside one, given for a key that holds scalars is a `type_mismatch`: declare the input with the type of the key.
 
 ### Events
 

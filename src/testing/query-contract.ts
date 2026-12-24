@@ -271,6 +271,32 @@ export function rangeCases(kit: QueryCases): void {
 		},
 	);
 
+	ranged(
+		"an index of more keys that does not order the range gives way to one that does",
+		async (provider) => {
+			const context = {
+				...orderedContextOf(),
+				indexes: {
+					byBoth: { where: ["group", "name"] },
+					byN: { where: ["group"], orderBy: "n" },
+				},
+			} as RepositoryContext;
+			const rows = [1, 2, 3].map((n) => row({ group: 1, name: "a", n }));
+			for (const data of [...rows, row({ group: 1, name: "b", n: 3 })]) {
+				await provider.insert(context, data);
+			}
+			const where = { group: 1, name: "a", n: { gte: 2 } };
+			for (const index of ["byBoth", "byN"]) {
+				const query = { where, index };
+				expect(await provider.count(context, query)).toBe(2);
+				expect((await provider.findOne(context, query))?.name).toBe("a");
+				expect(ids(await provider.findMany(context, query)).sort()).toEqual(
+					ids(rows.slice(1)).sort(),
+				);
+			}
+		},
+	);
+
 	it("a range no index serves is refused, or gives its rows (#659)", async () => {
 		const provider = await makeProvider();
 		if (!RANGES.every((operator) => kit.serves(provider, operator))) return;
