@@ -112,6 +112,7 @@ const ENTITY_KEYS: Readonly<Record<string, readonly string[]>> = {
 	changeEmail: ["id", "email"],
 	apiKeyCreate: ["scopes", "expiresAt"],
 	apiKeyRevoke: ["id"],
+	sessionRevoke: ["id"],
 };
 
 /**

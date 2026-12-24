@@ -26,7 +26,6 @@ import {
 	type RunOptions,
 	recordVerifier,
 	refuseIdempotent,
-	sessionsOf,
 	signedInOf,
 	tokensOf,
 } from "./auth";
@@ -48,6 +47,8 @@ import {
 	timeOf,
 	usedOnce,
 } from "./sent-link";
+import { deviceOf } from "./session-device";
+import { sessionsOf } from "./session-store";
 import {
 	checkOptions,
 	distinct,
@@ -458,6 +459,7 @@ export const emailLinkFinish = useCasePluginOf<
 			"links",
 			"token",
 			"sessions",
+			"device",
 			"create",
 			"verified",
 		]);
@@ -480,7 +482,8 @@ export const emailLinkFinish = useCasePluginOf<
 			"invalid",
 			UseCaseInvalidCredentials,
 		);
-		const signedIn = signedInOf(target, options, tokens, sessions);
+		const device = deviceOf(target, options, sessions);
+		const signedIn = signedInOf(target, options, tokens, sessions, device);
 
 		/** Uses the link of `token` once and gives its email; `undefined` for any refusal. */
 		const useLink = async (
@@ -559,6 +562,7 @@ export const emailLinkFinish = useCasePluginOf<
 				})),
 			),
 			response: signedIn.response,
+			...attemptsContextOf(device),
 			dependencies: {
 				repository: target.repository,
 				links,

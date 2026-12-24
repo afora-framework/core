@@ -98,7 +98,7 @@ const CODE_TEXT =
 	"Your code to confirm this email address:\n\n{code}\n\nIt works once, for a short time. If you did not ask for it, ignore this message, and give the code to nobody.";
 const NOTICE_SUBJECT = "A change of your email address was asked for";
 const NOTICE_TEXT =
-	"Someone signed in to your account asked to change its email address. Nothing changes until the new address is confirmed. If it was not you, change your password now: it cancels the change.";
+	"Someone signed in to your account asked to change its email address. Nothing changes until the new address is confirmed. If it was not you, change your password now, or reset it by email: either one cancels the change.";
 
 /** What a link is for: the email an account has, or the one it moves to. */
 const purposesOf = ({ entityName }: UseCaseTargetInfo) => ({
@@ -635,6 +635,11 @@ export const changeEmail = useCasePluginOf<"changeEmail", ChangeEmailMaker>(
 				LONGEST_CHANGE_LIFE,
 			);
 			const owner = ownerOf(target, options);
+			if (owner === undefined) {
+				return target.unavailable(
+					'the wrong passwords are counted by account, and the id of the account comes from the input: it needs the option owner (owner: { key: "id", context }), or anyone could use up the attempts of someone else',
+				);
+			}
 			const meta = metaOf(target, options, "ChangeEmail");
 			const attempts = attemptsOf(target, options, meta.name as string);
 			// The job may send a code, and what it sends is not known here.
@@ -645,14 +650,14 @@ export const changeEmail = useCasePluginOf<"changeEmail", ChangeEmailMaker>(
 				{ max, window },
 				meta.name as string,
 			);
-			if (owner && Object.hasOwn(attempts.context, owner.context)) {
+			if (Object.hasOwn(attempts.context, owner.context)) {
 				target.unavailable(
 					`attempts.by names "context.${owner.context}", which the option owner reads as an id: count by the address of the caller`,
 				);
 			}
 			const context = {
 				...attempts.context,
-				...(owner ? { [owner.context]: owner.field } : {}),
+				[owner.context]: owner.field,
 			};
 			const notFound = errorOf(
 				target,
@@ -668,9 +673,7 @@ export const changeEmail = useCasePluginOf<"changeEmail", ChangeEmailMaker>(
 			);
 			return {
 				...meta,
-				...(Object.keys(context).length === 0
-					? {}
-					: { context: fields(() => context) }),
+				context: fields(() => context),
 				postOnly: true,
 				route: postRouteOf(
 					target,

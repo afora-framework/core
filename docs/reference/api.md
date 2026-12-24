@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 671 exports.
+Tier: stable. 672 exports.
 
 ### Access
 
@@ -1148,7 +1148,8 @@ scope the `access` of the operation asks for (`details.reason` is
 in, or a use case it runs would work in another one than the one checked
 (`"tenant"`), or is not the owner (`"owner"`), or
 nothing says whose count a `limits` of the operation is (`"limit"`), or is
-an API key that asks for another one (`"apiKey"`). A 403.
+an API key that asks for another one, or for the sessions of a person
+(`"apiKey"`), or calls with no session to keep (`"session"`). A 403.
 
 ### GetMaker
 
@@ -3313,6 +3314,15 @@ descriptors.
 
 The built-in stages by name; adapters add their own with `stageCatalogOf`.
 
+### StdTokenOptions
+
+*interface* · tier: stable · `import type { StdTokenOptions } from "@afora/core"`
+
+The tokens `login` and `refresh` issue: the options of `jwtOf`, plus what
+a token says of the entity. JSON, so it lives in an `afora.json`: the
+secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
+Experimental: it may change in any release.
+
 ### StdUseCaseContext
 
 *interface* · tier: stable · `import type { StdUseCaseContext } from "@afora/core"`
@@ -3348,6 +3358,7 @@ pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
+`sessionList`, `sessionRevoke` and `sessionRevokeAll` for the sessions of the caller;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
 email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
 for a password that was forgotten; `emailVerifyStart`, `emailVerifySend`,
@@ -7993,14 +8004,15 @@ The standard formulas, which `formulas` of `entityOf` picks from, as
 The standard formulas, by name: a written interface, so that one costs a
 type check only when it is used.
 
-### StdTokenOptions
+### StdSessionDevice
 
-*interface* · tier: experimental · `import type { StdTokenOptions } from "@afora/core/experimental"`
+*interface* · tier: experimental · `import type { StdSessionDevice } from "@afora/core/experimental"`
 
-The tokens `login` and `refresh` issue: the options of `jwtOf`, plus what
-a token says of the entity. JSON, so it lives in an `afora.json`: the
-secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
-Experimental: it may change in any release.
+What a session keeps of the request that opened it, each from the context
+key that holds it (`"context.userAgent"`), which the sink fills: the user
+agent, 200 characters at most, and the address, 64 at most, with no control
+character. It is what the request said: show it as text, and decide nothing
+on it. The entity of the sessions needs the `sessionDevice` record plugin.
 
 ### StepCatch
 

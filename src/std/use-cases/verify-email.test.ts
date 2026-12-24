@@ -217,10 +217,12 @@ function build(
 				name: "ChangeByCode",
 				job: "sendCode",
 				attempts: changes,
+				owner: { key: "id", context: "userId" },
 			}),
 			changePassword: ctx.changePassword(Users, {
 				token: { versionFrom: "sessionVersion" },
 				attempts: { max: 3, window: { minutes: 15 } },
+				owner: { key: "id", context: "userId" },
 			}),
 			reset: ctx.passwordResetStart(Users, { job: "sendReset", attempts }),
 			resetFinish: ctx.passwordResetFinish(Users, {
@@ -295,18 +297,18 @@ function build(
 					access.run(
 						"changeByCode",
 						{ id, email, currentPassword: PASSWORD },
-						{ context },
+						{ context: { ...context, userId: id } },
 					),
 				)
 			).find((message) => message.to === email),
 		);
 	const changePassword = (id: string, currentPassword = PASSWORD) =>
 		done(
-			access.run("changePassword", {
-				id,
-				currentPassword,
-				password: "Outr4!senha",
-			}),
+			access.run(
+				"changePassword",
+				{ id, currentPassword, password: "Outr4!senha" },
+				{ context: { userId: id } },
+			),
 		);
 	const change = (id: string, email: string, currentPassword = PASSWORD) =>
 		access.run(
@@ -843,6 +845,7 @@ describe("changeEmail", () => {
 				ctx.changeEmail(Users, {
 					job: "send",
 					attempts: { ...given, by: "email" },
+					owner: { key: "id", context: "userId" },
 				}),
 			).toThrow("a max of 10 at most in a window of 15 minutes at least");
 		}
@@ -900,10 +903,56 @@ describe("changePassword with attempts", () => {
 		for (const attempts of [{ max: 0 }, { by: "email" }]) {
 			expect(() =>
 				ctx.changePassword(Users, {
+					owner: { key: "id", context: "userId" },
 					attempts: { max: 3, window: { minutes: 15 }, ...attempts } as never,
 				}),
 			).toThrow("option attempts");
 		}
+	});
+});
+
+describe("whose attempts are counted", () => {
+	test("changeEmail, and changePassword with attempts, need owner: the id comes from the input (#669)", () => {
+		const { Users } = build();
+		const window = { minutes: 15 };
+		expect(() =>
+			ctx.changeEmail(Users, {
+				job: "send",
+				attempts: { max: 3, window, by: "email" },
+			} as never),
+		).toThrow("option owner");
+		expect(() =>
+			ctx.changePassword(Users, { attempts: { max: 3, window } }),
+		).toThrow("option owner");
+		expect(() => ctx.changePassword(Users)).not.toThrow();
+	});
+
+	test("nobody else can use up the attempts of an account (#669)", async () => {
+		const { access, signUp, changePassword } = build();
+		const { id } = await signUp("ana@x.dev");
+		const eva = await signUp("eva@x.dev");
+		for (let tries = 0; tries < 5; tries++) {
+			expect(
+				await access
+					.run(
+						"changePassword",
+						{ id, currentPassword: "wrong", password: "Outr4!senha" },
+						{ context: { userId: eva.id } },
+					)
+					.then(() => "done", nameOf),
+			).toBe("UseCaseEntityNotFound");
+		}
+		expect(await changePassword(id)).toBe("done");
+	});
+
+	test("the notice names both ways to cancel a change (#669)", async () => {
+		const { signUp, sentBy, change } = build();
+		const { id } = await signUp("ana@x.dev");
+		const notice = (await sentBy(change(id, "new@x.dev"))).find(
+			({ to }) => to === "ana@x.dev",
+		);
+		expect(notice?.text).toContain("change your password now");
+		expect(notice?.text).toContain("reset it by email");
 	});
 });
 

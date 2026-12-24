@@ -169,14 +169,21 @@ const spec: Spec = {
 		ChangeByCode: {
 			generic: "changeEmail",
 			repository: "Users",
-			options: { job: "sendCode", attempts },
-			access: { public: true },
+			options: {
+				job: "sendCode",
+				attempts,
+				owner: { key: "id", context: "userId" },
+			},
+			access: { context: { userId: "subject" } },
 		},
 		ChangePassword: {
 			generic: "changePassword",
 			repository: "Users",
-			options: { attempts: { max: 5, window: { minutes: 15 } } },
-			access: { public: true },
+			options: {
+				owner: { key: "id", context: "userId" },
+				attempts: { max: 5, window: { minutes: 15 } },
+			},
+			access: { context: { userId: "subject" } },
 		},
 		Pay: {
 			input: { fields: { amount: "integer" } },
@@ -526,7 +533,7 @@ export const mail = () => ({
 		await Entrance.run(
 			"changeByCode",
 			{ id: item.id, email: "bia@x.dev", currentPassword: password },
-			{ context: { address: "10.0.0.2" } },
+			{ context: { address: "10.0.0.2", userId: item.id } },
 		);
 		await App.deliveries.drain();
 		const moves = outbox
