@@ -1048,10 +1048,10 @@ async function foldedStatementsOf(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
 	context: RepositoryContext,
-): Promise<string[]> {
+): Promise<{ readonly columns: string[]; readonly indexes: string[] }> {
 	const table = tableOf(settings, context);
 	const folded = Object.values(foldedOfTable(settings, context, table));
-	if (folded.length === 0) return [];
+	if (folded.length === 0) return { columns: [], indexes: [] };
 	const postgres = isPostgres(table);
 	const name = getTableName(table);
 	const existing = new Set(
@@ -1059,7 +1059,7 @@ async function foldedStatementsOf(
 			foldOf(each, postgres),
 		),
 	);
-	if (existing.size === 0) return [];
+	if (existing.size === 0) return { columns: [], indexes: [] };
 	const { dialect } = settings;
 	const columns = folded
 		.map(({ column }) => columnNameOf(column, dialect))
@@ -1078,7 +1078,10 @@ async function foldedStatementsOf(
 			(index) => !has.has(foldOf(index, postgres)),
 		),
 	);
-	return [...columns, ...indexStatementsOf(table, indexes, dialect, postgres)];
+	return {
+		columns,
+		indexes: indexStatementsOf(table, indexes, dialect, postgres),
+	};
 }
 
 /**
@@ -1111,7 +1114,8 @@ export function evolutionOf(
 				const { tables } = await lackingOf(settings, db, roots, new Set());
 				if (tables.length > 0) return true;
 			}
-			return (await foldedStatementsOf(settings, db, context)).length > 0;
+			const folded = await foldedStatementsOf(settings, db, context);
+			return folded.columns.length > 0 || folded.indexes.length > 0;
 		});
 		if (lacking) recorded.add(entity);
 		return lacking;
@@ -1354,12 +1358,15 @@ function migrateOf(
 			undone.push(...changes.undone);
 			for (const each of changes.created) indexed.add(each);
 		}
-		if (!fresh.has(label))
-			statements.push(
-				...(await shielded(context.name, "migrate", () =>
-					foldedStatementsOf(settings, db, context),
-				)),
+		// The indexes over the folded text, which take as long as the table is big.
+		const slow: string[] = [];
+		if (!fresh.has(label)) {
+			const folded = await shielded(context.name, "migrate", () =>
+				foldedStatementsOf(settings, db, context),
 			);
+			statements.push(...folded.columns);
+			slow.push(...folded.indexes);
+		}
 		const result = (deferred: boolean): MigrationResult =>
 			deferred || undone.length > 0
 				? {
@@ -1368,10 +1375,14 @@ function migrateOf(
 					}
 				: undefined;
 		if (migrations === "apply") {
-			if (statements.length > 0)
-				await apply(context.name, db, statements, postgres);
+			// Apart: a new column locks its table, for reads too, until its
+			// transaction ends. A run stopped between the two brings the indexes
+			// the next time, as the database lacks them.
+			for (const each of [statements, slow])
+				if (each.length > 0) await apply(context.name, db, each, postgres);
 			return result(false);
 		}
+		statements.push(...slow);
 		if (statements.length === 0) {
 			// Its table is in the file already, for the foreign key of another.
 			if (existing.length === 0) return result(true);

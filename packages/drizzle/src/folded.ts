@@ -165,7 +165,8 @@ type Executor = any;
 /**
  * Refuses a search of the folded text of `keys` while the table of `context`
  * has a row with a value and none: the search would miss it without a word.
- * Once none is found the key is not looked at again, as every write keeps it.
+ * Once none is found the key is not looked at again, as every write keeps it;
+ * unless it was found in a `transaction`, which may roll back what filled it.
  */
 export async function assertFilled(
 	filled: WeakMap<object, Set<string>>,
@@ -173,6 +174,7 @@ export async function assertFilled(
 	context: RepositoryContext,
 	{ table, columns, folded }: Mapping,
 	keys: ReadonlySet<string>,
+	transaction: boolean,
 ): Promise<void> {
 	if (keys.size === 0) return;
 	const known = filled.get(table) ?? new Set();
@@ -193,7 +195,7 @@ export async function assertFilled(
 				},
 			});
 		}
-		known.add(key);
+		if (!transaction) known.add(key);
 	}
 }
 
@@ -292,6 +294,23 @@ export async function fillFolded(
 			}),
 		);
 	const write = (row: Record<string, unknown>, changes: object) =>
+		written(row, changes).catch((error: unknown) => {
+			// Postgres: the entry is too long for an index.
+			if (
+				(error as { details?: { code?: unknown } })?.details?.code !== "54000"
+			)
+				throw error;
+			const names = keys
+				.filter(({ property }) => Object.hasOwn(changes, property))
+				.map(({ name }) => `"${name}"`);
+			throw new InvalidRepositoryDeclaration({
+				source: context.name,
+				details: {
+					reason: `The folded text of the row "${String(row.id)}" (${names.join(", ")}) is too long for an index of the table "${getTableName(table)}", about 2,700 bytes on Postgres: shorten it, or drop the index with startsWith, then run app.migrate again.`,
+				},
+			});
+		});
+	const written = (row: Record<string, unknown>, changes: object) =>
 		run(
 			async (exec) =>
 				(

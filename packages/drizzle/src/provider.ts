@@ -1094,6 +1094,8 @@ function providerOver(
 		/** Runs an insert that needs the connection of the scope for itself; `guard` where none does. */
 		alone?: Guard;
 		transaction: IRepositoryProvider["transaction"];
+		/** Whether the operation that asks runs in a transaction. */
+		inTransaction: () => boolean;
 	},
 ): Over {
 	const select = async (
@@ -1109,7 +1111,14 @@ function providerOver(
 			whereOf(mapping, context, query, searched),
 			keysetOf(mapping, query),
 		);
-		await assertFilled(settings.filled, exec, context, mapping, searched);
+		await assertFilled(
+			settings.filled,
+			exec,
+			context,
+			mapping,
+			searched,
+			hooks.inTransaction(),
+		);
 		const order = orderOf(mapping, query);
 		if (query.group?.count) {
 			const by = columnOf(mapping, query.group.key);
@@ -1434,7 +1443,14 @@ function providerOver(
 					{ ...query, limit: undefined },
 					searched,
 				);
-				await assertFilled(settings.filled, exec, context, mapping, searched);
+				await assertFilled(
+					settings.filled,
+					exec,
+					context,
+					mapping,
+					searched,
+					hooks.inTransaction(),
+				);
 				const [found] = await exec
 					.select({ total: sql<number>`count(*)` })
 					.from(mapping.table)
@@ -2011,6 +2027,7 @@ function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
 	return providerOver(settings, scope.connection.exec, {
 		guard: inTurnOf("share"),
 		alone: inTurnOf("alone"),
+		inTransaction: () => true,
 		transaction: async (run) => {
 			const at = innermost(scope);
 			assertOpen(at);
@@ -2059,6 +2076,7 @@ function singleConnection(
 				? turns.share(() => work(db))
 				: runAt(at, "share", () => work(db));
 		},
+		inTransaction: () => isTransaction(db) || joined() !== undefined,
 		transaction: async <Result>(
 			run: (provider: IRepositoryProvider) => Promise<Result>,
 			options?: { readonly [HELD_ROW]?: boolean },
@@ -2081,6 +2099,10 @@ function singleConnection(
 		},
 	};
 }
+
+/** Whether the application gave a transaction of its own as the `db`. */
+const isTransaction = (db: Executor): boolean =>
+	typeof db.rollback === "function";
 
 function isSyncSqlite(db: Executor): boolean {
 	return db.resultKind === "sync";
@@ -2141,6 +2163,7 @@ export function drizzleProvider(
 		single?.provider ??
 		providerOver(settings, db, {
 			guard: (work) => work(db),
+			inTransaction: () => isTransaction(db),
 			transaction:
 				transactions === "eager"
 					? eager
