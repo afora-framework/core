@@ -7177,7 +7177,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 168 exports.
+Tier: experimental (may change in any release). 175 exports.
 
 ### AccountEmailNotSent
 
@@ -7409,9 +7409,11 @@ What a formula reads of a key of the entity it is applied to: never its values.
 
 ### FormulaOptionSpec
 
-*interface* · tier: experimental · `import type { FormulaOptionSpec } from "@afora/core/experimental"`
+*type* · tier: experimental · `import type { FormulaOptionSpec } from "@afora/core/experimental"`
 
-An option of a formula: a value of `field`.
+An option of a formula: a value of `field`, or the name of a key of the
+entity (`"key"`), or of several (`"keys"`), of one of `kinds`. The keys are
+those of the entity itself, not those its plugins add.
 
 ### FormulaOptionSpecs
 
@@ -7461,6 +7463,33 @@ Where a resource serves the use cases of the formulas of its entity.
 *interface* · tier: experimental · `import type { FormulaPlan } from "@afora/core/experimental"`
 
 What the formulas of an entity give it, in the order it lists them.
+
+### FormulaRequirement
+
+*type* · tier: experimental · `import type { FormulaRequirement } from "@afora/core/experimental"`
+
+What an entity lacks of what a formula requires.
+
+### FormulaRequirementMissing
+
+*const* · tier: experimental · `import { FormulaRequirementMissing } from "@afora/core/experimental"`
+
+An entity lacks what a formula it lists `requires`: `requirement` is the key,
+the record plugin or the unique key, or what its repository has to do.
+`source` is the entity, or the repository.
+
+### FormulaRequirements
+
+*interface* · tier: experimental · `import type { FormulaRequirements } from "@afora/core/experimental"`
+
+What an entity must have for a formula to be applied to it.
+
+### FormulaSensitiveKey
+
+*const* · tier: experimental · `import { FormulaSensitiveKey } from "@afora/core/experimental"`
+
+A formula uses a sensitive key of the entity, and does not say why in its
+`sensitive`: `key` is the key, `where` what uses it, and `source` the entity.
 
 ### FormulaSettings
 
@@ -7652,6 +7681,14 @@ What {@link limitCounterContract} takes besides the counter.
 *interface* · tier: experimental · `import type { MemoryCounterOptions } from "@afora/core/experimental"`
 
 What {@link memoryCounter} takes.
+
+### OpaqueFormulaKey
+
+*const* · tier: experimental · `import { OpaqueFormulaKey } from "@afora/core/experimental"`
+
+A formula reads the kind of a key that is not known, that of an opaque
+property of a spec: what it gives could differ from what the application
+has. `source` is the entity.
 
 ### OutboxEventsOptions
 
@@ -8125,6 +8162,14 @@ mcpTools({}, { authenticator: keys.authenticator({ otherwise: jwt.authenticator(
 A key is read on each call, so one that was revoked stops at once. Throws
 `InvalidOutputStage` for a repository it cannot read keys from.
 
+### checkRepositoryRequirements
+
+*function* · tier: experimental · `import { checkRepositoryRequirements } from "@afora/core/experimental"`
+
+Refuses the repository `source` of an entity whose formulas, those of
+`plan`, require of it what it has not: rows told apart by tenant, or a
+`delete` that keeps them.
+
 ### checkedUseCase
 
 *function* · tier: experimental · `import { checkedUseCase } from "@afora/core/experimental"`
@@ -8292,6 +8337,14 @@ each count on their own, so give them a shared counter instead.
 
 **Throws** {TypeError} when `maxKeys` is not a whole number above 0.
 
+### opaqueFormulaKey
+
+*function* · tier: experimental · `import { opaqueFormulaKey } from "@afora/core/experimental"`
+
+Says that the kind of a key of `Property` is not known, as that of an opaque
+property in a spec: a formula that reads it is refused, since what it gives
+could differ from what the application has.
+
 ### operationNamesOf
 
 *function* · tier: experimental · `import { operationNamesOf } from "@afora/core/experimental"`
@@ -8325,9 +8378,11 @@ so it stores nothing.
 
 Places the use cases and the operations of `plan` in a resource: their
 routes under its path, and their access. The entry of the resource for an
-operation wins over that of the formula; one declaration for all of them
-that differs from that of the formula is refused, since either could let in
-who the other does not.
+operation wins over that of any formula, and that a use case has of its own
+over the one its formula gives the operation it is made as. One declaration
+for all of them that differs from that of a formula is refused, and so are
+two formulas that differ, over an operation or a use case made as it, since
+either could let in who the other does not.
 
 ### recentTracer
 
