@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The `guarantees` of a change have the life of the link and the `attempts` of `passwordResetStart`, and `afora_docs` has the card `password-reset` (#666).
+- `access.verified` and `verified` of `login` are in the `guarantees` of a change, with the life of the links of a verification, and `afora_docs` has the card `verified-email` (#667).
+- `mcpTools` refuses `auth.verified`: say `emailVerified` of the caller in an `authenticator` (#667).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

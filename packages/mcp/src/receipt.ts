@@ -253,6 +253,9 @@ const OWNERLESS = new Set([
 	"passwordResetStart",
 	"passwordResetSend",
 	"passwordResetFinish",
+	"emailVerifyStart",
+	"emailVerifySend",
+	"emailVerifyFinish",
 	// Who calls is read in the members of the team, or in the accounts.
 	"teamCreate",
 	"teamInvite",

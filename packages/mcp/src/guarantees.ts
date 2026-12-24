@@ -548,6 +548,9 @@ function accessLines(name: string, access: unknown): string[] {
 		...(isObject(access.tenant)
 			? [`access: ${name} in the tenant ${access.tenant.context}`]
 			: []),
+		...(access.verified === true
+			? [`access: ${name} needs a verified email`]
+			: []),
 	];
 }
 
@@ -563,6 +566,9 @@ function ownerLines(name: string, { options }: Json): string[] {
 function signInLines(name: string, { generic, options }: Json): string[] {
 	if (typeof generic !== "string" || !isObject(options)) return [];
 	return [
+		...(generic === "login" && options.verified === true
+			? [`session: ${name} needs a verified email`]
+			: []),
 		...(typeof options.verified === "string"
 			? [`owner: ${name} needs an email proven in ${options.verified}`]
 			: []),
@@ -617,6 +623,23 @@ function livesOf(name: string, { generic, options }: Json): [string, number][] {
 		return life(
 			"a link",
 			given.expiresIn === undefined ? DEFAULT_LIFE : secondsOf(given.expiresIn),
+		);
+	}
+	const verifies: Readonly<Record<string, [unknown, number]>> = {
+		emailVerifyStart: [given.expiresIn, 86_400],
+		changeEmail: [given.expiresIn, 3_600],
+		...(isObject(given.verify)
+			? { register: [given.verify.expiresIn, 86_400] }
+			: {}),
+	};
+	const verify = Object.hasOwn(verifies, generic as string)
+		? verifies[generic as string]
+		: undefined;
+	if (verify !== undefined) {
+		const [expiresIn, usual] = verify;
+		return life(
+			"a link",
+			expiresIn === undefined ? usual : secondsOf(expiresIn),
 		);
 	}
 	if (generic === "teamInvite") {

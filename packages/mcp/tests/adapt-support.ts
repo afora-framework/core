@@ -177,6 +177,15 @@ export const SYNTHETIC: readonly { name: string; spec: Spec }[] = [
 		}),
 	},
 	{
+		name: "a verifiable email, with nothing that proves it yet",
+		spec: shop((spec) => {
+			spec.entities.User = {
+				fields: { name: "text" },
+				plugins: ["authenticatable", "verifiable"],
+			};
+		}),
+	},
+	{
 		name: "an auth of its own",
 		spec: shop((spec) => {
 			spec.entities.Badge = {

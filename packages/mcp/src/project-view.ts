@@ -267,6 +267,7 @@ function accessText(access: Json | undefined): string {
 		parts.push(`tenant: ${String(access.tenant.context)}`);
 	if (isObject(access.owner))
 		parts.push(`owner: ${String(access.owner.input)}`);
+	if (access.verified === true) parts.push("verified email");
 	return parts.join("; ");
 }
 
