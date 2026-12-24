@@ -228,23 +228,41 @@ describe("afora_spec_read { derived: true }", () => {
 		expect(read(dir)).toEqual(bare());
 	});
 
-	test("gives what formulas give apart, and a spec that can be written back (#652)", async () => {
-		const written = {
-			version: 1,
-			name: "blog",
-			provider: "inMemory",
-			entities: {
-				Post: { fields: { title: "string" }, formulas: ["publishable"] },
-			},
-			repositories: { Posts: { entity: "Post" } },
-			commands: {
-				Blog: {
-					resources: {
-						Posts: { path: "/posts", actions: [], access: { public: true } },
-					},
+	const written = {
+		version: 1,
+		name: "blog",
+		provider: "inMemory",
+		entities: {
+			Post: { fields: { title: "string" }, formulas: ["publishable"] },
+		},
+		repositories: { Posts: { entity: "Post" } },
+		commands: {
+			Blog: {
+				resources: {
+					Posts: { path: "/posts", actions: [], access: { public: true } },
 				},
 			},
-		};
+		},
+	};
+
+	test("with about, gives a part that can be written back (#652)", async () => {
+		const { client } = await setup({ "afora.json": written });
+		const { data } = await client.call("afora_spec_read", { about: "Blog" });
+		expect(data.spec.commands).toEqual(written.commands);
+		expect(data.spec.entities ?? {}).not.toHaveProperty("Post.plugins");
+		expect(data.spec).not.toHaveProperty("useCases");
+		expect(data.given).toContain("commands.Blog.useCases.publish");
+		expect(data.derived ?? []).not.toContain("commands.Blog.useCases.publish");
+		const post = await client.call("afora_spec_read", { about: "Post" });
+		expect(post.data.spec.entities.Post).toEqual(written.entities.Post);
+		// One a formula gives is told, and is not of the spec to write.
+		const made = await client.call("afora_spec_read", { about: "PublishPost" });
+		expect(made.data.spec).not.toHaveProperty("useCases");
+		expect(made.data.value).toMatchObject({ generic: "publish" });
+		expect(made.data.given).toContain("useCases.PublishPost");
+	});
+
+	test("gives what formulas give apart, and a spec that can be written back (#652)", async () => {
 		const { client } = await setup({ "afora.json": written });
 		const { data } = await client.call("afora_spec_read", { derived: true });
 		expect(data.valid).toBe(true);

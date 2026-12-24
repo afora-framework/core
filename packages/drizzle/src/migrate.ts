@@ -244,7 +244,11 @@ function uniqueKeysOf(
 	const kept: string[] = [];
 	const isOn = (index: TableIndex, columns: readonly string[]) =>
 		index.columns.length === columns.length &&
-		columns.every((column) => index.columns.includes(column));
+		columns.every((column) =>
+			index.columns.some(
+				(each) => each !== null && fold(each) === fold(column),
+			),
+		);
 	return {
 		created,
 		kept,
@@ -281,7 +285,7 @@ function uniqueKeysOf(
 				if (
 					index.partial ||
 					index.kind === "inline" ||
-					(!named && !index.name.endsWith("_unique"))
+					(!named && !fold(index.name).endsWith("_unique"))
 				) {
 					kept.push(index.name);
 					return true;
@@ -298,7 +302,9 @@ function uniqueKeysOf(
 		rename(from, to) {
 			indexes = indexes.map((index) => ({
 				...index,
-				columns: index.columns.map((column) => (column === from ? to : column)),
+				columns: index.columns.map((column) =>
+					column !== null && fold(column) === fold(from) ? to : column,
+				),
 			}));
 		},
 	};
@@ -327,7 +333,9 @@ function uniqueKeysOf(
 function migrationOf(input: MigrationInput): Migration {
 	const { columns, dialect, plan, postgres, scope } = input;
 	const table = quote(input.table);
-	const existing = new Set(input.existing);
+	const fold = (name: string) => foldOf(name, postgres);
+	/** The columns of the table: their names in it, by the name as compared. */
+	const existing = new Map(input.existing.map((name) => [fold(name), name]));
 	const statements: string[] = [];
 	const notes: string[] = [];
 	const undone: string[] = [];
@@ -341,7 +349,7 @@ function migrationOf(input: MigrationInput): Migration {
 		undone.push(note);
 	};
 	const names = columnNamesOf(columns, dialect, postgres);
-	const inUse = new Set([...names.values()].map((n) => foldOf(n, postgres)));
+	const inUse = new Set([...names.values()].map(fold));
 	/** The names the column of a key no longer in the Drizzle table may have. */
 	const formerNamesOf = (key: string): string[] => {
 		const cased = dialect.casing?.convert?.(key) ?? key;
@@ -354,10 +362,12 @@ function migrationOf(input: MigrationInput): Migration {
 		];
 	};
 	/** The column such a key left in the table, unless another key uses it. */
-	const formerOf = (key: string): string | undefined =>
-		formerNamesOf(key).find(
-			(name) => existing.has(name) && !inUse.has(foldOf(name, postgres)),
-		);
+	const formerOf = (key: string): string | undefined => {
+		const found = formerNamesOf(key)
+			.map(fold)
+			.find((name) => existing.has(name) && !inUse.has(name));
+		return found === undefined ? undefined : existing.get(found);
+	};
 	/** Drops its unique index alone and, in a scoped repository, within the tenant. */
 	const dropUnique = (key: string, name: string) => {
 		statements.push(...uniques.drop([name]));
@@ -374,11 +384,11 @@ function migrationOf(input: MigrationInput): Migration {
 				`"${key}" was added to ${plan.entity}, but its Drizzle table has no column for it: declare the column first.`,
 			);
 		}
-		if (existing.has(name)) return;
+		if (existing.has(fold(name))) return;
 		statements.push(
 			`ALTER TABLE ${table} ADD COLUMN ${quote(name)} ${definitionOf(input, column)};`,
 		);
-		existing.add(name);
+		existing.set(fold(name), name);
 	};
 	for (const change of plan.changes) {
 		const { key } = change;
@@ -405,14 +415,14 @@ function migrationOf(input: MigrationInput): Migration {
 					skip(`renamed "${key}"`);
 					break;
 				}
-				if (existing.has(to)) break;
+				if (existing.has(fold(to))) break;
 				const source = formerOf(from);
 				if (source !== undefined) {
 					statements.push(
 						`ALTER TABLE ${table} RENAME COLUMN ${quote(source)} TO ${quote(to)};`,
 					);
-					existing.delete(source);
-					existing.add(to);
+					existing.delete(fold(source));
+					existing.set(fold(to), to);
 					uniques.rename(source, to);
 					break;
 				}
@@ -436,17 +446,18 @@ function migrationOf(input: MigrationInput): Migration {
 					break;
 				}
 				const name = storedNameOf(key, postgres);
-				if (inUse.has(foldOf(name, postgres))) {
+				if (inUse.has(fold(name))) {
 					leave(
 						`removed "${key}": the column "${name}" of the table "${input.table}" is kept, since another key uses it.`,
 					);
 					break;
 				}
-				if (existing.has(name)) {
+				const stored = existing.get(fold(name));
+				if (stored !== undefined) {
 					// SQLite drops no column an index is on; Postgres drops both.
 					if (!postgres) dropUnique(key, name);
-					statements.push(`ALTER TABLE ${table} DROP COLUMN ${quote(name)};`);
-					existing.delete(name);
+					statements.push(`ALTER TABLE ${table} DROP COLUMN ${quote(stored)};`);
+					existing.delete(fold(name));
 					break;
 				}
 				// A guess could drop the values of another column.
@@ -461,8 +472,8 @@ function migrationOf(input: MigrationInput): Migration {
 				break;
 			case "unique-removed": {
 				const name = names.get(key) ?? key;
-				const still = input.unique.map((each) => names.get(each));
-				if (!still.includes(name)) dropUnique(key, name);
+				const still = input.unique.map((each) => fold(names.get(each) ?? each));
+				if (!still.includes(fold(name))) dropUnique(key, name);
 				break;
 			}
 			case "metadata":
@@ -475,13 +486,13 @@ function migrationOf(input: MigrationInput): Migration {
 	}
 	for (const key of added) {
 		const on = uniqueColumnsOf(key, scope, names);
-		if (on.length > 1 && !existing.has(on[0] as string)) {
+		if (on.length > 1 && !existing.has(fold(on[0] as string))) {
 			invalid(
 				`${plan.entity} is scoped by "${scope}", but its table has no column "${on[0]}": add it (and fill it) before the unique index of "${key}", see the README.`,
 			);
 		}
 		// SQLite reads an unknown column as a text: one row would fill the index.
-		if (!existing.has(on.at(-1) as string))
+		if (!existing.has(fold(on.at(-1) as string)))
 			invalid(
 				`"${key}" is a unique key of ${plan.entity}, but the table "${input.table}" has no column "${on.at(-1)}": add it before its unique index.`,
 			);
@@ -500,10 +511,7 @@ function migrationOf(input: MigrationInput): Migration {
 		}
 		add(version.column);
 	}
-	const has = new Set([...existing].map((name) => foldOf(name, postgres)));
-	const lacking = [...names].filter(
-		([, name]) => !has.has(foldOf(name, postgres)),
-	);
+	const lacking = [...names].filter(([, name]) => !existing.has(fold(name)));
 	const named = (missing: typeof lacking) =>
 		missing.map(([, name]) => `"${name}"`).join(", ");
 	// The lock has the keys of the blueprint alone, so no plan adds the others.

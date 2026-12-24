@@ -6543,6 +6543,15 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) UpdatedAt_base": [
     "UpdatedAt_base: DateTimeClass<true>",
   ],
+  "(internal) Url": [
+    "export declare class Url extends Url_base { static with<Self extends AnyPropertyConstructor>(this: Self, options: UrlOptions): Self; }",
+  ],
+  "(internal) UrlOptions": [
+    "export type UrlOptions = PropertyOptions<Type.TString, string> & { readonly protocols?: readonly string[]; readonly hosts?: "public"; };",
+  ],
+  "(internal) Url_base": [
+    "Url_base: import("../../index.js").PropertyClass<Type.TString, string>",
+  ],
   "(internal) UseCaseCollection": [
     "export type UseCaseCollection = Readonly<Record<string, UseCaseDependency>>;",
   ],
@@ -6594,11 +6603,20 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) VariantValue": [
     "type VariantValue<Key extends string, Variants, Mode extends FieldMode> = 0 extends 1 & Variants ? any : { [Tag in keyof Variants & string]: VariantMember<Key, Tag, Variants[Tag], Mode>; }[keyof Variants & string];",
   ],
+  "(internal) WebhookEndpoint_base": [
+    "WebhookEndpoint_base: import("../../index.js").EntityConstructor<import("../../core/property/types/property-options.interface.js").StoredFields<{ id: typeof import("../../index.js").Id; createdAt: typeof import("../../index.js").CreatedAt; updatedAt: typeof import("../../index.js").UpdatedAt; deletedAt: typeof import("../../index.js").DeletedAt; }> & import("../../index.js").IEntityVersion, import("../../core/property/types/property-options.interface.js").StoredFields<{ url: typeof Url; topics: import("../../index.js").IBlueprintList<import("../../index.js").PropertyClass<Type.TString, string>, false>; active: import("../../index.js").CallableProperty<import("../../index.js").PropertyClass<Type.TBoolean, boolean>>; secret: import("../../index.js").PropertyClass<Type.TString, string> & { readonly type: { readonly sensitive: true; }; }; failures: import("../../index.js").CallableProperty<import("../../index.js").PropertyClass<Type.TInteger, number>>; }>, readonly [ "url", "topics", "active", "secret", "failures" ], readonly never[], unknown, never, "active" | "failures" | "secret">",
+  ],
   "(internal) WithIncludes": [
     "export type WithIncludes<Entity, Includes> = { readonly entity: Entity; } & { readonly [Name in keyof Includes]: Includes[Name] extends { readonly count: true; } ? number : Includes[Name] extends { readonly repository: infer Repository; } ? EntityInstanceOf<EntityOfRepository<Repository>>[] : never; };",
   ],
+  "(internal) plainEndpointOf": [
+    "plainEndpointOf: (allowPrivate: boolean) => import("../../index.js").EntityConstructor<import("../../core/property/types/property-options.interface.js").StoredFields<{ id: typeof import("../../index.js").Id; createdAt: typeof import("../../index.js").CreatedAt; updatedAt: typeof import("../../index.js").UpdatedAt; deletedAt: typeof import("../../index.js").DeletedAt; }> & import("../../index.js").IEntityVersion, import("../../core/property/types/property-options.interface.js").StoredFields<{ url: typeof Url; topics: import("../../index.js").IBlueprintList<import("../../index.js").PropertyClass<Type.TString, string>, false>; active: import("../../index.js").CallableProperty<import("../../index.js").PropertyClass<Type.TBoolean, boolean>>; secret: import("../../index.js").PropertyClass<Type.TString, string> & { readonly type: { readonly sensitive: true; }; }; failures: import("../../index.js").CallableProperty<import("../../index.js").PropertyClass<Type.TInteger, number>>; }>, readonly [ "url", "topics", "active", "secret", "failures" ], readonly never[], unknown, never, "active" | "failures" | "secret">",
+  ],
   "(internal) publishable": [
     "publishable: IFormula<"publishable", readonly [ typeof Publishable ], Record<never, never>, PublishableParts>",
+  ],
+  "(internal) tenantEndpointOf": [
+    "tenantEndpointOf: (allowPrivate: boolean) => import("../../index.js").EntityConstructor<import("../../core/property/types/property-options.interface.js").StoredFields<{ id: typeof import("../../index.js").Id; createdAt: typeof import("../../index.js").CreatedAt; updatedAt: typeof import("../../index.js").UpdatedAt; deletedAt: typeof import("../../index.js").DeletedAt; }> & import("../../index.js").IEntityVersion, { active: import("../../index.js").PropertyClass<Type.TBoolean, boolean>; failures: import("../../index.js").PropertyClass<Type.TInteger, number>; secret: import("../../index.js").PropertyClass<Type.TString, string> & { readonly type: { readonly sensitive: true; }; }; tenant: import("../../index.js").PropertyClass<Type.TString, string>; topics: import("../../index.js").IBlueprintList<import("../../index.js").PropertyClass<Type.TString, string>, false>; url: typeof Url; }, readonly [ "url", "topics", "active", "secret", "failures" ], readonly never[], unknown, never, "active" | "failures" | "secret">",
   ],
   "AnyFormula": [
     "export type AnyFormula = IFormula;",
@@ -6776,6 +6794,12 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "InvalidTeamDeclaration": [
     "InvalidTeamDeclaration: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+  ],
+  "InvalidWebhookEndpoint": [
+    "InvalidWebhookEndpoint: import("../../index.js").DeclaredExceptionClass<{ readonly host?: string; readonly reason: string; }>",
+  ],
+  "InvalidWebhookPublisher": [
+    "InvalidWebhookPublisher: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
   "JobCollection": [
     "export type JobCollection = Readonly<Record<string, JobSettings>>;",
@@ -6981,6 +7005,30 @@ exports[`experimental entry (not contract) 1`] = `
   "ValueMask": [
     "export interface ValueMask { readonly [key: string]: true | ValueMask | undefined; }",
   ],
+  "WebhookDeliveryFailed": [
+    "WebhookDeliveryFailed: import("../../index.js").DeclaredExceptionClass<{ readonly host: string; readonly reason: string; readonly status?: number; }>",
+  ],
+  "WebhookEndpoint": [
+    "export declare class WebhookEndpoint extends WebhookEndpoint_base { }",
+  ],
+  "WebhookEndpointSettings": [
+    "export interface WebhookEndpointSettings { readonly tenant?: boolean; readonly allowPrivate?: boolean; }",
+  ],
+  "WebhookEndpoints": [
+    "export type WebhookEndpoints = (topic: string, event: PublishedEvent) => readonly (string | WebhookTarget)[] | Promise<readonly (string | WebhookTarget)[]>;",
+  ],
+  "WebhookEndpointsOptions": [
+    "export interface WebhookEndpointsOptions { readonly tenant?: string | ((event: PublishedEvent) => string | undefined); readonly disableAfter?: number; }",
+  ],
+  "WebhookFetch": [
+    "export type WebhookFetch = (url: string, init: RequestInit) => Promise<Response>;",
+  ],
+  "WebhookPublisherOptions": [
+    "export interface WebhookPublisherOptions { readonly endpoints: Readonly<Record<string, string | readonly string[]>> | WebhookEndpoints; readonly secret?: { readonly env: string | readonly string[]; }; readonly scheme?: "standard-webhooks" | "hmac-sha256"; readonly header?: string; readonly encoding?: "hex" | "base64"; readonly prefix?: string; readonly timeout?: number; readonly maxBytes?: number; readonly allowPrivate?: boolean; readonly fetch?: WebhookFetch; }",
+  ],
+  "WebhookTarget": [
+    "export interface WebhookTarget { readonly id: string; readonly url: string; readonly secret?: string; }",
+  ],
   "apiKeysOf": [
     "export declare function apiKeysOf(options: ApiKeysOptions): ApiKeys;",
   ],
@@ -7055,6 +7103,16 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "useCaseTargetOf": [
     "export declare function useCaseTargetOf(repository: AnyRepository, source?: string): UseCaseTargetInfo;",
+  ],
+  "webhookEndpointOf": [
+    "export declare function webhookEndpointOf(options: WebhookEndpointSettings & { readonly tenant: true; }): ReturnType<typeof tenantEndpointOf>;",
+    "export declare function webhookEndpointOf(options?: WebhookEndpointSettings & { readonly tenant?: false; }): ReturnType<typeof plainEndpointOf>;",
+  ],
+  "webhookEndpointsOf": [
+    "export declare function webhookEndpointsOf(repository: object, options?: WebhookEndpointsOptions): WebhookEndpoints;",
+  ],
+  "webhookPublisher": [
+    "export declare function webhookPublisher(options: WebhookPublisherOptions): IEventPublisher;",
   ],
   "withFormulaIndexes": [
     "export declare function withFormulaIndexes(source: string, entity: unknown, declared: unknown): unknown;",
