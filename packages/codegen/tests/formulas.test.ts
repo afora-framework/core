@@ -437,7 +437,11 @@ describe("mistakes", () => {
 		const listed = (options: Record<string, unknown>) =>
 			formulaOf("listed", {
 				useCases: {
-					byTitle: { plugin: "list", options, access: { public: true } },
+					byTitle: {
+						plugin: "list",
+						options,
+						access: { context: { me: "subject" } },
+					},
 				},
 			});
 		const expanded = (options: Record<string, unknown>) => {

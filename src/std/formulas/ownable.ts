@@ -27,17 +27,24 @@ export interface OwnableParts {
 		readonly tag: Owned;
 		readonly untag: Owned;
 		readonly register: Owned;
+		readonly apiKeyCreate: Owned;
+		readonly apiKeyRevoke: Owned;
 	};
 }
 
 const owned: Owned = { owner: { context: "userId" }, access: CALLER };
 
-/** The standard use cases that change an entity with a record plugin, by its name. */
+/**
+ * The standard use cases that change an entity with a record plugin, by its
+ * name: every one that takes `owner`, but for those over the account of the
+ * caller. A test of codegen fails when one is missing.
+ */
 const CHANGES = {
 	publishable: ["publish", "unpublish"],
 	archivable: ["archive", "unarchive"],
 	taggable: ["tag", "untag"],
 	authenticatable: ["register"],
+	apiKey: ["apiKeyCreate", "apiKeyRevoke"],
 } as const;
 
 /** The owner in each use case that changes the entity by a record plugin it has. */

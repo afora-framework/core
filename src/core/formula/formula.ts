@@ -42,6 +42,8 @@ const FORMULA_CHANGES: readonly FormulaChange[] = [
 	"tag",
 	"untag",
 	"register",
+	"apiKeyCreate",
+	"apiKeyRevoke",
 ];
 
 /** What an entry of `formulas` says besides the options of its formula. */

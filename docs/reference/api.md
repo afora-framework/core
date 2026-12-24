@@ -7231,7 +7231,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 175 exports.
+Tier: experimental (may change in any release). 176 exports.
 
 ### AccountEmailNotSent
 
@@ -8371,6 +8371,14 @@ A dependency on the job `name` of the application, which runs `useCase`:
 `receipts.enqueue(input, { delay, at, key })` store the job, in the
 transaction of the call when it has one. `applicationOf` refuses a name
 that is not in its `jobs`, or a job that runs another use case.
+
+### keepsFormulaOptions
+
+*function* · tier: experimental · `import { keepsFormulaOptions } from "@afora/core/experimental"`
+
+Whether the options `given` to a use case written by hand have every one a
+formula adds to its operation, as `added`, so that none is lost. The access
+is its author's to say: the option `owner` holds whatever it is.
 
 ### limitCounterContract
 
