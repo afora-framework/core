@@ -13,6 +13,7 @@ import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { everyStepOf, isStepOf } from "./nested-steps";
+import { isProbeKind } from "./probes";
 import { isImportObject } from "./provider";
 import { lockOf } from "./read-lock";
 import { scopeOfRepository } from "./repository-scope";
@@ -1008,7 +1009,9 @@ function noteAccessDecidedInCode(
 			served.push({
 				id: `${name}.${operation}`,
 				tags: [...tagsOf(command.spec), ...tagsOf(useCase.spec)],
-				open: useCase.spec.access === undefined,
+				open:
+					useCase.spec.access === undefined &&
+					!isProbeKind(useCase.spec.generic),
 			});
 		}
 	}

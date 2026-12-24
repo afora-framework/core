@@ -1,11 +1,13 @@
-import { App } from "./domain";
+import { bunServer, onStopSignal } from "./shutdown.ts";
 
-await App.start();
+// Listened for before the application starts, so that a signal is not lost.
+const serving = import.meta.main ? onStopSignal() : undefined;
+const { App, api } = await import("./api.ts");
 
-/** The output Api of afora.json: an HTTP API on Hono, with its OpenAPI document. */
-export const api = App.outputs.Api.build();
+export { api };
 
-if (import.meta.main) {
+if (serving) {
 	const server = Bun.serve({ fetch: api.fetch });
+	serving(bunServer(server), () => App.stop());
 	console.log(`Serving ${server.url}openapi.json`);
 }

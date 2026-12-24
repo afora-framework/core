@@ -226,6 +226,26 @@ jobs:
       # contract test and tsc, and afora check on a spec that names it
       - run: bun run test:new-package
 
+  images:
+    # The image of each template of create-afora, on the packages of this
+    # commit: built, run as a user that is not root, asked /health and /ready
+    # (503 with no database) and ended with SIGTERM.
+    name: Template images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run build:packages
+      - run: bun packages/create-afora/scripts/images.ts
+
   build:
     name: Build and smoke (Node ${{ matrix.node }})
     runs-on: ubuntu-latest

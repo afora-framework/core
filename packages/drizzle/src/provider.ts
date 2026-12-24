@@ -2006,8 +2006,20 @@ export function drizzleProvider(
 					? eager
 					: lazyTransactions(async () => eager, capabilitiesOf(db)),
 		});
-	if (migrations === undefined) return provider as DrizzleProvider;
+	// What a readiness check asks: the smallest statement each dialect takes.
+	const ping = async () => {
+		const exec = db as Executor;
+		const query = sql`SELECT 1`;
+		await shielded(SOURCE, "ping", () =>
+			typeof exec.execute === "function"
+				? exec.execute(query)
+				: exec.run(query),
+		);
+	};
+	if (migrations === undefined)
+		return Object.assign(provider, { ping }) as DrizzleProvider;
 	return Object.assign(provider, {
+		ping,
 		...evolutionOf(settings, db, migrations, createTables, single?.turn),
 	}) as DrizzleProvider;
 }

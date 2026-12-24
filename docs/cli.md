@@ -284,6 +284,22 @@ Both import your file, as [`extract`](#afora-extract) does. `bunx` alone runs th
 
 `app.start({ lock })` runs the same check in the process, and refuses to start with `SchemaLockMismatch`. See [Schema evolution](schema-evolution.md).
 
+### afora env
+
+Lists the environment variables the spec declares: the fields of its `environments`, and each `{ "env": "NAME" }` a credential is read from (token secrets, remotes, service and provider options), with those of the specs it extends. It prints names, whether each is required and where it is declared, and never a value, neither of the machine nor a default of the spec.
+
+- **Argument.** The spec file, `afora.json` by default.
+- **`--format`.** `list` (the default); `dotenv`, one `NAME=` line with a comment for each, as a template for a platform; `json`, an array of `{ "name", "required", "from" }`.
+- **Catalog flags.** As in `check`.
+- **Output.** Sorted by name. Exit `0`; `1` for an invalid spec; `2` for an unknown format.
+
+```bash
+bunx afora env
+bunx afora env --format dotenv > .env.example
+```
+
+It reads the spec, not the code: a variable that hand-written code reads from `process.env` is not listed.
+
 ### afora diagram
 
 Prints a diagram of the application as text, Mermaid or PlantUML, from the spec or from the code. It is `diagramOf` of the [package](../packages/codegen/README.md#api).
