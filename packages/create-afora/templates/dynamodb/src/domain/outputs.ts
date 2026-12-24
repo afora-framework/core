@@ -2,7 +2,13 @@
 
 import { outputOf } from "@afora/core";
 import { hono } from "@afora/hono";
-import { Accounts } from "./commands";
+import { Accounts, Probes } from "./commands";
+
+export const ProbeApi = outputOf({
+	name: "ProbeApi",
+	commands: [Probes],
+	pipe: [hono()],
+});
 
 export const Api = outputOf({
 	name: "Api",

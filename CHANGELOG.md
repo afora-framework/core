@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Formulas: one declaration gives an entity all a behavior needs.** `entityOf(blueprint, { formulas: (ctx) => [ctx.publishable] })` applies the record plugin, and `resourceOf` over a repository of the entity serves `publish` and `unpublish`, with their routes. A formula made by `formulaOf` holds record plugins, use cases with route and access, options of the standard operations, indexes, events, jobs, subscriptions and views; `{ use, without: ["unpublish"] }` leaves parts out. A use case a formula adds needs an access, from the formula or from `resourceOf`, and is refused without one. `names` of `resourceOf` calls an operation something else, for a command with two resources that have it, and `access` with an entry for no operation of the resource is refused, with formulas or without. What a formula gives and something else already has is refused with `FormulaConflict`, which names the formula, and `app.describe()` says which formula gave each part. An application without formulas is described as before. Experimental. See [Formulas](docs/formulas.md) (#652).
+- **A formula checks the entity it is applied to.** `requires` names the keys, with their kind, the record plugins and the unique keys an entity must have, and the `scope` or soft deletion of its repository; one that lacks something is refused with `FormulaRequirementMissing`. An option of type `"key"` or `"keys"` takes only keys of the entity of the kinds it lists, checked by TypeScript too. A formula that uses a sensitive key says why in `sensitive`, which `describe()` shows, or is refused with `FormulaSensitiveKey`. `check` reports the same in `afora.json`. Experimental. See [What it requires](docs/formulas.md#what-it-requires) (#653).
 - **Formulas and resources in `afora.json`.** An entity takes `formulas` and a command takes `resources`, checked by `check`, generated as `formulas` and `resourceOf`, and extracted back unchanged. `afora_spec_read` with `derived: true` gives them apart from what can be written back. `useCases` may be left out of a command with `resources`, so it is optional in the type `CommandSpec`. A spec with neither generates the same code. `@afora/core/experimental` has `formulaPlanOf`, `placeFormulas` and `withFormulaIndexes`, for tools that read what a formula gives. Experimental. See [Formulas and resources](docs/afora-json.md#formulas-and-resources) (#652).
 
 ### Repositories
@@ -45,6 +46,12 @@
   - An entity cannot list `subject` of the plugin `session` in its `change`.
 - `changePassword` and `passwordResetFinish` take `sessions`, which ends every stored session of the account. Experimental (#669).
 - `changeEmail`, and `changePassword` with `attempts`, need `owner`, since they count the wrong passwords of the account the input names (#669).
+
+### Running in a container (#680)
+- `healthCheckOf` and `readinessCheckOf`, and `"generic": "health"` and `"ready"` in `afora.json`: `GET /health` says the process is up; `GET /ready` asks each provider of the application, with a time limit, and answers 503 with the names of those that did not answer, never an error, an address or a credential. Both are public by default. See [Health and readiness](docs/std-use-cases.md#health-and-readiness).
+- `IRepositoryProvider` has an optional `ping()`, which `drizzleProvider` and `dynamoDbProvider` implement. `describe()` gives `probe` for a use case made by one of the two.
+- The templates of `create-afora` have a `Dockerfile` (and `Dockerfile.node` for `memory` and `dynamodb`), a `.dockerignore`, `/health` and `/ready`, and end the open requests and stop the application on SIGTERM. `drizzle` has `bun run db:migrate`. See [Run in a container](docs/recipes/container.md).
+- `afora env` lists the environment variables a spec declares, never their values.
 
 ## 27.2.0-beta.4 — 2026-12-22
 

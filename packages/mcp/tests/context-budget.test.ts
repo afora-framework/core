@@ -101,7 +101,7 @@ const BUDGET = {
 		// Raised with the three use cases of a password reset and the plugin of their links (#666).
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
 		// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
-		"afora://catalog": 8800,
+		"afora://catalog": 8820,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -154,7 +154,7 @@ const BUDGET = {
 	// Raised with the four use cases, the plugin and the card of a verified email (#667).
 	// Raised with the option `filter` of a list in the catalog (#659).
 	// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
-	firstCall: 13815,
+	firstCall: 13835,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -340,7 +340,7 @@ const SAMPLE_BUDGET = {
 		// Raised with the three use cases of a password reset and the plugin of their links (#666).
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
 		// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
-		'afora_catalog {"section":"all"}': 9295,
+		'afora_catalog {"section":"all"}': 9310,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,

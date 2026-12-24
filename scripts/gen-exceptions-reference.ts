@@ -84,6 +84,10 @@ const HANDLING: Record<string, string> = {
 	InvalidContractDeclaration: DECLARATION,
 	InvalidEntityExpiry: DECLARATION,
 	InvalidFormula: `${DECLARATION} The message says which part, and what it needs.`,
+	FormulaRequirementMissing: `${DECLARATION} The message says what is missing: add it to the entity or its repository, or leave the formula out.`,
+	FormulaSensitiveKey: `${DECLARATION} Say why the formula uses the key in its \`sensitive\`, or take the key out of what it gives.`,
+	OpaqueFormulaKey:
+		"Comes only from tools that read a spec: declare what the property holds, or write in TypeScript what the formula gives.",
 	InvalidFormulaOption: `${DECLARATION} The message says which option, and what it takes.`,
 	InvalidIdStrategy: DECLARATION,
 	InvalidSequence: DECLARATION,

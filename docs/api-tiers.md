@@ -722,6 +722,12 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `SyncVerifyUnsupported`            | value | stable       | `@afora/core`              | Runtime configuration (`configure`), in the [README](../README.md).                                                    |
 | `StdStages`                        | value | stable       | `@afora/core`              | Std instance of the core builders, the reader path of the [README](../README.md).                                      |
 | `StdUseCases`                      | value | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
+| `HealthCheckClass`                 | type  | stable       | `@afora/core`              | The class `healthCheckOf` makes.                                                                       |
+| `HealthCheckOptions`               | type  | stable       | `@afora/core`              | What `healthCheckOf` takes.                                                                            |
+| `healthCheckOf`                    | value | stable       | `@afora/core`              | The use case of `GET /health` ([Standard use cases](std-use-cases.md#health-and-readiness)).           |
+| `ReadinessCheckClass`              | type  | stable       | `@afora/core`              | The class `readinessCheckOf` makes.                                                                    |
+| `ReadinessCheckOptions`            | type  | stable       | `@afora/core`              | What `readinessCheckOf` takes.                                                                         |
+| `readinessCheckOf`                 | value | stable       | `@afora/core`              | The use case of `GET /ready` ([Standard use cases](std-use-cases.md#health-and-readiness)).            |
 | `ArchiveMaker`                     | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `CreateMaker`                      | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |
 | `DeleteMaker`                      | type  | stable       | `@afora/core`              | Standard use cases ([Standard use cases](std-use-cases.md)).                                                           |

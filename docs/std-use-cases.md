@@ -702,6 +702,31 @@ The type of `before` is the input and the computed keys, and it cannot give noth
 
 A command registers the standard use cases it holds, under their names, so they are not listed in `useCases` (see [Applications](applications.md)); their repositories, the repositories of the entities they load and the errors given in options are checked like the dependencies and errors of any use case. Two use cases with the same name, e.g. `ctx.list(Posts)` and `ctx.list(Posts, { owner })`, conflict until one is given a `name`. `describe()` gives each `generic: { name, version, repository, options }`.
 
+## Health and readiness
+
+Two standard use cases are made for no repository: they are what a platform calls ([Run in a container](recipes/container.md)).
+
+```ts
+import { commandOf, healthCheckOf, outputOf, readinessCheckOf } from "@afora/core";
+
+const Probes = commandOf({
+	name: "Probes",
+	useCases: {
+		health: healthCheckOf(),
+		ready: readinessCheckOf({ timeoutMs: 1000 }),
+	},
+});
+const ProbeApi = outputOf({ name: "ProbeApi", commands: [Probes] });
+```
+
+`healthCheckOf` answers `GET /health` with 200 `{ "status": "ok" }` and asks nothing, so a database that is away does not make the platform restart the process.
+
+`readinessCheckOf` answers `GET /ready` with 200 `{ "status": "ready", "failed": [] }`, or 503 `{ "status": "unavailable", "failed": [...] }`. The application that registers it asks each of its providers: the default one (`default`, or its key in `providersOf`), those of `providersOf` (their keys) and one only a repository declares (the name of the repository). Each gets `timeoutMs`, 2000 by default, to answer its `ping`, so a database that hangs does not hang the check, and one still waiting is not asked again. A result is kept for one second. Queues, publishers and services are not checked. The answer has names only, never an error, an address or a credential; the log gets `readiness.failed` with the same names. Before `app.start()` and after `app.stop()` it answers 503 and names `application`.
+
+`drizzleProvider` and `dynamoDbProvider` have a `ping`. A provider without one is not asked, so write it in yours ([`IRepositoryProvider`](reference/api.md)) for readiness to cover it.
+
+Both are public (`access: { "public": true }`) unless `access` says otherwise, so an output with `access: { "required": true }` serves them. They take `name`, `route`, `access`, `description`, `tags` and `deprecated`, and no `limits`. Keep them in a command of their own, outside the context and the middleware of the rest.
+
 ## Limits
 
 - No pluralization: `ctx.list(Posts)` is `ListPost`; name it (`{ name: "ListPosts" }`).

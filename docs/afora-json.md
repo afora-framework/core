@@ -1469,6 +1469,25 @@ They generate `before: checkEntry, after: recordEntry, dependencies: { contentTy
 
 The validator checks that the use case exists (`unknown_generic`), that the repository is declared (`unknown_repository`) and has the actions (`generic_requires_action`), that the entity has the plugins (`generic_requires_plugin`), and the shape of the options and the keys they name (`invalid_generic_option`; `invalid_import` for `before` or `after`, and the issues of a use case's `dependencies` for theirs). It also refuses what the use case would refuse when declared: `owner.key: "id"` on `create` or `register`, `owner` on `restore` without the action `exists`, a `computed` without a `before`, one that names a key twice, an unknown key, one that holds an entity or a list, or one also in `omit` or `values`, a `maxLimit` that is not a whole number above 0, a `where` of `list` that names a key twice, the key of `owner`, a sensitive or optional key, `limit` or `offset`, or one that holds no scalar value, a `filter` of `list` that names one of those (an optional key is fine), a key of `where` or the scope of the repository, or asks a range of a key without an order, and `relations` on a key that holds no entity (`invalid_generic_option`), and an `update` with no change key an input can take, as for an entity whose only change key is sensitive (the `password` of `authenticatable`: use `changePassword`), or with `owner` on a change key that holds the owner (`generic_unavailable`). What else an option asks of the entity beyond its keys, such as omitting a required key, is checked by the use case itself when the generated code loads, which throws `UseCaseUnavailable`. `extractSpec` gives the declaration back as written, from `describe().useCases.<Name>.generic`, and needs no import mapped, a hashing function included, but for `before` and `after`.
 
+### Health and readiness
+
+`"generic": "health"` and `"ready"` are the standard use cases made for no repository (`healthCheckOf` and `readinessCheckOf`, [Health and readiness](std-use-cases.md#health-and-readiness)):
+
+```json afora
+{
+	"version": 1,
+	"name": "probed",
+	"useCases": {
+		"Health": { "generic": "health" },
+		"Ready": { "generic": "ready", "options": { "timeoutMs": 1000 } }
+	},
+	"commands": { "Probes": { "useCases": { "health": "Health", "ready": "Ready" } } },
+	"outputs": { "ProbeApi": { "commands": ["Probes"], "pipe": [{ "sink": "hono" }] } }
+}
+```
+
+They serve `GET /health` and `GET /ready`, public, unless `route` or `access` say otherwise. `options.timeoutMs`, of `ready` only, is 1 to 60000, 2000 by default. They take `description`, `tags`, `deprecated`, `route` and `access`; a `repository`, `limits` or `idempotent` is an issue.
+
 ## Formulas and resources
 
 > Experimental: these keys may change in a minor.
@@ -1511,7 +1530,9 @@ An entity lists its [formulas](formulas.md) by name, and a command serves a repo
 - **`names`** of a resource calls an operation something else in the command, for one that serves two entities with the same formula: `"names": { "publish": "publishPage" }`. `access` still names the operation as the resource does.
 - **The use cases of a resource over an entity with formulas** belong to its command. Another declaration that names one is `formula_use_case`: declare a use case of your own, under another name. A standard use case written by hand that would lose the options a formula adds to it is `formula_conflict`.
 
-What a formula gives and the spec already has is `formula_conflict`, at the formula or the resource: a field, a record plugin, an operation, the name of a use case or a route. A spec written out in full, with both a formula and what it gives, has the same issue: `afora_spec_read` with `derived: true` gives the paths of formulas apart, in `given`, and a `spec` that can be written back. The other issues are `unknown_formula`, `invalid_formula`, `invalid_formula_option` and `invalid_resource`. The warning `formula_not_served` tells of an entity whose formulas have use cases that no command serves.
+What a formula gives and the spec already has is `formula_conflict`, at the formula or the resource: a field, a record plugin, an operation, the name of a use case or a route. A spec written out in full, with both a formula and what it gives, has the same issue: `afora_spec_read` with `derived: true` gives the paths of formulas apart, in `given`, and a `spec` that can be written back. A formula also checks the entity it is applied to. What it [requires](formulas.md#what-it-requires) and is not there is `formula_requirement_missing`, at the entry or at the repository, with a `fix` to review when adding a key, a plugin, a unique key or `"deletion": "soft"` is enough. A sensitive key it uses and does not declare is `formula_sensitive_key`. A spec does not say what an opaque property holds, so a formula whose parts depend on its kind is `formula_opaque_key`; one that only requires the kind, or uses the key in an option or a part, gets the warning `formula_key_unchecked`. The application checks the kind when it loads, and whether the property is sensitive by itself.
+
+The other issues are `unknown_formula`, `invalid_formula`, `invalid_formula_option` and `invalid_resource`. The warning `formula_not_served` tells of an entity whose formulas have use cases that no command serves.
 
 ## Routes and access
 

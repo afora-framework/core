@@ -108,6 +108,12 @@ export const COMMANDS: readonly Command[] = [
 		args: [0, 1],
 	},
 	{
+		name: "env",
+		owner: "codegen",
+		flags: { ...CATALOG, format: string },
+		args: [0, 1],
+	},
+	{
 		name: "init",
 		owner: "codegen",
 		flags: {

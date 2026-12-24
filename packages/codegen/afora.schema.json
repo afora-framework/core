@@ -2339,16 +2339,16 @@
 						},
 						{
 							"type": "object",
-							"required": ["generic", "repository"],
+							"required": ["generic"],
 							"properties": {
 								"generic": {
 									"type": "string",
-									"description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, emailLinkStart, emailLinkSend, emailLinkFinish, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove."
+									"description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, emailLinkStart, emailLinkSend, emailLinkFinish, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove; health or ready (GET /health, /ready)."
 								},
 								"repository": {
 									"type": "string",
 									"pattern": "^[A-Z][A-Za-z0-9]*$",
-									"description": "The declared repository it is made for: it must have the actions, and its entity the plugins, the use case needs."
+									"description": "The repository it is made for, with its actions and entity plugins; none for health and ready."
 								},
 								"options": {
 									"type": "object",

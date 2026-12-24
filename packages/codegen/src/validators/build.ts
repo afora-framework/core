@@ -1,5 +1,5 @@
 import * as core from "@afora/core";
-import type { FormulaEntry } from "@afora/core/experimental";
+import { type FormulaEntry, opaqueFormulaKey } from "@afora/core/experimental";
 import { Type } from "typebox";
 import { stdProperty } from "../catalog";
 import { fieldsOfDecl } from "../graph";
@@ -144,6 +144,7 @@ export class DeclarationBuilder {
 				schema: Type.Unknown(),
 			});
 			this.opaque.set(Opaque, decl.name);
+			opaqueFormulaKey(Opaque);
 			return Opaque;
 		}
 		let Property: AnyProperty;
@@ -168,7 +169,10 @@ export class DeclarationBuilder {
 		const steps = this.steps.get(Base);
 		if (steps) this.steps.set(Derived, steps);
 		const opaque = this.opaque.get(Base);
-		if (opaque !== undefined) this.opaque.set(Derived, opaque);
+		if (opaque !== undefined) {
+			this.opaque.set(Derived, opaque);
+			opaqueFormulaKey(Derived);
+		}
 		return Derived;
 	}
 
