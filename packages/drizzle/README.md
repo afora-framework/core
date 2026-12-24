@@ -409,6 +409,8 @@ The DDL comes from the Drizzle table, which already holds the new shape (update 
 
 **Names.** A column that declares no name of its own (`t.text()`) has the one the `casing` of the database gives it, here as in every query. An index is told by its table and its columns, not by its name alone: when another one has the name (`user` with `account_email` and `user_account` with `email` give the same, and Postgres keeps only the first 63 bytes), the new index is `<table>_<column>_<digest>_unique`, and the index of another table is never dropped. When that name is taken too, `migrate` throws `InvalidRepositoryDeclaration`.
 
+**A partial index in the place of a unique key.** When you made one by hand under the usual name (`... WHERE "deletedAt" IS NULL`) and deleted rows repeat a value, `migrate` fails on its `CREATE UNIQUE INDEX` and changes nothing, since a unique key holds among deleted rows too: delete those rows for good or give them other values, then run it again.
+
 What the table has already is skipped, so `migrate` can run again. Nested keys (`a.b`) live in JSON columns, and type changes, tightened constraints and entity renames are about the data: the upgrade on read and the backfill handle them, and a file lists them as comments. A missing table (without [`createTables`](#the-first-run-of-a-project)), a column of the Drizzle table that the table lacks and no change of the plan adds, or an added key without a Drizzle column, throws `InvalidRepositoryDeclaration`.
 
 An application that starts without `migrate`, or a provider without `migrations`, compares nothing: a read or a write of a table that lacks a column fails with the [error of the driver](#driver-errors), on SQLite as on Postgres.
