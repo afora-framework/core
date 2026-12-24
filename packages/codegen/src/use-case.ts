@@ -1,5 +1,5 @@
 import { checkApiKey } from "./api-key";
-import { attemptsProblem } from "./attempts";
+import { attemptsProblem, passwordAttemptsProblem } from "./attempts";
 import {
 	catalog,
 	genericUseCase,
@@ -25,6 +25,7 @@ import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
+import { checkPasswordReset } from "./password-reset";
 import { checkPatchStep, PATCH_SHAPE } from "./patch-step";
 import { checkImport, isImportObject } from "./provider";
 import { hasWrongOption, lockRefusal, locksInArgs } from "./read-lock";
@@ -62,6 +63,8 @@ import { suggestionOf } from "./suggest";
 import { checkOverMembers, checkTeamUseCase } from "./team";
 import { checkInvitation } from "./team-invitations";
 import { checkTry } from "./try";
+import { checkVerifyEmail } from "./verify-email";
+import { checkListFilter, keysOfWhere } from "./where-operators";
 
 type Path = readonly (string | number)[];
 
@@ -693,6 +696,8 @@ function checkGenericUseCase(
 	}
 	if (info?.name === "refresh") checkRefreshToken(options, invalid);
 	checkEmailLink(spec, entity, repository, scope, invalid);
+	checkPasswordReset(decl, entity, repository, scope, invalid);
+	checkVerifyEmail(decl, entity, repository, scope, invalid);
 	checkApiKey(spec, entity, repository, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
@@ -742,10 +747,10 @@ function checkGenericUseCase(
 			invalid(key, '"as" must be an identifier: the key of the response.');
 		}
 		if (key === "attempts") {
-			const problem = attemptsProblem(
-				value,
-				scopeOfRepository(repository)?.context,
-			);
+			const problem =
+				info?.name === "changePassword"
+					? passwordAttemptsProblem(value)
+					: attemptsProblem(value, scopeOfRepository(repository)?.context);
 			if (problem !== undefined) invalid(key, problem);
 		}
 		if (key === "sessions") {
@@ -990,6 +995,16 @@ function checkGenericUseCase(
 					}
 				}
 			}
+		}
+		if (key === "filter" && info?.name === "list") {
+			checkListFilter(value, {
+				repository,
+				entity,
+				options,
+				isKey,
+				scope,
+				invalid: (message) => invalid(key, message),
+			});
 		}
 		if (key === "orderBy") {
 			if (
@@ -2077,11 +2092,22 @@ function checkList(
 												),
 											);
 										} else if (entityKeys) {
-											for (const whereKey of Object.keys(val)) {
+											for (const { key: whereKey, path: at } of keysOfWhere(
+												val,
+												entityKeys,
+												(message, wrongAt) =>
+													issues.push(
+														issue(
+															[...optionPath, ...wrongAt],
+															"invalid_where",
+															message,
+														),
+													),
+											)) {
 												if (!entityKeys.includes(whereKey)) {
 													issues.push(
 														issue(
-															[...optionPath, whereKey],
+															[...optionPath, ...at],
 															"unknown_key",
 															`"${whereKey}" is not a key of "${entity?.name}".`,
 															{ name: whereKey, among: entityKeys },

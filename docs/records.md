@@ -224,6 +224,7 @@ class Article extends entityOf(
 | `taggable`        | `tags?` (strings)                        | `tag(...tags)`, `untag(...tags)`, `hasTag(tag)`  |
 | `ownable`         | `ownerId` (an `OwnerId`)                 | `isOwnedBy(id)`, `transferTo(id)`                |
 | `authenticatable` | `email` (unique), `password` (sensitive) | `change.password(hash)`, `verifyPassword(plain)` |
+| `verifiable`      | `emailVerifiedAt?`                       | `isEmailVerified`; experimental, see [A verified email](auth.md#a-verified-email) |
 | `teamMember`      | `teamId`, `memberId`, `role`, `membership` (unique, derived) | `assignRole(role)`; experimental, see [Teams](teams.md) |
 | `teamInvitation`  | `teamId`, `email`, `role`, `invitedBy`, `expiresAt`, `digest?` (sensitive), `invitation` (unique, derived) | `seal(digest)`; experimental, see [Teams](teams.md#inviting) |
 | `apiKey` (experimental) | `digest` (sensitive), `prefix`, `scopes`, `createdBy`, `expiresAt?`, `revokedAt?` | `revoke(at?)`, `isRevoked` |

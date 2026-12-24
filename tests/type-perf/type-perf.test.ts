@@ -47,6 +47,7 @@ const CEILING: Record<string, number> = {
 	"use case replace": 48_800,
 	"application with": 51_900,
 	queries: 47_000,
+	"queries with ranges": 51_700,
 	"steps use case": 49_400,
 	"strict steps use case": 60_300,
 	"command and output": 56_900,

@@ -349,7 +349,7 @@ bunx afora new package @acme/afora-koa --kind sink --dir packages/koa --license
 
 | Kind       | `src/index.ts`                                                                                                              | The test                          | `"afora"` field                                          |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------- |
-| `provider` | a factory made with `providerOf` over a `Map`, with the query rules `selectRows` and `matchesQuery`, and its `capabilities` | `providerContract`                | `providers: [{ name, export: "<name>Provider" }]`        |
+| `provider` | a factory made with `providerOf` over a `Map`, with the query rules `selectRows` and `rowMatcherOf`, and its `capabilities` | `providerContract`                | `providers: [{ name, export: "<name>Provider" }]`        |
 | `sink`     | a sink made with `sinkOf` that serves HTTP through `compileRoutes`, with a standard `fetch(request)`                        | `httpProviderContract`            | `stages: [{ name, export: "<name>Sink", kind: "sink" }]` |
 | `service`  | an interface, an implementation in memory, the declaration `serviceOf`, and a builder made with `serviceFactoryOf`          | `serviceContract`, with two cases | `services: [{ name, export: "<name>Service" }]`          |
 | `property` | a property made with `propertyOf`, and a `blueprintPluginOf` that adds it to `ctx`                                          | `propertyContract`                | none: a property is code the application imports         |

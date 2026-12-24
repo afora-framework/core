@@ -1729,6 +1729,47 @@ describe("guarantees", () => {
 		expect(lost(link({}), link({ expiresIn: 900 }))).toEqual([]);
 	});
 
+	test("a link of a password reset that lives longer is a loss (#666)", () => {
+		const start = (expiresIn?: object) =>
+			standard("passwordResetStart", expiresIn ? { expiresIn } : {});
+		const line = ["session: Edit gives a link of 900 s at most"];
+		expect(lost(start(), start({ minutes: 30 }))).toEqual(line);
+		expect(lost(start({ minutes: 15 }), start({ hours: 1 }))).toEqual(line);
+		expect(lost(start({ minutes: 15 }), start())).toEqual([]);
+		expect(lost(start({ hours: 1 }), start())).toEqual([]);
+	});
+
+	test("a link of a verification or of a change that lives longer is a loss (#667)", () => {
+		for (const [generic, usual, longer] of [
+			["emailVerifyStart", 86_400, { days: 2 }],
+			["changeEmail", 3_600, { hours: 2 }],
+		] as const) {
+			const line = [`session: Edit gives a link of ${usual} s at most`];
+			const start = (options = {}) => standard(generic, options);
+			expect(lost(start(), start({ expiresIn: longer }))).toEqual(line);
+			expect(lost(start({ expiresIn: longer }), start())).toEqual([]);
+		}
+		const register = (expiresIn: object) =>
+			standard("register", { verify: { job: "send", expiresIn } });
+		expect(lost(register({ hours: 1 }), register({ hours: 2 }))).toEqual([
+			"session: Edit gives a link of 3600 s at most",
+		]);
+	});
+
+	test("a login and an access that ask for a verified email are a guarantee (#667)", () => {
+		expect(
+			lost(standard("login", { verified: true }), standard("login", {})),
+		).toEqual(["session: Edit needs a verified email"]);
+		const get = (access: object) => ({
+			generic: "get",
+			repository: "Users",
+			access,
+		});
+		expect(lost(get({ verified: true }), get({}))).toEqual([
+			"access: Edit needs a verified email",
+		]);
+	});
+
 	test("an API key that lives longer, or with no end, is a loss (#642)", () => {
 		const key = (maxLife?: object) =>
 			standard("apiKeyCreate", { scopes: ["a"], ...(maxLife && { maxLife }) });
@@ -1739,7 +1780,12 @@ describe("guarantees", () => {
 		expect(lost(key(), key({ days: 1 }))).toEqual([]);
 	});
 
-	for (const generic of ["login", "emailLinkStart"]) {
+	for (const generic of [
+		"login",
+		"emailLinkStart",
+		"passwordResetStart",
+		"emailVerifyStart",
+	]) {
 		test(`the attempts of ${generic} are a guarantee, and looser ones a loss (#272)`, () => {
 			const limited = (max: number, minutes: number, by: unknown = "email") =>
 				standard(generic, { attempts: { max, window: { minutes }, by } });
@@ -1754,6 +1800,23 @@ describe("guarantees", () => {
 			]);
 		});
 	}
+
+	test("the wrong passwords an account may be given are a guarantee, and more of them a loss (#667)", () => {
+		const limited = (max: number) =>
+			standard("changePassword", { attempts: { max, window: { hours: 1 } } });
+		const line = ["limit: Edit by account, 5 in 3600 s"];
+		expect(lost(limited(5), standard("changePassword", {}))).toEqual(line);
+		expect(lost(limited(5), limited(6))).toEqual(line);
+		expect(lost(limited(5), limited(4))).toEqual([]);
+		const change = (max: number) =>
+			standard("changeEmail", {
+				attempts: { max, window: { hours: 1 }, by: "email" },
+			});
+		expect(lost(change(5), change(6))).toEqual([
+			"limit: Edit by email, 5 in 3600 s",
+			"limit: Edit by account, 5 in 3600 s",
+		]);
+	});
 
 	test("the limits of a use case are a guarantee, and looser ones a loss (#276)", () => {
 		const limited = (...limits: object[]) => ({

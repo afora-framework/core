@@ -163,7 +163,8 @@ describe("afora_schema answers an outline (#466)", () => {
 		}
 		// Raised from 1_500: `access.tenant` (#363), `idempotent` and `versioned` (#371) and enqueue (#486), then for expressions (#358), cases (#359), each (#360), catch and retry (#361), computed values (#609), increment (#605), `limits` (#276), lock (#606), the change of several keys (#357), patch (#608), `include` (#355), try (#607) and service (#356).
 		expect(await tokensOf("afora_schema", { kind: "useCase" })).toBeLessThan(
-			2_390,
+			// Raised with access.verified (#667).
+			2_400,
 		);
 		// Raised from 825 with `clearable` (#418), which every field holds.
 		// Raised from 840 with `derive` (#416), and from 880 with the `payload` of an event (#417).
@@ -308,11 +309,13 @@ describe("afora_catalog answers the names (#466)", () => {
 		expect(data.names.ensureKinds).toContain("lessThan");
 		expect(data.names.repositoryActions).toContain("findCursor");
 		expect(data.names.useCases.list).toBe(
-			"owner, where, orderBy, maxLimit, errors",
+			"owner, where, filter, orderBy, maxLimit, errors",
 		);
 		expect(data.names.recordPlugins.ownable).toBe("ownerId");
 		expect(data.long.coreExceptions).toBe(full.coreExceptions.length);
-		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_050);
+		// Raised from 1_050 with the use cases of a password reset (#666) and of a verified email (#667).
+		// Raised from 1_200 with the names of five more standard formulas (#655).
+		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_220);
 	});
 
 	test('section "all" gives what {} gave, and takes no name (#466)', async () => {
