@@ -31,9 +31,10 @@ describe.skipIf(url === undefined)("increment on a Postgres server", () => {
 		max: CALLS,
 		connection: { search_path: schema },
 	} as never);
+	const tables = { Meter: drizzleTableOf(Meter, { dialect: "postgres" }) };
 	const provider = drizzleProvider({
 		db: drizzle({ client }),
-		tables: { Meter: drizzleTableOf(Meter, { dialect: "postgres" }) },
+		tables,
 		migrations: "apply",
 		createTables: true,
 	});
@@ -102,6 +103,53 @@ describe.skipIf(url === undefined)("increment on a Postgres server", () => {
 				),
 			);
 			expect((await Meters.findById(id))?.total).toBe(CALLS);
+		}
+	});
+
+	test("a row that exists takes one statement (#691)", async () => {
+		const sent: string[] = [];
+		const Logged = repositoryOf({
+			entity: Meter,
+			actions: ["increment"],
+			provider: drizzleProvider({
+				db: drizzle({
+					client,
+					logger: { logQuery: (query) => sent.push(query) },
+				}),
+				tables,
+			}),
+		});
+		const id = idOf("hot");
+		const create = { code: "hot", total: 0 };
+		await Logged.increment(id, { total: 1 }, { create });
+		expect(sent.map((query) => query.split(" ")[0])).toEqual([
+			"update",
+			"insert",
+		]);
+		sent.length = 0;
+		const stored = await Logged.increment(id, { total: 1 }, { create });
+		expect(stored.total).toBe(2);
+		expect(sent.map((query) => query.split(" ")[0])).toEqual(["update"]);
+	});
+
+	test("on a deferrable unique constraint only a row that exists is counted (#691)", async () => {
+		await client.unsafe(
+			"ALTER TABLE meter ADD CONSTRAINT late UNIQUE (code) DEFERRABLE",
+		);
+		try {
+			const { id } = await Meters.create({ code: "late", total: 0 });
+			const create = { code: "late", total: 0 };
+			await Meters.increment(id, { total: 1 }, { create });
+			expect((await Meters.findById(id))?.total).toBe(1);
+			const other = Meters.increment(
+				idOf("later"),
+				{ total: 1 },
+				{ create: { code: "later", total: 0 } },
+			);
+			expect(other).rejects.toThrow("deferrable");
+			await other.catch(() => {});
+		} finally {
+			await client.unsafe("ALTER TABLE meter DROP CONSTRAINT late");
 		}
 	});
 
