@@ -1,0 +1,121 @@
+import { Type } from "typebox";
+import { formulaOf } from "../../core/formula/formula";
+import type { IFormula } from "../../core/formula/types/formula.interface";
+import { propertyOf } from "../../core/property/property";
+import { Authenticatable } from "../record-plugins";
+import { CALLER } from "./caller";
+
+const Text = Type.String({ minLength: 1 });
+const Seconds = Type.Integer({ minimum: 1 });
+
+/**
+ * The tokens of `login` and `refresh`. The secret is the name of its
+ * environment variable: the options of a formula are described.
+ */
+const Tokens = propertyOf({
+	name: "tokens",
+	schema: Type.Object(
+		{
+			secret: Type.Object({ env: Text }, { additionalProperties: false }),
+			refresh: Type.Object(
+				{ expiresIn: Seconds },
+				{ additionalProperties: false },
+			),
+			expiresIn: Type.Optional(Seconds),
+			issuer: Type.Optional(Text),
+			audience: Type.Optional(Text),
+			algorithm: Type.Optional(
+				Type.Union([
+					Type.Literal("HS256"),
+					Type.Literal("HS384"),
+					Type.Literal("HS512"),
+				]),
+			),
+			scopes: Type.Optional(Type.Immutable(Type.Array(Text))),
+			scopesFrom: Type.Optional(Text),
+			claims: Type.Optional(Type.Record(Type.String(), Text)),
+		},
+		{ additionalProperties: false },
+	),
+});
+
+/** Values by key of the entity. */
+const Values = propertyOf({
+	name: "values",
+	schema: Type.Record(Type.String(), Type.Unknown()),
+});
+
+/** The options of `authenticatable`. */
+export type AuthenticatableOptions = {
+	/** The tokens `login` and `refresh` give: `{ secret: { env }, refresh: { expiresIn } }`, and what the option `token` of `login` takes. */
+	readonly token: { readonly type: "value"; readonly field: typeof Tokens };
+	/** What a new account starts with, which `register` never takes from the caller: `{ roles: ["member"] }`. */
+	readonly values: {
+		readonly type: "value";
+		readonly field: typeof Values;
+		readonly optional: true;
+	};
+};
+
+/** What `authenticatable` gives besides the record plugin. */
+export interface AuthenticatableParts {
+	readonly useCases: {
+		readonly register: { readonly plugin: "register" };
+		readonly login: { readonly plugin: "login" };
+		readonly refresh: { readonly plugin: "refresh" };
+		readonly logout: { readonly plugin: "logout" };
+		readonly changePassword: { readonly plugin: "changePassword" };
+	};
+}
+
+/**
+ * The `Authenticatable` plugin with the use cases of an account: `register`,
+ * `login`, `refresh`, `logout` and `changePassword`, which a caller does only
+ * to its own.
+ */
+export const authenticatable: IFormula<
+	"authenticatable",
+	readonly [typeof Authenticatable],
+	AuthenticatableOptions,
+	AuthenticatableParts
+> = formulaOf("authenticatable", {
+	description:
+		"An email and a password, and the use cases of an account: register, sign in and out, refresh the token, change the password.",
+	plugins: [Authenticatable],
+	sensitive: {
+		password: "Signs an account in, by the hash it keeps.",
+	},
+	options: {
+		token: { type: "value", field: Tokens },
+		values: { type: "value", field: Values, optional: true },
+	},
+	give: (_model, { token, values }) => ({
+		useCases: {
+			register: {
+				plugin: "register",
+				...(values === undefined ? {} : { options: { values } }),
+				route: { method: "post", path: "", status: 201 },
+			},
+			login: {
+				plugin: "login",
+				options: { token },
+				route: { method: "post", path: "/login" },
+			},
+			refresh: {
+				plugin: "refresh",
+				options: { token },
+				route: { method: "post", path: "/refresh" },
+			},
+			logout: {
+				plugin: "logout",
+				route: { method: "post", path: "/logout" },
+			},
+			changePassword: {
+				plugin: "changePassword",
+				options: { owner: { key: "id", context: "userId" } },
+				route: { method: "post", path: "/{id}/password" },
+				access: CALLER,
+			},
+		},
+	}),
+});

@@ -155,6 +155,32 @@ useCases./*@complete*/publish;
 `,
 	},
 	{
+		name: "standard formula with options",
+		perf: true,
+		code: `import { blueprintOf, entityOf, repositoryOf, resourceOf, StdUseCases } from "@afora/core";
+
+class User extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text })),
+	{
+		formulas: (ctx) => [
+			ctx.authenticatable({
+				token: { secret: { env: "JWT_SECRET" }, /*@complete*/refresh: { expiresIn: 3600 } },
+			}),
+		],
+	},
+) {}
+
+const Users = repositoryOf({ entity: User, actions: ["findById", "findByEmail", "create", "update"] });
+const open = { public: true } as const;
+const useCases = resourceOf(Users, {
+	path: "/users",
+	actions: ["get"],
+	access: { register: open, login: open, refresh: open, logout: open },
+})(StdUseCases.context);
+useCases./*@complete*/login;
+`,
+	},
+	{
 		name: "repository",
 		perf: true,
 		code: `import { blueprintOf, entityOf, repositoryOf } from "@afora/core";

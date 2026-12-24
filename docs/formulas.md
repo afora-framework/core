@@ -41,11 +41,334 @@ Blog.useCases.publish.route; // { method: "post", path: "/posts/{id}/publish" }
 
 ## Standard formulas
 
-| Formula       | Record plugin                                                       | Use cases                                                                             |
-| ------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `publishable` | `Publishable`: `publishedAt`, `publish`, `unpublish`, `isPublished` | `publish` (`POST {path}/{id}/publish`) and `unpublish` (`POST {path}/{id}/unpublish`) |
+| Formula           | Record plugin                                      | Use cases, under the path of the resource                                                                                                       |
+| ----------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `publishable`     | `Publishable`                                      | `publish` (`POST /{id}/publish`) and `unpublish` (`POST /{id}/unpublish`)                                                                       |
+| `archivable`      | `Archivable`                                       | `archive` (`POST /{id}/archive`) and `unarchive` (`POST /{id}/unarchive`)                                                                       |
+| `taggable`        | `Taggable`                                         | `tag` (`POST /{id}/tag`) and `untag` (`POST /{id}/untag`)                                                                                       |
+| `ownable`         | `Ownable`                                          | None of its own: the owner in every standard use case that changes the entity                                                                   |
+| `authenticatable` | `Authenticatable`                                  | `register` (`POST`), `login` (`POST /login`), `refresh` (`POST /refresh`), `logout` (`POST /logout`), `changePassword` (`POST /{id}/password`) |
+| `softDeletable`   | None: it requires `deletion: "soft"` of the repository | `restore` (`POST /{id}/restore`)                                                                                                            |
 
-The plugins and the use cases stay as they are: an entity that lists `plugins: (ctx) => [ctx.publishable]`, with `ctx.publish(Posts)` in a command, keeps working. `describe()` gives the same for both, but for the name of the formula.
+What each plugin adds to the entity is in [Standard properties](std-properties.md). The formulas combine in any order. The plugins and the use cases stay as they are: an entity that lists `plugins: (ctx) => [ctx.publishable]`, with `ctx.publish(Posts)` in a command, keeps working. `describe()` gives the same for both, but for the name of the formula.
+
+### `publishable`, `archivable` and `taggable`
+
+Each gives its record plugin and the use cases that change it. The resource says who may call them.
+
+<!-- card: publishable | keywords: publishable, publish, unpublish, draft, publishedAt, formula, formulas, resource, resources | names: Post=entity, Posts=repository, Blog=command -->
+The formula `publishable` gives `publishedAt`, `publish` and `unpublish`, with their routes; the resource says who may call them.
+
+```json afora:partial
+{
+	"entities": {
+		"Post": {
+			"formulas": [
+				"publishable"
+			]
+		}
+	},
+	"commands": {
+		"Blog": {
+			"resources": {
+				"Posts": {
+					"path": "/posts",
+					"actions": [],
+					"access": {
+						"publish": {
+							"scopes": [
+								"posts:edit"
+							]
+						},
+						"unpublish": {
+							"scopes": [
+								"posts:edit"
+							]
+						}
+					}
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
+<!-- card: archivable | keywords: archivable, archive, unarchive, archivedAt, inactive, formula, formulas, resource | names: Post=entity, Posts=repository, Blog=command -->
+The formula `archivable` gives `archivedAt`, `archive` and `unarchive`, with their routes. An archived entity is still in every listing.
+
+```json afora:partial
+{
+	"entities": {
+		"Post": {
+			"formulas": [
+				"archivable"
+			]
+		}
+	},
+	"commands": {
+		"Blog": {
+			"resources": {
+				"Posts": {
+					"path": "/posts",
+					"actions": [],
+					"access": {
+						"archive": {
+							"scopes": [
+								"posts:edit"
+							]
+						},
+						"unarchive": {
+							"scopes": [
+								"posts:edit"
+							]
+						}
+					}
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
+<!-- card: taggable | keywords: taggable, tag, tags, untag, label, labels, formula, formulas, resource | names: Post=entity, Posts=repository, Blog=command -->
+The formula `taggable` gives the list `tags`, `tag` and `untag`, with their routes. `where` of `list` cannot ask for one tag of the list.
+
+```json afora:partial
+{
+	"entities": {
+		"Post": {
+			"formulas": [
+				"taggable"
+			]
+		}
+	},
+	"commands": {
+		"Blog": {
+			"resources": {
+				"Posts": {
+					"path": "/posts",
+					"actions": [],
+					"access": {
+						"tag": {
+							"scopes": [
+								"posts:edit"
+							]
+						},
+						"untag": {
+							"scopes": [
+								"posts:edit"
+							]
+						}
+					}
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
+### `ownable`
+
+`create` fills `ownerId` from the caller. `update`, `delete`, `restore`, and the use cases of `publishable`, `archivable` and `taggable`, change an entity only for its owner: for anyone else it does not exist, a 404. The caller is `userId` of the context, which the access of these use cases takes from the `subject` of the token, so they need no entry in the resource. An entry of yours replaces that access: give it a `userId` too.
+
+It guards changes, not reads. `get` and `list` give any entity to whoever may call them. To keep them to the owner, leave them out of `actions` and write them with the option `owner`.
+
+<!-- card: ownable | keywords: ownable, owner, ownerId, ownership, caller, userId, only the owner, own, formula, formulas, resource | names: Post=entity, Posts=repository, Blog=command -->
+The formula `ownable` fills `ownerId` from the caller, and only the owner changes the entity: anyone else gets a 404. `get` and `list` stay open to who may call them.
+
+```json afora:partial
+{
+	"entities": {
+		"Post": {
+			"formulas": [
+				"ownable"
+			]
+		}
+	},
+	"commands": {
+		"Blog": {
+			"resources": {
+				"Posts": {
+					"path": "/posts",
+					"actions": [
+						"create",
+						"update",
+						"delete"
+					]
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
+### `authenticatable`
+
+It takes options:
+
+| Option   | What it is                                                                                                                                                                                                                       |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `token`  | The tokens of `login` and `refresh`. `secret: { env }` and `refresh: { expiresIn }`, in seconds, are required. `expiresIn`, `issuer`, `audience`, `algorithm`, `scopes`, `scopesFrom` and `claims` are those of [`login`](std-use-cases.md) |
+| `values` | What a new account starts with, as `{ roles: ["member"] }`. The caller of `register` cannot set these keys                                                                                                                       |
+
+The secret is always the name of an environment variable, since `describe()` shows the options of a formula. `changePassword` is for the account of the caller. The other four need an access from the resource.
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	repositoryOf,
+	resourceOf,
+} from "@afora/core";
+
+class User extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text, roles: ctx.list.string })),
+	{
+		name: "User",
+		formulas: (ctx) => [
+			ctx.authenticatable({
+				token: {
+					secret: { env: "JWT_SECRET" },
+					refresh: { expiresIn: 2_592_000 },
+					scopesFrom: "roles",
+				},
+				values: { roles: ["member"] },
+			}),
+		],
+	},
+) {}
+
+const Users = repositoryOf({
+	entity: User,
+	actions: ["findById", "findByEmail", "create", "update"],
+});
+
+const open = { public: true } as const;
+const Accounts = commandOf({
+	name: "Accounts",
+	useCases: resourceOf(Users, {
+		path: "/users",
+		actions: [],
+		access: { register: open, login: open, refresh: open, logout: open },
+	}),
+});
+
+Accounts.operations; // register, login, refresh, logout, changePassword
+```
+
+`register` has the route of `create`, so the resource leaves `create` out. TypeScript does not check the input of `register`, whose keys depend on `values`: it is checked when it runs. Sessions that can be revoked and tokens with a version need more of the entity: leave those use cases out with `without`, and [write them by hand](auth.md).
+
+<!-- card: authenticatable | keywords: authenticatable, account, accounts, register, login, refresh, logout, sign in, change password, formula, formulas, resource | names: Member=entity, Members=repository, Accounts=command -->
+The formula `authenticatable` gives `register`, `login`, `refresh`, `logout` and `changePassword`; leave `create` out of the resource. The secret is the name of a variable.
+
+```json afora:partial
+{
+	"entities": {
+		"Member": {
+			"fields": {
+				"name": "text"
+			},
+			"formulas": [
+				{
+					"use": "authenticatable",
+					"token": {
+						"secret": {
+							"env": "JWT_SECRET"
+						},
+						"refresh": {
+							"expiresIn": 2592000
+						}
+					}
+				}
+			]
+		}
+	},
+	"repositories": {
+		"Members": {
+			"entity": "Member"
+		}
+	},
+	"commands": {
+		"Accounts": {
+			"resources": {
+				"Members": {
+					"path": "/members",
+					"actions": [],
+					"access": {
+						"register": {
+							"public": true
+						},
+						"login": {
+							"public": true
+						},
+						"refresh": {
+							"public": true
+						},
+						"logout": {
+							"public": true
+						}
+					}
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
+### `softDeletable`
+
+`delete` keeps the row, every listing leaves it out, and `restore` brings it back. That is what `deletion: "soft"` of the [repository](repositories.md) does: the formula requires it, and gives `restore` its route.
+
+<!-- card: soft-deletable | keywords: softDeletable, soft delete formula, restore route, formula, formulas, resource | names: Post=entity, Posts=repository, Blog=command -->
+The formula `softDeletable` gives `restore` with its route, and needs `"deletion": "soft"` on the repository.
+
+```json afora:partial
+{
+	"entities": {
+		"Post": {
+			"formulas": [
+				"softDeletable"
+			]
+		}
+	},
+	"repositories": {
+		"Posts": {
+			"deletion": "soft"
+		}
+	},
+	"commands": {
+		"Blog": {
+			"resources": {
+				"Posts": {
+					"path": "/posts",
+					"actions": [
+						"delete"
+					],
+					"access": {
+						"delete": {
+							"scopes": [
+								"posts:edit"
+							]
+						},
+						"restore": {
+							"scopes": [
+								"posts:edit"
+							]
+						}
+					}
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
 
 ## Where each part goes
 
@@ -178,7 +501,7 @@ formulasOf(Note); // [{ name: "pinnable", version: "1.0.0" }]
 ```
 
 - **Use cases.** Each is `{ plugin, options?, route?, access? }`. `plugin` is one made by `useCasePluginOf`, or the name of one the command has, as `"publish"`: a name brings no use case into a bundle that only has the entity. The `path` of `route` comes after that of the resource. A use case cannot take the name of an operation of `resourceOf`, nor of a key of `access`. One made by the plugin of a standard operation, such as a `listByTitle` made by `"list"`, has the options the formulas of the entity add to that operation, so the owner another formula asks for holds there too. Its own options win over those of its own formula. One that it and another formula both set is `FormulaConflict`. An `access` of its own that differs from the one another formula gives that operation is refused too, until the resource has an entry for the use case.
-- **Operations.** `operations: { create: { ... } }` adds options to a standard operation. The resource decides its `route` and `name`. The types of the operation follow the options, as for one written by hand; where the type of the formula does not tell them, its input is not checked by TypeScript, only when it runs.
+- **Operations.** `operations: { create: { ... } }` adds options to a standard operation. It also takes `publish`, `unpublish`, `archive`, `unarchive`, `tag`, `untag`, `restore` and `register`, for the use cases other formulas make with them: that is how `ownable` guards those of `publishable`. The resource decides its `route` and `name`. The types of the operation follow the options, as for one written by hand; where the type of the formula does not tell them, its input is not checked by TypeScript, only when it runs.
 - **Events and views** are functions of the class of the entity, since they name it.
 - **Names.** Each part has a name of its own in the formula, whatever its kind, so that `without` can tell it. `keeps` lists those `without` may not drop, each a part the formula gives every entity it is applied to.
 

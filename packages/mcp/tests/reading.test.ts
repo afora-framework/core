@@ -49,7 +49,7 @@ function derivable(spec: Any): string[] {
 		}
 	}
 	for (const [name, command] of Object.entries<Any>(spec.commands ?? {})) {
-		const says = ["context", "transaction", "events"].some(
+		const says = ["context", "transaction", "events", "resources"].some(
 			(key) => command[key] !== undefined,
 		);
 		if (!says) shown.push(`commands.${name}`);

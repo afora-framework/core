@@ -41,10 +41,25 @@ const batches = new WeakSet<object>();
 /** The formulas that added options to each class `resourceOf` made of a standard operation. */
 const additions = new WeakMap<object, readonly FormulaOrigin[]>();
 
+/** Those that added options to `UseCase`, or to the class an application made it from to give it a provider. */
+function additionsOf(
+	UseCase: AnyUseCaseClass,
+): readonly FormulaOrigin[] | undefined {
+	for (
+		let current: unknown = UseCase;
+		typeof current === "function";
+		current = Object.getPrototypeOf(current)
+	) {
+		const added = additions.get(current);
+		if (added !== undefined) return added;
+	}
+	return undefined;
+}
+
 /** The first formula that added options to `UseCase`, a standard operation of a resource. @internal */
 export const formulaAddingTo = (
 	UseCase: AnyUseCaseClass,
-): FormulaOrigin | undefined => additions.get(UseCase)?.[0];
+): FormulaOrigin | undefined => additionsOf(UseCase)?.[0];
 
 /**
  * Adds `batch` to `useCases` under a key of its own, which spreading them into
@@ -110,7 +125,7 @@ export function checkFormulaOperations(
 	useCases: Readonly<Record<string, AnyUseCaseClass>>,
 ): void {
 	for (const UseCase of Object.values(useCases)) {
-		if (additions.has(UseCase)) continue;
+		if (additionsOf(UseCase) !== undefined) continue;
 		const { plugin, repository, formula } = useCaseOriginOf(UseCase) ?? {};
 		if (plugin === undefined || repository === undefined) continue;
 		// One of a formula was made with them.

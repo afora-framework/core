@@ -1757,9 +1757,80 @@ export interface ResourceUseCases<Repository extends AnyRepository> {
 
 /** The use cases a standard formula gives, by the name of their plugin, as `resourceOf` types them. */
 interface FormulaPluginUseCases<Repository extends AnyRepository> {
-	readonly publish: EntityUseCase<Repository, None, ById<Repository>>;
-	readonly unpublish: EntityUseCase<Repository, None, ById<Repository>>;
+	readonly publish: ChangedById<Repository, "publish">;
+	readonly unpublish: ChangedById<Repository, "unpublish">;
+	readonly archive: ChangedById<Repository, "archive">;
+	readonly unarchive: ChangedById<Repository, "unarchive">;
+	readonly tag: EntityUseCase<
+		Repository,
+		FormulaAdded<Repository, "tag">,
+		TagInput<Repository>
+	>;
+	readonly untag: EntityUseCase<
+		Repository,
+		FormulaAdded<Repository, "untag">,
+		TagInput<Repository>
+	>;
+	readonly restore: EntityUseCase<
+		Repository,
+		FormulaAdded<Repository, "restore">,
+		Expected<Repository, ById<Repository>>
+	>;
+	// What `values` of the formula fills is not in its types.
+	readonly register: StepsUseCaseConstructor<
+		// biome-ignore lint/suspicious/noExplicitAny: loose on purpose
+		any,
+		EntityResponse<Repository, None>,
+		{ readonly repository: Repository },
+		OwnerContext<Repository, FormulaAdded<Repository, "register">>
+	>;
+	readonly login: StepsUseCaseConstructor<
+		{
+			readonly email: FieldAt<Props<Repository>, "email">;
+			readonly password: typeof StringProperty;
+		},
+		EntityResponse<Repository, None> & TokensResponse,
+		{ readonly repository: Repository },
+		OwnerContext<Repository, None>
+	>;
+	readonly refresh: StepsUseCaseConstructor<
+		{ readonly refreshToken: typeof StringProperty },
+		TokensResponse,
+		{ readonly repository: Repository },
+		OwnerContext<Repository, None>
+	>;
+	readonly logout: StepsUseCaseConstructor<
+		None,
+		TokensResponse,
+		None,
+		OwnerContext<Repository, None>
+	>;
+	readonly changePassword: EntityUseCase<
+		Repository,
+		{ readonly owner: { readonly key: "id"; readonly context: "userId" } },
+		ChangePasswordInput<Repository>
+	>;
 }
+
+interface TokensResponse extends IBlueprintCollection {
+	readonly token: typeof StringProperty;
+	readonly refreshToken: typeof StringProperty;
+}
+
+/** The options the formulas of the entity add to the use case `Name` of one of them. */
+type FormulaAdded<Repository extends AnyRepository, Name> =
+	FormulaOptionsOf<EntityOfRepository<Repository>, Name> extends infer Options
+		? [Options] extends [never]
+			? None
+			: Options
+		: never;
+
+/** A use case of a formula that takes the id of the entity it changes. */
+type ChangedById<Repository extends AnyRepository, Name> = EntityUseCase<
+	Repository,
+	FormulaAdded<Repository, Name>,
+	ById<Repository>
+>;
 
 /** The name of a use case plugin, given itself or by name. */
 type PluginNameOf<Plugin> = Plugin extends string

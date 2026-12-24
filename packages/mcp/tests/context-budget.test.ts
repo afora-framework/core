@@ -110,7 +110,8 @@ const BUDGET = {
 		// Raised from 1_870: the three keys together (#371, #486).
 		// Raised with the key `teams` and its card (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-		"afora://spec/guide": 1_902,
+		// Raised with the names of five more standard formulas, and of their cards (#655).
+		"afora://spec/guide": 1_952,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).
@@ -142,7 +143,8 @@ const BUDGET = {
 	// Raised with `teams` and the use cases that name one (#643).
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
 	// Raised with the section `formulas` of the catalog (#652).
-	firstCall: 12_530,
+	// Raised with the names of five more standard formulas, and of their cards (#655).
+	firstCall: 12_560,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -157,7 +159,8 @@ const BUDGET = {
 	// Raised from 4_940 with `replace` of afora_spec_upsert (#467).
 	// Raised from 4_975 with the guide of #371, merged.
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	leanCall: 4_990,
+	// Raised with the names of five more standard formulas, and of their cards (#655).
+	leanCall: 5_038,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
@@ -169,7 +172,8 @@ const BUDGET = {
 	// Raised from 4_970 with `replace` of afora_spec_upsert (#467).
 	// Raised from 5_005 with the guide of #371, merged.
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	leanCallWithApp: 5_018,
+	// Raised with the names of five more standard formulas, and of their cards (#655).
+	leanCallWithApp: 5_066,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -308,7 +312,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the record plugin of the members of a team (#643).
 		// Raised with `teams` and the use cases that name one (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-		afora_catalog: 1_040,
+		// Raised with the names of five more standard formulas, and of their cards (#655).
+		afora_catalog: 1_055,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -316,8 +321,9 @@ const SAMPLE_BUDGET = {
 		// Raised with the record plugin of the members of a team (#643).
 		// Raised with `teams` and the use cases that name one (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-		'afora_catalog {"section":"all"}': 8_045,
-		'afora_catalog {"section":"index"}': 265,
+		// Raised with what the five more standard formulas are, which only this section and `formulas` say (#655).
+		'afora_catalog {"section":"all"}': 8_310,
+		'afora_catalog {"section":"index"}': 267,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
 		afora_spec_read: 120,
@@ -352,7 +358,8 @@ const SAMPLE_BUDGET = {
 	// Raised from 5_730 with the names of the email link (#560).
 	// Raised with `teams` and the use cases that name one (#643).
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	leanCallWithCatalog: 6_020,
+	// Raised with the names of five more standard formulas, and of their cards (#655).
+	leanCallWithCatalog: 6_090,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

@@ -10,6 +10,7 @@ import {
 } from "./requirements";
 import type {
 	AnyFormula,
+	FormulaChange,
 	FormulaOperation,
 	FormulaOptionSpecs,
 	FormulaParts,
@@ -30,6 +31,18 @@ export const FORMULA_OPERATIONS: readonly FormulaOperation[] = Object.freeze([
 	"update",
 	"delete",
 ]);
+
+/** The standard use cases made by other formulas that a formula may add options to. */
+const FORMULA_CHANGES: readonly FormulaChange[] = [
+	"restore",
+	"publish",
+	"unpublish",
+	"archive",
+	"unarchive",
+	"tag",
+	"untag",
+	"register",
+];
 
 /** What an entry of `formulas` says besides the options of its formula. */
 const RESERVED_OPTIONS = ["use", "without", "replace", "before", "after"];
@@ -175,9 +188,13 @@ export function checkedParts(
 		}
 	}
 	for (const [name, options] of Object.entries(parts.operations ?? {})) {
-		if (!(FORMULA_OPERATIONS as readonly string[]).includes(name)) {
+		const known: readonly string[] = [
+			...FORMULA_OPERATIONS,
+			...FORMULA_CHANGES,
+		];
+		if (!known.includes(name)) {
 			invalid(
-				`operations.${name} is not an operation of resourceOf (${FORMULA_OPERATIONS.join(", ")})`,
+				`operations.${name} is not an operation of resourceOf, nor a standard use case that changes an entity (${known.join(", ")})`,
 			);
 		}
 		const decided = RESOURCE_OPTIONS.find((key) =>
