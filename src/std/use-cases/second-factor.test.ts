@@ -21,6 +21,7 @@ import {
 	resetRuntime,
 	StdUseCases,
 	serviceOf,
+	toOpenAPI,
 } from "../../index";
 import { manualClock } from "../../testing/index";
 import { Delivery, deliveriesOf } from "../delivery";
@@ -119,7 +120,11 @@ function build({ max = 5 }: { readonly max?: number } = {}) {
 				token,
 				sessions: Devices,
 				factors: Factors,
-				route: { method: "post", path: "/login" },
+				route: {
+					method: "post",
+					path: "/login",
+					setCookie: { refreshToken: { name: "rid" } },
+				},
 			}),
 			verify: ctx.loginVerify(Members, {
 				token,
@@ -576,8 +581,8 @@ describe("what it shows and stores (#668)", () => {
 		}
 	});
 
-	test("the answer of HTTP has the challenge alone (#668)", async () => {
-		const { Auth, enrol, codeOf } = build();
+	test("the answer of HTTP has the challenge alone, and sets no cookie (#668)", async () => {
+		const { Auth, enrol, signUp, codeOf } = build();
 		const { email, secret } = await enrol();
 		const Api = outputOf({
 			name: "Api",
@@ -600,11 +605,23 @@ describe("what it shows and stores (#668)", () => {
 					name === "content-type" ? "application/json" : undefined,
 				text: () => JSON.stringify(body),
 			} as HttpRequest);
-			return { status: sent?.status, json: JSON.parse(String(sent?.body)) };
+			return {
+				status: sent?.status,
+				cookies: sent?.cookies ?? [],
+				json: JSON.parse(String(sent?.body)),
+			};
 		};
 		const first = await post("/login", { email, password: PASSWORD });
 		expect(first.status).toBe(200);
 		expect(Object.keys(first.json)).toEqual(["challenge"]);
+		expect(first.cookies).toEqual([]);
+		const other = await signUp("eva@x.dev");
+		const open = await post("/login", {
+			email: other.email,
+			password: PASSWORD,
+		});
+		expect(open.cookies).toHaveLength(1);
+		expect(Object.keys(open.json)).toEqual(["item", "token"]);
 		const second = await post("/login/verify", {
 			challenge: first.json.challenge,
 			code: await codeOf(secret),
@@ -612,6 +629,22 @@ describe("what it shows and stores (#668)", () => {
 		expect(second.status).toBe(200);
 		expect(second.json.token.split(".")).toHaveLength(3);
 	});
+});
+
+test("the schema of login has the challenge, and every key optional (#668)", () => {
+	const { Members, Factors } = declare();
+	const Login = ctx.login(Members, { token, factors: Factors });
+	const schema = toOpenAPI(Login.response as never) as unknown as {
+		readonly properties: object;
+		readonly required?: readonly string[];
+	};
+	expect(Object.keys(schema.properties)).toEqual([
+		"item",
+		"token",
+		"refreshToken",
+		"challenge",
+	]);
+	expect(schema.required ?? []).toEqual([]);
 });
 
 describe("the other ways in (#668)", () => {
