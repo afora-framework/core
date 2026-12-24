@@ -107,13 +107,18 @@ export { formulaPlanOf, formulasOf } from "./core/formula/entity";
 // promote when: with `formulaOf`, what a formula is refused with.
 export {
 	FormulaConflict,
+	FormulaRequirementMissing,
+	FormulaSensitiveKey,
 	InvalidFormula,
 	InvalidFormulaOption,
+	OpaqueFormulaKey,
 } from "./core/formula/exceptions";
 // promote when: with `formulasOf`, what declares a formula and a catalog.
 export { formulaCatalogOf, formulaOf } from "./core/formula/formula";
 // promote when: with `formulaPlanOf`.
 export { withFormulaIndexes } from "./core/formula/indexes";
+// promote when: with `formulaPlanOf`.
+export { opaqueFormulaKey } from "./core/formula/model";
 // promote when: with `formulaPlanOf`.
 export {
 	type FormulaPlace,
@@ -123,6 +128,8 @@ export {
 	type PlacedUseCase,
 	placeFormulas,
 } from "./core/formula/place";
+// promote when: with `formulaPlanOf`.
+export { checkRepositoryRequirements } from "./core/formula/requirements";
 // promote when: with `formulaOf`, the types it takes and gives, and how
 // `describe` gives them.
 export type {
@@ -141,6 +148,8 @@ export type {
 	FormulaParts,
 	FormulaPartValues,
 	FormulaPlan,
+	FormulaRequirement,
+	FormulaRequirements,
 	FormulaSettings,
 	FormulaUseCase,
 	IFormula,

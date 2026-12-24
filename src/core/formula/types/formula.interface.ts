@@ -5,6 +5,7 @@ import type {
 	AnyRecordClass,
 	BlueprintField,
 	BlueprintInput,
+	IBlueprintCollection,
 } from "../../blueprint/types/blueprint.interface";
 import type { EntityFormulas } from "../../entity/abstract-entity";
 import type { AnyEntityClass, EntityEvents } from "../../entity/event";
@@ -106,12 +107,49 @@ export interface FormulaModel {
 	has(plugin: string): boolean;
 }
 
-/** An option of a formula: a value of `field`. @experimental */
-export interface FormulaOptionSpec {
-	readonly type: "value";
-	readonly field: BlueprintField;
-	readonly optional?: boolean;
+/**
+ * An option of a formula: a value of `field`, or the name of a key of the
+ * entity (`"key"`), or of several (`"keys"`), of one of `kinds`. The keys are
+ * those of the entity itself, not those its plugins add. @experimental
+ */
+export type FormulaOptionSpec =
+	| {
+			readonly type: "value";
+			readonly field: BlueprintField;
+			readonly optional?: boolean;
+	  }
+	| {
+			readonly type: "key" | "keys";
+			/** The kinds it takes: `"number"` takes an integer too, and `"text"` an email. */
+			readonly kinds: readonly FormulaKeyKind[];
+			readonly optional?: boolean;
+	  };
+
+/** What an entity must have for a formula to be applied to it. @experimental */
+export interface FormulaRequirements {
+	/** Its keys, those of its plugins included, each with the kind it must be. */
+	readonly keys?: Readonly<Record<string, FormulaKeyKind>>;
+	/** The record plugins it must apply, by name, whoever lists them. */
+	readonly plugins?: readonly string[];
+	/** The keys that must be unique. */
+	readonly unique?: readonly string[];
+	/** Its repositories must have a `scope`. */
+	readonly tenant?: true;
+	/** Its repositories must keep what they delete. */
+	readonly deletion?: "soft";
 }
+
+/** What an entity lacks of what a formula requires. @experimental */
+export type FormulaRequirement =
+	| {
+			readonly kind: "key";
+			readonly name: string;
+			readonly takes: FormulaKeyKind;
+			/** The kind it is; absent for a key the entity does not have. */
+			readonly found?: FormulaKeyKind;
+	  }
+	| { readonly kind: "plugin" | "unique"; readonly name: string }
+	| { readonly kind: "tenant" | "deletion" };
 
 /** The options of a formula, by name. @experimental */
 export type FormulaOptionSpecs = Readonly<Record<string, FormulaOptionSpec>>;
@@ -124,7 +162,9 @@ type OptionValue<Spec> = Spec extends {
 		}
 		? Value
 		: never
-	: never;
+	: Spec extends { readonly type: "keys" }
+		? readonly string[]
+		: string;
 
 type OptionalOption<Options> = {
 	[Name in keyof Options]: Options[Name] extends { readonly optional: true }
@@ -140,6 +180,63 @@ export type FormulaOptionValues<Options> = {
 	>]: OptionValue<Options[Name]>;
 } & {
 	readonly [Name in OptionalOption<Options>]?: OptionValue<Options[Name]>;
+};
+
+/** The type of the values of a key of each kind; those that share one are told apart when the entity is declared. */
+interface KindValues {
+	readonly text: string;
+	readonly email: string;
+	readonly date: string;
+	readonly dateTime: string;
+	readonly integer: number;
+	readonly number: number;
+	readonly money: number | { readonly amount: number };
+	readonly boolean: boolean;
+	readonly list: readonly unknown[];
+	readonly object: object;
+	readonly record: object;
+	readonly entity: object;
+	readonly other: unknown;
+}
+
+/** The keys of `Properties` whose values are of one of `Kinds`. */
+type KeyOfKind<
+	Properties,
+	Kinds extends FormulaKeyKind,
+> = Properties extends IBlueprintCollection
+	? string extends keyof Properties
+		? string
+		: BlueprintInput<Properties> extends infer Input
+			? {
+					[Key in keyof Input & string]-?: NonNullable<
+						Input[Key]
+					> extends KindValues[Kinds]
+						? Key
+						: never;
+				}[keyof Input & string]
+			: never
+	: string;
+
+type OptionInput<Spec, Properties> = Spec extends {
+	readonly type: infer Type extends "key" | "keys";
+	readonly kinds: readonly (infer Kinds extends FormulaKeyKind)[];
+}
+	? Type extends "keys"
+		? readonly KeyOfKind<Properties, Kinds>[]
+		: KeyOfKind<Properties, Kinds>
+	: OptionValue<Spec>;
+
+/** What a formula with `Options` is called with for an entity of `Properties`. @internal */
+export type FormulaOptionInput<Options, Properties> = {
+	readonly [Name in Exclude<
+		keyof Options,
+		OptionalOption<Options>
+	>]: OptionInput<Options[Name], Properties>;
+} & {
+	readonly [Name in OptionalOption<Options>]?: OptionInput<
+		Options[Name],
+		Properties
+	>;
 };
 
 /** What `formulaOf` takes after the name. @experimental */
@@ -162,6 +259,13 @@ export interface FormulaSettings<
 	readonly options?: Options;
 	/** The names of its parts that `without` may not drop. */
 	readonly keeps?: readonly string[];
+	/** What the entity must have: one that lacks it is refused when it is declared. */
+	readonly requires?: FormulaRequirements;
+	/**
+	 * Why it uses each sensitive key it does, by key: one it reads, indexes or
+	 * returns without saying so is refused. `describe()` shows it.
+	 */
+	readonly sensitive?: Readonly<Record<string, string>>;
 	/** More parts, that depend on the entity or on the options. Called once for each entity. */
 	readonly give?: (
 		model: FormulaModel,
@@ -187,6 +291,10 @@ export interface IFormula<
 	readonly plugins: Plugins;
 	readonly options: Options;
 	readonly keeps: readonly string[];
+	/** Present only when it requires something. */
+	readonly requires?: FormulaRequirements;
+	/** Present only when it says why it uses a sensitive key. */
+	readonly sensitive?: Readonly<Record<string, string>>;
 }
 
 /** Any formula. @experimental */
@@ -209,20 +317,40 @@ export type FormulaEntry =
 			readonly without?: readonly string[];
 	  };
 
-/** What `formulas` picks from: a formula, or the function that takes its options. @internal */
-export type FormulaContext<Formulas> = {
-	readonly [Name in keyof Formulas]: Formulas[Name] extends IFormula<
-		string,
-		readonly AnyRecordPlugin[],
-		infer Options
-	>
+/** What `formulas` of an entity of `Properties` picks from: a formula, or the function that takes its options. @internal */
+export type FormulaContext<Formulas, Properties = unknown> = {
+	readonly [Name in keyof Formulas]: Formulas[Name] extends {
+		readonly options: infer Options;
+	}
 		? [keyof Options] extends [never]
 			? Formulas[Name]
 			: (
-					options: FormulaOptionValues<Options>,
+					options: FormulaOptionInput<Options, Properties>,
 				) => IFormulaUse<Extract<Formulas[Name], AnyFormula>>
 		: never;
 };
+
+/** The names of the formulas that take options. */
+type WithOptions<Formulas> = {
+	[Name in keyof Formulas]: Formulas[Name] extends {
+		readonly options: infer Options;
+	}
+		? [keyof Options] extends [never]
+			? never
+			: Name
+		: never;
+}[keyof Formulas];
+
+/**
+ * `FormulaContext` for an entity of `Properties`, which only the options of a
+ * formula depend on: a catalog without any costs no entity the check of its
+ * keys. @internal
+ */
+export type EntityFormulaContext<Formulas, Properties> = [
+	WithOptions<Formulas>,
+] extends [never]
+	? FormulaContext<Formulas>
+	: FormulaContext<Formulas, Properties>;
 
 /** @internal The formulas by name. */
 export type FormulasByName<Formulas extends readonly AnyFormula[]> = {
@@ -400,6 +528,8 @@ export interface FormulaDescriptor {
 	readonly without?: readonly string[];
 	/** What it adds to the standard operations of `resourceOf`; present only when it adds some. */
 	readonly operations?: FormulaParts["operations"];
+	/** Why it uses each sensitive key of the entity it does; present only when it uses some. */
+	readonly sensitive?: Readonly<Record<string, string>>;
 }
 
 /** The kinds of parts of a formula, but for its record plugins. @experimental */
@@ -431,4 +561,15 @@ export interface FormulaPlan {
 	readonly parts: readonly FormulaPart[];
 	/** The formula of each record plugin one of them applies, by the name of the plugin. */
 	readonly plugins: Readonly<Record<string, FormulaOrigin>>;
+	/** What they require of the repositories of the entity; present only when they do. */
+	readonly repository?: readonly {
+		readonly formula: string;
+		readonly tenant?: true;
+		readonly deletion?: "soft";
+	}[];
+	/** The keys a formula takes by their kind and whose kind is not known; present only for some. */
+	readonly unchecked?: readonly {
+		readonly formula: string;
+		readonly key: string;
+	}[];
 }

@@ -15,14 +15,23 @@ import {
 	partNamesOf,
 	runsOf,
 } from "./formula";
+import {
+	checkedKeyOptions,
+	checkRequirements,
+	checkSensitiveKeys,
+	checkSensitiveView,
+	readableModel,
+} from "./requirements";
 import type {
 	AnyFormula,
 	FormulaDescriptor,
+	FormulaEntity,
 	FormulaEntry,
 	FormulaModel,
 	FormulaOrigin,
 	FormulaPart,
 	FormulaParts,
+	FormulaPartValues,
 	FormulaPlan,
 } from "./types/formula.interface";
 
@@ -35,6 +44,25 @@ export interface AppliedFormula {
 	/** As its fields give them, for `give`. */
 	readonly options: Readonly<Record<string, unknown>>;
 	readonly without: readonly string[];
+}
+
+/** The name of a key, or the names of several, that an option holds. */
+function namesOf(
+	type: "key" | "keys",
+	value: unknown,
+	invalid: (reason: string) => never,
+): string | readonly string[] {
+	if (type === "key") {
+		return typeof value === "string"
+			? value
+			: invalid("it takes the name of a key");
+	}
+	return Array.isArray(value) &&
+		value.length > 0 &&
+		value.every((name) => typeof name === "string") &&
+		new Set(value).size === value.length
+		? Object.freeze([...(value as string[])])
+		: invalid("it takes a list of names of keys, each once");
 }
 
 /** The options of `formula` on the entity `source`, checked by their fields. */
@@ -64,6 +92,12 @@ function optionsOf(
 	for (const [option, spec] of Object.entries(formula.options)) {
 		if (given[option] === undefined) {
 			if (spec.optional !== true) invalid(option, "it is required");
+			continue;
+		}
+		if (spec.type !== "value") {
+			options[option] = namesOf(spec.type, given[option], (reason) =>
+				invalid(option, reason),
+			);
 			continue;
 		}
 		const parsed = parseField(
@@ -210,7 +244,10 @@ function givenPartsOf(
 	};
 	const { parts, give } = internalsOf(formula);
 	if (give === undefined) return parts;
-	const given: unknown = give(model, options as never);
+	const given: unknown = give(
+		readableModel(model, formula.name),
+		options as never,
+	);
 	if (!isPlain(given)) return invalid("give must return an object of parts");
 	const more = checkedParts(given as FormulaParts, invalid);
 	const own = partNamesOf(parts);
@@ -225,6 +262,26 @@ function givenPartsOf(
 	}
 	return merged as FormulaParts;
 }
+
+/** `parts` but for those `without` leaves out. */
+const withoutParts = (
+	parts: FormulaParts,
+	without: readonly string[],
+): FormulaParts =>
+	without.length === 0
+		? parts
+		: (Object.fromEntries(
+				Object.entries(parts).map(([setting, held]) => [
+					setting,
+					typeof held === "function"
+						? held
+						: Object.fromEntries(
+								Object.entries(held as object).filter(
+									([name]) => !without.includes(name),
+								),
+							),
+				]),
+			) as FormulaParts);
 
 /** The kind of the parts of each setting, in the order of a plan. */
 const KINDS = [
@@ -254,6 +311,8 @@ export function resolveFormulas(
 	const formulas: FormulaDescriptor[] = [];
 	const plan: FormulaPart[] = [];
 	const plugins: Record<string, FormulaOrigin> = {};
+	const repository: NonNullable<FormulaPlan["repository"]>[number][] = [];
+	const unchecked: NonNullable<FormulaPlan["unchecked"]>[number][] = [];
 	const owners = new Map<string, string>();
 	const claim = (formula: AnyFormula, part: string, name: string): void => {
 		const at = `${part} ${name}`;
@@ -288,6 +347,21 @@ export function resolveFormulas(
 			for (const { name } of [plugin, ...plugin.requires]) {
 				plugins[name] ??= origin;
 			}
+		}
+		const skip = (key: string): void => {
+			unchecked.push(Object.freeze({ formula: formula.name, key }));
+		};
+		checkRequirements(model, formula, skip);
+		const keyOptions = checkedKeyOptions(model, formula, entry.options, skip);
+		const { tenant, deletion } = formula.requires ?? {};
+		if (tenant !== undefined || deletion !== undefined) {
+			repository.push(
+				Object.freeze({
+					formula: formula.name,
+					...(tenant === undefined ? {} : { tenant }),
+					...(deletion === undefined ? {} : { deletion }),
+				}),
+			);
 		}
 		const parts = givenPartsOf(model, entry);
 		const names = partNamesOf(parts);
@@ -328,6 +402,13 @@ export function resolveFormulas(
 			}
 		}
 
+		const { reasons, undeclared } = checkSensitiveKeys(
+			model,
+			formula,
+			keyOptions,
+			// One left out gives nothing.
+			withoutParts(parts, without),
+		);
 		const add = (kind: FormulaPart["kind"], name: string, value: unknown) => {
 			plan.push(
 				Object.freeze({
@@ -349,7 +430,23 @@ export function resolveFormulas(
 					}
 					operations[name] = value as Readonly<Record<string, unknown>>;
 				} else claim(formula, WORDS[kind] ?? kind, name);
-				add(kind, name, value);
+				add(
+					kind,
+					name,
+					kind === "view" && undeclared.length > 0
+						? (entity: FormulaEntity) => {
+								const view = (value as FormulaPartValues["view"])(entity);
+								checkSensitiveView(
+									model.name,
+									formula.name,
+									name,
+									view,
+									undeclared,
+								);
+								return view;
+							}
+						: value,
+				);
 			}
 		}
 		if (parts.events !== undefined && !without.includes("events")) {
@@ -364,6 +461,7 @@ export function resolveFormulas(
 				...(Object.keys(operations).length === 0
 					? {}
 					: { operations: Object.freeze(operations) }),
+				...(Object.keys(reasons).length === 0 ? {} : { sensitive: reasons }),
 			}),
 		);
 	}
@@ -371,5 +469,9 @@ export function resolveFormulas(
 		formulas: Object.freeze(formulas),
 		parts: Object.freeze(plan),
 		plugins: Object.freeze(plugins),
+		...(repository.length === 0
+			? {}
+			: { repository: Object.freeze(repository) }),
+		...(unchecked.length === 0 ? {} : { unchecked: Object.freeze(unchecked) }),
 	});
 }

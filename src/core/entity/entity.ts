@@ -15,7 +15,6 @@ import {
 import { classModelOf } from "../formula/model";
 import { formulaPluginsOf, resolveFormulas } from "../formula/resolve";
 import type {
-	FormulaContext,
 	FormulaEntity,
 	FormulaEntry,
 } from "../formula/types/formula.interface";
@@ -95,11 +94,7 @@ export function entityBuilderOf<
 	Formulas = Record<never, never>,
 >(
 	settings: EntityBuilderSettings<Identity, Catalogs, Formulas>,
-): EntityBuilder<
-	Identity,
-	RecordPluginContext<Catalogs>,
-	FormulaContext<Formulas>
-> {
+): EntityBuilder<Identity, RecordPluginContext<Catalogs>, Formulas> {
 	const {
 		identity,
 		generateId,
@@ -302,7 +297,7 @@ export function entityBuilderOf<
 	}) as unknown as EntityBuilder<
 		Identity,
 		RecordPluginContext<Catalogs>,
-		FormulaContext<Formulas>
+		Formulas
 	>;
 }
 

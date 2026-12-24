@@ -6,7 +6,10 @@ import {
 	RESERVED_RECORD_KEYS,
 	stageKindOf,
 } from "@afora/core/adapters";
-import { StdFormulas } from "@afora/core/experimental";
+import {
+	type FormulaRequirements,
+	StdFormulas,
+} from "@afora/core/experimental";
 import { ENSURE_KINDS, type EnsureKindInfo } from "./ensure-kinds";
 
 /** The key a versioned entity adds to its identity. */
@@ -102,6 +105,10 @@ export interface FormulaInfo {
 	readonly plugins: readonly string[];
 	/** The options it takes. */
 	readonly options: readonly string[];
+	/** What the entity must have; present only when it asks for something. */
+	readonly requires?: FormulaRequirements;
+	/** Why it uses each sensitive key it does; present only when it uses some. */
+	readonly sensitive?: Readonly<Record<string, string>>;
 }
 
 /** A standard use case: what its repository and its entity must have. */
@@ -304,6 +311,10 @@ function build(): Catalog {
 				: { description: formula.description }),
 			plugins: formula.plugins.map((plugin) => plugin.name),
 			options: Object.keys(formula.options),
+			...(formula.requires === undefined ? {} : { requires: formula.requires }),
+			...(formula.sensitive === undefined
+				? {}
+				: { sensitive: formula.sensitive }),
 		})),
 		reservedRecordKeys: [...RESERVED_RECORD_KEYS],
 		reservedEntityKeys: [...RESERVED_ENTITY_KEYS],

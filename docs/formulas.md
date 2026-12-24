@@ -214,6 +214,80 @@ class Song extends entityOf(
 
 An option missing, unknown or refused by its field throws `InvalidFormulaOption`. `entityBuilderOf` takes a catalog as `formulas`, as it takes `plugins`, for an `entityOf` that picks from yours.
 
+### What it requires
+
+A formula that does not fit every entity says what it needs. An entity that lacks it is refused when it is declared, with `FormulaRequirementMissing`, which names the formula, the entity and the requirement:
+
+```ts
+import { blueprintOf, entityOf, Ownable } from "@afora/core";
+import { formulaOf } from "@afora/core/experimental";
+
+const priced = formulaOf("priced", {
+	requires: { keys: { price: "money" }, plugins: ["ownable"] },
+	indexes: { byOwner: { where: ["ownerId"] } },
+});
+
+class Product extends entityOf(
+	blueprintOf((ctx) => ({ price: ctx.money({ currency: "BRL" }) })),
+	{ plugins: [Ownable], formulas: [priced] },
+) {}
+```
+
+| Requirement | What must be true | Checked by |
+| --- | --- | --- |
+| `keys: { price: "money" }` | The entity, or a plugin of it, has the key, of that kind | `entityOf` |
+| `plugins: ["ownable"]` | It applies the record plugin, by itself or through another formula | `entityOf` |
+| `unique: ["slug"]` | The key is unique | `entityOf` |
+| `tenant: true` | The repository has a `scope` | `repositoryOf` |
+| `deletion: "soft"` | The repository keeps what it deletes | `repositoryOf` |
+
+The kinds are `text`, `email`, `integer`, `number`, `money`, `boolean`, `date`, `dateTime`, `object`, `list`, `record`, `entity` and `other`. An integer is also a `number`, and an email also a `text`.
+
+### Options that name keys
+
+An option of type `"key"` holds the name of a key of the entity, and one of type `"keys"` a list of them, each of one of its `kinds`:
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+import { formulaCatalogOf, formulaOf } from "@afora/core/experimental";
+
+const Formulas = formulaCatalogOf(
+	formulaOf("lookedUp", {
+		options: { by: { type: "keys", kinds: ["text"] } },
+		give: (_model, { by }) => ({
+			indexes: Object.fromEntries(
+				by.map((key) => [`by_${key}`, { where: [key] }]),
+			),
+		}),
+	}),
+);
+
+class City extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text, people: ctx.integer })),
+	{
+		formulas: [Formulas.context.lookedUp({ by: ["name"] })],
+	},
+) {}
+```
+
+A key that does not exist, or is of another kind, is `InvalidFormulaOption`. Picked from the context of an entity builder, `(ctx) => [ctx.lookedUp({ by: ["name"] })]`, it is also a type error. TypeScript tells texts, numbers, amounts of money and booleans apart. A date and an email are texts to it, so one of those in the wrong place is refused only when the entity is declared. The keys are those of the entity itself, not those its plugins add.
+
+### Sensitive keys
+
+A formula that reads, indexes or returns a sensitive key says why, and `describe()` shows it with the formula:
+
+```ts
+import { Authenticatable } from "@afora/core";
+import { formulaOf } from "@afora/core/experimental";
+
+const accounts = formulaOf("accounts", {
+	plugins: [Authenticatable],
+	sensitive: { password: "Signs a person in." },
+});
+```
+
+Without the entry, the formula is refused with `FormulaSensitiveKey`. The check covers its options that name keys, its record plugins, its indexes, jobs, subscriptions and views, and the options of its use cases and operations. It cannot read code: a `run` function, a plugin of your own or the `from` of an event may use a sensitive key without the formula saying so.
+
 ## Seeing what a formula gave
 
 `formulasOf(Post)` lists the formulas of an entity. `app.describe()` lists them under `entities.Post.formulas`, and gives an `origin` (`{ formula, version }`) to each record plugin, event, index, use case, job, subscription and view that comes from one. A standard operation has the `origin` of the first formula that added options to it. `commands.Blog.resources` has the `resourceOf` calls over entities with formulas. An application without formulas has none of these keys.
