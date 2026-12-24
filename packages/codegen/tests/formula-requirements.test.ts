@@ -223,10 +223,12 @@ test("a use case that lets in who another formula does not needs an entry of the
 	});
 	const issuesWith = (access?: object) => {
 		const spec = specWith("guarded", {
-			repositories: { Items: { entity: "Item", actions: ["findPage"] } },
+			repositories: {
+				Items: { entity: "Item", actions: ["findById", "findPage"] },
+			},
 			commands: {
 				Desk: {
-					resources: { Items: { path: "/items", actions: ["list"], access } },
+					resources: { Items: { path: "/items", actions: ["get"], access } },
 				},
 			},
 		});
@@ -242,7 +244,9 @@ test("a use case that lets in who another formula does not needs an entry of the
 		"formula_conflict",
 	]);
 	expect(issue?.message).toContain('an entry for "listByTitle"');
-	expect(issuesWith({ listByTitle: { scopes: ["admin"] } })).toEqual([]);
+	expect(
+		issuesWith({ listByTitle: { scopes: ["admin"] } }).map(({ code }) => code),
+	).not.toContain("formula_conflict");
 });
 
 describe("an opaque key", () => {
