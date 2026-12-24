@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Formulas: one declaration gives an entity all a behavior needs.** `entityOf(blueprint, { formulas: (ctx) => [ctx.publishable] })` applies the record plugin, and `resourceOf` over a repository of the entity serves `publish` and `unpublish`, with their routes. A formula made by `formulaOf` holds record plugins, use cases with route and access, options of the standard operations, indexes, events, jobs, subscriptions and views; `{ use, without: ["unpublish"] }` leaves parts out. A use case a formula adds needs an access, from the formula or from `resourceOf`, and is refused without one. `names` of `resourceOf` calls an operation something else, for a command with two resources that have it. What a formula gives and something else already has is refused with `FormulaConflict`, which names the formula, and `app.describe()` says which formula gave each part. An application without formulas is described as before. Experimental. See [Formulas](docs/formulas.md) (#652).
+
 ### Events
 
 - `eventOf(name, Entity, { payload, from, handler })` declares what an event carries: a blueprint, filled from the entity by key, by path or by a function. The payload is made and validated when the event is emitted, and one that does not fit throws `InvalidEventPayload`. `publishEvents` and `outboxEvents` send it as `payload`, with `entity: null`, and `$event` of a subscription reads it. `describe()`, `afora.json` and `afora_project` show it. An event without a payload is as before, and one stored before its payload was declared is still delivered. See [The payload of an event](docs/entities.md#the-payload-of-an-event) (#417).

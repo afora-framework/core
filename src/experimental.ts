@@ -99,6 +99,38 @@ export type {
 	OutboxEventsOptions,
 	PublishedDelivery,
 } from "./core/event-policy/types/event-policy.interface";
+// promote when: the standard formulas and one domain kit are built on them
+// without a change to their shape (#652).
+export { formulasOf } from "./core/formula/entity";
+// promote when: with `formulaOf`, what a formula is refused with.
+export {
+	FormulaConflict,
+	InvalidFormula,
+	InvalidFormulaOption,
+} from "./core/formula/exceptions";
+// promote when: with `formulasOf`, what declares a formula and a catalog.
+export { formulaCatalogOf, formulaOf } from "./core/formula/formula";
+// promote when: with `formulaOf`, the types it takes and gives, and how
+// `describe` gives them.
+export type {
+	AnyFormula,
+	FormulaDescriptor,
+	FormulaEntity,
+	FormulaEntry,
+	FormulaKeyKind,
+	FormulaModel,
+	FormulaModelKey,
+	FormulaOptionSpec,
+	FormulaOptionSpecs,
+	FormulaOptionValues,
+	FormulaOrigin,
+	FormulaParts,
+	FormulaSettings,
+	FormulaUseCase,
+	IFormula,
+	IFormulaCatalog,
+	IFormulaUse,
+} from "./core/formula/types/formula.interface";
 // promote when: with `attempts`, once an application has run on a counter
 // shared by its instances without a change to the interface.
 export {
@@ -235,6 +267,12 @@ export {
 	TracedDelivery,
 	tracedDeliveriesOf,
 } from "./std/delivery";
+// promote when: with `formulaOf`, the formulas `entityOf` picks from.
+export {
+	type StdFormulaContext,
+	StdFormulas,
+	type StdFormulasByName,
+} from "./std/formulas/index";
 // promote when: two instances on a Postgres server have run it in CI for one
 // minor release without a change to the stored shape.
 export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";
