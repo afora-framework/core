@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The `guarantees` of a change have the life of the link and the `attempts` of `passwordResetStart`, and `afora_docs` has the card `password-reset` (#666).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

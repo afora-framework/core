@@ -311,7 +311,8 @@ describe("afora_catalog answers the names (#466)", () => {
 		);
 		expect(data.names.recordPlugins.ownable).toBe("ownerId");
 		expect(data.long.coreExceptions).toBe(full.coreExceptions.length);
-		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_050);
+		// Raised from 1_050 with the use cases of a password reset (#666).
+		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_110);
 	});
 
 	test('section "all" gives what {} gave, and takes no name (#466)', async () => {

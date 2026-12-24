@@ -613,6 +613,12 @@ function livesOf(name: string, { generic, options }: Json): [string, number][] {
 	if (generic === "emailLinkStart") {
 		return life("a link", given.expiresIn ?? DEFAULT_LIFE);
 	}
+	if (generic === "passwordResetStart") {
+		return life(
+			"a link",
+			given.expiresIn === undefined ? DEFAULT_LIFE : secondsOf(given.expiresIn),
+		);
+	}
 	if (generic === "teamInvite") {
 		return life("an invitation", given.expiresIn ?? INVITATION_LIFE);
 	}

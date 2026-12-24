@@ -166,6 +166,17 @@ export const SYNTHETIC: readonly { name: string; spec: Spec }[] = [
 		}),
 	},
 	{
+		name: "a token version, with no reset of the password yet",
+		spec: shop((spec) => {
+			spec.entities.User = {
+				fields: { name: "text", sessionVersion: "integer" },
+				plugins: ["authenticatable"],
+				sensitive: ["sessionVersion"],
+				change: ["sessionVersion"],
+			};
+		}),
+	},
+	{
 		name: "an auth of its own",
 		spec: shop((spec) => {
 			spec.entities.Badge = {

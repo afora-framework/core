@@ -1729,6 +1729,16 @@ describe("guarantees", () => {
 		expect(lost(link({}), link({ expiresIn: 900 }))).toEqual([]);
 	});
 
+	test("a link of a password reset that lives longer is a loss (#666)", () => {
+		const start = (expiresIn?: object) =>
+			standard("passwordResetStart", expiresIn ? { expiresIn } : {});
+		const line = ["session: Edit gives a link of 900 s at most"];
+		expect(lost(start(), start({ minutes: 30 }))).toEqual(line);
+		expect(lost(start({ minutes: 15 }), start({ hours: 1 }))).toEqual(line);
+		expect(lost(start({ minutes: 15 }), start())).toEqual([]);
+		expect(lost(start({ hours: 1 }), start())).toEqual([]);
+	});
+
 	test("an API key that lives longer, or with no end, is a loss (#642)", () => {
 		const key = (maxLife?: object) =>
 			standard("apiKeyCreate", { scopes: ["a"], ...(maxLife && { maxLife }) });
@@ -1739,7 +1749,7 @@ describe("guarantees", () => {
 		expect(lost(key(), key({ days: 1 }))).toEqual([]);
 	});
 
-	for (const generic of ["login", "emailLinkStart"]) {
+	for (const generic of ["login", "emailLinkStart", "passwordResetStart"]) {
 		test(`the attempts of ${generic} are a guarantee, and looser ones a loss (#272)`, () => {
 			const limited = (max: number, minutes: number, by: unknown = "email") =>
 				standard(generic, { attempts: { max, window: { minutes }, by } });

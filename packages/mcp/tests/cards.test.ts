@@ -16,7 +16,7 @@ import {
 const tokensOf = (text: string) => Math.ceil(text.length / 4);
 const BUDGET = 300;
 /** The cards the pages carry: a card added or dropped changes this on purpose. */
-const CARD_COUNT = 31;
+const CARD_COUNT = 32;
 
 /** What a reader does: the names of `names` replaced, in the fragment and in the spec it is merged over. */
 function renamed(card: Card): { base: unknown; fragment: unknown } {
