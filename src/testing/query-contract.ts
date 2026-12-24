@@ -287,3 +287,196 @@ export function rangeCases(kit: QueryCases): void {
 		).toEqual(refused === undefined ? [old.id] : true);
 	});
 }
+
+/** The cases of `not` and `or` in a `where` (#661). */
+export function choiceCases(kit: QueryCases): void {
+	const { expect, it, makeProvider, row, failure } = kit;
+
+	/** Rows of `group` 1, or as `overrides` say, and the names a `where` over their index gives. */
+	const over = async (overrides: readonly Row[]) => {
+		const provider = await makeProvider();
+		const context = orderedContextOf();
+		const rows = overrides.map((given, at) =>
+			row({ group: 1, name: `r${at}`, n: at, ...given }),
+		);
+		for (const data of rows) await provider.insert(context, data);
+		const queryOf = (where: Row, rest: ProviderQuery = {}): ProviderQuery => ({
+			orderBy: [{ key: "n" }, { key: "id" }],
+			index: "byN",
+			...rest,
+			where: { group: 1, ...where },
+		});
+		const names = async (where: Row, rest?: ProviderQuery) => {
+			const query = queryOf(where, rest);
+			const found = (await provider.findMany(context, query)).map(
+				(data) => data.name,
+			);
+			const { where: conditions, index, withDeleted } = query;
+			expect(
+				await provider.count(context, {
+					where: conditions,
+					index,
+					...(withDeleted === undefined ? {} : { withDeleted }),
+				}),
+			).toBe(found.length);
+			return found;
+		};
+		return { provider, context, rows, queryOf, names };
+	};
+
+	const chosen = (
+		name: string,
+		operators: readonly string[],
+		body: (provider: IRepositoryProvider) => Promise<void>,
+	) =>
+		it(`${name} (#661)`, async () => {
+			const provider = await makeProvider();
+			const served = operators.every((operator) =>
+				kit.serves(provider, operator),
+			);
+			// Without its indexes, a store that needs one refuses these queries.
+			if (served && provider.capabilities?.indexes !== false) {
+				await body(provider);
+			}
+		});
+
+	chosen(
+		"not leaves out a value, or a list, and every missing value",
+		["not"],
+		async () => {
+			const { names } = await over([
+				{ age: 1 },
+				{ age: 2 },
+				{},
+				{ age: 3 },
+				{ group: 2, age: 3 },
+			]);
+			expect(await names({ age: { not: 1 } })).toEqual(["r1", "r3"]);
+			expect(await names({ age: { not: 7 } })).toEqual(["r0", "r1", "r3"]);
+			expect(await names({ age: { not: { in: [1, 3] } } })).toEqual(["r1"]);
+			expect(await names({ age: { not: { in: [] } } })).toEqual([
+				"r0",
+				"r1",
+				"r3",
+			]);
+			expect(await names({ name: { not: "r1" }, age: { in: [1, 2] } })).toEqual(
+				["r0"],
+			);
+			// A value no column holds is not any of them.
+			expect(await names({ age: { not: 2 ** 80 } })).toEqual([
+				"r0",
+				"r1",
+				"r3",
+			]);
+			for (const missing of [undefined, null, { in: [1, undefined] }]) {
+				expect(await names({ age: { not: missing } })).toEqual([]);
+			}
+		},
+	);
+
+	chosen(
+		"or gives a row that meets a branch once, with the other conditions",
+		["or", "not", ...RANGES],
+		async () => {
+			const { names } = await over([
+				{ age: 1 },
+				{ age: 2 },
+				{},
+				{ age: 3 },
+				{ group: 2, age: 1 },
+			]);
+			expect(await names({ or: [{ age: 1 }, { name: "r3" }] })).toEqual([
+				"r0",
+				"r3",
+			]);
+			expect(
+				await names({ or: [{ age: { gte: 2 } }, { name: { not: "r0" } }] }),
+			).toEqual(["r1", "r2", "r3"]);
+			expect(
+				await names({ or: [{ age: { in: [1, 2] }, name: "r1" }, { n: 2 }] }),
+			).toEqual(["r1", "r2"]);
+			expect(
+				await names({ n: { lt: 3 }, or: [{ age: 3 }, { age: 2 }] }),
+			).toEqual(["r1"]);
+			expect(await names({ or: [] })).toEqual([]);
+			expect(await names({ or: [{ age: undefined }, { n: 0 }] })).toEqual([
+				"r0",
+			]);
+			expect(await names({ or: [{ age: undefined }] })).toEqual([]);
+		},
+	);
+
+	chosen(
+		"no branch reaches a deleted row, nor one outside the other conditions",
+		["or", "not"],
+		async () => {
+			const { names } = await over([
+				{},
+				{ deletedAt: "2024-01-01T00:00:00.000Z" },
+				{ group: 2 },
+			]);
+			for (const or of [
+				[{ group: 2 }, { n: { not: 99 } }],
+				[{ name: "r1" }, { name: "r2" }, { name: "r0" }],
+				[{ group: { not: 1 } }, { n: { in: [0, 1, 2] } }],
+			]) {
+				expect(await names({ or })).toEqual(["r0"]);
+				expect(await names({ or }, { withDeleted: true })).toEqual([
+					"r0",
+					"r1",
+				]);
+			}
+		},
+	);
+
+	chosen(
+		"a cursor over an or gives each row once, either way",
+		["or", ...RANGES],
+		async (made) => {
+			if (!kit.keyset(made)) return;
+			const { provider, context, rows, queryOf } = await over(
+				[2, 1, 2, 3, 1, 2, 5].map((n) => ({ n, age: n })),
+			);
+			const pick = (...at: number[]) => ids(at.map((n) => rows[n] as Row));
+			for (const [direction, expected] of [
+				["asc", pick(1, 4, 0, 2, 5, 3)],
+				["desc", pick(3, 5, 2, 0, 4, 1)],
+			] as const) {
+				const orderBy = [
+					{ key: "n", direction },
+					{ key: "id", direction },
+				];
+				const or = [{ age: { lte: 2 } }, { age: { gt: 1, lt: 5 } }];
+				const seen: unknown[] = [];
+				let after: unknown[] | undefined;
+				for (let page = 0; page < 8; page++) {
+					const found = await provider.findMany(
+						context,
+						queryOf({ or }, { orderBy, limit: 2, ...(after && { after }) }),
+					);
+					seen.push(...ids(found));
+					const last = found.at(-1);
+					if (last === undefined) break;
+					after = [last.n, last.id];
+				}
+				expect(seen).toEqual(expected);
+			}
+		},
+	);
+
+	it("an or no index serves is refused, or gives its rows (#661)", async () => {
+		const provider = await makeProvider();
+		if (!kit.serves(provider, "or")) return;
+		const context = orderedContextOf();
+		const rows = [1, 2, 3].map((age) => row({ age }));
+		for (const data of rows) await provider.insert(context, data);
+		const query = { where: { or: [{ age: 1 }, { age: 3 }] } };
+		const found = await provider.findMany(context, query).catch(() => []);
+		const refused = await failure(provider.findMany(context, query));
+		expect(
+			refused === undefined
+				? ids(found).sort()
+				: refused instanceof InvalidRepositoryQuery,
+		).toEqual(refused === undefined ? [rows[0]?.id, rows[2]?.id].sort() : true);
+	});
+}

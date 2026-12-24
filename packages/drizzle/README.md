@@ -176,7 +176,7 @@ export const users = sqliteTable(
 );
 ```
 
-A [range](../../docs/repositories.md#ranges) (`gt`, `gte`, `lt`, `lte`) is a comparison in the `WHERE`, and `capabilities.operators` lists the four. Texts compare by code point, with `COLLATE "C"` on Postgres and `COLLATE BINARY` on SQLite: on a Postgres database whose collation is another one, only an index created with `COLLATE "C"` serves the range of a text column. A column that maps a date to `timestamp` compares by time, not by text.
+A [range](../../docs/repositories.md#ranges) (`gt`, `gte`, `lt`, `lte`) is a comparison in the `WHERE`, and `capabilities.operators` lists the four, with `not` and `or`. Texts compare by code point, with `COLLATE "C"` on Postgres and `COLLATE BINARY` on SQLite: on a Postgres database whose collation is another one, only an index created with `COLLATE "C"` serves the range of a text column. A column that maps a date to `timestamp` compares by time, not by text. [`or` and `not`](../../docs/repositories.md#or-and-not) are an `OR` and a `NOT`; the condition of a tenant stays beside the `OR`, and a `NULL` is in no `not`.
 
 With soft deletion, a partial index (``.where(sql`"deletedAt" IS NULL`)``) keeps the deleted rows out of it. `capabilities.indexes` stays unset: the provider does not serve indexes itself, and `providerContract` checks with `{ indexes: true }` that an indexed query answers as the scan does.
 

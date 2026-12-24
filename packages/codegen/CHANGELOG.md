@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The `where` of a `find` step takes a range (`gt`, `gte`, `lt`, `lte`), and the standard `list` the option `filter`: both are validated, generated and extracted back. New issue `invalid_where` and warning `optional_bound` (#659).
+- The `where` of a `find` step takes `or` and `not`: both are validated, generated and extracted back (#661).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

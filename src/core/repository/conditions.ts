@@ -21,7 +21,7 @@ import {
  * `capabilities.operators`. Equality and `in` are not listed: every provider
  * serves them.
  */
-export type QueryOperator = "gt" | "gte" | "lt" | "lte";
+export type QueryOperator = "gt" | "gte" | "lt" | "lte" | "not" | "or";
 
 /** One end of a range. */
 export interface RangeBound {
@@ -47,11 +47,15 @@ export type Condition =
 	| { readonly kind: "equal"; readonly value: unknown }
 	/** Its values are present ones; none of them, and no row meets it. */
 	| { readonly kind: "in"; readonly values: readonly unknown[] }
+	/** A value that is none of these, all present ones. */
+	| { readonly kind: "not"; readonly values: readonly unknown[] }
 	| RangeCondition;
 
-/** A `where` read: every condition must hold. */
+/** A `where` read: every condition of `all` must hold, and one branch of `any`. */
 export interface ParsedWhere {
 	readonly all: ReadonlyMap<string, Condition>;
+	/** The branches of its `or`, each with at least one condition; no row meets an empty list. */
+	readonly any?: readonly ReadonlyMap<string, Condition>[];
 }
 
 /**
@@ -61,7 +65,9 @@ export interface ParsedWhere {
 export type OrderKind = "number" | "text" | "date" | "date-time";
 
 const RANGE_OPERATORS = ["gt", "gte", "lt", "lte"] as const;
-const OPERATORS: ReadonlySet<string> = new Set<QueryOperator>(RANGE_OPERATORS);
+const RANGES: ReadonlySet<string> = new Set(RANGE_OPERATORS);
+/** The names that say an object given for a key is an operator, besides `in`. */
+const OPERATORS: ReadonlySet<string> = new Set([...RANGE_OPERATORS, "not"]);
 
 /** What the operators need to know of a key. */
 interface KeyShape {
@@ -146,6 +152,13 @@ export const holdsIntegers = (
 	entity: AnyRepositoryEntity,
 	key: string,
 ): boolean => shapeOf(entity, key).integer;
+
+/**
+ * Whether `or` in a `where` of `entity` is the operator: it is the key of an
+ * entity that has one of that name.
+ */
+export const takesOr = (entity: AnyRepositoryEntity): boolean =>
+	!Object.hasOwn(fieldsOf(entity), "or");
 
 /** How a `where` is read, besides what the entity says. */
 export interface WhereReading {
@@ -234,9 +247,12 @@ function conditionOf(
 		if (names.length === 0 || !names.every((name) => OPERATORS.has(name)))
 			return equal();
 		const { issues } = parseField(field, written, [key], key, true);
-		return issues === undefined
-			? equal()
-			: fail(`"${key}" has no order, so it takes no ${names.join(" nor ")}.`);
+		if (issues === undefined) return equal();
+		return fail(
+			names.includes("not")
+				? `"${key}" does not hold a scalar, so it takes no "not".`
+				: `"${key}" has no order, so it takes no ${names.join(" nor ")}.`,
+		);
 	}
 	if (names.join() === "in") {
 		if (isMissingValue(written.in)) return { kind: "nothing" };
@@ -248,13 +264,33 @@ function conditionOf(
 		return fail(
 			unknown === "in"
 				? `"in" of "${key}" goes with no other operator.`
-				: `"${key}" takes a value, { in } or a range (${RANGE_OPERATORS.join(", ")})${unknown === undefined ? "" : `, not "${unknown}"`}.`,
+				: `"${key}" takes a value, { in }, { not } or a range (${RANGE_OPERATORS.join(", ")})${unknown === undefined ? "" : `, not "${unknown}"`}.`,
 		);
 	}
 	if (equalityOnly) {
 		return fail(
 			`"${key}" takes a value or { in } here, not "${names.join('", "')}".`,
 		);
+	}
+	if (Object.hasOwn(written, "not")) {
+		if (names.length > 1) {
+			return fail(`"not" of "${key}" goes with no other operator.`);
+		}
+		const given = written.not;
+		if (isMissingValue(given)) return { kind: "nothing" };
+		if (reading.unknown?.(given)) return { kind: "not", values: [given] };
+		if (plain(given) && Object.keys(given).join() !== "in") {
+			return fail(`"not" of "${key}" takes a value or { in }.`);
+		}
+		const list = plain(given) ? given.in : [given];
+		if (isMissingValue(list)) return { kind: "nothing" };
+		if (reading.unknown?.(list)) return { kind: "not", values: [] };
+		if (!Array.isArray(list)) return fail(`"in" of "${key}" takes a list.`);
+		const values = list.map((value) => map(key, value));
+		// A value that is missing would let through the rows it was to leave out.
+		return values.some(isMissingValue)
+			? { kind: "nothing" }
+			: { kind: "not", values };
 	}
 	if (shape.order === undefined) {
 		return fail(`"${key}" has no order, so it takes no range.`);
@@ -308,14 +344,62 @@ export function parseWhere(
 	where: ProviderQuery["where"],
 	reading: WhereReading = {},
 ): ParsedWhere {
-	return {
-		all: new Map(
-			Object.entries(where ?? {}).map(([key, written]) => [
+	const conditionsOf = (given: object) =>
+		new Map(
+			Object.entries(given).map(([key, written]) => [
 				key,
 				conditionOf(entity, key, written, reading),
 			]),
-		),
+		);
+	const branches = branchesOf(entity, where, reading);
+	if (branches === undefined) return { all: conditionsOf(where ?? {}) };
+	const { or: _, ...rest } = where as Readonly<Record<string, unknown>>;
+	return { all: conditionsOf(rest), any: branches.map(conditionsOf) };
+}
+
+/**
+ * The branches of the `or` of `where`, as they are written, or `undefined`
+ * when it has none; one that is missing has no branch, so no row meets it.
+ *
+ * @throws {@link InvalidRepositoryQuery} for one that is not a list of objects with a key each, or that holds another `or`.
+ */
+export function branchesOf(
+	entity: AnyRepositoryEntity,
+	where: ProviderQuery["where"],
+	{ source, equalityOnly, unknown }: WhereReading = {},
+): readonly Readonly<Record<string, unknown>>[] | undefined {
+	if (where === undefined || !Object.hasOwn(where, "or") || !takesOr(entity)) {
+		return undefined;
+	}
+	const fail = (reason: string): never => {
+		throw new InvalidRepositoryQuery({
+			source: source ?? recordNameOf(entity),
+			details: { reason },
+		});
 	};
+	if (equalityOnly) return fail('"or" is not taken here.');
+	const { or } = where as { readonly or?: unknown };
+	if (isMissingValue(or) || unknown?.(or)) return [];
+	if (!Array.isArray(or)) return fail('"or" takes a list of conditions.');
+	return or.map((branch: unknown, index) => {
+		if (unknown?.(branch)) return {};
+		if (!plain(branch) || Object.keys(branch).length === 0) {
+			return fail(
+				`Branch ${index} of "or" needs a condition: an empty one would match every row.`,
+			);
+		}
+		if (Object.hasOwn(branch, "or")) {
+			return fail(`Branch ${index} of "or" cannot hold another "or".`);
+		}
+		return branch;
+	});
+}
+
+/** Whether no row meets `where`: a key was given a missing value, or no branch of its `or` can hold. */
+export function matchesNothing({ all, any }: ParsedWhere): boolean {
+	const impossible = (conditions: ReadonlyMap<string, Condition>) =>
+		[...conditions.values()].some(({ kind }) => kind === "nothing");
+	return impossible(all) || any?.every(impossible) === true;
 }
 
 /** `condition` as a `where` writes it. */
@@ -327,6 +411,15 @@ function writtenOf(condition: Condition): unknown {
 			return condition.value;
 		case "in":
 			return { in: condition.values };
+		case "not": {
+			const [value, ...others] = condition.values;
+			return {
+				not:
+					value === undefined || others.length > 0
+						? { in: condition.values }
+						: value,
+			};
+		}
 		default: {
 			const { lower, upper } = condition;
 			return {
@@ -343,28 +436,37 @@ export function normalizedWhere(
 	where: Readonly<Record<string, unknown>>,
 	reading: WhereReading,
 ): Record<string, unknown> {
-	return Object.fromEntries(
-		[...parseWhere(entity, where, reading).all].map(([key, condition]) => [
-			key,
-			// Where only equality is taken, a missing value asks for a missing one:
-			// one inside an operator does not.
-			condition.kind === "nothing" &&
-			reading.equalityOnly &&
-			!isMissingValue(where[key])
-				? { in: [] }
-				: writtenOf(condition),
-		]),
-	);
+	const { all, any } = parseWhere(entity, where, reading);
+	const written = (
+		conditions: ReadonlyMap<string, Condition>,
+	): Record<string, unknown> =>
+		Object.fromEntries(
+			[...conditions].map(([key, condition]) => [
+				key,
+				// Where only equality is taken, a missing value asks for a missing one:
+				// one inside an operator does not.
+				condition.kind === "nothing" &&
+				reading.equalityOnly &&
+				!isMissingValue(where[key])
+					? { in: [] }
+					: writtenOf(condition),
+			]),
+		);
+	return { ...written(all), ...(any && { or: any.map(written) }) };
 }
 
 /** The operators `where` uses, which a provider must list in `capabilities.operators`. */
 export function operatorsOf(where: ParsedWhere): ReadonlySet<QueryOperator> {
 	const used = new Set<QueryOperator>();
-	for (const condition of where.all.values()) {
-		if (condition.kind !== "range") continue;
-		const { lower, upper } = condition;
-		if (lower) used.add(lower.inclusive ? "gte" : "gt");
-		if (upper) used.add(upper.inclusive ? "lte" : "lt");
+	if (where.any !== undefined) used.add("or");
+	for (const conditions of [where.all, ...(where.any ?? [])]) {
+		for (const condition of conditions.values()) {
+			if (condition.kind === "not") used.add("not");
+			if (condition.kind !== "range") continue;
+			const { lower, upper } = condition;
+			if (lower) used.add(lower.inclusive ? "gte" : "gt");
+			if (upper) used.add(upper.inclusive ? "lte" : "lt");
+		}
 	}
 	return used;
 }
@@ -386,6 +488,8 @@ export function holds(condition: Condition, stored: unknown): boolean {
 			return sameValue(stored, condition.value);
 		case "in":
 			return condition.values.some((value) => sameValue(stored, value));
+		case "not":
+			return !condition.values.some((value) => sameValue(stored, value));
 		default: {
 			const { lower, upper } = condition;
 			const held = comparable(stored);

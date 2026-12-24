@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 660 exports.
+Tier: stable. 661 exports.
 
 ### Access
 
@@ -2661,6 +2661,12 @@ can take the repository as a parameter without restating its actions.
 
 A method of a repository was assigned or redefined, as `spyOn` does.
 
+### RepositoryNot
+
+*interface* · tier: stable · `import type { RepositoryNot } from "@afora/core"`
+
+Any value of a key but the one given, or those of the list; never a missing one.
+
 ### RepositoryOf
 
 *function* · tier: stable · `import { RepositoryOf } from "@afora/core"`
@@ -2799,9 +2805,9 @@ What `forEachPage` did.
 
 *type* · tier: stable · `import type { RepositoryWhere } from "@afora/core"`
 
-What an entity must hold, by key: a value (equality), `{ in: [...] }`, or a
-range (`{ gte, lt }`) for a key that has an order (a number, a date, an
-amount of one currency, a text). Conditions on different keys are ANDed.
+The conditions an entity must all hold and, in `or`, a list of others of
+which it must hold one. An entity with a key named `or` has no such operator:
+there `or` is the key.
 
 ### RepositoryWrittenOutsideApplication
 
@@ -6317,7 +6323,7 @@ The media type of a problem response.
 
 *interface* · tier: adapters · `import type { ParsedWhere } from "@afora/core/adapters"`
 
-A `where` read: every condition must hold.
+A `where` read: every condition of `all` must hold, and one branch of `any`.
 
 ### Problem
 

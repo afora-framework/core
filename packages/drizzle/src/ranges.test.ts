@@ -77,6 +77,39 @@ const RANGES: readonly Record<string, object>[] = [
 	{ code: { gte: "" }, rank: { gte: 0 } },
 ];
 
+/** `or` and `not` over every kind of column, on values it holds and cannot hold. */
+const CHOICES: readonly Record<string, unknown>[] = [
+	{ serial: { not: uuid("1") } },
+	{ code: { not: "a" } },
+	{ code: { not: { in: ["a", "é"] } } },
+	{ code: { not: { in: [] } } },
+	{ code: { not: { in: ["a", undefined] } } },
+	{ rank: { not: 0 } },
+	{ rank: { not: 40_000 } },
+	{ rank: { not: { in: [-1, 40_000] } } },
+	{ level: { not: 1.5 } },
+	{ level: 1.5 },
+	{ level: { in: [1.5, 2] } },
+	{ weight: { not: 0.5 } },
+	{ at: { not: "2027-01-01T00:00:00.000Z" } },
+	{ day: { not: "2027-01-01" } },
+	{ or: [] },
+	{ or: [{ rank: undefined }] },
+	{ or: [{ rank: 0 }, { level: 1 }] },
+	{ or: [{ rank: 0 }, { rank: { gte: 0 } }, { level: 2 }] },
+	{ or: [{ rank: 0, level: 1 }, { rank: null }, { code: "é" }] },
+	{ or: [{ rank: 40_000 }, { day: { gt: "2027-01-01" } }] },
+	{ rank: { gte: 0 }, or: [{ level: { not: 2 } }, { weight: { lt: 0 } }] },
+];
+
+/** Conditions of a branch on the key of the tenant, beside that of the call. */
+const TENANTS: readonly Record<string, unknown>[] = [
+	{ tenant: "t", or: [{ tenant: "T" }, { rank: 0 }] },
+	{ tenant: "t", or: [{ tenant: { not: "t" } }, { rank: 0 }] },
+	{ tenant: "t", or: [{ tenant: { not: "T" } }] },
+	{ tenant: "t", or: [{ tenant: { in: ["T", "u"] } }] },
+];
+
 const pgTable = () =>
 	pg.pgTable("reading", {
 		id: pg.text().primaryKey(),
@@ -207,15 +240,20 @@ for (const [name, open] of Object.entries(stores)) {
 	describe(`ranges on ${name}`, () => {
 		const opened = open();
 
-		it("each kind of column gives the rows inMemoryProvider gives (#659)", async () => {
+		it("each kind of column gives the rows inMemoryProvider gives (#659, #661)", async () => {
 			const { provider } = await opened;
 			const memory = inMemoryProvider();
 			for (const row of ROWS) {
 				await provider.insert(contextOf(false), row);
 				await memory.insert(contextOf(false), row);
 			}
-			for (const context of [contextOf(false), contextOf(true)]) {
-				for (const where of RANGES) {
+			for (const scoped of [false, true]) {
+				const context = contextOf(scoped);
+				for (const where of [
+					...RANGES,
+					...CHOICES,
+					...(scoped ? TENANTS : []),
+				]) {
 					for (const orderBy of [[{ key: "id" }], [{ key: "code" }]]) {
 						// NOCASE is how that column of SQLite is ordered too.
 						if (name === "sqlite" && orderBy[0]?.key === "code") continue;

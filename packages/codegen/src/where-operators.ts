@@ -90,6 +90,60 @@ const FORMS = {
 	},
 } as const;
 
+/** The conditions `where` holds together: its own, then those of each branch of its `or`. */
+export function conditionsIn(
+	where: Json,
+	keys: readonly string[],
+): readonly { readonly conditions: Json; readonly path: Path }[] {
+	if (!Array.isArray(where.or) || keys.includes("or")) {
+		return [{ conditions: where, path: [] }];
+	}
+	const { or, ...rest } = where;
+	return [
+		{ conditions: rest, path: [] },
+		...(or as readonly unknown[]).flatMap((branch, index) =>
+			isObject(branch) ? [{ conditions: branch, path: ["or", index] }] : [],
+		),
+	];
+}
+
+/**
+ * Every key `where` names, those of the branches of its `or` included, with
+ * where it is. An `or` that is not a list of conditions is told to `wrong`; it
+ * is a key like any other for an entity that has it among its `keys`.
+ */
+export function keysOfWhere(
+	where: Json,
+	keys: readonly string[],
+	wrong: (message: string, at: Path) => void,
+): readonly { readonly key: string; readonly path: Path }[] {
+	const { or } = where;
+	const operator = or !== undefined && !keys.includes("or");
+	if (operator && !Array.isArray(or)) {
+		wrong(
+			'"or" takes a list of conditions, written out: [{ "author": "$context.userId" }, { "public": true }].',
+			["or"],
+		);
+	}
+	for (const [index, branch] of operator && Array.isArray(or)
+		? or.entries()
+		: []) {
+		if (!isObject(branch) || Object.keys(branch).length === 0) {
+			wrong(
+				'A branch of "or" needs a condition: an empty one would match every row.',
+				["or", index],
+			);
+		} else if (Object.hasOwn(branch, "or")) {
+			wrong('A branch of "or" cannot hold another "or".', ["or", index, "or"]);
+		}
+	}
+	return conditionsIn(where, keys).flatMap(({ conditions, path }) =>
+		Object.keys(conditions)
+			.filter((key) => key !== "or" || !operator)
+			.map((key) => ({ key, path: [...path, key] })),
+	);
+}
+
 /** What `checkOperators` needs of the check of the step. */
 interface OperatorCheck {
 	readonly entity: Decl;
@@ -101,6 +155,8 @@ interface OperatorCheck {
 	readonly fail: (code: string, message: string, at: Path) => void;
 	/** Checks a bound against the type it must have. */
 	readonly checkBound: (bound: unknown, type: StepType, at: Path) => void;
+	/** Checks a value of the key, or `{ in }`, as an equality. */
+	readonly checkValue: (value: unknown, at: Path) => void;
 }
 
 /**
@@ -111,12 +167,29 @@ export function checkOperators(value: unknown, check: OperatorCheck): boolean {
 	const { entity, key, at, scope, fail } = check;
 	if (!isObject(value)) return false;
 	const names = Object.keys(value);
-	if (!names.some(isRangeName)) return false;
+	if (!names.some((name) => isRangeName(name) || name === "not")) return false;
 	const ordered = orderedOf(fieldOf(entity, key), scope);
 	// An object may be the value of any other key.
 	if (ordered?.scalar !== true) return false;
 	const wrong = (message: string, path: Path = []) =>
 		fail("invalid_where", message, [...at, ...path]);
+	if (Object.hasOwn(value, "not")) {
+		const { not } = value;
+		// `{ in }`, or a value a step computes or writes out.
+		const taken =
+			!isObject(not) ||
+			["in", "expr", "literal"].includes(Object.keys(not).join());
+		if (names.length > 1) {
+			wrong(`"not" of "${key}" goes with no other operator.`);
+		} else if (check.equalityOnly) {
+			wrong(`The where of a patch takes a value or { "in" }, not "not".`);
+		} else if (!taken) {
+			wrong(`"not" of "${key}" takes a value or { "in" }.`, ["not"]);
+		} else {
+			check.checkValue(not, [...at, "not"]);
+		}
+		return true;
+	}
 	const unknown = names.find((name) => !isRangeName(name));
 	if (unknown !== undefined) {
 		wrong(
@@ -254,9 +327,10 @@ function inputOf(useCase: Decl, scope: Scope): Readonly<Record<string, Field>> {
 }
 
 /**
- * `optional_bound`: an end of a range that is an optional key of the input. A
- * missing value matches nothing, so a call that leaves it out finds no row,
- * where its author most likely meant a range open on that side. Only for a
+ * `optional_bound`: an end of a range, or the value of a `not`, that is an
+ * optional key of the input. A missing value matches nothing, so a call that
+ * leaves it out finds no row, where its author most likely meant a range open
+ * on that side, or no condition. Only for a
  * step that always runs: one under a condition may have checked it.
  */
 export function optionalBoundsOf(scope: Scope): SpecIssue[] {
@@ -272,8 +346,10 @@ export function optionalBoundsOf(scope: Scope): SpecIssue[] {
 			if (typeof step.find !== "string" || !isObject(first)) continue;
 			if (!isObject(first.where)) continue;
 			for (const [key, value] of Object.entries(first.where)) {
-				if (!isObject(value) || !Object.keys(value).every(isRangeName))
-					continue;
+				if (!isObject(value)) continue;
+				const names = Object.keys(value);
+				const not = names.join() === "not";
+				if (!not && !names.every(isRangeName)) continue;
 				for (const [name, bound] of Object.entries(value)) {
 					const [, given = ""] = /^\$input\.(\w+)$/.exec(String(bound)) ?? [];
 					const field = Object.hasOwn(input, given) ? input[given] : undefined;
@@ -292,7 +368,7 @@ export function optionalBoundsOf(scope: Scope): SpecIssue[] {
 							name,
 						],
 						code: "optional_bound",
-						message: `"$input.${given}" is optional, and a missing value matches nothing: without it "${useCase.name}" finds no row, and not a range open on that side. Require it, or use the standard "list" with "filter": [{ "key": "${key}", "range": true }], which leaves out what the call does not give.`,
+						message: `"$input.${given}" is optional, and a missing value matches nothing: without it "${useCase.name}" finds no row, and not ${not ? "all of them" : "a range open on that side"}. ${not ? "Require it, or ask without this condition in a step for that case." : `Require it, or use the standard "list" with "filter": [{ "key": "${key}", "range": true }], which leaves out what the call does not give.`}`,
 					});
 				}
 			}

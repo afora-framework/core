@@ -700,7 +700,29 @@ The `where` of a `find` step, and of its `include`, takes a range for a key that
 }
 ```
 
-A range of a key without an order or of a sensitive one, an operator that does not go with it, a literal that is no date for a key that holds one, and a range in the `where` of a `patch` are `invalid_where`; an end of another type is `type_mismatch`. An end that is missing matches nothing, so `specWarnings` tells an end that is an optional key of the input (`optional_bound`). For filters a caller may leave out, use the option [`filter`](std-use-cases.md#filters) of the standard `list`:
+A range of a key without an order or of a sensitive one, an operator that does not go with it, a literal that is no date for a key that holds one, and a range in the `where` of a `patch` are `invalid_where`; an end of another type is `type_mismatch`. An end that is missing matches nothing, so `specWarnings` tells an end that is an optional key of the input (`optional_bound`).
+
+A `where` also takes [`or` and `not`](repositories.md#or-and-not): `"or"` is a list of conditions written out, and `{ "not": <value> }` or `{ "not": { "in": [...] } }` goes on a key with one plain value. An `or` that is not a list, an empty branch, an `or` inside another and either of the two in a `patch` are `invalid_where`.
+
+<!-- docs:code skip: one step of a steps array, shown alone -->
+```json
+{
+	"find": "posts.findMany",
+	"args": [
+		{
+			"where": {
+				"or": [{ "authorId": "$context.userId" }, { "public": true }],
+				"status": { "not": "archived" }
+			}
+		}
+	],
+	"as": "found"
+}
+```
+
+Only equality in every branch, or beside the `or`, keeps a read to the rows of its caller. When a write of the spec trades one for a `not`, or for an `or` with a branch open to others, the MCP server tells the guarantee as lost.
+
+For filters a caller may leave out, use the option [`filter`](std-use-cases.md#filters) of the standard `list`:
 
 ```json afora:partial
 "useCases": {

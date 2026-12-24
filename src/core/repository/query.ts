@@ -4,8 +4,10 @@ import { recordFieldOf } from "../blueprint/record-field";
 import { isBlueprintVariant } from "../blueprint/variant";
 import { currentTime } from "../clock";
 import {
+	branchesOf,
 	holds,
 	normalizedWhere,
+	type ParsedWhere,
 	parseWhere,
 	type WhereReading,
 } from "./conditions";
@@ -79,12 +81,13 @@ export function prepareQuery(
 	let where: Record<string, unknown> | undefined;
 	if (input.where !== undefined) {
 		if (!plain(input.where)) return fail("Expected where to be an object.");
-		for (const key of Object.keys(input.where)) keyOf(key);
-		where = normalizedWhere(context.entity, input.where, {
-			...reading,
-			source: context.name,
-			map,
-		});
+		const read = { ...reading, source: context.name, map };
+		const branches = branchesOf(context.entity, input.where, read);
+		for (const key of Object.keys(input.where))
+			if (key !== "or" || branches === undefined) keyOf(key);
+		for (const branch of branches ?? [])
+			for (const key of Object.keys(branch)) keyOf(key);
+		where = normalizedWhere(context.entity, input.where, read);
 	}
 	if (input.orderBy !== undefined) {
 		if (!Array.isArray(input.orderBy))
@@ -187,15 +190,18 @@ export function rowMatcherOf(
 	{ entity, expiry }: Pick<RepositoryContext, "entity" | "expiry">,
 	query: ProviderQuery,
 ): (row: RepositoryData) => boolean {
-	const { all } = parseWhere(entity, query.where);
+	const { all, any } = parseWhere(entity, query.where);
 	const now = expiry === undefined ? 0 : nowOf(query);
-	return (row) => {
-		if (!isLiveRow(row, query, expiry?.key, now)) return false;
-		for (const [key, condition] of all) {
+	const meets = (conditions: ParsedWhere["all"], row: RepositoryData) => {
+		for (const [key, condition] of conditions) {
 			if (!holds(condition, row[key])) return false;
 		}
 		return true;
 	};
+	return (row) =>
+		isLiveRow(row, query, expiry?.key, now) &&
+		meets(all, row) &&
+		(any === undefined || any.some((branch) => meets(branch, row)));
 }
 
 /** Where `a` goes relative to `b` in `orders`: missing values first when ascending, last when descending. */

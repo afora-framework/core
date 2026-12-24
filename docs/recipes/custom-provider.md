@@ -77,7 +77,7 @@ export const rules = {
 };
 ```
 
-With these rules a provider serves every operator of a range: say so with `capabilities: { operators: ["gt", "gte", "lt", "lte"] }`. The repository refuses, before it calls the provider, a query with an operator that is not listed.
+With these rules a provider serves every operator of a `where`: say so with `capabilities: { operators: ["gt", "gte", "lt", "lte", "not", "or"] }`. One that reads the conditions itself takes them from `parseWhere(context.entity, query.where)`: every condition of `all` holds, and so does at least one of `any`, the branches of an `or`, when it is there. The repository refuses, before it calls the provider, a query with an operator that is not listed.
 
 A provider that can ask its store for less (an index, a key range) narrows the rows first and hands what is left to `selectRows`, as `@afora/dynamodb` does. The functions come from `@afora/core/adapters`; `rowMatcherOf` and `parseWhere` are experimental, the others stable ([API tiers](../api-tiers.md)).
 

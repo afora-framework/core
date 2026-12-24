@@ -293,6 +293,15 @@ function ownerKeyOf(useCase: unknown): string | undefined {
 	return undefined;
 }
 
+/** The keys the branches of the `or` of `where` name. */
+function branchesAskedBy(where: Readonly<Record<string, unknown>>): string[] {
+	return Array.isArray(where.or)
+		? where.or.flatMap((branch) =>
+				isObject(branch) ? Object.keys(branch) : [],
+			)
+		: [];
+}
+
 /** The keys the caller of a list chooses the rows by: those of its `where` and its `filter`. */
 const keysChosen = (options: unknown): unknown[] => {
 	const where = at(options, "where");
@@ -1055,10 +1064,15 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			if (isText(step.find)) {
 				const entity = entityHeld(step.find);
 				const args = Array.isArray(step.args) ? step.args : [];
-				for (const key of args.flatMap((arg) =>
-					Object.keys(objectAt(arg, "where")),
-				)) {
-					if (!shape(entity).keys.has(key)) refuseField(entity, key);
+				for (const where of args.map((arg) => objectAt(arg, "where"))) {
+					for (const key of [
+						...Object.keys(where),
+						...branchesAskedBy(where),
+					]) {
+						// An entity with a key named "or" has no operator of that name.
+						if (key === "or" && Array.isArray(where.or)) continue;
+						if (!shape(entity).keys.has(key)) refuseField(entity, key);
+					}
 				}
 				if (bound && /\.findBy/.test(step.find)) held.set(bound, entity);
 			}

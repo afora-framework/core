@@ -33,7 +33,7 @@ import {
 } from "./step-types";
 import { isComputedValue, isLiteralEscape, parseReference } from "./use-case";
 import { instanceFieldsOf, isViewValue, sourceOf } from "./views";
-import { checkOperators } from "./where-operators";
+import { checkOperators, conditionsIn } from "./where-operators";
 
 type Json = Readonly<Record<string, unknown>>;
 type Path = readonly (string | number)[];
@@ -371,9 +371,39 @@ const isOperator = (
 		fail: context.fail,
 		checkBound: (bound, type, path) =>
 			checkFit(bound, maybe(type), path, context),
+		checkValue: (given, path) =>
+			checkEquality(given, key, entity, path, false, context),
 	});
 
-/** Checks the values `where` holds by key: each equal, `{ in }` or a range. */
+/** Checks `value`, what a `where` holds for `key`: equal, or `{ in }`. */
+function checkEquality(
+	value: unknown,
+	key: string,
+	entity: Decl,
+	at: Path,
+	written: boolean,
+	context: StepTypesContext,
+): void {
+	const field = instanceFieldsOf(entity)[key] as Field;
+	const types = queryTypesOf(fieldOf(entity, key), context.scope);
+	const among =
+		isObject(value) && Object.keys(value).join() === "in"
+			? value.in
+			: undefined;
+	if (among !== undefined) {
+		if (field.list) return;
+		checkFit(among, { types: types.map(listOfType) }, [...at, "in"], context);
+		return;
+	}
+	checkFit(
+		value,
+		{ types, optional: true, nullable: written || field.clearable === true },
+		at,
+		context,
+	);
+}
+
+/** Checks the values `where` holds by key: each equal, `{ in }` or an operator. */
 function checkWhere(
 	where: unknown,
 	entity: Decl,
@@ -381,38 +411,15 @@ function checkWhere(
 	written: boolean,
 	context: StepTypesContext,
 ): void {
-	const { scope } = context;
 	if (!isObject(where) || isLiteralEscape(where)) return;
-	const fields = instanceFieldsOf(entity);
-	for (const [key, value] of Object.entries(where)) {
-		const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
-		if (field === undefined) continue;
-		if (isOperator(value, key, entity, at, written, context)) continue;
-		const types = queryTypesOf(fieldOf(entity, key), scope);
-		const among =
-			isObject(value) && Object.keys(value).join() === "in"
-				? value.in
-				: undefined;
-		if (among !== undefined) {
-			if (field.list) continue;
-			checkFit(
-				among,
-				{ types: types.map(listOfType) },
-				[...at, key, "in"],
-				context,
-			);
-			continue;
+	const known = Object.keys(instanceFieldsOf(entity));
+	for (const { conditions, path } of conditionsIn(where, known)) {
+		const here = [...at, ...path];
+		for (const [key, value] of Object.entries(conditions)) {
+			if (!known.includes(key)) continue;
+			if (isOperator(value, key, entity, here, written, context)) continue;
+			checkEquality(value, key, entity, [...here, key], written, context);
 		}
-		checkFit(
-			value,
-			{
-				types,
-				optional: true,
-				nullable: written || field.clearable === true,
-			},
-			[...at, key],
-			context,
-		);
 	}
 }
 
@@ -481,8 +488,12 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 		const child = entityOf(name, context);
 		if (child === undefined || !isObject(options)) continue;
 		if (!isObject(options.where) || isLiteralEscape(options.where)) continue;
-		for (const [key, value] of Object.entries(options.where)) {
-			isOperator(value, key, child, ["include", name, "where"], false, context);
+		const known = Object.keys(instanceFieldsOf(child));
+		for (const { conditions, path } of conditionsIn(options.where, known)) {
+			const here = ["include", name, "where", ...path];
+			for (const [key, value] of Object.entries(conditions)) {
+				isOperator(value, key, child, here, false, context);
+			}
 		}
 	}
 	return typeOfRead(step, action, entity, context);
@@ -505,6 +516,7 @@ function typeOfRead(
 				optional: false,
 			},
 			index: maybeType(string),
+			branches: maybeType(listOfType(typeOfName("json"))),
 		});
 	}
 	const read = entity === undefined ? UNKNOWN : typeOfName(entity.name);

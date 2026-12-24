@@ -237,6 +237,98 @@ describe("ranges and filters in a spec", () => {
 		]);
 	});
 
+	test("or and not validate, generate and are extracted back unchanged (#661)", async () => {
+		const where = {
+			or: [
+				{ status: "$input.status", total: { gte: "$input.from" } },
+				{ weight: { not: { in: [1, 2] } } },
+			],
+			shop: { not: "closed" },
+			paid: { not: true },
+		};
+		const input = shop({ where, include: { or: [{ units: 2 }] } });
+		expect(validateSpec(input)).toEqual([]);
+		expect(Value.Check(specSchema, input)).toBe(true);
+		const dir = await makeProject(generate(input));
+		projects.push(dir);
+		expect(await run(dir, "bun", "check")).toMatchObject({ code: 0 });
+		const { App } = await import(join(dir, "src/domain/index.ts"));
+		const { Orders } = App.repositories;
+		for (const [status, total, weight, shop] of [
+			["open", 10, undefined, "s"],
+			["open", 1, undefined, "s"],
+			["paid", 2, 3, "s"],
+			["paid", 3, 2, "s"],
+			["open", 11, 3, "closed"],
+		] as const) {
+			await Orders.create({
+				...{ status, total, weight, shop, paid: false, tags: [] },
+				ownerId: "0190a6a0-0000-7000-8000-00000000000a",
+			});
+		}
+		const { totals } = await App.commands.Shop.run("find", {
+			status: "open",
+			from: 5,
+		});
+		expect(totals.map(({ total }: { total: number }) => total)).toEqual([
+			10, 2,
+		]);
+		expect(normalizeSpec(extractSpec(App))).toEqual(normalizeSpec(input));
+		expect(generate(extractSpec(App))).toEqual(generate(input));
+	}, 60_000);
+
+	test("or and not say what is wrong, and where (#661)", () => {
+		const at = "FindOrders.implementation.steps.0.args.0.where";
+		for (const [where, code, path] of [
+			[{ or: { paid: true } }, "invalid_where", "or"],
+			[{ or: "$input.status" }, "invalid_where", "or"],
+			[{ or: [{}] }, "invalid_where", "or.0"],
+			[{ or: [{ paid: true }, "paid"] }, "invalid_where", "or.1"],
+			[{ or: [{ or: [{ paid: true }] }] }, "invalid_where", "or.0.or"],
+			[{ or: [{ nope: 1 }] }, "unknown_key", "or.0.nope"],
+			[{ or: [{ total: "a" }] }, "type_mismatch", "or.0.total"],
+			[{ or: [{ paid: { gt: false } }] }, "invalid_where", "or.0.paid"],
+			[{ total: { not: "a" } }, "type_mismatch", "total.not"],
+			[{ total: { not: { in: ["a"] } } }, "type_mismatch", "total.not.in"],
+			[{ total: { not: 1, gt: 2 } }, "invalid_where", "total"],
+			[{ total: { not: { gt: 2 } } }, "invalid_where", "total.not"],
+		] as const) {
+			const found = issuesOf(shop({ where }));
+			expect(found).toHaveLength(1);
+			expect(found[0]).toStartWith(`${code}@${at}.${path}`);
+		}
+		for (const patch of [{ or: [{ paid: true }] }, { total: { not: 1 } }]) {
+			expect(issuesOf(shop({ patch }))).toHaveLength(1);
+		}
+		const include = "PayOrder.implementation.steps.1.include";
+		for (const [given, code] of [
+			[{ or: [{ orderId: "x" }] }, "invalid_include"],
+			[{ or: [{ nope: "x" }] }, "unknown_key"],
+			[{ or: [{}] }, "invalid_include"],
+		] as const) {
+			const found = issuesOf(shop({ include: given }));
+			expect(found).toHaveLength(1);
+			expect(found[0]).toStartWith(`${code}@${include}`);
+		}
+		// A key of that name is not the operator.
+		const own = shop({ where: { or: "a" } }) as unknown as {
+			entities: { Order: { fields: Json } };
+		};
+		own.entities.Order.fields.or = "string";
+		expect(issuesOf(own as unknown as Spec)).toEqual([]);
+	});
+
+	test("warns of a not the caller may leave out (#661)", () => {
+		const spec = shop({
+			where: { total: { not: "$input.but" } },
+			input: { but: "integer?" },
+		});
+		expect(validateSpec(spec)).toEqual([]);
+		expect(specWarnings(spec).map(({ code }) => code)).toEqual([
+			"optional_bound",
+		]);
+	});
+
 	test("a filter says what is wrong (#659)", () => {
 		for (const filter of [
 			"status",

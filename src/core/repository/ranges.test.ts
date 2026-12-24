@@ -162,7 +162,7 @@ describe("a range in where", () => {
 			],
 			[{ total: { gt: 1, gte: 1 } }, '"total" takes "gt" or "gte", not both'],
 			[{ total: { above: 1 } }, 'not "above"'],
-			[{ total: {} }, '"total" takes a value, { in } or a range'],
+			[{ total: {} }, '"total" takes a value, { in }, { not } or a range'],
 			[{ total: { in: [1], gt: 1 } }, "goes with no other operator"],
 			[{ total: { in: 1 } }, "takes a list"],
 		];

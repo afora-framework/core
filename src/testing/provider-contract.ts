@@ -21,7 +21,7 @@ import {
 	TenantMismatch,
 } from "../index";
 import { patchCases } from "./patch-contract";
-import { rangeCases } from "./query-contract";
+import { choiceCases, rangeCases } from "./query-contract";
 
 /** The parts of a test runner the kit uses; `bun:test`, vitest and jest fit. */
 export interface ContractRunner {
@@ -1121,21 +1121,23 @@ export function providerContract(
 		});
 
 		describe("operators", () => {
-			rangeCases({
+			const kit = {
 				expect,
 				it,
 				makeProvider,
 				row,
 				failure,
-				serves: (provider, operator) =>
+				serves: (provider: IRepositoryProvider, operator: string) =>
 					(
 						options.operators ??
 						provider.capabilities?.operators ??
 						[]
 					).includes(operator),
-				keyset: (provider) =>
+				keyset: (provider: IRepositoryProvider) =>
 					(options.keyset ?? provider.capabilities?.keyset) === true,
-			});
+			} satisfies Parameters<typeof rangeCases>[0];
+			rangeCases(kit);
+			choiceCases(kit);
 		});
 
 		const withTransactions = async () => {

@@ -5,6 +5,7 @@
 ### Repositories
 
 - `where` takes a range on a key that has an order: `{ where: { createdAt: { gte: from, lt: to } } }`, with `gt`, `gte`, `lt` and `lte`, on `findMany`, `findPage`, `findCursor`, `forEachPage`, `count`, `exists`, `explain` and the `where` of an `include`. Numbers compare by value, texts by code point and dates with a time in the form afora writes. A missing value is in no range, and an end that is `undefined` or `null` matches nothing. A key without an order (a boolean, an enum, an object), a sensitive key and an end of another type throw `InvalidRepositoryQuery` before anything is read. A date with a time that was stored in another form than UTC with milliseconds is ordered by its text: see [Ranges](docs/repositories.md#ranges) (#659).
+- `where` takes `or`, a list of conditions of which one holds beside the others, and `{ not }`, which leaves out a value or `{ in }`: `{ where: { or: [{ authorId }, { public: true }], status: { not: "archived" } } }`. A missing value matches nothing, under `not` too. The tenant, soft deletion and expiry hold beside the `or`. An `or` whose branches all reach an index is no scan, and `explain` gives the plan of each in `branches`. An entity with a key named `or` keeps it, without the operator. See [Or and not](docs/repositories.md#or-and-not) (#661).
 - An index serves a range of its `orderBy`, and may have an empty `where` for ranges alone: `{ where: [], orderBy: "createdAt" }` (#659).
 - A provider lists the operators it serves in `capabilities.operators`, and the repository refuses the others before it calls it, so a provider written for an earlier version keeps its contract. `providerContract` checks the four when they are listed. `@afora/core/adapters` exports `parseWhere`, `rowMatcherOf` and `orderKindOf` for providers, experimental, and `selectRows` takes the entity as its last parameter (#659).
 - `{ in: "text" }`, with something else than a list, and an object with unknown names on a key that holds a scalar throw `InvalidRepositoryQuery`; `{ in: undefined }` matches nothing (#659).
@@ -16,6 +17,7 @@
 ### `afora.json`
 
 - The `where` of a `find` step takes ranges, and the standard `list` takes `filter`. `validateSpec` checks the key, the operator and the ends (`invalid_where`, `type_mismatch`), and `specWarnings` tells an end that is an optional key of the input, which matches nothing when it is left out (`optional_bound`) (#659).
+- The `where` of a `find` step, and of its `include`, takes `or` and `not`, checked by `validateSpec` (`invalid_where`) (#661).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

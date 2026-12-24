@@ -454,6 +454,7 @@ export type {
 	RepositoryCursorPage,
 	RepositoryCursorQuery,
 	RepositoryIndex,
+	RepositoryNot,
 	RepositoryOrder,
 	RepositoryPage,
 	RepositoryPlan,

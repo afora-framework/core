@@ -239,6 +239,47 @@ describe("what a range reads of DynamoDB", () => {
 		}
 	});
 
+	test("or and not filter what an index, an id or a unique key finds (#661)", async () => {
+		const or = [{ title: "a" }, { n: { gt: 1 } }];
+		for (const [query, reads] of [
+			[{ where: { kind: "k", or }, index: "byKind" }, 1],
+			[{ where: { kind: "k", title: { not: "a" } }, index: "byKind" }, 1],
+			[{ where: { kind: "k", n: { gt: 1 }, or }, index: "byN" }, 1],
+			[{ where: { id: "x", or, kind: { not: "k" } } }, 0],
+		] as const) {
+			const { inputs, commands } = await read(query);
+			expect(commands).toHaveLength(1);
+			expect(inputs).toHaveLength(reads);
+			if (reads === 1) expect(inputs[0]?.IndexName).toBeDefined();
+		}
+	});
+
+	test("nothing, for an or or a not it cannot serve, and for one no row meets (#661)", async () => {
+		for (const where of [
+			{ or: [{ kind: "k" }, { slug: "s" }] },
+			{ or: [{ id: "x" }] },
+			{ kind: { not: "k" } },
+			{ id: { not: "x" } },
+			{ title: "a", or: [{ kind: "k" }] },
+		] as ProviderQuery["where"][]) {
+			const { client, commands } = recordingClient();
+			const provider = dynamoDbProvider({ table: "t", client });
+			for (const method of ["findMany", "findOne", "count"] as const) {
+				await expect(
+					provider[method](context, { where }),
+				).rejects.toBeInstanceOf(InvalidRepositoryQuery);
+			}
+			expect(commands).toEqual([]);
+		}
+		for (const where of [
+			{ or: [] },
+			{ or: [{ kind: undefined }, { n: { gt: null } }] },
+			{ kind: { not: undefined } },
+		] as ProviderQuery["where"][]) {
+			expect((await read({ where })).commands).toEqual([]);
+		}
+	});
+
 	test("without the GSIs, a range is refused too (#659)", async () => {
 		const { client, commands } = recordingClient();
 		const provider = dynamoDbProvider({ table: "t", client, indexes: false });

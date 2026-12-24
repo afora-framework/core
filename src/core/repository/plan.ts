@@ -1,4 +1,4 @@
-import type { ParsedWhere } from "./conditions";
+import type { Condition, ParsedWhere } from "./conditions";
 import type {
 	RepositoryIndex,
 	RepositoryOrder,
@@ -29,25 +29,50 @@ const SCAN: RepositoryPlan = Object.freeze({ access: "scan" });
  * `index`: the one with the most keys; on a tie, one ordered by a key the
  * query asks a range of, then the first declared. An index with no `where`
  * keys serves only a range of the key it is ordered by. The rest is a `scan`.
- * It reads nothing, and expects a query `prepareQuery` checked.
+ *
+ * The branches of an `or` filter what the other conditions reach. When those
+ * reach nothing by themselves, each branch is planned along with them: one
+ * that is a `scan` makes the query one, and otherwise `access` is the
+ * costliest of `branches`. It reads nothing, and expects a query
+ * `prepareQuery` checked.
  */
 export function planQuery(
 	repository: PlannedRepository,
-	query: PlannedQuery = {},
+	{ where, orderBy }: PlannedQuery = {},
+): RepositoryPlan {
+	const first = orderBy?.[0]?.key;
+	const all = [...(where?.all ?? [])];
+	const plan = planAll(repository, all, first);
+	if (plan !== SCAN || where?.any === undefined) return plan;
+	const branches = where.any.map((branch) =>
+		planAll(repository, [...all, ...branch], first),
+	);
+	if (branches.includes(SCAN)) return SCAN;
+	const access =
+		(["index", "unique"] as const).find((kind) =>
+			branches.some((branch) => branch.access === kind),
+		) ?? "id";
+	return Object.freeze({ access, branches: Object.freeze(branches) });
+}
+
+/** How conditions that must all hold reach their rows, for a query whose first order is `first`. */
+function planAll(
+	repository: PlannedRepository,
+	conditions: readonly (readonly [string, Condition])[],
+	first: string | undefined,
 ): RepositoryPlan {
 	const looked = new Set<string>();
 	const equal = new Set<string>();
 	const ranged = new Set<string>();
-	for (const [key, { kind }] of query.where?.all ?? []) {
+	for (const [key, { kind }] of conditions) {
 		if (kind === "range") ranged.add(key);
-		else {
+		else if (kind !== "not") {
 			looked.add(key);
 			if (kind !== "in") equal.add(key);
 		}
 	}
 	if (looked.has("id")) return ID;
 	if (repository.unique.some((key) => looked.has(key))) return UNIQUE;
-	const first = query.orderBy?.[0]?.key;
 	let best: { readonly name: string; readonly rank: number } | undefined;
 	for (const [name, { where, orderBy }] of Object.entries(
 		repository.indexes ?? {},

@@ -188,6 +188,10 @@ A [range](../../docs/repositories.md#ranges) (`gt`, `gte`, `lt`, `lte`) is serve
 
 Any other range throws `InvalidRepositoryQuery` before a request is sent, with the index to declare in its message. That includes a range of a second key beside an index: read the range of the index and filter the rest in your code.
 
+### Or and not
+
+[`or` and `not`](../../docs/repositories.md#or-and-not) filter the items that `id`, a unique key or a declared index finds by the other conditions, so a page may read more items than it gives. Alone they throw `InvalidRepositoryQuery` before a request is sent: the branches of an `or` are not read one by one, so make one query for each and merge them in your code.
+
 ### Backfill
 
 Items written before an index was declared, or by a provider with `indexes: false`, have no GSI keys. `app.migrate({ mode: "apply" })` calls the provider's `migrate`, which reads the partition of each repository once and writes the missing or stale keys with one `UpdateItem` per item that needs it, conditioned on the indexed values it read. Run it after declaring an index, before reading through it. An `update` of an item writes its keys as well.

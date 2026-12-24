@@ -242,19 +242,23 @@ const OPERATORS: readonly QueryOperator[] = Object.freeze([
 	"gte",
 	"lt",
 	"lte",
+	"not",
+	"or",
 ]);
 
 /** A query as it finds its rows: `where` holds the values, by equality and `in`. */
 interface LookupQuery extends ProviderQuery {
 	readonly ranges: ReadonlyMap<string, RangeCondition>;
+	/** The operators `asked` has that find no rows, and only filter those found: `not` and `or`. */
+	readonly filters: readonly QueryOperator[];
 	/** The `where` given, which the rows read are filtered by. */
 	readonly asked: ProviderQuery["where"];
 }
 
 /**
  * `query` without the missing values (`undefined` or `null`) of its `in`
- * lists and with its ranges apart, or `undefined` when a key of `where` is
- * given a missing value, which matches no row.
+ * lists and with its operators apart, or `undefined` when a missing value given in
+ * `where` leaves no row to match.
  */
 function presentQuery(
 	{ entity }: RepositoryContext,
@@ -262,8 +266,21 @@ function presentQuery(
 ): LookupQuery | undefined {
 	const ranges = new Map<string, RangeCondition>();
 	const where: Record<string, unknown> = {};
-	for (const [key, condition] of parseWhere(entity, query.where).all) {
+	const filters = new Set<QueryOperator>();
+	const impossible = ({ kind }: { readonly kind: string }) =>
+		kind === "nothing";
+	const { all, any } = parseWhere(entity, query.where);
+	if (any !== undefined) {
+		if (any.every((branch) => [...branch.values()].some(impossible)))
+			return undefined;
+		filters.add("or");
+	}
+	for (const [key, condition] of all) {
 		if (condition.kind === "nothing") return undefined;
+		if (condition.kind === "not") {
+			filters.add("not");
+			continue;
+		}
 		if (condition.kind === "range") ranges.set(key, condition);
 		else
 			where[key] =
@@ -273,6 +290,7 @@ function presentQuery(
 		...query,
 		...(query.where === undefined ? {} : { where }),
 		ranges,
+		filters: [...filters],
 		asked: query.where,
 	};
 }
@@ -281,7 +299,7 @@ function presentQuery(
 const selected = (
 	context: RepositoryContext,
 	rows: readonly RepositoryData[],
-	{ ranges: _, asked, ...query }: LookupQuery,
+	{ ranges: _, filters: _filters, asked, ...query }: LookupQuery,
 ): RepositoryData[] =>
 	selectRows(
 		rows,
@@ -293,7 +311,7 @@ const selected = (
 /** Whether a row read is one `query` asks for. */
 const matcherOf = (
 	context: RepositoryContext,
-	{ ranges: _, asked, ...query }: LookupQuery,
+	{ ranges: _, filters: _filters, asked, ...query }: LookupQuery,
 ): ((row: RepositoryData) => boolean) =>
 	rowMatcherOf(context, { ...query, where: asked });
 
@@ -1392,7 +1410,11 @@ export function dynamoDbProvider(
 		given: ProviderQuery,
 	): LookupQuery | undefined {
 		const query = presentQuery(context, given);
-		if (query === undefined || query.ranges.size === 0) return query;
+		if (
+			query === undefined ||
+			(query.ranges.size === 0 && query.filters.length === 0)
+		)
+			return query;
 		const where = query.where ?? {};
 		if (
 			where.id !== undefined ||
@@ -1400,6 +1422,14 @@ export function dynamoDbProvider(
 			servedBy(context, query) !== undefined
 		)
 			return query;
+		if (query.ranges.size === 0) {
+			throw new InvalidRepositoryQuery({
+				source: context.name,
+				details: {
+					reason: `DynamoDB serves ${query.filters.map((name) => `"${name}"`).join(" and ")} beside "id", a unique key or a declared index that serves the other conditions, whose rows it filters. The branches of an "or" are not read one by one: make one query for each.`,
+				},
+			});
+		}
 		throw new InvalidRepositoryQuery({
 			source: context.name,
 			details: {

@@ -51,7 +51,12 @@ import {
 	ScopeKey,
 	scopedProvider,
 } from "../use-case/scope";
-import { operatorsOf, type ParsedWhere, parseWhere } from "./conditions";
+import {
+	matchesNothing,
+	operatorsOf,
+	type ParsedWhere,
+	parseWhere,
+} from "./conditions";
 import { assertVersion, ShowsCurrent } from "./current";
 import { decodeCursor, encodeCursor } from "./cursor";
 import {
@@ -459,12 +464,11 @@ function unscopedQueryOf(self: Internal, query: unknown): ProviderQuery {
 }
 
 /**
- * Whether `where` gives a key a missing value (`undefined` or `null`): such a
- * query matches no entity, so the provider is not asked.
+ * Whether no entity can match `where`, as when it gives a key a missing value
+ * (`undefined` or `null`): the provider is not asked.
  */
-function matchesNothing(where: RepositoryQuery["where"]): boolean {
-	return Object.values(where ?? {}).some(isMissingValue);
-}
+const isImpossible = (self: Internal, where: RepositoryQuery["where"]) =>
+	matchesNothing(parseWhere(self.context.entity, where));
 
 /**
  * The stored row of `id`, for a write given an id; `undefined` when there is
@@ -526,13 +530,13 @@ function oneValue(
 		throw new InvalidRepositoryQuery({
 			source: self.context.name,
 			details: {
-				reason: `"${key}" takes one value, not ${asked.kind === "in" ? "{ in }: use findMany for a membership" : "a range: use findMany"}.`,
+				reason: `"${key}" takes one value, not ${asked.kind === "in" ? "{ in }: use findMany for a membership" : `${asked.kind === "not" ? "{ not }" : "a range"}: use findMany`}.`,
 			},
 		});
 	}
 	if (stateOf(self).scope === undefined) return query;
 	const where = ownWhere(self, query.where);
-	return matchesNothing(where) ? undefined : { ...query, where };
+	return isImpossible(self, where) ? undefined : { ...query, where };
 }
 
 /**
@@ -608,7 +612,7 @@ const reading = (
 const INCLUDE_READS: IncludeReads = {
 	queryOf: (child, query) => queryOf(child as Internal, query),
 	planned: (child, method, query) => planned(child as Internal, method, query),
-	matchesNothing,
+	isImpossible: (child, where) => isImpossible(child as Internal, where),
 	viewOf,
 };
 
@@ -682,13 +686,13 @@ const findManyBy = (key: string): Method =>
 
 const findMany = reading(async (self, query: unknown) => {
 	const prepared = planned(self, "findMany", queryOf(self, query));
-	if (matchesNothing(prepared.where)) return [];
+	if (isImpossible(self, prepared.where)) return [];
 	return self.hydrateMany(await self.provider.findMany(self.context, prepared));
 });
 
 const exists = action(async (self, query: unknown) => {
 	const prepared = planned(self, "exists", queryOf(self, query));
-	if (matchesNothing(prepared.where)) return false;
+	if (isImpossible(self, prepared.where)) return false;
 	return (await self.provider.findOne(self.context, prepared)) !== undefined;
 });
 
@@ -723,7 +727,7 @@ const explain = action(
 			scope === undefined
 				? where.all
 				: new Map(where.all).set(scope.key, { kind: "equal", value: "" });
-		return planQuery(context, { ...prepared, where: { all } });
+		return planQuery(context, { ...prepared, where: { ...where, all } });
 	},
 );
 
@@ -738,7 +742,7 @@ const findPage = reading(async (self, query: unknown) => {
 		offset = 0,
 		index,
 	} = planned(self, "findPage", queryOf(self, query));
-	if (matchesNothing(where)) return { items: [], total: 0, limit, offset };
+	if (isImpossible(self, where)) return { items: [], total: 0, limit, offset };
 	const expiry = withExpired === undefined ? {} : { withExpired, now };
 	const [rows, total] = await Promise.all([
 		self.provider.findMany(self.context, {
@@ -833,7 +837,7 @@ function cursorReadOf(self: Internal, query: unknown): CursorRead {
 async function readCursor(self: Internal, read: CursorRead, after: unknown) {
 	const { context } = self;
 	const { where, orderBy, withDeleted, limit, index } = read;
-	if (matchesNothing(where)) return { items: [], limit, next: undefined };
+	if (isImpossible(self, where)) return { items: [], limit, next: undefined };
 	const rows = await self.provider.findMany(context, {
 		where,
 		orderBy,
@@ -1793,7 +1797,7 @@ const restore = writeAction(async (self, target: unknown, options: unknown) => {
 const count = action(async (self, query: unknown) => {
 	// The order does not change a count, so it does not keep an index out.
 	const prepared = planned(self, "count", queryOf(self, query), []);
-	if (matchesNothing(prepared.where)) return 0;
+	if (isImpossible(self, prepared.where)) return 0;
 	return self.provider.count(self.context, prepared);
 });
 

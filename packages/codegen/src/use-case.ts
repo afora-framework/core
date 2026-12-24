@@ -62,7 +62,7 @@ import { suggestionOf } from "./suggest";
 import { checkOverMembers, checkTeamUseCase } from "./team";
 import { checkInvitation } from "./team-invitations";
 import { checkTry } from "./try";
-import { checkListFilter } from "./where-operators";
+import { checkListFilter, keysOfWhere } from "./where-operators";
 
 type Path = readonly (string | number)[];
 
@@ -2088,11 +2088,22 @@ function checkList(
 												),
 											);
 										} else if (entityKeys) {
-											for (const whereKey of Object.keys(val)) {
+											for (const { key: whereKey, path: at } of keysOfWhere(
+												val,
+												entityKeys,
+												(message, wrongAt) =>
+													issues.push(
+														issue(
+															[...optionPath, ...wrongAt],
+															"invalid_where",
+															message,
+														),
+													),
+											)) {
 												if (!entityKeys.includes(whereKey)) {
 													issues.push(
 														issue(
-															[...optionPath, whereKey],
+															[...optionPath, ...at],
 															"unknown_key",
 															`"${whereKey}" is not a key of "${entity?.name}".`,
 															{ name: whereKey, among: entityKeys },

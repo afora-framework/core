@@ -55,11 +55,13 @@ export type InMemoryProvider = IRepositoryProvider & {
 	};
 };
 
-const RANGES: readonly QueryOperator[] = Object.freeze([
+const OPERATORS: readonly QueryOperator[] = Object.freeze([
 	"gt",
 	"gte",
 	"lt",
 	"lte",
+	"not",
+	"or",
 ]);
 
 type Table = Map<IdValue, RepositoryData>;
@@ -245,7 +247,7 @@ function scopeOf(
 			generatedIds: true,
 			scopes: true,
 			sequences: true,
-			operators: RANGES,
+			operators: OPERATORS,
 			// Transactions run one at a time: what one read, no other changes.
 			locks: true,
 			[ExpectedRow]: true,
