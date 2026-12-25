@@ -411,6 +411,8 @@ function formulasViewOf(formulas: unknown): {
 		formulas: formulas.map((entry) => {
 			if (!isObject(entry)) return String(entry);
 			const { name, version: _, options, use = name, ...rest } = entry;
+			// What it adds to the operations is the formula's, not said by an entry.
+			if (name !== undefined) delete rest.operations;
 			const said = { use, ...(isObject(options) ? options : {}), ...rest };
 			return Object.keys(said).length === 1 ? String(use) : said;
 		}),
@@ -962,6 +964,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			entity: value.entity,
 			actions: value.actions,
 			scans: value.scans,
+			...(value.text === undefined ? {} : { text: value.text }),
 			indexes: value.indexes,
 			scope: value.scope,
 		};

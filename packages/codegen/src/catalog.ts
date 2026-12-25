@@ -400,6 +400,10 @@ const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 		rule: "Counts the entities; takes an optional query to count only the matching ones.",
 	},
 	{
+		action: "aggregate",
+		rule: 'Counts and adds up by group: aggregate({ where?, by?: ["status", { key: "paidAt", every: "day", zone? }, { currency: "total" }], give: { n: "count", revenue: { sum: "total" } } }) gives a row per group (also avg, min, max, countDistinct). Not on dynamodb.',
+	},
+	{
 		action: "findMany",
 		rule: "Queries with { where?, orderBy?, limit?, offset? }. Needs no key.",
 	},
@@ -513,7 +517,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		...GENERIC_HOOKS,
 	],
 	get: ["as", "owner"],
-	list: ["owner", "where", "filter", "orderBy", "maxLimit"],
+	list: ["owner", "where", "filter", "search", "orderBy", "maxLimit"],
 	update: ["as", "owner", ...GENERIC_HOOKS],
 	delete: ["as", "owner", ...GENERIC_HOOKS],
 	restore: ["as", "owner", ...GENERIC_HOOKS],
@@ -708,6 +712,24 @@ export function numericPluginChangeKeys(
 			? [{ key, integer: kind === "integer" }]
 			: [];
 	});
+}
+
+/** The keys the Std record plugin `name` adds that every row must have. */
+export function requiredPluginKeys(name: string): readonly string[] {
+	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	if (!plugin) return [];
+	const { blueprint } = plugin.record as unknown as {
+		readonly blueprint: {
+			safeParse(value: unknown): {
+				readonly issues?: readonly { readonly path?: readonly unknown[] }[];
+			};
+		};
+	};
+	// Of nothing at all, what is refused is what is missing.
+	const { issues = [] } = blueprint.safeParse({});
+	return plugin.keys.filter((key) =>
+		issues.some(({ path }) => path?.[0] === key),
+	);
 }
 
 /**

@@ -117,9 +117,36 @@ export function servedAs(
 		: Object.keys(useCases).find((key) => useCases[key] === UseCase);
 }
 
+/** An option as it is compared: the key of an owner is `ownerId` when it says none. */
+const meaningOf = (option: string, value: unknown): string =>
+	textOf(
+		option === "owner" && isPlain(value)
+			? { key: "ownerId", ...definedOf(value) }
+			: value,
+	);
+
+/** `value` without what is `undefined`, which says nothing. */
+const definedOf = (value: Readonly<Record<string, unknown>>) =>
+	Object.fromEntries(
+		Object.entries(value).filter(([, item]) => item !== undefined),
+	);
+
+/** Whether no input of a use case with the options `given` has one of `keys`: left out, or set by the use case. */
+const leavesOut = (
+	keys: unknown,
+	{ omit, values }: Readonly<Record<string, unknown>>,
+): boolean =>
+	[keys]
+		.flat()
+		.every(
+			(key) =>
+				(Array.isArray(omit) && omit.includes(key)) ||
+				(isPlain(values) && Object.hasOwn(values, String(key))),
+		);
+
 /**
  * Whether the options `given` to a use case written by hand have every one a
- * formula adds to its operation, as `added`, so that none is lost. The access
+ * formula adds to its operation, as `added` and by what it means, so that none is lost. The access
  * is its author's to say: the option `owner` holds whatever it is. @internal
  */
 export function keepsFormulaOptions(
@@ -130,8 +157,10 @@ export function keepsFormulaOptions(
 		([option, value]) =>
 			option === "access" ||
 			(isPlain(given) &&
-				Object.hasOwn(given, option) &&
-				textOf(given[option]) === textOf(value)),
+				(option === "omit"
+					? leavesOut(value, given)
+					: Object.hasOwn(given, option) &&
+						meaningOf(option, given[option]) === meaningOf(option, value))),
 	);
 }
 
@@ -152,10 +181,10 @@ export function checkFormulaOperations(
 		// One of a formula was made with them.
 		if (formula !== undefined) continue;
 		const part = formulaPartsOf(repository.entity, "operation").find(
-			({ name }) => name === plugin.name,
+			({ name, value }) =>
+				name === plugin.name && !keepsFormulaOptions(value, options),
 		);
-		if (part === undefined || keepsFormulaOptions(part.value, options))
-			continue;
+		if (part === undefined) continue;
 		throw new FormulaConflict({
 			source,
 			details: {
@@ -174,6 +203,23 @@ function routeKeyOf(UseCase: AnyUseCaseClass): string | undefined {
 	return route?.path === undefined
 		? undefined
 		: `${route.method.toUpperCase()} ${route.path.replace(/\{[^}]*\}/g, "{}")}`;
+}
+
+/** Whether `UseCase`, written by hand, is the standard `operation` over `repository` with what the formulas add to it. */
+function standsFor(
+	UseCase: AnyUseCaseClass,
+	repository: AnyRepository,
+	operation: string,
+): boolean {
+	const origin = useCaseOriginOf(UseCase);
+	return (
+		origin?.plugin.name === operation &&
+		origin.repository === repository &&
+		formulaPartsOf(repository.entity, "operation").every(
+			({ name, value }) =>
+				name !== operation || keepsFormulaOptions(value, origin.options),
+		)
+	);
 }
 
 /** Who gives `UseCase`, for a message. */
@@ -231,6 +277,12 @@ export function checkResourceBatches(
 				});
 			}
 			if (served === undefined) {
+				if (
+					added &&
+					standsFor(current as AnyUseCaseClass, batch.repository, operation)
+				) {
+					continue;
+				}
 				throw new FormulaConflict({
 					source,
 					details: {

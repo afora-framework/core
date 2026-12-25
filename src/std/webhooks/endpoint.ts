@@ -1,7 +1,9 @@
 import { Type } from "typebox";
 import { isStale } from "../../core/delivery/write";
 import type { PublishedEvent } from "../../core/event-policy/types/event-policy.interface";
+import { Exception } from "../../core/exception/exception";
 import { propertyOf } from "../../core/property/property";
+import { InvalidRepositoryQuery } from "../../core/repository/exceptions";
 import { inspectRepository } from "../../core/repository/state";
 import { blueprintOf } from "../blueprint";
 import { entityOf } from "../entity";
@@ -238,21 +240,42 @@ export function webhookEndpointsOf(
 		async (topic, event) => {
 			const owner = tenantOf(event);
 			const found: WebhookTarget[] = [];
-			for (let offset = 0; ; offset += BATCH) {
-				const rows = await endpoints.findMany({
+			const read = (range: object, page: object) =>
+				endpoints.findMany({
 					where: {
 						active: true,
 						...(owner === undefined ? {} : { tenant: owner }),
+						...range,
 					},
 					orderBy: [{ key: "id" }],
-					limit: BATCH,
-					offset,
+					...page,
 				});
+			const keep = (rows: readonly EndpointRow[]) => {
 				for (const row of rows) {
 					if (takes(row, topic, owner)) found.push(targetOf(row));
 				}
-				if (rows.length < BATCH) return found;
+			};
+			// By id, never by offset: one that is turned off between two pages
+			// would move the next ones back, and one of them would be left out.
+			const page = { limit: BATCH };
+			let rows = await read({}, page);
+			keep(rows);
+			while (rows.length === BATCH) {
+				const last = (rows.at(-1) as EndpointRow).id;
+				try {
+					rows = await read({ id: { gt: last } }, page);
+				} catch (error) {
+					if (!(error instanceof Exception && error.is(InvalidRepositoryQuery)))
+						throw error;
+					// A provider that serves no range of the id, such as that of
+					// DynamoDB, which reads them all for any page: one read of all.
+					found.length = 0;
+					keep(await read({}, {}));
+					return found;
+				}
+				keep(rows);
 			}
+			return found;
 		},
 		{
 			bind: (boundOf) =>

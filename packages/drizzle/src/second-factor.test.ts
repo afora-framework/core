@@ -27,17 +27,20 @@ const PASSWORD = "S3nha!forte";
 
 type Provider = ReturnType<typeof drizzleProvider>;
 
-class Factor extends entityOf(
-	blueprintOf(() => ({})),
-	{ name: "Factor", versioned: true, plugins: (ctx) => [ctx.secondFactor] },
-) {}
+function declareFactor() {
+	return class Factor extends entityOf(
+		blueprintOf(() => ({})),
+		{ name: "Factor", versioned: true, plugins: (ctx) => [ctx.secondFactor] },
+	) {};
+}
 
 function build(provider: Provider) {
-	// A class of its own: what signs in to an entity is known by its class.
+	// Classes of its own: what signs in to an entity is known by its class.
 	class User extends entityOf(
 		blueprintOf(() => ({})),
 		{ name: "User", plugins: (ctx) => [ctx.authenticatable] },
 	) {}
+	const Factor = declareFactor();
 	const Users = repositoryOf({
 		entity: User,
 		provider: inMemoryProvider(),
@@ -188,7 +191,7 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 		const providerOf = async () =>
 			drizzleProvider({
 				db: (await stores[dialect]()) as DrizzleProviderOptions["db"],
-				tables: { Factor: drizzleTableOf(Factor, { dialect }) },
+				tables: { Factor: drizzleTableOf(declareFactor(), { dialect }) },
 			});
 		test("a challenge and a recovery code work once, by calls at once (#668)", async () =>
 			once(await providerOf()));

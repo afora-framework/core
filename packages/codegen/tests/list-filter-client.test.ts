@@ -23,12 +23,20 @@ const SCHEMA = JSON.parse(
 );
 
 class Order extends entityOf(
-	blueprintOf((ctx) => ({ shopId: ctx.string, total: ctx.integer })),
+	blueprintOf((ctx) => ({
+		shopId: ctx.string,
+		note: ctx.string,
+		total: ctx.integer,
+	})),
 	{ name: "Order" },
 ) {}
 
-test("a client made from the contracts has the filters of a list, optional and by their names (#659)", async () => {
-	const Orders = repositoryOf({ entity: Order, actions: ["findPage"] });
+test("a client made from the contracts has the filters of a list, optional and by their names (#659, #660)", async () => {
+	const Orders = repositoryOf({
+		entity: Order,
+		actions: ["findPage"],
+		text: ["note"],
+	});
 	const Api = outputOf({
 		name: "Api",
 		commands: [
@@ -38,6 +46,7 @@ test("a client made from the contracts has the filters of a list, optional and b
 					list: ctx.list(Orders, {
 						where: ["shopId"],
 						filter: [{ key: "total", range: true }],
+						search: ["note"],
 						route: { method: "get", path: "/shops/{shopId}/orders" },
 					}),
 				}),
@@ -63,6 +72,7 @@ const { ListOrder } = client({
 });
 await ListOrder({ shopId: "s1", "total.gte": 10, "total.lt": 20 });
 await ListOrder({ shopId: "s1" });
+await ListOrder({ shopId: "s1", q: "são" });
 // @ts-expect-error: an end is of the type of the key.
 const wrong: Parameters<typeof ListOrder>[0] = { shopId: "s1", "total.gte": "10" };
 void wrong;
@@ -73,5 +83,6 @@ void wrong;
 	expect(output.trim().split("\n")).toEqual([
 		"/shops/s1/orders?total.gte=10&total.lt=20",
 		"/shops/s1/orders",
+		"/shops/s1/orders?q=s%C3%A3o",
 	]);
 });

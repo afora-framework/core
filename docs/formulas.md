@@ -70,11 +70,17 @@ class Post extends entityOf(
 ) {}
 ```
 
-In a database with columns, add the column and fill it before the version that requires it runs. The other standard formulas add only optional keys, which an old row may lack. See [Schema evolution](schema-evolution.md).
+In a database with columns, add the column with a migration of your own, and fill it, before the version that requires it runs: `app.migrate` does not add the column of a record plugin, and refuses a table that lacks it. The other standard formulas add only optional keys, which an old row may lack, and need their column too. See [Schema evolution](schema-evolution.md).
 
 ### `publishable`, `archivable` and `taggable`
 
 Each gives its record plugin and the use cases that change it. The resource says who may call them.
+
+**Keys the input does not take.** `create`, `register` and `apiKeyCreate` leave `publishedAt` and `archivedAt` out of their input: only `publish` and `archive` set them, for whoever their access lets in. The options `omit` of several formulas add up. To let `create` take the date, as an import does, leave that part out of the entity with `{ use: ctx.publishable, without: ["create"] }`, or `{ "use": "publishable", "without": ["create"] }` in `afora.json`. A `create` written by hand must leave the same keys out, with `omit` or by setting them in `values`.
+
+`tags` stays in the input of `create`: who makes an entity may label it, and that changes nothing already there. When tags decide something, such as who sees the entity, write `create` by hand with `omit: ["tags"]`. `register`, which anyone may call, leaves them out.
+
+`update` takes only the keys listed in `change` of the entity. A formula puts none of its keys there; if you list `publishedAt`, `archivedAt` or `tags` yourself, whoever may call `update` can set it.
 
 <!-- card: publishable | keywords: formula, unpublish, publishable formula, formulas, resource, resources, publishedAt | names: Post=entity, Posts=repository, Blog=command -->
 The formula `publishable` gives `publishedAt`, `publish` and `unpublish`, with their routes; the resource says who may call them.
@@ -197,11 +203,11 @@ The formula `taggable` gives the list `tags`, `tag` and `untag`, with their rout
 
 `create` fills `ownerId` from the caller. `update`, `delete`, `restore`, and the use cases of `publishable`, `archivable`, `taggable`, `authenticatable` and the plugin `apiKey`, make or change an entity only for its owner: for anyone else it does not exist, a 404. The caller is `userId` of the context, which the access of these use cases takes from the `subject` of the token, so they need no entry in the resource. An entry of yours replaces that access: give it a `userId` too.
 
-What the formula keeps for its owner cannot be public: a public call has no `userId`, so every one would fail, and the resource is refused. That includes `register`. An entity that is itself the account is its own owner: do not give it `ownable`. When accounts belong to who makes them, give `register` an access that asks for a caller.
+What the formula keeps for its owner cannot be public in a resource: nothing in a public call says who the owner is, so the resource is refused. That includes `register`. When your server puts `userId` in the context itself, with `context.variables` or `context.headers` of the output, leave the operation out of the resource and write it by hand with `access: { public: true }` and the same `owner`. A header is what the client says, unless a proxy of yours sets it. An entity that is itself the account is its own owner: do not give it `ownable`. When accounts belong to who makes them, give `register` an access that asks for a caller.
 
-A standard use case written by hand over the entity needs the same `owner`, as `ctx.apiKeyRevoke(Keys, { access, owner: { context: "userId" } })` for an entity with the plugin `apiKey`. Without it the command is refused.
+A standard use case written by hand over the entity needs the same `owner`, as `ctx.apiKeyRevoke(Keys, { access, owner: { context: "userId" } })` for an entity with the plugin `apiKey`. Without it the command is refused. `owner: { key: "ownerId", context: "userId" }` is the same owner.
 
-`create` also looks at what the input names. A comment on a post of someone else gets a 404 when the post is `ownable` too. To let it point to any post, leave `create` out of the formula and write it by hand with a [shared relation](std-use-cases.md):
+`create` also looks at what the input names. A comment on a post of someone else gets a 404 when the post is `ownable` too. To let it point to any post, write `create` by hand, with the same `owner` and a [shared relation](std-use-cases.md):
 
 ```ts
 import {
@@ -220,7 +226,7 @@ class Comment extends entityOf(
 	blueprintOf((ctx) => ({ text: ctx.text, post: Post })),
 	{
 		name: "Comment",
-		formulas: (ctx) => [{ use: ctx.ownable, without: ["create"] }],
+		formulas: (ctx) => [ctx.ownable],
 	},
 ) {}
 
@@ -527,6 +533,12 @@ class Page extends entityOf(
 
 `without` takes the names of use cases, operations, indexes, jobs, subscriptions and views, and `"events"` for the events. It cannot leave out a record plugin, a part the formula says it `keeps`, or a use case that a job or a subscription left in runs. A name that is no part of the formula is refused.
 
+## Writing a formula out
+
+When an entity needs something a formula does not offer, [`afora eject publishable --from Post`](cli.md#afora-eject) replaces the formula in `afora.json` by the record plugin, the use cases and the indexes it gave, with their routes, options and access. The application of that spec is the same, and from then on those declarations are yours to change: a newer version of the formula no longer reaches them. The keys of the JSON may come in another order, with what was written out after what was there, and so may the plugins in `describe()`. `--only publish` writes out one use case and keeps the rest of the formula, with `without`. A standard operation the formula added options to, as `update` with `ownable`, is written out with them.
+
+A spec that `extends` this one is another application. What the formula gave the resources that spec has itself, a use case or the `owner` of an `update`, is not written there, and it no longer gets it. The command names what those specs lose before it asks, compares each `afora.json` of the repository or workspace that extends this one, and writes nothing when one would not stay the same: write what it would lose there by hand first, with the same options. For a spec that is elsewhere, run `afora diff` on it, as it was and as it is.
+
 ## Conflicts
 
 A formula never replaces what you wrote. What it gives and something else already has throws `FormulaConflict`, with the `formula`, the `part`, its `name` and the `owner`:
@@ -539,7 +551,7 @@ A formula never replaces what you wrote. What it gives and something else alread
 | A use case, a job, a subscription or a view of the same name                                             | `applicationOf`                                                   |
 | An event of the same name                                                                                | The first time the events are read, `applicationOf` at the latest |
 
-You can still write a standard operation by hand and spread the rest, `{ ...resourceOf(Posts, options)(ctx), create: ctx.create(Posts, { ... }) }`, unless a formula adds options to that operation. They would be lost without a word, so a command with such an operation written by hand is refused, with or without a `resourceOf` beside it, unless it has the same options. To give it others, leave them out of the entity first, with `{ use, without: ["create"] }`, which `keeps` of the formula can forbid. The same goes for a use case of a formula. A use case you write with `useCaseOf` is yours: a formula does not reach it. One given straight to `applicationOf({ useCases })` is trusted code, which no command checks.
+You can still write a standard operation by hand and spread the rest, `{ ...resourceOf(Posts, options)(ctx), create: ctx.create(Posts, { ... }) }`, unless a formula adds options to that operation. They would be lost without a word, so a command with such an operation written by hand is refused, with or without a `resourceOf` beside it, unless it has the same options (of `omit`, at least the same keys). To give it others, leave them out of the entity first, with `{ use, without: ["create"] }`, which `keeps` of the formula can forbid. The same goes for a use case of a formula. A use case you write with `useCaseOf` is yours: a formula does not reach it. One given straight to `applicationOf({ useCases })` is trusted code, which no command checks.
 
 ## In afora.json
 
@@ -693,6 +705,16 @@ const accounts = formulaOf("accounts", {
 
 Without the entry, the formula is refused with `FormulaSensitiveKey`. The check covers its options that name keys, its record plugins, its indexes, jobs, subscriptions and views, also one a view shows under another name, and the options of its use cases and operations. It cannot read code: a `run` function, a plugin of your own or the `from` of an event may use a sensitive key without the formula saying so. Nor does it see an option of a use case named after the key, or a parameter of a route.
 
-## Seeing what a formula gave
+## Seeing what a formula gives
 
-`formulasOf(Post)` lists the formulas of an entity. `app.describe()` lists them under `entities.Post.formulas`, and gives an `origin` (`{ formula, version }`) to each record plugin, event, index, use case, job, subscription and view that comes from one. A standard operation has the `origin` of the first formula that added options to it. `commands.Blog.resources` has the `resourceOf` calls over entities with formulas. An application without formulas has none of these keys.
+**Before.** [`afora add`](cli.md#afora-add) shows what a standard formula would give an entity, and writes it only when you confirm. What anyone may call, and what still needs an access, comes first:
+
+```bash
+bunx afora add publishable --to Post --dry
+```
+
+`afora_spec_upsert` of `@afora/mcp` answers the same list under `formulas` for each write that adds a formula, and with `dry: true` writes nothing.
+
+**After.** [`afora explain Post`](cli.md#afora-explain) lists each part of the entity, and of what serves it, with where it comes from. The generated code has a comment beside `formulas`, and beside each resource, with what each formula gives. [`afora diff`](cli.md#afora-diff) tells an added formula in one line, then the operations it adds or changes.
+
+`formulasOf(Post)` lists the formulas of an entity. `app.describe()` lists them under `entities.Post.formulas`, and gives an `origin` (`{ formula, version, option? }`) to each record plugin, event, index, use case, job, subscription and view that comes from one; `option` is the option of the formula that gave the part, when one did. A standard operation has the `origin` of the first formula that added options to it. `commands.Blog.resources` has the `resourceOf` calls over entities with formulas. An application without formulas has none of these keys.

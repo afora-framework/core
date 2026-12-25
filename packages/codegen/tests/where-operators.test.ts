@@ -374,6 +374,80 @@ describe("ranges and filters in a spec", () => {
 		]);
 	});
 
+	test("warns of a json that is a whole condition, or whose type is not known to fit (#661)", () => {
+		const input = { body: "json", names: "json" };
+		const told = (spec: Spec) => {
+			expect(validateSpec(spec)).toEqual([]);
+			return specWarnings(spec).map(
+				({ code, path }) => `${code}@${path.slice(4).join(".")}`,
+			);
+		};
+		/** `shop()` whose first steps of `FindOrders` are `steps`, with a json in its context. */
+		const found = (...steps: Json[]) => {
+			const spec = shop({ input }) as unknown as {
+				useCases: { FindOrders: Json };
+			};
+			spec.useCases.FindOrders.context = {
+				fields: { claims: "json", userId: "string" },
+			};
+			spec.useCases.FindOrders.implementation = {
+				steps: [...steps, { return: { totals: "$found" } }],
+			};
+			return told(spec as unknown as Spec);
+		};
+		const many = (args: unknown) => ({
+			find: "orders.findMany",
+			args,
+			as: "found",
+		});
+		const first = { find: "orders.findById", args: ["$context.userId"] };
+		const order = [
+			{ ...first, as: "order" },
+			{ ensure: "exists", value: "$order", error: "OrderNotFound" },
+		];
+		for (const [args, path] of [
+			["$input.body", "args"],
+			[["$input.body"], "args.0"],
+			[["$input.body.query"], "args.0"],
+			[[{ where: "$input.body" }], "args.0.where"],
+			[[{ where: "$context.claims.where" }], "args.0.where"],
+			[[{ where: { shop: { in: "$input.names" } } }], "args.0.where.shop"],
+			[
+				[{ where: { shop: { not: { in: "$input.names" } } } }],
+				"args.0.where.shop.not",
+			],
+			[[{ where: { shop: "$context.claims.shop" } }], "args.0.where.shop"],
+			[
+				[{ where: { total: { gte: "$context.claims.from" } } }],
+				"args.0.where.total.gte",
+			],
+		] as const) {
+			expect(found(many(args))).toEqual([`json_in_where@0.${path}`]);
+		}
+		const spec = shop() as unknown as { useCases: { FindOrders: Json } };
+		spec.useCases.FindOrders.errors = ["OrderNotFound"];
+		spec.useCases.FindOrders.implementation = {
+			steps: [
+				{ ...order[0], args: ["$input.status"] },
+				order[1],
+				many([{ where: { shop: "$order.data.shop" } }]),
+				{ return: { totals: "$found" } },
+			],
+		};
+		expect(told(spec as unknown as Spec)).toEqual([
+			"json_in_where@2.args.0.where.shop",
+		]);
+		// What the type of the key takes, and a value of no known type.
+		expect(found(many([{ where: { data: "$context.claims" } }]))).toEqual([]);
+		expect(found(many([{ where: { shop: "$context.userId" } }]))).toEqual([]);
+		expect(
+			found(
+				{ run: "shopOf", fn: { import: "./shop.ts#shopOf" }, as: "shop" },
+				many([{ where: { shop: "$shop.name" } }]),
+			),
+		).toEqual([]);
+	});
+
 	test("a filter says what is wrong (#659)", () => {
 		for (const filter of [
 			"status",

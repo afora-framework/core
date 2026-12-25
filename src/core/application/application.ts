@@ -1726,9 +1726,15 @@ function describeRegistry(
 	const originOf = (UseCase: AnyUseCaseClass): { origin?: FormulaOrigin } => {
 		const formula =
 			useCaseOriginOf(UseCase)?.formula ?? formulaAddingTo(UseCase);
-		return formula === undefined
-			? {}
-			: { origin: { formula: formula.formula, version: formula.version } };
+		if (formula === undefined) return {};
+		const { formula: name, version, option } = formula;
+		return {
+			origin: {
+				formula: name,
+				version,
+				...(option === undefined ? {} : { option }),
+			},
+		};
 	};
 	/** The resources of a command over entities with formulas, by repository. */
 	const describeResources = (
@@ -1941,6 +1947,7 @@ function describeRegistry(
 				actions: info.actions,
 				deletion: info.deletion,
 				indexes: describedIndexes(info),
+				...(info.text.length === 0 ? {} : { text: info.text }),
 				scans: info.scans,
 				relations: info.relations.map(
 					(relation) => repositories.get(relation) as string,
@@ -3125,13 +3132,13 @@ export function applicationOf<
 				made,
 				Object.entries(repositories)
 					.filter(
-						([, repository]) =>
-							providerOfRepository(repository) === instance &&
-							(
-								inspectRepository(repository) as RepositoryInspection
-							).actions.includes("findCursor"),
+						([, repository]) => providerOfRepository(repository) === instance,
 					)
-					.map(([key]) => key),
+					.map(([key, repository]) => ({
+						key,
+						actions: (inspectRepository(repository) as RepositoryInspection)
+							.actions,
+					})),
 			);
 			for (const [key, repository] of Object.entries(repositories)) {
 				if (providerOfRepository(repository) !== instance) continue;

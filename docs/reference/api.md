@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 672 exports.
+Tier: stable. 673 exports.
 
 ### Access
 
@@ -2699,7 +2699,7 @@ The options of `increment`.
 
 An access pattern a repository declares: queries whose `where` holds every
 key of `where` by equality, and whose first order (if any) is `orderBy`. It
-serves a range of `orderBy` too.
+serves a range of `orderBy` too, and the start of `startsWith`.
 
 ### RepositoryInstance
 
@@ -2822,6 +2822,14 @@ the repository name.
 *interface* · tier: stable · `import type { RepositorySettings } from "@afora/core"`
 
 What `repositoryOf` takes.
+
+### RepositoryText
+
+*type* · tier: stable · `import type { RepositoryText } from "@afora/core"`
+
+A text the value starts with, or holds anywhere, regardless of case and
+accents, for a key in the option `text` of the repository. With `exact` it is
+compared as it is stored, on any key.
 
 ### RepositoryUniqueViolation
 
@@ -6198,7 +6206,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 125 exports.
+Tier: adapters. 137 exports.
 
 ### ApplicationDescription
 
@@ -6490,6 +6498,18 @@ How a property was made, as `describe` gives it.
 
 A registered property by name, or described in full.
 
+### ProviderAggregate
+
+*interface* · tier: adapters · `import type { ProviderAggregate } from "@afora/core/adapters"`
+
+A group, as `IRepositoryProvider.aggregate` gives it.
+
+### ProviderAggregation
+
+*interface* · tier: adapters · `import type { ProviderAggregation } from "@afora/core/adapters"`
+
+What `IRepositoryProvider.aggregate` gets after the query.
+
 ### ProviderCapabilities
 
 *interface* · tier: adapters · `import type { ProviderCapabilities } from "@afora/core/adapters"`
@@ -6501,6 +6521,12 @@ Equality and `in` are mandatory; additional operators are advertised here.
 *type* · tier: adapters · `import type { ProviderDescription } from "@afora/core/adapters"`
 
 A named provider can be reconstructed; opaque providers require an import mapping.
+
+### ProviderGroup
+
+*interface* · tier: adapters · `import type { ProviderGroup } from "@afora/core/adapters"`
+
+One of the groupings `IRepositoryProvider.aggregate` is given, checked.
 
 ### ProviderIncrementOptions
 
@@ -6518,6 +6544,12 @@ capabilities, or `false`), `true` for `true`, for a wide `boolean`, and
 with no provider (the default in-memory one reads by cursor). `repositoryOf`
 infers only the `capabilities` of a provider: one without them keeps
 `findCursor` in the type and is rejected at declaration.
+
+### ProviderMeasure
+
+*interface* · tier: adapters · `import type { ProviderMeasure } from "@afora/core/adapters"`
+
+One of the values `IRepositoryProvider.aggregate` is asked for, checked.
 
 ### ProviderMigrationResult
 
@@ -6740,6 +6772,12 @@ The last stage: builds something concrete out of the operations.
 What a stage is, out of band: a name and JSON options, or opaque. `hooks`
 is `true` on a sink given hooks (code, which the description leaves out).
 
+### TextCondition
+
+*interface* · tier: adapters · `import type { TextCondition } from "@afora/core/adapters"`
+
+A text a value starts with, or holds anywhere.
+
 ### UseCaseDependencyDescription
 
 *interface* · tier: adapters · `import type { UseCaseDependencyDescription } from "@afora/core/adapters"`
@@ -6797,6 +6835,19 @@ One of {@link WEBHOOK_SCHEMES}: how a webhook request is signed.
 *interface* · tier: adapters · `import type { WhereReading } from "@afora/core/adapters"`
 
 How a `where` is read, besides what the entity says.
+
+### ZoneOffset
+
+*interface* · tier: adapters · `import type { ZoneOffset } from "@afora/core/adapters"`
+
+An offset of a time zone, and the second (since 1970) it holds from.
+
+### aggregateRows
+
+*function* · tier: adapters · `import { aggregateRows } from "@afora/core/adapters"`
+
+The groups of `rows`, for a provider that holds them in memory: the rows
+must match the query already (`rowMatcherOf`).
 
 ### chosenStatusOf
 
@@ -6937,6 +6988,23 @@ A catalog of event policy factories, by name: what resolves
 `InvalidEventPolicy` for a function that is not a factory made by
 `eventPolicyOf` or for two with the same name.
 
+### exactSumOf
+
+*function* · tier: adapters · `import { exactSumOf } from "@afora/core/adapters"`
+
+The exact sum of `numbers`, as text: `"NaN"` when one of them is no decimal.
+
+### foldText
+
+*const* · tier: adapters · `import { foldText } from "@afora/core/adapters"`
+
+`text` as a search compares it: lower case, without the accents of the
+Latin, Greek and Cyrillic letters (`"São João"` is `"sao joao"`), the same on
+every store since no database computes it. Every other mark stays, as it
+tells letters apart (`"が"` is not `"か"`), and so do digits, spaces and
+signs. A provider that keeps it beside a value (`RepositoryContext.text`)
+writes what this gives.
+
 ### httpOptionsIssue
 
 *function* · tier: adapters · `import { httpOptionsIssue } from "@afora/core/adapters"`
@@ -6976,6 +7044,12 @@ by `expiry` (the key of `context.expiry`) unless `withExpired`, and matching
 matches no row. It reads equality and `in` only: a provider that lists
 `capabilities.operators` uses `rowMatcherOf`.
 
+### offsetTextOf
+
+*function* · tier: adapters · `import { offsetTextOf } from "@afora/core/adapters"`
+
+An offset as a date and time writes it: `-03:00`, with seconds only when it has them.
+
 ### operationRoutes
 
 *function* · tier: adapters · `import { operationRoutes } from "@afora/core/adapters"`
@@ -7014,6 +7088,24 @@ scalars is an operator when it is an object; for any other key an object is
 the value itself.
 
 **Throws** {
+
+### periodOf
+
+*function* · tier: adapters · `import { periodOf } from "@afora/core/adapters"`
+
+The period of `every` that holds `value`, a date or a date and time as it is
+stored, in the zone of `offsets`: `2027-01-03` for a day and for a week (its
+Monday), `2027-01`, `2027`, and `2027-01-03T10:00:00-03:00` for an hour,
+whose offset tells apart the two of a day that repeats one. `undefined` for
+a value that is no date.
+
+### prefixRangeOf
+
+*function* · tier: adapters · `import { prefixRangeOf } from "@afora/core/adapters"`
+
+The texts that start with `prefix`, as a range by code point: from it to the
+first text after all of them, which has its last character raised. It has no
+upper end when no character can be.
 
 ### prepareQuery
 
@@ -7243,7 +7335,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 176 exports.
+Tier: experimental (may change in any release). 183 exports.
 
 ### AccountEmailNotSent
 
@@ -7253,6 +7345,44 @@ The mail service failed to send a message about an account
 (`passwordResetSend`, `emailVerifySend`), and the job tries again. As in `EmailLinkNotSent`,
 `details.failure` is the name of its error and its numeric code, since the
 message may quote the email, which may have a token.
+
+### AggregateGroup
+
+*type* · tier: experimental · `import type { AggregateGroup } from "@afora/core/experimental"`
+
+What `aggregate` groups by: the values of a key, the periods of a key that
+holds a date, in a time zone (`"UTC"` by default; a key of dates without a
+time takes none), or the currency of a key that holds an amount with one,
+given as `currency`.
+
+### AggregateOptions
+
+*interface* · tier: experimental · `import type { AggregateOptions } from "@afora/core/experimental"`
+
+What `aggregate` takes.
+
+### AggregatePeriod
+
+*type* · tier: experimental · `import type { AggregatePeriod } from "@afora/core/experimental"`
+
+The periods a date groups by: a week starts on Monday.
+
+### AggregateRow
+
+*type* · tier: experimental · `import type { AggregateRow } from "@afora/core/experimental"`
+
+A group `aggregate` gives: a plain value with what it is grouped by and what
+was asked of it. A group of the entities without a value for a key lacks
+that key, and so does a sum, an average, a minimum or a maximum of no value:
+of a key every entity holds, only without `by`, where there may be no entity.
+
+### AggregateValue
+
+*type* · tier: experimental · `import type { AggregateValue } from "@afora/core/experimental"`
+
+What `aggregate` gives of each group: how many entities it has (`"count"`),
+or the sum, the average, the smallest, the largest or the number of
+distinct values of a key.
 
 ### AnyFormula
 
@@ -7822,6 +7952,17 @@ A tracer that keeps the last requests in memory.
 
 What {@link recentTracer} takes.
 
+### RepositoryAggregate
+
+*interface* · tier: experimental · `import type { RepositoryAggregate } from "@afora/core/experimental"`
+
+`aggregate`: counts and adds up the entities that match, by group, as plain
+values and not entities. It reads what `findMany` would: the tenant, soft
+deletion and expiry apply. Sums are exact: one larger than a number holds
+exactly is refused, and so is a sum of amounts in two currencies.
+
+**Throws** {
+
 ### RepositoryCount
 
 *interface* · tier: experimental · `import type { RepositoryCount } from "@afora/core/experimental"`
@@ -8329,6 +8470,13 @@ class Note extends entityOf(blueprintOf((ctx) => ({ body: ctx.text })), {
 new Note({ body: "Hi" }).pin().pinned; // true
 ```
 
+### formulaOfDescriptor
+
+*const* · tier: experimental · `import { formulaOfDescriptor } from "@afora/core/experimental"`
+
+The formula `descriptor`, one of `formulasOf`, describes: what tells one
+from another of the same name.
+
 ### formulaPlanOf
 
 *function* · tier: experimental · `import { formulaPlanOf } from "@afora/core/experimental"`
@@ -8390,7 +8538,7 @@ that is not in its `jobs`, or a job that runs another use case.
 *function* · tier: experimental · `import { keepsFormulaOptions } from "@afora/core/experimental"`
 
 Whether the options `given` to a use case written by hand have every one a
-formula adds to its operation, as `added`, so that none is lost. The access
+formula adds to its operation, as `added` and by what it means, so that none is lost. The access
 is its author's to say: the option `owner` holds whatever it is.
 
 ### limitCounterContract

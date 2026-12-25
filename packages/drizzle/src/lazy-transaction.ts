@@ -142,6 +142,12 @@ export function lazyTransactions(
 						...args,
 					),
 				),
+			aggregate: (...args) =>
+				operate((tx) =>
+					(tx.aggregate as NonNullable<IRepositoryProvider["aggregate"]>)(
+						...args,
+					),
+				),
 			patch: (...args) =>
 				operate((tx) =>
 					(tx.patch as NonNullable<IRepositoryProvider["patch"]>)(...args),

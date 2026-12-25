@@ -11,8 +11,16 @@ import type { FormulaRequirement } from "./types/formula.interface";
 export const InvalidFormula = exceptionOf({
 	layer: ExceptionLayers.Entity,
 	name: "InvalidFormula",
-	message: ({ reason }: { readonly reason: string }, source) =>
-		`Invalid formula "${source}": ${reason}.`,
+	message: (
+		{
+			reason,
+		}: {
+			readonly reason: string;
+			/** The use cases of formulas a resource gives no access, when that is what is wrong. */
+			readonly withoutAccess?: readonly string[];
+		},
+		source,
+	) => `Invalid formula "${source}": ${reason}.`,
 });
 
 /** An entity gives a formula an option it does not take, leaves out one it needs, or gives a value the option refuses; `source` is the entity. */

@@ -237,6 +237,42 @@ describe("or and not in where", () => {
 		}
 	});
 
+	test("a date and time stored in another form is not both a value and its not (#661)", async () => {
+		const Tasks = tasksOf();
+		const due = "2027-01-01T00:00:00Z";
+		await Tasks.create(task("a", { due }));
+		await Tasks.create(task("b", { due: "2027-01-02T00:00:00.000Z" }));
+		expect(codes(await Tasks.findMany({ where: { due } }))).toEqual(["a"]);
+		for (const not of [due, { in: [due] }]) {
+			expect(codes(await Tasks.findMany({ where: { due: { not } } }))).toEqual([
+				"b",
+			]);
+		}
+	});
+
+	test("without its indexes, a store that filters no row by an operator scans for one (#661)", async () => {
+		const memory = inMemoryProvider();
+		const Tasks = tasksOf({
+			...memory,
+			capabilities: {
+				...memory.capabilities,
+				indexedOperators: true,
+				indexes: false,
+			},
+		} as InMemoryProvider);
+		const index = { access: "index", index: "byAuthor" } as const;
+		const or = [{ points: 1 }, { points: 2 }];
+		for (const [where, plan] of [
+			[{ author: "ana" }, index],
+			[{ author: "ana", or: [] }, index],
+			[{ author: "ana", points: { not: 1 } }, { access: "scan" }],
+			[{ author: "ana", or }, { access: "scan" }],
+			[{ code: "a", points: { not: 1 }, or }, { access: "unique" }],
+		] as const) {
+			expect(await Tasks.explain({ where })).toEqual(plan);
+		}
+	});
+
 	test("explain agrees with a provider that reads no branch by itself (#661)", async () => {
 		const memory = inMemoryProvider();
 		const Tasks = tasksOf({

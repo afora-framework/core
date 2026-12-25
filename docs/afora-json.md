@@ -661,7 +661,7 @@ The generated files and the pin are committed and reviewed like any generated co
 | `remote_pin`         | The pin is of another `spec`, its hash does not match its document, or it pins a remote the spec no longer names.                    |
 | `invalid_remote`     | A remote, its `baseUrl`, `headers` or a header is not of the shapes above.                                                           |
 
-A fetch that fails, an answer over `--max-bytes`, past `--timeout`, not a 2xx, or a redirect to another origin (another host, `http:` from `https:`, `file:`) exits `1` and writes nothing: no file and no pin.
+A fetch that fails, an answer over `--max-bytes`, one that comes compressed though it was asked for without encoding, one past `--timeout`, not a 2xx, or a redirect to another origin (another host, `http:` from `https:`, `file:`) exits `1` and writes nothing: no file and no pin.
 
 ## Tracing
 
@@ -719,7 +719,7 @@ The `where` of a `find` step, and of its `include`, takes a range for a key that
 }
 ```
 
-A range of a key without an order or of a sensitive one, an operator that does not go with it, a literal that is no date for a key that holds one, and a range in the `where` of a `patch` are `invalid_where`; an end of another type is `type_mismatch`. An end that is missing matches nothing, so `specWarnings` tells an end that is an optional key of the input (`optional_bound`).
+A range of a key without an order or of a sensitive one, an operator that does not go with it, a literal that is no date for a key that holds one, and a range in the `where` of a `patch` are `invalid_where`; an end of another type is `type_mismatch`. An end that is missing matches nothing, so `specWarnings` tells an end that is an optional key of the input (`optional_bound`). It also tells a `json` that is a whole `where`, or whose value may not fit the key it is compared with (`json_in_where`).
 
 A `where` also takes [`or` and `not`](repositories.md#or-and-not): `"or"` is a list of conditions written out, and `{ "not": <value> }` or `{ "not": { "in": [...] } }` goes on a key with one plain value. An `or` that is not a list, an empty branch, an `or` inside another and either of the two in a `patch` are `invalid_where`.
 
@@ -741,6 +741,32 @@ A `where` also takes [`or` and `not`](repositories.md#or-and-not): `"or"` is a l
 
 Only equality in every branch, or beside the `or`, keeps a read to the rows of its caller. When a write of the spec trades one for a `not`, or for an `or` with a branch open to others, the MCP server tells the guarantee as lost.
 
+A `where` also searches a [text without case and accents](repositories.md#text), with `{ "startsWith": <text> }` or `{ "contains": <text> }` on a key the repository has in `text`; with `"exact": true` it is compared as it is stored, on any key that holds a text. An index with `"startsWith"` in the place of `"orderBy"` serves the start of one:
+
+```json afora:partial
+"repositories": {
+	"Cities": {
+		"entity": "City",
+		"actions": ["create", "findMany", "findPage"],
+		"text": ["name"],
+		"indexes": { "byName": { "where": ["country"], "startsWith": "name" } }
+	}
+}
+```
+
+<!-- docs:code skip: one step of a steps array, shown alone -->
+```json
+{
+	"find": "cities.findMany",
+	"args": [
+		{ "where": { "country": "BR", "name": { "startsWith": "$input.start" } } }
+	],
+	"as": "found"
+}
+```
+
+A key of `text` that is sensitive, holds no text or is there twice is `invalid_option`, and an index on the start of a key that is not in `text` is `invalid_index`. In a `where`, a search of a key that is not in `text`, of a sensitive one or in a `patch`, and a written text that is empty, has only accents or has more than 200 characters are `invalid_where`. The same from a reference is invalid input (a 400) when the step runs, and a reference that may be left out is told as `optional_bound`.
+
 For filters a caller may leave out, use the option [`filter`](std-use-cases.md#filters) of the standard `list`:
 
 ```json afora:partial
@@ -752,6 +778,8 @@ For filters a caller may leave out, use the option [`filter`](std-use-cases.md#f
 	}
 }
 ```
+
+Its option [`search`](std-use-cases.md#search) gives the caller a text to search for, `q`: `"options": { "search": ["name"] }`, with the keys in the `text` of the repository.
 
 ## Parents
 
@@ -956,6 +984,36 @@ A `find` step takes `include`, experimental: the children to load with each enti
 A `return` makes the view of a value, or of each item of a list, as its whole value or in one of its fields: `{ "return": { "view": "PostView", "of": "$post" } }`. For what a `find` with [`include`](#children-with-a-find) gives, name the children, `"include": { "languages": "Language", "versions": { "count": true } }`, and start the paths at `$.entity` and at each include.
 
 The fields are generated as `viewOf` in `views.ts` (or in `entities.ts`, when a blueprint holds a view), and the client has the view as the type of the response. `check` reports a path the source lacks (`unknown_path`), a name that is not a view (`unknown_view`) and anything else that is wrong (`invalid_view`) with its place in the view, such as `views.PostView.fields.title`. A sensitive key stays masked, and no function is given one. The rules are in [A view as the response](use-cases.md#a-view-as-the-response). The view hosts of [`@afora/mvc`](views.md) are screens, another thing.
+
+## Counts and sums by group
+
+Experimental. A `find` of `aggregate` counts and adds up a repository by group ([Aggregate](repositories.md#aggregate)), and gives a list with a row for each:
+
+```json afora:useCases
+"TicketsByHolder": {
+	"input": { "fields": { "eventId": "string" } },
+	"response": { "fields": { "holders": { "fields": { "holder": "text", "tickets": "integer" }, "list": true } } },
+	"dependencies": { "tickets": "Tickets" },
+	"implementation": {
+		"steps": [
+			{
+				"find": "tickets.aggregate",
+				"args": [
+					{
+						"where": { "event": "$input.eventId" },
+						"by": ["holder"],
+						"give": { "tickets": "count" }
+					}
+				],
+				"as": "holders"
+			},
+			{ "return": { "holders": "$holders" } }
+		]
+	}
+}
+```
+
+`by` also takes `{ "key": "paidAt", "every": "day", "zone": "America/Sao_Paulo" }` and `{ "currency": "total" }`, and `give` the functions `sum`, `avg`, `min`, `max` and `countDistinct`, as `{ "revenue": { "sum": "total" } }`. Both are written out, never a reference: `check` reports a key that does not exist (`unknown_key`), and one that is sensitive or of a kind its function does not take (`invalid_aggregate`). A row has a type, checked against the response: a sum of an optional key, or without `by`, is optional.
 
 ## A count against a limit
 
@@ -1186,7 +1244,7 @@ A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transact
 
 | Step                              | What its `as` holds                                                                                                  |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `find`                            | what the action gives: the entity or nothing for `findById` and `findBy<Key>`, a list for `findMany`, a page for `findPage`, a number for `count`; with `include`, the entity and its children |
+| `find`                            | what the action gives: the entity or nothing for `findById` and `findBy<Key>`, a list for `findMany`, a page for `findPage`, a number for `count`, a list of rows for `aggregate`; with `include`, the entity and its children |
 | `build`, `change`                 | the record or entity                                                                                                 |
 | `create`, `update`, `patch`, ...  | the entity, as stored; for `patch`, or nothing                                                                       |
 | `call`                            | the response of the use case it calls, when that is written in the spec and not standard                             |

@@ -1,5 +1,6 @@
 import type { IdValue } from "../entity/types/id.interface";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
+import { aggregateRows } from "./aggregate";
 import type { QueryOperator } from "./conditions";
 import {
 	InvalidRepositoryDeclaration,
@@ -62,6 +63,8 @@ const OPERATORS: readonly QueryOperator[] = Object.freeze([
 	"lte",
 	"not",
 	"or",
+	"startsWith",
+	"contains",
 ]);
 
 type Table = Map<IdValue, RepositoryData>;
@@ -243,6 +246,7 @@ function scopeOf(
 			versioning: true,
 			atomic: true,
 			patch: true,
+			aggregates: true,
 			expiry: true,
 			generatedIds: true,
 			scopes: true,
@@ -449,6 +453,12 @@ function scopeOf(
 					if (matches(data)) total++;
 				}
 				return total;
+			}),
+		aggregate: (context, query, aggregation) =>
+			whenIdle(() => {
+				const matches = rowMatcherOf(context, query);
+				const rows = [...tableOf(context).values()].filter(matches);
+				return aggregateRows(rows, aggregation);
 			}),
 		async transaction(run) {
 			let release!: () => void;

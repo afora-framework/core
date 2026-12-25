@@ -22,6 +22,9 @@ interface CommandWords {
 	readonly validators: string;
 	readonly client: string;
 	readonly diff: string;
+	readonly add: string;
+	readonly eject: string;
+	readonly explain: string;
 	readonly diagram: string;
 	readonly env: string;
 	readonly init: string;
@@ -121,6 +124,9 @@ export const en: Messages = {
 		validators: "write validators a client can run without @afora/core",
 		client: "write a typed client of the use cases",
 		diff: "compare the API of two specs or two describe() outputs",
+		add: "show what a standard formula gives an entity, then write it",
+		eject: "write what a formula gives an entity as declarations",
+		explain: "list each part of an entity and where it comes from",
 		diagram: "print a diagram of the application",
 		env: "list the environment variables the spec declares",
 		init: "set up an agent for the project",
@@ -206,6 +212,9 @@ export const pt: Messages = {
 		validators: "escreve validadores que um cliente roda sem @afora/core",
 		client: "escreve um cliente tipado dos casos de uso",
 		diff: "compara a API de duas especificações ou de duas saídas de describe()",
+		add: "mostra o que uma fórmula padrão dá a uma entidade e depois escreve",
+		eject: "escreve como declarações o que uma fórmula dá a uma entidade",
+		explain: "lista cada parte de uma entidade e de onde ela vem",
 		diagram: "imprime um diagrama da aplicação",
 		env: "lista as variáveis de ambiente que a especificação declara",
 		init: "configura um agente para o projeto",

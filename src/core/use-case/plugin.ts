@@ -15,6 +15,7 @@ import type {
 	UseCaseMaker,
 	UseCaseOriginInfo,
 	UseCasePluginSettings,
+	UseCaseTargetInfo,
 } from "./types/plugin.interface";
 import { type AnyUseCaseClass, useCaseOf } from "./use-case";
 
@@ -129,6 +130,20 @@ export function keepWrites<Made extends object>(made: Made): Made {
 
 /** Whether a command runs `UseCase` outside of its transaction. @internal */
 export const keepsWrites = (UseCase: object): boolean => keeping.has(UseCase);
+
+/** What runs once the use case of each target is made. */
+const awaiting = new WeakMap<UseCaseTargetInfo, (() => void)[]>();
+
+/**
+ * Runs `record` once the use case a plugin compiles for `target` is made, and
+ * never when its declaration is refused: what a declaration leaves for the
+ * next ones is then only of use cases that exist. @internal
+ */
+export function onceMade(target: UseCaseTargetInfo, record: () => void): void {
+	const known = awaiting.get(target);
+	if (known) known.push(record);
+	else awaiting.set(target, [record]);
+}
 
 /**
  * A use case that is made for a repository. `settings.compile` gets what is
@@ -280,6 +295,7 @@ export function useCasePluginOf<
 		});
 		if (keeping.has(compiled)) keeping.add(UseCase);
 		classes.set(key, UseCase);
+		for (const record of awaiting.get(target) ?? []) record();
 		return UseCase;
 	};
 

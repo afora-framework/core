@@ -283,6 +283,42 @@ const withoutParts = (
 				]),
 			) as FormulaParts);
 
+/** Whether `part` holds `value` itself, at any depth of its plain values. */
+function holds(part: unknown, value: unknown): boolean {
+	if (part === value) return true;
+	if (Array.isArray(part)) return part.some((item) => holds(item, value));
+	return (
+		isPlain(part) && Object.values(part).some((item) => holds(item, value))
+	);
+}
+
+/**
+ * The first option of `formula` whose value `part` holds: the same object, or
+ * the names of the keys an option takes. A number or a text of another option
+ * says nothing, since the formula may have one like it.
+ */
+function optionOf(
+	formula: AnyFormula,
+	options: Readonly<Record<string, unknown>>,
+	part: unknown,
+): string | undefined {
+	return Object.entries(options).find(([option, value]) =>
+		formula.options[option]?.type === "value"
+			? typeof value === "object" && value !== null && holds(part, value)
+			: [value].flat().every((name) => holds(part, name)),
+	)?.[0];
+}
+
+const declared = new WeakMap<FormulaDescriptor, AnyFormula>();
+
+/**
+ * The formula `descriptor`, one of `formulasOf`, describes: what tells one
+ * from another of the same name. @experimental
+ */
+export const formulaOfDescriptor = (
+	descriptor: FormulaDescriptor,
+): AnyFormula | undefined => declared.get(descriptor);
+
 /** The kind of the parts of each setting, in the order of a plan. */
 const KINDS = [
 	["useCases", "useCase"],
@@ -419,11 +455,15 @@ export function resolveFormulas(
 			skip,
 		);
 		const add = (kind: FormulaPart["kind"], name: string, value: unknown) => {
+			const option = optionOf(formula, entry.options, value);
 			plan.push(
 				Object.freeze({
 					kind,
 					name,
-					origin,
+					origin:
+						option === undefined
+							? origin
+							: Object.freeze({ ...origin, option }),
 					kept: formula.keeps.includes(name),
 					value,
 				}) as FormulaPart,
@@ -435,8 +475,9 @@ export function resolveFormulas(
 				if (without.includes(name)) continue;
 				if (kind === "operation") {
 					for (const option of Object.keys(value as object)) {
-						// Who may call it, the resource settles.
-						if (option === "access") continue;
+						// Who may call it, the resource settles; and keys two
+						// formulas leave out of the input are all left out.
+						if (option === "access" || option === "omit") continue;
 						claim(formula, "option", `${name}.${option}`);
 					}
 					operations[name] = value as Readonly<Record<string, unknown>>;
@@ -465,18 +506,18 @@ export function resolveFormulas(
 		if (parts.events !== undefined && !without.includes("events")) {
 			add("events", "events", parts.events);
 		}
-		formulas.push(
-			Object.freeze({
-				name: formula.name,
-				version: formula.version,
-				...(Object.keys(given).length === 0 ? {} : { options: given }),
-				...(without.length === 0 ? {} : { without }),
-				...(Object.keys(operations).length === 0
-					? {}
-					: { operations: Object.freeze(operations) }),
-				...(Object.keys(reasons).length === 0 ? {} : { sensitive: reasons }),
-			}),
-		);
+		const descriptor: FormulaDescriptor = Object.freeze({
+			name: formula.name,
+			version: formula.version,
+			...(Object.keys(given).length === 0 ? {} : { options: given }),
+			...(without.length === 0 ? {} : { without }),
+			...(Object.keys(operations).length === 0
+				? {}
+				: { operations: Object.freeze(operations) }),
+			...(Object.keys(reasons).length === 0 ? {} : { sensitive: reasons }),
+		});
+		declared.set(descriptor, formula);
+		formulas.push(descriptor);
 	}
 	return Object.freeze({
 		formulas: Object.freeze(formulas),

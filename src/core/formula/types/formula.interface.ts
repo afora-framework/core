@@ -527,6 +527,21 @@ type AddedArgument<Entry, Operation> = Entry extends unknown
 		: (added: AddedByEntry<Entry, Operation>) => void
 	: never;
 
+/** The keys the entries `Entry` leave out of the input of `Operation`. */
+type LeftOutOfInput<Entry, Operation> = Entry extends unknown
+	? AddedByEntry<Entry, Operation> extends infer Added
+		? // Distributes, so an entry that adds nothing leaves nothing out.
+			Added extends { readonly omit: readonly (infer Key)[] }
+			? Key
+			: never
+		: never
+	: never;
+
+/** `Options` with `Keys`, those of every formula, for its own `omit`. */
+type WithLeftOut<Options, Keys> = [Keys] extends [never]
+	? Options
+	: Omit<Options, "omit"> & { readonly omit: readonly Keys[] };
+
 /** The options the formulas of an entity class add to a standard operation; `never` for none. @internal */
 export type FormulaOptionsOf<Entity, Operation> = Entity extends {
 	readonly [EntityFormulas]: infer Applied extends readonly FormulaEntry[];
@@ -536,7 +551,7 @@ export type FormulaOptionsOf<Entity, Operation> = Entity extends {
 		: AddedArgument<Applied[number], Operation> extends (
 					added: infer Options,
 				) => void
-			? Options
+			? WithLeftOut<Options, LeftOutOfInput<Applied[number], Operation>>
 			: never
 	: never;
 
@@ -545,6 +560,8 @@ export interface FormulaOrigin {
 	/** The formula, by name. */
 	readonly formula: string;
 	readonly version: string;
+	/** The option of the formula whose value the part holds; present only when one does. */
+	readonly option?: string;
 }
 
 /** One of the `formulas` of an entity, as `formulasOf` lists it. @experimental */

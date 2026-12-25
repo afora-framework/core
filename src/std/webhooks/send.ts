@@ -12,6 +12,9 @@ const KEPT = 1024;
 /** The most of an answer that is searched for what a failure must not keep. */
 const HELD = 8192;
 
+/** The names of the encodings an answer may come in. */
+const ENCODINGS = new Set(["br", "compress", "deflate", "gzip", "zstd"]);
+
 /** One request to one endpoint. */
 export interface WebhookSend {
 	readonly source: string;
@@ -68,6 +71,23 @@ async function startOf(
 			.trim(),
 		cut: !ended || read > length,
 	};
+}
+
+/**
+ * What a failure says of an answer that came encoded all the same, which is
+ * not read: a few bytes of it may hold many times `maxBytes`. `undefined` for
+ * one that is as it was written. What the receiver calls it is only repeated
+ * when it is the name of an encoding.
+ */
+function encodedOf(response: Response): string | undefined {
+	const encoding = response.headers
+		.get("content-encoding")
+		?.trim()
+		.toLowerCase();
+	if (!encoding || encoding === "identity") return undefined;
+	return ENCODINGS.has(encoding)
+		? `(an answer encoded with ${encoding}, not read)`
+		: "(an encoded answer, not read)";
 }
 
 /** The first `KEPT` bytes of `text`. */
@@ -133,13 +153,22 @@ export async function sendWebhook(send: WebhookSend): Promise<void> {
 	});
 	timeUp.catch(() => {});
 	const request = async (): Promise<Response> => {
-		const response = await (send.fetch ?? globalThis.fetch)(url.href, {
+		const init: RequestInit & { readonly decompress: false } = {
 			method: "POST",
-			headers: { "content-type": "application/json", ...signature },
+			headers: {
+				"content-type": "application/json",
+				// `maxBytes` counts what arrives: nothing is to be inflated.
+				"accept-encoding": "identity",
+				...signature,
+			},
 			body,
 			redirect: "manual",
 			signal: abort.signal,
-		});
+			// Bun inflates an encoded answer before it can be counted, unless told
+			// not to; the others do not know the option.
+			decompress: false,
+		};
+		const response = await (send.fetch ?? globalThis.fetch)(url.href, init);
 		// Nobody reads one that came too late.
 		if (late) response.body?.cancel().catch(() => {});
 		return response;
@@ -154,15 +183,19 @@ export async function sendWebhook(send: WebhookSend): Promise<void> {
 			throw fail(`could not be reached${code ? ` (${code})` : ""}`);
 		}
 		const { status } = response;
+		const encoded = encodedOf(response);
+		if (encoded !== undefined) response.body?.cancel().catch(() => {});
 		// Read for a success too, so that the connection can be used again.
-		const answer = await startOf(response, send.maxBytes, timeUp).catch(
-			() => undefined,
-		);
+		const answer =
+			encoded === undefined
+				? await startOf(response, send.maxBytes, timeUp).catch(() => undefined)
+				: undefined;
 		if (status >= 200 && status < 300) return;
 		if (status === 0 || (status >= 300 && status < 400)) {
 			throw fail("answered with a redirect, which is not followed", { status });
 		}
 		const failure = fail(`answered ${status}`, { status });
+		if (encoded !== undefined) throw noteForLastError(failure, encoded);
 		if (answer === undefined) throw failure;
 		const secrets = [
 			send.secret,

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `afora add` and `afora explain`, experimental (#687).
+- `afora eject`, experimental (#688).
 - `afora diff` (#273).
 - `afora env` (#680).
 

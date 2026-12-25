@@ -313,6 +313,28 @@ describe("what a range reads of DynamoDB", () => {
 		}
 	});
 
+	test("without the GSIs, explain and the policy of scans say what is refused (#661)", async () => {
+		const { client, commands } = recordingClient();
+		const Entries = repositoryOf({
+			entity: Entry,
+			provider: dynamoDbProvider({ table: "t", client, indexes: false }),
+			actions: ["findMany", "explain"],
+			indexes,
+			scans: "reject",
+		});
+		for (const where of [
+			{ kind: "k", title: { not: "a" } },
+			{ kind: "k", or: [{ title: "a" }, { n: 1 }] },
+			{ kind: "k", n: { gt: 1 } },
+		]) {
+			expect(await Entries.explain({ where })).toEqual({ access: "scan" });
+			await expect(Entries.findMany({ where })).rejects.toThrow(
+				"matches no index",
+			);
+		}
+		expect(commands).toEqual([]);
+	});
+
 	test("without the GSIs, a range is refused too (#659)", async () => {
 		const { client, commands } = recordingClient();
 		const provider = dynamoDbProvider({ table: "t", client, indexes: false });

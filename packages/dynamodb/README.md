@@ -1,6 +1,6 @@
 # @afora/dynamodb
 
-A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality, `in` and [ranges](#ranges), `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, declared indexes served from GSIs, expected versions, atomic increments, records that expire and [tenants](#tenants), and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
+A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality, `in` [ranges](#ranges) and [`startsWith`](#text), `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, declared indexes served from GSIs, expected versions, atomic increments, records that expire and [tenants](#tenants), and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
 
 ```bash
 bun add @afora/core typebox @afora/dynamodb @aws-sdk/client-dynamodb @aws-sdk/lib-dynamodb
@@ -91,6 +91,7 @@ A read through a declared index queries its GSI instead of the partition (see [I
 - `sequences`: `create` assigns the numbers of a `ctx.sequence`. See [Sequences](#sequences).
 - `transactions` is **not** a capability: DynamoDB writes up to 100 items at once, without reads in between, so `commandOf({ transaction: true })` cannot run on it.
 - `groups` is **not** a capability: the children of many parents are a query for each here, so a read with [`include`](../../docs/repositories.md#include) throws `InvalidRepositoryDeclaration`, and a step with it is refused when the application is declared or starts. Read the children with a query of their own, over an index that starts with the key of the parent.
+- `aggregates` is **not** a capability: DynamoDB adds up no rows, so a repository with the action [`aggregate`](../../docs/repositories.md#aggregate) throws `InvalidRepositoryDeclaration` when it is declared, before any request. Keep the number where it is read, in an entity of its own that `increment` changes as the rows are written: one with an id of its own by day, with `{ orders: 1, revenue: order.total }` and `create` for the first of the day.
 - `generatedIds` is **not** a capability: DynamoDB has no auto-increment, so an entity declared with `Serial` ids cannot be created through it (`repositoryOf` with `create` throws `UnsupportedIdentity`). Use UUIDs (the default), `Uuid` or a natural `Key`.
 
 ## Tenants
@@ -191,6 +192,12 @@ Any other range throws `InvalidRepositoryQuery` before a request is sent, with t
 ### Or and not
 
 [`or` and `not`](../../docs/repositories.md#or-and-not) filter the items that `id`, a unique key or a declared index finds by the other conditions, so a page may read more items than it gives. Alone they throw `InvalidRepositoryQuery` before a request is sent: the branches of an `or` are not read one by one, so make one query for each and merge them in your code.
+
+### Text
+
+[`startsWith`](../../docs/repositories.md#text) is served by an index declared for it, `{ where: ["country"], startsWith: "name" }`: the sort key of its GSI holds the start of the folded text (200 characters), then the id. A search reads the items whose text starts so, in the partition of the `where` values, and orders and pages them in memory; one of few letters over many items reads them all. With `exact: true` it is a range of the `orderBy` of an index. Beside `id` or a unique key it filters what they find. Anything else, and `contains` anywhere, throws `InvalidRepositoryQuery` before a request is sent.
+
+An item written before the index was declared would be missed, so the first search of a table reads the partition of the repository until it finds one, and throws `InvalidRepositoryQuery` that names `app.migrate`. When there is none, or once `app.migrate({ mode: "apply" })` has written them, an item of its own says so (`S#["<repository name>",["text",...]]`), and no search reads the partition again. So run `app.migrate` after declaring the index, and again after the last instance of a version without it has stopped, or when it comes back after a version without it.
 
 ### Backfill
 

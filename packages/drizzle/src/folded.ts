@@ -1,0 +1,357 @@
+import {
+	InvalidRepositoryDeclaration,
+	InvalidRepositoryQuery,
+} from "@afora/core";
+import {
+	foldText,
+	orderKindOf,
+	type RepositoryContext,
+	type RepositoryData,
+} from "@afora/core/adapters";
+import {
+	and,
+	type Column,
+	getTableName,
+	isNotNull,
+	isNull,
+	type SQL,
+	sql,
+} from "drizzle-orm";
+import { columnNameOf, type DdlDialect, schemaOf } from "./create-table";
+import { existingColumns } from "./migrate";
+import { storedNameOf } from "./names";
+import type { Mapping } from "./provider";
+import { textOfTable } from "./scope-registry";
+
+/** The column that keeps the folded text of a key. */
+interface FoldedColumn {
+	readonly column: Column;
+	/** Its key in the Drizzle table. */
+	readonly property: string;
+}
+
+/** The folded columns of a table, by the data key whose text they keep. */
+export type FoldedColumns = Readonly<Record<string, FoldedColumn>>;
+
+/** The SQL name of the column with the folded text of the column `name`. */
+export const foldedNameOf = (name: string): string => `${name}_folded`;
+
+/** What the folded column holds for a value of its key. */
+const foldedOf = (value: unknown): string | null =>
+	typeof value === "string" ? foldText(value) : null;
+
+const wrongText = (reason: string): never => {
+	throw new InvalidRepositoryDeclaration({
+		source: "drizzle",
+		details: { reason },
+	});
+};
+
+/** The keys whose folded text each table written by hand keeps, from the option `text`. */
+export type DeclaredText = ReadonlyMap<object, ReadonlySet<string>>;
+
+/** The option `text` of the provider, checked against its `tables`, by table. */
+export function declaredTextOf(
+	text: unknown,
+	tables: Readonly<Record<string, object>>,
+): DeclaredText {
+	const declared = new Map<object, Set<string>>();
+	if (text === undefined) return declared;
+	if (typeof text !== "object" || text === null || Array.isArray(text))
+		wrongText(
+			'Expected text to be { <key of tables>: [keys] }, e.g. { User: ["name"] }.',
+		);
+	for (const [name, keys] of Object.entries(text as object)) {
+		const table = Object.hasOwn(tables, name) ? tables[name] : undefined;
+		if (table === undefined)
+			return wrongText(`text names "${name}", which is not in tables.`);
+		if (!Array.isArray(keys) || keys.some((key) => typeof key !== "string"))
+			return wrongText(`Expected the text of "${name}" to be a list of keys.`);
+		if (textOfTable.has(table))
+			wrongText(
+				`The table of "${name}" has the text given to drizzleTableOf: declare its keys there.`,
+			);
+		const known = declared.get(table) ?? new Set();
+		for (const key of keys as readonly string[]) known.add(key);
+		declared.set(table, known);
+	}
+	return declared;
+}
+
+/**
+ * The folded columns of the `declared` ones of `table`, for `entity`: those
+ * `drizzleTableOf` gave it or, for a table written by hand, those of the keys
+ * in `text`, the option of the provider. A column is never taken for one by its
+ * name alone: it may hold something of the application. The options of a
+ * repository do not matter: every one over the table keeps them, whether it
+ * searches them or not.
+ */
+export function foldedColumnsOf(
+	table: object,
+	entity: RepositoryContext["entity"],
+	declared: Readonly<Record<string, Column>>,
+	{
+		dialect,
+		text,
+	}: { readonly dialect: DdlDialect; readonly text: DeclaredText },
+): FoldedColumns {
+	const folded: Record<string, FoldedColumn> = {};
+	const derived = textOfTable.get(table)?.columns;
+	for (const [key, property] of derived ?? []) {
+		const column = declared[property];
+		if (column !== undefined) folded[key] = { property, column };
+	}
+	// A context made by hand may come without one.
+	const { blueprint, options } = entity as Partial<typeof entity>;
+	const keys = blueprint?.properties ?? {};
+	const sensitive = (options?.sensitive ?? []) as readonly string[];
+	for (const key of text.get(table) ?? []) {
+		const own = declared[key];
+		if (own === undefined)
+			return wrongText(`text names "${key}", which is no column of the table.`);
+		// Another entity over the table may have no such key: it never writes it.
+		if (!Object.hasOwn(keys, key)) continue;
+		if (sensitive.includes(key))
+			wrongText(`text names "${key}", which is sensitive.`);
+		if (orderKindOf(entity, key) !== "text")
+			wrongText(`text names "${key}", which does not hold a text.`);
+		const name = foldedNameOf(columnNameOf(own, dialect));
+		const found = Object.entries(declared).find(
+			([, column]) => columnNameOf(column, dialect) === name,
+		);
+		if (found === undefined)
+			return wrongText(
+				`text names "${key}", and the table has no column "${name}" for its folded text: add it, a text that may be null.`,
+			);
+		const [property, column] = found;
+		if (
+			Object.hasOwn(keys, property) ||
+			column.generated !== undefined ||
+			column.dataType !== "string"
+		)
+			wrongText(
+				`The column "${name}" cannot keep the folded text of "${key}": it must hold a text, be no key of the entity and not be generated.`,
+			);
+		folded[key] = { property, column };
+	}
+	return folded;
+}
+
+/** `changes`, by the key of the Drizzle table, with the folded text of the values of `data` it sets. */
+export function withFolded<Changes extends Record<string, unknown>>(
+	changes: Changes,
+	folded: FoldedColumns,
+	data: RepositoryData,
+	keys: Iterable<string> = Object.keys(folded),
+): Changes {
+	for (const key of keys) {
+		const column = folded[key];
+		if (column === undefined) continue;
+		(changes as Record<string, unknown>)[column.property] = foldedOf(data[key]);
+	}
+	return changes;
+}
+
+/** The rows with a value whose folded text was never written. */
+export const unfilledOf = (column: Column, folded: Column): SQL[] => [
+	isNotNull(column),
+	isNull(folded),
+];
+
+/** The query builders shared by a database and its transactions. */
+// biome-ignore lint/suspicious/noExplicitAny: dialect specific builders
+type Executor = any;
+
+/**
+ * Refuses a search of the folded text of `keys` while the table of `context`
+ * has a row with a value and none: the search would miss it without a word.
+ * Once none is found the key is not looked at again, as every write keeps it;
+ * unless it was found in a `transaction`, which may roll back what filled it.
+ */
+export async function assertFilled(
+	filled: WeakMap<object, Set<string>>,
+	exec: Executor,
+	context: RepositoryContext,
+	{ table, columns, folded }: Mapping,
+	keys: ReadonlySet<string>,
+	transaction: boolean,
+): Promise<void> {
+	if (keys.size === 0) return;
+	const known = filled.get(table) ?? new Set();
+	filled.set(table, known);
+	for (const key of keys) {
+		const [own, kept] = [columns[key], folded[key]];
+		if (known.has(key) || own === undefined || kept === undefined) continue;
+		const [row] = await exec
+			.select({ found: sql`1` })
+			.from(table)
+			.where(and(...unfilledOf(own, kept.column)))
+			.limit(1);
+		if (row !== undefined) {
+			throw new InvalidRepositoryQuery({
+				source: context.name,
+				details: {
+					reason: `Rows of "${context.name}" were stored before the folded text of "${key}" was kept, and a search would miss them: run app.migrate({ mode: "apply" }), which fills it.`,
+				},
+			});
+		}
+		if (!transaction) known.add(key);
+	}
+}
+
+export interface FillOptions {
+	/** `false` counts the rows and writes nothing. Defaults to `true`. */
+	readonly apply?: boolean;
+	/** The rows read at a time. Defaults to 500. */
+	readonly pageSize?: number;
+}
+
+/** What `fillFolded` needs of the provider. */
+interface Filling {
+	readonly context: RepositoryContext;
+	readonly mapping: Mapping;
+	readonly dialect: DdlDialect;
+	readonly run: <Result>(
+		work: (exec: Executor) => Promise<Result>,
+	) => Promise<Result>;
+	/** The rows whose `column` holds `value`, byte for byte, or none when it is missing. */
+	readonly equals: (column: Column, value: unknown) => SQL;
+	/** The rows after `id`, in the order of `byId`. */
+	readonly after: (id: unknown) => SQL;
+	readonly byId: SQL;
+}
+
+/** How many times a row that keeps changing is read again before the run fails. */
+const FILL_ATTEMPTS = 100;
+
+/**
+ * Writes the folded text of every row that lacks it or has that of another
+ * value, a page of rows at a time by id, deleted and expired ones and those of
+ * every tenant included. A row is written only while it still holds the values
+ * read, as the application may be writing, and is read again otherwise. Gives
+ * how many rows it wrote, or would have.
+ */
+export async function fillFolded(
+	{ context, mapping, dialect, run, equals, after, byId }: Filling,
+	{ apply = true, pageSize = 500 }: FillOptions = {},
+): Promise<number> {
+	const { table, postgres } = mapping;
+	const id = mapping.columns.id as Column;
+	const existing = new Set(
+		await run((exec) =>
+			existingColumns(
+				exec,
+				getTableName(table),
+				postgres,
+				schemaOf(table, postgres),
+			),
+		),
+	);
+	const keys = Object.entries(mapping.folded).map(([key, kept]) => {
+		const name = columnNameOf(kept.column, dialect);
+		return {
+			...kept,
+			own: mapping.columns[key] as Column,
+			name,
+			/** Whether the database has the column by now. */
+			there: existing.has(storedNameOf(name, postgres)),
+		};
+	});
+	const lacking = keys.find(({ there }) => !there);
+	if (apply && lacking !== undefined) {
+		throw new InvalidRepositoryDeclaration({
+			source: context.name,
+			details: {
+				reason: `The table "${getTableName(table)}" has no column "${lacking.name}" for the folded text: add it, a text that may be null, with drizzle-kit or a migration of your own, or give the provider migrations: "apply".`,
+			},
+		});
+	}
+	const selection = Object.fromEntries([
+		["id", id],
+		...keys.flatMap(({ own, column, there }, at) => [
+			[`own${at}`, own],
+			...(there ? [[`kept${at}`, column]] : []),
+		]),
+	]);
+	const read = (where: SQL | undefined, limit: number) =>
+		run(
+			async (exec) =>
+				(await exec
+					.select(selection)
+					.from(table)
+					.where(where)
+					.orderBy(byId)
+					.limit(limit)) as Record<string, unknown>[],
+		);
+	/** The columns of `row` to write, by their key in the Drizzle table. */
+	const changesOf = (row: Record<string, unknown>) =>
+		Object.fromEntries(
+			keys.flatMap(({ property }, at) => {
+				const wanted = foldedOf(row[`own${at}`]);
+				return wanted === (row[`kept${at}`] ?? null)
+					? []
+					: [[property, wanted]];
+			}),
+		);
+	const write = (row: Record<string, unknown>, changes: object) =>
+		written(row, changes).catch((error: unknown) => {
+			// Postgres: the entry is too long for an index.
+			if (
+				(error as { details?: { code?: unknown } })?.details?.code !== "54000"
+			)
+				throw error;
+			const names = keys
+				.filter(({ property }) => Object.hasOwn(changes, property))
+				.map(({ name }) => `"${name}"`);
+			throw new InvalidRepositoryDeclaration({
+				source: context.name,
+				details: {
+					reason: `The folded text of the row "${String(row.id)}" (${names.join(", ")}) is too long for an index of the table "${getTableName(table)}", about 2,700 bytes on Postgres: shorten it, or drop the index with startsWith, then run app.migrate again.`,
+				},
+			});
+		});
+	const written = (row: Record<string, unknown>, changes: object) =>
+		run(
+			async (exec) =>
+				(
+					(await exec
+						.update(table)
+						.set(changes)
+						.where(
+							and(
+								equals(id, row.id),
+								...keys.map(({ own }, at) => equals(own, row[`own${at}`])),
+							),
+						)
+						.returning({ id })) as unknown[]
+				).length > 0,
+		);
+	let count = 0;
+	let where: SQL | undefined;
+	for (;;) {
+		const rows = await read(where, pageSize);
+		for (const found of rows) {
+			let row: Record<string, unknown> | undefined = found;
+			for (let attempt = 1; row !== undefined; attempt++) {
+				const changes = changesOf(row);
+				if (Object.keys(changes).length === 0) break;
+				if (!apply || (await write(row, changes))) {
+					count += 1;
+					break;
+				}
+				if (attempt >= FILL_ATTEMPTS) {
+					throw new InvalidRepositoryDeclaration({
+						source: context.name,
+						details: {
+							reason: `The row "${String(row.id)}" changed each of the ${FILL_ATTEMPTS} times its folded text was about to be written: run app.migrate again while fewer calls write that row.`,
+						},
+					});
+				}
+				[row] = await read(equals(id, row.id), 1);
+			}
+		}
+		const last = rows.at(-1);
+		if (last === undefined || rows.length < pageSize) return count;
+		where = after(last.id);
+	}
+}

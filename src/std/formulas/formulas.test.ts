@@ -20,6 +20,7 @@ import {
 	inMemoryProvider,
 	repositoryOf,
 	resourceOf,
+	StdUseCases,
 	UseCaseEntityNotFound,
 } from "../../index";
 import type { StdFormulasByName } from "./index";
@@ -400,9 +401,7 @@ describe("ownable", () => {
 			provider,
 			actions: ["findMany"],
 		});
-		await expect(Broken.findMany()).rejects.toThrow(
-			InvalidRepositoryData,
-		);
+		await expect(Broken.findMany()).rejects.toThrow(InvalidRepositoryData);
 		const system = "0190a000-0000-7000-8000-000000000000";
 		class Upgraded extends entityOf(Fields, {
 			name: "Note",
@@ -468,6 +467,43 @@ describe("ownable", () => {
 				}),
 			}),
 		).not.toThrow();
+	});
+
+	test("the same owner said in another way is the same (#655)", () => {
+		const serve = (owner: { key?: "ownerId"; context: string }) => () =>
+			commandOf({
+				name: "Desk",
+				useCases: (ctx) => ({
+					publish: ctx.publish(notesOf(), {
+						owner: owner as { context: "userId" },
+						access: open,
+					}),
+				}),
+			});
+		expect(serve({ context: "userId", key: "ownerId" })).not.toThrow();
+		// Public by its author, whose server says who calls.
+		expect(serve({ context: "userId" })).not.toThrow();
+		expect(serve({ context: "teamId" })).toThrow(/ownable/);
+	});
+
+	test("values never gives the owner that owner fills (#655)", () => {
+		const Notes = notesOf();
+		const make = (values: object) => () =>
+			commandOf({
+				name: "Desk",
+				useCases: (ctx) => ({
+					create: ctx.create(Notes, {
+						owner: { context: "userId" },
+						access: signed,
+						omit: ["publishedAt"],
+						values: values as Record<never, never>,
+					}),
+				}),
+			});
+		expect(make({ ownerId: "0190a000-0000-7000-8000-000000000001" })).toThrow(
+			/"ownerId" is the owner key/,
+		);
+		expect(make({ title: "Untitled" })).not.toThrow();
 	});
 
 	test("an API key is made and revoked only for its owner (#655)", () => {
@@ -734,6 +770,44 @@ describe("authenticatable", () => {
 		},
 	);
 
+	test("each part names the option it comes from (#687)", () => {
+		const { useCases } = applicationOf({
+			name: "app",
+			entities: { Person },
+			repositories: { People },
+			commands: {
+				Accounts: commandOf({
+					name: "Accounts",
+					useCases: resourceOf(People, {
+						path: "/people",
+						actions: [],
+						access,
+					}),
+				}),
+			},
+		}).describe();
+		const optionOf = (name: string) =>
+			(useCases as Record<string, { origin?: { option?: string } }>)[name]
+				?.origin?.option;
+		expect(optionOf("LoginPerson")).toBe("token");
+		expect(optionOf("RefreshPerson")).toBe("token");
+		expect(useCases.LogoutPerson?.origin).toEqual({
+			formula: "authenticatable",
+			version: "1.0.0",
+		});
+	});
+
+	test("what no one may call is told at once, every use case of it (#687)", () => {
+		try {
+			resourceOf(People, { path: "/people", actions: [] })(StdUseCases.context);
+			expect.unreachable();
+		} catch (error) {
+			expect((error as { details: unknown }).details).toMatchObject({
+				withoutAccess: ["register", "login", "refresh", "logout"],
+			});
+		}
+	});
+
 	test("nobody may call what the resource gives no access to (#655)", () => {
 		expect(() =>
 			commandOf({
@@ -874,3 +948,172 @@ const formulaUseCases = (name: string): readonly string[] =>
 			softDeletable: ["restore"],
 		}) as Record<string, readonly string[]>
 	)[name] as readonly string[];
+
+describe("a key that a use case of its own sets", () => {
+	const by = { scopes: ["posts:publish"] } as const;
+	const write = { scopes: ["posts:write"] } as const;
+	const every = {
+		create: write,
+		publish: by,
+		unpublish: by,
+		archive: by,
+		unarchive: by,
+		tag: by,
+		untag: by,
+	} as const;
+	const inputOf = (command: unknown, name: string) =>
+		Object.keys(
+			(
+				command as {
+					useCases: Record<
+						string,
+						{ blueprint: { properties: Record<string, unknown> } }
+					>;
+				}
+			).useCases[name]?.blueprint.properties ?? {},
+		);
+	class Post extends entityOf(Fields, {
+		name: "Post",
+		change: ["title"],
+		formulas: (ctx) => [ctx.publishable, ctx.archivable, ctx.taggable],
+	}) {}
+
+	test("SEC-121: create leaves out what publish and archive guard", async () => {
+		const Posts = repositoryOf({ entity: Post, actions: plainActions });
+		const Blog = commandOf({
+			name: "Blog",
+			useCases: resourceOf(Posts, {
+				path: "/posts",
+				actions: ["create"],
+				access: every,
+			}),
+		});
+		expect(inputOf(Blog, "create")).toEqual(["title", "tags"]);
+		const at = "2026-01-01T00:00:00.000Z";
+		const caller = { access: { scopes: ["posts:write"] } } as never;
+		for (const key of ["publishedAt", "archivedAt"]) {
+			await expect(
+				Blog.run("create", { title: "a", [key]: at } as never, caller),
+			).rejects.toThrow(`"${key}" is not declared`);
+		}
+		type Input = Parameters<typeof Blog.run<"create">>[1];
+		const typed: Input = { title: "a" };
+		// @ts-expect-error publish sets it
+		const published: Input = { title: "a", publishedAt: at };
+		// @ts-expect-error archive sets it
+		const archived: Input = { title: "a", archivedAt: at };
+		expect([typed, published, archived]).toHaveLength(3);
+	});
+
+	test("SEC-121: register and apiKeyCreate leave them out, and register the tags", () => {
+		class Account extends entityOf(Fields, {
+			name: "Account",
+			formulas: (ctx) => [
+				ctx.authenticatable({ token }),
+				ctx.publishable,
+				ctx.archivable,
+				ctx.taggable,
+			],
+			plugins: (ctx) => [ctx.verifiable],
+		}) {}
+		const Desk = commandOf({
+			name: "Desk",
+			useCases: resourceOf(
+				repositoryOf({
+					entity: Account,
+					actions: [...plainActions, "findByEmail"],
+				}),
+				{
+					path: "/accounts",
+					actions: [],
+					access: {
+						publish: by,
+						unpublish: by,
+						archive: by,
+						unarchive: by,
+						tag: by,
+						untag: by,
+						register: open,
+						login: open,
+						refresh: open,
+						logout: signed,
+					},
+				},
+			),
+		});
+		expect(inputOf(Desk, "register")).toEqual(["title", "email", "password"]);
+
+		class Key extends entityOf(Fields, {
+			name: "Key",
+			plugins: (ctx) => [ctx.apiKey],
+			formulas: (ctx) => [ctx.publishable],
+		}) {}
+		expect(formulasOf(Key)[0]?.operations).toEqual({
+			create: { omit: ["publishedAt"] },
+			apiKeyCreate: { omit: ["publishedAt"] },
+		});
+	});
+
+	test("SEC-121: update takes one only when the entity lists it in change", () => {
+		const updateOf = (change: readonly string[]) => {
+			class Item extends entityOf(Fields, {
+				name: "Item",
+				change: change as readonly ["title"],
+				formulas: (ctx) => [ctx.publishable, ctx.archivable, ctx.taggable],
+			}) {}
+			return inputOf(
+				commandOf({
+					name: "Desk",
+					useCases: resourceOf(
+						repositoryOf({ entity: Item, actions: plainActions }),
+						{
+							path: "/items",
+							actions: ["update"],
+							access: { ...every, update: write } as never,
+						},
+					),
+				}),
+				"update",
+			);
+		};
+		expect(updateOf(["title"])).toEqual(["id", "title"]);
+		expect(updateOf(["title", "publishedAt"])).toContain("publishedAt");
+	});
+
+	test("SEC-121: a create written by hand leaves every one out, or says so", () => {
+		const Posts = repositoryOf({ entity: Post, actions: plainActions });
+		const make = (options: object) => () =>
+			commandOf({
+				name: "Blog",
+				useCases: (ctx) => ({
+					create: ctx.create(Posts, { access: write, ...options }),
+				}),
+			});
+		expect(make({})).toThrow(/publishable/);
+		expect(make({ omit: ["publishedAt"] })).toThrow(/archivable/);
+		expect(make({ omit: ["publishedAt", "archivedAt"] })).not.toThrow();
+		expect(
+			make({
+				omit: ["archivedAt"],
+				values: { publishedAt: "2026-01-01T00:00:00.000Z" },
+			}),
+		).not.toThrow();
+
+		class Open extends entityOf(Fields, {
+			name: "Open",
+			formulas: (ctx) => [{ use: ctx.publishable, without: ["create"] }],
+		}) {}
+		const Desk = commandOf({
+			name: "Desk",
+			useCases: resourceOf(
+				repositoryOf({ entity: Open, actions: plainActions }),
+				{
+					path: "/items",
+					actions: ["create"],
+					access: { create: write, publish: by, unpublish: by },
+				},
+			),
+		});
+		expect(inputOf(Desk, "create")).toEqual(["title", "publishedAt"]);
+	});
+});

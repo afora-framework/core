@@ -65,6 +65,7 @@ import {
 import { suggestionOf } from "./suggest";
 import { checkOverMembers, checkTeamUseCase } from "./team";
 import { checkInvitation } from "./team-invitations";
+import { checkListSearch } from "./text";
 import { checkTry } from "./try";
 import { checkVerifyEmail } from "./verify-email";
 import { checkListFilter, keysOfWhere } from "./where-operators";
@@ -132,7 +133,7 @@ const COMPARE_KINDS = new Set(
 	ENSURE_KINDS.filter((info) => info.other).map((info) => info.kind),
 );
 const READ_ACTION =
-	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count)$/;
+	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count|aggregate)$/;
 const QUERY_OPTIONS = [
 	"where",
 	"orderBy",
@@ -154,6 +155,7 @@ const QUERY_ACTION_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"withExpired",
 		"after",
 	],
+	aggregate: ["where", "withDeleted", "withExpired", "by", "give", "maxGroups"],
 	explain: ["where", "orderBy", "limit", "offset", "withDeleted", "after"],
 };
 /** Whether what `value` gives is known only when the step runs. */
@@ -735,6 +737,20 @@ function checkGenericUseCase(
 	const keys = entity?.kind === "entity" ? entityKeysOf(entity) : undefined;
 	const isKey = (key: unknown): boolean =>
 		typeof key === "string" && (keys === undefined || keys.includes(key));
+	const { owner, values } = options;
+	if (
+		["create", "register", "apiKeyCreate"].includes(String(info?.name)) &&
+		isObject(owner) &&
+		isObject(values)
+	) {
+		const ownerKey = owner.key ?? "ownerId";
+		if (typeof ownerKey === "string" && Object.hasOwn(values, ownerKey)) {
+			invalid(
+				"values",
+				`"${ownerKey}" is the owner key, which "owner" fills from the context: leave it out of "values".`,
+			);
+		}
+	}
 	for (const [key, message] of sequencesGivenBy(entity, options)) {
 		invalid(key, message);
 	}
@@ -967,6 +983,17 @@ function checkGenericUseCase(
 			checkListFilter(value, {
 				repository,
 				entity,
+				options,
+				isKey,
+				scope,
+				invalid: (message) => invalid(key, message),
+			});
+		}
+		if (key === "search" && info?.name === "list") {
+			checkListSearch(value, {
+				repository,
+				entity,
+				keys: keys ?? [],
 				options,
 				isKey,
 				scope,
@@ -1211,6 +1238,8 @@ export function checkUseCase(
 	scope: Scope,
 	inline: InlineChecker,
 	issues: SpecIssue[],
+	/** Told what is valid, but most likely not what its author meant. */
+	warn?: (message: string, at: Path) => void,
 ): void {
 	const path: Path = ["useCases", decl.name];
 	const { spec } = decl;
@@ -1441,6 +1470,7 @@ export function checkUseCase(
 		errors,
 		issues,
 		inline,
+		...(warn && { warn }),
 	});
 }
 
@@ -1489,6 +1519,7 @@ interface StepsContext {
 	readonly errors: readonly string[];
 	readonly issues: SpecIssue[];
 	readonly inline: InlineChecker;
+	readonly warn?: (message: string, at: Path) => void;
 }
 
 function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
@@ -2492,6 +2523,7 @@ function checkList(
 			: checkStepTypes(kind, step, {
 					...ctx,
 					names: seen,
+					warn: (message, at) => ctx.warn?.(message, [...here, ...at]),
 					fail: (code, message, at, meant) => {
 						if (!wrong.some((path) => isWithin(path, at) || isWithin(at, path)))
 							fail(code, message, at, meant);

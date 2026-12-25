@@ -1,5 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
+	applicationOf,
+	blueprintOf,
+	entityOf,
+	inMemoryProvider,
+	Ownable,
+} from "@afora/core";
+import {
 	formulaOf,
 	formulaPlanOf,
 	StdFormulas,
@@ -784,4 +791,98 @@ describe("round trip", () => {
 			canonical(extractSpec(App, { extends: { base: "../base" } }), extended),
 		).toEqual(canonical(own, extended));
 	}, 60_000);
+});
+
+describe("a formula of one's own with the name of a standard one", () => {
+	test("SEC-122: is not extracted as the standard one", () => {
+		const Fields = blueprintOf((ctx) => ({ title: ctx.text }));
+		const own = formulaOf("ownable", { plugins: [Ownable] });
+		const appOf = (formula: unknown) => {
+			class Post extends entityOf(Fields, {
+				name: "Post",
+				formulas: () => [formula as never],
+			}) {}
+			return applicationOf({
+				name: "blog",
+				provider: inMemoryProvider(),
+				entities: { Post },
+			});
+		};
+		expect(() => extractSpec(appOf(own))).toThrow(
+			/"Post" has the formula "ownable", which is not the one of that name in @afora\/core/,
+		);
+		expect(
+			extractSpec(appOf(StdFormulas.formulas.ownable)).entities?.Post?.formulas,
+		).toEqual(["ownable"]);
+	});
+});
+
+describe("a formula of an entity that a spec extends", () => {
+	const signed = { context: { userId: "subject" } };
+	const base = {
+		version: 1,
+		name: "base",
+		entities: {
+			Post: {
+				fields: { title: "text" },
+				change: ["title"],
+				formulas: ["ownable"],
+			},
+		},
+		repositories: { Posts: { entity: "Post" } },
+		useCases: {
+			DropPost: { generic: "delete", repository: "Posts", access: signed },
+		},
+	};
+	const extended = { "../base": { spec: base } } as unknown as Readonly<
+		Record<string, ResolvedSpec>
+	>;
+	const far = {
+		"../middle": {
+			spec: { version: 1, name: "middle", extends: ["../base"] },
+			extends: extended,
+		},
+	} as unknown as Readonly<Record<string, ResolvedSpec>>;
+	const RemovePost = {
+		generic: "delete",
+		repository: "Posts",
+		access: signed,
+	};
+	const issuesOf = (
+		more: Record<string, unknown>,
+		from = "../base",
+		specs = extended,
+	) =>
+		validateSpec({ version: 1, name: "app", extends: [from], ...more }, specs)
+			.filter(({ code }) => code === "formula_conflict")
+			.map(({ path }) => path.join("."));
+
+	test("SEC-123: a use case that would lose its options is told", () => {
+		const own = {
+			useCases: { RemovePost },
+			commands: { Blog: { useCases: { delete: "RemovePost" } } },
+		};
+		expect(issuesOf(own)).toEqual(["useCases.RemovePost"]);
+		expect(issuesOf(own, "../middle", far)).toEqual(["useCases.RemovePost"]);
+		expect(
+			issuesOf({
+				...own,
+				useCases: {
+					RemovePost: {
+						...RemovePost,
+						options: { owner: { context: "userId" } },
+					},
+				},
+			}),
+		).toEqual([]);
+	});
+
+	test("SEC-123: also one it inherits, where a command serves it", () => {
+		const commands = { Blog: { useCases: { drop: "DropPost" } } };
+		expect(issuesOf({ commands })).toEqual(["commands.Blog.useCases.drop"]);
+		expect(issuesOf({ commands }, "../middle", far)).toEqual([
+			"commands.Blog.useCases.drop",
+		]);
+		expect(issuesOf({})).toEqual([]);
+	});
 });

@@ -16,6 +16,7 @@ export const PROVIDER_OPERATIONS = [
 	"update",
 	"remove",
 	"count",
+	"aggregate",
 	"increment",
 	"patch",
 	"migrate",

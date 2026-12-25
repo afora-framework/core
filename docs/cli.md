@@ -103,6 +103,9 @@ afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
 afora schema check <file.ts>#App [--lock afora.lock.json]
 afora validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
 afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+afora eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
 afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
 afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
 afora new package <name> --kind provider|sink|service|property [--dir path] [--license]
@@ -247,7 +250,7 @@ Writes a typed client of the use cases of a spec, or of the contracts a running 
 
 - **`--from`.** An `http://` or `https://` URL, or a spec file. A URL is fetched with `accept: application/json` and read as data: nothing is loaded or run from it, and a document read from a URL cannot `extends` another spec. A URL is `https:`, or `http:` to the machine itself (any other host exits `1`), and a redirect is followed only to the same origin, as for the remotes of `generate`. A file is read as `check` reads it, with what it extends.
 - **`--out dir`.** Where to write, relative to the current directory. `src/client` by default.
-- **`--max-bytes n`.** The most bytes read from a URL, counted as they arrive, with or without a `content-length`. `1000000` (1 MB) by default.
+- **`--max-bytes n`.** The most bytes read from a URL, counted as they arrive, with or without a `content-length`. `1000000` (1 MB) by default. The body is asked for without encoding (`accept-encoding: identity`), and one that comes compressed is refused.
 - **`--timeout ms`.** The most milliseconds to wait for the answer of a URL and its whole body. `30000` by default.
 - **Catalog flags.** `--providers`, `--stages`, `--policies` and `--services`, as for `generate` ([Catalogs](#catalogs)): the spec is validated with them.
 - **`--allow-skipped`.** Exits `0` even when a use case is not written.
@@ -288,34 +291,81 @@ Both import your file, as [`extract`](#afora-extract) does. `bunx` alone runs th
 
 Compares the API of two versions, and says whether each change lets more callers through. It is `diffApi` of the [package](../packages/codegen/README.md#api).
 
-- **Arguments.** `<old> <new>`: two spec files, each read with what it `extends` and valid, or two JSON files of `app.describe()`. The two must be of the same kind.
+- **Arguments.** `<old> <new>`: two spec files, each valid and read with what it `extends`, which must be valid too, or two JSON files of `app.describe()`. The two must be of the same kind.
 - **What it lists.** Operations (`<Command>.<operation>`) added, removed and changed; outputs, repositories, teams, fields, formulas and every other declaration that differs. A renamed operation is one removed and one added, and is also compared with what it was (`C.old -> C.new`), paired by its use case, else its route, else its standard use case and repository.
 - **Effect.** Each change is:
   - `weaker`: more callers, or more data, get through. An access that went from declared to public or to none; a lost scope, owner, verified email requirement, context key, tenant or limit (limits that count the same thing over different windows are told apart), or a looser limit; the option `owner`, `verified`, `attempts`, `sessions` or `team` of a standard use case removed; an operation added, or newly served, with no `access`; an output that no longer requires one; a repository that lost its `scope`; a role of a team that gained a scope; a key that is masked no longer, because it left `sensitive` or its property type no longer masks it.
   - `stronger`: fewer get through: the same, gained. An `access.context` key gained is `unknown`, not `stronger`: it may carry who calls rather than restrict it.
   - `neutral`: one of the changes listed below, none of which lets a caller do more.
-  - `unknown`: **everything else**, so also every change the command does not know. It fails `--fail-on weaker`. An added operation that is public is one (unless it renames another), and so is one that opens a use case there was and nothing served, or that was served with an access the new one does not keep; a newly served operation is one, whatever its access, and so are an added or changed subscription, job or schedule, which run with no caller, another `import`, a changed `provider`, `transaction`, `deletion`, `expires` or `context`, a field a response or a view did not show, a response of another shape (a value that became a list, a text that became `json`), a repository without the `scope` another of its entity has, a repository with `parents` added or removed while the parent stays, and a tag where a stage of an output that serves the operation is code.
+  - `unknown`: **everything else**, so also every change the command does not know. It fails `--fail-on weaker`. An added operation that is public is one (unless it renames another), and so is one that opens a use case there was and nothing served, or that was served with an access the new one does not keep; a newly served operation is one, whatever its access, and so are an added formula (told in one line with what it gives), a formula on both sides whose record plugin is not the same (told on the entity), an added or changed subscription, job or schedule, which run with no caller, another `import`, a changed `provider`, `transaction`, `deletion`, `expires` or `context`, a field a response or a view did not show, a response of another shape (a value that became a list, a text that became `json`, a field that became optional or required, a property of `describe()` whose schema differs), a repository without the `scope` another of its entity has, a repository with `parents` added or removed while the parent stays, and a tag where a stage of an output that serves the operation is code.
 - **What is `neutral`.** Only:
   - a `description`, `tags` or `deprecated` of a declaration, and the `title`, `version`, `description`, `info`, `servers` and `tags` of a sink (tags that make an operation newly served are `unknown`);
   - the errors a use case says it may throw, an exception added or removed, and the `statuses` of an output for an exception that is new. An error is not nothing: declaring an exception sends its message to the caller, so read the message of a new one;
   - the `actions` of a repository (nothing opens until an operation uses one, which is reported) and an index added;
   - a field removed from a view or a response;
-  - an added operation served with an `access` that is not public, reported with that access, and what only such operations reach (their entities, views and blueprints). A new operation is otherwise ordinary work; one that renames another is compared with it, and one that uses (itself or through `dependencies`) a use case there was must ask at least what that one was served with, be served only by outputs that served it, and not call through `dependencies` one served with `owner` or `limits`;
+  - an added operation served with an `access` that is not public, reported with that access, and what only such operations reach (their entities, views and blueprints). A new operation is otherwise ordinary work; one that renames another is compared with it, and one that uses (itself or through `dependencies`) a use case there was must ask at least what that one was served with, be served only by outputs that served it, and not call through `dependencies` one served with `owner` or `limits`. The jobs it enqueues and the subscriptions to the entities it may write count as what it uses;
   - a renamed operation that differs in nothing else;
   - an operation or an output removed, an operation no longer served, and an added operation that no output serves or added output (what it serves is reported operation by operation);
   - an entity, record, blueprint, view, property, service or repository removed, or added when nothing else that is served or runs reaches it;
-  - the steps of a use case, when every old step is still there, in order, only `ensure` and `build` steps were added, after those that check, and a `return` gives at most what it gave.
+  - the steps of a use case, when every old step is still there, in order, only `ensure` and `build` steps were added, after those that check, and a `return` with no `when` gives at most what it gave.
+- **What is not followed.** A new operation is compared with what it calls, enqueues and raises events for, as far as the declarations say: what hand-written code enqueues or writes, and a write a delete cascades to, are not followed.
 - **Notes.** Code cannot be compared: a use case with hand-written code on both sides is named in a `note:`, and so are hand-written stages.
 - **`--fail-on`.** `weaker` fails on `weaker` and on `unknown`; `any` fails on any change. Without it the command only reports.
 - **`--format`.** `text` (the default), a line for each change, weakest first; `json`, `{ "changes": [{ "effect", "type", "subject", "name", "detail" }], "notes": [] }`.
 - **Catalog flags.** As in `check`.
-- **Exit.** `0` compared and nothing refused; `1` `--fail-on` refused a change; `2` nothing was compared: wrong usage, a file that cannot be read, an invalid spec or two files of different kinds.
+- **Exit.** `0` compared and nothing refused; `1` `--fail-on` refused a change; `2` nothing was compared: wrong usage, a file that cannot be read, an invalid spec, one that extends an invalid spec, or two files of different kinds.
 
 ```bash
 bunx afora diff base/afora.json afora.json --fail-on weaker
 ```
 
 See [Refuse weaker access in CI](recipes/api-diff.md).
+
+### afora add
+
+Experimental. Shows what a [standard formula](formulas.md#standard-formulas) would give an entity, then writes it in `afora.json` once you confirm.
+
+- **Arguments.** `<formula> --to <Entity>`, and the spec (`afora.json` by default).
+- **What it shows.** First, each operation that anyone may call (`OPEN`), that needs an access (`NEEDS AN ACCESS`), or that no command of this spec serves (`NOT SERVED`; a spec that extends it may, so run `afora check` on each). Then the keys, the use cases with their route and who may call them, the standard operations it changes, indexes, events, jobs, subscriptions and views, each with the option it comes from when there is one; what [rows already stored](formulas.md#standard-formulas) lack; what else changes in the API, as `afora diff` tells it; and the lines that change in the file.
+- **`--access`.** Who may call each use case, by its name: `--access '{ "publish": { "scopes": ["editor"] } }'`. Nothing is written while one has none. A resource with one access for all of it is not changed: write one for each operation there first.
+- **`--options` and `--without`.** The options of the formula, as a JSON object, and the parts to leave out, separated by commas.
+- **`--dry` and `--yes`.** `--dry` never writes. In a terminal the command asks before it writes; elsewhere it writes only with `--yes`. The code comes from `afora generate`, which it does not run.
+- **An application in TypeScript** (`src/app.ts#App`). It prints what to write, and changes no file.
+- **`--format json`.** `{ "written", "formulas", "api", "issues", "valid", "edits" }`, with no question asked.
+- **Exit.** `0` written, or shown with `--dry`; `1` nothing was written, or the formula cannot be applied; `2` wrong usage.
+
+```bash
+bunx afora add publishable --to Post --access '{ "publish": { "scopes": ["editor"] }, "unpublish": { "scopes": ["editor"] } }' --dry
+```
+
+### afora eject
+
+Experimental. Writes what a formula gives an entity as declarations of `afora.json`, once you confirm, and generates the code again. The application of that spec stays the same: `describe()` before and after differs only in who gave each part. See [Writing a formula out](formulas.md#writing-a-formula-out).
+
+- **Arguments.** `<formula> --from <Entity>`, and the spec (`afora.json` by default).
+- **`--only`.** One use case, or one standard operation, of the formula. The rest of it stays, with that part in `without`.
+- **It goes one way.** What is written is yours, and a newer version of the formula no longer changes it. The command says so before it writes. Stored data is not touched.
+- **Specs that extend this one.** Before it asks, and with `--dry` and `--yes` too, it names what they no longer get in resources of their own. It reads each `afora.json` under the repository (else the workspace, else the current directory when the spec is in it, else the directory of the spec) that extends this one, at any depth, and writes nothing when one would not stay the same. A file that is a link is read where it points; a linked directory, `node_modules`, `dist`, `build`, `coverage` and directories that start with a dot are not read. A spec with a `.git` of its own, as in a submodule, is a repository by itself, so nothing above it is read. One it could not compare is only named, and for an application in TypeScript none is read.
+- **`--dry` and `--yes`.** As in `afora add`.
+- **A file in the way.** When `generate` would refuse a file written by hand, nothing is written, the spec included. A spec with `remotes` is written, and `afora generate` writes the code.
+- **An application in TypeScript.** It prints the declarations to paste, and changes no file.
+- **Exit.** `0` written, or shown; `1` nothing was written; `2` wrong usage.
+
+```bash
+bunx afora eject publishable --from Post --only publish
+```
+
+### afora explain
+
+Experimental. Lists each part of an entity, and of what serves it, with where it comes from: written here, a plugin, a resource, or a formula with its version and option.
+
+- **Arguments.** `<Entity>`, and the spec or `<file.ts>#App`.
+- **`--format`.** `text` (the default) or `json`, `{ "entity", "parts": [{ "kind", "name", "from", "detail" }] }`.
+- **Exit.** `0` listed; `1` the spec is not valid or has no such entity; `2` wrong usage.
+
+```bash
+bunx afora explain Post
+```
 
 ### afora env
 

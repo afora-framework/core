@@ -12,6 +12,7 @@ import {
 } from "../entity-events";
 import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
+import { type FormulaComments, formulaCommentsOf } from "../formula-parts";
 import { fieldsOfDecl, orderOf } from "../graph";
 import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
 import { declaredBy, jobNameOf } from "../jobs";
@@ -160,8 +161,16 @@ export function literal(
 	return JSON.stringify(value) ?? "undefined";
 }
 
+/** Comments, each on a line of its own. */
+const commentsDoc = (comments: readonly string[]): Doc[] =>
+	comments.map((comment) => [`// ${comment}`, hardline]);
+
 export function objectDoc(
-	props: readonly (readonly [key: string, value: Doc])[],
+	props: readonly (readonly [
+		key: string,
+		value: Doc,
+		comments?: readonly string[],
+	])[],
 	expand = false,
 	shorthand = false,
 	/** What is spread before them, each with its `...`. */
@@ -177,10 +186,10 @@ export function objectDoc(
 					[",", line],
 					[
 						...spread,
-						...props.map(([key, value]) =>
+						...props.map(([key, value, comments = []]) =>
 							shorthand && value === key && isShorthand(key)
 								? key
-								: [keyDoc(key), ": ", value],
+								: [...commentsDoc(comments), keyDoc(key), ": ", value],
 						),
 					],
 				),
@@ -582,7 +591,9 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	const holder = eventsConstOf(decl.name);
 	const fields = fieldsOfDecl(decl) as Record<string, Field>;
 	// The declared name, so the class can be renamed by a bundler.
-	const options: [string, Doc][] = [["name", literal(decl.name)]];
+	const options: [string, Doc, (readonly string[])?][] = [
+		["name", literal(decl.name)],
+	];
 	for (const key of ["unique", "change", "sensitive"] as const) {
 		const list = decl.spec[key];
 		if (Array.isArray(list) && list.length > 0) {
@@ -613,7 +624,11 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 			],
 		]);
 	}
-	if (entity) options.push(...formulasDoc(decl.spec.formulas));
+	if (entity) {
+		for (const [key, value] of formulasDoc(decl.spec.formulas)) {
+			options.push([key, value, providers.comments.entities.get(decl.name)]);
+		}
+	}
 	const id = entity ? decl.spec.id : undefined;
 	if (id === "uuid" || id === "key" || id === "serial") {
 		options.push([
@@ -804,6 +819,8 @@ function environmentDoc(decl: Decl, e: Emitter): Doc {
 
 /** What provider expressions need: the catalog and the names an import must not take. */
 interface Providers {
+	/** What the formulas give, for the comments of the code. */
+	readonly comments: FormulaComments;
 	readonly catalog: ReadonlyMap<string, ProviderCatalogEntry>;
 	/** The stage factories supplied to codegen, by name. */
 	readonly stages: ReadonlyMap<string, StageCatalogEntry>;
@@ -940,6 +957,8 @@ function repositoryDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	if (environments.length > 0) {
 		props.push(["environmentDependencies", listDoc(environments)]);
 	}
+	const text = names(spec.text);
+	if (text.length > 0) props.push(["text", literal(text)]);
 	const indexes = spec.indexes;
 	if (
 		typeof indexes === "object" &&
@@ -1763,6 +1782,9 @@ function commandDoc(
 		(spec.resources ?? {}) as Record<string, Record<string, unknown>>,
 	).map(
 		([repository, resource]): Doc => [
+			...commentsDoc(
+				providers.comments.resources.get(`${decl.name}.${repository}`) ?? [],
+			),
 			"...",
 			callHuggingLast(
 				e.use("resourceOf"),
@@ -2042,6 +2064,7 @@ export function generate(
 	}
 
 	const providers: Providers = {
+		comments: formulaCommentsOf(complete.spec as object),
 		catalog: new Map(
 			(options.providers ?? []).map((entry) => [entry.name, entry]),
 		),
@@ -2227,12 +2250,16 @@ export function generate(
 		// The key of their scope: one per entity, also when only some of its
 		// repositories have one.
 		const scopeKeys = new Map<string, string>();
+		// The keys any of its repositories searches.
+		const texts = new Map<string, Set<string>>();
 		for (const decl of repositoriesDecls) {
 			if (tablesEntryOf(decl.spec.provider ?? spec.provider) !== entry)
 				continue;
 			const entity = decl.spec.entity as string;
 			const indexes = isObject(decl.spec.indexes) ? decl.spec.indexes : {};
 			stored.set(entity, { ...stored.get(entity), ...indexes });
+			for (const key of Array.isArray(decl.spec.text) ? decl.spec.text : [])
+				texts.set(entity, (texts.get(entity) ?? new Set()).add(String(key)));
 			const scopeKey = scopeOfRepository(decl)?.key;
 			if (scopeKey !== undefined) scopeKeys.set(entity, scopeKey);
 		}
@@ -2272,6 +2299,8 @@ export function generate(
 				if (Object.keys(indexes).length > 0) {
 					props.push(["indexes", literal(indexes as Json)]);
 				}
+				const text = texts.get(entity);
+				if (text !== undefined) props.push(["text", literal([...text])]);
 				const scopeKey = scopeKeys.get(entity);
 				if (scopeKey !== undefined) props.push(["scope", literal(scopeKey)]);
 				body.push([

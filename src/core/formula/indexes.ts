@@ -5,8 +5,8 @@ import { FormulaConflict } from "./exceptions";
 import type { FormulaOrigin } from "./types/formula.interface";
 
 /** What tells two indexes apart: the keys they match, in any order, and their order. */
-const signatureOf = ({ where, orderBy }: RepositoryIndex): string =>
-	JSON.stringify([[...where].sort(), orderBy ?? null]);
+const signatureOf = ({ where, orderBy, startsWith }: RepositoryIndex): string =>
+	JSON.stringify([[...where].sort(), orderBy ?? null, startsWith ?? null]);
 
 /**
  * The indexes `declared` for the repository `source` with those the formulas

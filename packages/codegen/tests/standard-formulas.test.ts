@@ -199,6 +199,30 @@ describe("the standard formulas in afora.json", () => {
 		expect(withRevoke({ owner: { context: "userId" } })).toEqual([]);
 	});
 
+	test("values never gives the owner that owner fills (#655)", () => {
+		const withCreate = (values: object, owner: object) =>
+			issuesWith(
+				(spec) => {
+					spec.useCases = {
+						Make: {
+							generic: "create",
+							repository: "Items",
+							options: { owner, values },
+							access: signed,
+						},
+					};
+					spec.commands.Desk.useCases = { make: "Make" };
+				},
+				["ownable"],
+			);
+		const id = "0190a000-0000-7000-8000-000000000001";
+		const owner = { context: "userId", key: "ownerId" };
+		expect(withCreate({ ownerId: id }, owner).join()).toContain(
+			"invalid_generic_option@useCases.Make.options.values",
+		);
+		expect(withCreate({ title: "Untitled" }, owner)).toEqual([]);
+	});
+
 	test("what ownable keeps for the owner is never public (#655)", () => {
 		const [found] = issuesWith((spec) => {
 			spec.commands.Desk.resources.Items.access.register = open;
@@ -232,5 +256,59 @@ describe("the standard formulas in afora.json", () => {
 		expect(issue?.code).toBe("invalid_formula_option");
 		expect(issue?.path.join(".")).toBe("entities.Item.formulas.0.token");
 		expect(issue?.message).not.toContain("written-in-the-spec");
+	});
+});
+
+describe("a key that a use case of its own sets, in afora.json", () => {
+	const served = (without?: readonly string[]): Any => {
+		const spec = specWith(["publishable", "archivable", "taggable"]) as Any;
+		if (without !== undefined) {
+			spec.entities.Item.formulas[0] = { use: "publishable", without };
+		}
+		const { Items } = spec.commands.Desk.resources;
+		Items.actions = ["create", ...Items.actions];
+		Items.access.create = signed;
+		return spec;
+	};
+
+	test("SEC-121: create leaves out what publish and archive guard, as the application does", async () => {
+		const spec = served();
+		expect(validateSpec(spec)).toEqual([]);
+		const derived = deriveSpec(spec).spec as Any;
+		const { create } = derived.commands.Desk.useCases;
+		expect(derived.useCases[create].options.omit).toEqual([
+			"publishedAt",
+			"archivedAt",
+		]);
+		const project = await buildProject([{ root: ".", spec }]);
+		await lintAndTypecheck(project);
+		const { App } = project.domains["."];
+		expect(
+			Object.keys(App.commands.Desk.useCases.create.blueprint.properties),
+		).toEqual(["title", "tags"]);
+		expect(canonical(extractSpec(App))).toEqual(canonical(spec));
+	}, 60_000);
+
+	test("SEC-121: one written by hand leaves every one out, unless the entity says so", () => {
+		const byHand = (omit: readonly string[], without?: readonly string[]) => {
+			const spec = served(without);
+			const { Items } = spec.commands.Desk.resources;
+			Items.actions = Items.actions.filter((name: string) => name !== "create");
+			delete Items.access.create;
+			spec.useCases = {
+				WriteItem: {
+					generic: "create",
+					repository: "Items",
+					options: { omit },
+					access: signed,
+				},
+			};
+			spec.commands.Desk.useCases = { create: "WriteItem" };
+			return validateSpec(spec).map(({ code }) => code);
+		};
+		expect(byHand(["publishedAt"])).toEqual(["formula_conflict"]);
+		expect(byHand(["archivedAt"])).toEqual(["formula_conflict"]);
+		expect(byHand(["archivedAt", "publishedAt"])).toEqual([]);
+		expect(byHand(["archivedAt"], ["create"])).toEqual([]);
 	});
 });

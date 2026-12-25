@@ -87,7 +87,18 @@ export function aforaTemplateProvider(
 				// groups of a capability only when it is declared here: declare one
 				// once your store supports it (keyset, versioning, atomic, expiry,
 				// transactions, generatedIds).
-				capabilities: { operators: ["gt", "gte", "lt", "lte", "not", "or"] },
+				capabilities: {
+					operators: [
+						"gt",
+						"gte",
+						"lt",
+						"lte",
+						"not",
+						"or",
+						"startsWith",
+						"contains",
+					],
+				},
 				findOne: async (context, query = {}) => {
 					const [first] = selectRows(
 						rowsOf(context),

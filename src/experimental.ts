@@ -131,6 +131,8 @@ export {
 // promote when: with `formulaPlanOf`.
 export { checkRepositoryRequirements } from "./core/formula/requirements";
 // promote when: with `formulaPlanOf`.
+export { formulaOfDescriptor } from "./core/formula/resolve";
+// promote when: with `formulaPlanOf`.
 export { keepsFormulaOptions } from "./core/formula/resource";
 // promote when: with `formulaOf`, the types it takes and gives, and how
 // `describe` gives them.
@@ -258,6 +260,14 @@ export type {
 // still change; `app.describe()` is the stable read of `versioned` and `expires`.
 // promote when: a stable signature needs to name it.
 export type { EntityStorageSettings } from "./core/entity/types/entity.interface";
+// promote when: `aggregate` went one minor release without a change.
+export type {
+	AggregateGroup,
+	AggregateOptions,
+	AggregatePeriod,
+	AggregateRow,
+	AggregateValue,
+} from "./core/repository/types/aggregate.interface";
 // The interface holding each generated repository method: name the repository
 // with `RepositoryOf<typeof Entity, [...]>` instead. The values these methods
 // take and give (`RepositoryPage`, `RepositoryCursorQuery`...) stay stable.
@@ -272,6 +282,7 @@ export type {
 } from "./core/repository/types/query.interface";
 // promote when: a stable signature or the docs name one of them.
 export type {
+	RepositoryAggregate,
 	RepositoryCount,
 	RepositoryCreate,
 	RepositoryDelete,
