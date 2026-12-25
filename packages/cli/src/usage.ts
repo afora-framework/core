@@ -27,6 +27,8 @@ Usage:
   afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
                                                     write a typed client of the use cases of a
                                                     spec, or of the contracts a server serves
+  afora diff <old> <new> [--fail-on weaker|any] [--format text|json]
+                                                    compare the API of two specs or two describe() outputs
   afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
   afora env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]

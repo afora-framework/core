@@ -18,6 +18,15 @@ import {
 	type DiagramView,
 	diagramOf,
 } from "./diagram";
+import {
+	API_DIFF_GATES,
+	type ApiDiff,
+	type ApiDiffGate,
+	type ApiDiffSide,
+	apiDiffFails,
+	apiDiffText,
+	diffApi,
+} from "./diff";
 import { discoverCatalog, mergeCatalogs, replacedLine } from "./discover";
 import { ENV_FORMATS, environmentText, environmentVariablesOf } from "./env";
 import { extractSpec } from "./extract";
@@ -101,6 +110,8 @@ Usage:
                                                     write a typed client (contractOf + clientOf) of
                                                     the use cases of a spec, or of the contracts a
                                                     server serves (to src/client, or --out)
+  afora-codegen diff <old> <new> [--fail-on weaker|any] [--format text|json]
+                                                    compare the API of two specs or two describe() outputs
   afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
   afora-codegen env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
@@ -624,6 +635,68 @@ async function catalogOptions(args: string[]): Promise<Catalogs> {
 	const { options, replaced } = mergeCatalogs(discovered, given);
 	for (const entry of replaced) warn(replacedLine(entry));
 	return { options, issues: discovered.issues };
+}
+
+/**
+ * `diff`: what changed in the API between two specs or two `describe()`
+ * outputs; 0, 1 when `--fail-on` refuses a change, 2 when it cannot compare.
+ */
+async function diff(args: string[]): Promise<number> {
+	const gate = flag(args, "--fail-on") as ApiDiffGate | undefined;
+	const format = flag(args, "--format") ?? "text";
+	const catalogs = await catalogOptions(args);
+	if (
+		args.length !== 2 ||
+		(gate !== undefined && !API_DIFF_GATES.includes(gate)) ||
+		(format !== "text" && format !== "json")
+	) {
+		warn(
+			`diff needs <old> <new>, --fail-on ${API_DIFF_GATES.join("|")} and --format text|json.\n\n${usage()}`,
+		);
+		return 2;
+	}
+	if (catalogs.issues.length > 0) {
+		report(catalogs.issues);
+		return 2;
+	}
+	let result: ApiDiff;
+	try {
+		const sides: ApiDiffSide[] = [];
+		for (const file of args) {
+			const path = resolve(file);
+			const value = JSON.parse(readFileSync(path, "utf8"));
+			// A spec is read with what it extends, and only one that is valid is compared.
+			if (value?.version === undefined) {
+				sides.push({ value });
+				continue;
+			}
+			const loaded = await loadSpec(path, catalogs.options);
+			const checked = checkSpec(loaded.spec, loaded.extended, catalogs.options);
+			if (checked.issues.length > 0) {
+				report(checked.issues);
+				warn(`${file} is not a valid spec, so nothing was compared.`);
+				return 2;
+			}
+			sides.push({ value: loaded.spec, extended: loaded.extended });
+		}
+		const [before, after] = sides as [ApiDiffSide, ApiDiffSide];
+		result = diffApi(before, after, catalogs.options);
+	} catch (error) {
+		warn(
+			`Could not compare: ${error instanceof Error ? error.message : String(error)}`,
+		);
+		return 2;
+	}
+	reporter({
+		kind: "line",
+		stream: "out",
+		text:
+			format === "json"
+				? `${JSON.stringify(result, null, "\t")}\n`
+				: apiDiffText(result),
+		raw: true,
+	});
+	return gate !== undefined && apiDiffFails(result, gate) ? 1 : 0;
 }
 
 /** `diagram`: a diagram of a spec, or of an application through `extract`; gives the exit code. */
@@ -1157,6 +1230,7 @@ export async function main(
 		if (command === "schema") return await schema(args);
 		if (command === "validators") return await validators(args);
 		if (command === "diagram") return await diagram(args);
+		if (command === "diff") return await diff(args);
 		if (command === "client") return await client(args);
 		if (command === "init") return await init(args);
 		if (command === "extract") {
