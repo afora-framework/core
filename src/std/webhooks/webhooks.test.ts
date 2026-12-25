@@ -399,6 +399,22 @@ describe("the answer to a webhook, over HTTP (#335)", () => {
 							status: 503,
 						},
 					);
+				case "/encoded":
+				case "/encoded-ok":
+					return new Response(Bun.gzipSync(Buffer.from("a long answer")), {
+						status: pathname === "/encoded" ? 500 : 200,
+						headers: { "content-encoding": "gzip" },
+					});
+				case "/encoded-oddly":
+					return new Response("x", {
+						status: 500,
+						headers: { "content-encoding": "t0ken" },
+					});
+				case "/identity":
+					return new Response("plain", {
+						status: 500,
+						headers: { "content-encoding": "identity" },
+					});
 				case "/refuses":
 					return new Response("no such order", { status: 422 });
 				default:
@@ -451,6 +467,51 @@ describe("the answer to a webhook, over HTTP (#335)", () => {
 		expect(sent - before).toBeLessThan(4096);
 		const short = await failureOf(to("/big", { maxBytes: 10 }));
 		expect(answerOf(short)).toBe("~".repeat(10));
+	});
+
+	test("SEC-117: asks for an answer that is not encoded, and leaves an encoded one unread", async () => {
+		const { got, fetch } = recorder();
+		await one({ fetch }).publish("orders/o1", event);
+		expect(got[0]?.headers["accept-encoding"]).toBe("identity");
+		expect(got[0]?.init).toMatchObject({ decompress: false });
+
+		const error = await failureOf(to("/encoded"));
+		expect(error.details).toMatchObject({ status: 500 });
+		expect(answerOf(error)).toBe("(an answer encoded with gzip, not read)");
+		// What the receiver writes there is not repeated.
+		const odd = await failureOf(to("/encoded-oddly"));
+		expect(answerOf(odd)).toBe("(an encoded answer, not read)");
+		// A success is one, however it is written.
+		await to("/encoded-ok");
+		const plain = await failureOf(to("/identity"));
+		expect(answerOf(plain)).toBe("plain");
+	});
+
+	test("SEC-117: an encoded answer is not inflated before it is counted", async () => {
+		let read = 0;
+		let cancelled = false;
+		const error = await failureOf(
+			one({
+				fetch: async () =>
+					new Response(
+						new ReadableStream(
+							{
+								pull: (controller) => {
+									read++;
+									controller.enqueue(new Uint8Array(1024));
+								},
+								cancel: () => {
+									cancelled = true;
+								},
+							},
+							{ highWaterMark: 0 },
+						),
+						{ status: 500, headers: { "content-encoding": "br" } },
+					),
+			}).publish("orders/o1", event),
+		);
+		expect(error.details.status).toBe(500);
+		expect([read, cancelled]).toEqual([0, true]);
 	});
 
 	test("a fetch that ignores the signal is given up on, in its answer too (#335)", async () => {
@@ -894,6 +955,58 @@ describe("WebhookEndpoint and webhookEndpointsOf (#335)", () => {
 			"https://new-owner.example.com/",
 		);
 	});
+
+	for (const served of [true, false]) {
+		test(`SEC-119: an endpoint turned off during an event leaves out no other one${served ? "" : ", where the provider serves no range"}`, async () => {
+			const Endpoints = repositoryOf({
+				entity: WebhookEndpoint,
+				actions: ["create", "findById", "findMany", "update"],
+			});
+			const base = inMemoryProvider();
+			let between: (() => Promise<unknown>) | undefined;
+			const { Endpoints: stored } = applicationOf({
+				name: "shop",
+				entities: { WebhookEndpoint },
+				repositories: { Endpoints },
+				provider: {
+					...base,
+					...(served
+						? {}
+						: { capabilities: { ...base.capabilities, operators: [] } }),
+					findMany: async (...args: Parameters<typeof base.findMany>) => {
+						const rows = await base.findMany(...args);
+						const run = between;
+						between = undefined;
+						await run?.();
+						return rows;
+					},
+				} as typeof base,
+			}).repositories;
+			const made: InstanceType<typeof WebhookEndpoint>[] = [];
+			for (let i = 0; i < 250; i++) {
+				made.push(
+					await stored.create({ ...input, url: `https://e${i}.example.com/` }),
+				);
+			}
+			const first = made.toSorted((a, b) => (a.id < b.id ? -1 : 1))[0];
+			between = async () => {
+				first?.change.active(false);
+				await stored.update(first as InstanceType<typeof WebhookEndpoint>);
+			};
+			const { got, fetch } = recorder();
+			await webhookPublisher({
+				endpoints: webhookEndpointsOf(stored),
+				fetch,
+			}).publish("orders/o1", event);
+
+			// Each once; the one turned off may have been read before it was.
+			const others = (urls: string[]) =>
+				urls.filter((url) => url !== first?.url).toSorted();
+			expect(others(got.map(({ url }) => url))).toEqual(
+				others(made.map(({ url }) => url)),
+			);
+		});
+	}
 
 	test("an event that names no tenant is refused, and so are endpoints whose tenant nobody says (#335)", async () => {
 		const repository = (tenant: boolean, scoped = false) =>
