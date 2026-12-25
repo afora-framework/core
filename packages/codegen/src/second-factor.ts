@@ -144,10 +144,11 @@ function checkDoors(
 		const theirs = optionsOf(other.spec);
 		const repository = scope.decls.get(String(other.spec.repository));
 		if (scope.decls.get(String(repository?.spec.entity)) !== entity) {
-			if (factors === undefined || theirs.factors !== factors) continue;
+			const rows = entityOf(factors);
+			if (rows === undefined || entityOf(theirs.factors) !== rows) continue;
 			invalid(
 				"factors",
-				`"${String(factors)}" keeps the second factors of "${other.name}", which is of another entity, whose ids may be the same: give each its own.`,
+				`"${String(rows)}" keeps the second factors of "${other.name}", which is of another entity of accounts, whose ids may be the same: give them an entity each.`,
 			);
 			return;
 		}

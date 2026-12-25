@@ -23,6 +23,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `changePassword` takes `attempts: { max, window }`, experimental: validated, generated and extracted back (#667).
 - The standard use cases `sessionList`, `sessionRevoke` and `sessionRevokeAll`, the record plugin `sessionDevice`, `device` of `login` and `emailLinkFinish`, and `sessions` of `changePassword` and `passwordResetFinish`, all experimental, are validated (`invalid_generic_option`), generated and extracted back. `changeEmail`, and `changePassword` with `attempts`, need `owner` (#669).
 - The standard use cases `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery`, the record plugin `secondFactor`, and `factors` of `login` and `emailLinkFinish`, all experimental, are validated (`invalid_generic_option`), generated and extracted back (#668).
+- **Refused now** (`invalid_generic_option`): two entities of accounts with one entity of second factors, also through two repositories, and two that share one entity of sessions when their ids may be the same (`serial` or `key`).
 - `"generic": "health"` and `"ready"`: the standard use cases made for no repository, checked, generated and extracted back (#680).
 - `afora-codegen env` and `environmentVariablesOf`: the environment variables a spec declares, never their values (#680).
 - Remote documents are asked for without encoding, and one that comes compressed is refused, so `--max-bytes` bounds what is held on every runtime (SEC-117).

@@ -1009,6 +1009,20 @@ describe("every way in goes through it (#668)", () => {
 		);
 	});
 
+	test("a start with no code, while a factor is on, is refused and is no try of a code (#668)", async () => {
+		const { Auth, enrol, as, codeOf } = build({ max: 2 });
+		const { id, secret } = await enrol();
+		const input = { id, currentPassword: PASSWORD };
+		for (let call = 0; call < 4; call++) {
+			await expect(Auth.run("start", input, as(id))).rejects.toMatchObject(
+				refused,
+			);
+		}
+		const code = await codeOf(secret);
+		const next = await Auth.run("start", { ...input, code }, as(id));
+		expect(next.secret).toBeString();
+	});
+
 	test("the options are checked (#668)", () => {
 		const { Members, Factors, Devices } = declare();
 		class Loose extends entityOf(
