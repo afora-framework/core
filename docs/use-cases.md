@@ -709,7 +709,7 @@ class HashOnly extends useCaseOf({
 
 | Step                                                   | Does                                                                                                                                                                               | Result (`as`) |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `{ find: "<repo>.<action>", args?, include?, lock?, as? }`       | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count` (not `forEachPage`); with `lock: true`, on `findBy*` only, it [holds the row](repositories.md#lock-a-row); `include` loads [children](#children-with-a-find) with what it finds (experimental)                                                               | its result    |
+| `{ find: "<repo>.<action>", args?, include?, lock?, as? }`       | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count`, [`aggregate`](#aggregates-in-a-step) (not `forEachPage`); with `lock: true`, on `findBy*` only, it [holds the row](repositories.md#lock-a-row); `include` loads [children](#children-with-a-find) with what it finds (experimental)                                                               | its result    |
 | `{ ensure, value, other?, error, details? }`           | `ensure` is `exists`, `absent`, `true`, `false`, `equals`, `notEquals` (structural equality as in queries), `lessThan`, `atMost`, `atLeast` or `greaterThan` (order; see below), or `holds` (a [scope of the caller](#a-scope-of-the-caller)); the six comparisons require `other`, the rest refuse it; on failure throws `new error({ source, details })` | none          |
 | `{ ensure: <expression>, error, details? }`            | throws the same way unless the [expression](#expressions) is `true` (experimental)                                                                                                 | none          |
 | `{ build: Class, values, as }`                         | `new Class(values)`, a record or entity                                                                                                                                            | the instance  |
@@ -767,6 +767,26 @@ Experimental. `include` loads the children of each entity a `find` gives, or the
 - `as` is `{ entity, languages, versions }`, or a list of those for a read that gives a list (in `items` for `findPage` and `findCursor`). With `strictSteps`, TypeScript knows both.
 - The options are `where`, `orderBy`, `limit` (per entity), `count` and `by`, whose values take references. What each does, and what the provider needs, is in [Include](repositories.md#include).
 - A repository is included once in a step: for its children and their number, use two steps.
+
+#### Aggregates in a step
+
+Experimental. A `find` of [`aggregate`](repositories.md#aggregate) counts and adds up by group, and binds the list of its rows:
+
+<!-- docs:code skip: two steps of a steps array, shown alone -->
+```ts
+{
+	find: "orders.aggregate",
+	args: [{
+		where: { paidAt: { gte: "$input.from" } },
+		by: ["shop"],
+		give: { orders: "count", revenue: { sum: "total" } },
+	}],
+	as: "shops",
+},
+{ return: { shops: "$shops" } },
+```
+
+The values of `where` take references. Write `by` and `give` out: with `strictSteps`, TypeScript reads the type of the rows from them. The response declares the rows as a list of a blueprint, which is what OpenAPI and the typed client describe.
 
 #### A scope of the caller
 
