@@ -9,7 +9,7 @@ import {
 import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadCatalog } from "./catalog-module";
-import { checkSpec } from "./check";
+import { checkSpec, extendedIssues } from "./check";
 import { DEFAULT_CLIENT_DIR, generateClient } from "./client";
 import {
 	DIAGRAM_FORMATS,
@@ -684,6 +684,14 @@ async function diff(args: string[]): Promise<number> {
 			if (checked.issues.length > 0) {
 				report(checked.issues);
 				warn(`${file} is not a valid spec, so nothing was compared.`);
+				return 2;
+			}
+			const [found] = extendedIssues(loaded.extended, catalogs.options);
+			if (found !== undefined) {
+				report(found.issues);
+				warn(
+					`${found.references.join(" -> ")}, which ${file} extends, is not a valid spec, so nothing was compared.`,
+				);
 				return 2;
 			}
 			sides.push({ value: loaded.spec, extended: loaded.extended });

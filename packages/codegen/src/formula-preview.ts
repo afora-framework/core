@@ -109,7 +109,7 @@ function partText(
 		switch (kind) {
 			case "useCase":
 				return part.unserved
-					? "no command serves it"
+					? "no command of this spec serves it"
 					: `${route ?? "no route"}, ${accessText(access)}`;
 			case "operation":
 				return `${route === undefined ? "" : `${route}, `}now with ${optionText(value ?? {}) || "its access"}; ${accessText(access)}`;
@@ -263,7 +263,7 @@ export function previewFormulas(
 				const at = `${route ?? "a call"} (${name})`;
 				if (unserved) {
 					attention.push(
-						`NOT SERVED: no command serves "${name}". Add "resources" to one, or leave it out with "without".`,
+						`NOT SERVED: no command of this spec serves "${name}". Add "resources" to one, or leave it out with "without". A spec that extends this one gets it with its own resource over "${entity}": run check on each.`,
 					);
 					continue;
 				}
@@ -489,7 +489,7 @@ export function explainEntity(
 			kind: part.kind,
 			name: part.name,
 			from: byFormula(part),
-			...(part.unserved ? { detail: "no command serves it" } : {}),
+			...(part.unserved ? { detail: "no command of this spec serves it" } : {}),
 		});
 	}
 	return explained;

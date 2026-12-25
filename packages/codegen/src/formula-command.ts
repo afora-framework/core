@@ -102,6 +102,9 @@ function formulaEdits(
 	if (!known.includes(formula)) {
 		return `"${formula}" is not a standard formula: ${known.join(", ")}.`;
 	}
+	if (Object.hasOwn(options, "use")) {
+		return `"use" is not an option of "${formula}": it says which formula an entry is, and the command has it already.`;
+	}
 	const entities = plain(spec.entities);
 	const declared = Object.hasOwn(entities, entity)
 		? entities[entity]

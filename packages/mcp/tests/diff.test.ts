@@ -51,6 +51,26 @@ describe("afora_diff (#273)", () => {
 		expect(tool?.annotations?.readOnlyHint).toBe(true);
 	});
 
+	test("a spec it extends that is not valid is told, not compared (#687)", async () => {
+		const client = await setup({
+			"old.json": spec({ public: true }),
+			"desk/afora.json": {
+				version: 1,
+				entities: { X: { fields: { a: "nope" } } },
+			},
+			"afora.json": {
+				...spec({ public: true }),
+				extends: ["./desk/afora.json"],
+			},
+		});
+		const { data } = await client.call("afora_diff", { before: "old.json" });
+		expect(data).toMatchObject({
+			file: "afora.json",
+			extends: "./desk/afora.json",
+			valid: false,
+		});
+	});
+
 	test("refuses a path outside the project and reports an invalid side (#273)", async () => {
 		const client = await setup({
 			"old.json": { version: 1, entities: { X: { fields: { a: "nope" } } } },
