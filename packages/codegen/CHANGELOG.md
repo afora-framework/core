@@ -23,6 +23,8 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The standard use cases `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery`, the record plugin `secondFactor`, and `factors` of `login` and `emailLinkFinish`, all experimental, are validated (`invalid_generic_option`), generated and extracted back (#668).
 - `"generic": "health"` and `"ready"`: the standard use cases made for no repository, checked, generated and extracted back (#680).
 - `afora-codegen env` and `environmentVariablesOf`: the environment variables a spec declares, never their values (#680).
+- Remote documents are asked for without encoding, and one that comes compressed is refused, so `--max-bytes` bounds what is held on every runtime (SEC-117).
+- The generated validators of a URL with `hosts: "public"` refuse names under `.svc`, `.lan` and `.corp`.
 
 ## 27.2.0-beta.4 — 2026-12-22
 

@@ -46,6 +46,11 @@
 
 - `eventOf(name, Entity, { payload, from, handler })` declares what an event carries: a blueprint, filled from the entity by key, by path or by a function. The payload is made and validated when the event is emitted, and one that does not fit throws `InvalidEventPayload`. `publishEvents` and `outboxEvents` send it as `payload`, with `entity: null`, and `$event` of a subscription reads it. `describe()`, `afora.json` and `afora_project` show it. An event without a payload is as before, and one stored before its payload was declared is still delivered. See [The payload of an event](docs/entities.md#the-payload-of-an-event) (#417).
 - `webhookPublisher({ endpoints, secret })` sends the events of `outboxEvents` and `publishEvents` as webhooks signed by Standard Webhooks, or by HMAC-SHA256 in a header. With the outbox, each endpoint has a delivery of its own, tried again with the same id until it answers with a 2xx. Addresses that are not public, `http:` and redirects are refused. `WebhookEndpoint` and `webhookEndpointsOf` keep the endpoints your users register, each with a secret of its own, by tenant when they have one. Experimental. See [Webhooks](docs/commands.md#webhooks) (#335).
+- `webhookPublisher` asks for answers without encoding, and does not read one that comes compressed: `maxBytes` bounds what is held of an answer on every runtime (SEC-117).
+- `webhookEndpointsOf` reads the endpoints by id, so one that is turned off while an event is sent leaves out no other (SEC-119).
+- In the recipe [Sending webhooks](docs/recipes/outgoing-webhooks.md), the shop of an order comes from the scope of its repository. An application that follows it should do the same: the key named in `tenant` must not come from the input of a call (SEC-118).
+- **Behavior change:** `Url.with({ hosts: "public" })`, and the endpoints of webhooks, refuse names under `.svc`, `.lan` and `.corp`.
+- `afora generate` and `afora client --from` ask for remote documents without encoding, and refuse one that comes compressed: `--max-bytes` bounds what is held on every runtime (SEC-117).
 
 ### Comparing two versions of an API (#273)
 

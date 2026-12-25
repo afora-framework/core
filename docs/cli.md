@@ -249,7 +249,7 @@ Writes a typed client of the use cases of a spec, or of the contracts a running 
 
 - **`--from`.** An `http://` or `https://` URL, or a spec file. A URL is fetched with `accept: application/json` and read as data: nothing is loaded or run from it, and a document read from a URL cannot `extends` another spec. A URL is `https:`, or `http:` to the machine itself (any other host exits `1`), and a redirect is followed only to the same origin, as for the remotes of `generate`. A file is read as `check` reads it, with what it extends.
 - **`--out dir`.** Where to write, relative to the current directory. `src/client` by default.
-- **`--max-bytes n`.** The most bytes read from a URL, counted as they arrive, with or without a `content-length`. `1000000` (1 MB) by default.
+- **`--max-bytes n`.** The most bytes read from a URL, counted as they arrive, with or without a `content-length`. `1000000` (1 MB) by default. The body is asked for without encoding (`accept-encoding: identity`), and one that comes compressed is refused.
 - **`--timeout ms`.** The most milliseconds to wait for the answer of a URL and its whole body. `30000` by default.
 - **Catalog flags.** `--providers`, `--stages`, `--policies` and `--services`, as for `generate` ([Catalogs](#catalogs)): the spec is validated with them.
 - **`--allow-skipped`.** Exits `0` even when a use case is not written.

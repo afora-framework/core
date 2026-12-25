@@ -661,7 +661,7 @@ The generated files and the pin are committed and reviewed like any generated co
 | `remote_pin`         | The pin is of another `spec`, its hash does not match its document, or it pins a remote the spec no longer names.                    |
 | `invalid_remote`     | A remote, its `baseUrl`, `headers` or a header is not of the shapes above.                                                           |
 
-A fetch that fails, an answer over `--max-bytes`, past `--timeout`, not a 2xx, or a redirect to another origin (another host, `http:` from `https:`, `file:`) exits `1` and writes nothing: no file and no pin.
+A fetch that fails, an answer over `--max-bytes`, one that comes compressed though it was asked for without encoding, one past `--timeout`, not a 2xx, or a redirect to another origin (another host, `http:` from `https:`, `file:`) exits `1` and writes nothing: no file and no pin.
 
 ## Tracing
 
