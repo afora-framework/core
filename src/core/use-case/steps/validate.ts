@@ -31,6 +31,7 @@ import { includeProblem } from "./includes";
 import { isStepOf } from "./kind";
 import type { StepPosition } from "./list";
 import { lockRefusal, locksInArgs } from "./locks";
+import { checkManyStep, MANY_SHAPES } from "./many";
 import { listsOf } from "./nested";
 import { checkPatchStep, PATCH_SHAPE } from "./patch";
 import {
@@ -63,6 +64,9 @@ const CALLING = new Set<string>([
 	"restore",
 	"increment",
 	"patch",
+	"patchMany",
+	"incrementMany",
+	"deleteMany",
 	"call",
 	"service",
 	"run",
@@ -71,6 +75,7 @@ const CALLING = new Set<string>([
 /** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING` `catch` and `retry`. */
 const SHAPES = {
 	patch: PATCH_SHAPE,
+	...MANY_SHAPES,
 	find: { required: ["find"], optional: ["args", "include", "lock", "as"] },
 	ensure: {
 		required: ["ensure", "value", "error"],
@@ -164,6 +169,9 @@ const WRITE_ACTIONS = new Set([
 	"restore",
 	"increment",
 	"patch",
+	"patchMany",
+	"incrementMany",
+	"deleteMany",
 ]);
 
 /** The keys of an entry of the `catch` of a `try`. */
@@ -530,11 +538,10 @@ export function validateSteps(
 		at: StepPosition,
 		by: unknown,
 		{ entity }: AnyRepository,
+		kind: "increment" | "incrementMany",
 	): void => {
 		if (!isPlain(by) || isComputedValue(by) || Object.keys(by).length === 0) {
-			fail(at, "invalid_step", "increment.by must map keys to numbers.", [
-				"by",
-			]);
+			fail(at, "invalid_step", `${kind}.by must map keys to numbers.`, ["by"]);
 		}
 		for (const [key, delta] of Object.entries(by as object)) {
 			const schema = incrementSchemaOf(entity, key);
@@ -555,7 +562,7 @@ export function validateSteps(
 				fail(
 					at,
 					"invalid_step",
-					"increment.by takes a number, or a reference to one, for each key.",
+					`${kind}.by takes a number, or a reference to one, for each key.`,
 					["by", key],
 				);
 			}
@@ -565,7 +572,7 @@ export function validateSteps(
 				fail(
 					at,
 					"invalid_step",
-					`increment.by cannot add ${delta} to "${key}": ${reason}`,
+					`${kind}.by cannot add ${delta} to "${key}": ${reason}`,
 					["by", key],
 				);
 			}
@@ -1084,7 +1091,7 @@ export function validateSteps(
 				case "increment": {
 					const repository = repositoryOf(at, record.increment, kind);
 					checkValue(at, record.id, "id");
-					checkBy(at, record.by, repository);
+					checkBy(at, record.by, repository, kind);
 					const { create } = record;
 					if (create === undefined) break;
 					if (
@@ -1114,6 +1121,25 @@ export function validateSteps(
 					checkValue(at, record.set, "set");
 					if (record.where !== undefined) {
 						checkValue(at, record.where, "where");
+					}
+					break;
+				}
+				case "patchMany":
+				case "incrementMany":
+				case "deleteMany": {
+					const repository = repositoryOf(at, record[kind], kind);
+					const refuse = (
+						code: string,
+						reason: string,
+						path: readonly (string | number)[],
+					) => fail(at, code, reason, path);
+					checkManyStep(kind, record, repository, refuse);
+					checkValue(at, record.where, "where");
+					if (kind === "patchMany") {
+						checkPatchStep({ set: record.set }, repository, refuse, kind);
+						checkValue(at, record.set, "set");
+					} else if (kind === "incrementMany") {
+						checkBy(at, record.by, repository, kind);
 					}
 					break;
 				}

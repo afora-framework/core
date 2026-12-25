@@ -27,6 +27,7 @@ export function checkPatchStep(
 	step: Json,
 	repository: unknown,
 	fail: (code: string, reason: string, path: readonly string[]) => void,
+	kind = "patch",
 ): void {
 	const state = findState(repository);
 	const entity = state?.entity;
@@ -36,7 +37,9 @@ export function checkPatchStep(
 	>;
 	const { set, where } = step;
 	if (!isPlain(set) || isLiteralEscape(set) || Object.keys(set).length === 0) {
-		fail("invalid_step", "patch.set must map change keys to values.", ["set"]);
+		fail("invalid_step", `${kind}.set must map change keys to values.`, [
+			"set",
+		]);
 		return;
 	}
 	for (const [key, value] of Object.entries(set)) {
