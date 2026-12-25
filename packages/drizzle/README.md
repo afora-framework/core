@@ -99,7 +99,7 @@ await users.findPage({
 });
 ```
 
-`findCursor` works too: the provider reads by cursor (`capabilities.keyset`), turning the position into a keyset condition (`WHERE (name, id) > (...)`, written out with the null order and collation of `orderBy`) instead of an `OFFSET`, so a deep page costs the same as the first when the order keys are indexed.
+`findCursor` works too: the provider reads by cursor (`capabilities.keyset`), turning the position into a keyset condition (`WHERE (name, id) > (...)`, written out with the null order and collation of `orderBy`) instead of an `OFFSET`, so a deep page costs the same as the first when the order keys are indexed. A value of a cursor that Postgres refuses, which can happen for an entity with `upgrade` steps, is `InvalidRepositoryCursor` (400); inside a transaction it is the error of the database.
 
 A read with [`include`](../../docs/repositories.md#include) works too (`capabilities.groups`): the children of all the parents are one `SELECT`, with `ROW_NUMBER() OVER (PARTITION BY <parent> ORDER BY ...)` when it has a `limit`, and `GROUP BY` for a `count`. An index on the key of the parent serves both.
 
