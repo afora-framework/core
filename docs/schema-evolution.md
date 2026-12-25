@@ -89,6 +89,7 @@ Every other entity is read as before, at no cost: whether an entity needs this i
 Writes store the current shape (and `$v`), so the rows converge as they are written. Until then:
 
 - A query filters and orders on the stored rows: `where: { locale: "pt" }` does not match an old row that lacks `locale`, nor `where: { title }` one that still has `name`. Run the backfill before relying on such queries.
+- [`aggregate`](repositories.md#aggregate) adds up the stored rows: one that lacks a key with a `fill`, or still holds it under its old name, is left out of a sum, an average, a minimum, a maximum and a `countDistinct` of that key, and is in the group without a value when it is in `by`, with no error. Run `app.migrate({ mode: "apply" })` first.
 - Each read of an old row repeats the steps. On large lists, run the backfill.
 - `patch` brings a row up the same way when it stores, or asks for in `where`, a key with `renamedFrom`, before `where` is checked: the row may be rewritten though the patch then matches nothing. An entity with `upgrade` steps cannot have it.
 - `increment` of a key with `renamedFrom` reads the row first and, when it still holds the old key, writes it brought up (at the version read, for a versioned entity) before the provider adds the delta, so the delta adds to the old value instead of to 0. For an entity that is not `versioned`, a write of the same row between that read and that write can be lost. Once the backfill has rewritten the rows, none holds the old key and nothing is brought up here.

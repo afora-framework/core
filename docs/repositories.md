@@ -880,7 +880,7 @@ await Orders.aggregate({
 // [{ shop: "centro", paidAt: "2027-01-03", orders: 12, revenue: 184000, biggest: 39000 }, ...]
 ```
 
-It reads what `findMany` would: the tenant, soft deletion and expiry apply, and `where` takes every operator (`withDeleted` and `withExpired` too). The answer is a list of plain values, typed by `by` and `give`, in the order of its groups.
+It reads the rows `findMany` would: the tenant, soft deletion and expiry apply, and `where` takes every operator (`withDeleted` and `withExpired` too). It reads them as they are stored, where `findMany` brings an old row up to the current shape: a row that still has a key under its old name (`renamedFrom`), or lacks one with a `fill`, has no value for it here, so a sum leaves it out. After such a change run `app.migrate({ mode: "apply" })` before you rely on the numbers ([Schema evolution](schema-evolution.md#appmigrate)). The answer is a list of plain values, typed by `by` and `give`, in the order of its groups.
 
 | `give`                 | gives, of each group                                                                                          |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -894,11 +894,13 @@ It reads what `findMany` would: the tenant, soft deletion and expiry apply, and 
 
 **Money is never added across currencies.** For `ctx.money({ currency: ["BRL", "USD"] })`, a sum, an average, a minimum or a maximum is `{ amount, currency }`, and a group that holds two currencies throws `InvalidRepositoryQuery`. Group by the currency to have each: `by: [{ currency: "total" }]` gives it as `currency`.
 
-**Sums are exact.** The provider adds decimals and not floats, so 0.1 and 0.2 are 0.3. A sum of integers that a number does not hold exactly throws `InvalidRepositoryQuery`.
+**Sums are exact.** The provider adds decimals and not floats, so 0.1 and 0.2 are 0.3, over the values that are stored in the current shape. A sum of integers that a number does not hold exactly throws `InvalidRepositoryQuery`.
 
 **Missing values.** They count for nothing but `"count"`. The entities without a value for a key of `by` are a group of their own, the first, which lacks that key; and a sum, an average, a minimum or a maximum of no value is left out of its row.
 
-**Limits.** Past `maxGroups` groups, 1,000 by default and 10,000 at most, the query throws `InvalidRepositoryQuery`: what it gives is never cut. `by` takes up to 8 groups and `give` up to 32 values. A sensitive key is refused in both, and so is one that holds an entity: declare the key of its id to group by it.
+**Dates and times are compared as they are stored.** `min`, `max`, `countDistinct` and a group by a plain key read the text of a date-time, as [ranges](#ranges) do: two spellings of one instant are two values, so store them in UTC (`toISOString()`), as afora does. A group of one row gives the value of that row, so grouping by a key that tells rows apart shows each of them.
+
+**Limits.** Past `maxGroups` groups, 1,000 by default and 10,000 at most, the query throws `InvalidRepositoryQuery`: what it gives is never cut. It limits the answer, not what is read: narrow the `where` for that. `by` takes up to 8 groups and `give` up to 32 values. A sensitive key is refused in both, and so is one that holds an entity: declare the key of its id to group by it.
 
 It needs a provider with `capabilities.aggregates`: `inMemoryProvider` and `@afora/drizzle`, which sends one statement. Another one, as `@afora/dynamodb`, is refused when the repository is declared: keep the number in an entity that [`increment`](use-cases.md#counters) changes. A date stored in a form afora does not write may fall in the wrong period, as it may be left out of a [range](#ranges).
 
