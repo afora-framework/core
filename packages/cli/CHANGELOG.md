@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.5 — 2026-12-25
 
 - `afora add` and `afora explain`, experimental (#687).
 - `afora eject`, experimental (#688).

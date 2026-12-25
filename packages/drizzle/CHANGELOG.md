@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.5 — 2026-12-25
 
 - `aggregate`: `capabilities.aggregates` is `true`. One statement counts and adds up by group, by period of a time zone and by currency, with exact sums, on Postgres and SQLite (#663).
 - `patchMany`, `incrementMany` and `deleteMany`: `capabilities.many` is `true` for a database with transactions. The write is undone when more rows match than its limit (#664).

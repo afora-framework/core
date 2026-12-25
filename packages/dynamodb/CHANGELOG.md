@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.5 — 2026-12-25
 
 - `capabilities.operators` lists `gt`, `gte`, `lt` and `lte`: a range of the `orderBy` of the index that serves a query is a `BETWEEN` on the sort key of its GSI. Beside `id` or a unique key a range filters what they find. Anywhere else it is refused with `InvalidRepositoryQuery`, since it would read the whole partition (#659).
 - A range is read through a declared index ordered by its key, also when another index matches more keys by equality (#659).

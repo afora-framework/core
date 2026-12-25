@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.5 — 2026-12-25
 
 - Each template has a `Dockerfile` and a `.dockerignore`, `memory` and `dynamodb` a `Dockerfile.node`, with images that run as a user that is not root; `GET /health` and `GET /ready`; and ends on SIGTERM after the open requests. `drizzle` has `db:migrate` (#680).
 

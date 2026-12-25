@@ -1,6 +1,6 @@
 # Guarantees by provider
 
-afora states that a unique key holds, that a counter loses no call, that an event is not lost after a commit. This page says how each statement ends on each provider when many calls arrive at once, and when a process stops halfway. The tables are written by the run, not by hand.
+afora states that a unique key holds, that a counter loses no call, that an event sent through the outbox is not lost after a commit. This page says how each statement ends on each provider when many calls arrive at once, and when a process stops halfway. The tables are written by the run, not by hand. The column DynamoDB is DynamoDB Local, and SQLite is a database in memory with one connection.
 
 <!-- guarantees:start (bun run docs:guarantees writes this block) -->
 

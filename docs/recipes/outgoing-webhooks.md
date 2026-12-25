@@ -73,7 +73,7 @@ export class AddEndpoint extends useCaseOf({
 }) {
 	override async execute() {
 		const { id, secret } = await this.dependencies.endpoints.create({
-			url: this.input.url, // refused unless it is https: and public
+			url: this.input.url, // refused unless it is https: and not written as a private host
 			topics: ["orders/*"],
 		});
 		return { id, secret }; // the only time the shop sees the secret
