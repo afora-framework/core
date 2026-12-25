@@ -512,7 +512,10 @@ async function extendersStay(
 		}
 	}
 	if (partial) warn(`${root} has too many directories: not all were read.`);
-	else if (found.length === 0) say(`No spec under ${root} extends this one.`);
+	else if (found.length === 0)
+		say(
+			`No afora.json found under ${root} extends this one (linked directories are not read).`,
+		);
 	const stay = found.every(({ changes }) => changes.length === 0);
 	if (!stay) {
 		warn(

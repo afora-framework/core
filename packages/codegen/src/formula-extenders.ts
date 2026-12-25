@@ -4,8 +4,9 @@
  * so each is compared before the file changes.
  */
 import { existsSync } from "node:fs";
-import { readdir, readFile, realpath } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
+import { isInside } from "./boundary";
 import { checkSpec } from "./check";
 import { diffApi } from "./diff";
 import { sameButOrigins } from "./formula-eject";
@@ -35,7 +36,7 @@ const SPEC = "afora.json";
 const SKIPPED = ["node_modules", "dist", "build", "coverage"];
 const MOST_DIRECTORIES = 10_000;
 
-/** The repository or the workspace `dir` is in, else `dir`. */
+/** The repository or the workspace `dir` is in, else the current directory when it holds `dir`, else `dir`. */
 async function projectRootOf(dir: string): Promise<string> {
 	let workspace: string | undefined;
 	for (let at = dir; ; at = dirname(at)) {
@@ -50,34 +51,41 @@ async function projectRootOf(dir: string): Promise<string> {
 		) {
 			workspace = at;
 		}
-		if (dirname(at) === at) return workspace ?? dir;
+		if (dirname(at) === at) {
+			if (workspace !== undefined) return workspace;
+			const current = await realpath(process.cwd());
+			return isInside(current, dir) ? current : dir;
+		}
 	}
 }
 
-/** The spec files under `root`; links are not followed. */
+/** The spec files under `root`, one that is a link by its real path; a linked directory is not read. */
 async function specsUnder(
 	root: string,
 ): Promise<{ files: string[]; partial: boolean }> {
-	const files: string[] = [];
+	const files = new Set<string>();
 	const queue = [root];
 	let read = 0;
 	for (let dir = queue.shift(); dir !== undefined; dir = queue.shift()) {
 		read += 1;
-		if (read > MOST_DIRECTORIES) return { files, partial: true };
+		if (read > MOST_DIRECTORIES)
+			return { files: [...files].sort(), partial: true };
 		const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
 		for (const entry of entries) {
-			if (entry.isFile() && entry.name === SPEC) {
-				files.push(join(dir, entry.name));
+			const path = join(dir, entry.name);
+			if (entry.name === SPEC && (entry.isFile() || entry.isSymbolicLink())) {
+				const real = await realpath(path).catch(() => undefined);
+				if (real !== undefined && (await stat(real)).isFile()) files.add(real);
 			} else if (
 				entry.isDirectory() &&
 				!entry.name.startsWith(".") &&
 				!SKIPPED.includes(entry.name)
 			) {
-				queue.push(join(dir, entry.name));
+				queue.push(path);
 			}
 		}
 	}
-	return { files: files.sort(), partial: false };
+	return { files: [...files].sort(), partial: false };
 }
 
 /** The specs under the project of `file` that extend it, at any depth, compared with `next` in its place. */
@@ -119,7 +127,7 @@ export async function extendersOf(
 
 	const found: Extender[] = [];
 	for (const path of files) {
-		if ((await realpath(path)) === changed) continue;
+		if (path === changed) continue;
 		const shown = relative(dirname(changed), path);
 		const unread = (why: string) =>
 			found.push({ path: shown, changes: [], unread: why.replace(/\.$/, "") });

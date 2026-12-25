@@ -5,6 +5,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -387,12 +388,92 @@ describe("afora eject", () => {
 		const { text } = await run(ejectOwner(spec.file), { confirm: asked });
 		expect(asked).toHaveBeenCalledTimes(1);
 		expect(text).toMatch(LOST);
-		expect(text).toContain("No spec under");
+		expect(text).toMatch(
+			/No afora\.json found under .* extends this one \(linked directories are not read\)/,
+		);
 		expect(text.search(LOST)).toBeLessThan(text.indexOf("Nothing was written"));
 		expect(
 			(await run(args(written(specWith(["publishable"])).file, "--dry"))).text,
 		).toContain('from "publishable": publish; unpublish');
 	});
+
+	/** Serves the items of the spec at `reference` without a word on their owner. */
+	const counter = (reference: string) =>
+		JSON.stringify({
+			version: 1,
+			name: "counter",
+			extends: [reference],
+			commands: {
+				Counter: {
+					resources: {
+						Items: {
+							path: "/counter",
+							actions: ["update"],
+							access: { update: signed },
+						},
+					},
+				},
+			},
+		});
+
+	test("a spec that extends it through a linked file is compared (#688)", async () => {
+		const spec = written(owned());
+		mkdirSync(join(spec.dir, "shared"));
+		mkdirSync(join(spec.dir, "linked"));
+		writeFileSync(
+			join(spec.dir, "shared/counter.json"),
+			counter("../afora.json"),
+		);
+		symlinkSync(
+			join(spec.dir, "shared/counter.json"),
+			join(spec.dir, "linked/afora.json"),
+		);
+		// One that leads nowhere is passed over.
+		mkdirSync(join(spec.dir, "broken"));
+		symlinkSync(
+			join(spec.dir, "none.json"),
+			join(spec.dir, "broken/afora.json"),
+		);
+		const { code, text } = await run(ejectOwner(spec.file, "--yes"));
+		expect(code).toBe(1);
+		expect(text).toContain("shared/counter.json would not stay the same");
+	});
+
+	test("with no repository nor workspace, the current directory is read when it holds the spec (#688)", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "afora-eject-"));
+		folders.push(dir);
+		for (const name of ["desk", "counter"]) mkdirSync(join(dir, name));
+		writeFileSync(join(dir, "desk/afora.json"), JSON.stringify(owned()));
+		writeFileSync(
+			join(dir, "counter/afora.json"),
+			counter("../desk/afora.json"),
+		);
+		const from = async (cwd: string) => {
+			const child = Bun.spawn(
+				[
+					process.execPath,
+					new URL("../src/cli.ts", import.meta.url).pathname,
+					...ejectOwner(join(dir, "desk/afora.json"), "--dry"),
+					"--no-discover",
+				],
+				{ cwd, stdout: "pipe", stderr: "pipe" },
+			);
+			const [code, out, err] = await Promise.all([
+				child.exited,
+				new Response(child.stdout).text(),
+				new Response(child.stderr).text(),
+			]);
+			return { code, text: out + err };
+		};
+		const held = await from(dir);
+		expect(held.text).toContain(
+			"../counter/afora.json would not stay the same",
+		);
+		expect(held.code).toBe(1);
+		const beside = await from(join(dir, "counter"));
+		expect(beside.text).toContain("No afora.json found under");
+		expect(beside.code).toBe(0);
+	}, 60_000);
 
 	test("used wrongly is 2 (#688)", async () => {
 		expect((await run(["eject", "publishable"])).code).toBe(2);
