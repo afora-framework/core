@@ -20,6 +20,7 @@ import {
 	inMemoryProvider,
 	repositoryOf,
 	resourceOf,
+	StdUseCases,
 	UseCaseEntityNotFound,
 } from "../../index";
 import type { StdFormulasByName } from "./index";
@@ -400,9 +401,7 @@ describe("ownable", () => {
 			provider,
 			actions: ["findMany"],
 		});
-		await expect(Broken.findMany()).rejects.toThrow(
-			InvalidRepositoryData,
-		);
+		await expect(Broken.findMany()).rejects.toThrow(InvalidRepositoryData);
 		const system = "0190a000-0000-7000-8000-000000000000";
 		class Upgraded extends entityOf(Fields, {
 			name: "Note",
@@ -468,6 +467,42 @@ describe("ownable", () => {
 				}),
 			}),
 		).not.toThrow();
+	});
+
+	test("the same owner said in another way is the same (#655)", () => {
+		const serve = (owner: { key?: "ownerId"; context: string }) => () =>
+			commandOf({
+				name: "Desk",
+				useCases: (ctx) => ({
+					publish: ctx.publish(notesOf(), {
+						owner: owner as { context: "userId" },
+						access: open,
+					}),
+				}),
+			});
+		expect(serve({ context: "userId", key: "ownerId" })).not.toThrow();
+		// Public by its author, whose server says who calls.
+		expect(serve({ context: "userId" })).not.toThrow();
+		expect(serve({ context: "teamId" })).toThrow(/ownable/);
+	});
+
+	test("values never gives the owner that owner fills (#655)", () => {
+		const Notes = notesOf();
+		const make = (values: object) => () =>
+			commandOf({
+				name: "Desk",
+				useCases: (ctx) => ({
+					create: ctx.create(Notes, {
+						owner: { context: "userId" },
+						access: signed,
+						values: values as Record<never, never>,
+					}),
+				}),
+			});
+		expect(make({ ownerId: "0190a000-0000-7000-8000-000000000001" })).toThrow(
+			/"ownerId" is the owner key/,
+		);
+		expect(make({ title: "Untitled" })).not.toThrow();
 	});
 
 	test("an API key is made and revoked only for its owner (#655)", () => {
@@ -733,6 +768,44 @@ describe("authenticatable", () => {
 			}
 		},
 	);
+
+	test("each part names the option it comes from (#687)", () => {
+		const { useCases } = applicationOf({
+			name: "app",
+			entities: { Person },
+			repositories: { People },
+			commands: {
+				Accounts: commandOf({
+					name: "Accounts",
+					useCases: resourceOf(People, {
+						path: "/people",
+						actions: [],
+						access,
+					}),
+				}),
+			},
+		}).describe();
+		const optionOf = (name: string) =>
+			(useCases as Record<string, { origin?: { option?: string } }>)[name]
+				?.origin?.option;
+		expect(optionOf("LoginPerson")).toBe("token");
+		expect(optionOf("RefreshPerson")).toBe("token");
+		expect(useCases.LogoutPerson?.origin).toEqual({
+			formula: "authenticatable",
+			version: "1.0.0",
+		});
+	});
+
+	test("what no one may call is told at once, every use case of it (#687)", () => {
+		try {
+			resourceOf(People, { path: "/people", actions: [] })(StdUseCases.context);
+			expect.unreachable();
+		} catch (error) {
+			expect((error as { details: unknown }).details).toMatchObject({
+				withoutAccess: ["register", "login", "refresh", "logout"],
+			});
+		}
+	});
 
 	test("nobody may call what the resource gives no access to (#655)", () => {
 		expect(() =>

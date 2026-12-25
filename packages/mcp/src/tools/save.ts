@@ -1,8 +1,10 @@
 import { repairSpec, type Spec, type SpecIssue } from "@afora/codegen";
 import { ToolError } from "../extract";
+import { formulasTold } from "../formula-told";
 import { guaranteesOf, guaranteesTold } from "../guarantees";
 import { receiptOf } from "../receipt";
 import {
+	catalogsOf,
 	dependentIssues,
 	dependentsOf,
 	type Project,
@@ -124,6 +126,8 @@ interface SaveOptions {
 	readonly before?: Spec;
 	/** The lines of `guarantees.lost` the caller means to lose; without it, a loss is only reported. */
 	readonly accept?: readonly string[];
+	/** Only answers what the write would be. */
+	readonly dry?: boolean;
 }
 
 /**
@@ -136,10 +140,21 @@ export async function saveIfValid(
 	file: SpecFile,
 	spec: Spec,
 	extra: Json = {},
-	{ before, accept }: SaveOptions = {},
+	{ before, accept, dry = false }: SaveOptions = {},
 ) {
 	let checked = await validateInProject(project, spec, file);
 	const given = checked;
+	const old =
+		before === undefined
+			? undefined
+			: await validateInProject(project, before, file);
+	const { options } = await catalogsOf(project);
+	const told = (after: Spec) =>
+		formulasTold(
+			before && old && { spec: before, extended: old.extended },
+			{ spec: after, extended: checked.extended },
+			options,
+		);
 	let toWrite = spec;
 	let repaired: readonly SpecIssue[] = [];
 	if (checked.issues.length > 0) {
@@ -159,16 +174,13 @@ export async function saveIfValid(
 						? ' Leave those whose `fix` is "safe": the next write applies it.'
 						: ""
 				}`,
+				...told(repair.spec),
 				...extra,
 			};
 		}
 		toWrite = repair.spec;
 		repaired = repair.repaired;
 	}
-	const old =
-		before === undefined
-			? undefined
-			: await validateInProject(project, before, file);
 	const guarantees = guaranteesOf(
 		old && { spec: old.complete, extended: old.extended },
 		{ spec: checked.complete, extended: checked.extended },
@@ -185,6 +197,17 @@ export async function saveIfValid(
 			...extra,
 		};
 	}
+	if (dry) {
+		return {
+			written: false,
+			...checkedResult([], checked),
+			...told(toWrite),
+			...(repaired.length > 0 ? { repaired } : {}),
+			guarantees: guaranteesTold(guarantees),
+			hint: "Nothing was written: send it again without `dry` to write it.",
+			...extra,
+		};
+	}
 	await writeSpec(project, toWrite, file);
 	// The change is the extended spec's own valid state: it is written, and
 	// what it breaks in the specs that extend it is reported.
@@ -195,6 +218,7 @@ export async function saveIfValid(
 		...checkedResult(broken, checked),
 		...(broken.length > 0 ? { note: brokenNote(file) } : {}),
 		...(repaired.length > 0 ? { repaired } : {}),
+		...told(toWrite),
 		guarantees: guaranteesTold(guarantees),
 		...extra,
 		...writtenName(extra, repaired),
