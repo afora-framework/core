@@ -12,6 +12,7 @@ import {
 	specSchema,
 	validateSpec,
 } from "../src";
+import { fetchDocument } from "../src/remote-fetch";
 import { servedContracts } from "./contracts-fixture";
 import { BIOME, makeProject, removeProject, run } from "./project";
 
@@ -41,11 +42,14 @@ const contracts = servedContracts({ contracts: { access: "all" } });
 const hits: string[] = [];
 /** What the server answers at a path, when not a fixed route below. */
 const answers = new Map<string, unknown>();
+/** The `accept-encoding` of each request. */
+const asked: (string | null)[] = [];
 const server = Bun.serve({
 	port: 0,
 	async fetch(request): Promise<Response> {
 		const { pathname } = new URL(request.url);
 		hits.push(pathname);
+		asked.push(request.headers.get("accept-encoding"));
 		if (pathname === "/same-origin") {
 			return new Response(null, {
 				status: 302,
@@ -70,6 +74,11 @@ const server = Bun.serve({
 		if (pathname === "/large") {
 			return new Response(" ".repeat(10_000), {
 				headers: { "content-type": "application/json" },
+			});
+		}
+		if (pathname === "/encoded") {
+			return new Response(Bun.gzipSync(JSON.stringify(contracts)), {
+				headers: { "content-encoding": "gzip" },
 			});
 		}
 		if (pathname === "/slow") {
@@ -526,6 +535,17 @@ describe("remotes: refusals (#315)", () => {
 			nothingWritten(dir);
 		});
 	}
+
+	test("SEC-117: a document is asked for without encoding, and an encoded one is not read", async () => {
+		const limits = { maxBytes: 1_000_000, timeout: 5_000 };
+		expect(await fetchDocument(urlOf("/.afora/contracts"), limits)).toEqual({
+			text: JSON.stringify(contracts),
+		});
+		expect(asked.at(-1)).toBe("identity");
+		expect(await fetchDocument(urlOf("/encoded"), limits)).toEqual({
+			reason: expect.stringContaining("answered with an encoded body"),
+		});
+	});
 
 	test("a local document outside the project, or through a link out of it, is not read (#315)", async () => {
 		const dir = await shop("./notes.json");

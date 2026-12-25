@@ -290,7 +290,7 @@ test("outgoing webhooks: each shop gets its own orders, signed with its own secr
 	}
 	const { item: order } = await app.commands.Shop.run(
 		"place",
-		{ shopId: "ana", item: "pen", note: "for a friend" },
+		{ item: "pen", note: "for a friend" },
 		of("ana"),
 	);
 	await app.deliveries.drain();
@@ -309,4 +309,30 @@ test("outgoing webhooks: each shop gets its own orders, signed with its own secr
 		);
 	expect(await check("ana")).toBeUndefined();
 	expect(await check("bia")).toBe("mismatch");
+});
+
+test("SEC-118: outgoing webhooks: the shop of an order is that of who calls", async () => {
+	const sent: string[] = [];
+	const app = webhooksWith((async (url: string) => {
+		sent.push(url);
+		return new Response(null, { status: 204 });
+	}) as unknown as typeof fetch);
+	const of = (shopId: string) => ({ context: { shopId } });
+	for (const shopId of ["ana", "bia"]) {
+		await app.commands.Shop.run(
+			"addEndpoint",
+			{ url: `https://${shopId}.example.com/hooks` },
+			of(shopId),
+		);
+	}
+	const order = { item: "pen", note: "for a friend" };
+	await app.commands.Shop.run(
+		"place",
+		{ ...order, shopId: "ana" } as typeof order,
+		of("bia"),
+	).catch(() => {});
+	await app.commands.Shop.run("place", order, of("bia"));
+	await app.deliveries.drain();
+
+	expect(new Set(sent)).toEqual(new Set(["https://bia.example.com/hooks"]));
 });
