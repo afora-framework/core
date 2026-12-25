@@ -20,6 +20,7 @@ import {
 	Serial,
 	TenantMismatch,
 } from "../index";
+import { aggregateCases } from "./aggregate-contract";
 import { patchCases } from "./patch-contract";
 import { choiceCases, rangeCases } from "./query-contract";
 import { textCases } from "./text-contract";
@@ -1140,6 +1141,7 @@ export function providerContract(
 			rangeCases(kit);
 			choiceCases(kit);
 			textCases(kit);
+			aggregateCases(kit);
 		});
 
 		const withTransactions = async () => {
