@@ -10,8 +10,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import {
+	apiDiffFails,
 	confinePath,
 	deriveSpec,
+	diffApi,
 	generate,
 	loadSpec,
 	projectBoundaryIssues,
@@ -882,5 +884,258 @@ describe("SEC-104: a view of records nested many times over", () => {
 		expect(read("string")).toEqual([]);
 		expect(JSON.stringify(read("password"))).toContain("a.a.a.a");
 		expect(performance.now() - started).toBeLessThan(3_000);
+	});
+});
+
+// What `afora diff` has to tell of two versions of one application.
+
+/** A spec edited as data. */
+// biome-ignore lint/suspicious/noExplicitAny: specs are edited as data
+type Edited = any;
+
+function shop(): Edited {
+	return {
+		version: 1,
+		name: "shop",
+		entities: {
+			Post: {
+				fields: { title: "string", status: "string", ownerId: "string" },
+				change: ["status"],
+				events: { emits: ["Published"] },
+			},
+		},
+		exceptions: {
+			NotYours: { layer: "application", message: "not yours" },
+		},
+		repositories: {
+			Posts: { entity: "Post", actions: ["findById", "update"] },
+		},
+		useCases: {
+			Read: {
+				access: { scopes: ["posts:read"] },
+				input: { fields: { id: "string" } },
+				context: { fields: { role: "string" } },
+				response: {
+					fields: {
+						status: "string",
+						title: { type: "string", optional: true },
+					},
+				},
+				dependencies: { posts: "Posts" },
+				errors: ["NotYours"],
+				implementation: {
+					steps: [
+						{ find: "posts.findById", args: ["$input.id"], as: "post" },
+						{ ensure: "exists", value: "$post", error: "NotYours" },
+						{
+							when: { eq: ["$context.role", "admin"] },
+							return: { status: "$post.status", title: "$post.title" },
+						},
+						{ return: { status: "$post.status" } },
+					],
+				},
+			},
+		},
+		commands: {
+			Blog: {
+				context: { fields: { role: "string" } },
+				useCases: { read: "Read" },
+			},
+		},
+		outputs: {
+			Api: {
+				commands: ["Blog"],
+				pipe: [{ sink: "openapi", options: { title: "shop", version: "1" } }],
+			},
+		},
+	};
+}
+
+const compared = (
+	both: (spec: Edited) => void,
+	edit: (spec: Edited) => void,
+) => {
+	const before = shop();
+	both(before);
+	const after = structuredClone(before);
+	edit(after);
+	for (const spec of [before, after]) expect(validateSpec(spec)).toEqual([]);
+	return diffApi({ value: before }, { value: after });
+};
+
+const nothing = () => {};
+
+describe("SEC-114: a step that returns early is compared whole", () => {
+	const steps = (spec: Edited) => spec.useCases.Read.implementation.steps;
+
+	test.each([
+		["another condition", { ne: ["$context.role", "admin"] }],
+		["a condition that never holds", { eq: ["$context.role", "nobody"] }],
+	])("SEC-114: %s on a return is told", (_, when) => {
+		const diff = compared(nothing, (spec) => {
+			steps(spec)[2].when = when;
+		});
+		expect(apiDiffFails(diff, "weaker")).toBe(true);
+	});
+
+	test("SEC-114: a return with a condition that gives less is told", () => {
+		const diff = compared(nothing, (spec) => {
+			delete steps(spec)[2].return.title;
+		});
+		expect(apiDiffFails(diff, "weaker")).toBe(true);
+	});
+
+	test("a return with no condition may give less", () => {
+		const diff = compared(
+			(spec) => {
+				steps(spec)[3].return.title = "$post.title";
+			},
+			(spec) => {
+				delete steps(spec)[3].return.title;
+			},
+		);
+		expect(diff.changes.map(({ effect }) => effect)).toEqual(["neutral"]);
+	});
+});
+
+describe("SEC-115: a response that differs is told", () => {
+	const described = (schema: unknown) => ({
+		value: {
+			useCases: {
+				Read: {
+					access: { scopes: ["a"] },
+					response: {
+						profile: { kind: "property", name: "profile", schema },
+					},
+				},
+			},
+			commands: { C: { operations: { read: { ref: "Read" } } } },
+		},
+	});
+	const holds = (properties: Record<string, unknown>) => ({
+		type: "object",
+		properties,
+	});
+
+	test("SEC-115: a property of describe() that holds more", () => {
+		const diff = diffApi(
+			described(holds({ name: { type: "string" } })),
+			described(
+				holds({ name: { type: "string" }, document: { type: "string" } }),
+			),
+		);
+		expect(apiDiffFails(diff, "weaker")).toBe(true);
+	});
+
+	test("SEC-115: an enum of describe() that gained a value", () => {
+		const diff = diffApi(
+			described({ enum: ["draft"] }),
+			described({ enum: ["draft", "hidden"] }),
+		);
+		expect(apiDiffFails(diff, "weaker")).toBe(true);
+	});
+
+	test.each([
+		["became optional", { type: "string", optional: true }],
+		["takes null", { type: "string", clearable: true }],
+		["holds any value", "json"],
+	])("SEC-115: a response field of a spec that %s", (_, field) => {
+		const diff = compared(nothing, (spec) => {
+			spec.useCases.Read.response.fields.status = field;
+		});
+		expect(apiDiffFails(diff, "weaker")).toBe(true);
+	});
+
+	test("SEC-115: a response field of a spec that became required", () => {
+		const diff = compared(
+			(spec) => {
+				spec.useCases.Read.implementation.steps[3].return.title = "$post.title";
+			},
+			(spec) => {
+				spec.useCases.Read.response.fields.title = "string";
+			},
+		);
+		expect(diff.changes.length).toBeGreaterThan(0);
+	});
+});
+
+describe("SEC-116: what a new operation reaches without calling it", () => {
+	const purge = (spec: Edited) => {
+		spec.delivery = {};
+		spec.commands.Blog.transaction = true;
+		spec.useCases.Purge = {
+			input: { fields: { id: "string" } },
+			response: { fields: { ok: "string" } },
+			implementation: { steps: [{ return: { ok: "$input.id" } }] },
+		};
+		spec.commands.Tasks = { useCases: { purge: "Purge" } };
+	};
+	const asks = (spec: Edited, steps: unknown[]) => {
+		spec.useCases.Ask = {
+			access: { scopes: ["posts:read"] },
+			input: { fields: { id: "string" } },
+			response: { fields: { ok: "string" } },
+			dependencies: { posts: "Posts" },
+			errors: ["NotYours"],
+			implementation: { steps: [...steps, { return: { ok: "$input.id" } }] },
+		};
+		spec.commands.Blog.useCases.ask = "Ask";
+	};
+
+	test.each([["Tasks.purge"], ["Purge"]])(
+		"SEC-116: a job that runs %s, enqueued by a new operation",
+		(run) => {
+			const diff = compared(
+				(spec) => {
+					purge(spec);
+					spec.jobs = { PurgeJob: { run } };
+				},
+				(spec) =>
+					asks(spec, [{ enqueue: "PurgeJob", input: { id: "$input.id" } }]),
+			);
+			expect(apiDiffFails(diff, "weaker")).toBe(true);
+		},
+	);
+
+	test("SEC-116: a subscription to an event that a new operation raises", () => {
+		const diff = compared(
+			(spec) => {
+				purge(spec);
+				spec.subscriptions = {
+					Told: {
+						on: "Post.Published",
+						run: "Tasks.purge",
+						input: { id: "$event.id" },
+					},
+				};
+			},
+			(spec) =>
+				asks(spec, [
+					{ find: "posts.findById", args: ["$input.id"], as: "post" },
+					{ ensure: "exists", value: "$post", error: "NotYours" },
+					{ update: "posts", value: "$post" },
+				]),
+		);
+		expect(apiDiffFails(diff, "weaker")).toBe(true);
+	});
+
+	test("a new operation that only reads raises nothing", () => {
+		const diff = compared(
+			(spec) => {
+				purge(spec);
+				spec.subscriptions = {
+					Told: {
+						on: "Post.Published",
+						run: "Tasks.purge",
+						input: { id: "$event.id" },
+					},
+				};
+			},
+			(spec) =>
+				asks(spec, [
+					{ find: "posts.findById", args: ["$input.id"], as: "post" },
+				]),
+		);
+		expect(apiDiffFails(diff, "weaker")).toBe(false);
 	});
 });
