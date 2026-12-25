@@ -92,6 +92,7 @@
 					"path": "docs/guarantees.md",
 					"type": "guide"
 				},
+				{ "title": "Known limits", "path": "docs/limits.md", "type": "reference" },
 				{
 					"title": "Writing a package",
 					"path": "docs/writing-a-package.md",
