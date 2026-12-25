@@ -703,6 +703,16 @@ describe("changeEmail", () => {
 		});
 	}
 
+	test("an account deleted while the link is used is refused as any other (#691)", async () => {
+		for (const update of [false, true]) {
+			const built = build({ update });
+			const { id } = await built.signUp("ana@x.dev");
+			const token = await built.askChange(id, "eva@x.dev");
+			built.between.write = () => built.App.repositories.Users.delete(id);
+			expect(await built.finish(token)).toBe(REFUSED);
+		}
+	});
+
 	test("a password or an address that changed since cancels it (#667)", async () => {
 		for (const change of [
 			async ({ App, access, context, sentBy, tokenOf }: Built) => {

@@ -53,6 +53,7 @@ import {
 	Secret,
 	timeOf,
 } from "./sent-link";
+import { isNotFound } from "./session-store";
 import {
 	checkOptions,
 	distinct,
@@ -534,8 +535,8 @@ export const emailVerifyFinish = useCasePluginOf<
 				});
 				if (written) return true;
 			} catch (error) {
-				// Another account took the address meanwhile: this one keeps its own.
-				if (isTaken(error)) return false;
+				// Another account took the address meanwhile, or this one is gone.
+				if (isTaken(error) || isNotFound(error)) return false;
 				if (!isConflict(error)) throw error;
 			}
 			return tries > 1 && write(link, accounts, tries - 1);
