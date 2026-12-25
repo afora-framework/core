@@ -268,6 +268,16 @@ export type {
 	AggregateRow,
 	AggregateValue,
 } from "./core/repository/types/aggregate.interface";
+// promote when: the writes over many rows went one minor release without a change.
+export type {
+	RepositoryDeleteMany,
+	RepositoryIncrementMany,
+	RepositoryIncrementManyOptions,
+	RepositoryManyOptions,
+	RepositoryManyResult,
+	RepositoryPatchMany,
+	RepositoryPatchManyOptions,
+} from "./core/repository/types/many.interface";
 // The interface holding each generated repository method: name the repository
 // with `RepositoryOf<typeof Entity, [...]>` instead. The values these methods
 // take and give (`RepositoryPage`, `RepositoryCursorQuery`...) stay stable.

@@ -17,6 +17,7 @@ import type { StepHost } from "./host";
 import { includeOptionsOf, lacksIncludes } from "./includes";
 import { isStepOf } from "./kind";
 import type { StepOutput, StepPosition } from "./list";
+import { manyKindOf, runManyStep } from "./many";
 import { runPatchStep } from "./patch";
 import type { StepExpression } from "./types/expression.interface";
 import { resolvedArgs, type WhereResolver } from "./where";
@@ -233,6 +234,10 @@ export async function runStep(
 
 	if (Object.hasOwn(step, "patch")) {
 		return { result: await runPatchStep(step, dependencies, resolver) };
+	}
+	const many = manyKindOf(step);
+	if (many !== undefined) {
+		return { result: await runManyStep(many, step, dependencies, resolver) };
 	}
 	if (Object.hasOwn(step, "find")) {
 		const [repository, action] = (step.find as string).split(".") as [

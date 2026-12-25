@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `aggregate`: `capabilities.aggregates` is `true`. One statement counts and adds up by group, by period of a time zone and by currency, with exact sums, on Postgres and SQLite (#663).
+- `patchMany`, `incrementMany` and `deleteMany`: `capabilities.many` is `true` for a database with transactions. The write is undone when more rows match than its limit (#664).
 - Postgres: calls of `increment` with `create` that make the same row at once are all counted when the entity has another unique key too. Some were refused with `RepositoryUniqueViolation` before. Such a call sends an `UPDATE` first, which is all a counter that exists needs, then an `INSERT ... ON CONFLICT DO NOTHING`, then the upsert. On a table with a `DEFERRABLE` unique constraint, written by hand, Postgres refuses that insert: create the row before the `increment` (#691).
 - `capabilities.operators` lists `gt`, `gte`, `lt` and `lte`: a range in a `where` is a comparison in SQL, on Postgres and SQLite. Texts compare by code point (`COLLATE "C"` on Postgres, `BINARY` on SQLite), whatever the collation of the column (#659).
 - `or` and `not` in a `where` are an `OR` and a `NOT` in SQL, with the condition of a tenant beside the `OR` (#661).

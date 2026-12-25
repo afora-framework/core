@@ -1640,7 +1640,7 @@
 							"items": {
 								"type": "string"
 							},
-							"description": "Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), count, aggregate (counts and sums by group)."
+							"description": "Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), patchMany, incrementMany and deleteMany (every row that matches, up to a limit), count, aggregate (counts and sums by group)."
 						},
 						"provider": {
 							"anyOf": [
@@ -3991,6 +3991,134 @@
 								"^.*$": {}
 							},
 							"description": "What the stored entity must hold: a value, { in } or null (none). No match: nothing written, as is undefined."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["patchMany", "where", "set", "limit"],
+					"properties": {
+						"patchMany": {
+							"type": "string",
+							"description": "Experimental: a patch of every row that matches, all or none."
+						},
+						"where": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"minProperties": 1,
+							"description": "Which rows, as in findMany, with its keys written out."
+						},
+						"set": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"minProperties": 1
+						},
+						"limit": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 10000,
+							"description": "When more match, none is written."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["incrementMany", "where", "by", "limit"],
+					"properties": {
+						"incrementMany": {
+							"type": "string",
+							"description": "Experimental: an increment of every row that matches."
+						},
+						"where": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"minProperties": 1,
+							"description": "Which rows, as in findMany, with its keys written out."
+						},
+						"by": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"minProperties": 1
+						},
+						"limit": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 10000,
+							"description": "When more match, none is written."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["deleteMany", "where", "limit"],
+					"properties": {
+						"deleteMany": {
+							"type": "string",
+							"description": "Experimental: deletes every row that matches."
+						},
+						"where": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"minProperties": 1,
+							"description": "Which rows, as in findMany, with its keys written out."
+						},
+						"limit": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 10000,
+							"description": "When more match, none is written."
 						},
 						"as": {
 							"type": "string",

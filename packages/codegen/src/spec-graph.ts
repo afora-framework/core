@@ -19,6 +19,7 @@ import {
 } from "./graph";
 import { includesOfStep } from "./include";
 import { jobDependencyOf } from "./jobs";
+import { MANY_KINDS } from "./many-kinds";
 import { type Field, parseField, parseFields } from "./model";
 import { everyStepOf, isStepOf } from "./nested-steps";
 import { type Decl, type Scope, scopeOf } from "./scope";
@@ -206,7 +207,15 @@ function usesOfUseCase(decl: Decl, scope: Scope): string[] {
 			...includesOfStep(step).map(
 				({ action }) => `repositoryActions.${action}`,
 			),
-			...["create", "update", "delete", "restore", "increment", "patch"]
+			...[
+				"create",
+				"update",
+				"delete",
+				"restore",
+				"increment",
+				"patch",
+				...MANY_KINDS,
+			]
 				.filter((kind) => isStepOf(step, kind))
 				.map((kind) => `repositoryActions.${kind}`),
 			...core(step.error),

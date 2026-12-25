@@ -26,6 +26,8 @@ import { checkIdempotency } from "./idempotency";
 import { numericChangeKeysOf } from "./increment";
 import { checkJobs } from "./jobs";
 import { keeperOf } from "./kept-keys";
+import { isManyKind } from "./many-kinds";
+import { checkManyAction } from "./many-step";
 import {
 	checkEnum,
 	checkFile,
@@ -89,6 +91,7 @@ import {
 import { checkSubscriptions } from "./subscriptions";
 import { checkTeams } from "./team";
 import { checkRepositoryText, startsWithProblem } from "./text";
+import { uniqueKeysOf } from "./unique-keys";
 import { urlOptionProblem } from "./url-options";
 import { checkException, checkUseCase, type InlineChecker } from "./use-case";
 import {
@@ -572,25 +575,6 @@ function keysOf(decl: Decl): string[] {
 		...Object.keys(fields),
 		...pluginKeysOf(decl.spec),
 	];
-}
-
-/** The unique keys of an entity: `id`, `unique`, unique properties and unique keys of plugins. */
-function uniqueKeysOf(decl: Decl, scope: Scope): Set<string> {
-	const unique = new Set<string>(["id"]);
-	if (Array.isArray(decl.spec.unique)) {
-		for (const key of decl.spec.unique)
-			if (typeof key === "string") unique.add(key);
-	}
-	for (const [key, field] of Object.entries(fieldsOfDecl(decl) ?? {})) {
-		if (flagOf(field, "unique", scope)) unique.add(key);
-	}
-	if (Array.isArray(decl.spec.plugins)) {
-		for (const name of decl.spec.plugins) {
-			const plugin = typeof name === "string" ? recordPlugin(name) : undefined;
-			for (const key of plugin?.unique ?? []) unique.add(key);
-		}
-	}
-	return unique;
 }
 
 function checkStringList(
@@ -1355,6 +1339,10 @@ function checkRepository(
 						'"restore" needs "deletion": "soft" on the repository.',
 					),
 				);
+				continue;
+			}
+			if (isManyKind(action)) {
+				checkManyAction(action, decl, target, scope, here, issues);
 				continue;
 			}
 			if (action === "patch") {

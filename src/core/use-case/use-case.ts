@@ -69,6 +69,7 @@ import {
 import { keepIncludeView } from "../repository/include";
 import { keepKeyReader } from "../repository/key-reader";
 import { isHeld } from "../repository/lock";
+import { MANY_ACTIONS } from "../repository/many";
 import { AbstractRepository, isRepository } from "../repository/repository";
 import {
 	actionGetters,
@@ -625,6 +626,7 @@ const WRITES = new Set([
 	"restore",
 	"increment",
 	"patch",
+	...Object.keys(MANY_ACTIONS),
 ]);
 
 /**

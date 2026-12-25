@@ -116,6 +116,10 @@ const READING_STEPS = [
 	"cases",
 	"each",
 	"try",
+	// An entity with events has none of these.
+	"patchMany",
+	"incrementMany",
+	"deleteMany",
 ];
 /** The actions of a repository that write: one with none of them raises no event. */
 const WRITING_ACTIONS = [

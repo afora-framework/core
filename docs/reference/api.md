@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 673 exports.
+Tier: stable. 674 exports.
 
 ### Access
 
@@ -1689,7 +1689,8 @@ A method of a repository got a value that is not an entity of it.
 *const* · tier: stable · `import { InvalidRepositoryIncrement } from "@afora/core"`
 
 `increment` got deltas it cannot apply: a key that is not a number in the
-`change` list of the entity, or a value that is not a finite number. Its
+`change` list of the entity, or a value that is not a finite number; or
+`incrementMany` would take an entity out of the bounds of a key. Its
 `issues` name each, so an output answers it as invalid input.
 
 ### InvalidRepositoryPatch
@@ -2715,6 +2716,13 @@ can take the repository as a parameter without restating its actions.
 *const* · tier: stable · `import { RepositoryIsFrozen } from "@afora/core"`
 
 A method of a repository was assigned or redefined, as `spyOn` does.
+
+### RepositoryLimitExceeded
+
+*const* · tier: stable · `import { RepositoryLimitExceeded } from "@afora/core"`
+
+`patchMany`, `incrementMany` or `deleteMany` found more entities than its
+`limit`, so it wrote none. `source` is the repository name.
 
 ### RepositoryNot
 
@@ -6206,7 +6214,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 137 exports.
+Tier: adapters. 141 exports.
 
 ### ApplicationDescription
 
@@ -6545,6 +6553,20 @@ with no provider (the default in-memory one reads by cursor). `repositoryOf`
 infers only the `capabilities` of a provider: one without them keeps
 `findCursor` in the type and is rejected at declaration.
 
+### ProviderManyResult
+
+*interface* · tier: adapters · `import type { ProviderManyResult } from "@afora/core/adapters"`
+
+What `IRepositoryProvider.writeMany` gives: how many rows it wrote, or, with
+`outside`, that it wrote none since one would leave the `bounds` of those
+keys.
+
+### ProviderManyWrite
+
+*interface* · tier: adapters · `import type { ProviderManyWrite } from "@afora/core/adapters"`
+
+What `IRepositoryProvider.writeMany` does to each row that matches, checked.
+
 ### ProviderMeasure
 
 *interface* · tier: adapters · `import type { ProviderMeasure } from "@afora/core/adapters"`
@@ -6559,6 +6581,13 @@ What `IRepositoryProvider.migrate` may give. With `deferred` it did not
 apply the plan to the store (it wrote it to a file to be run later):
 `app.migrate` skips the backfill of the entity and reports it `deferred`.
 `notes` says what of the plan it left undone, for the report.
+
+### ProviderNumberBounds
+
+*interface* · tier: adapters · `import type { ProviderNumberBounds } from "@afora/core/adapters"`
+
+What a number may be once `IRepositoryProvider.writeMany` added to it, by
+the names of JSON Schema.
 
 ### ProviderPatchOptions
 
@@ -7034,6 +7063,12 @@ no space or control character). Throws `InvalidJwtOptions` for options
 it cannot use, and when the secret of `{ env }` is missing or shorter than
 32 characters, on the first token.
 
+### keyOutsideOf
+
+*function* · tier: adapters · `import { keyOutsideOf } from "@afora/core/adapters"`
+
+The first key of `bounds` whose value in `row` leaves them, for a provider with `writeMany`.
+
 ### matchesQuery
 
 *function* · tier: adapters · `import { matchesQuery } from "@afora/core/adapters"`
@@ -7335,7 +7370,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 183 exports.
+Tier: experimental (may change in any release). 190 exports.
 
 ### AccountEmailNotSent
 
@@ -7985,6 +8020,15 @@ exactly is refused, and so is a sum of amounts in two currencies.
 it. With `version`, for a versioned entity, only the one stored at that
 version: any other is a `RepositoryConcurrencyConflict`.
 
+### RepositoryDeleteMany
+
+*interface* · tier: experimental · `import type { RepositoryDeleteMany } from "@afora/core/experimental"`
+
+`deleteMany`: deletes every entity that matches, in one atomic write:
+softly, for a repository with `deletion: "soft"`.
+
+**Throws** {
+
 ### RepositoryExists
 
 *interface* · tier: experimental · `import type { RepositoryExists } from "@afora/core/experimental"`
@@ -8030,6 +8074,35 @@ The `forEachPage` method of a repository, for the actions that list it.
 `increment`: adds the deltas to the numeric keys of the entity of the id
 (or the one given) in one atomic write, and gives the entity as stored.
 
+### RepositoryIncrementMany
+
+*interface* · tier: experimental · `import type { RepositoryIncrementMany } from "@afora/core/experimental"`
+
+`incrementMany`: adds to number keys of every entity that matches, in one
+atomic write.
+
+**Throws** {
+
+**Throws** {
+
+### RepositoryIncrementManyOptions
+
+*interface* · tier: experimental · `import type { RepositoryIncrementManyOptions } from "@afora/core/experimental"`
+
+What `incrementMany` takes.
+
+### RepositoryManyOptions
+
+*interface* · tier: experimental · `import type { RepositoryManyOptions } from "@afora/core/experimental"`
+
+Which entities a write over many rows reaches, and the most it may.
+
+### RepositoryManyResult
+
+*interface* · tier: experimental · `import type { RepositoryManyResult } from "@afora/core/experimental"`
+
+What a write over many rows gives.
+
 ### RepositoryPatch
 
 *interface* · tier: experimental · `import type { RepositoryPatch } from "@afora/core/experimental"`
@@ -8041,6 +8114,23 @@ match `where`. Deleted and expired entities, and those of another tenant,
 never match.
 
 **Throws** {
+
+### RepositoryPatchMany
+
+*interface* · tier: experimental · `import type { RepositoryPatchMany } from "@afora/core/experimental"`
+
+`patchMany`: stores the same values in every entity that matches, in one
+atomic write and with no read into the application.
+
+**Throws** {
+
+**Throws** {
+
+### RepositoryPatchManyOptions
+
+*interface* · tier: experimental · `import type { RepositoryPatchManyOptions } from "@afora/core/experimental"`
+
+What `patchMany` takes.
 
 ### RepositoryRestore
 

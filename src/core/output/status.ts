@@ -44,6 +44,7 @@ const CONFLICT = new Set([
 	"RepositoryConcurrencyConflict",
 	"UseCaseEntityConflict",
 	"RepositoryDeleteRestricted",
+	"RepositoryLimitExceeded",
 	"IdempotencyKeyInUse",
 	"TeamNeedsOwner",
 ]);

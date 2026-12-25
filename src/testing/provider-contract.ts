@@ -21,6 +21,7 @@ import {
 	TenantMismatch,
 } from "../index";
 import { aggregateCases } from "./aggregate-contract";
+import { manyCases } from "./many-contract";
 import { patchCases } from "./patch-contract";
 import { choiceCases, rangeCases } from "./query-contract";
 import { textCases } from "./text-contract";
@@ -1891,6 +1892,19 @@ export function providerContract(
 					data.id,
 				]);
 				expect(await provider.count(context, { now: NOW })).toBe(1);
+			});
+		});
+
+		describe("writes over many rows", () => {
+			manyCases({
+				expect,
+				it,
+				makeProvider,
+				contextOf: () => contextOf(),
+				scopedContextsOf,
+				row,
+				has: (provider, capability) =>
+					(options[capability] ?? provider.capabilities?.[capability]) === true,
 			});
 		});
 

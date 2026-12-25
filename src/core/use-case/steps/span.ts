@@ -5,6 +5,9 @@ import type { StepPosition } from "./list";
 
 const KINDS = [
 	"patch",
+	"patchMany",
+	"incrementMany",
+	"deleteMany",
 	"find",
 	"ensure",
 	"build",

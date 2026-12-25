@@ -40,6 +40,7 @@ const CORE_CONFLICTS = [
 	"RepositoryConcurrencyConflict",
 	"UseCaseEntityConflict",
 	"RepositoryDeleteRestricted",
+	"RepositoryLimitExceeded",
 	"IdempotencyKeyInUse",
 ];
 
@@ -69,9 +70,16 @@ const pathsIn = (value: unknown): string[] =>
 			? Object.values(value).flatMap(pathsIn)
 			: [];
 
+/** The kinds of step that write every row their `where` matches (#664). */
+const MANY: readonly string[] = ["patchMany", "incrementMany", "deleteMany"];
+
 /** What a use case does with the kind `verb` of a step: `finds`, `patches`. */
 const plural = (verb: string): string =>
-	verb.endsWith("ch") ? `${verb}es` : `${verb}s`;
+	MANY.includes(verb)
+		? `runs ${verb} on`
+		: verb.endsWith("ch")
+			? `${verb}es`
+			: `${verb}s`;
 
 /** The keys of a step that hold values, not steps. */
 const VALUES: ReadonlySet<string> = new Set([
@@ -326,7 +334,7 @@ function stepsRead(
 		after(pathsIn(value).flatMap((path) => changed(step, path)));
 	/** The same of the keys a condition of `step` picks rows by. */
 	const pickedAfter = (step: Json, verb: string, path: string): string => {
-		if (verb !== "find" && verb !== "patch") return "";
+		if (verb !== "find" && verb !== "patch" && !MANY.includes(verb)) return "";
 		const [repository = ""] = String(step[verb]).split(".");
 		const picked = conditionOf(step, path);
 		for (const key of picked) keys.add(key);
@@ -357,7 +365,11 @@ function stepsRead(
 			const under = [...runs, ...ended];
 			const ensured = ensuredErrorOf(step);
 			let thrown = ensured === undefined ? undefined : [ensured];
-			for (const reached of [step.find, step.patch]) {
+			for (const reached of [
+				step.find,
+				step.patch,
+				...MANY.map((kind) => step[kind]),
+			]) {
 				if (typeof reached !== "string") continue;
 				entities.add(changed.entityOf(reached.split(".")[0] ?? ""));
 			}
@@ -439,11 +451,14 @@ function stepsRead(
 				["build", step.values],
 				["increment", { id: step.id, by: step.by, create: step.create }],
 				["patch", { id: step.id, set: step.set, where: step.where }],
+				["patchMany", { set: step.set, where: step.where }],
+				["incrementMany", { by: step.by, where: step.where }],
+				["deleteMany", { where: step.where }],
 			] as const) {
 				if (step[verb] === undefined) continue;
 				for (const [path, leaf] of caller(
 					value,
-					verb === "find" || verb === "patch",
+					verb === "find" || verb === "patch" || MANY.includes(verb),
 				)) {
 					tell(
 						`owner: ${name} ${plural(verb)} ${step[verb]} with ${path === "" ? "" : `${path} = `}${text(leaf)}${pickedAfter(step, verb, path)}`,
@@ -750,6 +765,9 @@ const CATCHING = [
 	"restore",
 	"increment",
 	"patch",
+	"patchMany",
+	"incrementMany",
+	"deleteMany",
 	"call",
 	"service",
 	"run",
@@ -1010,6 +1028,7 @@ function throwsOf(
 			...(kind === "delete" && kept.has(entity)
 				? ["RepositoryDeleteRestricted"]
 				: []),
+			...(MANY.includes(kind) ? ["RepositoryLimitExceeded"] : []),
 		].filter((error) => conflicts.has(error));
 	const ofUseCases = new Map<Json, readonly string[]>();
 	const throwsIn = (useCase: Json): readonly string[] => {

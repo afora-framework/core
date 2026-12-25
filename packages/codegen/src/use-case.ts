@@ -23,6 +23,8 @@ import {
 } from "./input-keys";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
+import { isManyKind, MANY_SHAPES } from "./many-kinds";
+import { checkManyStep } from "./many-step";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
 import { checkPasswordReset } from "./password-reset";
@@ -94,6 +96,7 @@ const STEP_SHAPES = {
 		optional: ["create", "as"],
 	},
 	patch: PATCH_SHAPE,
+	...MANY_SHAPES,
 	call: { required: ["call", "input"], optional: ["as"] },
 	service: { required: ["service"], optional: ["args", "as"] },
 	enqueue: {
@@ -1985,7 +1988,7 @@ function checkList(
 				const [repo, action] = parts;
 				if (parts.length !== 2 || !repo || !action) {
 					fail("invalid_step", 'find must be "<repository>.<action>".', "find");
-				} else if (WRITE_ACTIONS.has(action)) {
+				} else if (WRITE_ACTIONS.has(action) || isManyKind(action)) {
 					fail("write_in_find", `find cannot call "${action}".`, "find");
 				} else if (action === "forEachPage") {
 					fail(
@@ -2353,6 +2356,27 @@ function checkList(
 					entityKeysOf,
 					fail,
 					checkValue,
+				);
+				break;
+			}
+			case "patchMany":
+			case "incrementMany":
+			case "deleteMany": {
+				repository(step[kind], kind, kind);
+				const target =
+					typeof step[kind] === "string"
+						? ctx.dependencies.get(step[kind])
+						: undefined;
+				checkManyStep(
+					kind,
+					step,
+					target?.kind === "repository" ? target : undefined,
+					{
+						scope,
+						keysOf: entityKeysOf,
+						fail,
+						checkValue,
+					},
 				);
 				break;
 			}

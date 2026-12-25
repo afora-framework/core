@@ -1,6 +1,7 @@
 import { genericUseCase } from "./catalog";
 import { selectedBy } from "./derive";
 import { derivedFromInput, keptOut } from "./input-keys";
+import { manyOf } from "./many-kinds";
 import { everyStepOf } from "./nested-steps";
 import { comparesCaller, referencesOf } from "./owner-checks";
 import type { Decl, Scope } from "./scope";
@@ -171,6 +172,10 @@ function byIdOf(
 	if (typeof step.patch === "string") {
 		return { repository: step.patch, id: step.id, writes: true };
 	}
+	const many = manyOf(step);
+	if (many !== undefined) {
+		return { repository: many.repository, id: step.where, writes: true };
+	}
 	for (const kind of ["delete", "restore"]) {
 		const repository = step[kind];
 		if (typeof repository === "string") {
@@ -212,16 +217,18 @@ function reachedBySteps(
 		if (reached === undefined) continue;
 		const ids = referencesOf(reached.id);
 		const inputs = ids.filter((id) => id.startsWith("$input."));
-		// An id made of the caller finds only what is theirs.
-		if (inputs.length === 0 || ids.some(isCaller)) continue;
+		const many = manyOf(step) !== undefined;
+		// An id made of the caller finds only what is theirs. Many rows are
+		// those of every owner, unless the `where` asks for one.
+		if (!many && (inputs.length === 0 || ids.some(isCaller))) continue;
 		const repository = dependencies[reached.repository];
 		const entity = entityOf(scope, repository, owners);
 		if (entity === undefined) continue;
 		const { key } = owners.get(entity) as Owner;
-		// A patch whose `where` asks for the caller writes only what is theirs.
+		// A write whose `where` asks for the caller writes only what is theirs.
 		const asked = isObject(step.where) ? step.where[key] : undefined;
 		if (
-			typeof step.patch === "string" &&
+			(many || typeof step.patch === "string") &&
 			typeof asked === "string" &&
 			isCaller(asked)
 		) {
@@ -247,8 +254,8 @@ function reachedBySteps(
 			entity,
 			key,
 			fix:
-				typeof step.patch === "string"
-					? `"${key}": ${typeof given === "string" ? caller : "the caller"} to the "where" of its patch`
+				many || typeof step.patch === "string"
+					? `"${key}": ${typeof given === "string" ? caller : "the caller"} to the "where" of its ${manyOf(step)?.kind ?? "patch"}`
 					: reached.writes
 						? typeof step.restore === "string"
 							? `a findMany with "where": { "id": ${JSON.stringify(step.value)} } and "withDeleted": true, since the row is deleted, and an ensure before the write that compare the "${key}" of its first item with ${caller}`
