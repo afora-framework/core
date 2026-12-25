@@ -25,6 +25,8 @@ Formulas and their commands, `aggregate`, the writes over many rows, the new acc
 - **A `switch` over the operations of a provider has two more cases.** `ProviderOperation` gains `"aggregate"` and `"writeMany"`: a `switch` over it that must be exhaustive needs both (#663, #664).
 - **`InvalidEventPayload` and `RepositoryLimitExceeded` are new exports of `@afora/core`,** so a declaration of an `afora.json` or of a contract can no longer have one of these names (`reserved_name`). Rename it (#417, #664).
 - **`useCases` is optional in the type `CommandSpec` of `@afora/codegen`,** since a command may have only `resources`. Code that reads it has to take `undefined` (#652).
+- **`where` of the standard `list` takes only keys that hold a scalar,** as its docs say and as `filter` does. A key of type `json`, or another that holds an object, throws `UseCaseUnavailable` when the use case is declared, and `validateSpec` gives `invalid_generic_option`, for `filter` too. To match such a key, write the use case with steps.
+- **A NUL in a value of a `where` is refused by a repository, whatever its provider,** in an equality, `in`, `not` and a range, as a search already refused it: `InvalidRepositoryQuery`, or a 400 when the input of a use case gives it. It was an error of the database on Postgres.
 
 ### Formulas
 
@@ -39,11 +41,6 @@ Formulas and their commands, `aggregate`, the writes over many rows, the new acc
 - A standard use case written by hand with `owner: { key: "ownerId", context }` has the owner `ownable` adds, and is accepted (#655).
 - An application with a `provider` takes a command whose resource has options added by a formula: it was refused as written by hand (#655).
 - **Formulas and resources in `afora.json`.** An entity takes `formulas` and a command takes `resources`, checked by `check`, generated as `formulas` and `resourceOf`, and extracted back unchanged. `afora_spec_read` with `derived: true` gives them apart from what can be written back. `useCases` may be left out of a command with `resources`. A spec with neither generates the same code. `@afora/core/experimental` has `formulaPlanOf`, `placeFormulas` and `withFormulaIndexes`, for tools that read what a formula gives. Experimental. See [Formulas and resources](docs/afora-json.md#formulas-and-resources) (#652).
-
-### What behaves differently from beta 4
-
-- **`where` of the standard `list` takes only keys that hold a scalar,** as its docs say and as `filter` does. A key of type `json`, or another that holds an object, throws `UseCaseUnavailable` when the use case is declared, and `validateSpec` gives `invalid_generic_option`, for `filter` too. To match such a key, write the use case with steps.
-- **A NUL in a value of a `where` is refused by a repository, whatever its provider,** in an equality, `in`, `not` and a range, as a search already refused it: `InvalidRepositoryQuery`, or a 400 when the input of a use case gives it. It was an error of the database on Postgres.
 
 ### Guarantees
 
