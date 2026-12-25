@@ -4,8 +4,8 @@ import { checkPatchAction, checkPatchSet } from "./patch-step";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
+import { uniqueKeysOf } from "./unique-keys";
 import { isComputedValue, isLiteralEscape } from "./use-case";
-import { uniqueKeysOf } from "./validate";
 import { keysOfWhere } from "./where-operators";
 
 type Json = Readonly<Record<string, unknown>>;

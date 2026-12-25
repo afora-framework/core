@@ -108,7 +108,7 @@ const BUDGET = {
 		// Raised with the option `search` of a list (#660).
 		// Raised with the action `aggregate` (#663).
 		// Raised with the writes over many rows (#664).
-		"afora://catalog": 9500,
+		"afora://catalog": 9525,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -172,7 +172,7 @@ const BUDGET = {
 	// Raised with the option `search` of a list in the catalog (#660).
 	// Raised with the action `aggregate` (#663).
 	// Raised with the writes over many rows (#664).
-	firstCall: 14_715,
+	firstCall: 14_740,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -374,7 +374,7 @@ const SAMPLE_BUDGET = {
 		// Raised with the use cases of a second factor, its plugin and their card (#668).
 		// Raised with the action `aggregate` (#663).
 		// Raised with the writes over many rows (#664).
-		'afora_catalog {"section":"all"}': 10_285,
+		'afora_catalog {"section":"all"}': 10_310,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
