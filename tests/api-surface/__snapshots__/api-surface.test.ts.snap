@@ -8990,7 +8990,7 @@ exports[`testing entry (contract) 1`] = `
     "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;",
   ],
   "(internal) QueryOperator": [
-    "export type QueryOperator = "gt" | "gte" | "lt" | "lte" | "not" | "or";",
+    "export type QueryOperator = "gt" | "gte" | "lt" | "lte" | "not" | "or" | "startsWith" | "contains";",
   ],
   "(internal) QueryValue": [
     "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : unknown;",
