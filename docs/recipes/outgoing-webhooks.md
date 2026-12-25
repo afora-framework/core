@@ -43,7 +43,12 @@ const OrderPlaced: EventDefinition = eventOf("order.placed", Order, {
 // The endpoints of the shops: `tenant` holds the shop
 export class WebhookEndpoint extends webhookEndpointOf({ tenant: true }) {}
 
-const Orders = repositoryOf({ entity: Order, actions: ["create"] });
+// The shop of an order is that of the call, never one its input names
+const Orders = repositoryOf({
+	entity: Order,
+	actions: ["create"],
+	scope: { key: "shopId", context: "shopId" },
+});
 const Deliveries = deliveriesOf();
 
 // For the calls of a shop: it reads and writes its own endpoints
@@ -104,6 +109,8 @@ export const appWith = (send?: typeof fetch) =>
 Call `app.deliveries.start()` in a process that stays up, or `app.deliveries.drain()` from a cron. Each endpoint has a delivery of its own, tried up to 10 times with a growing wait, always with the same `webhook-id`. A failure of one shop does not send again to the others, and after 5 deliveries given up on in a row its endpoint is set inactive.
 
 **Slow endpoints delay the others.** All of them share the places of their queue, 5 per process by default, and each holds one until it answers or `timeout` ends, 10 seconds by default. Give `webhookPublisher` a shorter `timeout`, and the webhooks a queue of their own with more places: `outboxEvents({ publisher: "webhooks", topic: "orders/{id}", queue: "webhooks" })`, and `delivery: { repository: Deliveries, queues: { webhooks: { concurrency: 50 } } }`.
+
+**The shop of an order comes from who calls.** The event goes to the endpoints of its `shopId`, so the scope of `Orders` fills it from the context, and the input of `place` has no such key.
 
 The shop checks the signature with any library of [Standard Webhooks](https://www.standardwebhooks.com) and the secret it was given, and skips an `id` it has already handled.
 

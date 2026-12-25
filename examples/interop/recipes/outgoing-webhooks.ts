@@ -36,7 +36,12 @@ const OrderPlaced: EventDefinition = eventOf("order.placed", Order, {
 // The endpoints of the shops: `tenant` holds the shop
 export class WebhookEndpoint extends webhookEndpointOf({ tenant: true }) {}
 
-const Orders = repositoryOf({ entity: Order, actions: ["create"] });
+// The shop of an order is that of the call, never one its input names
+const Orders = repositoryOf({
+	entity: Order,
+	actions: ["create"],
+	scope: { key: "shopId", context: "shopId" },
+});
 const Deliveries = deliveriesOf();
 
 // For the calls of a shop: it reads and writes its own endpoints
