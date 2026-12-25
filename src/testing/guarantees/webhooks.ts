@@ -12,7 +12,16 @@ import { webhookPublisher } from "../../std/webhooks/publisher";
 import { type ManualClock, manualClock } from "../clock";
 import { Effect, Order } from "./entities";
 import { testSecret } from "./secret";
-import { holds, interrupted, same, succeeded, together } from "./support";
+import {
+	holds,
+	interrupted,
+	looking,
+	opening,
+	QUEUES,
+	same,
+	succeeded,
+	together,
+} from "./support";
 import type { Guarantee } from "./types";
 
 const STEADY = "https://steady.example.com/hooks";
@@ -150,12 +159,12 @@ export const webhookGuarantees: readonly Guarantee[] = [
 				holds:
 					"With orders placed and sent by several processes at once, an endpoint that refuses its first request of each event accepts it later with the same id, and the other one gets each once.",
 				careless: "publishes after the commit, without the outbox",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					const clock = manualClock("2027-01-01T12:00:00Z");
 					const settings = { clock, outbox: !careless, failing: true };
-					const shops = [1, 2, 3].map(() =>
-						shopOf(provider, provider, settings),
-					);
+					const workers = crowd(looking, { callers: 3 * QUEUES.length });
+					const over = crowd(opening, { over: workers });
+					const shops = [1, 2, 3].map(() => shopOf(over, provider, settings));
 					succeeded(
 						await together(callers, async (n) =>
 							shops[n % shops.length]?.place(`item-${n}`),

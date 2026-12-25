@@ -2,6 +2,7 @@ import { accountGuarantees } from "./accounts";
 import { answerGuarantees } from "./answers";
 import { callGuarantees } from "./calls";
 import { credentialGuarantees } from "./credentials";
+import { factorGuarantees } from "./factors";
 import { queryGuarantees } from "./queries";
 import { storageGuarantees } from "./storage";
 import type { Guarantee } from "./types";
@@ -14,7 +15,7 @@ import { webhookGuarantees } from "./webhooks";
  * added to the list of its file: what is stored (`storage.ts`), what a
  * query gives (`queries.ts`), what runs
  * once or later (`calls.ts`, `webhooks.ts`), who comes in (`accounts.ts`), what a password and an email hold to
- * (`credentials.ts`), what is answered
+ * (`credentials.ts`), and a second factor (`factors.ts`), what is answered
  * (`answers.ts`). Experimental.
  */
 export const guarantees: readonly Guarantee[] = Object.freeze([
@@ -25,4 +26,5 @@ export const guarantees: readonly Guarantee[] = Object.freeze([
 	...webhookGuarantees,
 	...accountGuarantees,
 	...credentialGuarantees,
+	...factorGuarantees,
 ]);

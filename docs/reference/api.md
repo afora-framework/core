@@ -8636,7 +8636,7 @@ const { name } = await Greet.run({ name: "Ana" });
 
 ## @afora/core/testing
 
-Tier: testing. 53 exports.
+Tier: testing. 54 exports.
 
 ### ClockSpan
 
@@ -8692,6 +8692,12 @@ Something afora states, and the checks that try it. Experimental.
 
 What a check of `guarantees` found stored does not hold what the guarantee
 says. `reason` gives what it expected and what it found.
+
+### GuaranteeCall
+
+*interface* · tier: testing · `import type { GuaranteeCall } from "@afora/core/testing"`
+
+What a provider is asked for, as `crowd` and `between` see it. Experimental.
 
 ### GuaranteeCheck
 
@@ -9008,7 +9014,7 @@ try it: `guaranteesContract` and `runGuarantees` run them, and
 added to the list of its file: what is stored (`storage.ts`), what a
 query gives (`queries.ts`), what runs
 once or later (`calls.ts`, `webhooks.ts`), who comes in (`accounts.ts`), what a password and an email hold to
-(`credentials.ts`), what is answered
+(`credentials.ts`), and a second factor (`factors.ts`), what is answered
 (`answers.ts`). Experimental.
 
 ### guaranteesContract

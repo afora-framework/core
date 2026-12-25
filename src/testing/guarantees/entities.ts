@@ -119,12 +119,12 @@ export function memberOf(): typeof Member {
 
 /** An account with a password: versioned, as a reset and a change of email ask. */
 export class User extends entityOf(
-	blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
+	blueprintOf((ctx) => ({ sessionVersion: ctx.integer, note: ctx.string })),
 	{
 		name: "GuaranteeUser",
 		versioned: true,
 		sensitive: ["sessionVersion"],
-		change: ["sessionVersion"],
+		change: ["sessionVersion", "note"],
 		plugins: (ctx) => [ctx.authenticatable, ctx.verifiable],
 	},
 ) {}
@@ -135,6 +135,25 @@ export class AccountLink extends entityOf(
 		name: "GuaranteeAccountLink",
 		versioned: true,
 		plugins: (ctx) => [ctx.accountLink],
+	},
+) {}
+
+/** An account that signs in with a second factor, and what is kept of it. */
+export class Keeper extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "GuaranteeKeeper",
+		versioned: true,
+		plugins: (ctx) => [ctx.authenticatable],
+	},
+) {}
+
+export class Factor extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "GuaranteeFactor",
+		versioned: true,
+		plugins: (ctx) => [ctx.secondFactor],
 	},
 ) {}
 
@@ -164,6 +183,8 @@ export const guaranteeEntities: readonly GuaranteeEntity[] = Object.freeze([
 	{ name: "GuaranteeMember", entity: Member },
 	{ name: "GuaranteeUser", entity: User },
 	{ name: "GuaranteeAccountLink", entity: AccountLink },
+	{ name: "GuaranteeKeeper", entity: Keeper },
+	{ name: "GuaranteeFactor", entity: Factor },
 	{ name: "Delivery", entity: Delivery, indexes: DeliveryIndexes },
 	{ name: "IdempotencyKey", entity: IdempotencyKey },
 ]);

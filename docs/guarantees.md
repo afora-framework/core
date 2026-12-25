@@ -33,6 +33,7 @@ afora states that a unique key holds, that a counter loses no call, that an even
 | [A link to reset a password sets one password, once, and no write in progress undoes it.](auth.md#a-forgotten-password) | holds | holds | holds | holds |
 | [A link that proves a new email moves the account once, no write in progress undoes it, and a new password cancels it.](auth.md#a-verified-email) | holds | holds | holds | holds |
 | [Once the sessions of an account end, all at once or by a new password, none of them refreshes again.](auth.md#the-sessions-of-a-caller) | holds | holds | holds | holds |
+| [A code of a second factor, a recovery code and the challenge of a sign-in are used once each.](auth.md#a-second-factor) | holds | holds | holds | holds |
 
 ### What each check does
 
@@ -80,13 +81,19 @@ afora states that a unique key holds, that a counter loses no call, that an even
 | `single-use-refresh` | `race` | One refresh token used many times at once is accepted at most once, and its session is gone. | gives refresh tokens that no session holds | all |
 | `team-owner` | `race` | When every owner leaves or takes another role at once, one is left. | counts the owners, then removes the one who leaves | all but DynamoDB |
 | `password-reset` | `race` | Of many uses of one link at once, each with a password of its own, one is accepted, and its password alone opens the account. | reads that the link is unused, sets the password, marks it | all |
-| `password-reset` | `late-write` | An update that read the account before the reset is refused, and the new password stays. | stores the account it read, without a version | all |
+| `password-reset` | `late-write` | An update that read the account before the reset, and writes after it, is refused, and the new password stays. | stores the account it read, without a version | all |
+| `password-reset` | `write-meanwhile` | When a new password or another change is stored between the read and the write of a reset, the password of the reset alone opens the account, and the other change stays. | stores the account it read, without a version | all |
 | `password-reset` | `stopped-halfway` | A process that stops once it used the link leaves the old password, and a link that sets nothing. | sets the password, then marks the link as used | all |
 | `email-change` | `race` | Of many uses of one link at once, one is accepted, and the account has the new email, verified. | reads that the link is unused, moves the account, marks it | all |
-| `email-change` | `late-write` | An update that read the account before the change is refused, and the new email stays. | stores the account it read, without a version | all |
+| `email-change` | `late-write` | An update that read the account before the change, and writes after it, is refused, and the new email stays. | stores the account it read, without a version | all |
+| `email-change` | `write-meanwhile` | Between the read and the write of the change, a new password cancels it, and any other change is kept with the new email. | stores the account it read, without a version | all |
 | `email-change` | `cancelled` | After a new password, set by a change or by a reset, many uses at once of a link asked for before move nothing. | keeps the pending change when the password changes | all |
 | `ended-sessions` | `revoke-all` | With each session refreshing and as many logins arriving while all are ended, none that was there is stored or refreshes, and a login of that moment refreshes only if its session is stored. | gives refresh tokens that no session holds | all |
-| `ended-sessions` | `new-password` | With each session refreshing and as many logins with the old password arriving while a change or a reset sets a new one, no token of any of them refreshes afterwards. | changes the password alone | all |
+| `ended-sessions` | `new-password` | With each session refreshing and as many logins with the old password arriving while a change or a reset sets a new one, no session that was there is stored and no token of any of them refreshes afterwards. | changes the password alone | all |
+| `second-factor` | `code` | Of many calls at once with one code of the app, one is accepted, the second factor changed once, and the code is refused afterwards. | reads that the code is unused, accepts it, marks it | all |
+| `second-factor` | `recovery-code` | Of many calls at once with one recovery code, one is accepted, the second factor changed once, and the code is refused afterwards. | reads that the code is unused, accepts it, marks it | all |
+| `second-factor` | `challenge` | Of many calls at once with one challenge, each with a code of its own, one opens a session, and the challenge opens no other afterwards. | reads that the challenge is unused, opens the session | all |
+| `second-factor` | `logins` | Of twelve sign-ins at once with the right password, each gets a challenge or a conflict it may repeat, and one challenge alone, the last stored, opens a session. | keeps every challenge it gave | all |
 
 <!-- guarantees:end -->
 
@@ -101,6 +108,7 @@ A guarantee that does not hold is not in the table: the run fails, and so does t
 ## How it is measured
 
 - **Calls at once.** Eight callers start together over one store, and more where a check says so. What counts is what is stored at the end, read again from the provider. Answers count only where the guarantee is about them: a masked value, a status.
+- **They have to meet.** In a store that answers at once, calls started together may still run one after another, and then nothing was raced. So each check says where its callers meet: once all of them have read and before one writes, right before the write or the transaction, or with another write between the read and the write of a call. When they did not meet, the check is `blind` and the run fails.
 - **A process that stops.** The provider is wrapped by [`faultyProvider`](#a-provider-that-fails-on-purpose), which ends the process before a commit, after a commit and before the answer, or between two writes. Then another process starts over the same store, and the check reads what it finds.
 - **A careless variant.** Each check runs a second time over code that does the same without the guarantee, such as one that reads, compares and then writes. The check counts only when it finds that one broken.
 

@@ -6,6 +6,7 @@ import { GuaranteeBroken } from "../exceptions";
 import type { ContractRunner } from "../provider-contract";
 import { guaranteeEntities } from "./entities";
 import { guarantees } from "./list";
+import { worldOf } from "./overlap";
 import type {
 	Guarantee,
 	GuaranteeCheck,
@@ -78,20 +79,25 @@ export async function runCheck(
 			check.operators,
 		);
 		if (missing.length > 0) return { missing };
+		const { world, alone } = worldOf(provider, callers, careless);
 		try {
-			await check.run({ provider, callers, careless });
-			return {};
+			await check.run(world);
+			return { alone: alone() };
 		} catch (error) {
 			return { error };
 		}
 	};
-	const { missing, error } = await attempt(false);
+	const { missing, error, alone } = await attempt(false);
 	if (missing) {
 		const reason = `The provider has no ${missing.join(", ")}.`;
 		return { id, state: "not-offered", reason };
 	}
 	if (error !== undefined)
 		return { id, state: "broken", reason: reasonOf(error) };
+	if (check.kind === "concurrency" && alone !== undefined) {
+		const reason = `The callers did not overlap. ${alone}`;
+		return { id, state: "blind", reason };
+	}
 	const careless = await attempt(true);
 	if (careless.error instanceof GuaranteeBroken) return { id, state: "holds" };
 	// An error that is not of what is stored would hide a check that sees nothing.

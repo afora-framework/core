@@ -10,7 +10,7 @@ import { commandOf } from "../../std/command";
 import { IdempotencyKey, idempotencyKeysOf } from "../../std/idempotency";
 import { Account, Note, Person } from "./entities";
 import { clientOf } from "./http";
-import { holds, same, succeeded, together } from "./support";
+import { at, holds, same, succeeded, together } from "./support";
 import type { Guarantee } from "./types";
 
 const PIN = "pin-of-the-account-7319";
@@ -31,7 +31,7 @@ const notesOf = (provider: IRepositoryProvider) =>
 	});
 
 /** An application served over HTTP; each operation has a careless variant beside it. */
-function apiOf(provider: IRepositoryProvider) {
+function apiOf(provider: IRepositoryProvider, arrived?: () => Promise<void>) {
 	const Accounts = repositoryOf({ entity: Account, actions: ["create"] });
 	const Notes = repositoryOf({
 		entity: Note,
@@ -149,7 +149,7 @@ function apiOf(provider: IRepositoryProvider) {
 		},
 		idempotency: { repository: IdempotencyKeys },
 	} as never);
-	return clientOf(app);
+	return clientOf(app, arrived);
 }
 
 export const answerGuarantees: readonly Guarantee[] = [
@@ -166,8 +166,8 @@ export const answerGuarantees: readonly Guarantee[] = [
 				holds:
 					"The value is stored in the account alone: in no answer to a create, repeated or refused, and in none kept for a repeated call.",
 				careless: "answers the value as a text the entity does not mark",
-				async run({ provider, callers, careless }) {
-					const post = apiOf(provider);
+				async run({ provider, crowd, callers, careless }) {
+					const post = apiOf(crowd(at("GuaranteeAccount", "insert")));
 					const path = careless ? "/careless-accounts" : "/accounts";
 					const answers = succeeded(
 						await together(callers, (n) =>
@@ -228,8 +228,8 @@ export const answerGuarantees: readonly Guarantee[] = [
 				holds:
 					"With a key of the entity that the input does not declare in every body, each answer is a 400 and no account is stored.",
 				careless: "stores what the body has",
-				async run({ provider, callers, careless }) {
-					const post = apiOf(provider);
+				async run({ provider, meet, callers, careless }) {
+					const post = apiOf(provider, meet());
 					const answers = succeeded(
 						await together(callers, (n) => {
 							const body = { email: `${n}@example.com`, pin: PIN, balance: 99 };
@@ -257,8 +257,8 @@ export const answerGuarantees: readonly Guarantee[] = [
 				holds:
 					"Every one of many calls refused at once gets the declared status.",
 				careless: "throws an `Error` that no use case declares",
-				async run({ provider, callers, careless }) {
-					const post = apiOf(provider);
+				async run({ provider, meet, callers, careless }) {
+					const post = apiOf(provider, meet());
 					const answers = succeeded(
 						await together(callers, () => post("/spend", { careless })),
 					);
@@ -280,7 +280,7 @@ export const answerGuarantees: readonly Guarantee[] = [
 				holds:
 					"With every caller reading, writing and deleting every note of the others at once, each note is there with the text of its owner, and nobody else was given it.",
 				careless: "checks who calls, and not whose note it is",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					const Notes = notesOf(provider);
 					const notes: Note[] = [];
 					for (let n = 0; n < callers; n++) {
@@ -291,11 +291,16 @@ export const answerGuarantees: readonly Guarantee[] = [
 					}
 					const post = apiOf(provider);
 					const path = careless ? "/careless-notes" : "/notes";
-					const act = (at: string, caller: number, note: number) => {
+					const act = (
+						to: string,
+						caller: number,
+						note: number,
+						send = post,
+					) => {
 						const { ownerId } = notes[caller] as Note;
 						const { id } = notes[note] as Note;
-						const body = at === path ? { id, text: ownerId } : { id };
-						return post(at, body, { "x-caller": ownerId });
+						const body = to === path ? { id, text: ownerId } : { id };
+						return send(to, body, { "x-caller": ownerId });
 					};
 					const own = succeeded(
 						await together(callers * 2, (n) =>
@@ -308,14 +313,20 @@ export const answerGuarantees: readonly Guarantee[] = [
 						[200],
 					);
 					const acts = [path, "/notes/read", "/notes/remove"];
+					// Every one of them has read the note before one writes.
+					const crowded = apiOf(
+						crowd(at("GuaranteeNote", "findOne"), {
+							callers: callers * (callers - 1) * acts.length,
+						}),
+					);
 					const others = succeeded(
 						await together(callers * callers * acts.length, async (n) => {
 							const pair = Math.floor(n / acts.length);
 							const caller = pair % callers;
 							const note = Math.floor(pair / callers);
 							if (caller === note) return [];
-							const at = acts[n % acts.length] as string;
-							const { status } = await act(at, caller, note);
+							const to = acts[n % acts.length] as string;
+							const { status } = await act(to, caller, note, crowded);
 							return [status];
 						}),
 					).flat();

@@ -11,6 +11,7 @@ import { runCheck } from "./guarantees/run";
 import {
 	faultyProvider,
 	GuaranteeBroken,
+	type GuaranteeWorld,
 	guaranteeEntities,
 	guarantees,
 	guaranteesContract,
@@ -204,6 +205,24 @@ describe("runGuarantees", () => {
 		expect(report?.checks[0]?.reason).toContain("GuaranteeBroken: rows given");
 	});
 
+	test("tells a store that says a write was done when another came first (#691)", async () => {
+		const provider = () =>
+			wrapProvider(inMemoryProvider(), {
+				around: async ({ operation, args }, next) =>
+					(operation === "update"
+						? await next().catch(() => args[0])
+						: await next()) as never,
+			});
+		const reports = await runGuarantees(provider, {
+			only: ["second-factor", "password-reset", "single-use-links"],
+		});
+		expect(reports.map(({ state }) => state)).toEqual([
+			"broken",
+			"broken",
+			"broken",
+		]);
+	});
+
 	test("tells a link that is not marked as used, for a password and for an email (#691)", async () => {
 		const provider = altered(["update"], () => undefined);
 		const reports = await runGuarantees(provider, {
@@ -217,10 +236,10 @@ describe("runGuarantees", () => {
 		const [report] = await runGuarantees(provider, {
 			only: ["ended-sessions"],
 		});
-		expect(report?.checks[0]).toMatchObject({
-			id: "revoke-all",
-			state: "broken",
-		});
+		expect(report?.checks.map(({ state }) => state)).toEqual([
+			"broken",
+			"broken",
+		]);
 	});
 
 	test("tells a delivery of a webhook that is lost (#691)", async () => {
@@ -241,28 +260,110 @@ describe("runGuarantees", () => {
 		holds: "x",
 		careless: "y",
 	} as const;
-	const attempt = (run: (world: { careless: boolean }) => Promise<void>) =>
+	const attempt = (run: (world: GuaranteeWorld) => Promise<void>) =>
 		runCheck({}, { ...check, run }, () => inMemoryProvider(), 4);
+	/** Four callers that meet, as a check with calls at once has to have. */
+	const met = async ({ meet }: GuaranteeWorld) => {
+		const arrive = meet();
+		await Promise.all([arrive(), arrive(), arrive(), arrive()]);
+	};
 	const broken = () =>
 		new GuaranteeBroken({ source: "test", details: { reason: "z" } });
 
 	test("does not accept a check its careless variant passes (#691)", async () => {
-		expect((await attempt(async () => {})).state).toBe("blind");
+		const report = await attempt(met);
+		expect(report.state).toBe("blind");
+		expect(report.reason).toContain("passed too");
 	});
 
 	test("nor one whose careless variant fails for another reason (#691)", async () => {
-		const report = await attempt(async ({ careless }) => {
-			if (careless) throw new Error("the table is missing");
+		const report = await attempt(async (world) => {
+			await met(world);
+			if (world.careless) throw new Error("the table is missing");
 		});
 		expect(report.state).toBe("blind");
 		expect(report.reason).toContain("the table is missing");
 	});
 
 	test("accepts one that finds the careless variant broken (#691)", async () => {
-		const report = await attempt(async ({ careless }) => {
-			if (careless) throw broken();
+		const report = await attempt(async (world) => {
+			await met(world);
+			if (world.careless) throw broken();
 		});
 		expect(report).toEqual({ id: "try", state: "holds" });
+	});
+
+	/** What a race says of callers that each run `call` over a repository of notes. */
+	const raced = (
+		call: (world: GuaranteeWorld) => (n: number) => Promise<unknown>,
+	) =>
+		attempt(async (world) => {
+			if (world.careless) throw broken();
+			const one = call(world);
+			await Promise.all([0, 1, 2, 3].map(one));
+		});
+	class Seat extends entityOf(blueprintOf((ctx) => ({ row: ctx.string }))) {}
+	const seatsOf = (provider: IRepositoryProvider) =>
+		repositoryOf({
+			entity: Seat,
+			provider,
+			actions: ["create", "count", "findMany"],
+		});
+	const reads = ({ operation }: { operation: string }) => operation === "count";
+
+	test("does not count a race whose callers never met (#691)", async () => {
+		const nowhere = await raced(({ provider }) => {
+			const Seats = seatsOf(provider);
+			return () => Seats.create({ row: "a" });
+		});
+		expect(nowhere).toEqual({
+			id: "try",
+			state: "blind",
+			reason: "The callers did not overlap. It has no place where they meet.",
+		});
+		const three = await raced(({ crowd }) => {
+			const Seats = seatsOf(crowd(reads));
+			return async (n) => (n === 3 ? undefined : Seats.count());
+		});
+		expect(three.state).toBe("blind");
+		expect(three.reason).toContain("Of 4 callers, 3 met.");
+	});
+
+	test("nor one where a caller wrote before all had read (#691)", async () => {
+		const report = await raced(({ crowd }) => {
+			const Seats = seatsOf(crowd(reads));
+			return async (n) => {
+				if (n === 3) {
+					await new Promise((resolve) => setTimeout(resolve, 20));
+					await Seats.create({ row: "a" });
+				}
+				await Seats.count();
+			};
+		});
+		expect(report.state).toBe("blind");
+		expect(report.reason).toContain("wrote before all had read");
+	});
+
+	test("nor one where nothing ran between a read and its write (#691)", async () => {
+		const report = await raced(({ between }) => {
+			const Seats = seatsOf(between(reads, async () => {}));
+			return () => Seats.count();
+		});
+		expect(report.state).toBe("blind");
+		expect(report.reason).toContain("Nothing ran between");
+	});
+
+	test("each caller of a crowd has read before one writes (#691)", async () => {
+		const seen: number[] = [];
+		const report = await raced(({ crowd }) => {
+			const Seats = seatsOf(crowd(reads));
+			return async () => {
+				seen.push(await Seats.count());
+				await Seats.create({ row: "a" });
+			};
+		});
+		expect(report.state).toBe("holds");
+		expect(seen).toEqual([0, 0, 0, 0]);
 	});
 
 	test("refuses a name it does not have, and too few callers (#691)", async () => {

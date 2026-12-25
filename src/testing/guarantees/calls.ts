@@ -16,8 +16,12 @@ import { IdempotencyKey, idempotencyKeysOf } from "../../std/idempotency";
 import { type ManualClock, manualClock } from "../clock";
 import { Effect, Order } from "./entities";
 import {
+	at,
 	interrupted,
+	looking,
 	meeting,
+	opening,
+	QUEUES,
 	refusedOnlyBy,
 	same,
 	succeeded,
@@ -197,7 +201,7 @@ function shopOf(provider: IRepositoryProvider, settings: ShopSettings = {}) {
 async function deliveriesIn(provider: IRepositoryProvider) {
 	const Deliveries = deliveriesOf({ provider });
 	const found = await Promise.all(
-		["default", "events"].flatMap((queue) =>
+		QUEUES.flatMap((queue) =>
 			(["pending", "held", "done", "dead"] as const).map((status) =>
 				Deliveries.findMany({ where: { queue, status } }),
 			),
@@ -264,9 +268,10 @@ export const callGuarantees: readonly Guarantee[] = [
 				holds:
 					"One key sent many times at once, to two processes, places one order.",
 				careless: "is not `idempotent`",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
+					const over = crowd(at("IdempotencyKey", "insert"));
 					const shops = [1, 2].map(() =>
-						shopOf(provider, { idempotent: !careless }),
+						shopOf(over, { idempotent: !careless }),
 					);
 					succeeded(
 						await together(callers, async (n) =>
@@ -340,8 +345,8 @@ export const callGuarantees: readonly Guarantee[] = [
 				holds:
 					"With half of the calls refused after their write, there is one event for each order stored, and each is published.",
 				careless: "stores the event first, and the order in a write of its own",
-				async run({ provider, callers, careless }) {
-					const shop = shopOf(provider, {
+				async run({ provider, crowd, callers, careless }) {
+					const shop = shopOf(crowd(opening), {
 						transaction: true,
 						events: "outbox",
 					});
@@ -457,16 +462,17 @@ export const callGuarantees: readonly Guarantee[] = [
 				kind: "concurrency",
 				holds: "Workers at once, none of which stops, run each delivery once.",
 				careless: "reads what is pending and runs it, without claiming it",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					const shop = shopOf(provider);
 					const items = names(callers);
 					succeeded(await together(callers, (n) => shop.ask(`item-${n}`)));
 					const meet = meeting(4);
+					const over = crowd(looking, { callers: 4 * QUEUES.length });
 					succeeded(
 						await together(4, () =>
 							careless
 								? carelessWorker(provider, "after", meet)
-								: shopOf(provider).drain(),
+								: shopOf(over).drain(),
 						),
 					);
 					same("times each one ran", await effectsIn(provider), items);
@@ -553,8 +559,10 @@ export const callGuarantees: readonly Guarantee[] = [
 				kind: "concurrency",
 				holds: "One key enqueued many times at once is one job, run once.",
 				careless: "enqueues without a key",
-				async run({ provider, callers, careless }) {
-					const shop = shopOf(provider, { keyed: !careless });
+				async run({ provider, crowd, callers, careless }) {
+					const shop = shopOf(crowd(at("Delivery", "findOne")), {
+						keyed: !careless,
+					});
 					succeeded(await together(callers, () => shop.ask("tea")));
 					same("stored jobs", await statusesIn(provider), ["pending"]);
 					succeeded(await together(2, () => shopOf(provider).drain()));
@@ -591,10 +599,11 @@ export const callGuarantees: readonly Guarantee[] = [
 				holds:
 					"Processes that look at the clock at once store and run one job.",
 				careless: "has each process enqueue the job when it is time",
-				async run({ provider, careless }) {
+				async run({ provider, crowd, careless }) {
+					const over = crowd(at("Delivery", "findOne"), { callers: 4 });
 					const clock = manualClock("2027-01-01T12:00:00Z");
 					const shops = [1, 2, 3, 4].map(() =>
-						shopOf(provider, { clock, scheduled: true }),
+						shopOf(over, { clock, scheduled: true }),
 					);
 					succeeded(
 						await together(shops.length, async (n) => {

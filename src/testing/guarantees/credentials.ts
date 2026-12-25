@@ -1,14 +1,16 @@
 import { applicationOf } from "../../core/application/application";
 import { repositoryOf } from "../../core/repository/repository";
 import type { IRepositoryProvider } from "../../core/repository/types/repository.interface";
-import type { PasswordHasher } from "../../core/runtime-scope";
 import { serviceOf } from "../../core/use-case/service";
 import { commandOf } from "../../std/command";
 import { Delivery, deliveriesOf } from "../../std/delivery";
 import { StdUseCases } from "../../std/use-cases/index";
 import { Account, AccountLink, Effect, Session, User } from "./entities";
+import { markingHasher } from "./hasher";
 import { testSecret } from "./secret";
 import {
+	at,
+	found,
 	holds,
 	interrupted,
 	meeting,
@@ -17,7 +19,7 @@ import {
 	succeeded,
 	together,
 } from "./support";
-import type { Guarantee } from "./types";
+import type { Guarantee, GuaranteeCall } from "./types";
 
 const EMAIL = "ana@example.com";
 const NEW_EMAIL = "eva@example.com";
@@ -25,18 +27,6 @@ const OLD_PASSWORD = "S3nha!antiga";
 const passwordOf = (caller: number) => `S3nha!nova-${caller}`;
 const REFUSED = "UseCaseInvalidCredentials";
 const CONFLICT = "RepositoryConcurrencyConflict";
-
-/** The form of an argon2 hash, with the password in it: a real one would take most of the time of the run. */
-const readable = (plain: string) =>
-	["", "argon2id", "v=19", "m=8,t=1,p=1", "c2FsdHNhbHQ", btoa(plain)]
-		.join("$")
-		.replaceAll("=" + "=", "")
-		.replace(/=$/, "");
-const markingHasher: PasswordHasher = {
-	hash: async (plain) => readable(plain),
-	verify: async (plain, hash) => hash === readable(plain),
-	verifySync: (plain, hash) => hash === readable(plain),
-};
 
 const Mail = serviceOf<{
 	send(message: {
@@ -123,7 +113,7 @@ function officeOf(provider: IRepositoryProvider, ends = true) {
 		useCases: (ctx) => ({
 			register: ctx.register(Users, {
 				omit: ["emailVerifiedAt"],
-				values: { sessionVersion: 0 },
+				values: { sessionVersion: 0, note: "-" },
 			}),
 			login: ctx.login(Users, signs),
 			refresh: ctx.refresh(Users, signs),
@@ -251,6 +241,26 @@ const givenBy = (results: readonly PromiseSettledResult<string>[]) => {
 	);
 };
 
+/** Where uses of one link meet: each has read it. */
+const holding = found("GuaranteeAccountLink");
+const writing = at("GuaranteeUser", "update", "patch");
+/** Where what starts, uses and ends sessions meets, and a new password with them. */
+const signing = (call: GuaranteeCall) =>
+	found("GuaranteeSession")(call) ||
+	at("GuaranteeSession", "insert", "findMany")(call);
+const signingOrWriting = (call: GuaranteeCall) =>
+	(!at("GuaranteeSession", "findMany")(call) && signing(call)) || writing(call);
+
+/** Reads the account, changes what no link is about, and writes it. */
+async function writeNote(provider: IRepositoryProvider) {
+	const user = await storedUser(provider);
+	user.change.note("written");
+	return usersOf(provider).update(user);
+}
+
+const stored = (results: readonly PromiseSettledResult<unknown>[]) =>
+	results.filter(({ status }) => status === "fulfilled").length;
+
 async function storedUser(provider: IRepositoryProvider): Promise<User> {
 	const [user, ...rest] = await usersOf(provider).findMany();
 	if (!user || rest.length > 0) throw new Error("Expected one account.");
@@ -310,7 +320,7 @@ export const credentialGuarantees: readonly Guarantee[] = [
 				holds:
 					"Of many uses of one link at once, each with a password of its own, one is accepted, and its password alone opens the account.",
 				careless: "reads that the link is unused, sets the password, marks it",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					const passwords = Array.from({ length: callers }, (_, n) =>
 						passwordOf(n),
 					);
@@ -319,9 +329,11 @@ export const credentialGuarantees: readonly Guarantee[] = [
 						const meet = meeting(callers);
 						await together(callers, (n) => use(provider, passwordOf(n), meet));
 					} else {
-						const offices = [officeOf(provider), officeOf(provider)] as const;
-						await offices[0].register();
-						const link = await offices[0].askReset();
+						const office = officeOf(provider);
+						await office.register();
+						const link = await office.askReset();
+						const over = crowd(holding);
+						const offices = [officeOf(over), officeOf(over)] as const;
 						const results = await together(callers, async (n) => {
 							const password = passwordOf(n);
 							await offices[n % 2 === 0 ? 0 : 1].reset(link, password);
@@ -344,9 +356,9 @@ export const credentialGuarantees: readonly Guarantee[] = [
 				id: "late-write",
 				kind: "concurrency",
 				holds:
-					"An update that read the account before the reset is refused, and the new password stays.",
+					"An update that read the account before the reset, and writes after it, is refused, and the new password stays.",
 				careless: "stores the account it read, without a version",
-				async run({ provider, careless }) {
+				async run({ provider, between, careless }) {
 					if (careless) {
 						const stored = await carelessLateWrite(provider);
 						same("password", stored, "new");
@@ -355,13 +367,50 @@ export const credentialGuarantees: readonly Guarantee[] = [
 					const office = officeOf(provider);
 					await office.register();
 					const link = await office.askReset();
-					const read = await storedUser(provider);
-					await office.reset(link, passwordOf(1));
-					read.change.sessionVersion(7);
-					const late = await together(1, () => usersOf(provider).update(read));
+					const over = between(writing, () =>
+						office.reset(link, passwordOf(1)),
+					);
+					const late = await together(1, () => writeNote(over));
+					same("updates stored", stored(late), 0);
 					refusedOnlyBy(late, CONFLICT);
 					const opening = await office.opening([OLD_PASSWORD, passwordOf(1)]);
 					same("passwords that open the account", opening, [passwordOf(1)]);
+				},
+			},
+			{
+				id: "write-meanwhile",
+				kind: "concurrency",
+				holds:
+					"When a new password or another change is stored between the read and the write of a reset, the password of the reset alone opens the account, and the other change stays.",
+				careless: "stores the account it read, without a version",
+				async run({ provider, between, careless }) {
+					if (careless) {
+						const stored = await carelessLateWrite(provider);
+						same("change", stored, "new");
+						return;
+					}
+					const office = officeOf(provider);
+					await office.register();
+					const { id } = await storedUser(provider);
+					const acts = [
+						() => office.changePassword(id, passwordOf(1)),
+						() => writeNote(provider),
+					];
+					for (const [n, act] of acts.entries()) {
+						const link = await office.askReset();
+						const over = officeOf(between(writing, act));
+						await over.reset(link, passwordOf(n + 2));
+						const opening = await office.opening([
+							OLD_PASSWORD,
+							passwordOf(1),
+							passwordOf(2),
+							passwordOf(3),
+						]);
+						same("passwords that open the account", opening, [
+							passwordOf(n + 2),
+						]);
+					}
+					same("other change", (await storedUser(provider)).note, "written");
 				},
 			},
 			{
@@ -419,16 +468,18 @@ export const credentialGuarantees: readonly Guarantee[] = [
 				holds:
 					"Of many uses of one link at once, one is accepted, and the account has the new email, verified.",
 				careless: "reads that the link is unused, moves the account, marks it",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					if (careless) {
 						const use = await carelessLink(provider);
 						const meet = meeting(callers);
 						await together(callers, () => use(provider, NEW_EMAIL, meet));
 					} else {
-						const offices = [officeOf(provider), officeOf(provider)] as const;
-						await offices[0].register();
+						const office = officeOf(provider);
+						await office.register();
 						const { id } = await storedUser(provider);
-						const link = await offices[0].askEmail(id);
+						const link = await office.askEmail(id);
+						const over = crowd(holding);
+						const offices = [officeOf(over), officeOf(over)] as const;
 						const results = await together(callers, async (n) => {
 							await offices[n % 2 === 0 ? 0 : 1].moveEmail(link);
 							await effectsOf(provider).create({ of: NEW_EMAIL });
@@ -444,9 +495,9 @@ export const credentialGuarantees: readonly Guarantee[] = [
 				id: "late-write",
 				kind: "concurrency",
 				holds:
-					"An update that read the account before the change is refused, and the new email stays.",
+					"An update that read the account before the change, and writes after it, is refused, and the new email stays.",
 				careless: "stores the account it read, without a version",
-				async run({ provider, careless }) {
+				async run({ provider, between, careless }) {
 					if (careless) {
 						const stored = await carelessLateWrite(provider);
 						same("email", stored, "new");
@@ -454,13 +505,49 @@ export const credentialGuarantees: readonly Guarantee[] = [
 					}
 					const office = officeOf(provider);
 					await office.register();
-					const read = await storedUser(provider);
-					await office.moveEmail(await office.askEmail(read.id));
-					read.change.sessionVersion(7);
-					const late = await together(1, () => usersOf(provider).update(read));
+					const link = await office.askEmail((await storedUser(provider)).id);
+					const over = between(writing, () => office.moveEmail(link));
+					const late = await together(1, () => writeNote(over));
+					same("updates stored", stored(late), 0);
 					refusedOnlyBy(late, CONFLICT);
-					const { email, sessionVersion } = await storedUser(provider);
-					same("account", [email, sessionVersion], [NEW_EMAIL, 0]);
+					const { email, note } = await storedUser(provider);
+					same("account", [email, note], [NEW_EMAIL, "-"]);
+				},
+			},
+			{
+				id: "write-meanwhile",
+				kind: "concurrency",
+				holds:
+					"Between the read and the write of the change, a new password cancels it, and any other change is kept with the new email.",
+				careless: "stores the account it read, without a version",
+				async run({ provider, between, careless }) {
+					if (careless) {
+						const stored = await carelessLateWrite(provider);
+						same("change", stored, "new");
+						return;
+					}
+					const office = officeOf(provider);
+					await office.register();
+					const { id } = await storedUser(provider);
+					const cancelled = await office.askEmail(id);
+					const changing = officeOf(
+						between(writing, () => office.changePassword(id, passwordOf(1))),
+					);
+					refusedOnlyBy(
+						await together(1, () => changing.moveEmail(cancelled)),
+						REFUSED,
+					);
+					same("email", (await storedUser(provider)).email, EMAIL);
+					const opening = await office.opening([OLD_PASSWORD, passwordOf(1)]);
+					same("passwords that open the account", opening, [passwordOf(1)]);
+					// Back to the first password, to ask again.
+					await office.reset(await office.askReset(), OLD_PASSWORD);
+					const link = await office.askEmail(id);
+					await officeOf(between(writing, () => writeNote(provider))).moveEmail(
+						link,
+					);
+					const { email, note } = await storedUser(provider);
+					same("account", [email, note], [NEW_EMAIL, "written"]);
 				},
 			},
 			{
@@ -469,7 +556,7 @@ export const credentialGuarantees: readonly Guarantee[] = [
 				holds:
 					"After a new password, set by a change or by a reset, many uses at once of a link asked for before move nothing.",
 				careless: "keeps the pending change when the password changes",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					const office = officeOf(provider);
 					await office.register();
 					const { id } = await storedUser(provider);
@@ -481,8 +568,9 @@ export const credentialGuarantees: readonly Guarantee[] = [
 						if (!careless && by === "reset") {
 							await office.reset(await office.askReset(), passwordOf(2));
 						}
+						const over = officeOf(crowd(holding));
 						refusedOnlyBy(
-							await together(callers, () => office.moveEmail(link)),
+							await together(callers, () => over.moveEmail(link)),
 							REFUSED,
 						);
 						same("email", (await storedUser(provider)).email, EMAIL);
@@ -506,21 +594,25 @@ export const credentialGuarantees: readonly Guarantee[] = [
 				holds:
 					"With each session refreshing and as many logins arriving while all are ended, none that was there is stored or refreshes, and a login of that moment refreshes only if its session is stored.",
 				careless: "gives refresh tokens that no session holds",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					const offices = [
 						officeOf(provider, !careless),
 						officeOf(provider, !careless),
 					] as const;
-					const at = (n: number) => offices[n % 2 === 0 ? 0 : 1];
+					const officeAt = (n: number) => offices[n % 2 === 0 ? 0 : 1];
 					await offices[0].register();
 					const { id } = await storedUser(provider);
 					const before = succeeded(
-						await together(callers, (n) => at(n).login(OLD_PASSWORD)),
+						await together(callers, (n) => officeAt(n).login(OLD_PASSWORD)),
+					);
+					const over = officeOf(
+						crowd(signing, { callers: callers * 2 + 1 }),
+						!careless,
 					);
 					const [refreshes, logins, ended] = await Promise.all([
-						together(callers, (n) => at(n).refresh(before[n] as string)),
-						together(callers, (n) => at(n).login(OLD_PASSWORD)),
-						together(1, () => offices[1].revokeAll(id)),
+						together(callers, (n) => over.refresh(before[n] as string)),
+						together(callers, () => over.login(OLD_PASSWORD)),
+						together(1, () => over.revokeAll(id)),
 					]);
 					succeeded(ended);
 					const stored = (await sessionsOf(provider).findMany()).map(
@@ -534,12 +626,12 @@ export const credentialGuarantees: readonly Guarantee[] = [
 					);
 					const given = [...before, ...givenBy(refreshes)];
 					const again = await together(given.length, (n) =>
-						at(n).refresh(given[n] as string),
+						officeAt(n).refresh(given[n] as string),
 					);
 					same("refreshes of an ended session", givenBy(again).length, 0);
 					const fresh = succeeded(logins);
 					const works = await together(callers, (n) =>
-						at(n).refresh(fresh[n] as string),
+						officeAt(n).refresh(fresh[n] as string),
 					);
 					same(
 						"logins that refresh",
@@ -555,14 +647,14 @@ export const credentialGuarantees: readonly Guarantee[] = [
 				id: "new-password",
 				kind: "concurrency",
 				holds:
-					"With each session refreshing and as many logins with the old password arriving while a change or a reset sets a new one, no token of any of them refreshes afterwards.",
+					"With each session refreshing and as many logins with the old password arriving while a change or a reset sets a new one, no session that was there is stored and no token of any of them refreshes afterwards.",
 				careless: "changes the password alone",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					const offices = [
 						officeOf(provider, !careless),
 						officeOf(provider, !careless),
 					] as const;
-					const at = (n: number) => offices[n % 2 === 0 ? 0 : 1];
+					const officeAt = (n: number) => offices[n % 2 === 0 ? 0 : 1];
 					await offices[0].register();
 					const { id } = await storedUser(provider);
 					let password = OLD_PASSWORD;
@@ -570,25 +662,34 @@ export const credentialGuarantees: readonly Guarantee[] = [
 						const next = passwordOf(by === "change" ? 1 : 2);
 						const link = by === "reset" ? await offices[0].askReset() : "";
 						const before = succeeded(
-							await together(callers, (n) => at(n).login(password)),
+							await together(callers, (n) => officeAt(n).login(password)),
+						);
+						const over = officeOf(
+							crowd(signingOrWriting, { callers: callers * 2 + 1 }),
+							!careless,
 						);
 						const [refreshes, logins, set] = await Promise.all([
-							together(callers, (n) => at(n).refresh(before[n] as string)),
-							together(callers, (n) => at(n).login(password)),
+							together(callers, (n) => over.refresh(before[n] as string)),
+							together(callers, () => over.login(password)),
 							together(1, () =>
 								by === "change"
-									? offices[1].changePassword(id, next)
-									: offices[1].reset(link, next),
+									? over.changePassword(id, next)
+									: over.reset(link, next),
 							),
 						]);
 						succeeded(set);
+						const old = before.map(sessionIn);
+						const left = (await sessionsOf(provider).findMany()).filter(
+							(session) => old.includes(session.id as string),
+						);
+						same(`sessions left after a ${by}`, left.length, 0);
 						const given = [
 							...before,
 							...givenBy(refreshes),
 							...givenBy(logins),
 						];
 						const again = await together(given.length, (n) =>
-							at(n).refresh(given[n] as string),
+							officeAt(n).refresh(given[n] as string),
 						);
 						same(`tokens that refresh after a ${by}`, givenBy(again).length, 0);
 						password = next;

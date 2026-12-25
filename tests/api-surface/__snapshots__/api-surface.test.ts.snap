@@ -9439,6 +9439,9 @@ exports[`testing entry (contract) 1`] = `
   "GuaranteeBroken": [
     "GuaranteeBroken: import("../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
+  "GuaranteeCall": [
+    "export interface GuaranteeCall { readonly operation: ProviderOperation | "transaction"; readonly entity: string; readonly args: readonly unknown[]; readonly result?: unknown; }",
+  ],
   "GuaranteeCheck": [
     "export interface GuaranteeCheck { readonly id: string; readonly kind: "concurrency" | "failure"; readonly operators?: readonly QueryOperator[]; readonly holds: string; readonly careless: string; readonly needs?: readonly (keyof ProviderCapabilities)[]; run(world: GuaranteeWorld): Promise<void>; }",
   ],
@@ -9452,7 +9455,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface GuaranteeReport { readonly id: string; readonly state: "holds" | "limited" | "not-offered" | "broken"; readonly checks: readonly GuaranteeCheckReport[]; }",
   ],
   "GuaranteeWorld": [
-    "export interface GuaranteeWorld { readonly provider: IRepositoryProvider; readonly callers: number; readonly careless: boolean; }",
+    "export interface GuaranteeWorld { readonly provider: IRepositoryProvider; readonly callers: number; readonly careless: boolean; crowd(on: (call: GuaranteeCall) => boolean, options?: { readonly callers?: number; readonly over?: IRepositoryProvider; }): IRepositoryProvider; between(on: (call: GuaranteeCall) => boolean, act: () => Promise<unknown>): IRepositoryProvider; meet(callers?: number): () => Promise<void>; }",
   ],
   "GuaranteesOptions": [
     "export interface GuaranteesOptions { readonly callers?: number; readonly only?: readonly string[]; }",

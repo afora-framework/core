@@ -19,9 +19,11 @@ import {
 import { clientOf } from "./http";
 import { testSecret } from "./secret";
 import {
+	found,
 	holds,
 	interrupted,
 	meeting,
+	opening,
 	refusedOnlyBy,
 	same,
 	together,
@@ -205,14 +207,15 @@ export const accountGuarantees: readonly Guarantee[] = [
 				kind: "concurrency",
 				holds: "One link used many times at once opens one session.",
 				careless: "reads that the link is unused, opens the session, marks it",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					if (careless) {
 						const enter = await carelessLink(provider);
 						const meet = meeting(callers);
 						await together(callers, () => enter(provider, meet));
 					} else {
 						const link = await doorOf(provider).ask();
-						const doors = [doorOf(provider), doorOf(provider)];
+						const over = crowd(found("GuaranteeLink"));
+						const doors = [doorOf(over), doorOf(over)];
 						const results = await together(callers, (n) =>
 							record(
 								provider,
@@ -270,13 +273,14 @@ export const accountGuarantees: readonly Guarantee[] = [
 				holds:
 					"One refresh token used many times at once is accepted at most once, and its session is gone.",
 				careless: "gives refresh tokens that no session holds",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					const door = doorOf(provider, !careless);
 					const { text } = await door.enter(await door.ask());
 					const { refreshToken } = JSON.parse(text) as { refreshToken: string };
+					const over = doorOf(crowd(found("GuaranteeSession")), !careless);
 					refusedOnlyBy(
 						await together(callers, () =>
-							record(provider, door.refresh(refreshToken)),
+							record(provider, over.refresh(refreshToken)),
 						),
 					);
 					const accepted = await effectsOf(provider).count();
@@ -299,8 +303,8 @@ export const accountGuarantees: readonly Guarantee[] = [
 				holds:
 					"When every owner leaves or takes another role at once, one is left.",
 				careless: "counts the owners, then removes the one who leaves",
-				async run({ provider, callers, careless }) {
-					const { Teams, People, Members } = crewOf(provider);
+				async run({ crowd, callers, careless }) {
+					const { Teams, People, Members } = crewOf(crowd(opening));
 					const team = await Teams.create({ title: "crew" });
 					const owners: string[] = [];
 					for (let n = 0; n < callers; n++) {

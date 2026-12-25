@@ -1,7 +1,7 @@
 import { repositoryOf } from "../../core/repository/repository";
 import type { IRepositoryProvider } from "../../core/repository/types/repository.interface";
 import { Entry, EntryIndexes } from "./entities";
-import { same, succeeded, together } from "./support";
+import { at, same, succeeded, together } from "./support";
 import { callsIn, type Within } from "./tenant";
 import type { Guarantee } from "./types";
 
@@ -86,10 +86,15 @@ export const queryGuarantees: readonly Guarantee[] = [
 				holds:
 					"While another tenant creates rows that match, each query gives the stored rows of its own that match, in a list, a page, a cursor, a count and `exists`.",
 				careless: "takes the tenant from what the caller sent",
-				async run({ provider, callers, careless }) {
-					const within = callsIn(entriesOf(provider));
-					const mine = await seeded(within, "a", callers * 2);
-					await seeded(within, "b", callers);
+				async run({ provider, crowd, callers, careless }) {
+					const seeding = callsIn(entriesOf(provider));
+					const mine = await seeded(seeding, "a", callers * 2);
+					await seeded(seeding, "b", callers);
+					const over = crowd(at("GuaranteeEntry", "findMany", "insert"), {
+						// One condition leaves out the tenant of the call: the store is not asked.
+						callers: CONDITIONS.length - 1 + callers,
+					});
+					const within = callsIn(entriesOf(over));
 					const [read] = await Promise.all([
 						together(CONDITIONS.length, (n) =>
 							within(careless ? "b" : "a", async (entries) => {
@@ -139,9 +144,14 @@ export const queryGuarantees: readonly Guarantee[] = [
 				holds:
 					"With many walks at once, each adding rows between its first pages, every row stored before them is given once to each.",
 				careless: "pages by `offset`",
-				async run({ provider, callers, careless }) {
-					const within = callsIn(entriesOf(provider));
-					const all = await seeded(within, "a", callers * 2);
+				async run({ provider, crowd, callers, careless }) {
+					const over = crowd(at("GuaranteeEntry", "findMany"));
+					const within = callsIn(entriesOf(over));
+					const all = await seeded(
+						callsIn(entriesOf(provider)),
+						"a",
+						callers * 2,
+					);
 					const where = { or: [{ kind: "kind-0" }, { open: true }] };
 					const there = idsOf(
 						all.filter(({ kind, open }) => kind === "kind-0" || open),
