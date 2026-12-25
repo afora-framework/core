@@ -76,6 +76,12 @@ In a database with columns, add the column with a migration of your own, and fil
 
 Each gives its record plugin and the use cases that change it. The resource says who may call them.
 
+**Keys the input does not take.** `create`, `register` and `apiKeyCreate` leave `publishedAt` and `archivedAt` out of their input: only `publish` and `archive` set them, for whoever their access lets in. The options `omit` of several formulas add up. To let `create` take the date, as an import does, leave that part out of the entity with `{ use: ctx.publishable, without: ["create"] }`, or `{ "use": "publishable", "without": ["create"] }` in `afora.json`. A `create` written by hand must leave the same keys out, with `omit` or by setting them in `values`.
+
+`tags` stays in the input of `create`: who makes an entity may label it, and that changes nothing already there. When tags decide something, such as who sees the entity, write `create` by hand with `omit: ["tags"]`. `register`, which anyone may call, leaves them out.
+
+`update` takes only the keys listed in `change` of the entity. A formula puts none of its keys there; if you list `publishedAt`, `archivedAt` or `tags` yourself, whoever may call `update` can set it.
+
 <!-- card: publishable | keywords: formula, unpublish, publishable formula, formulas, resource, resources, publishedAt | names: Post=entity, Posts=repository, Blog=command -->
 The formula `publishable` gives `publishedAt`, `publish` and `unpublish`, with their routes; the resource says who may call them.
 
@@ -545,7 +551,7 @@ A formula never replaces what you wrote. What it gives and something else alread
 | A use case, a job, a subscription or a view of the same name                                             | `applicationOf`                                                   |
 | An event of the same name                                                                                | The first time the events are read, `applicationOf` at the latest |
 
-You can still write a standard operation by hand and spread the rest, `{ ...resourceOf(Posts, options)(ctx), create: ctx.create(Posts, { ... }) }`, unless a formula adds options to that operation. They would be lost without a word, so a command with such an operation written by hand is refused, with or without a `resourceOf` beside it, unless it has the same options. To give it others, leave them out of the entity first, with `{ use, without: ["create"] }`, which `keeps` of the formula can forbid. The same goes for a use case of a formula. A use case you write with `useCaseOf` is yours: a formula does not reach it. One given straight to `applicationOf({ useCases })` is trusted code, which no command checks.
+You can still write a standard operation by hand and spread the rest, `{ ...resourceOf(Posts, options)(ctx), create: ctx.create(Posts, { ... }) }`, unless a formula adds options to that operation. They would be lost without a word, so a command with such an operation written by hand is refused, with or without a `resourceOf` beside it, unless it has the same options (of `omit`, at least the same keys). To give it others, leave them out of the entity first, with `{ use, without: ["create"] }`, which `keeps` of the formula can forbid. The same goes for a use case of a formula. A use case you write with `useCaseOf` is yours: a formula does not reach it. One given straight to `applicationOf({ useCases })` is trusted code, which no command checks.
 
 ## In afora.json
 

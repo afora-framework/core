@@ -131,6 +131,8 @@ export {
 // promote when: with `formulaPlanOf`.
 export { checkRepositoryRequirements } from "./core/formula/requirements";
 // promote when: with `formulaPlanOf`.
+export { formulaOfDescriptor } from "./core/formula/resolve";
+// promote when: with `formulaPlanOf`.
 export { keepsFormulaOptions } from "./core/formula/resource";
 // promote when: with `formulaOf`, the types it takes and gives, and how
 // `describe` gives them.

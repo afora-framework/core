@@ -309,6 +309,16 @@ function optionOf(
 	)?.[0];
 }
 
+const declared = new WeakMap<FormulaDescriptor, AnyFormula>();
+
+/**
+ * The formula `descriptor`, one of `formulasOf`, describes: what tells one
+ * from another of the same name. @experimental
+ */
+export const formulaOfDescriptor = (
+	descriptor: FormulaDescriptor,
+): AnyFormula | undefined => declared.get(descriptor);
+
 /** The kind of the parts of each setting, in the order of a plan. */
 const KINDS = [
 	["useCases", "useCase"],
@@ -465,8 +475,9 @@ export function resolveFormulas(
 				if (without.includes(name)) continue;
 				if (kind === "operation") {
 					for (const option of Object.keys(value as object)) {
-						// Who may call it, the resource settles.
-						if (option === "access") continue;
+						// Who may call it, the resource settles; and keys two
+						// formulas leave out of the input are all left out.
+						if (option === "access" || option === "omit") continue;
 						claim(formula, "option", `${name}.${option}`);
 					}
 					operations[name] = value as Readonly<Record<string, unknown>>;
@@ -495,18 +506,18 @@ export function resolveFormulas(
 		if (parts.events !== undefined && !without.includes("events")) {
 			add("events", "events", parts.events);
 		}
-		formulas.push(
-			Object.freeze({
-				name: formula.name,
-				version: formula.version,
-				...(Object.keys(given).length === 0 ? {} : { options: given }),
-				...(without.length === 0 ? {} : { without }),
-				...(Object.keys(operations).length === 0
-					? {}
-					: { operations: Object.freeze(operations) }),
-				...(Object.keys(reasons).length === 0 ? {} : { sensitive: reasons }),
-			}),
-		);
+		const descriptor: FormulaDescriptor = Object.freeze({
+			name: formula.name,
+			version: formula.version,
+			...(Object.keys(given).length === 0 ? {} : { options: given }),
+			...(without.length === 0 ? {} : { without }),
+			...(Object.keys(operations).length === 0
+				? {}
+				: { operations: Object.freeze(operations) }),
+			...(Object.keys(reasons).length === 0 ? {} : { sensitive: reasons }),
+		});
+		declared.set(descriptor, formula);
+		formulas.push(descriptor);
 	}
 	return Object.freeze({
 		formulas: Object.freeze(formulas),

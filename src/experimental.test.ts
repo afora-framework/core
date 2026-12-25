@@ -117,6 +117,7 @@ describe("@afora/core/experimental", () => {
 			"eventPolicyDescriptionOf",
 			"formulaCatalogOf",
 			"formulaOf",
+			"formulaOfDescriptor",
 			"formulaPlanOf",
 			"formulasOf",
 			"idempotencyContract",
