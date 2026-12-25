@@ -17,6 +17,7 @@ class Invoice extends entityOf(
 		status: ctx.enumOf(["open", "paid"]),
 		total: ctx.integer.with({ min: 1, max: 1000 }),
 		weight: ctx.optional.number,
+		note: ctx.optional.string,
 		due: ctx.optional.date,
 		sentAt: ctx.optional.dateTime,
 		secret: ctx.optional.string,
@@ -42,6 +43,7 @@ const FILTER = [
 	{ key: "sentAt", range: true },
 	{ key: "due", range: true },
 	{ key: "weight", range: true },
+	{ key: "note", range: true },
 ] as const;
 
 async function shopOf(provider = inMemoryProvider()) {
@@ -138,6 +140,7 @@ describe("list with filter", () => {
 			[{ "sentAt.lt": "2016-12-31T23:59:60Z" }, "sentAt.lt"],
 			[{ shop: "s1", "sentAt.gte": "2016-12-31T23:59:60Z" }, "sentAt.gte"],
 			[{ shop: "s\0" }, "shop"],
+			[{ "note.gte": "s\0" }, "note.gte"],
 		] as const) {
 			const error = await Shop.run(
 				"shop" in input ? "mine" : "all",
@@ -167,7 +170,7 @@ describe("list with filter", () => {
 			| "limit"
 			| "offset"
 			| "status"
-			| `${"total" | "sentAt" | "due" | "weight"}.${"gt" | "gte" | "lt" | "lte"}`
+			| `${"total" | "sentAt" | "due" | "weight" | "note"}.${"gt" | "gte" | "lt" | "lte"}`
 		>();
 		// @ts-expect-error a number
 		await Shop.run("all", { "total.gte": "1" }).catch(() => undefined);

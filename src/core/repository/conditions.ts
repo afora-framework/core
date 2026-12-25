@@ -246,6 +246,11 @@ export interface WhereReading {
 	readonly source?: string;
 	/** Gives a value as it is stored. */
 	readonly map?: (key: string, value: unknown) => unknown;
+	/**
+	 * Refuses a text with a NUL, which not every database takes: a repository
+	 * answers the same on all. A provider reads what it is given.
+	 */
+	readonly refusesNul?: boolean;
 	/** Refuses the operators, for a condition that takes equality and `in` only. */
 	readonly equalityOnly?: boolean;
 	/** Whether a value is only known later, as a reference of a step: it is not checked. */
@@ -267,11 +272,7 @@ function boundOf(
 				: { expected: integer ? "an integer" : "a number" };
 		}
 		case "text":
-			return typeof value !== "string"
-				? { expected: "a text" }
-				: holdsNul(value)
-					? { expected: "a text without a NUL" }
-					: { value };
+			return typeof value === "string" ? { value } : { expected: "a text" };
 		case "date":
 			return typeof value === "string" && Format.IsDate(value)
 				? { value }
@@ -354,8 +355,8 @@ function conditionOf(
 	};
 	if (isMissingValue(written)) return { kind: "nothing" };
 	if (reading.unknown?.(written)) return { kind: "equal", value: written };
-	// A database that stores no NUL would fail on it: the answer is the same on all.
-	if (holdsNul(written)) return fail(`"${key}" takes a text without a NUL.`);
+	if (reading.refusesNul && holdsNul(written))
+		return fail(`"${key}" takes a text without a NUL.`);
 	if (isMembership(written)) {
 		return {
 			kind: "in",

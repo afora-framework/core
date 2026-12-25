@@ -163,7 +163,10 @@ export function listFiltersOf(
 						refuse(source, name, `cannot go with "${name}e"`);
 					}
 					// The format of an input takes a leap second, which no time is.
-					const expected = reader.boundRefusal(key, given[name]);
+					const expected = reader.boundRefusal(
+						key,
+						matchedOf(source, given, name),
+					);
 					if (expected !== undefined) {
 						refuse(source, name, `must be ${expected}`);
 					}

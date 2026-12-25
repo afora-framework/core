@@ -81,7 +81,12 @@ export function prepareQuery(
 	let where: Record<string, unknown> | undefined;
 	if (input.where !== undefined) {
 		if (!plain(input.where)) return fail("Expected where to be an object.");
-		const read = { ...reading, source: context.name, map };
+		const read = {
+			...reading,
+			source: context.name,
+			map,
+			refusesNul: true,
+		};
 		const branches = branchesOf(context.entity, input.where, read);
 		for (const key of Object.keys(input.where))
 			if (key !== "or" || branches === undefined) keyOf(key);
