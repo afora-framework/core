@@ -118,6 +118,19 @@ export function checkIncrementBy(
 					["by", key],
 				);
 			}
+			// Its sums are stored without being read, so each must be a value of the key.
+			const fraction =
+				kind === "incrementMany"
+					? number?.multiples.find((multiple) => !Number.isInteger(multiple))
+					: undefined;
+			if (fraction !== undefined) {
+				fail(
+					"invalid_change_key",
+					`"${key}" is a multiple of ${fraction}, which a sum of fractions may miss: write each entity.`,
+					["by", key],
+				);
+				continue;
+			}
 			const reason =
 				number !== undefined && Number.isFinite(delta)
 					? deltaIssueOf(number, delta as number)

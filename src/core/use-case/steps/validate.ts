@@ -12,10 +12,12 @@ import {
 } from "../../blueprint/variant";
 import { isEnvironment } from "../../environment/environment";
 import { isDeclaredException } from "../../exception/exception";
+import { missedMultipleOf } from "../../repository/many";
 import {
 	deltaIssueOf,
 	incrementSchemaOf,
 	isRepository,
+	manySumOf,
 } from "../../repository/repository";
 import type { AnyRepository } from "../../repository/types/repository.interface";
 import { Kind } from "../../symbols/kind";
@@ -566,8 +568,20 @@ export function validateSteps(
 					["by", key],
 				);
 			}
+			const rule =
+				kind === "incrementMany" ? manySumOf(entity, key) : undefined;
+			if (typeof rule === "string") {
+				fail(at, "invalid_change_key", `"${key}" ${rule}: write each entity.`, [
+					"by",
+					key,
+				]);
+				return;
+			}
 			const reason =
-				typeof delta === "number" ? deltaIssueOf(schema, delta) : undefined;
+				typeof delta === "number"
+					? (deltaIssueOf(schema, delta) ??
+						(rule && missedMultipleOf(rule, delta)))
+					: undefined;
 			if (reason !== undefined) {
 				fail(
 					at,

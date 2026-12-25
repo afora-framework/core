@@ -208,6 +208,38 @@ describe("writes over many rows in afora.json", () => {
 		).toHaveLength(1);
 	});
 
+	test("incrementMany keeps the multiples of a key, and refuses a fraction (#664)", () => {
+		const by = (options: object, delta: unknown) =>
+			issues(
+				{
+					incrementMany: "tasks",
+					where: { listId: "a" },
+					by: { tries: delta },
+					limit: 5,
+					as: "written",
+				},
+				{
+					entity: {
+						fields: {
+							listId: "string",
+							code: "string",
+							status: "string",
+							tries: { type: "number", with: options },
+						},
+					},
+				},
+			).filter((issue) => issue.endsWith(at("by/tries")));
+		expect(by({ multipleOf: 5 }, 10)).toEqual([]);
+		expect(by({ multipleOf: 5 }, 3)).toEqual([
+			`invalid_step@${at("by/tries")}`,
+		]);
+		for (const delta of [0.01, 1]) {
+			expect(by({ min: 0, multipleOf: 0.01 }, delta)).toEqual([
+				`invalid_change_key@${at("by/tries")}`,
+			]);
+		}
+	});
+
 	test("what they would leave out is refused at the action (#664)", () => {
 		const refused = "many_unavailable@repositories/Tasks/actions/0";
 		const events = { onUpdate: "task.updated", onDelete: "task.deleted" };

@@ -43,6 +43,7 @@ import { checkRepositoryRequirements } from "../formula/requirements";
 import { resolveLogger, writeLog } from "../logger/logger";
 import type { Issue } from "../parse/types/parse.interface";
 import { isProperty } from "../property/is-property";
+import type { AnyPropertyConstructor } from "../property/types/property-collection.type";
 import { recordDataOf, recordFieldDataOf } from "../record/abstract-record";
 import { derivedSourcesOf } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
@@ -84,12 +85,14 @@ import { type IncludeReads, including } from "./include";
 import { markHeld } from "./lock";
 import {
 	assertWritesMany,
-	boundsOf,
 	isManyAction,
 	MANY_ACTIONS,
 	type ManyAction,
 	manyRefusalOf,
+	missedMultipleOf,
 	readMany,
+	type SumRule,
+	sumRuleOf,
 } from "./many";
 import { patchConditionOf, patchRefusalOf, patchSetOf } from "./patch";
 import { type PlannedRepository, planQuery } from "./plan";
@@ -126,7 +129,10 @@ import {
 	tenantWhere,
 	unfilteredProviderOf,
 } from "./tenant";
-import type { ProviderManyWrite } from "./types/many.interface";
+import type {
+	ProviderManyWrite,
+	ProviderNumberBounds,
+} from "./types/many.interface";
 import type {
 	ProviderCapabilities,
 	ProviderQuery,
@@ -1282,10 +1288,6 @@ function isPlainObject(
 /** What `increment` reads of the schema of a number. */
 interface NumberSchema {
 	readonly type: "number" | "integer";
-	readonly minimum?: number;
-	readonly maximum?: number;
-	readonly exclusiveMinimum?: number;
-	readonly exclusiveMaximum?: number;
 	readonly multipleOf?: number;
 }
 
@@ -1312,6 +1314,19 @@ export function incrementSchemaOf(
 		Record<string, BlueprintField | undefined>
 	>;
 	return change.includes(key) ? numberSchemaOf(properties[key]) : undefined;
+}
+
+/** How `incrementMany` checks what it adds to `key`, a key `increment` takes, or why it cannot take it. */
+export function manySumOf(
+	entity: AnyRepositoryEntity,
+	key: string,
+): SumRule | string {
+	const properties = entity.blueprint.properties as Readonly<
+		Record<string, BlueprintField>
+	>;
+	return sumRuleOf(
+		fieldOf(properties[key] as BlueprintField) as AnyPropertyConstructor,
+	);
 }
 
 /**
@@ -1628,27 +1643,45 @@ function manyChangeOf(
 	const properties = context.entity.blueprint.properties as Readonly<
 		Record<string, BlueprintField | undefined>
 	>;
+	const refuse = (key: string, why: string): never => {
+		throw new InvalidRepositoryQuery({
+			source: context.name,
+			details: {
+				reason: `"${action}" cannot write "${key}", which ${why}: write each entity.`,
+			},
+		});
+	};
 	for (const key of [...Object.keys(set), ...clear, ...Object.keys(deltas)]) {
 		const why = context.unique.includes(key)
 			? "is unique, so no two rows hold the same"
 			: renamedFromOf(properties[key]) !== undefined
 				? "was renamed, and a row may still hold its old key"
 				: undefined;
-		if (why !== undefined) {
-			throw new InvalidRepositoryQuery({
+		if (why !== undefined) refuse(key, why);
+	}
+	const bounds: Record<string, ProviderNumberBounds> = {};
+	for (const [key, delta] of Object.entries(deltas)) {
+		const rule = manySumOf(context.entity, key);
+		if (typeof rule === "string") refuse(key, rule);
+		const message = missedMultipleOf(rule as SumRule, delta);
+		if (message !== undefined) {
+			throw new InvalidRepositoryIncrement({
 				source: context.name,
 				details: {
-					reason: `"${action}" cannot write "${key}", which ${why}: write each entity.`,
+					reason: `"${context.name}" cannot increment "${key}".`,
+					issues: [
+						{
+							code: "invalid_value",
+							path: [key],
+							message,
+							source: context.name,
+						},
+					],
 				},
 			});
 		}
+		bounds[key] = (rule as SumRule).bounds;
 	}
-	const bounds = Object.fromEntries(
-		Object.keys(deltas).map((key) => [
-			key,
-			boundsOf(incrementSchemaOf(context.entity, key) ?? {}),
-		]),
-	);
 	return { set: { ...set, updatedAt: now }, clear, deltas, bounds, versioned };
 }
 

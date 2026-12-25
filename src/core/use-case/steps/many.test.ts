@@ -192,6 +192,42 @@ test("which rows, and how many, are written in the step (#664)", () => {
 	).not.toThrow();
 });
 
+test("a step adds only what keeps a multiple, given in it or by a reference (#664)", async () => {
+	class Item extends entityOf(
+		blueprintOf((ctx) => ({
+			list: ctx.string,
+			packs: ctx.integer.with({ multipleOf: 5 }),
+			cents: ctx.number.with({ multipleOf: 0.01 }),
+		})),
+		{ name: "Item", change: ["packs", "cents"] },
+	) {}
+	const Items = repositoryOf({
+		entity: Item,
+		actions: ["create", "findMany", "incrementMany"],
+	});
+	await Items.create(new Item({ list: "a", packs: 5, cents: 0.12 }));
+	const step = (by: object) =>
+		useCaseOf({
+			name: "Case",
+			...(declaration(Items as never, {
+				incrementMany: "tasks",
+				by,
+			}) as object),
+		} as never) as unknown as new (
+			input: object,
+		) => { execute(): Promise<unknown> };
+	expect(() => step({ packs: 3 })).toThrow("multiple of 5");
+	expect(() => step({ cents: -0.1 })).toThrow("write each entity");
+	expect(() => step({ cents: "$input.by" })).toThrow("write each entity");
+	const Case = step({ packs: "$input.by" });
+	const failed = await new Case({ list: "a", by: 3 })
+		.execute()
+		.catch((error) => error);
+	expect((failed as Error).name).toBe("InvalidRepositoryIncrement");
+	expect(await new Case({ list: "a", by: 10 }).execute()).toEqual({ count: 1 });
+	expect((await Items.findMany()).map(({ packs }) => packs)).toEqual([15]);
+});
+
 test("strictSteps checks the values of the step (#664)", () => {
 	const Text = blueprintOf((ctx) => ({ list: ctx.string, n: ctx.integer }));
 	const base = {

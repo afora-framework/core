@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { type TNumber, type TSchema, Type } from "typebox";
 import {
 	applicationOf,
 	blueprintOf,
 	entityOf,
 	eventOf,
+	Integer,
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryIncrement,
 	InvalidRepositoryPatch,
 	InvalidRepositoryQuery,
 	inMemoryProvider,
+	moneyOf,
+	propertyOf,
 	RepositoryLimitExceeded,
 	repositoryOf,
 	useCaseOf,
@@ -253,6 +257,78 @@ test("incrementMany that takes a key of one row out of its bounds writes none (#
 	expect(await add({ stock: -2 })).toEqual({ count: 2 });
 	expect(await add({ stock: 7 })).toEqual({ count: 2 });
 	expect((await Items.findMany()).map(({ stock }) => stock)).toEqual([7, 10]);
+});
+
+test("incrementMany takes a key only when every sum in its bounds is a value of it (#664)", async () => {
+	class Port extends Integer {
+		static override safeParse(value: unknown): never {
+			return super.safeParse(value) as never;
+		}
+	}
+	const number = (schema: TSchema) =>
+		propertyOf({ name: "own", schema: schema as TNumber, default: 0 });
+	const fields = blueprintOf((ctx) => ({
+		plain: ctx.optional.number.with({ description: "x", examples: [1] }),
+		packs: ctx.integer.with({ multipleOf: 5, max: 100 }),
+		both: ctx.number.with({ multipleOf: 2 }).with({ multipleOf: 3 }),
+		price: moneyOf({ currency: "BRL", min: 0 }),
+		cents: ctx.number.with({ min: 0, multipleOf: 0.01 }),
+		mixed: ctx.number.with({ multipleOf: 2 }).with({ multipleOf: 0.5 }),
+		listed: number(Type.Number({ enum: [0, 1, 5] })),
+		fixed: number(Type.Literal(0)),
+		negated: number(Type.Number({ not: { const: 3 } })),
+		refined: number(Type.Refine(Type.Number(), (value) => value !== 3)),
+		after: propertyOf({
+			name: "after",
+			schema: Type.Number(),
+			default: 0,
+			afterHandle: (value) => Math.round(value),
+		}),
+		before: propertyOf({
+			name: "before",
+			schema: Type.Number(),
+			default: 0,
+			preHandle: (value) => Math.abs(value),
+		}),
+		parsed: Port,
+	}));
+	const taken = ["plain", "packs", "both", "price"];
+	const refused = Object.keys(fields.properties).filter(
+		(key) => !taken.includes(key),
+	);
+	class Item extends entityOf(fields, {
+		name: "Item",
+		change: [...taken, ...refused] as never,
+	}) {}
+	const Items = repositoryOf({
+		entity: Item,
+		actions: ["create", "findMany", "incrementMany"],
+	});
+	const zeros = Object.fromEntries(
+		[...taken, ...refused].map((key) => [key, 0]),
+	);
+	await Items.create(new Item(zeros as never));
+	const add = (by: object) =>
+		Items.incrementMany({ where: { packs: { gte: 0 } }, by, limit: 9 });
+	for (const key of refused) {
+		const error = await add({ [key]: 6 }).catch((thrown) => thrown);
+		expect(error).toBeInstanceOf(InvalidRepositoryQuery);
+		expect(error.message).toContain("write each entity");
+	}
+	for (const by of [{ packs: 3 }, { both: 2 }, { both: 3 }, { packs: 105 }]) {
+		await expect(add(by)).rejects.toBeInstanceOf(InvalidRepositoryIncrement);
+	}
+	// A multiple is exact only up to the integers a number holds.
+	await expect(add({ both: 6 * 2 ** 52 })).rejects.toBeInstanceOf(
+		InvalidRepositoryIncrement,
+	);
+	expect(await add({ plain: 0.1, packs: 10, both: 6, price: 250 })).toEqual({
+		count: 1,
+	});
+	const [item] = await Items.findMany();
+	expect([item?.plain, item?.packs, item?.both, item?.price]).toEqual([
+		0.1, 10, 6, 250,
+	]);
 });
 
 test("an expired row is not reached (#664)", async () => {

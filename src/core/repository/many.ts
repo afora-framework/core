@@ -3,7 +3,15 @@ import {
 	EntityEventSettings,
 	type EntityEvents,
 } from "../entity/event";
+import {
+	AbstractProperty,
+	parsingDefinitionOf,
+} from "../property/abstract-property";
+import { checkOnlyOf } from "../property/define-property";
+import { propertyLineageOf } from "../property/lineage";
+import type { AnyPropertyConstructor } from "../property/types/property-collection.type";
 import { recordNameOf } from "../record/name";
+import { rawTypeOf } from "../schema/schema";
 import { Kind } from "../symbols/kind";
 import {
 	InvalidRepositoryDeclaration,
@@ -80,26 +88,98 @@ export function manyRefusalOf(
 	return patchRefusalOf(entity)?.replace('"patch"', `"${action}"`);
 }
 
+/** What a value added to a stored number is checked with, without reading the row. */
+export interface SumRule {
+	/** What the sum may be. */
+	readonly bounds: ProviderNumberBounds;
+	/** What the value added must be a multiple of, so that every sum is. */
+	readonly multiples: readonly number[];
+}
+
+/** The keywords that say something of a schema and check nothing. */
+const ANNOTATIONS = new Set([
+	...["title", "description", "examples", "default", "deprecated", "readOnly"],
+	...["writeOnly", "$id", "$comment", "~kind", "~optional", "~readonly"],
+]);
+
+/** Adds the keywords of `schema` to `limits` and `multiples`; gives why it cannot. */
+function readNumber(
+	schema: object,
+	limits: Record<string, number>,
+	multiples: number[],
+): string | undefined {
+	// `~refine`, a check of TypeBox, is not enumerable.
+	for (const keyword of Object.getOwnPropertyNames(schema)) {
+		const value = (schema as Record<string, unknown>)[keyword];
+		if (keyword === "type" && (value === "number" || value === "integer")) {
+			if (value === "integer") limits.integer = 1;
+		} else if (keyword === "minimum" || keyword === "exclusiveMinimum") {
+			limits[keyword] = Math.max(limits[keyword] ?? -Infinity, value as number);
+		} else if (keyword === "maximum" || keyword === "exclusiveMaximum") {
+			limits[keyword] = Math.min(limits[keyword] ?? Infinity, value as number);
+		} else if (keyword === "multipleOf") {
+			if (!Number.isInteger(value)) {
+				return `is a multiple of ${value}, which a sum of fractions may miss`;
+			}
+			multiples.push(value as number);
+		} else if (keyword === "allOf") {
+			for (const each of value as object[]) {
+				const reason = readNumber(each, limits, multiples);
+				if (reason !== undefined) return reason;
+			}
+		} else if (!ANNOTATIONS.has(keyword) && !keyword.startsWith("x-")) {
+			return `has "${keyword}", which only the value itself can be checked with`;
+		}
+	}
+	return undefined;
+}
+
+/** Whether `Property` is an amount of `moneyOf`, whose own step only turns -0 into 0. */
+function isMoney(Property: AnyPropertyConstructor): boolean {
+	const lineage = propertyLineageOf(Property);
+	return lineage?.kind === "factory"
+		? lineage.factory === "moneyOf"
+		: lineage !== undefined && isMoney(lineage.base);
+}
+
 /**
- * What a number key of `schema` may hold: its own bounds, inside what a number
- * holds, exactly for an integer. A row out of them could not be read back.
+ * How `incrementMany` checks what it adds to a number key of `Property`, or
+ * why it cannot take the key: any sum it lets through must be a value the
+ * property accepts and leaves as it is, since the row is not read.
  */
-export function boundsOf(schema: {
-	readonly type?: unknown;
-	readonly minimum?: number;
-	readonly maximum?: number;
-	readonly exclusiveMinimum?: number;
-	readonly exclusiveMaximum?: number;
-}): ProviderNumberBounds {
+export function sumRuleOf(Property: AnyPropertyConstructor): SumRule | string {
+	const limits: Record<string, number> = {};
+	const multiples: number[] = [];
+	const reason =
+		(Property.safeParse as unknown) !== AbstractProperty.safeParse ||
+		(checkOnlyOf(parsingDefinitionOf(Property)) === undefined &&
+			!isMoney(Property))
+			? "has a step of its own, which would not run"
+			: readNumber(rawTypeOf(Property.type.schema), limits, multiples);
+	if (reason !== undefined) return reason;
+	const { integer, minimum, maximum, ...exclusive } = limits;
+	// Past the integers a number holds exactly, a sum of multiples is rounded.
 	const most =
-		schema.type === "integer" ? Number.MAX_SAFE_INTEGER : Number.MAX_VALUE;
-	const { exclusiveMinimum, exclusiveMaximum } = schema;
+		integer === undefined && multiples.length === 0
+			? Number.MAX_VALUE
+			: Number.MAX_SAFE_INTEGER;
 	return {
-		minimum: Math.max(schema.minimum ?? -most, -most),
-		maximum: Math.min(schema.maximum ?? most, most),
-		...(exclusiveMinimum === undefined ? {} : { exclusiveMinimum }),
-		...(exclusiveMaximum === undefined ? {} : { exclusiveMaximum }),
+		bounds: {
+			...exclusive,
+			minimum: Math.max(minimum ?? -most, -most),
+			maximum: Math.min(maximum ?? most, most),
+		},
+		multiples,
 	};
+}
+
+/** Why `delta` cannot be added under `rule`, if it cannot. */
+export function missedMultipleOf(
+	{ multiples }: SumRule,
+	delta: number,
+): string | undefined {
+	const missed = multiples.find((multiple) => delta % multiple !== 0);
+	return missed === undefined ? undefined : `Expected a multiple of ${missed}.`;
 }
 
 /** The first key of `bounds` whose value in `row` leaves them, for a provider with `writeMany`. */
