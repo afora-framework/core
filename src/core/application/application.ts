@@ -2720,6 +2720,15 @@ export function applicationOf<
 			}
 		}
 		for (const [declaration, list] of children) {
+			const { actions } = declaration as {
+				readonly actions: readonly string[];
+			};
+			if (actions.includes("deleteMany")) {
+				invalid(
+					name,
+					`"deleteMany" of ${recordNameOf(declaration)} does not reach the children of what it deletes, and other repositories name it in parents: read them with findMany and delete each.`,
+				);
+			}
 			setRepositoryChildren(boundByState.get(declaration) as object, list);
 		}
 	}

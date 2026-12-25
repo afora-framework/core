@@ -1649,12 +1649,6 @@ const writingMany = (action: ManyAction): Method =>
 		const { where, limit, change } = readMany(context.name, action, options);
 		const write = manyChangeOf(self, action, change);
 		assertWritesMany(context.name, action, provider);
-		if (action === "deleteMany" && stateOf(self).children?.length) {
-			invalid(
-				context.name,
-				'"deleteMany" does not reach the children of what it deletes, and other repositories name this one in parents: read them with findMany and delete each.',
-			);
-		}
 		if (write.set !== undefined) await referencesExist(self, write.set);
 		const query = planned(self, action, queryOf(self, { where }), []);
 		const written = await provider.writeMany(context, query, {

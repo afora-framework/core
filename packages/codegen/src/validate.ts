@@ -26,6 +26,8 @@ import { checkIdempotency } from "./idempotency";
 import { numericChangeKeysOf } from "./increment";
 import { checkJobs } from "./jobs";
 import { keeperOf } from "./kept-keys";
+import { isManyKind } from "./many-kinds";
+import { checkManyAction } from "./many-step";
 import {
 	checkEnum,
 	checkFile,
@@ -575,7 +577,7 @@ function keysOf(decl: Decl): string[] {
 }
 
 /** The unique keys of an entity: `id`, `unique`, unique properties and unique keys of plugins. */
-function uniqueKeysOf(decl: Decl, scope: Scope): Set<string> {
+export function uniqueKeysOf(decl: Decl, scope: Scope): Set<string> {
 	const unique = new Set<string>(["id"]);
 	if (Array.isArray(decl.spec.unique)) {
 		for (const key of decl.spec.unique)
@@ -1355,6 +1357,10 @@ function checkRepository(
 						'"restore" needs "deletion": "soft" on the repository.',
 					),
 				);
+				continue;
+			}
+			if (isManyKind(action)) {
+				checkManyAction(action, decl, target, scope, here, issues);
 				continue;
 			}
 			if (action === "patch") {

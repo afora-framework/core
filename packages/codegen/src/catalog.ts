@@ -396,6 +396,18 @@ const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 		rule: 'Stores keys of its "change" in one atomic write, with no read: patch(id, { usedAt }, { where? }) gives the entity as stored, or undefined when none matched. null clears an optional key; where takes equality, { in }, or null for no value. Not for an entity with onSet or a constructor.',
 	},
 	{
+		action: "patchMany",
+		rule: 'Patches every row that matches, in one atomic write: patchMany({ where, set, limit }) gives { count }. Past "limit" it writes none and throws RepositoryLimitExceeded. Not for an entity with onUpdate, nor on dynamodb.',
+	},
+	{
+		action: "incrementMany",
+		rule: "The same, adding numbers: incrementMany({ where, by, limit }).",
+	},
+	{
+		action: "deleteMany",
+		rule: "The same, deleting: deleteMany({ where, limit }). Not for an entity with onDelete, nor one that is a parent.",
+	},
+	{
 		action: "count",
 		rule: "Counts the entities; takes an optional query to count only the matching ones.",
 	},

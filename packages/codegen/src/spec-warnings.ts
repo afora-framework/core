@@ -10,6 +10,7 @@ import { previousNamesInUse } from "./entity-schema";
 import { comparedReadOf } from "./expression";
 import { loginsWithoutRefresh } from "./generic-token";
 import { jsonConditionsOf } from "./json-where";
+import { MANY_KINDS } from "./many-kinds";
 import { everyStepOf, isStepOf, listsOf } from "./nested-steps";
 import { unreadableTokenChecks } from "./output";
 import { tenantContextsOf } from "./repository-scope";
@@ -59,6 +60,7 @@ const WRITE_STEPS = [
 	"restore",
 	"increment",
 	"patch",
+	...MANY_KINDS,
 ] as const;
 
 /** The roots of the references in `value` (`$sold.total` gives `sold`). */

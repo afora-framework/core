@@ -1,5 +1,6 @@
 import * as core from "@afora/core";
 import { catalog, genericUseCase } from "./catalog";
+import { MANY_KINDS } from "./many-kinds";
 import { isStepOf, listsOf, MAX_LISTS } from "./nested-steps";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./retry-bounds";
 import { type Decl, issue, type Scope } from "./scope";
@@ -19,6 +20,7 @@ export const CALLING_STEPS: ReadonlySet<string> = new Set([
 	"restore",
 	"increment",
 	"patch",
+	...MANY_KINDS,
 	"call",
 	"service",
 	"run",
@@ -31,6 +33,7 @@ const WRITE_STEPS = [
 	"restore",
 	"increment",
 	"patch",
+	...MANY_KINDS,
 	"enqueue",
 ];
 

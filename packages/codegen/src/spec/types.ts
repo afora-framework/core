@@ -725,6 +725,46 @@ export type StepSpec =
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
+			/** Stores the same values in every entity that matches, in one atomic write. Experimental. */
+			readonly patchMany: string;
+			/** Which entities, as in `findMany`: a condition at least. */
+			readonly where: { readonly [key: string]: StepValueSpec };
+			/** The value of each change key it stores; `null` clears an optional one. */
+			readonly set: { readonly [key: string]: StepValueSpec };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written. */
+			readonly limit: number;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** Adds to number keys of every entity that matches, in one atomic write. Experimental. */
+			readonly incrementMany: string;
+			/** Which entities, as in `findMany`: a condition at least. */
+			readonly where: { readonly [key: string]: StepValueSpec };
+			/** What to add to each key: a number, or a reference to one. */
+			readonly by: { readonly [key: string]: StepValueSpec };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written. */
+			readonly limit: number;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** Deletes every entity that matches, in one atomic write. Experimental. */
+			readonly deleteMany: string;
+			/** Which entities, as in `findMany`: a condition at least. */
+			readonly where: { readonly [key: string]: StepValueSpec };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written. */
+			readonly limit: number;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
 			readonly call: string;
 			readonly input: StepValueSpec;
 			readonly as?: string;

@@ -383,31 +383,27 @@ describe("what would be left out is refused when it is declared (#664)", () => {
 	});
 });
 
-test("deleteMany of an entity with children is refused, and deletes none (#664)", async () => {
+test("deleteMany of an entity with children is refused by the application (#664)", () => {
 	class Folder extends entityOf(blueprintOf((ctx) => ({ name: ctx.string }))) {}
 	class File extends entityOf(
 		blueprintOf((ctx) => ({ folderId: ctx.string })),
 	) {}
 	const Folders = repositoryOf({
 		entity: Folder,
-		actions: ["create", "deleteMany", "count"],
+		actions: ["create", "deleteMany", "delete"],
 	});
 	const Files = repositoryOf({
 		entity: File,
 		actions: ["create", "delete"],
 		parents: { folderId: { repository: Folders, onDelete: "cascade" } },
 	});
-	const app = applicationOf({
-		name: "files",
-		entities: { Folder, File },
-		repositories: { Folders, Files },
-	});
-	const bound = app.repositories.Folders;
-	await bound.create(new Folder({ name: "a" }));
-	await expect(
-		bound.deleteMany({ where: { name: "a" }, limit: 5 }),
-	).rejects.toThrow("does not reach the children");
-	expect(await bound.count()).toBe(1);
+	expect(() =>
+		applicationOf({
+			name: "files",
+			entities: { Folder, File },
+			repositories: { Folders, Files },
+		}),
+	).toThrow('"deleteMany" of FolderRepository does not reach the children');
 });
 
 test("the types ask for a where and a limit (#664)", () => {
