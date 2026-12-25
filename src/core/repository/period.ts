@@ -65,6 +65,10 @@ export function zoneOffsetsOf(zone: string): readonly ZoneOffset[] | undefined {
 	} catch {
 		return undefined;
 	}
+	// A zone has many spellings and names: it is kept once.
+	const { timeZone } = format.resolvedOptions();
+	const same = zones.get(timeZone);
+	if (same !== undefined) return same;
 	let seconds = offsetAt(format, FIRST);
 	const offsets: ZoneOffset[] = [Object.freeze({ from: FIRST, seconds })];
 	for (let from = FIRST; from < LAST; from += STEP) {
@@ -81,7 +85,7 @@ export function zoneOffsetsOf(zone: string): readonly ZoneOffset[] | undefined {
 		// Two changes in one step: the second is looked for from the first.
 		if (seconds !== next) from = after - STEP;
 	}
-	zones.set(zone, Object.freeze(offsets));
+	zones.set(timeZone, Object.freeze(offsets));
 	return offsets;
 }
 

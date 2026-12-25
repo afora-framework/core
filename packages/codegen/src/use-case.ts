@@ -133,7 +133,7 @@ const COMPARE_KINDS = new Set(
 	ENSURE_KINDS.filter((info) => info.other).map((info) => info.kind),
 );
 const READ_ACTION =
-	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count)$/;
+	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count|aggregate)$/;
 const QUERY_OPTIONS = [
 	"where",
 	"orderBy",
@@ -155,6 +155,7 @@ const QUERY_ACTION_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"withExpired",
 		"after",
 	],
+	aggregate: ["where", "withDeleted", "withExpired", "by", "give", "maxGroups"],
 	explain: ["where", "orderBy", "limit", "offset", "withDeleted", "after"],
 };
 /** Whether what `value` gives is known only when the step runs. */

@@ -26,7 +26,7 @@ const Totals = blueprintOf((ctx) => ({
 		blueprintOf((ctx) => ({
 			status: ctx.string,
 			orders: ctx.integer,
-			revenue: ctx.optional.integer,
+			revenue: ctx.integer,
 		})),
 	),
 }));
@@ -83,17 +83,17 @@ test("what a step gives wrong is refused by the repository (#663)", async () => 
 	const Wrong = useCaseOf({
 		name: "Wrong",
 		blueprint: blueprintOf(() => ({})),
-		response: Totals,
+		response: blueprintOf(() => ({})),
 		dependencies: { orders: Orders() },
 		strictSteps: true,
 		steps: [
 			{
 				find: "orders.aggregate",
 				// @ts-expect-error "status" holds no number
-				args: [{ by: ["status"], give: { orders: { sum: "status" } } }],
+				args: [{ give: { orders: { sum: "status" } } }],
 				as: "totals",
 			},
-			{ return: { totals: "$totals" } },
+			{ return: {} },
 		],
 	});
 	await expect(new Wrong({}).execute()).rejects.toBeInstanceOf(

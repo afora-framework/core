@@ -3132,13 +3132,13 @@ export function applicationOf<
 				made,
 				Object.entries(repositories)
 					.filter(
-						([, repository]) =>
-							providerOfRepository(repository) === instance &&
-							(
-								inspectRepository(repository) as RepositoryInspection
-							).actions.includes("findCursor"),
+						([, repository]) => providerOfRepository(repository) === instance,
 					)
-					.map(([key]) => key),
+					.map(([key, repository]) => ({
+						key,
+						actions: (inspectRepository(repository) as RepositoryInspection)
+							.actions,
+					})),
 			);
 			for (const [key, repository] of Object.entries(repositories)) {
 				if (providerOfRepository(repository) !== instance) continue;

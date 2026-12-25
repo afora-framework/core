@@ -125,10 +125,25 @@ type IsCount<Value> = Value extends
 	? true
 	: false;
 
+/** Whether every group has the value `Value` of `give`. */
+type IsGiven<Entity, By extends readonly unknown[], Value> =
+	IsCount<Value> extends true
+		? true
+		: By extends readonly []
+			? false
+			: number extends By["length"]
+				? false
+				: IsHeld<Entity, Value[keyof Value]>;
+
+/** What a value of `give` that every group has is given as. */
+type SureValue<Entity, Value> =
+	IsCount<Value> extends true ? number : GivenValue<Entity, Value>;
+
 /**
  * A group `aggregate` gives: a plain value with what it is grouped by and what
  * was asked of it. A group of the entities without a value for a key lacks
- * that key, and so does a sum, an average, a minimum or a maximum of no value.
+ * that key, and so does a sum, an average, a minimum or a maximum of no value:
+ * of a key every entity holds, only without `by`, where there may be no entity.
  *
  * @experimental
  */
@@ -142,11 +157,11 @@ export type AggregateRow<Entity, By extends readonly unknown[], Give> = Flat<
 			? never
 			: GroupName<Group>]?: NonNullable<GroupValue<Entity, Group>>;
 	} & {
-		readonly [Name in keyof Give as IsCount<Give[Name]> extends true
+		readonly [Name in keyof Give as IsGiven<Entity, By, Give[Name]> extends true
 			? Name
-			: never]: number;
+			: never]: SureValue<Entity, Give[Name]>;
 	} & {
-		readonly [Name in keyof Give as IsCount<Give[Name]> extends true
+		readonly [Name in keyof Give as IsGiven<Entity, By, Give[Name]> extends true
 			? never
 			: Name]?: GivenValue<Entity, Give[Name]>;
 	}
