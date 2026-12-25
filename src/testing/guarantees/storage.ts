@@ -5,13 +5,17 @@ import { useCaseOf } from "../../core/use-case/use-case";
 import { blueprintOf } from "../../std/blueprint";
 import { Account, Note, Page, Ticket } from "./entities";
 import {
+	at,
+	found,
 	interrupted,
 	meeting,
+	opening,
 	refusedOnlyBy,
 	same,
 	succeeded,
 	together,
 } from "./support";
+import { callsIn, type Within } from "./tenant";
 import type { Guarantee } from "./types";
 
 const UNIQUE = "RepositoryUniqueViolation";
@@ -117,38 +121,9 @@ const scopedNotes = (provider: IRepositoryProvider) =>
 		scope: { key: "tenantId", context: "tenantId" },
 	});
 type ScopedNotes = ReturnType<typeof scopedNotes>;
-type Within = <Result>(
-	tenantId: string,
-	work: (notes: ScopedNotes) => Promise<Result>,
-) => Promise<Result>;
-
-/** Runs work over the notes in a call of a tenant, as a use case does. */
-async function tenantsOf(provider: IRepositoryProvider): Promise<Within> {
-	const Notes = scopedNotes(provider);
-	return async <Result>(
-		tenantId: string,
-		work: (notes: ScopedNotes) => Promise<Result>,
-	) => {
-		let result: Result | undefined;
-		class Call extends useCaseOf({
-			name: "GuaranteeTenantCall",
-			blueprint: Nothing,
-			context: blueprintOf((ctx) => ({ tenantId: ctx.string })),
-			response: Nothing,
-			dependencies: { notes: Notes },
-		}) {
-			override async execute({ notes } = this.dependencies) {
-				result = await work(notes as ScopedNotes);
-				return {};
-			}
-		}
-		await Call.run({}, { context: { tenantId } });
-		return result as Result;
-	};
-}
 
 /** `each` notes of each tenant, created at once, with the same slugs in both. */
-const notesOfBoth = async (within: Within, each: number) =>
+const notesOfBoth = async (within: Within<ScopedNotes>, each: number) =>
 	succeeded(
 		await together(each * 2, (n) => {
 			const tenant = TENANTS[n % 2] as string;
@@ -183,8 +158,8 @@ export const storageGuarantees: readonly Guarantee[] = [
 				kind: "concurrency",
 				holds: "Of many creates of one email at once, one is stored.",
 				careless: "looks for the value, then creates",
-				async run({ provider, callers, careless }) {
-					const Accounts = accountsOf(provider);
+				async run({ crowd, callers, careless }) {
+					const Accounts = accountsOf(crowd(at("GuaranteeAccount", "insert")));
 					const meet = meeting(callers);
 					const results = await together(callers, async (n) => {
 						if (!careless) {
@@ -209,8 +184,10 @@ export const storageGuarantees: readonly Guarantee[] = [
 				holds:
 					"Of many accounts changed to one email at once, by `update` and, where the provider takes a unique key in it, by `patch`, one has it.",
 				careless: "looks for the value, then stores the change",
-				async run({ provider, callers, careless }) {
-					const Accounts = accountsOf(provider);
+				async run({ provider, crowd, callers, careless }) {
+					const Accounts = accountsOf(
+						crowd(at("GuaranteeAccount", "update", "patch")),
+					);
 					const accounts: Account[] = [];
 					for (let n = 0; n < callers; n++) {
 						accounts.push(await Accounts.create(account(`ana-${n}`)));
@@ -273,8 +250,10 @@ export const storageGuarantees: readonly Guarantee[] = [
 				kind: "concurrency",
 				holds: "The stored number is the sum of every call.",
 				careless: "reads the number, adds to it and writes it back",
-				async run({ provider, callers, careless }) {
-					const Accounts = accountsOf(provider);
+				async run({ crowd, callers, careless }) {
+					const Accounts = accountsOf(
+						crowd(at("GuaranteeAccount", "increment")),
+					);
 					const { id } = await Accounts.create(account("ana"));
 					const meet = meeting(callers);
 					succeeded(
@@ -295,11 +274,13 @@ export const storageGuarantees: readonly Guarantee[] = [
 				kind: "concurrency",
 				holds: "Counters that many calls create at once count each of them.",
 				careless: "looks for the counter, then creates it or adds to it",
-				async run({ provider, callers, careless }) {
-					const Accounts = accountsOf(provider);
+				async run({ crowd, callers, careless }) {
 					const stored: (number | undefined)[] = [];
 					// The first moments of a row are short: one round alone may miss them.
 					for (let round = 0; round < ROUNDS; round++) {
+						const Accounts = accountsOf(
+							crowd(at("GuaranteeAccount", "increment")),
+						);
 						const create = account(`ana-${round}`);
 						const { id } = new Account(create);
 						const meet = meeting(callers);
@@ -340,8 +321,8 @@ export const storageGuarantees: readonly Guarantee[] = [
 				kind: "concurrency",
 				holds: "One caller took the row, and it is the one stored in it.",
 				careless: "reads the row, compares it and writes it",
-				async run({ provider, callers, careless }) {
-					const Accounts = accountsOf(provider);
+				async run({ crowd, callers, careless }) {
+					const Accounts = accountsOf(crowd(at("GuaranteeAccount", "patch")));
 					const { id } = await Accounts.create(account("free"));
 					const meet = meeting(callers);
 					const taken = succeeded(
@@ -386,7 +367,7 @@ export const storageGuarantees: readonly Guarantee[] = [
 				holds:
 					"With every caller reading the same version and trying again when refused, the change of each one is stored, and an update that comes after a `patch` it did not read is refused.",
 				careless: "stores the entity it read, without a version",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					const meet = meeting(callers);
 					const names = Array.from({ length: callers }, (_, n) => `c${n}`);
 					let stored: string | undefined;
@@ -404,7 +385,7 @@ export const storageGuarantees: readonly Guarantee[] = [
 					} else {
 						const Pages = repositoryOf({
 							entity: Page,
-							provider,
+							provider: crowd(found("GuaranteePage")),
 							actions: ["create", "findById", "update", "patch"],
 						});
 						const { id } = await Pages.create({ marks: "-" });
@@ -412,7 +393,6 @@ export const storageGuarantees: readonly Guarantee[] = [
 							await together(callers, async (n) => {
 								for (let attempt = 0; attempt < callers * 20; attempt++) {
 									const read = await Pages.findById(id);
-									if (attempt === 0) await meet();
 									if (!read) throw new Error("The page is gone.");
 									read.change.marks(`${read.marks} c${n}`);
 									const [result] = await together(1, () => Pages.update(read));
@@ -455,8 +435,8 @@ export const storageGuarantees: readonly Guarantee[] = [
 				kind: "concurrency",
 				holds: "Creates at once are numbered from 1, with none repeated.",
 				careless: "takes the highest number stored, plus 1",
-				async run({ provider, callers, careless }) {
-					const Tickets = ticketsOf(provider);
+				async run({ crowd, callers, careless }) {
+					const Tickets = ticketsOf(crowd(at("GuaranteeTicket", "insert")));
 					const eventId = "race";
 					const meet = meeting(callers);
 					succeeded(
@@ -528,9 +508,15 @@ export const storageGuarantees: readonly Guarantee[] = [
 				holds:
 					"While both tenants write, no read of one, by id, by unique key, by list, page, cursor or count, finds a row of the other.",
 				careless: "takes the tenant from what the caller sent",
-				async run({ provider, callers, careless }) {
-					const within = await tenantsOf(provider);
-					const rows = await notesOfBoth(within, callers);
+				async run({ provider, crowd, callers, careless }) {
+					const rows = await notesOfBoth(
+						callsIn(scopedNotes(provider)),
+						callers,
+					);
+					const reading = crowd(at("GuaranteeNote", "findMany"), {
+						callers: rows.length,
+					});
+					const within = callsIn(scopedNotes(reading));
 					const reached = succeeded(
 						await together(rows.length, async (n) => {
 							const { id, slug, tenantId } = rows[n] as Note;
@@ -584,9 +570,15 @@ export const storageGuarantees: readonly Guarantee[] = [
 				holds:
 					"With both tenants writing to every row of the other at once, each row has only the changes of its own, and one unique value is in both.",
 				careless: "takes the tenant from what the caller sent",
-				async run({ provider, callers, careless }) {
-					const within = await tenantsOf(provider);
-					const rows = await notesOfBoth(within, callers);
+				async run({ provider, crowd, callers, careless }) {
+					const rows = await notesOfBoth(
+						callsIn(scopedNotes(provider)),
+						callers,
+					);
+					const writing = crowd(at("GuaranteeNote", "increment", "patch"), {
+						callers: rows.length * 2,
+					});
+					const within = callsIn(scopedNotes(writing));
 					const reached = succeeded(
 						await together(rows.length * 2, async (n) => {
 							const note = rows[n >> 1] as Note;
@@ -642,11 +634,11 @@ export const storageGuarantees: readonly Guarantee[] = [
 				holds:
 					"With half of the calls refused after their first write, the store has the writes of the others alone.",
 				careless: "runs the command without a transaction",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
 					const Accounts = accountsOf(provider);
 					const from = await Accounts.create(account("from", 100));
 					const to = await Accounts.create(account("to", 0));
-					const Bank = bankOf(provider, !careless);
+					const Bank = bankOf(crowd(opening), !careless);
 					await together(callers, (n) =>
 						Bank.run("move", { from: from.id, to: to.id, fails: n % 2 === 1 }),
 					);
@@ -697,8 +689,10 @@ export const storageGuarantees: readonly Guarantee[] = [
 				holds:
 					"With a counter that is added to first and compared after, the store has exactly as many tickets as the limit.",
 				careless: "counts the tickets, then creates one",
-				async run({ provider, callers, careless }) {
-					const Accounts = accountsOf(provider);
+				async run({ provider, crowd, callers, careless }) {
+					const Accounts = accountsOf(
+						crowd(at("GuaranteeAccount", "increment")),
+					);
 					const Tickets = ticketsOf(provider);
 					const { id } = await Accounts.create(account("event"));
 					const limit = Math.ceil(callers / 3);
@@ -726,7 +720,8 @@ export const storageGuarantees: readonly Guarantee[] = [
 				holds:
 					"With the row the limit belongs to read with `lock`, the store has exactly as many tickets as the limit.",
 				careless: "counts and creates without holding the row",
-				async run({ provider, callers, careless }) {
+				async run({ provider, crowd, callers, careless }) {
+					const buying = crowd(opening);
 					const { id } = await accountsOf(provider).create(account("event"));
 					const limit = Math.ceil(callers / 3);
 					const where = { eventId: id };
@@ -736,8 +731,8 @@ export const storageGuarantees: readonly Guarantee[] = [
 						blueprint: Nothing,
 						response: Nothing,
 						dependencies: {
-							events: accountsOf(provider),
-							tickets: ticketsOf(provider),
+							events: accountsOf(buying),
+							tickets: ticketsOf(buying),
 						},
 					}) {
 						override async execute({ events, tickets } = this.dependencies) {

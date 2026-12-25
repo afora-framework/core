@@ -222,7 +222,11 @@ describe("what a formula gives, before it is applied", () => {
 		delete before.entities.Item.formulas;
 		const preview = previewOf(spec, before);
 		expect(preview.valid).toBe(true);
-		expect(preview.formulas[0]?.attention[0]).toStartWith("NOT SERVED");
+		expect(preview.formulas[0]?.attention[0]).toStartWith(
+			"NOT SERVED: no command of this spec",
+		);
+		// Another may extend it and serve the entity.
+		expect(preview.formulas[0]?.attention[0]).toContain("extends this one");
 	});
 
 	test("rows stored before it: a required key, an optional one, and the column (#687)", () => {
@@ -449,6 +453,13 @@ describe("afora add and afora explain", () => {
 			(await said("add", "ownable", "--to", "Nope", spec.file))[1],
 		).toContain('no entity "Nope"');
 		expect((await said(...add(spec.file)))[1]).toContain("already");
+		// It would be another formula than the one that was asked for.
+		const replaced = await said(
+			...["add", "ownable", "--to", "Item", spec.file, "--yes"],
+			...["--options", '{ "use": "taggable" }'],
+		);
+		expect(replaced[0]).toBe(1);
+		expect(replaced[1]).toContain('"use" is not an option');
 		expect((await said("add", "ownable", spec.file))[0]).toBe(2);
 		expect((await said(...add(spec.file, "--options", "[1]")))[0]).toBe(2);
 		expect(spec.text()).toBe(before);

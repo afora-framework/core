@@ -14,7 +14,7 @@ export {
 } from "./catalog";
 export { type CatalogKey, loadCatalog } from "./catalog-module";
 export { type ChangedKey, changedBy, changedKeysOf } from "./changed-keys";
-export { type CheckedSpec, checkSpec } from "./check";
+export { type CheckedSpec, checkSpec, extendedIssues } from "./check";
 export {
 	type GenerateClientOptions,
 	type GeneratedClient,

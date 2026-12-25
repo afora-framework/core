@@ -30,6 +30,7 @@ export { guarantees } from "./guarantees/list";
 export { guaranteesContract, runGuarantees } from "./guarantees/run";
 export type {
 	Guarantee,
+	GuaranteeCall,
 	GuaranteeCheck,
 	GuaranteeCheckReport,
 	GuaranteeEntity,

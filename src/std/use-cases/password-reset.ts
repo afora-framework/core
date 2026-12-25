@@ -46,7 +46,7 @@ import {
 	Secret,
 	timeOf,
 } from "./sent-link";
-import { endedSessionsOf } from "./session-store";
+import { endedSessionsOf, isNotFound } from "./session-store";
 import {
 	checkOptions,
 	distinct,
@@ -335,6 +335,8 @@ export const passwordResetFinish = useCasePluginOf<
 					}
 					return await accounts.update(account);
 				} catch (error) {
+					// The account is gone: the link is of nobody.
+					if (isNotFound(error)) return undefined;
 					if (!isConflict(error)) throw error;
 				}
 			}

@@ -131,6 +131,17 @@ export const expansionOf = (
 ): Pick<Expansion, "plans" | "served" | "silent" | "issues"> | undefined =>
 	expansions.get(spec);
 
+/** Whether every resource of the complete spec `spec` was read, so that its use cases are all there. */
+export function resourcesRead(spec: object): boolean {
+	const expansion = expansions.get(spec);
+	return (
+		expansion === undefined ||
+		(expansion.issues.length === 0 &&
+			expansion.unread.length === 0 &&
+			expansion.unserved.size === 0)
+	);
+}
+
 /** Says that `to` is `from` with more filled in. */
 export function keepExpansion(from: object, to: object): void {
 	const expansion = expansions.get(from);

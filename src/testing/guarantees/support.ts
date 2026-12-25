@@ -1,6 +1,7 @@
 import type { IRepositoryProvider } from "../../core/repository/types/repository.interface";
 import { GuaranteeBroken } from "../exceptions";
 import { faultyProvider, type ProviderFault } from "./faulty-provider";
+import type { GuaranteeCall } from "./types";
 
 /** Refuses what is stored, unless `held`. */
 export function holds(held: boolean, reason: string): asserts held {
@@ -34,6 +35,29 @@ export function meeting(callers: number): () => Promise<void> {
 		return promise;
 	};
 }
+
+/** Where calls meet: one of `operations` of `entity`. */
+export const at =
+	(entity: string, ...operations: GuaranteeCall["operation"][]) =>
+	(call: GuaranteeCall): boolean =>
+		call.entity === entity && operations.includes(call.operation);
+
+/** Where calls meet: a `findOne` of `entity` that found it. */
+export const found = (entity: string) => (call: GuaranteeCall) =>
+	at(entity, "findOne")(call) && Boolean(call.result);
+
+/** Where calls meet: the start of a transaction. A store that runs one at a time has nothing later they could share. */
+export const opening = ({ operation }: GuaranteeCall): boolean =>
+	operation === "transaction";
+
+/** The queues a worker of the checks looks at, both at once. */
+export const QUEUES = ["default", "events"] as const;
+
+/** Where workers meet: what each one has read of the deliveries that wait, in each of `QUEUES`. */
+export const looking = (call: GuaranteeCall): boolean => {
+	const { where } = (call.args[0] ?? {}) as { where?: { status?: unknown } };
+	return at("Delivery", "findMany")(call) && where?.status === "pending";
+};
 
 /** What each call gave. One that was refused stops the check with its error. */
 export function succeeded<Result>(
