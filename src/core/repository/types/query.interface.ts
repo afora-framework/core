@@ -407,6 +407,8 @@ export interface ProviderCapabilities {
 	readonly patch?: boolean;
 	/** Whether the provider has `aggregate`, which adds up its rows by group (#663). */
 	readonly aggregates?: boolean;
+	/** Whether the provider has `writeMany`, one atomic write of every row that matches (#664). */
+	readonly many?: boolean;
 	/** Whether reads leave out expired records (entities with `expires`, #35). */
 	readonly expiry?: boolean;
 	/**

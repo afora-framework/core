@@ -148,6 +148,7 @@ export type {
 	ProviderMeasure,
 	ZoneOffset,
 } from "./core/repository/types/aggregate.interface";
+export type { ProviderManyWrite } from "./core/repository/types/many.interface";
 export type {
 	ProviderCapabilities,
 	ProviderDescription,

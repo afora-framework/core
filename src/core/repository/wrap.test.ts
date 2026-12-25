@@ -289,7 +289,7 @@ describe("wrapProvider", () => {
 				: false
 			: false = true;
 		expect(derived).toBe(true);
-		expect(PROVIDER_OPERATIONS).toHaveLength(10);
+		expect(PROVIDER_OPERATIONS).toHaveLength(11);
 	});
 
 	test("types: the same provider type, args narrowed by operation", () => {
@@ -315,6 +315,7 @@ describe("wrapProvider", () => {
 					case "patch":
 					case "migrate":
 					case "aggregate":
+					case "writeMany":
 						break;
 					default: {
 						const never: never = call;

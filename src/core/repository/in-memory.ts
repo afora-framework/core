@@ -13,6 +13,7 @@ import { providerOf } from "./provider";
 import { matchesQuery, rowMatcherOf, sameValue, selectRows } from "./query";
 import { sequenceCounterOf, sequenceNumberOf } from "./sequence";
 import { ExpectedRow, expectedRowOf, sameStored } from "./stored-row";
+import type { ProviderManyWrite } from "./types/many.interface";
 import type {
 	AnyRepositoryEntity,
 	IRepositoryProvider,
@@ -112,6 +113,23 @@ function snapshotOf({ tables, sequences }: Store): Store {
 			[...sequences].map(([key, counters]) => [key, new Map(counters)]),
 		),
 	};
+}
+
+/** `row` as `writeMany` leaves it. */
+function writtenRow(
+	row: RepositoryData,
+	{ clear = [], deltas = {}, set, versioned }: ProviderManyWrite,
+): RepositoryData {
+	const next: Record<string, unknown> = { ...row, ...copy(set ?? {}) };
+	for (const [key, delta] of Object.entries(deltas)) {
+		const value = row[key];
+		next[key] = (typeof value === "number" ? value : 0) + delta;
+	}
+	for (const key of clear) delete next[key];
+	if (versioned) {
+		next.version = (typeof row.version === "number" ? row.version : 1) + 1;
+	}
+	return next;
 }
 
 const copy = (data: RepositoryData): RepositoryData => structuredClone(data);
@@ -247,6 +265,7 @@ function scopeOf(
 			atomic: true,
 			patch: true,
 			aggregates: true,
+			many: true,
 			expiry: true,
 			generatedIds: true,
 			scopes: true,
@@ -418,6 +437,23 @@ function scopeOf(
 				assertUnique(context, next);
 				table.set(id, copy(next));
 				return copy(next);
+			}),
+		writeMany: (context, query, write) =>
+			whenIdle(() => {
+				const table = tableOf(context);
+				const matches = rowMatcherOf(context, query);
+				const rows = [...table].filter(
+					([, row]) =>
+						matches(row) &&
+						(context.scope?.value === undefined ||
+							row[context.scope.key] === context.scope.value),
+				);
+				if (rows.length > write.limit) return undefined;
+				for (const [id, row] of rows) {
+					if (write.remove) table.delete(id);
+					else table.set(id, writtenRow(row, write));
+				}
+				return { count: rows.length };
 			}),
 		remove: (context, id, options = {}) =>
 			whenIdle(() => {

@@ -74,6 +74,7 @@ import {
 	RepositoryDeleteRestricted,
 	RepositoryEntityNotFound,
 	RepositoryIsFrozen,
+	RepositoryLimitExceeded,
 	UnstoredEntity,
 	UnsupportedIdentity,
 	UnsupportedSequence,
@@ -81,6 +82,14 @@ import {
 import { inMemoryProvider } from "./in-memory";
 import { type IncludeReads, including } from "./include";
 import { markHeld } from "./lock";
+import {
+	assertWritesMany,
+	isManyAction,
+	MANY_ACTIONS,
+	type ManyAction,
+	manyRefusalOf,
+	readMany,
+} from "./many";
 import { patchConditionOf, patchRefusalOf, patchSetOf } from "./patch";
 import { type PlannedRepository, planQuery } from "./plan";
 import { prepareQuery } from "./query";
@@ -116,6 +125,7 @@ import {
 	tenantWhere,
 	unfilteredProviderOf,
 } from "./tenant";
+import type { ProviderManyWrite } from "./types/many.interface";
 import type {
 	ProviderCapabilities,
 	ProviderQuery,
@@ -1587,6 +1597,80 @@ const patch = writeAction(
 );
 
 /**
+ * What a write over many rows does to each, from the `set` or the `by` it is
+ * given: the keys that must differ from row to row, or that hold the value of
+ * a key that was renamed, are written one by one.
+ */
+function manyChangeOf(
+	self: Internal,
+	action: ManyAction,
+	change: unknown,
+): Omit<ProviderManyWrite, "limit"> {
+	const { context } = self;
+	const versioned = isVersionedEntityClass(context.entity);
+	if (versioned) assertVersioning(self);
+	const now = nowOf(context);
+	if (action === "deleteMany") {
+		return stateOf(self).deletion === "hard"
+			? { remove: true }
+			: { set: { deletedAt: now, updatedAt: now }, versioned };
+	}
+	const { set, clear } =
+		action === "patchMany"
+			? patchSetOf(context, change)
+			: { set: {}, clear: [] };
+	const deltas = action === "patchMany" ? {} : deltasOf(context, change);
+	const properties = context.entity.blueprint.properties as Readonly<
+		Record<string, BlueprintField | undefined>
+	>;
+	for (const key of [...Object.keys(set), ...clear, ...Object.keys(deltas)]) {
+		const why = context.unique.includes(key)
+			? "is unique, so no two rows hold the same"
+			: renamedFromOf(properties[key]) !== undefined
+				? "was renamed, and a row may still hold its old key"
+				: undefined;
+		if (why !== undefined) {
+			throw new InvalidRepositoryQuery({
+				source: context.name,
+				details: {
+					reason: `"${action}" cannot write "${key}", which ${why}: write each entity.`,
+				},
+			});
+		}
+	}
+	return { set: { ...set, updatedAt: now }, clear, deltas, versioned };
+}
+
+const MANY = Object.keys(MANY_ACTIONS) as ManyAction[];
+/** An action that writes many rows. */
+const writingMany = (action: ManyAction): Method =>
+	writeAction(async (self, options: unknown) => {
+		const { context, provider } = self;
+		const { where, limit, change } = readMany(context.name, action, options);
+		const write = manyChangeOf(self, action, change);
+		assertWritesMany(context.name, action, provider);
+		if (action === "deleteMany" && stateOf(self).children?.length) {
+			invalid(
+				context.name,
+				'"deleteMany" does not reach the children of what it deletes, and other repositories name this one in parents: read them with findMany and delete each.',
+			);
+		}
+		if (write.set !== undefined) await referencesExist(self, write.set);
+		const query = planned(self, action, queryOf(self, { where }), []);
+		const written = await provider.writeMany(context, query, {
+			...write,
+			limit,
+		});
+		if (written === undefined) {
+			throw new RepositoryLimitExceeded({
+				source: context.name,
+				details: { action, limit },
+			});
+		}
+		return { count: written.count };
+	});
+
+/**
  * A view of `repository` that reads and writes through the providers of
  * `scope` (a transaction), as the repositories of a use case do.
  */
@@ -1881,6 +1965,9 @@ const NEEDS: Readonly<Record<string, readonly (keyof IRepositoryProvider)[]>> =
 		explain: [],
 		increment: ["increment"],
 		patch: ["patch"],
+		patchMany: ["writeMany"],
+		incrementMany: ["writeMany"],
+		deleteMany: ["writeMany"],
 		forEachPage: ["findMany"],
 	};
 
@@ -2417,6 +2504,7 @@ export function repositoryOf<
 	methods.set("explain", ["explain", explain]);
 	methods.set("increment", ["increment", increment]);
 	methods.set("patch", ["patch", patch]);
+	for (const many of MANY) methods.set(many, [many, writingMany(many)]);
 	methods.set("forEachPage", ["forEachPage", forEachPage]);
 
 	class DeclaredRepository extends AbstractRepository<
@@ -2463,6 +2551,16 @@ export function repositoryOf<
 			(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
 		) {
 			assertAggregating(name, provider);
+		}
+		if (isManyAction(kind)) {
+			const refusal = manyRefusalOf(entity, kind);
+			if (refusal !== undefined) invalid(name, refusal);
+			if (
+				settings.provider !== undefined &&
+				(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
+			) {
+				assertWritesMany(name, kind, provider);
+			}
 		}
 		if (kind === "patch") {
 			const refusal = patchRefusalOf(entity);
