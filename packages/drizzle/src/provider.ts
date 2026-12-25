@@ -83,6 +83,7 @@ import {
 	openNested,
 	runNested,
 } from "./open-nested";
+import { type Activity, ownWait } from "./own-wait";
 import { absentConditionsOf, patchChangesOf } from "./patch";
 import {
 	innermost,
@@ -2011,6 +2012,8 @@ interface Scope extends Place {
 	readonly nested: OpenNested;
 	/** What its operations failed with, which its work may have caught. */
 	readonly failures: unknown[];
+	/** Of the whole transaction. */
+	readonly activity: Activity;
 }
 
 /**
@@ -2070,6 +2073,7 @@ function transactionsOver(
 					turns: turnsOf(),
 					nested: openNested(),
 					failures: [],
+					activity: outer?.activity ?? { count: 0, open: true },
 					alive: () => running && (outer?.alive() ?? true),
 				};
 				let result: Result;
@@ -2085,6 +2089,7 @@ function transactionsOver(
 					throw error;
 				} finally {
 					running = false;
+					if (!outer) scope.activity.open = false;
 					// One nested that nobody waited for rolls back before this one ends,
 					// and the operations asked for by then end in it.
 					await scope.nested.end(hasEnded());
@@ -2111,6 +2116,7 @@ async function runAt<Result>(
 	work: (exec: Executor) => Promise<Result>,
 ): Promise<Result> {
 	assertOpen(at);
+	at.activity.count++;
 	return at.turns[kind](async () => {
 		if (at.connection.over()) throw hasEnded();
 		try {
@@ -2148,7 +2154,9 @@ function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
  * The turns are of the client, so every provider over it takes them, whatever
  * Drizzle database it was given. The work of a transaction may ask another of
  * these providers and wait for the answer, which could never come in turn: it
- * runs in that transaction, whose connection it is.
+ * runs in that transaction, whose connection it is. What it asks of the
+ * provider the transaction was opened with, and not of the one it was given,
+ * is meant for outside of it, and waits for its end (`ownWait`).
  */
 function singleConnection(
 	settings: Settings,
@@ -2167,27 +2175,42 @@ function singleConnection(
 		const at = around();
 		return at?.settings === settings ? undefined : at;
 	};
-	const begin = transactionsOver(settings, connection, turns);
-	const beginWriting = transactionsOver(
-		settings,
-		manualConnection(db, undefined, true),
-		turns,
-	);
+	const writing = manualConnection(db, undefined, true);
 	const provider = providerOver(settings, db, {
 		guard: async (work) => {
-			const at = joined();
-			return at === undefined
-				? turns.share(() => work(db))
-				: runAt(at, "share", () => work(db));
+			const at = around();
+			if (at === undefined) return turns.share(() => work(db));
+			if (at.settings !== settings) return runAt(at, "share", () => work(db));
+			return ownWait(at.activity, (begin) =>
+				turns.share(async () => {
+					begin();
+					return work(db);
+				}),
+			);
 		},
 		inTransaction: () => isTransaction(db) || joined() !== undefined,
 		transaction: async <Result>(
 			run: (provider: IRepositoryProvider) => Promise<Result>,
 			options?: { readonly [HELD_ROW]?: boolean },
 		) => {
-			const at = joined();
-			if (at === undefined)
-				return options?.[HELD_ROW] === true ? beginWriting(run) : begin(run);
+			const at = around();
+			const own = options?.[HELD_ROW] === true ? writing : connection;
+			if (at === undefined) return transactionsOver(settings, own, turns)(run);
+			if (at.settings === settings) {
+				return ownWait(at.activity, (begin) =>
+					transactionsOver(
+						settings,
+						{
+							...own,
+							transaction: async (work) => {
+								begin();
+								return own.transaction(work);
+							},
+						},
+						turns,
+					)(run),
+				);
+			}
 			assertOpen(at);
 			const inner = at.connection.through?.(db) ?? at.connection;
 			return transactionsOver(settings, inner, at.turns, at)(run);

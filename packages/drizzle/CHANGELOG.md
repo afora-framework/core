@@ -11,6 +11,7 @@
 - An integer column of Postgres takes a fraction in a `where` by equality: no row has it, where the query failed before (#661).
 - `drizzleTableOf` makes the index of a repository index with an empty `where` and an `orderBy` (#659).
 - The provider has `ping()`, for readiness checks (#680).
+- On a synchronous SQLite driver, a call of the provider inside its own transaction that waits for it throws `InvalidRepositoryDeclaration` once the transaction has done nothing for 5 seconds. It never ended before, nor did any other call.
 
 ## 27.2.0-beta.4 — 2026-12-22
 
