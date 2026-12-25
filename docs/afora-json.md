@@ -1015,6 +1015,23 @@ Experimental. A `find` of `aggregate` counts and adds up a repository by group (
 
 `by` also takes `{ "key": "paidAt", "every": "day", "zone": "America/Sao_Paulo" }` and `{ "currency": "total" }`, and `give` the functions `sum`, `avg`, `min`, `max` and `countDistinct`, as `{ "revenue": { "sum": "total" } }`. Both are written out, never a reference: `check` reports a key that does not exist (`unknown_key`), and one that is sensitive or of a kind its function does not take (`invalid_aggregate`). A row has a type, checked against the response: a sum of an optional key, or without `by`, is optional.
 
+## Writes over many rows
+
+Experimental. `patchMany`, `incrementMany` and `deleteMany` write every row that matches, in one atomic write, or none when more than `limit` do ([Writes over many rows](repositories.md#writes-over-many-rows)):
+
+```json
+{
+	"patchMany": "tasks",
+	"where": { "listId": "$input.listId", "status": { "not": "done" } },
+	"set": { "status": "done" },
+	"limit": 500,
+	"as": "written",
+	"catch": { "RepositoryLimitExceeded": "TooManyTasks" }
+}
+```
+
+`incrementMany` takes `"by": { "position": 1 }` in place of `set`, and `deleteMany` neither. `$written.count` is how many rows it wrote. The keys of `where` and the `limit` (1 to 10,000) are written in the step: `check` reports a `where` that is empty or a reference (`invalid_step`), a key that does not exist (`unknown_key`), and a key of `set` or `by` that is unique or no change key (`invalid_change_key`). An action that would leave an event or the children of a parent behind is `many_unavailable`. For an entity with an owner, `owner_not_declared` tells a step whose `where` does not ask for the caller. `afora diff` reports a step of these that is added or changed, its `limit` included.
+
 ## A count against a limit
 
 An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>). A guard on capacity counts with a `find` of `count` and compares the count with the limit:
@@ -1247,6 +1264,7 @@ A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transact
 | `find`                            | what the action gives: the entity or nothing for `findById` and `findBy<Key>`, a list for `findMany`, a page for `findPage`, a number for `count`, a list of rows for `aggregate`; with `include`, the entity and its children |
 | `build`, `change`                 | the record or entity                                                                                                 |
 | `create`, `update`, `patch`, ...  | the entity, as stored; for `patch`, or nothing                                                                       |
+| `patchMany`, `incrementMany`, `deleteMany` | `{ count }`: how many rows it wrote                                                                                  |
 | `call`                            | the response of the use case it calls, when that is written in the spec and not standard                             |
 | `run`                             | its `returns`                                                                                                        |
 | `each`                            | the list of what `collect` references                                                                                |

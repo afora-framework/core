@@ -2,6 +2,7 @@ import { checkAggregate, typeOfAggregate } from "./aggregate";
 import { fieldsOfDecl } from "./graph";
 import { numericChangeKeysOf } from "./increment";
 import { isDeclaredJson } from "./json-where";
+import type { ManyKind } from "./many-kinds";
 import type { Field } from "./model";
 import { scopeOfRepository } from "./repository-scope";
 import type { Decl, issue, Scope } from "./scope";
@@ -732,6 +733,31 @@ const withOptional = (fields: Fields, keys: readonly string[]): StepType =>
 		),
 	);
 
+/** Checks the values a patch stores by key. */
+function checkPatchValues(
+	set: unknown,
+	entity: Decl,
+	context: StepTypesContext,
+): void {
+	for (const [key, value] of Object.entries(
+		isObject(set) && !isLiteralEscape(set) ? set : {},
+	)) {
+		checkFit(
+			value,
+			{ types: [fieldOf(entity, key)], optional: true, nullable: true },
+			["set", key],
+			context,
+		);
+	}
+}
+
+/** Checks the numbers an increment adds by key. */
+function checkAdded(by: unknown, context: StepTypesContext): void {
+	for (const [key, value] of Object.entries(isObject(by) ? by : {})) {
+		checkFit(value, maybe(number), ["by", key], context);
+	}
+}
+
 /** Checks the values of `increment` and `patch`, whose keys are checked on their own. */
 function checkAtomicWrite(
 	kind: "increment" | "patch",
@@ -744,23 +770,11 @@ function checkAtomicWrite(
 	const type = typeOfName(entity.name);
 	checkFit(step.id, { types: [type, fieldOf(entity, "id")] }, ["id"], context);
 	if (kind === "patch") {
-		for (const [key, value] of Object.entries(
-			isObject(step.set) && !isLiteralEscape(step.set) ? step.set : {},
-		)) {
-			const field = fieldOf(entity, key);
-			checkFit(
-				value,
-				{ types: [field], optional: true, nullable: true },
-				["set", key],
-				context,
-			);
-		}
+		checkPatchValues(step.set, entity, context);
 		checkWhere(step.where, entity, undefined, ["where"], true, context);
 		return maybeType(type);
 	}
-	for (const [key, value] of Object.entries(isObject(step.by) ? step.by : {})) {
-		checkFit(value, maybe(number), ["by", key], context);
-	}
+	checkAdded(step.by, context);
 	const { create } = step;
 	if (create !== undefined) {
 		const tenant = scopeOfRepository(dependencies.get(String(step[kind])))?.key;
@@ -788,6 +802,31 @@ function checkAtomicWrite(
 		}
 	}
 	return type;
+}
+
+/** Checks the values of a step that writes many rows, whose keys are checked on their own. */
+function checkManyWrite(
+	kind: ManyKind,
+	step: Json,
+	context: StepTypesContext,
+): StepType {
+	const entity = entityOf(step[kind], context);
+	const written = objectOfTypes({ count: number });
+	if (entity === undefined) return written;
+	checkWhere(
+		step.where,
+		entity,
+		context.dependencies.get(String(step[kind])),
+		["where"],
+		false,
+		context,
+	);
+	if (kind === "patchMany") {
+		checkPatchValues(step.set, entity, context);
+	} else if (kind === "incrementMany") {
+		checkAdded(step.by, context);
+	}
+	return written;
 }
 
 /**
@@ -823,6 +862,10 @@ export function checkStepTypes(
 		case "increment":
 		case "patch":
 			return checkAtomicWrite(kind, step, context);
+		case "patchMany":
+		case "incrementMany":
+		case "deleteMany":
+			return checkManyWrite(kind, step, context);
 		case "call": {
 			const useCase = dependencies.get(String(step.call));
 			if (useCase?.kind !== "useCase") return UNKNOWN;

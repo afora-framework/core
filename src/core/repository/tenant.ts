@@ -214,7 +214,7 @@ function tenantProvider(
 		const where = tenantWhere(entity, query?.where, tenant);
 		return where === undefined ? undefined : ({ ...query, where } as Query);
 	};
-	const { aggregate, increment, patch, transaction } = provider;
+	const { aggregate, increment, patch, transaction, writeMany } = provider;
 	const target: Partial<IRepositoryProvider> = {
 		async findOne(context, query) {
 			const own = narrowed(context, query);
@@ -293,6 +293,26 @@ function tenantProvider(
 							...options,
 							where,
 						});
+					},
+				}
+			: {}),
+		...(typeof writeMany === "function"
+			? {
+					async writeMany(context, query, write) {
+						const { clear, deltas = {}, set = {} } = write;
+						if (
+							clear?.includes(tenant.key) ||
+							Object.hasOwn(set, tenant.key) ||
+							Object.hasOwn(deltas, tenant.key)
+						) {
+							throw new TenantMismatch({
+								source: name,
+								details: { key: tenant.key },
+							});
+						}
+						const own = narrowed(context, query);
+						if (own === undefined) return { count: 0 };
+						return writeMany.call(provider, scoped(context), own, write);
 					},
 				}
 			: {}),

@@ -175,6 +175,8 @@ const HANDLING: Record<string, string> = {
 	RepositoryEntityNotFound: "An output answers 404.",
 	RepositoryIsFrozen:
 		"Wrap the provider with `spyProvider` from `@afora/core/testing` to observe it, or override the member in `execute` for one call.",
+	RepositoryLimitExceeded:
+		"An output answers 409. Nothing was written: check the `where`, then raise the `limit` of the write or narrow the `where`.",
 	RepositoryScopeRequired: `${BUG} Call the repository from a use case that declares the context key of \`details.context\`, and give it with the call.`,
 	RepositoryUniqueViolation:
 		"An output answers 409; `details.key` names the unique key.",

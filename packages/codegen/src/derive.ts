@@ -12,6 +12,7 @@ import { expandFormulas, isExpanded, keepExpansion } from "./formulas";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
+import { MANY_KINDS } from "./many-kinds";
 import { everyStepOf, isStepOf } from "./nested-steps";
 import { isProbeKind } from "./probes";
 import { isImportObject } from "./provider";
@@ -200,6 +201,7 @@ const NOT_FOUND_BY_STEPS: ReadonlySet<string> = new Set([
 	"restore",
 	"increment",
 	"patch",
+	...MANY_KINDS,
 	"forEachPage",
 ]);
 const WRITE_STEPS = [
@@ -209,6 +211,7 @@ const WRITE_STEPS = [
 	"restore",
 	"increment",
 	"patch",
+	...MANY_KINDS,
 ] as const;
 
 const isFindAction = (action: string): boolean =>

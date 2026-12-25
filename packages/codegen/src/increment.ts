@@ -84,23 +84,17 @@ function deltaIssueOf(number: NumberKey, delta: number): string | undefined {
 const isReference = (value: unknown): boolean =>
 	typeof value === "string" && value.startsWith("$");
 
-/** Checks the `id`, `by` and `create` of an `increment` step on `repository`, when it is known; `checkValue` follows the references they hold. */
-export function checkIncrement(
-	step: Json,
-	repository: Decl | undefined,
+/** Checks what a step adds to number keys of `entity`, when it is known. */
+export function checkIncrementBy(
+	by: unknown,
+	entity: Decl | undefined,
 	scope: Scope,
 	fail: Fail,
 	checkValue: (value: unknown, key: string) => void,
+	kind = "increment",
 ): void {
-	const { id, by, create } = step;
-	const held =
-		typeof repository?.spec.entity === "string"
-			? scope.decls.get(repository.spec.entity)
-			: undefined;
-	const entity = held?.kind === "entity" ? held : undefined;
-	checkValue(id, "id");
 	if (!isObject(by) || isComputedValue(by) || Object.keys(by).length === 0) {
-		fail("invalid_step", "increment.by must map keys to numbers.", "by");
+		fail("invalid_step", `${kind}.by must map keys to numbers.`, "by");
 	} else {
 		const keys = entity === undefined ? undefined : numberKeysOf(entity, scope);
 		for (const [key, delta] of Object.entries(by)) {
@@ -120,9 +114,22 @@ export function checkIncrement(
 			) {
 				fail(
 					"invalid_step",
-					"increment.by takes a number, or a reference to one, for each key.",
+					`${kind}.by takes a number, or a reference to one, for each key.`,
 					["by", key],
 				);
+			}
+			// Its sums are stored without being read, so each must be a value of the key.
+			const fraction =
+				kind === "incrementMany"
+					? number?.multiples.find((multiple) => !Number.isInteger(multiple))
+					: undefined;
+			if (fraction !== undefined) {
+				fail(
+					"invalid_change_key",
+					`"${key}" is a multiple of ${fraction}, which a sum of fractions may miss: write each entity.`,
+					["by", key],
+				);
+				continue;
 			}
 			const reason =
 				number !== undefined && Number.isFinite(delta)
@@ -131,13 +138,31 @@ export function checkIncrement(
 			if (reason !== undefined) {
 				fail(
 					"invalid_step",
-					`increment.by cannot add ${delta} to "${key}": ${reason}`,
+					`${kind}.by cannot add ${delta} to "${key}": ${reason}`,
 					["by", key],
 				);
 			}
 		}
 		checkValue(by, "by");
 	}
+}
+
+/** Checks the `id`, `by` and `create` of an `increment` step on `repository`, when it is known; `checkValue` follows the references they hold. */
+export function checkIncrement(
+	step: Json,
+	repository: Decl | undefined,
+	scope: Scope,
+	fail: Fail,
+	checkValue: (value: unknown, key: string) => void,
+): void {
+	const { id, by, create } = step;
+	const held =
+		typeof repository?.spec.entity === "string"
+			? scope.decls.get(repository.spec.entity)
+			: undefined;
+	const entity = held?.kind === "entity" ? held : undefined;
+	checkValue(id, "id");
+	checkIncrementBy(by, entity, scope, fail, checkValue);
 	if (create === undefined) return;
 	checkCreate(create, entity, fail);
 	checkValue(create, "create");

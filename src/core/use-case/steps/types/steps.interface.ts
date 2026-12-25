@@ -363,6 +363,49 @@ export type UseCaseStep<
 			readonly when?: StepExpression;
 	  }
 	| {
+			/** Stores the same values in every entity that matches, in one atomic write. Experimental. */
+			readonly patchMany: StepRepositoryWith<Dependencies, "patchMany">;
+			/** Which entities, as in `findMany`: a condition at least, with its keys written here. */
+			readonly where: { readonly [key: string]: StepValue };
+			/** The value of each change key it stores: an absent one is left as it is, and `null` clears an optional key. */
+			readonly set: { readonly [key: string]: StepValue };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written and it throws `RepositoryLimitExceeded`. */
+			readonly limit: number;
+			/** `{ count }`: how many it wrote. */
+			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Adds to number keys of every entity that matches, in one atomic write. Experimental. */
+			readonly incrementMany: StepRepositoryWith<Dependencies, "incrementMany">;
+			/** Which entities, as in `findMany`: a condition at least, with its keys written here. */
+			readonly where: { readonly [key: string]: StepValue };
+			/** What to add to each key: a number, or a reference to one. */
+			readonly by: { readonly [key: string]: StepValue };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written and it throws `RepositoryLimitExceeded`. */
+			readonly limit: number;
+			/** `{ count }`: how many it wrote. */
+			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Deletes every entity that matches, in one atomic write. Experimental. */
+			readonly deleteMany: StepRepositoryWith<Dependencies, "deleteMany">;
+			/** Which entities, as in `findMany`: a condition at least, with its keys written here. */
+			readonly where: { readonly [key: string]: StepValue };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written and it throws `RepositoryLimitExceeded`. */
+			readonly limit: number;
+			/** `{ count }`: how many it wrote. */
+			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
 			readonly call: UseCaseKeys<Dependencies>;
 			readonly input: StepValue;
 			readonly as?: string;
@@ -577,6 +620,49 @@ export type UseCaseStepDescription =
 			readonly set: { readonly [key: string]: StepValue };
 			/** What the stored entity must hold, as in `findMany`, and `null` for a key with no value; when it does not match, nothing is written and `as` is `undefined`. */
 			readonly where?: { readonly [key: string]: StepValue };
+			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Stores the same values in every entity that matches, in one atomic write. Experimental. */
+			readonly patchMany: string;
+			/** Which entities, as in `findMany`: a condition at least, with its keys written here. */
+			readonly where: { readonly [key: string]: StepValue };
+			/** The value of each change key it stores: an absent one is left as it is, and `null` clears an optional key. */
+			readonly set: { readonly [key: string]: StepValue };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written and it throws `RepositoryLimitExceeded`. */
+			readonly limit: number;
+			/** `{ count }`: how many it wrote. */
+			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Adds to number keys of every entity that matches, in one atomic write. Experimental. */
+			readonly incrementMany: string;
+			/** Which entities, as in `findMany`: a condition at least, with its keys written here. */
+			readonly where: { readonly [key: string]: StepValue };
+			/** What to add to each key: a number, or a reference to one. */
+			readonly by: { readonly [key: string]: StepValue };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written and it throws `RepositoryLimitExceeded`. */
+			readonly limit: number;
+			/** `{ count }`: how many it wrote. */
+			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Deletes every entity that matches, in one atomic write. Experimental. */
+			readonly deleteMany: string;
+			/** Which entities, as in `findMany`: a condition at least, with its keys written here. */
+			readonly where: { readonly [key: string]: StepValue };
+			/** The most rows it may write, from 1 to 10000: when more match, none is written and it throws `RepositoryLimitExceeded`. */
+			readonly limit: number;
+			/** `{ count }`: how many it wrote. */
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;
 			readonly retry?: StepRetry;

@@ -429,6 +429,7 @@ export {
 	RepositoryDeleteRestricted,
 	RepositoryEntityNotFound,
 	RepositoryIsFrozen,
+	RepositoryLimitExceeded,
 	RepositoryScopeRequired,
 	RepositoryUniqueViolation,
 	RepositoryUsedOutsideApplication,

@@ -19,6 +19,7 @@ export const PROVIDER_OPERATIONS = [
 	"aggregate",
 	"increment",
 	"patch",
+	"writeMany",
 	"migrate",
 ] as const satisfies readonly ProviderOperation[];
 

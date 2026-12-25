@@ -85,6 +85,7 @@ function slotOf(
 		slot.increment = unbound;
 		slot.patch = unbound;
 		slot.aggregate = unbound;
+		slot.writeMany = unbound;
 		Object.defineProperty(slot, "capabilities", {
 			get: () => undefined,
 			enumerable: true,

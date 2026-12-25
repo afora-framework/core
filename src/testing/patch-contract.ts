@@ -10,7 +10,7 @@ type Row = Record<string, unknown>;
 type Patch = NonNullable<IRepositoryProvider["patch"]>;
 
 /** What the cases of `patch` use of the provider contract. */
-interface PatchCases {
+export interface PatchCases {
 	readonly expect: ContractRunner["expect"];
 	/** An `it` that runs when the provider advertises `patch`. */
 	readonly it: (name: string, body: () => Promise<void>) => void;

@@ -196,7 +196,13 @@ export function deferredProvider(
 		return provider;
 	};
 	const proxy: Record<string, unknown> = {};
-	for (const method of [...METHODS, "increment", "patch", "aggregate"]) {
+	for (const method of [
+		...METHODS,
+		"increment",
+		"patch",
+		"aggregate",
+		"writeMany",
+	]) {
 		proxy[method] = (...args: unknown[]) =>
 			(
 				real(method) as unknown as Record<
@@ -451,16 +457,21 @@ export function checkIncludes(
 	});
 }
 
+const MANY = "does not write many rows in one atomic write";
 /** The actions a provider made on start may not have, by the capability that tells. */
 const CAPABLE = [
 	["findCursor", "keyset", "does not read by cursor"],
 	["aggregate", "aggregates", "does not add up its rows"],
+	["patchMany", "many", MANY],
+	["incrementMany", "many", MANY],
+	["deleteMany", "many", MANY],
 ] as const;
 
 /**
  * Throws `InvalidApplicationDeclaration` when `provider` lacks what an action
  * of some of `repositories` needs: `findCursor` reads by cursor
- * (`capabilities.keyset`), and `aggregate` adds up (`capabilities.aggregates`).
+ * (`capabilities.keyset`), `aggregate` adds up (`capabilities.aggregates`),
+ * and the writes over many rows are one (`capabilities.many`).
  * @internal
  */
 export function checkCapabilities(

@@ -26,6 +26,13 @@ import type {
 	RepositoryIncludes,
 } from "./include.interface";
 import type {
+	ProviderManyResult,
+	ProviderManyWrite,
+	RepositoryDeleteMany,
+	RepositoryIncrementMany,
+	RepositoryPatchMany,
+} from "./many.interface";
+import type {
 	ProviderCapabilities,
 	ProviderQuery,
 	RepositoryEquality,
@@ -341,6 +348,11 @@ export type RepositoryMethods<
 	("increment" extends Actions ? RepositoryIncrement<Entity> : unknown) &
 	("patch" extends Actions ? RepositoryPatch<Entity> : unknown) &
 	("count" extends Actions ? RepositoryCount<Entity> : unknown) &
+	("patchMany" extends Actions ? RepositoryPatchMany<Entity> : unknown) &
+	("incrementMany" extends Actions
+		? RepositoryIncrementMany<Entity>
+		: unknown) &
+	("deleteMany" extends Actions ? RepositoryDeleteMany<Entity> : unknown) &
 	("aggregate" extends Actions ? RepositoryAggregate<Entity> : unknown) &
 	("findMany" extends Actions ? RepositoryFindMany<Entity> : unknown) &
 	("exists" extends Actions ? RepositoryExists<Entity> : unknown) &
@@ -359,6 +371,9 @@ export type RepositoryAction<Entity> =
 	| "restore"
 	| "increment"
 	| "patch"
+	| "patchMany"
+	| "incrementMany"
+	| "deleteMany"
 	| "count"
 	| "aggregate"
 	| "findMany"
@@ -726,6 +741,20 @@ export interface IRepositoryProvider<Environment = unknown> {
 		set: RepositoryData,
 		options?: ProviderPatchOptions,
 	): Promise<RepositoryData | undefined>;
+	/**
+	 * Writes every row that matches `query`, in one atomic write, and gives how
+	 * many they are. When more than `write.limit` match it writes none and
+	 * gives `undefined`; when a row would leave `write.bounds` it writes none
+	 * and gives `{ count: 0, outside: [key] }`. A call at once that changes the rows never makes it
+	 * write more, nor a row that no longer matches. The rows it reaches are
+	 * those `count` counts, of the tenant of `context.scope`. No unique key is
+	 * ever in `write`. Advertised by `capabilities.many`.
+	 */
+	writeMany?(
+		context: RepositoryContext<Environment>,
+		query: ProviderQuery,
+		write: ProviderManyWrite,
+	): Promise<ProviderManyResult | undefined>;
 	count(
 		context: RepositoryContext<Environment>,
 		query?: ProviderQuery,

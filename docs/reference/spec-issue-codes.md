@@ -128,6 +128,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `invalid_relations`        | Two repositories listed in `relations` are of the same entity; list one per entity.                                                    |
 | `invalid_scope`            | `scope` is not `{ "key", "context" }`, its `context` is not an identifier, or its `key` is an identity key, optional, does not hold a text or a number, or is not the one of another repository of the entity. |
 | `invalid_trace`            | `trace` is not an import of a tracer.                                                                                                  |
+| `many_unavailable`         | `patchMany`, `incrementMany` or `deleteMany` is listed but would leave an event or the children of a parent behind, or the entity has no key it could write. |
 | `missing_provider_tables`  | A provider with several dialects needs `tables`, because codegen writes one schema per dialect and cannot choose.                      |
 | `missing_relation`         | The repository's entity holds an entity (in its fields, or inside the records, blueprints, nested objects and variants they hold) whose repository is not listed in `relations`. |
 | `parent_cycle`             | `parents` make a loop of repositories; a delete walks parents to children, so they cannot loop.                                        |

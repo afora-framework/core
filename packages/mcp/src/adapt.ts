@@ -323,6 +323,11 @@ function keysAsked(useCase: unknown): string[] {
 	);
 }
 
+/** The steps that write every row their `where` matches (#664). */
+const MANY = ["patchMany", "incrementMany", "deleteMany"] as const;
+const manyOf = (step: Json): unknown =>
+	step.patchMany ?? step.incrementMany ?? step.deleteMany;
+
 /** The repositories a use case of a card writes to or answers from: those its names follow. */
 function repositoriesOf(
 	useCase: unknown,
@@ -336,7 +341,7 @@ function repositoriesOf(
 		.filter(isText)
 		.map((type) => type.replace(/[[\]?]+$/, ""));
 	const written = stepsOf(useCase).flatMap((step) =>
-		["create", "update", "delete", "save", "increment", "patch"].map(
+		["create", "update", "delete", "save", "increment", "patch", ...MANY].map(
 			(verb) => step[verb],
 		),
 	);
@@ -399,7 +404,8 @@ function guardOf(useCase: Json, repository: string, entity: unknown): Guard {
 						step.create ??
 						step.update ??
 						step.delete ??
-						step.patch,
+						step.patch ??
+						manyOf(step),
 				);
 		if (isText(step.as)) bound.set(step.as, here);
 		// What it answers is not a check; the `when` it answers under may be one.
@@ -417,7 +423,9 @@ function guardOf(useCase: Json, repository: string, entity: unknown): Guard {
 			? [step.values]
 			: isText(step.find) && Array.isArray(step.args)
 				? step.args.map((arg) => at(arg, "where"))
-				: [];
+				: manyOf(step) !== undefined
+					? [step.where]
+					: [];
 		const keys = matched.flatMap((where) =>
 			Object.entries(isObject(where) ? where : {})
 				.filter(([, value]) => ofCaller(value))
@@ -1095,6 +1103,20 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 					...Object.keys(objectAt(step, "set")),
 					...Object.keys(objectAt(step, "where")),
 				]) {
+					if (!shape(entity).keys.has(key)) refuseField(entity, key);
+				}
+			}
+			const many = manyOf(step);
+			if (isText(many)) {
+				const entity = entityHeld(many);
+				const where = objectAt(step, "where");
+				for (const key of [
+					...Object.keys(objectAt(step, "set")),
+					...Object.keys(objectAt(step, "by")),
+					...Object.keys(where),
+					...branchesAskedBy(where),
+				]) {
+					if (key === "or" && Array.isArray(where.or)) continue;
 					if (!shape(entity).keys.has(key)) refuseField(entity, key);
 				}
 			}

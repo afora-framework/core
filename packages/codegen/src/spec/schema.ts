@@ -925,7 +925,7 @@ const RepositoryDeclaration = Type.Object(
 		actions: Type.Optional(
 			Type.Array(Type.String(), {
 				description:
-					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), count, aggregate (counts and sums by group).",
+					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), patchMany, incrementMany and deleteMany (every row that matches, up to a limit), count, aggregate (counts and sums by group).",
 			}),
 		),
 		provider: Type.Optional(ProviderOrKey),
@@ -1161,6 +1161,15 @@ const View = Type.Object(
 
 const StepExpression = Type.Ref("#/$defs/StepExpression");
 const StepWhen = Type.Optional(StepExpression);
+const ManyWhere = Type.Record(Type.String(), Type.Unknown(), {
+	minProperties: 1,
+	description: "Which rows, as in findMany, with its keys written out.",
+});
+const ManyLimit = Type.Integer({
+	minimum: 1,
+	maximum: 10000,
+	description: "When more match, none is written.",
+});
 const StepRef = Type.Ref("#/$defs/Step");
 const StepList = Type.Optional(Type.Array(StepRef));
 
@@ -1415,6 +1424,55 @@ const stepDefinition = Type.Union(
 							"What the stored entity must hold: a value, { in } or null (none). No match: nothing written, as is undefined.",
 					}),
 				),
+				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				patchMany: Type.String({
+					description:
+						"Experimental: a patch of every row that matches, all or none.",
+				}),
+				where: ManyWhere,
+				set: Type.Record(Type.String(), Type.Unknown(), {
+					minProperties: 1,
+				}),
+				limit: ManyLimit,
+				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				incrementMany: Type.String({
+					description: "Experimental: an increment of every row that matches.",
+				}),
+				where: ManyWhere,
+				by: Type.Record(Type.String(), Type.Unknown(), {
+					minProperties: 1,
+				}),
+				limit: ManyLimit,
+				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				deleteMany: Type.String({
+					description: "Experimental: deletes every row that matches.",
+				}),
+				where: ManyWhere,
+				limit: ManyLimit,
 				as: StepAs,
 				catch: StepCatch,
 				retry: StepRetry,
