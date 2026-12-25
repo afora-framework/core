@@ -107,7 +107,8 @@ const BUDGET = {
 		// Raised with the use cases of a second factor, its plugin and their card (#668).
 		// Raised with the option `search` of a list (#660).
 		// Raised with the action `aggregate` (#663).
-		"afora://catalog": 9405,
+		// Raised with the writes over many rows (#664).
+		"afora://catalog": 9500,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -170,7 +171,8 @@ const BUDGET = {
 	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
 	// Raised with the option `search` of a list in the catalog (#660).
 	// Raised with the action `aggregate` (#663).
-	firstCall: 14_620,
+	// Raised with the writes over many rows (#664).
+	firstCall: 14_715,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -356,7 +358,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the names of five more standard formulas, and of their cards (#655).
 		// Raised with the use cases of a second factor, its plugin and their card (#668).
 		// Raised with the action `aggregate` (#663).
-		afora_catalog: 1_377,
+		// Raised with the writes over many rows (#664).
+		afora_catalog: 1_390,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -370,7 +373,8 @@ const SAMPLE_BUDGET = {
 		// Raised with what the five more standard formulas are, which only this section and `formulas` say (#655).
 		// Raised with the use cases of a second factor, its plugin and their card (#668).
 		// Raised with the action `aggregate` (#663).
-		'afora_catalog {"section":"all"}': 10_190,
+		// Raised with the writes over many rows (#664).
+		'afora_catalog {"section":"all"}': 10_285,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -388,7 +392,8 @@ const SAMPLE_BUDGET = {
 		// Raised from 2_335 with the step try (#607).
 		// Raised from 2_350 with the step service (#356).
 		// Raised with access.verified (#667).
-		'afora_schema {"kind":"useCase"}': 2_400,
+		// Raised with the writes over many rows (#664).
+		'afora_schema {"kind":"useCase"}': 2_580,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
@@ -415,7 +420,8 @@ const SAMPLE_BUDGET = {
 	// Raised with the use cases of a second factor, its plugin and their card (#668).
 	// Raised with afora_diff (#273).
 	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
-	leanCallWithCatalog: 6_595,
+	// Raised with the writes over many rows (#664).
+	leanCallWithCatalog: 6_600,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {
