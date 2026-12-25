@@ -1,10 +1,12 @@
-/** `add` and `explain` (#687): a formula seen before it is written, and what an entity has after. */
+/** `add` and `explain` (#687): a formula seen before it is written, and what an entity has after; and `eject` (#688), which writes it out. */
 import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { catalog } from "./catalog";
 import { checkSpec } from "./check";
 import { diffApi } from "./diff";
 import { extractSpec } from "./extract";
+import { type Ejected, ejectFormula } from "./formula-eject";
+import { extendersOf } from "./formula-extenders";
 import { entityOfRepository } from "./formula-parts";
 import {
 	explainEntity,
@@ -13,9 +15,10 @@ import {
 	previewFormulas,
 	previewText,
 } from "./formula-preview";
+import { type GeneratedFile, generate } from "./generate";
 import { JsonRefusal, withJsonValue } from "./json-edit";
 import { loadSpec } from "./load";
-import { lineDiff } from "./remotes";
+import { lineDiff, remotesOf } from "./remotes";
 import { isObject } from "./spec/field";
 import type {
 	CodegenOptions,
@@ -23,6 +26,7 @@ import type {
 	Spec,
 	SpecIssue,
 } from "./spec/types";
+import { writeGenerated } from "./write";
 
 type Json = Record<string, unknown>;
 
@@ -485,4 +489,192 @@ export async function explainCommand(
 			: explainText(entity, parts),
 	);
 	return 0;
+}
+
+/** Tells what the specs of the project that extend `file` would lose; `false` when one would not be the same. */
+async function extendersStay(
+	file: string,
+	ejected: Ejected,
+	options: CodegenOptions,
+	{ say, warn }: CommandTools,
+): Promise<boolean> {
+	const { root, found, partial } = await extendersOf(
+		file,
+		ejected.spec as unknown as Spec,
+		options,
+	);
+	for (const { path, changes, unread } of found) {
+		if (unread !== undefined) warn(`${path} was not compared: ${unread}.`);
+		else if (changes.length === 0) say(`${path} stays the same.`);
+		else {
+			warn(`${path} would not stay the same:`);
+			for (const change of changes) warn(`  ${change}`);
+		}
+	}
+	if (partial) warn(`${root} has too many directories: not all were read.`);
+	else if (found.length === 0)
+		say(
+			`No afora.json found under ${root} extends this one (linked directories are not read).`,
+		);
+	const stay = found.every(({ changes }) => changes.length === 0);
+	if (!stay) {
+		warn(
+			"Nothing was written: write in those specs what they would lose first, by hand and with the same options, then run it again.",
+		);
+	}
+	return stay;
+}
+
+/** The declarations of `after` that `before` does not have, file by file. */
+function newCode(
+	before: readonly GeneratedFile[],
+	after: readonly GeneratedFile[],
+): string {
+	const blocksOf = (contents: string) => contents.trimEnd().split("\n\n");
+	return after
+		.flatMap(({ path, contents }) => {
+			const old = blocksOf(
+				before.find((file) => file.path === path)?.contents ?? "",
+			);
+			const added = blocksOf(contents).filter((block) => !old.includes(block));
+			return added.length === 0
+				? []
+				: [`// ${path}\n\n${added.join("\n\n")}\n`];
+		})
+		.join("\n");
+}
+
+/**
+ * `eject`: writes what a formula gives an entity as declarations, once
+ * confirmed, and generates again; the exit codes of `add`.
+ */
+export async function ejectCommand(
+	args: string[],
+	tools: CommandTools,
+): Promise<number> {
+	const { flag, print, say, warn } = tools;
+	const entity = flag(args, "--from");
+	const only = flag(args, "--only");
+	const dry = taken(args, "--dry");
+	const yes = taken(args, "--yes");
+	const imports = tools.imports(args);
+	const catalogs = await tools.catalogs(args);
+	const { options } = catalogs;
+	const [formula, target = DEFAULT_SPEC, ...rest] = args;
+	if (
+		formula === undefined ||
+		entity === undefined ||
+		rest.length > 0 ||
+		(dry && yes)
+	) {
+		warn(
+			`eject needs <formula> --from <Entity>, and one of --dry and --yes at most.\n\n${tools.usage()}`,
+		);
+		return 2;
+	}
+	const loaded = await specOf(target, "eject", options, imports, tools);
+	if (loaded === undefined) return 1;
+	const { spec, extended } = loaded;
+	const checked = checkSpec(spec, extended, options);
+	const issues = [...catalogs.issues, ...checked.issues];
+	if (issues.length > 0) {
+		tools.report(issues);
+		return 1;
+	}
+	const ejected = ejectFormula(
+		spec,
+		extended,
+		{ formula, entity, ...(only === undefined ? {} : { only }) },
+		options,
+	);
+	if (typeof ejected === "string") {
+		warn(ejected);
+		return 1;
+	}
+	const next = ejected.spec as unknown as Spec;
+	say(
+		`Written out: ${ejected.written.join(", ") || "nothing, as the formula gives nothing here"}.`,
+	);
+	say(
+		`This goes one way: from then on it is yours, and a newer version of "${formula}" no longer changes ${only === undefined ? `"${entity}"` : `"${only}"`}. Stored data stays as it is.`,
+	);
+	if (ejected.lost.length > 0) {
+		warn(
+			`A spec that extends this one and serves "${entity}" with its own resources no longer gets, from "${formula}": ${ejected.lost.join("; ")}. A use case it writes by hand is no longer refused without those options either. Run ${tools.bin} diff on each, as it was and as it is.`,
+		);
+		if (
+			!target.includes("#") &&
+			!(await extendersStay(resolve(target), ejected, options, tools))
+		) {
+			return 1;
+		}
+	}
+
+	if (target.includes("#")) {
+		print(
+			`\n${newCode(generate(spec, extended, options), generate(next, extended, options))}`,
+		);
+		say(
+			"\nThe application is in TypeScript: write it there. Nothing was written.",
+		);
+		return 0;
+	}
+
+	const file = resolve(target);
+	const text = readFileSync(file, "utf8");
+	let edited = text;
+	try {
+		for (const [collection, name] of ejected.changed) {
+			edited = withJsonValue(
+				edited,
+				[collection, name],
+				plain(ejected.spec[collection])[name],
+			);
+		}
+	} catch (error) {
+		if (!(error instanceof JsonRefusal)) throw error;
+		warn(`${target} cannot be edited: ${error.message}.`);
+		return 1;
+	}
+	print(`\n${lineDiff(target, text, edited, "without the formula")}`);
+
+	// Refused before anything is written, as generate refuses it. The code of
+	// a spec with remotes needs their documents, which only generate reads.
+	const files =
+		Object.keys(remotesOf(next)).length > 0
+			? undefined
+			: generate(next, extended, options);
+	const root = dirname(file);
+	if (files !== undefined) {
+		const { refused } = await writeGenerated(root, files, { dryRun: true });
+		if (refused.length > 0) {
+			for (const { path, reason } of refused) {
+				warn(`refused ${path}: ${reason}`);
+			}
+			warn("Nothing was written.");
+			return 1;
+		}
+	}
+	if (dry) {
+		say("Nothing was written (--dry).");
+		return 0;
+	}
+	if (!yes && !(await tools.confirm?.(`Write it in ${target}?`))) {
+		warn("Nothing was written: pass --yes to write it.");
+		return 1;
+	}
+	if (readFileSync(file, "utf8") !== text) {
+		warn(`${target} changed meanwhile: nothing was written. Run it again.`);
+		return 1;
+	}
+	writeFileSync(file, edited);
+	say(`wrote ${target}`);
+	if (files === undefined) {
+		say(`Run ${tools.bin} generate to write the code.`);
+		return 0;
+	}
+	const result = await writeGenerated(root, files);
+	for (const path of result.written) say(`wrote ${path}`);
+	for (const path of result.removed) say(`removed ${path}`);
+	return result.refused.length > 0 ? 1 : 0;
 }

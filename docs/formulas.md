@@ -527,6 +527,12 @@ class Page extends entityOf(
 
 `without` takes the names of use cases, operations, indexes, jobs, subscriptions and views, and `"events"` for the events. It cannot leave out a record plugin, a part the formula says it `keeps`, or a use case that a job or a subscription left in runs. A name that is no part of the formula is refused.
 
+## Writing a formula out
+
+When an entity needs something a formula does not offer, [`afora eject publishable --from Post`](cli.md#afora-eject) replaces the formula in `afora.json` by the record plugin, the use cases and the indexes it gave, with their routes, options and access. The application of that spec is the same, and from then on those declarations are yours to change: a newer version of the formula no longer reaches them. The keys of the JSON may come in another order, with what was written out after what was there, and so may the plugins in `describe()`. `--only publish` writes out one use case and keeps the rest of the formula, with `without`. A standard operation the formula added options to, as `update` with `ownable`, is written out with them.
+
+A spec that `extends` this one is another application. What the formula gave the resources that spec has itself, a use case or the `owner` of an `update`, is not written there, and it no longer gets it. The command names what those specs lose before it asks, compares each `afora.json` of the repository or workspace that extends this one, and writes nothing when one would not stay the same: write what it would lose there by hand first, with the same options. For a spec that is elsewhere, run `afora diff` on it, as it was and as it is.
+
 ## Conflicts
 
 A formula never replaces what you wrote. What it gives and something else already has throws `FormulaConflict`, with the `formula`, the `part`, its `name` and the `owner`:

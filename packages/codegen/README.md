@@ -19,6 +19,7 @@ afora-codegen schema check src/app.ts#App [--lock afora.lock.json]              
 afora-codegen validators [afora.json | src/app.ts#App] [--out dir] [--allow-skipped]     # validators for a client
 afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] # a typed client of the contracts
 afora-codegen add <formula> --to <Entity> [--access json] [--dry] [--yes] # what a formula gives, then write it
+afora-codegen eject <formula> --from <Entity> [--only part] [--dry] [--yes] # write what a formula gives as declarations
 afora-codegen explain <Entity> [afora.json] # where each part of an entity comes from
 afora-codegen diagram [afora.json | src/app.ts#App] [--view operations] [--format plantuml] # draw it
 afora-codegen init [--agent claude|agents|cursor|codex] [--app src/app.ts#App] [--dry-run] [--force] # set up an agent

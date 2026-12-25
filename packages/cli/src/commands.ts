@@ -122,6 +122,19 @@ export const COMMANDS: readonly Command[] = [
 		args: [1, 2],
 	},
 	{
+		name: "eject",
+		owner: "codegen",
+		flags: {
+			...CATALOG,
+			from: string,
+			only: string,
+			dry: boolean,
+			yes: boolean,
+			import: repeated,
+		},
+		args: [1, 2],
+	},
+	{
 		name: "explain",
 		owner: "codegen",
 		flags: { ...CATALOG, format: string, import: repeated },
