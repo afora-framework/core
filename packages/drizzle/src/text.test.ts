@@ -479,10 +479,13 @@ for (const [name, open] of Object.entries(stores)) {
 			).rejects.toThrow("undone");
 			expect((await keptIn(store))[0]?.slice(0, 2)).toEqual(["São", null]);
 			for (const read of [
-				People.count({ where }),
-				transaction((inside) => inside.count(context as never, { where })),
+				() => People.count({ where }),
+				() =>
+					transaction((inside) => inside.count(context as never, { where })),
 			])
-				expect((await reasonOf(read)).details.reason).toContain("app.migrate");
+				expect((await reasonOf(read())).details.reason).toContain(
+					"app.migrate",
+				);
 		});
 
 		it("the columns are committed before the indexes, and a stop between them goes on (#660)", async () => {
