@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Behavior change:** a key of type `json` or a file in the `where` or the `filter` of the standard `list` is `invalid_generic_option`, as the use case refuses it when it is declared.
+- `owner_not_declared` tells a write over many rows whose `where` holds the owner, or what ties its rows to the caller, only in some branches of an `or` or under a `not` (SEC-125).
 - A `find` step takes the action `aggregate`: `validateSpec` checks its `by`, `give` and `maxGroups` (`invalid_aggregate`), and the type of its rows against what reads them (#663).
 - The steps `patchMany`, `incrementMany` and `deleteMany`, and the actions of those names, are checked, generated and extracted back. `many_unavailable` reports an action that would leave an event or the children of a parent behind (#664).
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

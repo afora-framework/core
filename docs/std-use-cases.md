@@ -492,7 +492,7 @@ ctx.list(Lessons, { where: ["moduleId"], orderBy: [{ key: "position" }] });
 
 Each key is a required key of the input, so it can be a path parameter, and goes to `findPage` as a `where` of equality. A missing value is invalid input: `undefined` and `null` never reach the query. It works with `owner` (the owner key is matched too, and cannot also be named in `where`), `orderBy` and `maxLimit`.
 
-A key the entity lacks, one named twice, one that is optional (the input could leave it out), one that is sensitive or does not hold a scalar value (a list, a blueprint, an entity), and `limit` or `offset` throw `UseCaseUnavailable` when the use case is declared. When a declared index of the repository serves the `where` keys (and the owner key) with the first `orderBy` as its order, `describe()` names it as `generic.index` of the use case (`"byModule"` above), and `afora.json` leaves it out, since it follows from the declaration.
+A key the entity lacks, one named twice, one that is optional (the input could leave it out), one that is sensitive or does not hold a scalar value (a `json`, a list, a blueprint, an entity), and `limit` or `offset` throw `UseCaseUnavailable` when the use case is declared. When a declared index of the repository serves the `where` keys (and the owner key) with the first `orderBy` as its order, `describe()` names it as `generic.index` of the use case (`"byModule"` above), and `afora.json` leaves it out, since it follows from the declaration.
 
 ### Filters
 
@@ -525,7 +525,7 @@ ctx.list(Orders, {
 // GET /shops/{shopId}/orders?status=paid&total.gte=100&total.lt=500
 ```
 
-A key is matched by equality, under its own name. `{ key, range: true }` takes a [range](repositories.md#ranges) instead, as `"<key>.gt"`, `"<key>.gte"`, `"<key>.lt"` and `"<key>.lte"`: flat keys, so they are query parameters as they are. An input the filters do not declare, such as `total.gte` for a key that is not in `filter`, is a 400, as is one of another type. An end takes any value of the type of the key, whatever its `min` and `max`; two lower or two upper ends together are refused by the repository.
+A key is matched by equality, under its own name. `{ key, range: true }` takes a [range](repositories.md#ranges) instead, as `"<key>.gt"`, `"<key>.gte"`, `"<key>.lt"` and `"<key>.lte"`: flat keys, so they are query parameters as they are. An input the filters do not declare, such as `total.gte` for a key that is not in `filter`, is a 400, as is one of another type. An end takes any value of the type of the key, whatever its `min` and `max`; two lower or two upper ends together, and a time that does not exist (a leap second), are a 400 too.
 
 The keys of `where` and `owner` always hold: a filter only narrows what they give, and cannot name one of them, nor the key of the `scope` of the repository. A key that is sensitive or holds no scalar value, a range of a key without an order, one named twice, and `limit` or `offset` throw `UseCaseUnavailable` when the use case is declared.
 

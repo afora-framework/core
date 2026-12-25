@@ -6,7 +6,9 @@ import {
 	generatesIds,
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
+import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
 import { derivedFrom, derivedSourcesOf } from "../../core/record/derived-keys";
+import { isScalarProperty } from "../../core/record/json-blueprint";
 import { ownInputOf } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import type { Condition } from "../../core/repository/conditions";
@@ -29,7 +31,7 @@ import type {
 } from "../../core/use-case/use-case";
 import { Integer } from "../properties/primitives";
 import { builtFrom } from "./derived";
-import { listFiltersOf } from "./list-filter";
+import { listFiltersOf, matchedOf } from "./list-filter";
 import { listSearchOf } from "./list-search";
 import {
 	asOf,
@@ -533,7 +535,11 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 				target.unavailable(`where names "${plan.key}" twice`);
 			}
 			filtered.add(plan.key);
-			if (plan.kind !== "property" || plan.sensitive) {
+			if (
+				plan.kind !== "property" ||
+				plan.sensitive ||
+				!isScalarProperty(plan.field as AnyPropertyConstructor)
+			) {
 				target.unavailable(
 					`where "${plan.key}" must be a key that holds a scalar value, which the input can match by equality`,
 				);
@@ -560,7 +566,13 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 			}
 		}
 		const meta = metaOf(target, options, "List");
-		const optional = listFiltersOf(target, options, owner, filtered);
+		const optional = listFiltersOf(
+			target,
+			options,
+			owner,
+			filtered,
+			String(meta.name),
+		);
 		const search = listSearchOf(
 			target,
 			options,
@@ -624,7 +636,10 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 									...optional?.whereOf(input),
 									...search?.whereOf(input),
 									...Object.fromEntries(
-										filters.map((plan) => [plan.key, input[plan.input.key]]),
+										filters.map((plan) => [
+											plan.key,
+											matchedOf(String(meta.name), input, plan.input.key),
+										]),
 									),
 									...(owner ? { [owner.plan.key]: caller } : {}),
 								}),

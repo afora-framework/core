@@ -58,6 +58,7 @@ import {
 import { readAggregate } from "./aggregate";
 import {
 	assertSearchable,
+	holdsAt,
 	matchesNothing,
 	operatorsOf,
 	orderKindOf,
@@ -901,7 +902,11 @@ async function readCursor(self: Internal, read: CursorRead, after: unknown) {
 		...(index === undefined ? {} : { index }),
 		...(after === undefined
 			? {}
-			: { after: decodeCursor(context.name, orderBy, after) }),
+			: {
+					after: decodeCursor(context.name, orderBy, after, (key, value) =>
+						holdsAt(context.entity, key, value),
+					),
+				}),
 	});
 	const page = rows.slice(0, limit);
 	const last = page.at(-1);

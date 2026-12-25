@@ -547,6 +547,9 @@ function toColumn(column: Column, value: unknown): unknown {
 	if (isMissing(value)) return null;
 	if (column.dataType === "date" && typeof value === "string")
 		return new Date(value);
+	// A column of text holds a date and time as `fromColumn` gives it.
+	if (value instanceof Date && column.dataType !== "date")
+		return value.toISOString();
 	return value;
 }
 

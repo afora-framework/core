@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A cursor with a value of another type than its key, and a NUL in a value of a `where`, are refused by the repository and no longer reach the database.
 - `aggregate`: `capabilities.aggregates` is `true`. One statement counts and adds up by group, by period of a time zone and by currency, with exact sums, on Postgres and SQLite (#663).
 - `patchMany`, `incrementMany` and `deleteMany`: `capabilities.many` is `true` for a database with transactions. The write is undone when more rows match than its limit (#664).
 - Postgres: calls of `increment` with `create` that make the same row at once are all counted when the entity has another unique key too. Some were refused with `RepositoryUniqueViolation` before. Such a call sends an `UPDATE` first, which is all a counter that exists needs, then an `INSERT ... ON CONFLICT DO NOTHING`, then the upsert. On a table with a `DEFERRABLE` unique constraint, written by hand, Postgres refuses that insert: create the row before the `increment` (#691).

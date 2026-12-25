@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
+import { statusOf } from "../../adapters";
 import {
 	applicationOf,
 	blueprintOf,
@@ -122,6 +123,34 @@ describe("list with filter", () => {
 			{ status: { gt: "a" } },
 		]) {
 			await expect(Shop.run("all", input as never)).rejects.toThrow();
+		}
+		expect(spy.calls("Invoice")).toEqual([]);
+	});
+
+	test("an end no query takes is invalid input that names it", async () => {
+		const spy = spyProvider(inMemoryProvider());
+		const { Shop } = await shopOf(spy);
+		spy.reset();
+		const caller = { context: { userId: ana } };
+		for (const [input, named] of [
+			[{ "total.gte": 1, "total.gt": 1 }, "total.gt"],
+			[{ "total.lte": 1, "total.lt": 1, "total.gte": 0 }, "total.lt"],
+			[{ "sentAt.lt": "2016-12-31T23:59:60Z" }, "sentAt.lt"],
+			[{ shop: "s1", "sentAt.gte": "2016-12-31T23:59:60Z" }, "sentAt.gte"],
+			[{ shop: "s\0" }, "shop"],
+		] as const) {
+			const error = await Shop.run(
+				"shop" in input ? "mine" : "all",
+				input as never,
+				caller as never,
+			).catch((thrown) => thrown);
+			let raised = error;
+			while (raised.details === undefined) raised = raised.cause;
+			expect([error.name, raised.details.issues[0].path]).toEqual([
+				"InvalidUseCaseInput",
+				[named],
+			]);
+			expect(statusOf(error)).toBe(400);
 		}
 		expect(spy.calls("Invoice")).toEqual([]);
 	});

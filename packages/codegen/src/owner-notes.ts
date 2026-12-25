@@ -1,5 +1,6 @@
 import { genericUseCase } from "./catalog";
 import { selectedBy } from "./derive";
+import { fieldsOfDecl } from "./graph";
 import { derivedFromInput, keptOut } from "./input-keys";
 import { manyOf } from "./many-kinds";
 import { everyStepOf } from "./nested-steps";
@@ -162,6 +163,35 @@ function reachedByGeneric(
 	return { entity, key, fix: `"owner": ${owner} to its options` };
 }
 
+const isReference = (value: unknown): value is string =>
+	typeof value === "string" && value.startsWith("$");
+
+/**
+ * Whether every row a `where` lets through is held by an equality that `holds`
+ * tells of: beside its `or`, or in each branch of it. An operator holds none:
+ * what a `not` leaves out, or a list of values, says nothing of whose rows
+ * they are.
+ */
+function heldBy(
+	where: unknown,
+	hasOr: boolean,
+	holds: (equal: ReadonlyMap<string, string>) => boolean,
+): boolean {
+	if (!isObject(where)) return false;
+	const equal = new Map(
+		Object.entries(where).filter((entry): entry is [string, string] =>
+			isReference(entry[1]),
+		),
+	);
+	if (holds(equal)) return true;
+	return (
+		!hasOr &&
+		Array.isArray(where.or) &&
+		where.or.length > 0 &&
+		where.or.every((branch) => heldBy(branch, true, holds))
+	);
+}
+
 /** The repository a step reaches by an id, the id, and whether it writes at once. */
 function byIdOf(
 	step: Json,
@@ -226,26 +256,38 @@ function reachedBySteps(
 		if (entity === undefined) continue;
 		const { key } = owners.get(entity) as Owner;
 		// A write whose `where` asks for the caller writes only what is theirs.
-		const asked = isObject(step.where) ? step.where[key] : undefined;
-		if (
-			(many || typeof step.patch === "string") &&
-			typeof asked === "string" &&
-			isCaller(asked)
-		) {
-			continue;
-		}
-		const row = new Set(
-			inputs.map((id) => id.split(".").slice(0, 2).join(".")),
-		);
-		if (typeof step.as === "string") row.add(`$${step.as}`);
+		const asksCaller = (equal: ReadonlyMap<string, string>) =>
+			isCaller(equal.get(key) ?? "");
 		// The rows of a scoped repository are those of the tenant of the call.
 		const held = declOf(scope, repository, "repository")?.spec.scope;
-		if (isObject(held)) row.add(`$context.${String(held.context)}`);
-		if (
-			comparesCaller(useCase, scope, { row, key, at, callerKey, callerInputs })
-		) {
-			continue;
-		}
+		const compares = (found: readonly string[]) => {
+			const row = new Set(
+				found.map((id) => id.split(".").slice(0, 2).join(".")),
+			);
+			if (typeof step.as === "string") row.add(`$${step.as}`);
+			if (isObject(held)) row.add(`$context.${String(held.context)}`);
+			return comparesCaller(useCase, scope, {
+				...{ row, key, at, callerKey, callerInputs },
+			});
+		};
+		// A key named `or` is one of the entity, and no operator.
+		const made = declOf(scope, entity, "entity");
+		const hasOr =
+			made !== undefined && Object.hasOwn(fieldsOfDecl(made) ?? {}, "or");
+		const checked = many
+			? heldBy(
+					step.where,
+					hasOr,
+					(equal) =>
+						asksCaller(equal) ||
+						compares(
+							[...equal.values()].filter((id) => id.startsWith("$input.")),
+						),
+				)
+			: (typeof step.patch === "string" &&
+					heldBy(step.where, true, asksCaller)) ||
+				compares(inputs);
+		if (checked) continue;
 		const caller =
 			typeof given === "string"
 				? `"$input.${given}"`

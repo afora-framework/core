@@ -12,6 +12,7 @@ import type { ProviderQuery } from "./types/query.interface";
 import type { AnyRepositoryEntity } from "./types/repository.interface";
 import {
 	compareScalars,
+	holdsNul,
 	isMembership,
 	isMissingValue,
 	plain,
@@ -213,6 +214,32 @@ export const holdsIntegers = (
 export const takesOr = (entity: AnyRepositoryEntity): boolean =>
 	!Object.hasOwn(fieldsOf(entity), "or");
 
+/**
+ * Whether a row may hold `value` for `key`, by its type: what a cursor says of
+ * the position it is at. A row keeps a date and time as it was given.
+ */
+export function holdsAt(
+	entity: AnyRepositoryEntity,
+	key: string,
+	value: unknown,
+): boolean {
+	const fits = (shape: KeyShape): boolean => {
+		if (shape.forms !== undefined) return shape.forms.some(fits);
+		if (shape.order === "date-time" && typeof value === "string")
+			return Format.IsDateTime(value);
+		// One past what a number holds is out of the range of its column too.
+		if (typeof value === "bigint" && !Number.isFinite(Number(value)))
+			return false;
+		return (
+			(shape.order === undefined && shape.values === undefined) ||
+			"value" in excludedOf(value, shape)
+		);
+	};
+	return (
+		isMissingValue(value) || (!holdsNul(value) && fits(shapeOf(entity, key)))
+	);
+}
+
 /** How a `where` is read, besides what the entity says. */
 export interface WhereReading {
 	/** The name of the repository, for the source of the exception. */
@@ -240,7 +267,11 @@ function boundOf(
 				: { expected: integer ? "an integer" : "a number" };
 		}
 		case "text":
-			return typeof value === "string" ? { value } : { expected: "a text" };
+			return typeof value !== "string"
+				? { expected: "a text" }
+				: holdsNul(value)
+					? { expected: "a text without a NUL" }
+					: { value };
 		case "date":
 			return typeof value === "string" && Format.IsDate(value)
 				? { value }
@@ -323,6 +354,8 @@ function conditionOf(
 	};
 	if (isMissingValue(written)) return { kind: "nothing" };
 	if (reading.unknown?.(written)) return { kind: "equal", value: written };
+	// A database that stores no NUL would fail on it: the answer is the same on all.
+	if (holdsNul(written)) return fail(`"${key}" takes a text without a NUL.`);
 	if (isMembership(written)) {
 		return {
 			kind: "in",
