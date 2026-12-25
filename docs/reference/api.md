@@ -7348,7 +7348,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 189 exports.
+Tier: experimental (may change in any release). 190 exports.
 
 ### AccountEmailNotSent
 
@@ -8537,6 +8537,13 @@ class Note extends entityOf(blueprintOf((ctx) => ({ body: ctx.text })), {
 
 new Note({ body: "Hi" }).pin().pinned; // true
 ```
+
+### formulaOfDescriptor
+
+*const* · tier: experimental · `import { formulaOfDescriptor } from "@afora/core/experimental"`
+
+The formula `descriptor`, one of `formulasOf`, describes: what tells one
+from another of the same name.
 
 ### formulaPlanOf
 
