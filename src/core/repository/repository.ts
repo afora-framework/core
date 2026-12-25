@@ -58,6 +58,7 @@ import {
 import { readAggregate } from "./aggregate";
 import {
 	assertSearchable,
+	holdsAt,
 	matchesNothing,
 	operatorsOf,
 	orderKindOf,
@@ -886,8 +887,17 @@ function cursorReadOf(self: Internal, query: unknown): CursorRead {
 	};
 }
 
-/** The page of `read` after the cursor `after` (the first one when `undefined`). */
-async function readCursor(self: Internal, read: CursorRead, after: unknown) {
+/**
+ * The page of `read` after the cursor `after` (the first one when
+ * `undefined`). One that is `own`, made by the page before in the same walk,
+ * holds what the store gave and is not checked by type.
+ */
+async function readCursor(
+	self: Internal,
+	read: CursorRead,
+	after: unknown,
+	own = false,
+) {
 	const { context } = self;
 	const { where, orderBy, withDeleted, limit, index } = read;
 	if (isImpossible(self, where)) return { items: [], limit, next: undefined };
@@ -901,7 +911,14 @@ async function readCursor(self: Internal, read: CursorRead, after: unknown) {
 		...(index === undefined ? {} : { index }),
 		...(after === undefined
 			? {}
-			: { after: decodeCursor(context.name, orderBy, after) }),
+			: {
+					after: decodeCursor(
+						context.name,
+						orderBy,
+						after,
+						(key, value) => own || holdsAt(context.entity, key, value),
+					),
+				}),
 	});
 	const page = rows.slice(0, limit);
 	const last = page.at(-1);
@@ -964,7 +981,7 @@ const forEachPage = action(
 		let items = 0;
 		// `until` is checked before each page, never while one runs.
 		while (!stop()) {
-			const page = await readCursor(self, read, after);
+			const page = await readCursor(self, read, after, pages > 0);
 			// Only the last page can be empty: nothing left after `after`.
 			if (page.items.length > 0) {
 				await fn(page.items, { index: pages, next: page.next });

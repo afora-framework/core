@@ -1,5 +1,6 @@
 import type { Issue } from "../../parse/types/parse.interface";
 import { type KeyReader, keyReaderOf } from "../../repository/key-reader";
+import { holdsNul } from "../../repository/values";
 import {
 	isComputedValue,
 	isLiteralEscape,
@@ -57,6 +58,18 @@ const holdsDynamic = (raw: unknown): boolean =>
 			!isLiteralEscape(raw) &&
 			Object.values(raw).some(holdsDynamic));
 
+/** What of `raw` is only known when the step runs, when it is one thing; else `raw`. */
+function dynamicOf(raw: unknown): unknown {
+	const found = (value: unknown): unknown[] =>
+		isDynamic(value)
+			? [value]
+			: typeof value === "object" && value !== null
+				? Object.values(value).flatMap(found)
+				: [];
+	const [only, ...others] = found(raw);
+	return others.length === 0 ? only : raw;
+}
+
 /** What `raw`, given for `key` in a `where` of the entity of `reader`, compares with. */
 export function resolvedCondition(
 	reader: KeyReader,
@@ -66,6 +79,8 @@ export function resolvedCondition(
 ): unknown {
 	const fail = failOf(key, refuse);
 	const resolved = value(raw);
+	if (holdsNul(resolved) && holdsDynamic(raw))
+		return fail(dynamicOf(raw), "must be a text without a NUL");
 	const scalar = reader.isScalar(key);
 	const items = (list: readonly unknown[], at: unknown) => {
 		if (scalar && list.some(isPlain)) fail(at, "must hold values, not objects");

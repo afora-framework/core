@@ -733,6 +733,81 @@ describe("owner_not_declared", () => {
 		expect(paths(acting(useCase))).toEqual([]);
 	});
 
+	test("a write over many rows needs the owner in every way its where can hold (SEC-125)", () => {
+		/** Writes the pages of a document, which the caller is checked to own. */
+		const writing = (step: Draft, where: unknown) =>
+			paths(
+				acting(
+					{
+						...finding(),
+						input: { fields: { id: "id", other: "id", title: "text" } },
+						response: { fields: { count: "integer" } },
+						dependencies: { docs: "Docs", pages: "Pages" },
+						implementation: {
+							steps: [
+								{ find: "docs.findById", args: ["$input.id"], as: "doc" },
+								{ ensure: "exists", value: "$doc", error: "NotFound" },
+								{
+									ensure: "equals",
+									value: "$doc.ownerId",
+									other: "$context.userId",
+									error: "NotFound",
+								},
+								{ ...step, where, limit: 9, as: "w" },
+								{ return: { count: "$w.count" } },
+							],
+						},
+					},
+					(spec) => {
+						spec.entities.Page = {
+							fields: { docId: "id", title: "text", rank: "integer" },
+							plugins: ["ownable"],
+							change: ["title", "rank"],
+						};
+						spec.repositories.Pages = {
+							entity: "Page",
+							actions: ["patchMany", "incrementMany", "deleteMany"],
+						};
+					},
+				),
+			);
+		const doc = { docId: "$input.id" };
+		const mine = { ownerId: "$context.userId" };
+		const title = { title: "$input.title" };
+		for (const step of [
+			{ patchMany: "pages", set: { title: "x" } },
+			{ incrementMany: "pages", by: { rank: 1 } },
+			{ deleteMany: "pages" },
+		]) {
+			for (const where of [
+				doc,
+				mine,
+				{ ...doc, ...title },
+				{ ...doc, or: [title, { rank: 1 }] },
+				{ ...mine, or: [title, { rank: 1 }] },
+				{ or: [doc, { ...doc, ...title }] },
+				{ or: [doc, mine] },
+				{ docId: { in: ["$input.id"] } },
+				{ ...title, ownerId: { in: ["$context.userId"] } },
+			]) {
+				expect([where, writing(step, where)]).toEqual([where, []]);
+			}
+			for (const where of [
+				title,
+				{ or: [doc, title] },
+				{ or: [mine, title] },
+				{ ...title, or: [doc, { rank: 1 }] },
+				{ docId: { not: "$input.id" } },
+				{ ownerId: { not: "$context.userId" } },
+				{ or: [doc, { docId: { not: "$input.id" } }] },
+				{ docId: { in: ["$input.id", "$input.other"] } },
+				{ docId: { gte: "$input.id" } },
+			]) {
+				expect([where, writing(step, where)]).toEqual([where, NOTED]);
+			}
+		}
+	});
+
 	test("what is decided in code cannot be read, so it has none (#271)", () => {
 		const { implementation: _steps, ...declared } = finding();
 		expect(

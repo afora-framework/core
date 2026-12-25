@@ -70,7 +70,7 @@ import { checkInvitation } from "./team-invitations";
 import { checkListSearch } from "./text";
 import { checkTry } from "./try";
 import { checkVerifyEmail } from "./verify-email";
-import { checkListFilter, keysOfWhere } from "./where-operators";
+import { checkListFilter, holdsNoScalar, keysOfWhere } from "./where-operators";
 
 type Path = readonly (string | number)[];
 
@@ -966,7 +966,9 @@ function checkGenericUseCase(
 						(field.list !== undefined ||
 							!(
 								field.kind === "enum" ||
-								(field.kind === "type" && stdProperty(field.type) !== undefined)
+								(field.kind === "type" &&
+									stdProperty(field.type) !== undefined &&
+									!holdsNoScalar(field, scope))
 							))
 					) {
 						invalid(

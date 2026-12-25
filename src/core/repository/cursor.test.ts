@@ -222,6 +222,131 @@ describe("findCursor", () => {
 		}
 	});
 
+	test("a cursor of rows that are not migrated goes on, by a page or a walk", async () => {
+		class Task extends entityOf(
+			blueprintOf((ctx) => ({
+				state: ctx.enumOf(["open", "done"]),
+				rank: ctx.integer,
+				due: ctx.dateTime,
+			})),
+			{
+				name: "Task",
+				schemaVersion: 2,
+				upgrade: {
+					2: (data) => ({
+						...data,
+						state: "open",
+						rank: Number(data.rank),
+						due: `${data.due}T00:00:00Z`,
+					}),
+				},
+			},
+		) {}
+		const provider = inMemoryProvider();
+		const Tasks = repositoryOf({
+			entity: Task,
+			provider,
+			actions: ["findCursor", "forEachPage"],
+		});
+		for (const n of [1, 2, 3]) {
+			await provider.insert(
+				{ entity: Task, name: "Tasks", unique: ["id"], env: {} } as never,
+				{
+					id: `0190a6a0-0000-7000-8000-00000000000${n}`,
+					createdAt: "2026-01-01T00:00:00.000Z",
+					state: "draft",
+					rank: `${n}`,
+					due: `2026-01-0${n}`,
+				},
+			);
+		}
+		for (const key of ["state", "rank", "due"] as const) {
+			const query = { orderBy: [{ key }], limit: 1 } as never;
+			const first = await Tasks.findCursor(query);
+			const second = await Tasks.findCursor({
+				...(query as object),
+				after: first.next,
+			} as never);
+			expect(second.items).toHaveLength(1);
+			expect(await Tasks.forEachPage(query, () => {})).toEqual({
+				done: true,
+				pages: 3,
+				items: 3,
+			});
+		}
+	});
+
+	test("each value of a cursor fits its key, or it is a 400", async () => {
+		class Entry extends entityOf(
+			blueprintOf((ctx) => ({
+				total: ctx.integer,
+				price: ctx.optional.number,
+				at: ctx.dateTime,
+				day: ctx.date,
+				nick: ctx.optional.string,
+				done: ctx.boolean,
+				kind: ctx.enumOf(["a", "b"]),
+			})),
+			{ name: "Entry" },
+		) {}
+		const Entries = repositoryOf({
+			entity: Entry,
+			actions: ["create", "findCursor"],
+		});
+		const keys = {
+			total: [
+				[1, 2 ** 40],
+				["x", 1.5, true, { d: "2027-01-01T00:00:00Z" }],
+			],
+			price: [
+				[1.5, null],
+				["1.5", false],
+			],
+			at: [
+				["2027-01-01T00:00:00.000Z", "2016-12-31T23:59:60Z"],
+				["x", "2027", 1, true],
+			],
+			day: [["2027-01-01"], ["2027-01-01T00:00:00Z", "x", 3]],
+			nick: [
+				["", "é", "a\0", null],
+				[1, { d: "2027-01-01T00:00:00Z" }],
+			],
+			done: [
+				[true, false],
+				["true", 1],
+			],
+			kind: [["a"], ["c", 1]],
+			id: [["x"], [1, { b: "1" }]],
+		} as const;
+		for (const [key, [fit, unfit]] of Object.entries(keys)) {
+			const orderBy = [{ key }] as never;
+			const signed = key === "id" ? ["id:asc"] : [`${key}:asc`, "id:asc"];
+			const read = (value: unknown) =>
+				Entries.findCursor({
+					orderBy,
+					after: Buffer.from(
+						JSON.stringify({
+							v: 1,
+							k: signed,
+							a: key === "id" ? [value] : [value, "x"],
+						}),
+					).toString("base64url"),
+				});
+			for (const value of fit) {
+				expect((await read(value)).items).toEqual([]);
+			}
+			for (const value of unfit) {
+				const error = await rejected(read(value));
+				expect([key, value, error]).toEqual([
+					key,
+					value,
+					expect.any(InvalidRepositoryCursor),
+				]);
+				expect(statusOf(error)).toBe(400);
+			}
+		}
+	});
+
 	test("needs a provider that reads by cursor", async () => {
 		const { capabilities: _capabilities, ...memory } = inMemoryProvider();
 		const provider = { ...memory, capabilities: { transactions: true } };

@@ -23,6 +23,16 @@ export function isMissingValue(value: unknown): value is undefined | null {
 	return value === undefined || value === null;
 }
 
+/** Whether a text in `value`, at any depth, has a NUL, which not every database takes. */
+export function holdsNul(value: unknown): boolean {
+	if (typeof value === "string") return value.includes("\0");
+	if (Array.isArray(value)) return value.some(holdsNul);
+	return (
+		plain(value) &&
+		Object.entries(value).some(([key, held]) => holdsNul(key) || holdsNul(held))
+	);
+}
+
 /** Structural JSON/data equality without depending on object key insertion order. */
 export function sameValue(a: unknown, b: unknown): boolean {
 	if (a === b) return true;
