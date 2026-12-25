@@ -14,7 +14,7 @@ export {
 } from "./catalog";
 export { type CatalogKey, loadCatalog } from "./catalog-module";
 export { type ChangedKey, changedBy, changedKeysOf } from "./changed-keys";
-export { type CheckedSpec, checkSpec } from "./check";
+export { type CheckedSpec, checkSpec, extendedIssues } from "./check";
 export {
 	type GenerateClientOptions,
 	type GeneratedClient,
@@ -58,6 +58,15 @@ export {
 } from "./discover";
 export { type EnvironmentVariable, environmentVariablesOf } from "./env";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
+export {
+	type ExplainedPart,
+	explainEntity,
+	type FormulaPreview,
+	type FormulasPreview,
+	type PreviewPart,
+	previewFormulas,
+	previewText,
+} from "./formula-preview";
 export { writableSpec } from "./formulas";
 export {
 	BANNER,

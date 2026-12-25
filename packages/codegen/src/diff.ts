@@ -6,6 +6,8 @@
  */
 import { completeSpec } from "./complete";
 import { pipeIsCode, selectedBy } from "./derive";
+import { givenPartsOf } from "./formula-parts";
+import { expansionOf, resourcesRead } from "./formulas";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { type Field, parseFields } from "./model";
 import { type Scope, scopeOf } from "./scope";
@@ -100,6 +102,10 @@ interface Model {
 	readonly scope?: Scope;
 	/** The `formulas` each entity was written with. */
 	readonly formulas: Data;
+	/** What those formulas gave. */
+	readonly given: GivenByFormulas;
+	/** Whether each resource was read, so that its operations say all of it. */
+	readonly served: boolean;
 	readonly root: Data;
 	readonly operations: ReadonlyMap<string, Operation>;
 }
@@ -133,10 +139,13 @@ function modelOf(side: ApiDiffSide, options: CodegenOptions): Model {
 		throw new TypeError("expected a spec or a describe() output, an object");
 	}
 	let root: Data = side.value;
+	/** The spec and each it extends, at any depth, complete. */
+	const complete: object[] = [];
 	const kind = "version" in root ? "spec" : "description";
 	if (kind === "spec") {
-		const complete = completeSpec(root, side.extended, options);
-		root = merged(complete.spec as unknown as Data, complete.extended);
+		const { spec, extended } = completeSpec(root, side.extended, options);
+		complete.push(spec as object, ...specsIn(extended));
+		root = merged(spec as unknown as Data, extended);
 	} else if (!isData(root.useCases) || !isData(root.commands)) {
 		throw new TypeError(
 			'expected a spec (with "version") or a describe() output (with "useCases" and "commands")',
@@ -199,7 +208,114 @@ function modelOf(side: ApiDiffSide, options: CodegenOptions): Model {
 		}
 	}
 	const scope = kind === "spec" ? scopeOf({ ...root }, {}, []) : undefined;
-	return { kind, root, operations, formulas, ...(scope ? { scope } : {}) };
+	return {
+		kind,
+		root,
+		operations,
+		formulas,
+		served: complete.every(resourcesRead),
+		given: kind === "spec" ? givenInSpec(complete) : givenInDescription(root),
+		...(scope ? { scope } : {}),
+	};
+}
+
+/** What the formula `formula` of `entity` gave, by `"<Entity>.<formula>"`. */
+class GivenByFormulas {
+	/** The names of its keys and of its operations. */
+	readonly parts = new Map<string, Set<string>>();
+	/** The record plugins formulas gave each entity, with the formula of each. */
+	readonly plugins = new Map<string, Map<string, string>>();
+
+	part(entity: string, formula: unknown, name: string): void {
+		const at = `${entity}.${String(formula)}`;
+		this.parts.set(at, (this.parts.get(at) ?? new Set()).add(name));
+	}
+
+	plugin(entity: string, name: string, formula: unknown): void {
+		const held = this.plugins.get(entity) ?? new Map<string, string>();
+		this.plugins.set(entity, held.set(name, String(formula)));
+	}
+}
+
+function givenInSpec(complete: readonly object[]): GivenByFormulas {
+	const given = new GivenByFormulas();
+	for (const spec of complete) {
+		for (const [entity, plan] of expansionOf(spec)?.plans ?? []) {
+			for (const [plugin, origin] of Object.entries(plan.plugins)) {
+				given.plugin(entity, plugin, origin.formula);
+			}
+			for (const { name, origin } of givenPartsOf(spec, entity)) {
+				given.part(entity, origin.formula, name);
+			}
+		}
+	}
+	return given;
+}
+
+/** The specs `extended` holds, at any depth. */
+const specsIn = (extended: ApiDiffSide["extended"]): readonly object[] =>
+	Object.values(extended ?? {}).flatMap((item) => [
+		item.spec as object,
+		...specsIn(item.extends),
+	]);
+
+function givenInDescription(root: Data): GivenByFormulas {
+	const given = new GivenByFormulas();
+	for (const [entity, declared] of Object.entries(data(root.entities))) {
+		for (const plugin of list(data(declared).plugins)) {
+			const { name, origin, keys } = data(plugin);
+			if (origin === undefined) continue;
+			given.plugin(entity, String(name), data(origin).formula);
+			for (const key of list(keys)) {
+				given.part(entity, data(origin).formula, String(key));
+			}
+		}
+	}
+	for (const [command, declared] of Object.entries(data(root.commands))) {
+		for (const [operation, held] of Object.entries(
+			data(data(declared).operations),
+		)) {
+			const { origin, generic } = data(
+				data(root.useCases)[String(data(held).ref)],
+			);
+			if (origin === undefined) continue;
+			const { entity } = data(
+				data(root.repositories)[String(data(generic).repository)],
+			);
+			given.part(
+				String(entity),
+				data(origin).formula,
+				`${command}.${operation}`,
+			);
+		}
+	}
+	return given;
+}
+
+/** The name of an entry of `formulas`, in a spec or in `describe()`. */
+const formulaName = (entry: unknown): string =>
+	String(data(entry).use ?? data(entry).name ?? entry);
+
+/**
+ * An entity without its formulas and the record plugins of those `other` does
+ * not have, which are told with the formula. One that both have may give a
+ * plugin that is not the same, so that is left to compare.
+ */
+function withoutFormulas(
+	model: Model,
+	other: Model,
+	name: string,
+	entity: unknown,
+): unknown {
+	if (!isData(entity)) return entity;
+	const { formulas: _, plugins, ...rest } = entity;
+	const given = model.given.plugins.get(name);
+	const kept = list(other.formulas[name]).map(formulaName);
+	const own = list(plugins).filter((plugin) => {
+		const formula = given?.get(String(data(plugin).name ?? plugin));
+		return formula === undefined || kept.includes(formula);
+	});
+	return own.length === 0 ? rest : { ...rest, plugins: own };
 }
 
 /** A stage of `describe()` as a spec writes it, for `selectedBy`. */
@@ -1161,17 +1277,28 @@ function compareFields(before: Model, after: Model, report: Report) {
 }
 
 /** A formula may restrict what its operations do, so one that goes or changes is not ranked. */
-function compareFormulas(before: Data, after: Data, report: Report) {
+function compareFormulas(
+	before: Data,
+	after: Data,
+	given: GivenByFormulas,
+	report: Report,
+) {
 	const entries = (value: unknown) =>
-		new Map(
-			list(value).map((entry) => [
-				String(data(entry).use ?? data(entry).name ?? entry),
-				entry,
-			]),
-		);
+		new Map(list(value).map((entry) => [formulaName(entry), entry]));
 	for (const entity of keysOf(before, after)) {
 		const old = entries(before[entity]);
 		const next = entries(after[entity]);
+		for (const [name] of next) {
+			if (old.has(name)) continue;
+			const parts = [...(given.parts.get(`${entity}.${name}`) ?? [])];
+			report(
+				"unknown",
+				"added",
+				"declaration",
+				`entities.${entity}.formulas.${name}`,
+				`formula added${parts.length === 0 ? "" : `: it gives ${parts.join(", ")}`}`,
+			);
+		}
 		for (const [name, entry] of old) {
 			const name_ = `entities.${entity}.formulas.${name}`;
 			if (!next.has(name)) {
@@ -1286,8 +1413,12 @@ function compareDeclarations(
 			continue;
 		}
 		for (const name of keysOf(data(old), data(next))) {
-			const a = data(old)[name];
-			const b = data(next)[name];
+			let a = data(old)[name];
+			let b = data(next)[name];
+			if (section === "entities" && a !== undefined && b !== undefined) {
+				a = withoutFormulas(before, after, name, a);
+				b = withoutFormulas(after, before, name, b);
+			}
 			if (same(a, b)) continue;
 			const type =
 				a === undefined ? "added" : b === undefined ? "removed" : "changed";
@@ -1314,8 +1445,14 @@ function compareDeclarations(
 	for (const name of keysOf(commands, others)) {
 		if (commands[name] === undefined || others[name] === undefined) continue;
 		const rest = (command: unknown) => {
-			const { useCases: _, operations: __, ...more } = data(bare(command));
-			return more;
+			const {
+				useCases: _,
+				operations: __,
+				resources,
+				...more
+			} = data(bare(command));
+			// Each operation of a resource was compared on its own.
+			return before.served && after.served ? more : { ...more, resources };
 		};
 		const a = rest(commands[name]);
 		const b = rest(others[name]);
@@ -1401,7 +1538,7 @@ export function diffApi(
 	);
 	compareTeams(data(old.root.teams), data(next.root.teams), report);
 	compareFields(old, next, report);
-	compareFormulas(old.formulas, next.formulas, report);
+	compareFormulas(old.formulas, next.formulas, next.given, report);
 	compareDeclarations(old, next, guarded, report);
 	changes.sort(
 		(a, b) =>

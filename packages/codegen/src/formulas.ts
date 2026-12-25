@@ -88,6 +88,33 @@ interface Expansion {
 	readonly losing: Map<string, SpecIssue>;
 	/** The keys formulas use of which the kind and the sensitivity are not known. */
 	readonly unchecked: SpecIssue[];
+	/** What the formulas of each entity give it, by its name; none for one that cannot be read. */
+	readonly plans: Map<string, FormulaPlan>;
+	/** The operations the resources gave their commands. */
+	readonly served: ServedOperation[];
+	/** The use cases of formulas a resource gives no access. */
+	readonly silent: SilentUseCase[];
+}
+
+/** An operation a resource gives a command. */
+export interface ServedOperation {
+	readonly command: string;
+	/** Its name in the command. */
+	readonly operation: string;
+	/** Its name in the resource: a part of a formula, or a standard operation. */
+	readonly part: string;
+	/** The use case it is, by name. */
+	readonly useCase: string;
+	readonly repository: string;
+	/** The formulas that give it, or that add options to it. */
+	readonly origins: readonly FormulaOrigin[];
+}
+
+/** A use case of a formula that a resource serves with nothing said of who may call it. */
+export interface SilentUseCase {
+	readonly command: string;
+	readonly repository: string;
+	readonly part: string;
 }
 
 /** The expansion of a spec, by the object `deriveSpec` gives. */
@@ -97,6 +124,23 @@ const written = new WeakMap<object, Json>();
 
 /** Whether the formulas of `spec` were already written out. */
 export const isExpanded = (spec: object): boolean => expansions.has(spec);
+
+/** What the formulas of the complete spec `spec` give, and where its resources serve it. */
+export const expansionOf = (
+	spec: object,
+): Pick<Expansion, "plans" | "served" | "silent" | "issues"> | undefined =>
+	expansions.get(spec);
+
+/** Whether every resource of the complete spec `spec` was read, so that its use cases are all there. */
+export function resourcesRead(spec: object): boolean {
+	const expansion = expansions.get(spec);
+	return (
+		expansion === undefined ||
+		(expansion.issues.length === 0 &&
+			expansion.unread.length === 0 &&
+			expansion.unserved.size === 0)
+	);
+}
 
 /** Says that `to` is `from` with more filled in. */
 export function keepExpansion(from: object, to: object): void {
@@ -320,6 +364,9 @@ class Expander {
 		plain: [],
 		losing: new Map(),
 		unchecked: [],
+		plans: new Map(),
+		served: [],
+		silent: [],
 	};
 	private readonly scope: Scope;
 	private readonly builder: DeclarationBuilder;
@@ -406,6 +453,7 @@ class Expander {
 			}
 		}
 		this.plans.set(name, plan);
+		if (plan) this.expansion.plans.set(name, plan);
 		return plan;
 	}
 
@@ -670,6 +718,11 @@ class Expander {
 				this.serve(name, repository, resource, plan, at, operations);
 			} catch (error) {
 				this.expansion.unserved.add(repository);
+				if (error instanceof InvalidFormula) {
+					for (const part of error.details.withoutAccess ?? []) {
+						this.expansion.silent.push({ command: name, repository, part });
+					}
+				}
 				if (error instanceof InvalidResourceNames) {
 					issues.push(
 						issue([...at, "names"], "invalid_resource", `${error.message}.`),
@@ -816,6 +869,7 @@ class Expander {
 					route: placed.routeOf(action),
 					access: placed.accessOf(action),
 					origin: added?.origins[0],
+					origins: added?.origins ?? [],
 				};
 			}),
 			...placed.useCases.map(({ name, plugin, options, ...place }) => ({
@@ -825,6 +879,7 @@ class Expander {
 				route: place.route,
 				access: place.access,
 				origin: place.origin as FormulaOrigin | undefined,
+				origins: [place.origin],
 			})),
 		];
 		const operationOf = operationNamesOf(
@@ -893,6 +948,14 @@ class Expander {
 			const at = ["commands", command, "useCases", operation];
 			this.draft.set(at, name, [path], origin);
 			if (plan) this.expansion.folded.push(at);
+			this.expansion.served.push({
+				command,
+				operation,
+				part: useCase.operation,
+				useCase: name as string,
+				repository,
+				origins: useCase.origins,
+			});
 			if (origin !== undefined) this.route(command, operation, route, path);
 		}
 	}

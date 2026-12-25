@@ -42,7 +42,8 @@ const BUDGET = {
 		// afora_from_contract compiled, in place of a spec of about 700 tokens (#467).
 		// Raised from 390 with `replace` of afora_spec_upsert (#467).
 		// Raised from 414 with `ops` and `accept`: a change then sends the change, not the declaration (#468).
-		afora_spec_upsert: 440,
+		// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+		afora_spec_upsert: 456,
 		// Raised from 245 with the kind `view` (#354).
 		afora_spec_remove: 255,
 		afora_spec_write: 235,
@@ -135,7 +136,8 @@ const BUDGET = {
 	// Lowered from 2_972 with the line on `spec` (#468).
 	// Raised from 2_945 with the kind `view` in the tools that take one (#354).
 	// Raised with afora_diff (#273).
-	totalTools: 3_065,
+	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+	totalTools: 3_082,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).
@@ -163,7 +165,8 @@ const BUDGET = {
 	// Raised with the names of five more standard formulas, and of their cards (#655).
 	// Raised with the use cases of a second factor, its plugin and their card (#668).
 	// Raised with afora_diff (#273).
-	firstCall: 14_524,
+	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+	firstCall: 14_541,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -184,7 +187,8 @@ const BUDGET = {
 	// Raised with the names of five more standard formulas, and of their cards (#655).
 	// Raised with the use cases of a second factor, its plugin and their card (#668).
 	// Raised with afora_diff (#273).
-	leanCall: 5_200,
+	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+	leanCall: 5_217,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
@@ -202,7 +206,8 @@ const BUDGET = {
 	// Raised with the names of five more standard formulas, and of their cards (#655).
 	// Raised with the use cases of a second factor, its plugin and their card (#668).
 	// Raised with afora_diff (#273).
-	leanCallWithApp: 5_225,
+	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+	leanCallWithApp: 5_242,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -403,7 +408,8 @@ const SAMPLE_BUDGET = {
 	// Raised with the names of five more standard formulas, and of their cards (#655).
 	// Raised with the use cases of a second factor, its plugin and their card (#668).
 	// Raised with afora_diff (#273).
-	leanCallWithCatalog: 6_578,
+	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+	leanCallWithCatalog: 6_595,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

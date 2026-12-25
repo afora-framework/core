@@ -1,5 +1,10 @@
 import { resolve } from "node:path";
-import { type ApiDiffSide, apiDiffFails, diffApi } from "@afora/codegen";
+import {
+	type ApiDiffSide,
+	apiDiffFails,
+	diffApi,
+	extendedIssues,
+} from "@afora/codegen";
 import { Type } from "typebox";
 import { applicationOf, extractFromApp, ToolError } from "../extract";
 import {
@@ -26,8 +31,11 @@ async function sideOf(project: Project, path?: string) {
 		value,
 		file,
 	);
-	return issues.length > 0
-		? { issues }
+	if (issues.length > 0) return { issues };
+	// One it extends is told by the references that lead to it.
+	const [found] = extendedIssues(extended, await codegenOptionsOf(project));
+	return found
+		? { issues: [...found.issues], extended: found.references.join(" -> ") }
 		: { side: { value: complete, extended } satisfies ApiDiffSide };
 }
 
@@ -59,7 +67,11 @@ export const aforaDiffTool: ToolDefinition = {
 		const old = await sideOf(project, args.before);
 		if (!old) throw new ToolError(`There is no file ${args.before}.`);
 		if (old.issues) {
-			return { file: args.before, ...issuesResult(old.issues) };
+			return {
+				file: args.before,
+				...(old.extended === undefined ? {} : { extends: old.extended }),
+				...issuesResult(old.issues),
+			};
 		}
 		const after = typeof args.after === "string" ? args.after : undefined;
 		let next = await sideOf(project, after);
@@ -75,7 +87,11 @@ export const aforaDiffTool: ToolDefinition = {
 			next = { side: { value: await extractFromApp(project.root, app) } };
 		}
 		if (next.issues) {
-			return { file: after ?? "afora.json", ...issuesResult(next.issues) };
+			return {
+				file: after ?? "afora.json",
+				...(next.extended === undefined ? {} : { extends: next.extended }),
+				...issuesResult(next.issues),
+			};
 		}
 		let diff: ReturnType<typeof diffApi>;
 		try {

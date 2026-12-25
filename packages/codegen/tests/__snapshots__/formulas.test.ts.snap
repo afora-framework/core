@@ -9,6 +9,7 @@ import { Posts } from "./repositories";
 export const Blog = commandOf({
 	name: "Blog",
 	useCases: {
+		// publishable 1.0.0 gives publish, unpublish
 		...resourceOf(Posts, {
 			path: "/posts",
 			actions: ["create", "list"],

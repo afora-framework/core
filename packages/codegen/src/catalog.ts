@@ -710,6 +710,24 @@ export function numericPluginChangeKeys(
 	});
 }
 
+/** The keys the Std record plugin `name` adds that every row must have. */
+export function requiredPluginKeys(name: string): readonly string[] {
+	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	if (!plugin) return [];
+	const { blueprint } = plugin.record as unknown as {
+		readonly blueprint: {
+			safeParse(value: unknown): {
+				readonly issues?: readonly { readonly path?: readonly unknown[] }[];
+			};
+		};
+	};
+	// Of nothing at all, what is refused is what is missing.
+	const { issues = [] } = blueprint.safeParse({});
+	return plugin.keys.filter((key) =>
+		issues.some(({ path }) => path?.[0] === key),
+	);
+}
+
 /**
  * The keys the Std record plugin `name` adds that always hold one text or
  * number (the `ownerId` of `ownable`), which can scope a repository.

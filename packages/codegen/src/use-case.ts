@@ -735,6 +735,20 @@ function checkGenericUseCase(
 	const keys = entity?.kind === "entity" ? entityKeysOf(entity) : undefined;
 	const isKey = (key: unknown): boolean =>
 		typeof key === "string" && (keys === undefined || keys.includes(key));
+	const { owner, values } = options;
+	if (
+		["create", "register", "apiKeyCreate"].includes(String(info?.name)) &&
+		isObject(owner) &&
+		isObject(values)
+	) {
+		const ownerKey = owner.key ?? "ownerId";
+		if (typeof ownerKey === "string" && Object.hasOwn(values, ownerKey)) {
+			invalid(
+				"values",
+				`"${ownerKey}" is the owner key, which "owner" fills from the context: leave it out of "values".`,
+			);
+		}
+	}
 	for (const [key, message] of sequencesGivenBy(entity, options)) {
 		invalid(key, message);
 	}

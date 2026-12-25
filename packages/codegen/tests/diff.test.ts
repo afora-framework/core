@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,8 +8,11 @@ import {
 	commandOf,
 	entityOf,
 	outputOf,
+	recordOf,
+	recordPluginOf,
 	repositoryOf,
 } from "@afora/core";
+import { formulaOf } from "@afora/core/experimental";
 import { apiDiffFails, apiDiffText, diffApi } from "../src/diff";
 
 type Data = Record<string, unknown>;
@@ -307,6 +310,102 @@ describe("diffApi", () => {
 	});
 });
 
+/** `desk` holds an item of its owner, served as `access` says; the spec over it adds nothing. */
+const deskWith = (update: Data): Data => ({
+	version: 1,
+	name: "desk",
+	entities: {
+		Item: {
+			fields: { title: "text" },
+			change: ["title"],
+			formulas: ["ownable"],
+		},
+	},
+	repositories: { Items: { entity: "Item" } },
+	commands: {
+		Desk: {
+			resources: {
+				Items: {
+					path: "/items",
+					actions: ["get", "update"],
+					access: { get: signed, update },
+				},
+			},
+		},
+	},
+});
+const signed = { context: { userId: "subject" } };
+
+describe("a formula on both sides (#687)", () => {
+	/** An application whose formula of its own gives a plugin made by `options`. */
+	const appWith = (options: Data, key = "cpf") => {
+		const Holder = recordPluginOf(
+			"holder",
+			class extends recordOf(
+				blueprintOf((ctx) => ({ [key]: ctx.optional.string })),
+				options as never,
+			) {},
+		);
+		const held = formulaOf("held", { plugins: [Holder] } as never);
+		class Person extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{ name: "Person", formulas: [held] as never },
+		) {}
+		const Persons = repositoryOf({ entity: Person, actions: ["findById"] });
+		const People = commandOf({
+			name: "People",
+			useCases: (ctx) => ({
+				get: ctx.get(Persons, { access: signed as never }),
+			}),
+		});
+		return applicationOf({
+			name: "people",
+			entities: { Person },
+			repositories: { Persons },
+			commands: { People },
+		} as never).describe() as unknown as Data;
+	};
+
+	test("a plugin it gives that is not the same is told (#687)", () => {
+		const plain = appWith({});
+		expect(diff(plain, appWith({})).changes).toEqual([]);
+		for (const other of [
+			appWith({ change: ["cpf"] }),
+			appWith({}, "document"),
+		]) {
+			const result = diff(plain, other);
+			expect(result.changes.map(({ name }) => name)).toContain(
+				"entities.Person",
+			);
+			expect(apiDiffFails(result, "weaker")).toBe(true);
+		}
+	});
+});
+
+describe("a spec that is extended and not valid (#687)", () => {
+	const nested = (update: Data) => {
+		const top = { version: 1, name: "top", extends: ["./mid"] };
+		const mid = { version: 1, name: "mid", extends: ["./desk"] };
+		return {
+			value: top,
+			extended: {
+				"./mid": {
+					spec: mid,
+					extends: { "./desk": { spec: deskWith(update) } },
+				},
+			},
+		} as never;
+	};
+
+	test("a resource that could not be read is never said to be no change (#687)", () => {
+		const result = diffApi(nested(signed), nested({ public: true }));
+		expect(apiDiffFails(result, "weaker")).toBe(true);
+		expect(result.changes.map(({ name }) => name)).toContain(
+			"commands.Desk.resources",
+		);
+	});
+});
+
 describe("afora-codegen diff", () => {
 	const main = new URL("../src/cli.ts", import.meta.url).pathname;
 	const run = async (old: Data, next: Data, ...flags: string[]) => {
@@ -332,6 +431,49 @@ describe("afora-codegen diff", () => {
 		Get: get({ access: { public: true }, options: {}, limits: undefined }),
 	});
 	const closed = spec({ Get: get({ options: {} }) });
+
+	test("exits 2 when a spec it extends is not valid, at any depth (#687)", async () => {
+		const directory = mkdtempSync(join(tmpdir(), "afora-p-diff-"));
+		try {
+			const write = (at: string, value: Data) => {
+				mkdirSync(join(directory, at), { recursive: true });
+				writeFileSync(join(directory, at, "afora.json"), JSON.stringify(value));
+			};
+			for (const [side, update] of [
+				["old", signed],
+				["new", { public: true }],
+			] as const) {
+				write(`${side}/desk`, deskWith(update));
+				write(`${side}/mid`, {
+					version: 1,
+					name: "mid",
+					extends: ["../desk/afora.json"],
+				});
+				write(side, { version: 1, name: "top", extends: ["./mid/afora.json"] });
+			}
+			const compare = async (one: string, other: string) => {
+				const child = Bun.spawn(
+					[process.execPath, main, "diff", one, other, "--no-discover"],
+					{ cwd: directory, stdout: "pipe", stderr: "pipe" },
+				);
+				return {
+					code: await child.exited,
+					err: await new Response(child.stderr).text(),
+				};
+			};
+			const refused = await compare("old/afora.json", "new/afora.json");
+			expect(refused.err).toContain(
+				"./mid/afora.json -> ../desk/afora.json, which new/afora.json extends",
+			);
+			expect(refused.code).toBe(2);
+			expect(
+				(await compare("old/desk/afora.json", "new/desk/afora.json")).code,
+			).toBe(2);
+			expect((await compare("old/afora.json", "old/afora.json")).code).toBe(0);
+		} finally {
+			rmSync(directory, { recursive: true, force: true });
+		}
+	}, 120_000);
 
 	test("exits 0, 1 with --fail-on and 2 when it cannot compare (#273)", async () => {
 		expect((await run(closed, open)).code).toBe(0);

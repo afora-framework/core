@@ -545,6 +545,8 @@ export interface FormulaOrigin {
 	/** The formula, by name. */
 	readonly formula: string;
 	readonly version: string;
+	/** The option of the formula whose value the part holds; present only when one does. */
+	readonly option?: string;
 }
 
 /** One of the `formulas` of an entity, as `formulasOf` lists it. @experimental */

@@ -11,6 +11,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The limits of a change have the count of wrong passwords by account, of `changeEmail` and `changePassword` (#667).
 - `mcpTools` refuses `auth.verified`: say `emailVerified` of the caller in an `authenticator` (#667).
 - `afora_project` gives the `formulas` of an entity, and `afora_catalog` has the section `formulas`. `afora_spec_read` with `derived: true` lists in `given` what formulas give, and leaves it out of `spec`, which can be written back; so does `about` (#652).
+- A write that adds a formula, or changes one, answers under `formulas` with what it gives, who may call it and what stored rows lack. `afora_spec_upsert` takes `dry`, which answers and writes nothing (#687).
 - The `guarantees` of a change say when `changePassword` or `passwordResetFinish` ends the stored sessions, and `afora_docs` has the card `signed-in-devices` (#669).
 - `afora_diff`: what changed in the API since an older spec of the project, read-only (#273).
 - The `guarantees` of a change say which sign-in asks for a second factor, with the limit of its codes, and `afora_docs` has the card `second-factor` (#668).
