@@ -11,6 +11,7 @@ import { hasPlugin } from "../../core/record/plugin";
 import { isRepository } from "../../core/repository/repository";
 import { inspectRepository } from "../../core/repository/state";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
+import { onceMade } from "../../core/use-case/plugin";
 import { useCaseTargetOf } from "../../core/use-case/target";
 import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interface";
 import { idKeyOf } from "../properties/identity";
@@ -111,33 +112,35 @@ export function factorsOf(
 
 /** What each use case that signs in to an entity, or keeps its factors, was declared with. */
 interface Declared {
+	/** Its name, which others may have too. */
+	readonly by: string;
 	readonly factors: AnyRepository | undefined;
 	/** The key of the token version, of what gives or takes a challenge. */
 	readonly version?: string | undefined;
 	readonly challenges: boolean;
 }
-const declared = new WeakMap<object, Map<string, Declared>>();
-/** The entity whose accounts each repository of factors is for. */
+const declared = new WeakMap<object, Declared[]>();
+/** The entity whose accounts each entity of factors is for. */
 const accounts = new WeakMap<object, object>();
 
 const entityIn = (factors: AnyRepository | undefined) =>
 	factors && recordedClassOf(useCaseTargetOf(factors).entity);
 
 /**
- * Records what `by` was declared with, and throws `UseCaseUnavailable` when a
+ * Records what `by` was declared with, once it is made, and throws `UseCaseUnavailable` when a
  * use case signs in to the entity without the factors another one keeps,
  * whichever is declared first: the second factor would be passed by.
  */
 export function guardDoor(
 	target: UseCaseTargetInfo,
 	by: string,
-	given: Declared,
+	given: Omit<Declared, "by">,
 ): void {
 	const entity = recordedClassOf(target.entity);
-	const known = declared.get(entity) ?? new Map<string, Declared>();
 	const { factors, version, challenges } = given;
-	for (const [other, held] of known) {
-		if (entityIn(held.factors) !== entityIn(factors)) {
+	const rows = entityIn(factors);
+	for (const { by: other, ...held } of declared.get(entity) ?? []) {
+		if (entityIn(held.factors) !== rows) {
 			const [open, kept] = factors === undefined ? [by, other] : [other, by];
 			target.unavailable(
 				`${open} does not take the option factors of ${kept}: give both a repository of the same entity, or ${open} would sign in without the second factor`,
@@ -149,15 +152,16 @@ export function guardDoor(
 			);
 		}
 	}
-	if (factors !== undefined) {
-		if ((accounts.get(factors) ?? entity) !== entity) {
-			target.unavailable(
-				"the repository of the option factors keeps those of another entity, whose ids may be the same: give each its own",
-			);
-		}
-		accounts.set(factors, entity);
+	// The rows are of the entity, whatever repository reads them.
+	if (rows !== undefined && (accounts.get(rows) ?? entity) !== entity) {
+		target.unavailable(
+			"the entity of the option factors keeps those of another entity of accounts, whose ids may be the same: give them an entity each",
+		);
 	}
-	declared.set(entity, known.set(by, given));
+	onceMade(target, () => {
+		if (rows !== undefined) accounts.set(rows, entity);
+		declared.set(entity, [...(declared.get(entity) ?? []), { by, ...given }]);
+	});
 }
 
 const subjectOf = (account: Row): string =>

@@ -268,7 +268,11 @@ export const totpStart = useCasePluginOf<"totpStart", TotpStartMaker>(
 				run: RunOptions,
 			) => {
 				const on = (await factorOf(account, run))?.secret !== undefined;
-				const taken = on ? await tries.code.take(account.id) : undefined;
+				// No code is no try: it is refused as a wrong one.
+				const taken =
+					on && code !== undefined
+						? await tries.code.take(account.id)
+						: undefined;
 				const secret = await pendingFor(target, account, code, run);
 				if (secret === undefined) return undefined;
 				if (taken) await tries.code.settle(taken, run);

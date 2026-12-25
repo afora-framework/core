@@ -77,6 +77,10 @@
 - `changeEmail`, and `changePassword` with `attempts`, need `owner`, since they count the wrong passwords of the account the input names (#669).
 
 - **A second factor:** `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery` keep the codes of an authenticator app (TOTP) and ten recovery codes for an account, in an entity with the new record plugin `secondFactor`. With the option `factors`, `login` and `emailLinkFinish` answer such an account a short-lived challenge and no token, session or account, and `loginVerify` takes it with a code. A use case that signs in to the entity without `factors` is refused at declaration. The secret is sensitive, and not encrypted in the database. Experimental. See [A second factor](docs/auth.md#a-second-factor) (#668).
+- **Refused now, at declaration:** two entities of accounts with one entity of second factors, also through two repositories; two that share one entity of sessions, when their ids may be the same (`Serial`, `Key` or an id strategy of your own). Give them an entity each: `UseCaseUnavailable`, and `invalid_generic_option` in `afora.json`. Accounts with the default ids or `Uuid` may still share their sessions.
+- A password reset is compared with every use case that gives refresh tokens to the entity, those with the same name too, and all must have its `token.versionFrom`. A declaration that was refused no longer counts for the ones after it.
+- `totpStart` without a code, when it needs one, is refused as before and no longer counts as a try.
+- [Deleting an account](docs/auth.md#deleting-an-account) says what to delete with it.
 
 ### Running in a container (#680)
 - `healthCheckOf` and `readinessCheckOf`, and `"generic": "health"` and `"ready"` in `afora.json`: `GET /health` says the process is up; `GET /ready` asks each provider of the application, with a time limit, and answers 503 with the names of those that did not answer, never an error, an address or a credential. Both are public by default. See [Health and readiness](docs/std-use-cases.md#health-and-readiness).
