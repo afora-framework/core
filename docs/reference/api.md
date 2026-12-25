@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 673 exports.
+Tier: stable. 674 exports.
 
 ### Access
 
@@ -2715,6 +2715,13 @@ can take the repository as a parameter without restating its actions.
 *const* · tier: stable · `import { RepositoryIsFrozen } from "@afora/core"`
 
 A method of a repository was assigned or redefined, as `spyOn` does.
+
+### RepositoryLimitExceeded
+
+*const* · tier: stable · `import { RepositoryLimitExceeded } from "@afora/core"`
+
+`patchMany`, `incrementMany` or `deleteMany` found more entities than its
+`limit`, so it wrote none. `source` is the repository name.
 
 ### RepositoryNot
 
@@ -6206,7 +6213,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 137 exports.
+Tier: adapters. 138 exports.
 
 ### ApplicationDescription
 
@@ -6544,6 +6551,12 @@ capabilities, or `false`), `true` for `true`, for a wide `boolean`, and
 with no provider (the default in-memory one reads by cursor). `repositoryOf`
 infers only the `capabilities` of a provider: one without them keeps
 `findCursor` in the type and is rejected at declaration.
+
+### ProviderManyWrite
+
+*interface* · tier: adapters · `import type { ProviderManyWrite } from "@afora/core/adapters"`
+
+What `IRepositoryProvider.writeMany` does to each row that matches, checked.
 
 ### ProviderMeasure
 
@@ -7335,7 +7348,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 182 exports.
+Tier: experimental (may change in any release). 189 exports.
 
 ### AccountEmailNotSent
 
@@ -7985,6 +7998,15 @@ exactly is refused, and so is a sum of amounts in two currencies.
 it. With `version`, for a versioned entity, only the one stored at that
 version: any other is a `RepositoryConcurrencyConflict`.
 
+### RepositoryDeleteMany
+
+*interface* · tier: experimental · `import type { RepositoryDeleteMany } from "@afora/core/experimental"`
+
+`deleteMany`: deletes every entity that matches, in one atomic write:
+softly, for a repository with `deletion: "soft"`.
+
+**Throws** {
+
 ### RepositoryExists
 
 *interface* · tier: experimental · `import type { RepositoryExists } from "@afora/core/experimental"`
@@ -8030,6 +8052,35 @@ The `forEachPage` method of a repository, for the actions that list it.
 `increment`: adds the deltas to the numeric keys of the entity of the id
 (or the one given) in one atomic write, and gives the entity as stored.
 
+### RepositoryIncrementMany
+
+*interface* · tier: experimental · `import type { RepositoryIncrementMany } from "@afora/core/experimental"`
+
+`incrementMany`: adds to number keys of every entity that matches, in one
+atomic write.
+
+**Throws** {
+
+**Throws** {
+
+### RepositoryIncrementManyOptions
+
+*interface* · tier: experimental · `import type { RepositoryIncrementManyOptions } from "@afora/core/experimental"`
+
+What `incrementMany` takes.
+
+### RepositoryManyOptions
+
+*interface* · tier: experimental · `import type { RepositoryManyOptions } from "@afora/core/experimental"`
+
+Which entities a write over many rows reaches, and the most it may.
+
+### RepositoryManyResult
+
+*interface* · tier: experimental · `import type { RepositoryManyResult } from "@afora/core/experimental"`
+
+What a write over many rows gives.
+
 ### RepositoryPatch
 
 *interface* · tier: experimental · `import type { RepositoryPatch } from "@afora/core/experimental"`
@@ -8041,6 +8092,23 @@ match `where`. Deleted and expired entities, and those of another tenant,
 never match.
 
 **Throws** {
+
+### RepositoryPatchMany
+
+*interface* · tier: experimental · `import type { RepositoryPatchMany } from "@afora/core/experimental"`
+
+`patchMany`: stores the same values in every entity that matches, in one
+atomic write and with no read into the application.
+
+**Throws** {
+
+**Throws** {
+
+### RepositoryPatchManyOptions
+
+*interface* · tier: experimental · `import type { RepositoryPatchManyOptions } from "@afora/core/experimental"`
+
+What `patchMany` takes.
 
 ### RepositoryRestore
 
