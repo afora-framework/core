@@ -26,7 +26,9 @@ import type {
 	AnyEnvironment,
 	EnvironmentValue,
 } from "../../../environment/environment";
+import type { AggregateRow } from "../../../repository/types/aggregate.interface";
 import type { WithIncludes } from "../../../repository/types/include.interface";
+import type { RepositoryAggregate } from "../../../repository/types/repository.interface";
 import type { StandardSchemaV1 } from "../../../standard/standard-schema";
 import type { Meta } from "../../../symbols/meta";
 import type { AnyView, ViewSourceOf } from "../../../view/types/view.interface";
@@ -582,6 +584,33 @@ type IncludedIn<Result, Includes> = Result extends undefined
 				}
 			: WithIncludes<Result, Includes>;
 
+/** What an `aggregate` gives, of the `by` and `give` its step writes, as a call in code does. */
+type AggregatedBy<Step, Repository> = [Step, Repository] extends [
+	{ readonly args: readonly [infer Options] },
+	RepositoryAggregate<infer Entity>,
+]
+	? Options extends { readonly give: infer Give }
+		? AggregateRow<
+				Entity,
+				Options extends { readonly by: infer By extends readonly unknown[] }
+					? By
+					: readonly [],
+				Give
+			>[]
+		: never
+	: never;
+
+/** A `find` of `aggregate`: `[checked step, result]`. */
+type AggregateStep<Step, Repository, Method, Scope> =
+	CallStep<Step, Method, Scope> extends [infer Checked, infer Result]
+		? [
+				Checked,
+				[AggregatedBy<Step, Repository>] extends [never]
+					? Result
+					: AggregatedBy<Step, Repository>,
+			]
+		: never;
+
 /** A `find` with `include`: `[checked step, result]`. */
 type IncludeStep<Step, Includes, Method, Dependencies, Scope> =
 	CallStep<Step, Method, Scope> extends [infer Checked, infer Result]
@@ -832,7 +861,14 @@ type CheckKind<Step, Dependencies, Scope, Response> = [Step] extends [
 					Dependencies,
 					Scope
 				>
-			: CallStep<Step, FindMethod<Dependencies, Target>, Scope>
+			: Target extends `${infer Repository}.aggregate`
+				? AggregateStep<
+						Step,
+						Dependencies[Repository & keyof Dependencies],
+						FindMethod<Dependencies, Target>,
+						Scope
+					>
+				: CallStep<Step, FindMethod<Dependencies, Target>, Scope>
 		: [Step] extends [{ readonly run: unknown; readonly fn: infer Run }]
 			? RunStep<Step, Run, Scope>
 			: [Step] extends [{ readonly service: infer Target }]
