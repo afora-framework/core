@@ -30,29 +30,35 @@ class Entry extends entityOf(
 ) {}
 
 const databases = {
-	async sqlite() {
+	async sqlite(entity: typeof Entry = Entry) {
 		const client = new Database(":memory:");
 		const db = sqlite(client);
-		const table = drizzleTableOf(Entry, { dialect: "sqlite" });
+		const table = drizzleTableOf(entity, { dialect: "sqlite" });
 		for (const statement of createStatementsOf(
 			[table],
 			(db as never as { dialect: never }).dialect,
 			false,
 		))
 			client.run(statement);
-		return drizzleProvider({ db, tables: { Entry: table } });
+		return drizzleProvider({
+			db,
+			tables: { [entity === Entry ? "Entry" : "Task"]: table },
+		});
 	},
-	async postgres() {
+	async postgres(entity: typeof Entry = Entry) {
 		const client = new PGlite();
 		const db = pglite(client);
-		const table = drizzleTableOf(Entry, { dialect: "postgres" });
+		const table = drizzleTableOf(entity, { dialect: "postgres" });
 		for (const statement of createStatementsOf(
 			[table],
 			(db as never as { dialect: never }).dialect,
 			true,
 		))
 			await client.exec(statement);
-		return drizzleProvider({ db, tables: { Entry: table } });
+		return drizzleProvider({
+			db,
+			tables: { [entity === Entry ? "Entry" : "Task"]: table },
+		});
 	},
 };
 
@@ -111,6 +117,93 @@ describe.each(["sqlite", "postgres"] as const)("on %s", (name) => {
 				}
 			}
 		}
+	});
+
+	it("a cursor of rows that are not migrated goes on, by a page or a walk", async () => {
+		class Task extends entityOf(
+			blueprintOf((ctx) => ({
+				state: ctx.enumOf(["open", "done"]),
+				due: ctx.dateTime,
+				total: ctx.integer,
+			})),
+			{
+				name: "Task",
+				schemaVersion: 2,
+				upgrade: {
+					2: (data) => ({
+						...data,
+						state: "open",
+						due: `${data.due}T00:00:00Z`,
+					}),
+				},
+			},
+		) {}
+		const provider = await databases[name](Task as never);
+		const Tasks = repositoryOf({
+			entity: Task,
+			provider,
+			actions: ["findCursor", "forEachPage"],
+		});
+		for (const n of [1, 2, 3]) {
+			await provider.insert(
+				{ entity: Task, name: "Tasks", unique: ["id"], env: {} } as never,
+				{
+					id: `0190a6a0-0000-7000-8000-00000000000${n}`,
+					createdAt: "2026-01-01T00:00:00.000Z",
+					state: "draft",
+					due: `2026-01-0${n}`,
+					total: n,
+				},
+			);
+		}
+		for (const key of ["state", "due"] as const) {
+			const query = { orderBy: [{ key }], limit: 1 } as never;
+			const first = await Tasks.findCursor(query);
+			const second = await Tasks.findCursor({
+				...(query as object),
+				after: first.next,
+			} as never);
+			expect(second.items).toHaveLength(1);
+			expect(await Tasks.forEachPage(query, () => {})).toEqual({
+				done: true,
+				pages: 3,
+				items: 3,
+			});
+		}
+		// The type of the key says nothing here: what the database refuses does.
+		for (const value of ["x", true, 1.5, "a\0", { b: "9".repeat(400) }]) {
+			const a = [value, "x"];
+			const payload = JSON.stringify({ v: 1, k: ["total:asc", "id:asc"], a });
+			const error = await Tasks.findCursor({
+				orderBy: [{ key: "total" }],
+				after: Buffer.from(payload).toString("base64url"),
+			}).then(
+				() => undefined,
+				(thrown) => thrown,
+			);
+			expect([
+				value,
+				error === undefined || error instanceof InvalidRepositoryCursor,
+				String(error?.message ?? ""),
+			]).toEqual([value, true, expect.any(String)]);
+		}
+	});
+
+	it("a next made from a text with a NUL is taken", async () => {
+		// Postgres stores no such text.
+		if (name === "postgres") return;
+		const Entries = await setup();
+		await Entries.create({
+			title: "a\0b",
+			total: 4,
+			at: "2027-01-04T00:00:00Z",
+			day: "2027-01-04",
+			done: true,
+		});
+		const orderBy = [{ key: "title" }] as never;
+		const { next } = await Entries.findCursor({ orderBy, limit: 1 });
+		const rest = await Entries.findCursor({ orderBy, after: next });
+		expect(rest.items).toHaveLength(3);
 	});
 
 	it("a NUL in a where is refused", async () => {

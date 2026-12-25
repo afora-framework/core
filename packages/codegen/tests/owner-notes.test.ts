@@ -787,6 +787,8 @@ describe("owner_not_declared", () => {
 				{ ...mine, or: [title, { rank: 1 }] },
 				{ or: [doc, { ...doc, ...title }] },
 				{ or: [doc, mine] },
+				{ docId: { in: ["$input.id"] } },
+				{ ...title, ownerId: { in: ["$context.userId"] } },
 			]) {
 				expect([where, writing(step, where)]).toEqual([where, []]);
 			}

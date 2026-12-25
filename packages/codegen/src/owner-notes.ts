@@ -168,9 +168,9 @@ const isReference = (value: unknown): value is string =>
 
 /**
  * Whether every row a `where` lets through is held by an equality that `holds`
- * tells of: beside its `or`, or in each branch of it. An operator holds none:
- * what a `not` leaves out, or a list of values, says nothing of whose rows
- * they are.
+ * tells of: beside its `or`, or in each branch of it. An `in` is one
+ * when each of its items would be. Another operator holds none: what a `not`
+ * leaves out says nothing of whose rows they are.
  */
 function heldBy(
 	where: unknown,
@@ -184,6 +184,14 @@ function heldBy(
 		),
 	);
 	if (holds(equal)) return true;
+	for (const [key, value] of Object.entries(where)) {
+		const items = isObject(value) && Array.isArray(value.in) ? value.in : [];
+		if (
+			items.length > 0 &&
+			items.every((item) => isReference(item) && holds(new Map([[key, item]])))
+		)
+			return true;
+	}
 	return (
 		!hasOr &&
 		Array.isArray(where.or) &&

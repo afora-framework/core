@@ -10,9 +10,9 @@ import { foldText } from "./fold";
 import type { KeyReader } from "./key-reader";
 import type { ProviderQuery } from "./types/query.interface";
 import type { AnyRepositoryEntity } from "./types/repository.interface";
+import { hasUpgrades } from "./upcast";
 import {
 	compareScalars,
-	holdsNul,
 	isMembership,
 	isMissingValue,
 	plain,
@@ -216,7 +216,9 @@ export const takesOr = (entity: AnyRepositoryEntity): boolean =>
 
 /**
  * Whether a row may hold `value` for `key`, by its type: what a cursor says of
- * the position it is at. A row keeps a date and time as it was given.
+ * the position it is at. A row keeps a date and time as it was given, and a
+ * text with a NUL where the store takes one. With `upgrade` steps, a row of an
+ * older version may hold any value.
  */
 export function holdsAt(
 	entity: AnyRepositoryEntity,
@@ -236,7 +238,7 @@ export function holdsAt(
 		);
 	};
 	return (
-		isMissingValue(value) || (!holdsNul(value) && fits(shapeOf(entity, key)))
+		isMissingValue(value) || hasUpgrades(entity) || fits(shapeOf(entity, key))
 	);
 }
 
