@@ -43,16 +43,23 @@ type Provider = ReturnType<typeof drizzleProvider>;
 const PASSWORD = "S3nha!antiga";
 const REFUSED = "UseCaseInvalidCredentials";
 
-/** `between.first` runs right before the next patch of an account. */
+/** `between.first` runs right before the next write of an account. */
 async function build(base: Provider) {
 	const between: { first?: (() => Promise<unknown>) | undefined } = {};
+	const interrupted = async () => {
+		const { first } = between;
+		between.first = undefined;
+		await first?.();
+	};
 	const provider = {
 		...base,
 		patch: async (...args: Parameters<NonNullable<Provider["patch"]>>) => {
-			const { first } = between;
-			between.first = undefined;
-			await first?.();
+			await interrupted();
 			return base.patch?.(...args);
+		},
+		update: async (...args: Parameters<Provider["update"]>) => {
+			if (args[0].entity === User) await interrupted();
+			return base.update(...args);
 		},
 	} as Provider;
 	const Users = repositoryOf({
