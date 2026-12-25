@@ -408,6 +408,16 @@ describe("passwordReset: what is refused", () => {
 		}
 	});
 
+	test("an account deleted while the link is used is refused as any other (#691)", async () => {
+		for (const update of [false, true]) {
+			const built = build({ update });
+			const { id } = await built.signUp("ana@x.dev");
+			const { token } = await built.ask("ana@x.dev");
+			built.between.write = () => built.App.repositories.Users.delete(id);
+			expect(await built.finish(token)).toBe(REFUSED);
+		}
+	});
+
 	test("a write in progress does not undo it (#666)", async () => {
 		for (const update of [false, true]) {
 			for (const write of ["rename", "changePassword"] as const) {
