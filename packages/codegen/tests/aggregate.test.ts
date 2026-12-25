@@ -228,11 +228,10 @@ describe("what a step aggregates is told when the spec is checked (#663)", () =>
 		expect(found.join("\n")).toContain(message);
 	});
 
-	test("a query that is a whole reference, or none", () => {
-		for (const query of ["$input.key", undefined])
-			expect(problems(store(query as never)).join("\n")).toContain(
-				query === undefined ? "" : "takes its query written out",
-			);
+	test("a query that is a whole reference", () => {
+		expect(problems(store("$input.key")).join("\n")).toContain(
+			"takes its query written out",
+		);
 	});
 });
 

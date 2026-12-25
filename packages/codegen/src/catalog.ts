@@ -401,7 +401,7 @@ const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 	},
 	{
 		action: "aggregate",
-		rule: 'Counts and adds up by group: aggregate({ where?, by?: ["status", { key: "paidAt", every: "day", zone? }, { currency: "total" }], give: { orders: "count", revenue: { sum: "total" } }, maxGroups? }) gives a row per group. every: hour, day, week, month, year; give: count, sum, avg, min, max, countDistinct. Exact, and never two currencies in one sum. inMemory and drizzle; dynamodb refuses it.',
+		rule: 'Counts and adds up by group: aggregate({ where?, by?: ["status", { key: "paidAt", every: "day", zone? }, { currency: "total" }], give: { n: "count", revenue: { sum: "total" } } }) gives a row per group (also avg, min, max, countDistinct). Not on dynamodb.',
 	},
 	{
 		action: "findMany",
