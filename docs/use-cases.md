@@ -718,6 +718,7 @@ class HashOnly extends useCaseOf({
 | `{ invoke: "$ref", method, args?, as? }`               | a public method of a record or entity (`publish`, `verifyPassword`...), awaited                                                                                                    | its result    |
 | `{ create \| update \| delete: "<repo>", value, as? }` | the repository action of that name                                                                                                                                                 | its result    |
 | `{ patch: "<repo>", id, set, where?, as? }` | the `patch` action of a repository, experimental: stores the change keys of `set` in one atomic write when the stored entity matches `where` ([Patch](repositories.md#repositories)). A value that resolves to none is left out of `set`, and `null` clears an optional key; in `where`, a written `null` asks for a key with no value, and a reference that resolves to none matches nothing | the entity as stored, or `undefined` when none matched |
+| `{ patchMany: "<repo>", where, set, limit, as? }`, `{ incrementMany: "<repo>", where, by, limit, as? }`, `{ deleteMany: "<repo>", where, limit, as? }` | write every entity that matches, or none when more than `limit` do ([Writes over many rows](#writes-over-many-rows), experimental) | `{ count }` |
 | `{ restore: "<repo>", value, as? }`                    | the `restore` action of a repository with soft deletion: `value` is the deleted entity or its id                                                                                   | the entity    |
 | `{ increment: "<repo>", id, by, create?, as? }` | adds to number keys of a stored entity in one atomic write ([Counters](#counters), experimental) | the entity as stored |
 | `{ call: "<useCase>", input, as? }`                    | the use case dependency: validated child, inherited context, events moved up                                                                                                       | its response  |
@@ -787,6 +788,28 @@ Experimental. A `find` of [`aggregate`](repositories.md#aggregate) counts and ad
 ```
 
 The values of `where` take references. Write `by` and `give` out: with `strictSteps`, TypeScript reads the type of the rows from them. The response declares the rows as a list of a blueprint, which is what OpenAPI and the typed client describe.
+
+#### Writes over many rows
+
+Experimental. `patchMany`, `incrementMany` and `deleteMany` run the [actions of those names](repositories.md#writes-over-many-rows), and bind how many entities they wrote:
+
+<!-- docs:code skip: two steps of a steps array, shown alone -->
+```ts
+{
+	patchMany: "tasks",
+	where: { listId: "$input.listId", ownerId: "$context.userId" },
+	set: { status: "done" },
+	limit: 500,
+	as: "written",
+	catch: { RepositoryLimitExceeded: TooManyTasks },
+},
+{ return: { done: "$written.count" } },
+```
+
+- The keys of `where`, the branches of its `or` and the `limit` are written in the step: a reference gives the value of a key, never the keys nor how many rows. A `where` that is empty, or a reference as a whole, is an `InvalidUseCaseStep`.
+- A reference that gives no value matches nothing, under `not` too, so an optional input that is left out writes no row.
+- The tenant of a scoped repository always applies. The owner is a condition as any other: write it, as above.
+- Without the `catch`, past the limit the use case throws `RepositoryLimitExceeded`, which is among its errors: an output answers 409.
 
 #### A scope of the caller
 
@@ -944,7 +967,7 @@ The items are those the list has when the step starts. There is no concurrency.
 
 #### Errors and retries
 
-Experimental. `find`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `call`, `service` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
+Experimental. `find`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `patchMany`, `incrementMany`, `deleteMany`, `call`, `service` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
 
 <!-- docs:code skip: steps of a steps array, shown alone -->
 ```ts

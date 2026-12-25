@@ -130,6 +130,12 @@ The entity is `versioned` and someone wrote it between your read and your `updat
 
 Two calls locked or wrote the same rows in opposite orders, and the database ended this one. Nothing of its transaction is stored. Take the rows in one order, or run the call again. See [Lock a row](repositories.md#lock-a-row).
 
+### RepositoryLimitExceeded
+
+> `"deleteMany" would write more than 500 rows, its limit, so it wrote none.`
+
+More entities match the `where` of `patchMany`, `incrementMany` or `deleteMany` than its `limit` allows. Nothing is written. Check that the `where` is the one you meant, then raise the `limit` (up to 10,000), or narrow the `where` and call it more than once. An output answers 409. See [Writes over many rows](repositories.md#writes-over-many-rows).
+
 ### InvalidRepositoryCursor
 
 `findCursor` got an `after` that is not a cursor it gave, or one made for another `orderBy` or `where`. Pass back the `next` of the page before, with the same query. An output answers 400. See the [cursor recipe](recipes/cursor-pagination.md).

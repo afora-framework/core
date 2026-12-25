@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A `find` step takes the action `aggregate`: `validateSpec` checks its `by`, `give` and `maxGroups` (`invalid_aggregate`), and the type of its rows against what reads them (#663).
+- The steps `patchMany`, `incrementMany` and `deleteMany`, and the actions of those names, are checked, generated and extracted back. `many_unavailable` reports an action that would leave an event or the children of a parent behind (#664).
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - The `where` of a `find` step takes a range (`gt`, `gte`, `lt`, `lte`), and the standard `list` the option `filter`: both are validated, generated and extracted back. New issue `invalid_where` and warning `optional_bound` (#659).

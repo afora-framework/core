@@ -258,7 +258,6 @@ export type {
 // still change; `app.describe()` is the stable read of `versioned` and `expires`.
 // promote when: a stable signature needs to name it.
 export type { EntityStorageSettings } from "./core/entity/types/entity.interface";
-// promote when: the writes over many rows went one minor release without a change.
 // promote when: `aggregate` went one minor release without a change.
 export type {
 	AggregateGroup,
@@ -267,6 +266,7 @@ export type {
 	AggregateRow,
 	AggregateValue,
 } from "./core/repository/types/aggregate.interface";
+// promote when: the writes over many rows went one minor release without a change.
 export type {
 	RepositoryDeleteMany,
 	RepositoryIncrementMany,
