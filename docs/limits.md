@@ -10,17 +10,24 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 ## Queries and repositories
 
 - **`where` has no condition for "has no value".** A missing value matches nothing, under `not` too. Filter for it in your code. See [Or and not](repositories.md#or-and-not).
-- **A search by text takes `startsWith` or `contains` only.** Full-text search is not there yet ([#662](https://github.com/afora-framework/core/issues/662)). No index serves `contains`, so it reads all that the other conditions leave: narrow it with them. See [Queries](repositories.md).
-- **Text stored outside afora is not searchable until it is filled in.** A write by SQL of your own, or by an instance of the previous version during a deploy, keeps the folded text of the old value until `app.migrate` runs again. See [Queries](repositories.md).
+- **A search by text takes `startsWith` or `contains` only.** Full-text search is not there yet ([#662](https://github.com/afora-framework/core/issues/662)). Nothing serves `contains`, so it reads all that the other conditions leave: narrow it with them. See [Text](repositories.md#text).
+- **Text written outside afora keeps its old folded form.** After SQL of your own, or a deploy where an instance of the previous version still wrote, run `app.migrate` again. See [Text](repositories.md#text).
 - **Expired and soft-deleted rows keep their unique values.** Remove the row to free the value. See [Records that expire](repositories.md#records-that-expire).
 - **A row lock does not hold across processes on SQLite,** nor on libsql. Use a unique key, a counter or Postgres. See [Lock a row](repositories.md#lock-a-row).
+- **`aggregate` reads rows as they are stored,** so a row not yet brought to the current shape has no value for a renamed or filled key. Run `app.migrate` before you rely on the numbers. See [Aggregate](repositories.md#aggregate).
+- **`min`, `max` and plain groups compare a date-time as its stored text,** so two spellings of one instant are two values. Store date-times in UTC, as afora does. See [Aggregate](repositories.md#aggregate).
+- **`maxGroups` limits the answer, not what is read.** Narrow the `where` for that. See [Aggregate](repositories.md#aggregate).
+- **No standard use case or view gives an aggregate yet.** Declare a use case of your own with a step. See [Aggregates in a step](use-cases.md#aggregates-in-a-step).
+- **A write over many rows needs a `limit`, 10,000 at most,** and past it nothing is written: it is not a page. See [Writes over many rows](repositories.md).
+- **A write over many rows makes no event and runs no `onDestroy`,** so an entity that needs them is refused. Read with `findMany` and write each in a transaction. See [Writes over many rows](repositories.md).
 
 ## `@afora/dynamodb`
 
 - **No transactions.** A command with `transaction: true` is refused, and so are the outbox, subscriptions and webhooks sent through them. Use Drizzle for what has to be all or nothing. See [Capabilities](../packages/dynamodb/README.md#capabilities).
 - **No `include`.** Read the children with a query of their own, over an index that starts with the key of the parent. See [Include](repositories.md#include).
+- **No `aggregate` and no writes over many rows.** Keep a number in an entity that `increment` changes, and write rows one by one, which is not atomic as a whole. See [the package](../packages/dynamodb/README.md#capabilities).
 - **No `Serial` ids,** and the numbers of a sequence can have gaps. See [Capabilities](../packages/dynamodb/README.md#capabilities) and [Sequences](../packages/dynamodb/README.md#sequences).
-- **`or` and `not` only filter beside `id`, a unique key or a declared index,** and `contains` is refused. Declare the index the query needs. See [Or and not](repositories.md#or-and-not).
+- **`or`, `not` and `startsWith` need `id`, a unique key or a declared index,** and `contains` is refused. Declare the index the query needs. See [Or and not](repositories.md#or-and-not) and [Text](repositories.md#text).
 - **A `patch` cannot change a unique key.** Give the repository `update` too. See [Capabilities](../packages/dynamodb/README.md#capabilities).
 - **An `increment` whose response was lost can be applied twice** when the SDK sends it again. Where that matters, store a row with an id of its own and count the rows. See [Capabilities](../packages/dynamodb/README.md#capabilities).
 - **Sizes are DynamoDB's:** 400 KB for an item, 99 unique values for an entity, 1024 bytes for a sort key, five indexes by default. See [Limits](../packages/dynamodb/README.md#limits).
@@ -30,6 +37,8 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **MySQL is not supported** ([#681](https://github.com/afora-framework/core/issues/681)). Use Postgres or SQLite. See [the package](../packages/drizzle/README.md).
 - **`app.migrate` does not add the column of a record plugin,** nor `version` or `expiresAt` of an entity that starts to use them: the schema lock has the keys of the blueprint alone. Add the column with a migration of your own, and fill it, before the version that needs it runs. See [The first run of a project](../packages/drizzle/README.md#the-first-run-of-a-project).
 - **`createTables` leaves a table that exists as it is,** and does not create on it an index added later. Use drizzle-kit or a migration of your own. See [The first run of a project](../packages/drizzle/README.md#the-first-run-of-a-project).
+- **No writes over many rows on D1 and `neon-http`,** which cannot undo a statement. See [the package](../packages/drizzle/README.md).
+- **A call that waits for its own SQLite transaction is refused after 5 seconds, not at once,** and on `inMemoryProvider` it still waits. In a use case, use `this.dependencies`, not `app.repositories`. See [Transactions](../packages/drizzle/README.md#transactions).
 
 ## Commands, events and delivery
 
@@ -53,14 +62,15 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 ## Outputs, clients and tools
 
 - **A property with code of its own has no client validator.** With a `preHandle`, `afterHandle` or `parse` written by hand, the server alone validates it. A client validator does not check `unique` either. See [Validators for a client](client-validators.md).
-- **`afora diff` and `describe()` do not see code.** A hand-written `execute` or stage is named in a note, so review those changes yourself. See [Refuse weaker access in CI](recipes/api-diff.md).
+- **`afora diff` does not follow code.** What a hand-written `execute` or stage does, enqueues or writes, and what a delete cascades to, are not compared: review those yourself. See [afora diff](cli.md#afora-diff).
 
 ## Formulas
 
 - **What a formula declares is checked, not what its code reads.** A `run` function, a plugin of your own or the `from` of an event may use a sensitive key: review them. See [Sensitive keys](formulas.md#sensitive-keys).
 - **`list` cannot hold back what is not published, nor ask for one tag.** Write a use case of your own for the listing. See [`publishable`, `archivable` and `taggable`](formulas.md#publishable-archivable-and-taggable).
+- **`create` takes `tags`** though not `publishedAt` or `archivedAt`. When tags decide who sees something, write `create` by hand with `omit: ["tags"]`. See [`publishable`, `archivable` and `taggable`](formulas.md#publishable-archivable-and-taggable).
 - **`ownable` guards changes, not reads.** `get` and `list` stay open to whoever may call them: give them an access of their own when reads are private. See [`ownable`](formulas.md#ownable).
-- **Ejecting a formula goes one way:** the declarations it wrote do not turn back into it, so keep the spec under version control. See [Formulas](formulas.md).
+- **Ejecting a formula goes one way:** a newer version of it no longer changes what was written out. Keep the spec under version control. See [afora eject](cli.md#afora-eject).
 
 ## Running it
 
@@ -73,5 +83,5 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
 
-- **Experimental in the core:** [formulas](formulas.md), [teams](teams.md), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), and the newer [forms of steps](use-cases.md).
+- **Experimental in the core:** [formulas](formulas.md), [teams](teams.md), [`aggregate`](repositories.md#aggregate), writes over many rows, jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), and the newer [forms of steps](use-cases.md).
 - **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.
