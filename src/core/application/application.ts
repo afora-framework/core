@@ -103,7 +103,10 @@ import { type PropertyLineage, propertyLineageOf } from "../property/lineage";
 import { derivedKeysOf } from "../record/derived-keys";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
 import { pluginsOf } from "../record/plugin";
-import { RepositoryDeleteRestricted } from "../repository/exceptions";
+import {
+	RepositoryDeleteRestricted,
+	RepositoryLimitExceeded,
+} from "../repository/exceptions";
 import { providerDescriptionOf } from "../repository/provider";
 import {
 	assertGeneratedIds,
@@ -176,6 +179,7 @@ import {
 import { describeSteps } from "../use-case/steps/describe";
 import { boundIncludeRefusal, includesOf } from "../use-case/steps/includes";
 import { locksOf } from "../use-case/steps/locks";
+import { manyKindOf } from "../use-case/steps/many";
 import { everyStep, exceptionsOf } from "../use-case/steps/nested";
 import { interpretedStepsOf } from "../use-case/steps/run";
 import { viewsIn } from "../use-case/steps/views";
@@ -2875,19 +2879,26 @@ export function applicationOf<
 			value: Object.freeze(dependencies),
 		});
 		// A step deleting through a repository a child restricts can end in
-		// `RepositoryDeleteRestricted`: listed with its errors (an output
-		// answers it with 409).
-		if (
-			hasParents &&
-			!UseCase.errors.includes(RepositoryDeleteRestricted) &&
-			everyStep(interpretedStepsOf(UseCase) ?? []).some(
+		// `RepositoryDeleteRestricted`, and one that writes many rows in
+		// `RepositoryLimitExceeded`: listed with its errors (an output answers
+		// each with 409).
+		const steps = everyStep(interpretedStepsOf(UseCase) ?? []);
+		const thrown = [
+			...(hasParents &&
+			steps.some(
 				([, step]) =>
 					typeof step.delete === "string" &&
 					restrictsDelete(dependencies[step.delete]),
 			)
-		) {
+				? [RepositoryDeleteRestricted]
+				: []),
+			...(steps.some(([, step]) => manyKindOf(step) !== undefined)
+				? [RepositoryLimitExceeded]
+				: []),
+		].filter((error) => !UseCase.errors.includes(error));
+		if (thrown.length > 0) {
 			Object.defineProperty(Bound, "errors", {
-				value: Object.freeze([...UseCase.errors, RepositoryDeleteRestricted]),
+				value: Object.freeze([...UseCase.errors, ...thrown]),
 			});
 		}
 		if (logger)

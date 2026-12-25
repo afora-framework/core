@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { RepositoryLimitExceeded } from "../../experimental";
 import {
 	applicationOf,
 	blueprintOf,
@@ -10,6 +9,7 @@ import {
 	InvalidRepositoryPatch,
 	InvalidRepositoryQuery,
 	inMemoryProvider,
+	RepositoryLimitExceeded,
 	repositoryOf,
 	useCaseOf,
 } from "../../index";

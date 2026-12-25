@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { RepositoryLimitExceeded } from "../../../experimental";
 import {
 	blueprintOf,
 	ExceptionLayers,
 	entityOf,
 	exceptionOf,
+	RepositoryLimitExceeded,
 	repositoryOf,
 	useCaseOf,
 } from "../../../index";

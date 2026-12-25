@@ -4,10 +4,10 @@ import {
 	blueprintOf,
 	entityOf,
 	inMemoryProvider,
+	RepositoryLimitExceeded,
 	repositoryOf,
 } from "@afora/core";
 import type { IRepositoryProvider } from "@afora/core/adapters";
-import { RepositoryLimitExceeded } from "@afora/core/experimental";
 import { PGlite } from "@electric-sql/pglite";
 import { SQL } from "bun";
 import { drizzle as server } from "drizzle-orm/bun-sql";

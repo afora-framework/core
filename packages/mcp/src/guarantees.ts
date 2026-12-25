@@ -40,6 +40,7 @@ const CORE_CONFLICTS = [
 	"RepositoryConcurrencyConflict",
 	"UseCaseEntityConflict",
 	"RepositoryDeleteRestricted",
+	"RepositoryLimitExceeded",
 	"IdempotencyKeyInUse",
 ];
 
@@ -1027,6 +1028,7 @@ function throwsOf(
 			...(kind === "delete" && kept.has(entity)
 				? ["RepositoryDeleteRestricted"]
 				: []),
+			...(MANY.includes(kind) ? ["RepositoryLimitExceeded"] : []),
 		].filter((error) => conflicts.has(error));
 	const ofUseCases = new Map<Json, readonly string[]>();
 	const throwsIn = (useCase: Json): readonly string[] => {

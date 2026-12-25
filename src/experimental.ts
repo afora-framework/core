@@ -259,7 +259,6 @@ export type {
 // promote when: a stable signature needs to name it.
 export type { EntityStorageSettings } from "./core/entity/types/entity.interface";
 // promote when: the writes over many rows went one minor release without a change.
-export { RepositoryLimitExceeded } from "./core/repository/exceptions";
 // promote when: `aggregate` went one minor release without a change.
 export type {
 	AggregateGroup,
