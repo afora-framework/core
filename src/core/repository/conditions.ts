@@ -667,6 +667,15 @@ const comparable = (value: unknown): unknown =>
 const isNumeric = (value: unknown): boolean =>
 	typeof value === "number" || typeof value === "bigint";
 
+/** Whether `stored` starts with the text of `condition`, or holds it. Apart from `holds`, which every row of a scan runs. */
+function holdsText(condition: TextCondition, stored: unknown): boolean {
+	if (typeof stored !== "string") return false;
+	const held = condition.exact ? stored : foldText(stored);
+	return condition.match === "startsWith"
+		? held.startsWith(condition.value)
+		: held.includes(condition.value);
+}
+
 /** Whether `stored`, the value a row holds, meets `condition`. */
 export function holds(condition: Condition, stored: unknown): boolean {
 	if (isMissingValue(stored)) return false;
@@ -679,13 +688,8 @@ export function holds(condition: Condition, stored: unknown): boolean {
 			return condition.values.some((value) => sameValue(stored, value));
 		case "not":
 			return !condition.values.some((value) => sameValue(stored, value));
-		case "text": {
-			if (typeof stored !== "string") return false;
-			const held = condition.exact ? stored : foldText(stored);
-			return condition.match === "startsWith"
-				? held.startsWith(condition.value)
-				: held.includes(condition.value);
-		}
+		case "text":
+			return holdsText(condition, stored);
 		default: {
 			const { lower, upper } = condition;
 			const held = comparable(stored);
