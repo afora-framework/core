@@ -48,6 +48,8 @@ const BUDGET = {
 		afora_spec_write: 235,
 		afora_generate: 193,
 		afora_diagram: 270,
+		// Raised with afora_diff (#273).
+		afora_diff: 115,
 		// Raised from 165 on purpose: `need` (#465) answers with a card of about
 		// 300 tokens where an agent read a page of thousands.
 		afora_docs: 195,
@@ -133,7 +135,8 @@ const BUDGET = {
 	// Raised from 2_940 with `replace` of afora_spec_upsert (#467).
 	// Lowered from 2_972 with the line on `spec` (#468).
 	// Raised from 2_945 with the kind `view` in the tools that take one (#354).
-	totalTools: 2_955,
+	// Raised with afora_diff (#273).
+	totalTools: 3_065,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).
@@ -160,8 +163,9 @@ const BUDGET = {
 	// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
 	// Raised with the names of five more standard formulas, and of their cards (#655).
 	// Raised with the use cases of a second factor, its plugin and their card (#668).
+	// Raised with afora_diff (#273).
 	// Raised with the option `search` of a list in the catalog (#660).
-	firstCall: 14_413,
+	firstCall: 14_526,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -181,7 +185,8 @@ const BUDGET = {
 	// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
 	// Raised with the names of five more standard formulas, and of their cards (#655).
 	// Raised with the use cases of a second factor, its plugin and their card (#668).
-	leanCall: 5_085,
+	// Raised with afora_diff (#273).
+	leanCall: 5_200,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
@@ -198,7 +203,8 @@ const BUDGET = {
 	// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
 	// Raised with the names of five more standard formulas, and of their cards (#655).
 	// Raised with the use cases of a second factor, its plugin and their card (#668).
-	leanCallWithApp: 5_115,
+	// Raised with afora_diff (#273).
+	leanCallWithApp: 5_225,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -398,7 +404,8 @@ const SAMPLE_BUDGET = {
 	// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
 	// Raised with the names of five more standard formulas, and of their cards (#655).
 	// Raised with the use cases of a second factor, its plugin and their card (#668).
-	leanCallWithCatalog: 6_459,
+	// Raised with afora_diff (#273).
+	leanCallWithCatalog: 6_578,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {
