@@ -42,12 +42,15 @@ const BUDGET = {
 		// afora_from_contract compiled, in place of a spec of about 700 tokens (#467).
 		// Raised from 390 with `replace` of afora_spec_upsert (#467).
 		// Raised from 414 with `ops` and `accept`: a change then sends the change, not the declaration (#468).
-		afora_spec_upsert: 440,
+		// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+		afora_spec_upsert: 456,
 		// Raised from 245 with the kind `view` (#354).
 		afora_spec_remove: 255,
 		afora_spec_write: 235,
 		afora_generate: 193,
 		afora_diagram: 270,
+		// Raised with afora_diff (#273).
+		afora_diff: 115,
 		// Raised from 165 on purpose: `need` (#465) answers with a card of about
 		// 300 tokens where an agent read a page of thousands.
 		afora_docs: 195,
@@ -84,7 +87,11 @@ const BUDGET = {
 		// Raised from 23_990 with `derive` of a record and an entity (#416).
 		// Raised with `teams` and the use cases that name one (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-		"afora://spec/schema": 24_520,
+		// Raised with `formulas` of an entity and `resources` of a command (#652).
+		// Raised from 25_000 with `names` of a resource (#652).
+		// Raised with the three use cases of a password reset and the plugin of their links (#666).
+		// Raised with the four use cases, the plugin and the card of a verified email (#667).
+		"afora://spec/schema": 25270,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -93,7 +100,15 @@ const BUDGET = {
 		// Raised with the record plugin of the members of a team (#643).
 		// Raised with `teams` and the use cases that name one (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-		"afora://catalog": 7_490,
+		// Raised with the section `formulas` (#652).
+		// Raised with the three use cases of a password reset and the plugin of their links (#666).
+		// Raised with the four use cases, the plugin and the card of a verified email (#667).
+		// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
+		// Raised with the use cases of a second factor, its plugin and their card (#668).
+		// Raised with the option `search` of a list (#660).
+		// Raised with the action `aggregate` (#663).
+		// Raised with the writes over many rows (#664).
+		"afora://catalog": 9525,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -107,7 +122,12 @@ const BUDGET = {
 		// Raised from 1_870: the three keys together (#371, #486).
 		// Raised with the key `teams` and its card (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-		"afora://spec/guide": 1_902,
+		// Raised with the card of a password reset (#666).
+		// Raised with the four use cases, the plugin and the card of a verified email (#667).
+		// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
+		// Raised with the names of five more standard formulas, and of their cards (#655).
+		// Raised with the use cases of a second factor, its plugin and their card (#668).
+		"afora://spec/guide": 2_000,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).
@@ -118,7 +138,9 @@ const BUDGET = {
 	// Raised from 2_940 with `replace` of afora_spec_upsert (#467).
 	// Lowered from 2_972 with the line on `spec` (#468).
 	// Raised from 2_945 with the kind `view` in the tools that take one (#354).
-	totalTools: 2_955,
+	// Raised with afora_diff (#273).
+	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+	totalTools: 3_082,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).
@@ -138,7 +160,19 @@ const BUDGET = {
 	// Raised with the record plugin of the members of a team (#643).
 	// Raised with `teams` and the use cases that name one (#643).
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	firstCall: 12_475,
+	// Raised with the section `formulas` of the catalog (#652).
+	// Raised with the three use cases of a password reset (#666).
+	// Raised with the four use cases, the plugin and the card of a verified email (#667).
+	// Raised with the option `filter` of a list in the catalog (#659).
+	// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
+	// Raised with the names of five more standard formulas, and of their cards (#655).
+	// Raised with the use cases of a second factor, its plugin and their card (#668).
+	// Raised with afora_diff (#273).
+	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+	// Raised with the option `search` of a list in the catalog (#660).
+	// Raised with the action `aggregate` (#663).
+	// Raised with the writes over many rows (#664).
+	firstCall: 14_740,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -153,7 +187,14 @@ const BUDGET = {
 	// Raised from 4_940 with `replace` of afora_spec_upsert (#467).
 	// Raised from 4_975 with the guide of #371, merged.
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	leanCall: 4_990,
+	// Raised with the card of a password reset (#666).
+	// Raised with the four use cases, the plugin and the card of a verified email (#667).
+	// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
+	// Raised with the names of five more standard formulas, and of their cards (#655).
+	// Raised with the use cases of a second factor, its plugin and their card (#668).
+	// Raised with afora_diff (#273).
+	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+	leanCall: 5_217,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
@@ -165,7 +206,14 @@ const BUDGET = {
 	// Raised from 4_970 with `replace` of afora_spec_upsert (#467).
 	// Raised from 5_005 with the guide of #371, merged.
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	leanCallWithApp: 5_018,
+	// Raised with the card of a password reset (#666).
+	// Raised with the four use cases, the plugin and the card of a verified email (#667).
+	// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
+	// Raised with the names of five more standard formulas, and of their cards (#655).
+	// Raised with the use cases of a second factor, its plugin and their card (#668).
+	// Raised with afora_diff (#273).
+	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+	leanCallWithApp: 5_242,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -304,7 +352,14 @@ const SAMPLE_BUDGET = {
 		// Raised with the record plugin of the members of a team (#643).
 		// Raised with `teams` and the use cases that name one (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-		afora_catalog: 1_035,
+		// Raised with the three use cases of a password reset and the plugin of their links (#666).
+		// Raised with the four use cases, the plugin and the card of a verified email (#667).
+		// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
+		// Raised with the names of five more standard formulas, and of their cards (#655).
+		// Raised with the use cases of a second factor, its plugin and their card (#668).
+		// Raised with the action `aggregate` (#663).
+		// Raised with the writes over many rows (#664).
+		afora_catalog: 1_390,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -312,8 +367,15 @@ const SAMPLE_BUDGET = {
 		// Raised with the record plugin of the members of a team (#643).
 		// Raised with `teams` and the use cases that name one (#643).
 		// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-		'afora_catalog {"section":"all"}': 7_985,
-		'afora_catalog {"section":"index"}': 260,
+		// Raised with the three use cases of a password reset and the plugin of their links (#666).
+		// Raised with the four use cases, the plugin and the card of a verified email (#667).
+		// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
+		// Raised with what the five more standard formulas are, which only this section and `formulas` say (#655).
+		// Raised with the use cases of a second factor, its plugin and their card (#668).
+		// Raised with the action `aggregate` (#663).
+		// Raised with the writes over many rows (#664).
+		'afora_catalog {"section":"all"}': 10_310,
+		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
 		afora_spec_read: 120,
@@ -329,7 +391,9 @@ const SAMPLE_BUDGET = {
 		// Raised from 2_300 with `include` (#355).
 		// Raised from 2_335 with the step try (#607).
 		// Raised from 2_350 with the step service (#356).
-		'afora_schema {"kind":"useCase"}': 2_390,
+		// Raised with access.verified (#667).
+		// Raised with the writes over many rows (#664).
+		'afora_schema {"kind":"useCase"}': 2_580,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
@@ -348,7 +412,16 @@ const SAMPLE_BUDGET = {
 	// Raised from 5_730 with the names of the email link (#560).
 	// Raised with `teams` and the use cases that name one (#643).
 	// Raised with the invitations of a team: four use cases, a plugin and a card (#643).
-	leanCallWithCatalog: 6_020,
+	// Raised with the three use cases of a password reset and the plugin of their links (#666).
+	// Raised with the four use cases, the plugin and the card of a verified email (#667).
+	// Raised with the option `filter` of a list in the catalog (#659).
+	// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
+	// Raised with the names of five more standard formulas, and of their cards (#655).
+	// Raised with the use cases of a second factor, its plugin and their card (#668).
+	// Raised with afora_diff (#273).
+	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
+	// Raised with the writes over many rows (#664).
+	leanCallWithCatalog: 6_600,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

@@ -99,6 +99,67 @@ export type {
 	OutboxEventsOptions,
 	PublishedDelivery,
 } from "./core/event-policy/types/event-policy.interface";
+// promote when: the standard formulas and one domain kit are built on them
+// without a change to their shape (#652).
+// promote when: with `formulaOf`, to `@afora/core/adapters`: what codegen reads
+// a spec with formulas by, so that it says what the application does.
+export { formulaPlanOf, formulasOf } from "./core/formula/entity";
+// promote when: with `formulaOf`, what a formula is refused with.
+export {
+	FormulaConflict,
+	FormulaRequirementMissing,
+	FormulaSensitiveKey,
+	InvalidFormula,
+	InvalidFormulaOption,
+	OpaqueFormulaKey,
+} from "./core/formula/exceptions";
+// promote when: with `formulasOf`, what declares a formula and a catalog.
+export { formulaCatalogOf, formulaOf } from "./core/formula/formula";
+// promote when: with `formulaPlanOf`.
+export { withFormulaIndexes } from "./core/formula/indexes";
+// promote when: with `formulaPlanOf`.
+export { opaqueFormulaKey } from "./core/formula/model";
+// promote when: with `formulaPlanOf`.
+export {
+	type FormulaPlace,
+	operationNamesOf,
+	type PlacedFormulas,
+	type PlacedOperation,
+	type PlacedUseCase,
+	placeFormulas,
+} from "./core/formula/place";
+// promote when: with `formulaPlanOf`.
+export { checkRepositoryRequirements } from "./core/formula/requirements";
+// promote when: with `formulaPlanOf`.
+export { formulaOfDescriptor } from "./core/formula/resolve";
+// promote when: with `formulaPlanOf`.
+export { keepsFormulaOptions } from "./core/formula/resource";
+// promote when: with `formulaOf`, the types it takes and gives, and how
+// `describe` gives them.
+export type {
+	AnyFormula,
+	FormulaDescriptor,
+	FormulaEntity,
+	FormulaEntry,
+	FormulaKeyKind,
+	FormulaModel,
+	FormulaModelKey,
+	FormulaOptionSpec,
+	FormulaOptionSpecs,
+	FormulaOptionValues,
+	FormulaOrigin,
+	FormulaPart,
+	FormulaParts,
+	FormulaPartValues,
+	FormulaPlan,
+	FormulaRequirement,
+	FormulaRequirements,
+	FormulaSettings,
+	FormulaUseCase,
+	IFormula,
+	IFormulaCatalog,
+	IFormulaUse,
+} from "./core/formula/types/formula.interface";
 // promote when: with `attempts`, once an application has run on a counter
 // shared by its instances without a change to the interface.
 export {
@@ -132,8 +193,13 @@ export type {
 	TeamRoles,
 	TeamSettings,
 } from "./core/team/types/team.interface";
-// promote when: with `emailLinkSend`, what its job fails with.
-export { EmailLinkNotSent } from "./core/use-case/exceptions";
+// promote when: with `emailLinkSend`, `passwordResetSend` and
+// `emailVerifySend`, what their jobs fail with; and with `access.verified`.
+export {
+	AccountEmailNotSent,
+	EmailLinkNotSent,
+	EmailNotVerified,
+} from "./core/use-case/exceptions";
 // promote when: a package (codegen, mcp) reads the origin of a use case class
 // instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";
@@ -162,16 +228,15 @@ export type {
 } from "./core/use-case/types/limits.interface";
 // promote when: with `useCaseOriginOf`, the type of what it gives.
 export type { UseCaseOriginInfo } from "./core/use-case/types/plugin.interface";
-// promote when: the ready-made sessions (`login`, `refresh`, `logout`) are
-// promoted, once an application has run on them (#61). The stable
-// `LoginMaker` and `RefreshMaker` already name it.
 // promote when: the use cases of the email link are promoted, with the option
-// `attempts`, once an application has run on them with limits (#272, #276).
+// `attempts`, once an application has run on them with limits (#272, #276);
+// `StdSessionDevice` with the use cases of the sessions of a caller, once an
+// application has shown its users where they are signed in (#669).
 export type {
 	EmailLinkMailer,
 	StdApiKeyOptions,
 	StdAttemptOptions,
-	StdTokenOptions,
+	StdSessionDevice,
 } from "./std/use-cases/types";
 
 // Moved out of stable before the 27.0 freeze (#59): types unused by the
@@ -195,6 +260,24 @@ export type {
 // still change; `app.describe()` is the stable read of `versioned` and `expires`.
 // promote when: a stable signature needs to name it.
 export type { EntityStorageSettings } from "./core/entity/types/entity.interface";
+// promote when: `aggregate` went one minor release without a change.
+export type {
+	AggregateGroup,
+	AggregateOptions,
+	AggregatePeriod,
+	AggregateRow,
+	AggregateValue,
+} from "./core/repository/types/aggregate.interface";
+// promote when: the writes over many rows went one minor release without a change.
+export type {
+	RepositoryDeleteMany,
+	RepositoryIncrementMany,
+	RepositoryIncrementManyOptions,
+	RepositoryManyOptions,
+	RepositoryManyResult,
+	RepositoryPatchMany,
+	RepositoryPatchManyOptions,
+} from "./core/repository/types/many.interface";
 // The interface holding each generated repository method: name the repository
 // with `RepositoryOf<typeof Entity, [...]>` instead. The values these methods
 // take and give (`RepositoryPage`, `RepositoryCursorQuery`...) stay stable.
@@ -209,6 +292,7 @@ export type {
 } from "./core/repository/types/query.interface";
 // promote when: a stable signature or the docs name one of them.
 export type {
+	RepositoryAggregate,
 	RepositoryCount,
 	RepositoryCreate,
 	RepositoryDelete,
@@ -235,9 +319,40 @@ export {
 	TracedDelivery,
 	tracedDeliveriesOf,
 } from "./std/delivery";
+// promote when: with `formulaOf`, the formulas `entityOf` picks from.
+export {
+	type StdFormulaContext,
+	StdFormulas,
+	type StdFormulasByName,
+} from "./std/formulas/index";
 // promote when: two instances on a Postgres server have run it in CI for one
 // minor release without a change to the stored shape.
 export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";
+// promote when: an application has sent webhooks through the outbox for one
+// minor release without a change of shape.
+export {
+	WebhookEndpoint,
+	webhookEndpointOf,
+	webhookEndpointsOf,
+} from "./std/webhooks/endpoint";
+// promote when: with `webhookPublisher`, what it raises.
+export {
+	InvalidWebhookEndpoint,
+	InvalidWebhookPublisher,
+	WebhookDeliveryFailed,
+} from "./std/webhooks/exceptions";
+// promote when: with `outboxEvents`, once an application has sent webhooks
+// through it for one minor release without a change of shape.
+export { webhookPublisher } from "./std/webhooks/publisher";
+// promote when: with `webhookPublisher`, what it and its endpoints take.
+export type {
+	WebhookEndpointSettings,
+	WebhookEndpoints,
+	WebhookEndpointsOptions,
+	WebhookFetch,
+	WebhookPublisherOptions,
+	WebhookTarget,
+} from "./std/webhooks/types/webhooks.interface";
 // promote when: with `Delivery`, to `@afora/core/testing`, once a provider
 // outside this repository runs it.
 export {

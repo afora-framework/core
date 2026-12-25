@@ -1,5 +1,5 @@
 import { checkApiKey } from "./api-key";
-import { attemptsProblem } from "./attempts";
+import { accountAttemptsProblem, attemptsProblem } from "./attempts";
 import {
 	catalog,
 	genericUseCase,
@@ -23,9 +23,13 @@ import {
 } from "./input-keys";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
+import { isManyKind, MANY_SHAPES } from "./many-kinds";
+import { checkManyStep } from "./many-step";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
+import { checkPasswordReset } from "./password-reset";
 import { checkPatchStep, PATCH_SHAPE } from "./patch-step";
+import { checkProbe, isProbeKind } from "./probes";
 import { checkImport, isImportObject } from "./provider";
 import { hasWrongOption, lockRefusal, locksInArgs } from "./read-lock";
 import {
@@ -37,8 +41,10 @@ import {
 import { CALLING_STEPS, checkCatch, checkRetry } from "./retry";
 import { checkAccess, checkRoute } from "./route";
 import { type Decl, issue, type Scope } from "./scope";
+import { checkSecondFactor, countsCodes } from "./second-factor";
 import { sequencesGivenBy } from "./sequence";
 import { checkServiceStep } from "./service-step";
+import { checkSessions } from "./sessions";
 import { isIdentifier, isListResponseSpec, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
 import {
@@ -61,7 +67,10 @@ import {
 import { suggestionOf } from "./suggest";
 import { checkOverMembers, checkTeamUseCase } from "./team";
 import { checkInvitation } from "./team-invitations";
+import { checkListSearch } from "./text";
 import { checkTry } from "./try";
+import { checkVerifyEmail } from "./verify-email";
+import { checkListFilter, holdsNoScalar, keysOfWhere } from "./where-operators";
 
 type Path = readonly (string | number)[];
 
@@ -87,6 +96,7 @@ const STEP_SHAPES = {
 		optional: ["create", "as"],
 	},
 	patch: PATCH_SHAPE,
+	...MANY_SHAPES,
 	call: { required: ["call", "input"], optional: ["as"] },
 	service: { required: ["service"], optional: ["args", "as"] },
 	enqueue: {
@@ -126,7 +136,7 @@ const COMPARE_KINDS = new Set(
 	ENSURE_KINDS.filter((info) => info.other).map((info) => info.kind),
 );
 const READ_ACTION =
-	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count)$/;
+	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count|aggregate)$/;
 const QUERY_OPTIONS = [
 	"where",
 	"orderBy",
@@ -148,6 +158,7 @@ const QUERY_ACTION_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"withExpired",
 		"after",
 	],
+	aggregate: ["where", "withDeleted", "withExpired", "by", "give", "maxGroups"],
 	explain: ["where", "orderBy", "limit", "offset", "withDeleted", "after"],
 };
 /** Whether what `value` gives is known only when the step runs. */
@@ -693,7 +704,11 @@ function checkGenericUseCase(
 	}
 	if (info?.name === "refresh") checkRefreshToken(options, invalid);
 	checkEmailLink(spec, entity, repository, scope, invalid);
+	checkPasswordReset(decl, entity, repository, scope, invalid);
+	checkVerifyEmail(decl, entity, repository, scope, invalid);
 	checkApiKey(spec, entity, repository, invalid);
+	checkSessions(spec, info?.options ?? [], entity, repository, scope, invalid);
+	checkSecondFactor(decl, entity, scope, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
 	checkInvitation(spec, entity, repository, scope, invalid);
@@ -725,6 +740,20 @@ function checkGenericUseCase(
 	const keys = entity?.kind === "entity" ? entityKeysOf(entity) : undefined;
 	const isKey = (key: unknown): boolean =>
 		typeof key === "string" && (keys === undefined || keys.includes(key));
+	const { owner, values } = options;
+	if (
+		["create", "register", "apiKeyCreate"].includes(String(info?.name)) &&
+		isObject(owner) &&
+		isObject(values)
+	) {
+		const ownerKey = owner.key ?? "ownerId";
+		if (typeof ownerKey === "string" && Object.hasOwn(values, ownerKey)) {
+			invalid(
+				"values",
+				`"${ownerKey}" is the owner key, which "owner" fills from the context: leave it out of "values".`,
+			);
+		}
+	}
 	for (const [key, message] of sequencesGivenBy(entity, options)) {
 		invalid(key, message);
 	}
@@ -742,49 +771,11 @@ function checkGenericUseCase(
 			invalid(key, '"as" must be an identifier: the key of the response.');
 		}
 		if (key === "attempts") {
-			const problem = attemptsProblem(
-				value,
-				scopeOfRepository(repository)?.context,
-			);
+			const problem =
+				info?.name === "changePassword" || countsCodes(info?.name)
+					? accountAttemptsProblem(String(info?.name), value)
+					: attemptsProblem(value, scopeOfRepository(repository)?.context);
 			if (problem !== undefined) invalid(key, problem);
-		}
-		if (key === "sessions") {
-			const named =
-				typeof value === "string" ? scope.decls.get(value) : undefined;
-			const sessionEntity =
-				named?.kind === "repository" && typeof named.spec.entity === "string"
-					? scope.decls.get(named.spec.entity)
-					: undefined;
-			const declared = Array.isArray(named?.spec.actions)
-				? (named?.spec.actions as unknown[])
-				: [];
-			if (named?.kind !== "repository") {
-				invalid(
-					key,
-					'"sessions" must name a declared repository of an entity with the plugin "session".',
-				);
-			} else if (
-				sessionEntity?.kind === "entity" &&
-				!(
-					Array.isArray(sessionEntity.spec.plugins) &&
-					sessionEntity.spec.plugins.includes("session")
-				)
-			) {
-				invalid(
-					key,
-					`"sessions" names "${named.name}", whose entity "${sessionEntity.name}" lacks the plugin "session".`,
-				);
-			} else {
-				const missing = ["create", "findById", "increment", "delete"].filter(
-					(action) => !declared.includes(action),
-				);
-				if (missing.length > 0) {
-					invalid(
-						key,
-						`"sessions" names "${named.name}", which lacks the action ${missing.map((action) => `"${action}"`).join(", ")}.`,
-					);
-				}
-			}
 		}
 		if (key === "takesTokenKeys") {
 			const scopes = isObject(spec.access) ? spec.access.scopes : undefined;
@@ -975,7 +966,9 @@ function checkGenericUseCase(
 						(field.list !== undefined ||
 							!(
 								field.kind === "enum" ||
-								(field.kind === "type" && stdProperty(field.type) !== undefined)
+								(field.kind === "type" &&
+									stdProperty(field.type) !== undefined &&
+									!holdsNoScalar(field, scope))
 							))
 					) {
 						invalid(
@@ -990,6 +983,27 @@ function checkGenericUseCase(
 					}
 				}
 			}
+		}
+		if (key === "filter" && info?.name === "list") {
+			checkListFilter(value, {
+				repository,
+				entity,
+				options,
+				isKey,
+				scope,
+				invalid: (message) => invalid(key, message),
+			});
+		}
+		if (key === "search" && info?.name === "list") {
+			checkListSearch(value, {
+				repository,
+				entity,
+				keys: keys ?? [],
+				options,
+				isKey,
+				scope,
+				invalid: (message) => invalid(key, message),
+			});
 		}
 		if (key === "orderBy") {
 			if (
@@ -1229,9 +1243,16 @@ export function checkUseCase(
 	scope: Scope,
 	inline: InlineChecker,
 	issues: SpecIssue[],
+	/** Told what is valid, but most likely not what its author meant. */
+	warn?: (message: string, at: Path) => void,
 ): void {
 	const path: Path = ["useCases", decl.name];
 	const { spec } = decl;
+	if (isProbeKind(spec.generic)) {
+		checkMetadata(spec, path, issues);
+		checkProbe(spec, path, issues);
+		return;
+	}
 	if (isGeneric(spec)) {
 		checkGenericUseCase(decl, scope, issues);
 		return;
@@ -1454,6 +1475,7 @@ export function checkUseCase(
 		errors,
 		issues,
 		inline,
+		...(warn && { warn }),
 	});
 }
 
@@ -1502,6 +1524,7 @@ interface StepsContext {
 	readonly errors: readonly string[];
 	readonly issues: SpecIssue[];
 	readonly inline: InlineChecker;
+	readonly warn?: (message: string, at: Path) => void;
 }
 
 function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
@@ -1967,7 +1990,7 @@ function checkList(
 				const [repo, action] = parts;
 				if (parts.length !== 2 || !repo || !action) {
 					fail("invalid_step", 'find must be "<repository>.<action>".', "find");
-				} else if (WRITE_ACTIONS.has(action)) {
+				} else if (WRITE_ACTIONS.has(action) || isManyKind(action)) {
 					fail("write_in_find", `find cannot call "${action}".`, "find");
 				} else if (action === "forEachPage") {
 					fail(
@@ -2077,11 +2100,22 @@ function checkList(
 												),
 											);
 										} else if (entityKeys) {
-											for (const whereKey of Object.keys(val)) {
+											for (const { key: whereKey, path: at } of keysOfWhere(
+												val,
+												entityKeys,
+												(message, wrongAt) =>
+													issues.push(
+														issue(
+															[...optionPath, ...wrongAt],
+															"invalid_where",
+															message,
+														),
+													),
+											)) {
 												if (!entityKeys.includes(whereKey)) {
 													issues.push(
 														issue(
-															[...optionPath, whereKey],
+															[...optionPath, ...at],
 															"unknown_key",
 															`"${whereKey}" is not a key of "${entity?.name}".`,
 															{ name: whereKey, among: entityKeys },
@@ -2327,6 +2361,27 @@ function checkList(
 				);
 				break;
 			}
+			case "patchMany":
+			case "incrementMany":
+			case "deleteMany": {
+				repository(step[kind], kind, kind);
+				const target =
+					typeof step[kind] === "string"
+						? ctx.dependencies.get(step[kind])
+						: undefined;
+				checkManyStep(
+					kind,
+					step,
+					target?.kind === "repository" ? target : undefined,
+					{
+						scope,
+						keysOf: entityKeysOf,
+						fail,
+						checkValue,
+					},
+				);
+				break;
+			}
 			case "call": {
 				if (
 					typeof step.call !== "string" ||
@@ -2494,6 +2549,7 @@ function checkList(
 			: checkStepTypes(kind, step, {
 					...ctx,
 					names: seen,
+					warn: (message, at) => ctx.warn?.(message, [...here, ...at]),
 					fail: (code, message, at, meant) => {
 						if (!wrong.some((path) => isWithin(path, at) || isWithin(at, path)))
 							fail(code, message, at, meant);

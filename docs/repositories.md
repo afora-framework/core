@@ -50,7 +50,7 @@ await Users.findManyByName("Ana"); // User[]
 // repositoryOf({ entity: User, actions: ["findByName"] }) does not compile, and throws: name is not unique
 ```
 
-**Queries.** `findMany`, `exists`, `findPage` and `count` take a typed `RepositoryQuery<Entity>`: `where`, `orderBy`, `limit`, `offset`, `withDeleted` and `withExpired` (see [Records that expire](#records-that-expire)). `where` maps entity keys to a value (equality) or to `{ in: [...] }` (membership, an empty list matches nothing); conditions on several keys are ANDed. A missing value (`undefined` or `null`) matches no entity, on every provider: a query whose `where` gives one to a key gives `[]`, `false`, `0` or an empty page without calling the provider, and one inside `in` is left out of the list. To find the entities that lack a value, list them with a query that does not name the key and filter them. Values are normalized before they reach the provider: a record becomes its plain data and an entity its id, also inside `in`. `orderBy` is a list of `{ key, direction?: "asc" | "desc" }` on scalar fields (default `asc`): missing values come first when ascending and last when descending, strings sort by code point, numbers numerically, ties keep their order. Declared [indexes](#indexes) make some of them cheap, and [Query cost](#query-cost) says how each is read. A query with unknown keys or options, an invalid direction, an unorderable field or a negative, fractional or nonfinite `limit`/`offset` throws `InvalidRepositoryQuery` before the provider is called. `findBy<Key>` and `findManyBy<Key>` take one value: a missing one (`undefined` or `null`) matches no entity, so they give `undefined` and `[]` without calling the provider, and `{ in: [...] }` throws `InvalidRepositoryQuery` (use `findMany` for a membership).
+**Queries.** `findMany`, `exists`, `findPage` and `count` take a typed `RepositoryQuery<Entity>`: `where`, `orderBy`, `limit`, `offset`, `withDeleted` and `withExpired` (see [Records that expire](#records-that-expire)). `where` maps entity keys to a value (equality), to `{ in: [...] }` (membership, an empty list matches nothing) or to a [range](#ranges); conditions on several keys are ANDed. A missing value (`undefined` or `null`) matches no entity, on every provider: a query whose `where` gives one to a key gives `[]`, `false`, `0` or an empty page without calling the provider, and one inside `in` is left out of the list. To find the entities that lack a value, list them with a query that does not name the key and filter them. Values are normalized before they reach the provider: a record becomes its plain data and an entity its id, also inside `in`. `orderBy` is a list of `{ key, direction?: "asc" | "desc" }` on scalar fields (default `asc`): missing values come first when ascending and last when descending, strings sort by code point, numbers numerically, ties keep their order. Declared [indexes](#indexes) make some of them cheap, and [Query cost](#query-cost) says how each is read. A query with unknown keys or options, an invalid direction, an unorderable field or a negative, fractional or nonfinite `limit`/`offset`, and a text with a NUL in a value of `where`, throws `InvalidRepositoryQuery` before the provider is called. `findBy<Key>` and `findManyBy<Key>` take one value: a missing one (`undefined` or `null`) matches no entity, so they give `undefined` and `[]` without calling the provider, and `{ in: [...] }` throws `InvalidRepositoryQuery` (use `findMany` for a membership).
 
 <!-- docs:code continue -->
 ```ts
@@ -89,7 +89,7 @@ const second = await Users.findCursor({
 
 It reads a page with one provider call and no count, costs the same on the last page as on the first, and a row added or removed between two pages never repeats or skips another, which `offset` cannot promise. The query takes `where`, `orderBy`, `limit`, `withDeleted` and `withExpired`, which must stay the same from one page to the next; `offset` is rejected, and there is no `total` (use `count`). The `id` is added as the last order, so every row has one position even when the others tie.
 
-A cursor is opaque text (base64url) that holds the values of the order keys of the last row. It is neither encrypted nor signed: whoever receives it can read those values, so a key in `options.sensitive` cannot order a cursor (`InvalidRepositoryQuery`), and a changed cursor only moves the position inside the same `where`. An `after` that is not a cursor of `findCursor`, or that was made for another `orderBy`, throws `InvalidRepositoryCursor`, which an output answers with 400. The provider must read by cursor, `capabilities.keyset` (`inMemoryProvider` and `@afora/drizzle` do). The type says so: `findCursor` is left out of the repository when the type of the `provider` it declares cannot have `keyset: true` (no `capabilities`, or `keyset: false`); it stays with `keyset: true`, with a wide `boolean`, and without a `provider` (the default in-memory one reads by cursor). `inMemoryProvider()`, `providerOf` and `drizzleProvider` keep their capabilities as literal types for this. At run time, declaring `findCursor` with a provider without the capability throws `InvalidRepositoryDeclaration`, `app.start()` throws `InvalidApplicationDeclaration` when the provider it makes (`providerFrom`) lacks it and a repository declares `findCursor`, and a call that still reaches such a provider throws `InvalidRepositoryQuery`.
+A cursor is opaque text (base64url) that holds the values of the order keys of the last row. It is neither encrypted nor signed: whoever receives it can read those values, so a key in `options.sensitive` cannot order a cursor (`InvalidRepositoryQuery`), and a changed cursor only moves the position inside the same `where`. An `after` that is not a cursor of `findCursor`, that was made for another `orderBy`, or that holds a value of another type than its key throws `InvalidRepositoryCursor`, which an output answers with 400. For an entity with `upgrade` steps the type is not checked, since a row not yet migrated holds the values of its older version. The provider must read by cursor, `capabilities.keyset` (`inMemoryProvider` and `@afora/drizzle` do). The type says so: `findCursor` is left out of the repository when the type of the `provider` it declares cannot have `keyset: true` (no `capabilities`, or `keyset: false`); it stays with `keyset: true`, with a wide `boolean`, and without a `provider` (the default in-memory one reads by cursor). `inMemoryProvider()`, `providerOf` and `drizzleProvider` keep their capabilities as literal types for this. At run time, declaring `findCursor` with a provider without the capability throws `InvalidRepositoryDeclaration`, `app.start()` throws `InvalidApplicationDeclaration` when the provider it makes (`providerFrom`) lacks it and a repository declares `findCursor`, and a call that still reaches such a provider throws `InvalidRepositoryQuery`.
 
 **Walking every page.** `forEachPage(query, fn, { until? })` reads the pages of a `findCursor` query one after the other and awaits `fn(items, { index, next })` on each, for bulk work: deleting a content type with its entries, rewriting rows after a rename, a cleanup, a migration. It gives `{ done, next?, pages, items }`: the pages `fn` ran on and their items, and `done: true` once the last page is done.
 
@@ -233,7 +233,7 @@ await ApiKeys.patch(
 ```
 
 - **`set`** takes the keys of the entity's `change` list, each checked by its property, with every issue at once (`InvalidRepositoryPatch`, answered with 400). A key given `undefined` is left out and keeps its value, `null` clears an optional key, and a `set` with nothing in it is refused.
-- **`where`** takes what `findMany` takes, equality or `{ in }`, and `undefined` or `null` for a key that must have no value.
+- **`where`** takes what `findMany` takes, equality or `{ in }` (no [range](#ranges)), and `undefined` or `null` for a key that must have no value.
 - **`undefined`** is the answer for an id that holds no entity, one that does not match `where`, a soft-deleted or [expired](#records-that-expire) one, and, by id, one of another [tenant](#tenants). Nothing is written, and nothing says which it was.
 - **A key with `renamedFrom`**, in `set` or in `where`, reads the row first: one still stored under the old name is rewritten under the new one before `where` is checked, so the row may be written, with the same values, by a patch that gives `undefined`. `app.migrate` ends it ([Schema evolution](schema-evolution.md)).
 - **The write** stamps `updatedAt`, bumps the `version` of a versioned entity (so an `update` with the old version conflicts) and, when an entity matched, queues `onUpdate` once with the entity as stored.
@@ -332,6 +332,8 @@ A provider that sets `capabilities.versioning` honors `options.expectedVersion` 
 
 One that sets `capabilities.patch` has `patch`: in one atomic write, it stores the values of `set`, removes the keys of `options.clear` and, with `options.versioned`, adds 1 to `version` (a row with none counts as 1), on the row of `id` that is not soft-deleted, not expired at `options.now`, of the tenant of `context.scope`, matches `options.where` and has no value for the keys of `options.absent`. It gives the row as stored, or `undefined`, with nothing written, when no row does: it never throws `RepositoryEntityNotFound` or `TenantMismatch`. The condition is part of the write, so of many calls that ask for the same value, one writes.
 
+One that sets `capabilities.many` has `writeMany(context, query, write)`: in one atomic write, it stores the values of `write.set`, removes the keys of `write.clear`, adds `write.deltas` and, with `write.versioned`, 1 to `version`, or removes the rows with `write.remove`, on every row that `count` would count for `query`, and gives `{ count }`. When more than `write.limit` match it writes none and gives `undefined`, and when a sum would leave `write.bounds`, `{ count: 0, outside: [key] }` (`keyOutsideOf` of `@afora/core/adapters` tells it of a row). A row that a concurrent call changes is written only if it still matches.
+
 A provider that sets `capabilities.generatedIds` assigns the ids of entities declared with `Serial` ([Entities](entities.md#ids-the-database-assigns)): `create` gives `insert` the row without `id`, and the provider stores it with the id the database assigns (an auto-increment, `serial` or identity column) and gives it back as `{ id }`, a number. Every other insert has an `id` and gives nothing. A repository with `create` over a provider without the capability throws `UnsupportedIdentity` (when declared, when an application binds it, or on `app.start()` for a provider made on start), and so does `create` when the provider gives no id.
 
 A provider that sets `capabilities.keyset` also honors `after` on `findMany` (`ProviderQuery`): one value for each order of `orderBy`, those of the last row read, for which it gives only the rows strictly after that position in the same order (missing values first when ascending, last when descending). `count` ignores it. A provider without the capability is never given `after`. `providerContract` runs these cases when the capability is set.
@@ -340,7 +342,7 @@ A provider that sets `capabilities.groups` also honors `group` on `findMany` (`P
 
 A provider that sets `capabilities.expiry` leaves expired rows out of `findOne`, `findMany` (with `after` too) and `count`: when `context.expiry` is set and `withExpired` is not `true`, it gives only the rows whose `context.expiry.key` is missing (or `null`) or later than `query.now`. The repository gives `now` (an ISO 8601 string, from the clock of the entity) and `withExpired` only for an entity that expires; a provider called without `now` uses the current time. Dates are stored as ISO 8601 strings, which compare as text when they are all UTC (`toISOString()`), as the ones `std` makes. Unique keys still count expired rows. `providerContract` runs these cases when the capability is set.
 
-The bare `RepositoryQuery` uses string keys and stored values. Equality and `in` are mandatory, and a missing value (`undefined` or `null`) in `where`, also inside `in`, matches no row; a provider excludes rows with `deletedAt !== undefined` unless `withDeleted` is `true`, and, with `capabilities.expiry`, expired rows unless `withExpired` is `true`. A provider enforces `context.unique` (`RepositoryUniqueViolation`) and rejects an unknown id on `update` and `remove` (`RepositoryEntityNotFound`). Relations load with `findMany(context, { where: { id: { in: ids } } })` (the v1 `findIn` and the key/value signatures are gone). By default each repository gets its own `inMemoryProvider()`; repositories given the same provider share the table of their entity, which it keys by the name the entity declares (`name`, or a `static recordName`), as a database names its tables, and by the entity class for an entity without one (two such entities with the same class name keep separate tables). The optional `migrate(context, plan)` applies the structural part of a schema change before `app.migrate` rewrites the rows (see [Schema evolution](schema-evolution.md#providers)). A provider of `providersOf` (`provider: Providers.audit`) is resolved by each application to its own instance (see [Named providers](applications.md#named-providers)). `repositoryOf` checks that the provider has the methods its actions call.
+The bare `RepositoryQuery` uses string keys and stored values. Equality and `in` are mandatory, and a missing value (`undefined` or `null`) in `where`, also inside `in`, matches no row. A provider that serves [ranges](#ranges) lists their operators in `capabilities.operators` (`"gt"`, `"gte"`, `"lt"`, `"lte"`) and reads them with `parseWhere(context.entity, query.where)`, from `@afora/core/adapters`, or leaves its rows to `selectRows` and `rowMatcherOf`; the repository refuses the others. The same list says whether it serves [`or` and `not`](#or-and-not) (`"or"`, `"not"`) and a [text](#text) (`"startsWith"`, `"contains"`); `context.text` has the keys whose folded text the repository searches. A provider excludes rows with `deletedAt !== undefined` unless `withDeleted` is `true`, and, with `capabilities.expiry`, expired rows unless `withExpired` is `true`. A provider enforces `context.unique` (`RepositoryUniqueViolation`) and rejects an unknown id on `update` and `remove` (`RepositoryEntityNotFound`). Relations load with `findMany(context, { where: { id: { in: ids } } })` (the v1 `findIn` and the key/value signatures are gone). By default each repository gets its own `inMemoryProvider()`; repositories given the same provider share the table of their entity, which it keys by the name the entity declares (`name`, or a `static recordName`), as a database names its tables, and by the entity class for an entity without one (two such entities with the same class name keep separate tables). The optional `migrate(context, plan)` applies the structural part of a schema change before `app.migrate` rewrites the rows (see [Schema evolution](schema-evolution.md#providers)). A provider of `providersOf` (`provider: Providers.audit`) is resolved by each application to its own instance (see [Named providers](applications.md#named-providers)). `repositoryOf` checks that the provider has the methods its actions call.
 
 `transaction(run)` is optional: `run` gets a scoped provider whose writes commit when it resolves and roll back when it rejects; the scoped provider must not be used after `run` ends. `inMemoryProvider()` runs transactions one at a time, each on an isolated snapshot, so a use case that reads and then writes on what it read cannot interleave with another call of a command with `transaction: true`; it makes other operations wait for the active one (so a rollback never discards unrelated writes), treats nested transactions through the scoped provider as savepoints (the operations of the scope around one wait until it ends, so its work must use only the provider it is given; one that nobody waited for is rejected when the one around it ends first), and clones data on write and read.
 
@@ -746,9 +748,206 @@ The counters live where the rows do. In memory they go with the provider, and `c
 
 A provider assigns the numbers when it sets `capabilities.sequences`; a repository with `create` over another one throws `UnsupportedSequence` when it is declared, when an application binds it, or on `app.start()` for a provider made on start. `insert` gets the sequences in `context.sequences` (`{ number: { per: "projectId" } }`, with the old names in `renamedFrom` when a key was renamed) and gives back `{ id, sequences: { number: 3 } }`; `sequenceCounterOf(context, key, data)`, from `@afora/core/adapters`, names the counter a row takes its number from and the values the rows of that counter share, and `sequenceNumberOf(value)` reads a stored number, which a database may give as a `bigint` or as text. A row that comes with a number, as `app.migrate` moves it from a previous name, keeps it, and the next ones are higher. An `afora.json` declares the field as `{ "sequence": { "per": "projectId" } }` ([afora.json](afora-json.md#sequences)).
 
+## Ranges
+
+A key that has an order takes a range in `where`: `gt` (after), `gte` (the value or after it), `lt` (before) and `lte` (the value or before it). A range has at most one lower and one upper end.
+
+```ts
+import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+
+class Invoice extends entityOf(
+	blueprintOf((ctx) => ({ status: ctx.string, total: ctx.integer })),
+) {}
+const Invoices = repositoryOf({
+	entity: Invoice,
+	actions: ["findMany", "count"],
+	indexes: { byDate: { where: ["status"], orderBy: "createdAt" } },
+});
+
+await Invoices.count({ where: { total: { gte: 100, lt: 500 } } });
+// Reads through byDate, from its first row in the range.
+await Invoices.findMany({
+	where: { status: "open", createdAt: { gte: "2027-01-01T00:00:00Z" } },
+	orderBy: [{ key: "createdAt" }],
+});
+```
+
+- **Which keys.** Numbers, money of one currency, dates, dates with a time and texts. A boolean, an enum, a list, a blueprint, a JSON value, money of several currencies, an entity and a sensitive key take none: a range of one throws `InvalidRepositoryQuery` before the provider is called, and so does an end of another type or an operator that does not exist.
+- **How they compare.** Numbers by value and texts by code point, as `orderBy` sorts them, so `"Z"` is before `"a"`. An end needs the type of the key, not its `min` or `max`: `{ gt: 0 }` is fine for a key whose `min` is 1.
+- **Dates with a time.** An end is a date and time in ISO 8601 with its offset, or a `Date`, and is compared in the form afora writes, UTC with milliseconds (`2027-01-01T00:00:00.000Z`). Stored values compare as the text they are: the keys afora fills, such as `createdAt`, have that form, but a value stored in another one (`2027-01-01T00:00:00-03:00`, or without milliseconds) is ordered by its text, which may not be its time. Store `new Date(value).toISOString()` in a key you read by range. A `timestamp` column of Postgres compares by time whatever the form.
+- **Missing values.** An entity without a value for the key is in no range. An end given as `undefined` or `null` matches nothing, as a missing value does everywhere in `where`: it is not a range open on that side. Leave the end out for that.
+- **Never pass an unvalidated object to `where`.** An object given for a key that holds a scalar is an operator, so `findMany({ where: { token: body.token } })` lets whoever writes `body` choose how the rows are matched. Give each value its type first, with the input of a use case or the blueprint of an environment. The steps of a use case do it for you: only the operators written in the step are operators, and a reference or an `{ expr }` that gives an object for such a key is invalid input (a 400), in a branch of an `or` and in a `not` too. `{ in: [...] }` with a list of values is taken, except as the value of a `not`. A `where` that is itself one reference, `{ where: "$where" }`, is taken as it is.
+- **An object is a value** for a key that holds one: `{ where: { data: { gt: 1 } } }` on a JSON key finds the entities whose `data` equals `{ gt: 1 }`.
+- **Providers** say which operators they serve in `capabilities.operators`. A query with another one is refused before anything is read. A provider that never filters rows by them, and needs an index ordered by the key, says `capabilities.indexedOperators: true` too: the index of a query with a range is then one ordered by its key, the branches of an `or` are not read one by one, and [`explain`](#query-cost) gives a scan when there is none. `inMemoryProvider` and `@afora/drizzle` serve the four on any key; `@afora/dynamodb` serves them on the `orderBy` of the [index](#indexes) that serves the query, or beside `id` or a unique key.
+
+A range, like `or` and `not` below, is a condition of queries only: `findBy<Key>` and `findManyBy<Key>` take one value, and the `where` of a `patch` takes equality and `in`.
+
+## Or and not
+
+The keys of a `where` hold together. `or` takes a list of conditions of which at least one holds, beside those keys, and `{ not }` leaves out a value, or each one of a list:
+
+```ts
+import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+
+class Post extends entityOf(
+	blueprintOf((ctx) => ({
+		authorId: ctx.string,
+		public: ctx.boolean,
+		status: ctx.enumOf(["draft", "published", "archived"]),
+	})),
+) {}
+const Posts = repositoryOf({
+	entity: Post,
+	actions: ["findMany", "explain"],
+	indexes: {
+		byAuthor: { where: ["authorId"] },
+		byPublic: { where: ["public"] },
+	},
+});
+
+// Those of the caller and the public ones, archived ones apart.
+await Posts.findMany({
+	where: {
+		or: [{ authorId: "a" }, { public: true }],
+		status: { not: "archived" },
+	},
+});
+await Posts.findMany({ where: { status: { not: { in: ["draft", "archived"] } } } });
+```
+
+- **`or` has one level.** A branch takes what a `where` does (values, `in`, ranges, `not`) but another `or`. An entity that meets two branches comes once, in the order of the query. A list with no branches matches nothing, and an empty branch, which would match every entity, throws `InvalidRepositoryQuery`.
+- **`not` takes a key with one plain value**: a text, a number, a boolean, an enum or a date, sensitive ones included. It goes with no other operator on the same key. A value of another type would leave nothing out, so it throws `InvalidRepositoryQuery`, as an end of a [range](#ranges) does; a date with a time is given as in a range, and leaves out the values stored in the form afora writes and those stored in the very form it was given.
+- **Missing values match nothing**, under `not` too: an entity without a value for the key is not in `{ not: "a" }`, and neither is any entity in `{ not: undefined }` or in `{ not: { in: ["a", undefined] } }`. There is no condition for "has no value" yet, so filter for it in your code.
+- **What a repository keeps out stays out.** The [tenant](#tenants), soft deletion and [expiry](#records-that-expire) hold beside the `or`, whatever its branches say.
+- **A key named `or`** of an entity is that key, and the repository of that entity has no such operator.
+- **Providers** list `"or"` and `"not"` in `capabilities.operators`, and a query with one that is missing is refused before anything is read. `inMemoryProvider` and `@afora/drizzle` serve both. `@afora/dynamodb` serves them beside `id`, a unique key or the other conditions of an [index](#indexes), whose items they filter.
+
+An `or` reads through an index when each branch does, together with the keys beside it: see [Query cost](#query-cost). `not` never chooses one.
+
+## Text
+
+`{ startsWith }` and `{ contains }` find a text by its start or by any part of it, regardless of case and accents: `"sao"` finds `"São Paulo"`. The keys to search are declared in `text`:
+
+```ts
+import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+
+class City extends entityOf(
+	blueprintOf((ctx) => ({ country: ctx.string, name: ctx.string })),
+	{ name: "City" },
+) {}
+const Cities = repositoryOf({
+	entity: City,
+	actions: ["findMany"],
+	text: ["name"],
+	indexes: { byName: { where: ["country"], startsWith: "name" } },
+});
+
+await Cities.findMany({ where: { country: "BR", name: { startsWith: "sao" } } });
+await Cities.findMany({ where: { name: { contains: "PAULO" } } });
+// The text as it is stored, which needs no declaration.
+await Cities.findMany({ where: { name: { startsWith: "São", exact: true } } });
+```
+
+- **What is the same.** The comparison is afora's own, `foldText` of `@afora/core/adapters`, and gives the same answer on every provider: lower case, without the accents of Latin, Greek and Cyrillic letters, with `ß` as `ss`, `ø` as `o` and `æ` as `ae`. Marks that tell letters apart stay (`"が"` is not `"か"`), and so do spaces and signs. A search is for that text and nothing else: `%`, `_` and `\` are characters as any other, and there is no ranking nor tolerance for typing errors.
+- **What a search takes.** From 1 to 200 characters. An empty text, and one with nothing but accents, would match every entity, so they throw `InvalidRepositoryQuery`; `undefined` and `null` match nothing, and so does an entity without a value. It goes with no other operator on the same key.
+- **What can be searched.** `text` takes keys that hold a text. A sensitive key is refused, with `exact` too, since a search tells its value a letter at a time. A search of a key that is not in `text` throws `InvalidRepositoryQuery`, on `inMemoryProvider` too, unless it is `exact`.
+- **What is stored.** A provider with a database keeps the folded text beside the value, in every write it makes, and no entity, page or event has it. `@afora/drizzle` keeps it in a column `<column>_folded` ([its README](../packages/drizzle/README.md#text)), and `@afora/dynamodb` in the sort key of the index ([its README](../packages/dynamodb/README.md#text)).
+- **Rows stored before `text` was declared** have no folded text. A search that would miss them throws `InvalidRepositoryQuery` until `app.migrate({ mode: "apply" })` has filled them, and the report counts them as `textFilled`. Run it again whenever something else than this version of the application wrote the values: SQL of your own, or an instance of the previous version that was still running during the deploy. A value changed that way keeps the folded text of the one before, which afora cannot see until then.
+- **In a list.** The option [`search`](std-use-cases.md#search) of the standard `list` gives the caller a `q`.
+- **Cost.** An index with `startsWith` serves the start of a text (see [Indexes](#indexes)). Nothing serves `contains`, nor `exact` without an index ordered by the key: they read every entity the other conditions leave, so give one that an index serves, such as the tenant.
+- **Providers** list `"startsWith"` and `"contains"` in `capabilities.operators`. `inMemoryProvider` and `@afora/drizzle` serve both. `@afora/dynamodb` serves `startsWith` through an index declared for it, or beside `id` or a unique key, and never `contains`.
+
+## Aggregate
+
+`aggregate` (experimental) counts and adds up the entities that match, by group, without reading them into the application:
+
+```ts
+import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+
+class Order extends entityOf(
+	blueprintOf((ctx) => ({
+		shop: ctx.string,
+		status: ctx.string,
+		total: ctx.money({ currency: "BRL" }),
+		paidAt: ctx.dateTime,
+	})),
+) {}
+const Orders = repositoryOf({ entity: Order, actions: ["create", "aggregate"] });
+
+await Orders.aggregate({
+	where: { status: "paid", paidAt: { gte: "2027-01-01T00:00:00Z" } },
+	by: ["shop", { key: "paidAt", every: "day", zone: "America/Sao_Paulo" }],
+	give: { orders: "count", revenue: { sum: "total" }, biggest: { max: "total" } },
+});
+// [{ shop: "centro", paidAt: "2027-01-03", orders: 12, revenue: 184000, biggest: 39000 }, ...]
+```
+
+It reads the rows `findMany` would: the tenant, soft deletion and expiry apply, and `where` takes every operator (`withDeleted` and `withExpired` too). It reads them as they are stored, where `findMany` brings an old row up to the current shape: a row that still has a key under its old name (`renamedFrom`), or lacks one with a `fill`, has no value for it here, so a sum leaves it out. After such a change run `app.migrate({ mode: "apply" })` before you rely on the numbers ([Schema evolution](schema-evolution.md#appmigrate)). The answer is a list of plain values, typed by `by` and `give`, in the order of its groups.
+
+| `give`                 | gives, of each group                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `"count"`              | how many entities it has                                                                                      |
+| `{ sum: key }`         | the sum of a key that holds a number or an amount of money                                                    |
+| `{ avg: key }`         | the average. Of money, in minor units, rounded to the nearest one, a half away from zero                      |
+| `{ min }`, `{ max }`   | the smallest and the largest number, amount, text (by code point) or date                                     |
+| `{ countDistinct }`    | how many values a key that holds a scalar has                                                                 |
+
+**Groups.** `by` takes a key that holds a scalar, or a date with the period it falls in: `every` is `"hour"`, `"day"`, `"week"` (from Monday), `"month"` or `"year"`, given as `"2027-01-03"` for a day or a week, `"2027-01"`, `"2027"`, and `"2027-01-03T15:00:00-03:00"` for an hour, with its offset, so the hour that repeats when daylight saving ends is two groups. `zone` is the name of a time zone, `"UTC"` when it is left out; a key of dates without a time takes none. Without `by` there is one group, given even when nothing matches.
+
+**Money is never added across currencies.** For `ctx.money({ currency: ["BRL", "USD"] })`, a sum, an average, a minimum or a maximum is `{ amount, currency }`, and a group that holds two currencies throws `InvalidRepositoryQuery`. Group by the currency to have each: `by: [{ currency: "total" }]` gives it as `currency`.
+
+**Sums are exact.** The provider adds decimals and not floats, so 0.1 and 0.2 are 0.3, over the values that are stored in the current shape. A sum of integers that a number does not hold exactly throws `InvalidRepositoryQuery`.
+
+**Missing values.** They count for nothing but `"count"`. The entities without a value for a key of `by` are a group of their own, the first, which lacks that key; and a sum, an average, a minimum or a maximum of no value is left out of its row.
+
+**Dates and times are compared as they are stored.** `min`, `max`, `countDistinct` and a group by a plain key read the text of a date-time, as [ranges](#ranges) do: two spellings of one instant are two values, so store them in UTC (`toISOString()`), as afora does. A group of one row gives the value of that row, so grouping by a key that tells rows apart shows each of them.
+
+**Limits.** Past `maxGroups` groups, 1,000 by default and 10,000 at most, the query throws `InvalidRepositoryQuery`: what it gives is never cut. It limits the answer, not what is read: narrow the `where` for that. `by` takes up to 8 groups and `give` up to 32 values. A sensitive key is refused in both, and so is one that holds an entity: declare the key of its id to group by it.
+
+It needs a provider with `capabilities.aggregates`: `inMemoryProvider` and `@afora/drizzle`, which sends one statement. Another one, as `@afora/dynamodb`, is refused when the repository is declared: keep the number in an entity that [`increment`](use-cases.md#counters) changes. A date stored in a form afora does not write may fall in the wrong period, as it may be left out of a [range](#ranges).
+
+In a use case it is a [step](use-cases.md#aggregates-in-a-step), and the response the use case declares is what OpenAPI and the clients describe.
+
+## Writes over many rows
+
+`patchMany`, `incrementMany` and `deleteMany` (experimental) write every entity that matches a `where`, in one atomic write, without reading them into the application:
+
+```ts
+import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+
+class Task extends entityOf(
+	blueprintOf((ctx) => ({
+		listId: ctx.string,
+		status: ctx.string,
+		position: ctx.integer,
+	})),
+	{ change: ["status", "position"] },
+) {}
+const Tasks = repositoryOf({
+	entity: Task,
+	actions: ["patchMany", "incrementMany", "deleteMany"],
+});
+const listId = "019b0000-0000-7000-8000-000000000001";
+
+await Tasks.patchMany({ where: { listId, status: "open" }, set: { status: "done" }, limit: 500 });
+// { count: 12 }
+await Tasks.incrementMany({ where: { listId, position: { gte: 3 } }, by: { position: 1 }, limit: 500 });
+await Tasks.deleteMany({ where: { listId }, limit: 500 });
+```
+
+- **`limit` is required**: the most entities the write may reach, from 1 to 10,000. When more match, it throws `RepositoryLimitExceeded` and none is written; an output answers 409. It is not a page: a call never writes the first 500 and leaves the rest. This holds under concurrency too: an entity another call changes meanwhile is written only if it still matches.
+- **`where` is required**, with at least one condition, and takes what `findMany` does ([ranges](#ranges), [`or` and `not`](#or-and-not), [text](#text)). An empty one is refused (`InvalidRepositoryQuery`), and a value that is missing matches nothing, so a variable left `undefined` never widens a write.
+- **What is reached** is what `findMany` would give: the entities of the tenant, not soft-deleted and not expired. There is no option to reach the others. The `where` compares the rows as they are stored, and an amount is added to the stored value (0 when there is none): after a key gets a `fill` or a new name, run `app.migrate({ mode: "apply" })` before such a write ([Schema evolution](schema-evolution.md#appmigrate)).
+- **What is written** follows the rules of the write of one entity. `set` and `by` take the keys of the `change` list, checked as [`patch`](#repositories) and `increment` check them; `updatedAt` is set and the `version` of a versioned entity goes up by one, so an `update` made from an earlier read conflicts. `deleteMany` deletes softly in a repository with `deletion: "soft"`. A unique key is refused, since every entity would get the same value, and so is a key with `renamedFrom`.
+- **A sum stays in the bounds of its key.** When `incrementMany` would take one entity below the `min` or above the `max` of a key (or the exclusive ones), past the integers a number holds exactly, or past what its column stores, it throws `InvalidRepositoryIncrement` and writes none. So a stock with `min: 0` never goes below it, also when many calls take from it at once. It takes a key only when every sum in those bounds is a value of it: with an integer `multipleOf`, `by` must be a multiple too, and a key with a fractional `multipleOf`, another constraint (`enum`, `const`) or a handler of its own is refused (`InvalidRepositoryQuery`; `invalid_change_key` in a step): write each entity, or keep an amount in its smallest unit, as [`moneyOf`](properties.md) does.
+- **No event is made, so none is skipped in silence**: a repository of an entity with `onUpdate` cannot have `patchMany` nor `incrementMany`, and one with `onDelete` cannot have `deleteMany`. The same holds for an entity whose class would run code on a change (as for `patch`) or in `destroy` or `onDestroy`, and an application refuses `deleteMany` for a repository that others name in [`parents`](#parents), whose children it would leave behind. What is not a member of the class is not seen: write `onDestroy` as a method, not as a class field (`onDestroy = () => ...`). For them, read with `findMany` and write each in a transaction.
+- **The provider** advertises `capabilities.many`: `inMemoryProvider` and `@afora/drizzle` over a database with transactions do. Another one is refused when the repository is declared, or when the application starts. `@afora/dynamodb` has no atomic write over a query: read a page with `findMany` and a `limit`, and write each entity, which is not atomic as a whole.
+
+In a use case each is a [step](use-cases.md#writes-over-many-rows).
+
 ## Indexes
 
-`indexes` declares the access patterns of a repository, by name: the keys a query matches by equality (`where`, at least one) and, optionally, the key it reads in order of (`orderBy`). The keys are typed by the entity.
+`indexes` declares the access patterns of a repository, by name: the keys a query matches by equality (`where`) and, optionally, the key it reads in order of (`orderBy`), which it also serves a [range](#ranges) of. `where` may be empty when there is an `orderBy`, for an index that serves ranges alone: `{ where: [], orderBy: "createdAt" }`. In the place of `orderBy`, `startsWith` names a key of [`text`](#text) whose start the index finds: `{ where: ["country"], startsWith: "name" }`. The keys are typed by the entity.
 
 ```ts
 import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
@@ -779,7 +978,7 @@ await Entries.findCursor({
 });
 ```
 
-A query uses an index when every `where` key of the index holds a condition by equality (not `in`) and, when the query has an `orderBy`, its first order is the `orderBy` of the index (in either direction). Other conditions are filtered within it. When several match, the one with the most keys wins, the first declared on a tie. A sensitive key may be in `where`, so a deterministic hash of a personal identifier can be looked up by equality and still stay out of `toJSON`, logs and responses; it cannot be the `orderBy` of an index, as it cannot order a cursor. The value never leaves the repository: exceptions (`RepositoryUniqueViolation`, `InvalidRepositoryQuery`), `explain`, scan logs and cursors name keys, not values. A key that is not a key of the entity, a sensitive `orderBy`, an `orderBy` that is not scalar (a blueprint, a list or a record), a key listed twice and two indexes on the same keys and order throw `InvalidRepositoryDeclaration`.
+A query uses an index when every `where` key of the index holds a condition by equality (not `in`) and, when the query has an `orderBy`, its first order is the `orderBy` of the index (in either direction). One with an empty `where` needs a range of its `orderBy`: reading every row in order is a scan. One with `startsWith` needs that condition of its key, and gives no order but that of the key. Other conditions are filtered within it. When several match, the one with the most keys wins; on a tie, one whose `orderBy` the query gives a range of, then the first declared. A sensitive key may be in `where`, so a deterministic hash of a personal identifier can be looked up by equality and still stay out of `toJSON`, logs and responses; it cannot be the `orderBy` of an index, as it cannot order a cursor. The value never leaves the repository: exceptions (`RepositoryUniqueViolation`, `InvalidRepositoryQuery`), `explain`, scan logs and cursors name keys, not values. A key that is not a key of the entity, a sensitive `orderBy`, an `orderBy` that is not scalar (a blueprint, a list or a record), a key listed twice and two indexes on the same keys and order throw `InvalidRepositoryDeclaration`.
 
 The provider gets every index, normalized and frozen, as `context.indexes` (to create a GSI or an SQL index), and the name of the one that serves a query as `query.index` (`ProviderQuery`) on `findOne`, `findMany` and `count`. A provider that serves declared indexes from storage says `capabilities.indexes: true`; one that does not can ignore `query.index`, as the rows must be the same either way. `inMemoryProvider` ignores it, `@afora/drizzle` leaves it to the SQL indexes of the schema, and `@afora/dynamodb` serves each index from a GSI of its table, with a `Query` that pages in DynamoDB (see their READMEs). `app.describe()` gives `indexes` for each repository.
 
@@ -792,6 +991,8 @@ Every read is planned before the provider is called: `{ access: "id" | "unique" 
 await Entries.explain({ where: { ownerSub: "a" } }); // { access: "index", index: "byOwner" }
 await Entries.explain({ where: { title: "Hello" } }); // { access: "scan" }
 ```
+
+The keys beside an [`or`](#or-and-not) are planned first. When they reach no index, each branch is planned with them: one that scans makes the query a `scan`, and otherwise `branches` has the plan of each one, in order, and `access` is that of the costliest (`index`, then `unique`, then `id`).
 
 `scans` says what a repository does with a scan: `"allow"` (the default) runs it, `"warn"` logs `repository-scan` (`warn`, with `repository`, `method`, `where` and `orderBy`, the keys of the query) on the logger of the application that bound it, or of the call, and runs it, and `"reject"` throws `InvalidRepositoryQuery` before the provider is called, with `details` `{ reason, scan: true, repository, method, where, orderBy }`. It applies to `findMany`, `findManyBy<Key>`, `exists`, `findPage`, `findCursor` and `count` (whose order is ignored). The plan is made by the core, so the in-memory provider of the tests rejects the same queries as the provider of production: a test that runs a query a strict repository would reject fails.
 
@@ -869,7 +1070,7 @@ const traced = wrapProvider(inMemoryProvider(), {
 
 - The result is typed as `provider` (an `InMemoryProvider` stays one), with no cast. It is a plain frozen object with the same members, not an instance of the class of `provider` (`instanceof` is false), and the members other than the operations are bound to `provider` when it is wrapped.
 - `around` must give what `next()` gives: `next()` is typed with the result of the operation (`ProviderResults`), so forgetting `return` is a type error. Replacing the result takes a cast, `value as Awaited<ReturnType<typeof next>>`, and the value must be what the operation gives (a list for `findMany`, a number for `count`).
-- `operation` is a `ProviderOperation`: `findOne`, `findMany`, `insert`, `update`, `remove`, `count`, `increment`, `patch` or `migrate`, the operations that take a context. `args` is typed by operation, so a `switch` on it is exhaustive and narrows `args` (`remove` gives `[id]`). They are a `ProviderCall`; the interceptor is a `ProviderInterceptor`.
+- `operation` is a `ProviderOperation`: `findOne`, `findMany`, `insert`, `update`, `remove`, `count`, `increment`, `patch`, `writeMany`, `aggregate` or `migrate`, the operations that take a context. `args` is typed by operation, so a `switch` on it is exhaustive and narrows `args` (`remove` gives `[id]`). They are a `ProviderCall`; the interceptor is a `ProviderInterceptor`.
 - It has the operations `provider` has and no other: `increment`, `patch`, `migrate`, `transaction` and `close` stay absent when it has none, so what a repository accepts does not change.
 - `capabilities` is read from `provider` on each access, and its other members (methods bound to it, values) are kept. A provider of `providerOf` keeps its name and options.
 - A provider of `providersOf` (`Providers.main`) cannot be wrapped (`InvalidRepositoryDeclaration`): only an application binds it. Wrap the provider before giving it to `providersOf`, or the one `providerFrom`'s `create` gives.
@@ -890,6 +1091,6 @@ declare function myProvider(): IRepositoryProvider; // the provider under test
 providerContract({ describe, it, expect }, () => myProvider());
 ```
 
-It checks `insert`, `findOne`, `findMany`, `update` (which also clears a value that is left out, as `restore` needs), `remove` and `count`; `RepositoryUniqueViolation` (soft-deleted rows keep their unique values) and `RepositoryEntityNotFound`; `where` equality, `in` and AND, and that a missing value matches no row; `orderBy`, `limit` and `offset`; `withDeleted`; that returned data is a copy; when the provider advertises `capabilities.transactions` (or with `{ transactions: true }`), commit, rollback, scoped-provider lifetime and nested savepoints, and with `capabilities.locks` too, that concurrent transactions which lock one row keep a limit; when it advertises `capabilities.keyset` (or with `{ keyset: true }`), `after`; when it advertises `capabilities.groups` (or with `{ groups: true }`), `group`; when it advertises `capabilities.indexes` (or with `{ indexes: true }`), that a query given `index` (with `context.indexes`) answers what the same query without it does, on `findMany`, `count` and `findOne`; and, with `capabilities.expiry` (or `{ expiry: true }`), that `findOne`, `findMany`, `count` and reads after a position leave out rows whose `expiresAt` is at or before `now` (its table needs an `expiresAt` column), that a row without one never expires, that `withExpired` gives them back and that unique keys still count them. Likewise, `capabilities.versioning` (`{ versioning: true }`) runs the cases of `expectedVersion` (a stale version conflicts, two updates with the same one give exactly one conflict, no `expectedVersion` changes nothing), and `capabilities.atomic` (`{ atomic: true }`) those of `increment` (concurrent increments sum up, a missing id with and without `create`, concurrent creates, soft-deleted rows, and an increment of `version` making an update with the old one conflict), and `capabilities.patch` (`{ patch: true }`) those of `patch` (keys stored and cleared, `where` and keys with no value, concurrent patches of different keys and from one value to another, the version, soft-deleted, expired and other tenants' rows, a rollback; `{ patchUniqueKeys: false }` for a provider whose patch refuses a unique key). The rows of these cases use the columns `version` and `visits` (numbers). `capabilities.scopes` (`{ scopes: true }`) runs the cases of [tenants](#tenants) (a unique value in two tenants, and the writes of another tenant's row refused, in a transaction and with concurrent inserts too) on an entity named `ScopedAccounts`, whose table has the columns `tenantId`, `email` (unique with `tenantId`), `name`, `visits`, `version`, `deletedAt` and `expiresAt`. `capabilities.sequences` (`{ sequences: true }`) runs the cases of [sequences](#sequences) (numbers by parent and by tenant, concurrent inserts, a removed row, rows from before the sequence, a row that comes with its number, and a rollback when the provider has transactions) on an entity named `NumberedAccounts`, whose table has the columns `tenantId`, `parentId`, `name`, `deletedAt` and an integer `number`, beside the counters of the provider. `capabilities.generatedIds` (`{ generatedIds: true }`) runs the cases of assigned ids (an insert without `id` gives a positive integer, increasing, that finds the row; unique keys still hold; integer ids order, and page after a position, as numbers) on an entity named `Serials`, whose table has an integer `id` the database assigns and the columns `email` (unique) and `name`.
+It checks `insert`, `findOne`, `findMany`, `update` (which also clears a value that is left out, as `restore` needs), `remove` and `count`; `RepositoryUniqueViolation` (soft-deleted rows keep their unique values) and `RepositoryEntityNotFound`; `where` equality, `in` and AND, and that a missing value matches no row; when the provider advertises the four operators of a [range](#ranges) in `capabilities.operators` (or with `{ operators: [...] }`), each at its ends, with missing values, texts, dates and a cursor, on the columns `group`, `n` and `age` (integers), `name` and `expiresAt`, and that a range it cannot serve is refused; when it advertises `"or"` or `"not"` there, those operators, with missing values, a cursor and the rows of another tenant, soft-deleted and expired; when it advertises `"startsWith"` or `"contains"`, those operators over `name`, with accents, upper case and signs, or that a table without the folded text refuses them; `orderBy`, `limit` and `offset`; `withDeleted`; that returned data is a copy; when the provider advertises `capabilities.transactions` (or with `{ transactions: true }`), commit, rollback, scoped-provider lifetime and nested savepoints, and with `capabilities.locks` too, that concurrent transactions which lock one row keep a limit; when it advertises `capabilities.keyset` (or with `{ keyset: true }`), `after`; when it advertises `capabilities.groups` (or with `{ groups: true }`), `group`; when it advertises `capabilities.indexes` (or with `{ indexes: true }`), that a query given `index` (with `context.indexes`) answers what the same query without it does, on `findMany`, `count` and `findOne`; and, with `capabilities.expiry` (or `{ expiry: true }`), that `findOne`, `findMany`, `count` and reads after a position leave out rows whose `expiresAt` is at or before `now` (its table needs an `expiresAt` column), that a row without one never expires, that `withExpired` gives them back and that unique keys still count them. Likewise, `capabilities.versioning` (`{ versioning: true }`) runs the cases of `expectedVersion` (a stale version conflicts, two updates with the same one give exactly one conflict, no `expectedVersion` changes nothing), and `capabilities.atomic` (`{ atomic: true }`) those of `increment` (concurrent increments sum up, a missing id with and without `create`, concurrent creates, soft-deleted rows, and an increment of `version` making an update with the old one conflict), and `capabilities.patch` (`{ patch: true }`) those of `patch` (keys stored and cleared, `where` and keys with no value, concurrent patches of different keys and from one value to another, the version, soft-deleted, expired and other tenants' rows, a rollback; `{ patchUniqueKeys: false }` for a provider whose patch refuses a unique key), and `capabilities.many` those of `writeMany` (each kind of write, the limit, the bounds, concurrent calls, soft-deleted, expired and other tenants' rows, a rollback). The rows of these cases use the columns `version` and `visits` (numbers). `capabilities.scopes` (`{ scopes: true }`) runs the cases of [tenants](#tenants) (a unique value in two tenants, and the writes of another tenant's row refused, in a transaction and with concurrent inserts too) on an entity named `ScopedAccounts`, whose table has the columns `tenantId`, `email` (unique with `tenantId`), `name`, `visits`, `version`, `deletedAt` and `expiresAt`. `capabilities.sequences` (`{ sequences: true }`) runs the cases of [sequences](#sequences) (numbers by parent and by tenant, concurrent inserts, a removed row, rows from before the sequence, a row that comes with its number, and a rollback when the provider has transactions) on an entity named `NumberedAccounts`, whose table has the columns `tenantId`, `parentId`, `name`, `deletedAt` and an integer `number`, beside the counters of the provider. `capabilities.generatedIds` (`{ generatedIds: true }`) runs the cases of assigned ids (an insert without `id` gives a positive integer, increasing, that finds the row; unique keys still hold; integer ids order, and page after a position, as numbers) on an entity named `Serials`, whose table has an integer `id` the database assigns and the columns `email` (unique) and `name`.
 
 The schema evolution cases (on by default; `{ schemaEvolution: false }` skips them) use only the basic methods, through repositories and `app.migrate`: a row of an older shape read back with its `fill` and `renamedFrom` applied, the backfill in `check` (which writes nothing) and in `apply` (idempotent), and the rows of a previous name moved and then removed with `destructive`. Their entity is named `Accounts` (its previous name `One`; the context of a repository is named `<Name>Repository`, so a provider that finds tables by name finds them under either), with the keys `email`, `name`, `age`, `visits`, `n` and `active` (a boolean). The cases that store the schema version key `$v` (an entity with `schemaVersion`) also run unless `{ schemaVersionKey: false }`, for a provider with no column for it. A provider with a `journal` (or with `{ journal: true }`) runs the journal cases: a plan is applied once recorded, by entity and checksum, only the last plan recorded for an entity counts as applied, and `app.migrate` with a `lock` records an applied plan of `Accounts` and skips it on the next run (`alreadyApplied: true`), while the same changes with `destructive` are another plan. Give each case an empty journal, as the factory gives an empty store.

@@ -47,6 +47,53 @@ class Session extends entityOf(
 	},
 ) {}
 
+/** The sessions of the caller. */
+class Device extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.session], expires: { after: { days: 30 } } },
+) {}
+const ofCaller = {
+	target: () =>
+		repositoryOf({
+			entity: Device,
+			actions: ["findById", "findPage", "findMany", "delete"],
+		}),
+	options: [{ owner: { key: "subject", context: "userId" } }],
+	missing: () => plains(),
+};
+
+/** An account with a second factor: a class of its own, since every login of it asks for one. */
+class Guarded extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.authenticatable] },
+) {}
+class Factor extends entityOf(
+	blueprintOf(() => ({})),
+	{ versioned: true, plugins: (ctx) => [ctx.secondFactor] },
+) {}
+const Factors = repositoryOf({
+	entity: Factor,
+	actions: ["findBySubject", "findByChallenge", "create", "update"],
+	provider: inMemoryProvider(),
+});
+const factored = (options: object = {}) => ({
+	target: () =>
+		repositoryOf({
+			entity: Guarded,
+			actions: ["findById"],
+			provider: inMemoryProvider(),
+		}) as unknown as AnyRepository,
+	options: [
+		{
+			factors: Factors,
+			attempts: { max: 5, window: { minutes: 15 } },
+			...options,
+		},
+	],
+	missing: () => plains(),
+});
+const byCaller = { owner: { key: "id", context: "userId" } };
+
 const ALL = [
 	"create",
 	"findById",
@@ -98,6 +145,43 @@ const Links = repositoryOf({
 	actions: ["findByEmail", "findByDigest", "create", "update"],
 	provider: inMemoryProvider(),
 });
+class AccountLink extends entityOf(
+	blueprintOf(() => ({})),
+	{ versioned: true, plugins: (ctx) => [ctx.accountLink] },
+) {}
+const AccountLinks = repositoryOf({
+	entity: AccountLink,
+	actions: ["findBySlot", "findByDigest", "create", "update"],
+	provider: inMemoryProvider(),
+});
+class Holder extends entityOf(
+	blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
+	{
+		versioned: true,
+		sensitive: ["sessionVersion"],
+		change: ["sessionVersion"],
+		plugins: (ctx) => [ctx.authenticatable],
+	},
+) {}
+const holders = () =>
+	repositoryOf({
+		entity: Holder,
+		actions: ["findByEmail", "patch"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
+class Verifiable extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		versioned: true,
+		plugins: (ctx) => [ctx.authenticatable, ctx.verifiable],
+	},
+) {}
+const verifiables = () =>
+	repositoryOf({
+		entity: Verifiable,
+		actions: ["findById", "findByEmail", "patch"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
 class Key extends entityOf(
 	blueprintOf((ctx) => ({ name: ctx.string })),
 	{ versioned: true, plugins: (ctx) => [ctx.apiKey] },
@@ -204,12 +288,89 @@ const settings: Record<
 	changePassword: { target: members, missing: plains },
 	refresh: { target: members, options: [{ token }] },
 	logout: { target: members, options: [{ sessions: Sessions }] },
+	sessionList: ofCaller,
+	sessionRevoke: ofCaller,
+	sessionRevokeAll: ofCaller,
+	loginVerify: factored(),
+	totpStart: factored({ ...byCaller, issuer: "Shop" }),
+	totpConfirm: factored(byCaller),
+	totpStop: factored(byCaller),
+	totpRecovery: factored(byCaller),
 	emailLinkStart: { target: readers, options: [{ job: "sendLink" }] },
 	emailLinkSend: {
 		target: readers,
 		options: [{ links: Links, mail: Mail, url: "https://app.example/enter" }],
 	},
 	emailLinkFinish: { target: readers, options: [{ links: Links, token }] },
+	passwordResetStart: {
+		target: holders,
+		options: [
+			{
+				job: "sendReset",
+				attempts: { max: 5, window: { minutes: 15 }, by: "email" },
+			},
+		],
+		missing: plains,
+	},
+	passwordResetSend: {
+		target: holders,
+		options: [
+			{ links: AccountLinks, mail: Mail, url: "https://app.example/reset" },
+		],
+		missing: plains,
+	},
+	passwordResetFinish: {
+		target: holders,
+		options: [
+			{
+				links: AccountLinks,
+				token: { versionFrom: "sessionVersion" },
+				job: "sendReset",
+			},
+		],
+		missing: plains,
+	},
+	emailVerifyStart: {
+		target: verifiables,
+		options: [
+			{
+				job: "sendVerification",
+				attempts: { max: 5, window: { minutes: 15 }, by: "email" },
+			},
+		],
+		missing: plains,
+	},
+	emailVerifySend: {
+		target: verifiables,
+		options: [
+			{ links: AccountLinks, mail: Mail, url: "https://app.example/verify" },
+			{ links: AccountLinks, mail: Mail, code: true },
+		],
+		missing: plains,
+	},
+	emailVerifyFinish: {
+		target: verifiables,
+		options: [
+			{ links: AccountLinks },
+			{
+				links: AccountLinks,
+				code: true,
+				attempts: { max: 5, window: { minutes: 15 }, by: "email" },
+			},
+		],
+		missing: plains,
+	},
+	changeEmail: {
+		target: verifiables,
+		options: [
+			{
+				job: "sendVerification",
+				attempts: { max: 5, window: { minutes: 15 }, by: "email" },
+				owner: { key: "id", context: "userId" },
+			},
+		],
+		missing: plains,
+	},
 	apiKeyCreate: {
 		target: keys,
 		options: [{ access: { scopes: ["admin"] }, scopes: ["posts:read"] }],
@@ -240,10 +401,17 @@ const forOneRepository = (runner: ContractRunner): ContractRunner => ({
 });
 
 /**
- * The contract registers no jobs, and `emailLinkStart` and `teamInvite` enqueue
+ * The contract registers no jobs, and the use cases named in `ENQUEUE` enqueue
  * one: that one case is left out here, and the tests of each register and
  * describe it.
  */
+const ENQUEUE = [
+	"emailLinkStart",
+	"passwordResetStart",
+	"passwordResetFinish",
+	"emailVerifyStart",
+	"changeEmail",
+];
 const withoutRegistration: ContractRunner = {
 	...runner,
 	it: (name, body) => {
@@ -266,7 +434,7 @@ describe("useCasePluginContract: every plugin of StdUseCases passes (#323)", () 
 				? forOneRepository(
 						plugin.name === "teamInvite" ? withoutRegistration : runner,
 					)
-				: plugin.name === "emailLinkStart"
+				: ENQUEUE.includes(plugin.name)
 					? withoutRegistration
 					: runner,
 			plugin,

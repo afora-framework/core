@@ -104,11 +104,19 @@ export async function fetchDocument(
 	let response: Response;
 	for (let hops = 0; ; hops++) {
 		try {
-			response = await fetch(current, {
-				headers: { accept: "application/json" },
+			const init: RequestInit & { readonly decompress: false } = {
+				headers: {
+					accept: "application/json",
+					// `maxBytes` counts what arrives: nothing is to be inflated.
+					"accept-encoding": "identity",
+				},
 				redirect: "manual",
 				signal,
-			});
+				// Bun inflates an encoded answer before it can be counted, unless
+				// told not to; Node does not know the option.
+				decompress: false,
+			};
+			response = await fetch(current, init);
 		} catch (error) {
 			return failed(error);
 		}
@@ -137,6 +145,13 @@ export async function fetchDocument(
 	if (!response.ok) {
 		await response.body?.cancel().catch(() => {});
 		return { reason: `${current} answered ${response.status}.` };
+	}
+	const encoding = response.headers.get("content-encoding")?.trim();
+	if (encoding && encoding.toLowerCase() !== "identity") {
+		await response.body?.cancel().catch(() => {});
+		return {
+			reason: `${url} answered with an encoded body, though it was asked for one that is not (accept-encoding: identity).`,
+		};
 	}
 	const tooLarge = {
 		reason: `${url} answered more than ${maxBytes} bytes (${flags.maxBytes}).`,

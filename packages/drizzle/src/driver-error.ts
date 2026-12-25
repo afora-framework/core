@@ -176,6 +176,19 @@ export function driverFailure(
 	});
 }
 
+/** Whether Postgres refused a number its column does not hold. */
+export function isOutOfRange(error: unknown): boolean {
+	for (
+		let current: unknown = error, depth = 0;
+		current instanceof Error && depth < 6;
+		current = current.cause, depth++
+	) {
+		if (codeOf(current as unknown as Record<string, unknown>) === "22003")
+			return true;
+	}
+	return false;
+}
+
 /**
  * Whether `error` only wraps the driver error, as the `DrizzleQueryError`
  * does (the query and its parameters, with the driver error as its cause).

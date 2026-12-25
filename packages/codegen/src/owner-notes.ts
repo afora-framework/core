@@ -1,6 +1,8 @@
 import { genericUseCase } from "./catalog";
 import { selectedBy } from "./derive";
+import { fieldsOfDecl } from "./graph";
 import { derivedFromInput, keptOut } from "./input-keys";
+import { manyOf } from "./many-kinds";
 import { everyStepOf } from "./nested-steps";
 import { comparesCaller, referencesOf } from "./owner-checks";
 import type { Decl, Scope } from "./scope";
@@ -161,6 +163,43 @@ function reachedByGeneric(
 	return { entity, key, fix: `"owner": ${owner} to its options` };
 }
 
+const isReference = (value: unknown): value is string =>
+	typeof value === "string" && value.startsWith("$");
+
+/**
+ * Whether every row a `where` lets through is held by an equality that `holds`
+ * tells of: beside its `or`, or in each branch of it. An `in` is one
+ * when each of its items would be. Another operator holds none: what a `not`
+ * leaves out says nothing of whose rows they are.
+ */
+function heldBy(
+	where: unknown,
+	hasOr: boolean,
+	holds: (equal: ReadonlyMap<string, string>) => boolean,
+): boolean {
+	if (!isObject(where)) return false;
+	const equal = new Map(
+		Object.entries(where).filter((entry): entry is [string, string] =>
+			isReference(entry[1]),
+		),
+	);
+	if (holds(equal)) return true;
+	for (const [key, value] of Object.entries(where)) {
+		const items = isObject(value) && Array.isArray(value.in) ? value.in : [];
+		if (
+			items.length > 0 &&
+			items.every((item) => isReference(item) && holds(new Map([[key, item]])))
+		)
+			return true;
+	}
+	return (
+		!hasOr &&
+		Array.isArray(where.or) &&
+		where.or.length > 0 &&
+		where.or.every((branch) => heldBy(branch, true, holds))
+	);
+}
+
 /** The repository a step reaches by an id, the id, and whether it writes at once. */
 function byIdOf(
 	step: Json,
@@ -170,6 +209,10 @@ function byIdOf(
 	}
 	if (typeof step.patch === "string") {
 		return { repository: step.patch, id: step.id, writes: true };
+	}
+	const many = manyOf(step);
+	if (many !== undefined) {
+		return { repository: many.repository, id: step.where, writes: true };
 	}
 	for (const kind of ["delete", "restore"]) {
 		const repository = step[kind];
@@ -212,33 +255,47 @@ function reachedBySteps(
 		if (reached === undefined) continue;
 		const ids = referencesOf(reached.id);
 		const inputs = ids.filter((id) => id.startsWith("$input."));
-		// An id made of the caller finds only what is theirs.
-		if (inputs.length === 0 || ids.some(isCaller)) continue;
+		const many = manyOf(step) !== undefined;
+		// An id made of the caller finds only what is theirs. Many rows are
+		// those of every owner, unless the `where` asks for one.
+		if (!many && (inputs.length === 0 || ids.some(isCaller))) continue;
 		const repository = dependencies[reached.repository];
 		const entity = entityOf(scope, repository, owners);
 		if (entity === undefined) continue;
 		const { key } = owners.get(entity) as Owner;
-		// A patch whose `where` asks for the caller writes only what is theirs.
-		const asked = isObject(step.where) ? step.where[key] : undefined;
-		if (
-			typeof step.patch === "string" &&
-			typeof asked === "string" &&
-			isCaller(asked)
-		) {
-			continue;
-		}
-		const row = new Set(
-			inputs.map((id) => id.split(".").slice(0, 2).join(".")),
-		);
-		if (typeof step.as === "string") row.add(`$${step.as}`);
+		// A write whose `where` asks for the caller writes only what is theirs.
+		const asksCaller = (equal: ReadonlyMap<string, string>) =>
+			isCaller(equal.get(key) ?? "");
 		// The rows of a scoped repository are those of the tenant of the call.
 		const held = declOf(scope, repository, "repository")?.spec.scope;
-		if (isObject(held)) row.add(`$context.${String(held.context)}`);
-		if (
-			comparesCaller(useCase, scope, { row, key, at, callerKey, callerInputs })
-		) {
-			continue;
-		}
+		const compares = (found: readonly string[]) => {
+			const row = new Set(
+				found.map((id) => id.split(".").slice(0, 2).join(".")),
+			);
+			if (typeof step.as === "string") row.add(`$${step.as}`);
+			if (isObject(held)) row.add(`$context.${String(held.context)}`);
+			return comparesCaller(useCase, scope, {
+				...{ row, key, at, callerKey, callerInputs },
+			});
+		};
+		// A key named `or` is one of the entity, and no operator.
+		const made = declOf(scope, entity, "entity");
+		const hasOr =
+			made !== undefined && Object.hasOwn(fieldsOfDecl(made) ?? {}, "or");
+		const checked = many
+			? heldBy(
+					step.where,
+					hasOr,
+					(equal) =>
+						asksCaller(equal) ||
+						compares(
+							[...equal.values()].filter((id) => id.startsWith("$input.")),
+						),
+				)
+			: (typeof step.patch === "string" &&
+					heldBy(step.where, true, asksCaller)) ||
+				compares(inputs);
+		if (checked) continue;
 		const caller =
 			typeof given === "string"
 				? `"$input.${given}"`
@@ -247,8 +304,8 @@ function reachedBySteps(
 			entity,
 			key,
 			fix:
-				typeof step.patch === "string"
-					? `"${key}": ${typeof given === "string" ? caller : "the caller"} to the "where" of its patch`
+				many || typeof step.patch === "string"
+					? `"${key}": ${typeof given === "string" ? caller : "the caller"} to the "where" of its ${manyOf(step)?.kind ?? "patch"}`
 					: reached.writes
 						? typeof step.restore === "string"
 							? `a findMany with "where": { "id": ${JSON.stringify(step.value)} } and "withDeleted": true, since the row is deleted, and an ensure before the write that compare the "${key}" of its first item with ${caller}`

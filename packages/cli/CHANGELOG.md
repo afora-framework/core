@@ -1,5 +1,12 @@
 # Changelog
 
+## 27.2.0-beta.5 — 2026-12-25
+
+- `afora add` and `afora explain`, experimental (#687).
+- `afora eject`, experimental (#688).
+- `afora diff` (#273).
+- `afora env` (#680).
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.3. See the [root CHANGELOG](../../CHANGELOG.md).

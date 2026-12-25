@@ -9,7 +9,7 @@ import {
 import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadCatalog } from "./catalog-module";
-import { checkSpec } from "./check";
+import { checkSpec, extendedIssues } from "./check";
 import { DEFAULT_CLIENT_DIR, generateClient } from "./client";
 import {
 	DIAGRAM_FORMATS,
@@ -18,8 +18,19 @@ import {
 	type DiagramView,
 	diagramOf,
 } from "./diagram";
+import {
+	API_DIFF_GATES,
+	type ApiDiff,
+	type ApiDiffGate,
+	type ApiDiffSide,
+	apiDiffFails,
+	apiDiffText,
+	diffApi,
+} from "./diff";
 import { discoverCatalog, mergeCatalogs, replacedLine } from "./discover";
+import { ENV_FORMATS, environmentText, environmentVariablesOf } from "./env";
 import { extractSpec } from "./extract";
+import { addCommand, ejectCommand, explainCommand } from "./formula-command";
 import { generate, InvalidSpecError } from "./generate";
 import {
 	AGENT_FILES,
@@ -100,8 +111,24 @@ Usage:
                                                     write a typed client (contractOf + clientOf) of
                                                     the use cases of a spec, or of the contracts a
                                                     server serves (to src/client, or --out)
+  afora-codegen diff <old> <new> [--fail-on weaker|any] [--format text|json]
+                                                    compare the API of two specs or two describe() outputs
+  afora-codegen add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+                                                    show what a standard formula gives an entity
+                                                    (keys, use cases, who may call them, stored
+                                                    rows), then write it once confirmed, or with
+                                                    --yes; with --dry, only show it
+  afora-codegen eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+                                                    write what a formula gives an entity as
+                                                    declarations of its own, and generate
+  afora-codegen explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+                                                    list each part of an entity and where it
+                                                    comes from
   afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
+  afora-codegen env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    list the environment variables the spec
+                                                    declares, never their values
   afora-codegen init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force]
                                                     set up an agent for the project: its MCP
                                                     entry, its instructions and a check script
@@ -622,6 +649,76 @@ async function catalogOptions(args: string[]): Promise<Catalogs> {
 	return { options, issues: discovered.issues };
 }
 
+/**
+ * `diff`: what changed in the API between two specs or two `describe()`
+ * outputs; 0, 1 when `--fail-on` refuses a change, 2 when it cannot compare.
+ */
+async function diff(args: string[]): Promise<number> {
+	const gate = flag(args, "--fail-on") as ApiDiffGate | undefined;
+	const format = flag(args, "--format") ?? "text";
+	const catalogs = await catalogOptions(args);
+	if (
+		args.length !== 2 ||
+		(gate !== undefined && !API_DIFF_GATES.includes(gate)) ||
+		(format !== "text" && format !== "json")
+	) {
+		warn(
+			`diff needs <old> <new>, --fail-on ${API_DIFF_GATES.join("|")} and --format text|json.\n\n${usage()}`,
+		);
+		return 2;
+	}
+	if (catalogs.issues.length > 0) {
+		report(catalogs.issues);
+		return 2;
+	}
+	let result: ApiDiff;
+	try {
+		const sides: ApiDiffSide[] = [];
+		for (const file of args) {
+			const path = resolve(file);
+			const value = JSON.parse(readFileSync(path, "utf8"));
+			// A spec is read with what it extends, and only one that is valid is compared.
+			if (value?.version === undefined) {
+				sides.push({ value });
+				continue;
+			}
+			const loaded = await loadSpec(path, catalogs.options);
+			const checked = checkSpec(loaded.spec, loaded.extended, catalogs.options);
+			if (checked.issues.length > 0) {
+				report(checked.issues);
+				warn(`${file} is not a valid spec, so nothing was compared.`);
+				return 2;
+			}
+			const [found] = extendedIssues(loaded.extended, catalogs.options);
+			if (found !== undefined) {
+				report(found.issues);
+				warn(
+					`${found.references.join(" -> ")}, which ${file} extends, is not a valid spec, so nothing was compared.`,
+				);
+				return 2;
+			}
+			sides.push({ value: loaded.spec, extended: loaded.extended });
+		}
+		const [before, after] = sides as [ApiDiffSide, ApiDiffSide];
+		result = diffApi(before, after, catalogs.options);
+	} catch (error) {
+		warn(
+			`Could not compare: ${error instanceof Error ? error.message : String(error)}`,
+		);
+		return 2;
+	}
+	reporter({
+		kind: "line",
+		stream: "out",
+		text:
+			format === "json"
+				? `${JSON.stringify(result, null, "\t")}\n`
+				: apiDiffText(result),
+		raw: true,
+	});
+	return gate !== undefined && apiDiffFails(result, gate) ? 1 : 0;
+}
+
 /** `diagram`: a diagram of a spec, or of an application through `extract`; gives the exit code. */
 async function diagram(args: string[]): Promise<number> {
 	const view = (flag(args, "--view") ?? "entities") as DiagramView;
@@ -670,6 +767,32 @@ async function diagram(args: string[]): Promise<number> {
 		writeFileSync(resolve(out), text);
 		say(`wrote ${resolve(out)}`);
 	} else reporter({ kind: "line", stream: "out", text, raw: true });
+	return 0;
+}
+
+/** `env`: lists the variables the spec declares; gives the exit code. */
+async function env(args: string[]): Promise<number> {
+	const format = flag(args, "--format") ?? "list";
+	const known = ENV_FORMATS.find((each) => each === format);
+	const catalogs = await catalogOptions(args);
+	if (!known || args.length > 1) {
+		warn(`env takes --format ${ENV_FORMATS.join("|")}.\n\n${usage()}`);
+		return 2;
+	}
+	const file = resolve(args[0] ?? "afora.json");
+	const loaded = await loadSpec(file, catalogs.options);
+	const { spec, extended, ...checked } = checkSpec(
+		loaded.spec,
+		loaded.extended,
+		catalogs.options,
+	);
+	const issues = [...catalogs.issues, ...checked.issues];
+	if (issues.length > 0) {
+		report(issues);
+		return 1;
+	}
+	const text = environmentText(environmentVariablesOf(spec, extended), known);
+	reporter({ kind: "line", stream: "out", text, raw: true });
 	return 0;
 }
 
@@ -964,6 +1087,8 @@ export interface MainOptions {
 	 * show `check` and `generate` in a terminal, or as one JSON document.
 	 */
 	readonly reporter?: Reporter;
+	/** Asks a person before `add` writes; without it, `add` writes only with `--yes`. */
+	readonly confirm?: (question: string) => Promise<boolean>;
 }
 
 /** The clients `init` sets up, and those a directory tells, for a prompt that picks one. */
@@ -1123,9 +1248,32 @@ export async function main(
 			}
 			return 0;
 		}
+		if (command === "env") return await env(args);
 		if (command === "schema") return await schema(args);
 		if (command === "validators") return await validators(args);
 		if (command === "diagram") return await diagram(args);
+		if (command === "diff") return await diff(args);
+		if (command === "add" || command === "eject" || command === "explain") {
+			const run = {
+				add: addCommand,
+				eject: ejectCommand,
+				explain: explainCommand,
+			}[command];
+			return await run(args, {
+				bin,
+				usage,
+				flag,
+				say,
+				warn,
+				report,
+				print: (text) =>
+					reporter({ kind: "line", stream: "out", text, raw: true }),
+				catalogs: catalogOptions,
+				imports: importFlags,
+				application: loadApplication,
+				...(options.confirm ? { confirm: options.confirm } : {}),
+			});
+		}
 		if (command === "client") return await client(args);
 		if (command === "init") return await init(args);
 		if (command === "extract") {

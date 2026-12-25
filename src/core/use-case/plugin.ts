@@ -10,10 +10,12 @@ import { useCaseTargetOf } from "./target";
 import { withScopeContext } from "./tenant";
 import type {
 	AnyUseCasePlugin,
+	FormulaUseCaseOrigin,
 	IUseCasePlugin,
 	UseCaseMaker,
 	UseCaseOriginInfo,
 	UseCasePluginSettings,
+	UseCaseTargetInfo,
 } from "./types/plugin.interface";
 import { type AnyUseCaseClass, useCaseOf } from "./use-case";
 
@@ -21,6 +23,32 @@ import { type AnyUseCaseClass, useCaseOf } from "./use-case";
 const UseCaseOrigin = Symbol("useCaseOrigin");
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** What makes the use case of a formula, by the `make` of its plugin. */
+const formulaMakers = new WeakMap<
+	object,
+	(
+		repository: unknown,
+		options: unknown,
+		formula: FormulaUseCaseOrigin,
+	) => AnyUseCaseClass
+>();
+
+/**
+ * The use case `make`, that of a plugin, gives for `repository` and
+ * `options`, with the formula it comes from as its origin; `undefined` when
+ * `make` is not of a plugin. @internal
+ */
+export function formulaUseCaseOf(
+	make: unknown,
+	repository: AnyRepository,
+	options: Readonly<Record<string, unknown>>,
+	formula: FormulaUseCaseOrigin,
+): AnyUseCaseClass | undefined {
+	return typeof make === "function"
+		? formulaMakers.get(make)?.(repository, options, formula)
+		: undefined;
+}
 
 /** Numbers given to the classes and functions among options, to tell two options apart. */
 const identities = new WeakMap<object, number>();
@@ -85,6 +113,38 @@ export function isVersionedUseCase(UseCase: {
 	);
 }
 
+/** The compilations of the core that `keepWrites` marked, and the classes made of them. */
+const keeping = new WeakSet<object>();
+
+/**
+ * Says that what a use case of the core writes must stand when it refuses the
+ * call: a command with a transaction runs the class made of `made`, and
+ * the one an application binds of that class, outside of it. Each write of it has to be atomic by itself. A class that
+ * extends that one is not marked, since its own writes may count on the
+ * transaction. No option of a plugin, so that none asks for it. @internal
+ */
+export function keepWrites<Made extends object>(made: Made): Made {
+	keeping.add(made);
+	return made;
+}
+
+/** Whether a command runs `UseCase` outside of its transaction. @internal */
+export const keepsWrites = (UseCase: object): boolean => keeping.has(UseCase);
+
+/** What runs once the use case of each target is made. */
+const awaiting = new WeakMap<UseCaseTargetInfo, (() => void)[]>();
+
+/**
+ * Runs `record` once the use case a plugin compiles for `target` is made, and
+ * never when its declaration is refused: what a declaration leaves for the
+ * next ones is then only of use cases that exist. @internal
+ */
+export function onceMade(target: UseCaseTargetInfo, record: () => void): void {
+	const known = awaiting.get(target);
+	if (known) known.push(record);
+	else awaiting.set(target, [record]);
+}
+
 /**
  * A use case that is made for a repository. `settings.compile` gets what is
  * known of the repository and its entity (`UseCaseTargetInfo`) and the
@@ -141,7 +201,11 @@ export function useCasePluginOf<
 
 	const made = new WeakMap<object, Map<string, AnyUseCaseClass>>();
 
-	const make = (repository: unknown, given?: unknown): AnyUseCaseClass => {
+	const make = (
+		repository: unknown,
+		given?: unknown,
+		formula?: FormulaUseCaseOrigin,
+	): AnyUseCaseClass => {
 		if (!isRepository(repository)) {
 			return invalid("it makes a use case for a repository of repositoryOf");
 		}
@@ -157,7 +221,11 @@ export function useCasePluginOf<
 			classes = new Map();
 			made.set(info.state, classes);
 		}
-		const key = keyOf(options);
+		// The class of a formula is not the one written by hand with its options.
+		const key =
+			formula === undefined
+				? keyOf(options)
+				: `${formula.formula}.${formula.useCase} ${keyOf(options)}`;
 		const known = classes.get(key);
 		if (known) return known;
 
@@ -191,10 +259,8 @@ export function useCasePluginOf<
 				},
 			});
 		}
-		const { index, versioned, postOnly, ...settings } = compile(
-			target,
-			options,
-		);
+		const compiled = compile(target, options);
+		const { index, versioned, postOnly, ...settings } = compiled;
 		// Fields of the entity, taken one by one: the blueprint of the input
 		// does not say which the entity declares sensitive.
 		const input = settings.blueprint;
@@ -224,19 +290,26 @@ export function useCasePluginOf<
 				...(index === undefined ? {} : { index }),
 				...(versioned === true ? { versioned } : {}),
 				...(postOnly === true ? { postOnly } : {}),
+				...(formula === undefined ? {} : { formula }),
 			}),
 		});
+		if (keeping.has(compiled)) keeping.add(UseCase);
 		classes.set(key, UseCase);
+		for (const record of awaiting.get(target) ?? []) record();
 		return UseCase;
 	};
 
+	// The formula is no argument of a caller.
+	const called = (repository: unknown, given?: unknown) =>
+		make(repository, given);
+	formulaMakers.set(called, make);
 	const plugin: IUseCasePlugin<Name, Make> = Object.freeze({
 		[Kind]: "use-case-plugin" as const,
 		name,
 		version,
 		...(description === undefined ? {} : { description }),
 		requires,
-		make: make as unknown as Make,
+		make: called as unknown as Make,
 		toJSON: () => ({
 			kind: "use-case-plugin" as const,
 			name,

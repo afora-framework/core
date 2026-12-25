@@ -12,6 +12,7 @@ import { whyNoActions } from "./derive";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
+import { withFormulaIssues } from "./formulas";
 import {
 	entitiesIn,
 	fieldsOfDecl,
@@ -25,6 +26,8 @@ import { checkIdempotency } from "./idempotency";
 import { numericChangeKeysOf } from "./increment";
 import { checkJobs } from "./jobs";
 import { keeperOf } from "./kept-keys";
+import { isManyKind } from "./many-kinds";
+import { checkManyAction } from "./many-step";
 import {
 	checkEnum,
 	checkFile,
@@ -87,8 +90,10 @@ import {
 } from "./spec/types";
 import { checkSubscriptions } from "./subscriptions";
 import { checkTeams } from "./team";
+import { checkRepositoryText, startsWithProblem } from "./text";
+import { uniqueKeysOf } from "./unique-keys";
 import { urlOptionProblem } from "./url-options";
-import { checkException, checkUseCase } from "./use-case";
+import { checkException, checkUseCase, type InlineChecker } from "./use-case";
 import {
 	classFileIssues,
 	classFiles,
@@ -98,6 +103,7 @@ import {
 	useCaseFiles,
 } from "./use-case-files";
 import { checkView, collectionOfDecl } from "./views";
+import { isRangeInput } from "./where-operators";
 
 const TOP_LEVEL_KEYS = [
 	"$schema",
@@ -505,7 +511,7 @@ function checkKeys(
 	const entries = catalog();
 	for (const key of Object.keys(fields)) {
 		const here = [...path, key];
-		if (!isIdentifier(key)) {
+		if (!isIdentifier(key) && !isRangeInput(key, path)) {
 			issues.push(
 				issue(
 					here,
@@ -569,25 +575,6 @@ function keysOf(decl: Decl): string[] {
 		...Object.keys(fields),
 		...pluginKeysOf(decl.spec),
 	];
-}
-
-/** The unique keys of an entity: `id`, `unique`, unique properties and unique keys of plugins. */
-function uniqueKeysOf(decl: Decl, scope: Scope): Set<string> {
-	const unique = new Set<string>(["id"]);
-	if (Array.isArray(decl.spec.unique)) {
-		for (const key of decl.spec.unique)
-			if (typeof key === "string") unique.add(key);
-	}
-	for (const [key, field] of Object.entries(fieldsOfDecl(decl) ?? {})) {
-		if (flagOf(field, "unique", scope)) unique.add(key);
-	}
-	if (Array.isArray(decl.spec.plugins)) {
-		for (const name of decl.spec.plugins) {
-			const plugin = typeof name === "string" ? recordPlugin(name) : undefined;
-			for (const key of plugin?.unique ?? []) unique.add(key);
-		}
-	}
-	return unique;
 }
 
 function checkStringList(
@@ -791,6 +778,7 @@ function checkFieldsOf(
 					"change",
 					"derive",
 					"plugins",
+					"formulas",
 					"events",
 					"id",
 					"versioned",
@@ -845,6 +833,7 @@ function checkRecord(
 	decl: Decl,
 	collection: "records" | "entities",
 	scope: Scope,
+	inline: InlineChecker,
 	issues: SpecIssue[],
 ): void {
 	const owner = decl.kind as "record" | "entity";
@@ -906,13 +895,7 @@ function checkRecord(
 	}
 	const identityKeys = owner === "entity" ? identityKeysOf(decl.spec) : [];
 	if (owner === "entity" && decl.spec.events !== undefined) {
-		checkEntityEvents(
-			decl.name,
-			decl.spec.events,
-			[...path, "events"],
-			scope,
-			issues,
-		);
+		checkEntityEvents(decl, [...path, "events"], scope, inline, issues);
 	}
 
 	if (owner === "entity") {
@@ -1049,10 +1032,12 @@ function checkRecord(
 /**
  * The `indexes` of a repository: `{ name: { where: [keys], orderBy?: key } }`
  * over the keys of `entity` (when it is known), none of them sensitive, with
- * a scalar `orderBy`, and no two the same.
+ * a scalar `orderBy` or a `startsWith` of the `text` of the repository, and no
+ * two the same.
  */
 function checkIndexes(
 	indexes: unknown,
+	text: unknown,
 	path: Path,
 	entity: Decl | undefined,
 	scope: Scope,
@@ -1092,29 +1077,38 @@ function checkIndexes(
 		}
 		if (
 			!isObject(index) ||
-			Object.keys(index).some((key) => key !== "where" && key !== "orderBy") ||
+			Object.keys(index).some(
+				(key) => !["where", "orderBy", "startsWith"].includes(key),
+			) ||
 			!Array.isArray(index.where) ||
-			index.where.length === 0 ||
+			(index.where.length === 0 &&
+				index.orderBy === undefined &&
+				index.startsWith === undefined) ||
 			index.where.some((key) => typeof key !== "string") ||
-			(index.orderBy !== undefined && typeof index.orderBy !== "string")
+			(index.orderBy !== undefined && typeof index.orderBy !== "string") ||
+			(index.startsWith !== undefined && typeof index.startsWith !== "string")
 		) {
 			issues.push(
 				issue(
 					here,
 					"invalid_index",
-					'Expected { "where": [keys], "orderBy"?: key }, with at least one key.',
+					'Expected { "where": [keys], "orderBy"?: key, "startsWith"?: key }, with a key in where, an orderBy or a startsWith.',
 				),
 			);
 			continue;
 		}
 		const where = index.where as string[];
 		const orderBy = index.orderBy as string | undefined;
+		const startsWith = index.startsWith as string | undefined;
 		let valid = true;
 		const named: [Path, string][] = [
 			...where.map((key, at): [Path, string] => [[...here, "where", at], key]),
 			...(orderBy === undefined
 				? []
 				: [[[...here, "orderBy"], orderBy] as [Path, string]]),
+			...(startsWith === undefined
+				? []
+				: [[[...here, "startsWith"], startsWith] as [Path, string]]),
 		];
 		for (const [at, key] of named) {
 			if (keys && !keys.has(key)) {
@@ -1158,8 +1152,17 @@ function checkIndexes(
 			);
 			valid = false;
 		}
+		const searched = startsWithProblem(index, text);
+		if (valid && searched !== undefined) {
+			issues.push(issue([...here, "startsWith"], "invalid_index", searched));
+			valid = false;
+		}
 		if (!valid) continue;
-		const signature = JSON.stringify([[...where].sort(), orderBy ?? null]);
+		const signature = JSON.stringify([
+			[...where].sort(),
+			orderBy ?? null,
+			startsWith ?? null,
+		]);
 		const other = seen.get(signature);
 		if (other !== undefined) {
 			issues.push(
@@ -1192,6 +1195,7 @@ function checkRepository(
 				"deletion",
 				"relations",
 				"environments",
+				"text",
 				"indexes",
 				"scans",
 				"parents",
@@ -1202,7 +1206,7 @@ function checkRepository(
 				issue(
 					[...path, key],
 					"unknown_key",
-					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, indexes, scans, parents, scope.`,
+					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, text, indexes, scans, parents, scope.`,
 					{
 						name: key,
 						among: [
@@ -1212,6 +1216,7 @@ function checkRepository(
 							"deletion",
 							"relations",
 							"environments",
+							"text",
 							"indexes",
 							"scans",
 							"parents",
@@ -1260,8 +1265,17 @@ function checkRepository(
 	}
 	const target =
 		typeof spec.entity === "string" ? scope.decls.get(spec.entity) : undefined;
+	checkRepositoryText(
+		spec.text,
+		[...path, "text"],
+		target?.kind === "entity" ? target : undefined,
+		target?.kind === "entity" ? keysOf(target) : [],
+		scope,
+		issues,
+	);
 	checkIndexes(
 		spec.indexes,
+		spec.text,
 		[...path, "indexes"],
 		target?.kind === "entity" ? target : undefined,
 		scope,
@@ -1325,6 +1339,10 @@ function checkRepository(
 						'"restore" needs "deletion": "soft" on the repository.',
 					),
 				);
+				continue;
+			}
+			if (isManyKind(action)) {
+				checkManyAction(action, decl, target, scope, here, issues);
 				continue;
 			}
 			if (action === "patch") {
@@ -1656,9 +1674,10 @@ export function issuesOfComplete(
 			),
 		);
 	}
+	const all = withFormulaIssues(spec, issues);
 	return complete.derived.length === 0
-		? issues
-		: issuesOnRaw(issues, complete).sort(byPathThenCode);
+		? all
+		: issuesOnRaw(all, complete).sort(byPathThenCode);
 }
 
 /** Stable output: by path, then code. */
@@ -1812,10 +1831,10 @@ function check(
 				checkFieldsOf(decl, "blueprints", "blueprint", scope, issues);
 				break;
 			case "record":
-				checkRecord(decl, "records", scope, issues);
+				checkRecord(decl, "records", scope, checkInline, issues);
 				break;
 			case "entity":
-				checkRecord(decl, "entities", scope, issues);
+				checkRecord(decl, "entities", scope, checkInline, issues);
 				break;
 			case "environment":
 				checkFieldsOf(decl, "environments", "environment", scope, issues);

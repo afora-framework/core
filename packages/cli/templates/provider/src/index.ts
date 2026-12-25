@@ -6,9 +6,9 @@ import {
 } from "@afora/core";
 import {
 	type IRepositoryProvider,
-	matchesQuery,
 	type RepositoryContext,
 	type RepositoryData,
+	rowMatcherOf,
 	sameValue,
 	selectRows,
 } from "@afora/core/adapters";
@@ -37,7 +37,7 @@ const idOf = (row: RepositoryData) => row.id as IdValue;
  * any logic. Replace each method with a call to your store, and keep
  * `bun test` green. The rules of a query (`where`, `orderBy`, `after`,
  * `offset`, `limit`, deleted and expired rows) are `selectRows` and
- * `matchesQuery`: a store that cannot filter by itself reads its rows and
+ * `rowMatcherOf`: a store that cannot filter by itself reads its rows and
  * leaves the rest to them.
  */
 export function aforaTemplateProvider(
@@ -87,17 +87,34 @@ export function aforaTemplateProvider(
 				// groups of a capability only when it is declared here: declare one
 				// once your store supports it (keyset, versioning, atomic, expiry,
 				// transactions, generatedIds).
-				capabilities: {},
+				capabilities: {
+					operators: [
+						"gt",
+						"gte",
+						"lt",
+						"lte",
+						"not",
+						"or",
+						"startsWith",
+						"contains",
+					],
+				},
 				findOne: async (context, query = {}) => {
 					const [first] = selectRows(
 						rowsOf(context),
 						{ ...query, limit: Math.min(query.limit ?? 1, 1) },
 						context.expiry?.key,
+						context.entity,
 					);
 					return first === undefined ? undefined : copy(first);
 				},
 				findMany: async (context, query = {}) =>
-					selectRows(rowsOf(context), query, context.expiry?.key).map(copy),
+					selectRows(
+						rowsOf(context),
+						query,
+						context.expiry?.key,
+						context.entity,
+					).map(copy),
 				insert: async (context, data) => {
 					const table = tableOf(context);
 					if (table.has(idOf(data)))
@@ -126,9 +143,7 @@ export function aforaTemplateProvider(
 						});
 				},
 				count: async (context, query = {}) =>
-					rowsOf(context).filter((row) =>
-						matchesQuery(row, query, context.expiry?.key),
-					).length,
+					rowsOf(context).filter(rowMatcherOf(context, query)).length,
 			};
 		},
 	});

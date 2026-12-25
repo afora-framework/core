@@ -59,6 +59,7 @@ import {
 import { parseField } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
+import { keyReaderFor } from "../repository/conditions";
 import { keepConflictFrame } from "../repository/current";
 import {
 	InvalidRepositoryDeclaration,
@@ -66,7 +67,9 @@ import {
 	TenantMismatch,
 } from "../repository/exceptions";
 import { keepIncludeView } from "../repository/include";
+import { keepKeyReader } from "../repository/key-reader";
 import { isHeld } from "../repository/lock";
+import { MANY_ACTIONS } from "../repository/many";
 import { AbstractRepository, isRepository } from "../repository/repository";
 import {
 	actionGetters,
@@ -623,6 +626,7 @@ const WRITES = new Set([
 	"restore",
 	"increment",
 	"patch",
+	...Object.keys(MANY_ACTIONS),
 ]);
 
 /**
@@ -795,12 +799,14 @@ function scopedRepositoriesOf(owner: object): readonly RepositoryState[] {
 /**
  * Throws `TenantMismatch` when `entity`, kept with an event, is not of the
  * tenant of the call: what the event starts would run in another one.
- * `collector` is the repository whose call collected it, when one did.
+ * `collector` is the repository whose call collected it, when one did, and
+ * `values` what is checked: the entity now, unless given.
  */
 function assertEventTenant(
 	entity: object,
 	state: ExecutionState,
 	collector: RepositoryState | undefined,
+	values: object = entity,
 ): void {
 	// The repository that collected it, else the last one that wrote it: an
 	// unscoped repository of its class says no tenant.
@@ -816,7 +822,7 @@ function assertEventTenant(
 			assertTenant(
 				repository.name,
 				tenantOf(repository, repositoryScopeOf(state)),
-				entity as RepositoryData,
+				values as RepositoryData,
 			);
 		} catch (error) {
 			if (!(error instanceof TenantMismatch)) throw error;
@@ -845,9 +851,10 @@ function takeEvents(
 	const pulled = entity.pullEvents();
 	const stores = state.scope?.storesEvent;
 	if (stores !== undefined) {
-		keepEventStates(pulled, stores, (raised) =>
-			assertEventTenant(raised, state, collector),
-		);
+		keepEventStates(pulled, stores, (raised, emitted) => {
+			assertEventTenant(raised, state, collector);
+			if (emitted) assertEventTenant(raised, state, collector, emitted);
+		});
 	}
 	state.events.push(...pulled);
 }
@@ -1070,6 +1077,7 @@ function bindRepository(
 	const repositoryName = recordNameOf(Entity);
 	const declared = findState(repository);
 	const bound: Record<string, unknown> = Object.create(null);
+	keepKeyReader(bound, keyReaderFor(Entity));
 	// What the methods of the repository get as `this`: the bound methods, and the
 	// repository for the rest, as the receiver, so that its getters see the view.
 	const view = writingThrough(repository, (key, receiver) => {

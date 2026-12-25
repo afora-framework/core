@@ -283,6 +283,7 @@ export function deliveryContract(
 				{
 					id,
 					kind: "publish",
+					queue: "events",
 					target: "realtime",
 					payload: { topic: "posts", event: { name: "created" } },
 					attempt: 1,

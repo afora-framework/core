@@ -6,6 +6,10 @@ import {
 	RESERVED_RECORD_KEYS,
 	stageKindOf,
 } from "@afora/core/adapters";
+import {
+	type FormulaRequirements,
+	StdFormulas,
+} from "@afora/core/experimental";
 import { ENSURE_KINDS, type EnsureKindInfo } from "./ensure-kinds";
 
 /** The key a versioned entity adds to its identity. */
@@ -92,6 +96,21 @@ export interface RecordPluginInfo {
 	readonly members: readonly string[];
 }
 
+/** A formula: what it gives an entity. @experimental */
+export interface FormulaInfo {
+	readonly name: string;
+	readonly version: string;
+	readonly description?: string;
+	/** The record plugins it applies. */
+	readonly plugins: readonly string[];
+	/** The options it takes. */
+	readonly options: readonly string[];
+	/** What the entity must have; present only when it asks for something. */
+	readonly requires?: FormulaRequirements;
+	/** Why it uses each sensitive key it does; present only when it uses some. */
+	readonly sensitive?: Readonly<Record<string, string>>;
+}
+
 /** A standard use case: what its repository and its entity must have. */
 export interface GenericUseCaseInfo {
 	readonly name: string;
@@ -134,6 +153,8 @@ export interface Catalog {
 	readonly properties: readonly StdPropertyInfo[];
 	readonly factories: readonly FactoryInfo[];
 	readonly recordPlugins: readonly RecordPluginInfo[];
+	/** What an entity lists in `formulas`. @experimental */
+	readonly formulas: readonly FormulaInfo[];
 	/** Keys no record or entity may declare. */
 	readonly reservedRecordKeys: readonly string[];
 	/** Keys no entity may declare, besides the reserved record keys. */
@@ -282,6 +303,19 @@ function build(): Catalog {
 				members: rest.members,
 			};
 		}),
+		formulas: StdFormulas.list.map((formula) => ({
+			name: formula.name,
+			version: formula.version,
+			...(formula.description === undefined
+				? {}
+				: { description: formula.description }),
+			plugins: formula.plugins.map((plugin) => plugin.name),
+			options: Object.keys(formula.options),
+			...(formula.requires === undefined ? {} : { requires: formula.requires }),
+			...(formula.sensitive === undefined
+				? {}
+				: { sensitive: formula.sensitive }),
+		})),
 		reservedRecordKeys: [...RESERVED_RECORD_KEYS],
 		reservedEntityKeys: [...RESERVED_ENTITY_KEYS],
 		identityKeys: [...ENTITY_IDENTITY_KEYS],
@@ -362,8 +396,24 @@ const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 		rule: 'Stores keys of its "change" in one atomic write, with no read: patch(id, { usedAt }, { where? }) gives the entity as stored, or undefined when none matched. null clears an optional key; where takes equality, { in }, or null for no value. Not for an entity with onSet or a constructor.',
 	},
 	{
+		action: "patchMany",
+		rule: "Patches every row that matches, all or none: patchMany({ where, set, limit }) gives { count }. Past limit none is written. Not with onUpdate events, nor on dynamodb.",
+	},
+	{
+		action: "incrementMany",
+		rule: "The same, with by in place of set.",
+	},
+	{
+		action: "deleteMany",
+		rule: "The same, with no set. Not with onDelete events, nor for a parent.",
+	},
+	{
 		action: "count",
 		rule: "Counts the entities; takes an optional query to count only the matching ones.",
+	},
+	{
+		action: "aggregate",
+		rule: 'Counts and adds up by group: aggregate({ where?, by?: ["status", { key: "paidAt", every: "day", zone? }, { currency: "total" }], give: { n: "count", revenue: { sum: "total" } } }) gives a row per group (also avg, min, max, countDistinct). Not on dynamodb.',
 	},
 	{
 		action: "findMany",
@@ -435,9 +485,24 @@ const GENERIC_IDS: Readonly<
 	changePassword: BY_ID,
 	refresh: NO_IDS,
 	logout: NO_IDS,
+	sessionList: { input: [], response: ["items[].id"] },
+	sessionRevoke: { input: ["id"], response: [] },
+	sessionRevokeAll: NO_IDS,
+	loginVerify: MAKES,
+	totpStart: { input: ["id"], response: [] },
+	totpConfirm: { input: ["id"], response: [] },
+	totpStop: { input: ["id"], response: [] },
+	totpRecovery: { input: ["id"], response: [] },
 	emailLinkStart: NO_IDS,
 	emailLinkSend: NO_IDS,
 	emailLinkFinish: MAKES,
+	passwordResetStart: NO_IDS,
+	passwordResetSend: NO_IDS,
+	passwordResetFinish: NO_IDS,
+	emailVerifyStart: NO_IDS,
+	emailVerifySend: NO_IDS,
+	emailVerifyFinish: NO_IDS,
+	changeEmail: { input: ["id"], response: [] },
 	apiKeyCreate: MAKES,
 	apiKeyRevoke: BY_ID,
 	teamCreate: MAKES,
@@ -464,7 +529,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		...GENERIC_HOOKS,
 	],
 	get: ["as", "owner"],
-	list: ["owner", "where", "orderBy", "maxLimit"],
+	list: ["owner", "where", "filter", "search", "orderBy", "maxLimit"],
 	update: ["as", "owner", ...GENERIC_HOOKS],
 	delete: ["as", "owner", ...GENERIC_HOOKS],
 	restore: ["as", "owner", ...GENERIC_HOOKS],
@@ -481,12 +546,36 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"values",
 		"relations",
 		"takesTokenKeys",
+		"verify",
 		...GENERIC_HOOKS,
 	],
-	login: ["as", "token", "sessions", "attempts"],
-	changePassword: ["as", "owner", "token", ...GENERIC_HOOKS],
+	login: [
+		"as",
+		"token",
+		"sessions",
+		"device",
+		"attempts",
+		"verified",
+		"factors",
+	],
+	changePassword: [
+		"as",
+		"owner",
+		"token",
+		"sessions",
+		"attempts",
+		...GENERIC_HOOKS,
+	],
 	refresh: ["token", "sessions"],
 	logout: ["owner", "token", "sessions"],
+	sessionList: ["owner"],
+	sessionRevoke: ["owner"],
+	sessionRevokeAll: ["owner"],
+	loginVerify: ["as", "token", "sessions", "device", "factors", "attempts"],
+	totpStart: ["factors", "attempts", "owner", "issuer"],
+	totpConfirm: ["factors", "attempts", "owner"],
+	totpStop: ["factors", "attempts", "owner"],
+	totpRecovery: ["factors", "attempts", "owner"],
 	emailLinkStart: [
 		"job",
 		"expiresIn",
@@ -505,7 +594,56 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"signUp",
 		"verified",
 	],
-	emailLinkFinish: ["as", "links", "token", "sessions", "create", "verified"],
+	emailLinkFinish: [
+		"as",
+		"links",
+		"token",
+		"sessions",
+		"device",
+		"create",
+		"verified",
+		"factors",
+	],
+	passwordResetStart: [
+		"job",
+		"expiresIn",
+		"attempts",
+		"before",
+		"dependencies",
+		"throws",
+	],
+	passwordResetSend: [
+		"links",
+		"mail",
+		"url",
+		"from",
+		"subject",
+		"text",
+		"noticeSubject",
+		"noticeText",
+	],
+	passwordResetFinish: ["links", "token", "sessions", "job"],
+	emailVerifyStart: [
+		"job",
+		"expiresIn",
+		"attempts",
+		"before",
+		"dependencies",
+		"throws",
+	],
+	emailVerifySend: [
+		"links",
+		"mail",
+		"url",
+		"code",
+		"from",
+		"subject",
+		"text",
+		"noticeSubject",
+		"noticeText",
+	],
+	emailVerifyFinish: ["links", "code", "attempts"],
+	changeEmail: ["job", "expiresIn", "attempts", "owner"],
 	apiKeyCreate: [
 		"as",
 		"owner",
@@ -588,6 +726,24 @@ export function numericPluginChangeKeys(
 	});
 }
 
+/** The keys the Std record plugin `name` adds that every row must have. */
+export function requiredPluginKeys(name: string): readonly string[] {
+	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	if (!plugin) return [];
+	const { blueprint } = plugin.record as unknown as {
+		readonly blueprint: {
+			safeParse(value: unknown): {
+				readonly issues?: readonly { readonly path?: readonly unknown[] }[];
+			};
+		};
+	};
+	// Of nothing at all, what is refused is what is missing.
+	const { issues = [] } = blueprint.safeParse({});
+	return plugin.keys.filter((key) =>
+		issues.some(({ path }) => path?.[0] === key),
+	);
+}
+
 /**
  * The keys the Std record plugin `name` adds that always hold one text or
  * number (the `ownerId` of `ownable`), which can scope a repository.
@@ -619,6 +775,7 @@ export function scalarPluginKeys(name: string): readonly string[] {
 
 /** The keys each Std record plugin fills from the others when they are left out, as the core has it. */
 const DERIVED: Readonly<Record<string, readonly string[]>> = {
+	accountLink: ["slot"],
 	teamInvitation: ["invitation"],
 	teamMember: ["membership"],
 };

@@ -55,7 +55,7 @@ type UnknownKeys<Include, Repository> = Include extends {
 			readonly where: {
 				readonly [Key in Exclude<
 					keyof Where,
-					EntityKeyOf<EntityOfRepository<Repository>>
+					EntityKeyOf<EntityOfRepository<Repository>> | "or"
 				>]: never;
 			};
 		}

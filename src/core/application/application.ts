@@ -33,6 +33,7 @@ import {
 	emittedEventsOf,
 	eventHasHandler,
 	lifecycleEventsOf,
+	payloadOfEvent,
 } from "../entity/event";
 import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import type { IdStrategy } from "../entity/types/id.interface";
@@ -50,6 +51,7 @@ import {
 	bindPublishers,
 	isEventPublisher,
 	type Publishers,
+	publishersOver,
 } from "../event-policy/publishers";
 import type { IEventPublisher } from "../event-policy/types/event-policy.interface";
 import {
@@ -58,6 +60,25 @@ import {
 	isDeclaredException,
 } from "../exception/exception";
 import { isExportedException } from "../exception/exported";
+import {
+	checkFormulaDeclarations,
+	formulaOfDeclaration,
+	formulaViewsOf,
+	setFormulaDeclarations,
+	withFormulaDeclarations,
+} from "../formula/application";
+import { formulaOfEvent, formulaPlanOf, formulasOf } from "../formula/entity";
+import { FormulaConflict } from "../formula/exceptions";
+import { indexOriginsOf } from "../formula/indexes";
+import {
+	formulaAddingTo,
+	resourceBatchesOf,
+	servedAs,
+} from "../formula/resource";
+import type {
+	FormulaDescriptor,
+	FormulaOrigin,
+} from "../formula/types/formula.interface";
 import { memoryCounter } from "../limits/counter";
 import {
 	ApplicationLoggerKey,
@@ -82,7 +103,10 @@ import { type PropertyLineage, propertyLineageOf } from "../property/lineage";
 import { derivedKeysOf } from "../record/derived-keys";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
 import { pluginsOf } from "../record/plugin";
-import { RepositoryDeleteRestricted } from "../repository/exceptions";
+import {
+	RepositoryDeleteRestricted,
+	RepositoryLimitExceeded,
+} from "../repository/exceptions";
 import { providerDescriptionOf } from "../repository/provider";
 import {
 	assertGeneratedIds,
@@ -129,7 +153,17 @@ import {
 	type ITracer,
 } from "../tracing/tracing";
 import { useCaseLimitsOf } from "../use-case/limits";
-import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
+import {
+	isVersionedUseCase,
+	keepsWrites,
+	keepWrites,
+	useCaseOriginOf,
+} from "../use-case/plugin";
+import {
+	asksReadiness,
+	probeOf,
+	setReadinessProbe,
+} from "../use-case/readiness";
 import { responsePropertiesOf } from "../use-case/response";
 import {
 	type ApplicationReplacements,
@@ -145,6 +179,7 @@ import {
 import { describeSteps } from "../use-case/steps/describe";
 import { boundIncludeRefusal, includesOf } from "../use-case/steps/includes";
 import { locksOf } from "../use-case/steps/locks";
+import { manyKindOf } from "../use-case/steps/many";
 import { everyStep, exceptionsOf } from "../use-case/steps/nested";
 import { interpretedStepsOf } from "../use-case/steps/run";
 import { viewsIn } from "../use-case/steps/views";
@@ -219,6 +254,7 @@ import {
 	isLogFactory,
 	isProviderFactory,
 	type LogFactory,
+	pingProvider,
 	releaseProvider,
 	startDeferred,
 } from "./start";
@@ -238,6 +274,8 @@ import type {
 	ApplicationContext,
 	ApplicationDescription,
 	ApplicationSettings,
+	CommandDescription,
+	EventPayloadDescription,
 	FieldDescription,
 	FieldsDescription,
 	IApplication,
@@ -273,6 +311,9 @@ const KEYS = [
 	"outputs",
 	"exceptions",
 ] as const satisfies readonly ApplicationCollectionKey[];
+
+/** How long the result of a readiness check is kept. */
+const READINESS_KEPT_MS = 1000;
 
 /** One registered declaration. */
 interface Entry {
@@ -730,6 +771,23 @@ function resolve(
 		byKey.set(entry.key, entry);
 	};
 	const conflict = (reason: string, first: Entry, second: Entry): never => {
+		const formula = [second, first].find(
+			({ collection, value }) =>
+				collection === "useCases" &&
+				useCaseOriginOf(value)?.formula !== undefined,
+		);
+		if (formula !== undefined) {
+			const other = formula === second ? first : second;
+			throw new FormulaConflict({
+				source,
+				details: {
+					formula: useCaseOriginOf(formula.value)?.formula?.formula as string,
+					part: KIND_OF[formula.collection],
+					name: formula.name,
+					owner: `"${other.from}"`,
+				},
+			});
+		}
 		throw new ApplicationConflict({
 			source,
 			details: {
@@ -795,6 +853,35 @@ function resolve(
 				name,
 				value,
 				key: keyOf(collection, value),
+				from: source,
+			});
+		}
+	}
+	for (const entity of [...registry.entities.values()]) {
+		if (entity.from !== source) continue;
+		for (const { name, view, origin } of formulaViewsOf(entity)) {
+			if (registry.blueprints.has(name)) {
+				throw new FormulaConflict({
+					source,
+					details: {
+						formula: origin.formula,
+						part: "view",
+						name,
+						owner: "the application, or another formula,",
+					},
+				});
+			}
+			if (!isBlueprint(view)) {
+				invalid(
+					source,
+					`The view "${name}" of the formula "${origin.formula}" is not a blueprint.`,
+				);
+			}
+			add({
+				collection: "blueprints",
+				name,
+				value: view,
+				key: keyOf("blueprints", view),
 				from: source,
 			});
 		}
@@ -960,6 +1047,14 @@ function validateViews(source: string, registry: Registry): void {
 	}
 }
 
+/** `{ origin }` for what a formula declares, else nothing. */
+function originOfDeclaration(declaration: unknown): {
+	readonly origin?: FormulaOrigin;
+} {
+	const origin = formulaOfDeclaration(declaration);
+	return origin === undefined ? {} : { origin };
+}
+
 /** `{ view }` for the blueprint of a view, else nothing. */
 function describedView(
 	blueprint: unknown,
@@ -1036,6 +1131,12 @@ const reachesCounted = (UseCase: AnyUseCaseClass): boolean =>
 	countsCalls(UseCase) ||
 	Object.values(UseCase.dependencies).some(
 		(dependency) => isUseCaseClass(dependency) && reachesCounted(dependency),
+	);
+
+const reachesReadiness = (UseCase: AnyUseCaseClass): boolean =>
+	asksReadiness(UseCase) ||
+	Object.values(UseCase.dependencies).some(
+		(dependency) => isUseCaseClass(dependency) && reachesReadiness(dependency),
 	);
 
 /** Checks the use cases of the resolved set: dependencies, records and errors. */
@@ -1355,6 +1456,47 @@ function deriveDescriptionOf(
 	};
 }
 
+/**
+ * `{ payload }` of the event of `entity` declared with one, else nothing. The
+ * events of an entity may be declared after the application, so what a payload
+ * holds is only checked here.
+ */
+function payloadDescriptionOf(
+	event: EventDefinition,
+	entity: string,
+	scope: Scope,
+): { readonly payload?: EventPayloadDescription } {
+	const payload = payloadOfEvent(event);
+	if (payload === undefined) return {};
+	const { blueprint, from } = payload;
+	for (const record of recordsIn(blueprint.properties)) {
+		if (scope.records.has(record) || scope.entities.has(record)) continue;
+		throw new UnregisteredApplicationReference({
+			source: entity,
+			details: {
+				holder: `the payload of the event "${event.name}" of entity "${entity}"`,
+				reference: `${isEntityClass(record) ? "entity" : "record"} "${recordNameOf(record)}"`,
+			},
+		});
+	}
+	const named =
+		typeof from === "function"
+			? []
+			: Object.entries(from).filter(([key, source]) => key !== source);
+	const ref = scope.blueprints.get(blueprintKeyOf(blueprint));
+	return {
+		payload: {
+			...(ref === undefined ? {} : { ref }),
+			fields: fieldsDescriptionOf(blueprint.properties, scope),
+			...(typeof from === "function"
+				? { from: "opaque" as const }
+				: named.length === 0
+					? {}
+					: { from: Object.fromEntries(named) }),
+		},
+	};
+}
+
 function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 	const Record = entry.value as {
 		readonly blueprint: AnyBlueprint;
@@ -1364,7 +1506,14 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 			readonly change: readonly string[];
 		};
 	};
-	const plugins = pluginsOf(Record).map((plugin) => plugin.toJSON());
+	const formulas =
+		entry.collection === "entities" ? formulaPlanOf(Record) : undefined;
+	const plugins = pluginsOf(Record).map((plugin) => {
+		const origin = formulas?.plugins[plugin.name];
+		return origin === undefined
+			? plugin.toJSON()
+			: { ...plugin.toJSON(), origin };
+	});
 	const skip = new Set<string>(plugins.flatMap((plugin) => plugin.keys));
 	const settings =
 		entry.collection === "entities"
@@ -1390,10 +1539,15 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 		entry.collection === "entities" ? lifecycleEventsOf(Record) : {};
 	const emitted =
 		entry.collection === "entities" ? emittedEventsOf(Record) : [];
-	const describedEvent = (event: EventDefinition) => ({
-		name: event.name,
-		handler: eventHasHandler(event),
-	});
+	const describedEvent = (event: EventDefinition) => {
+		const origin = formulaOfEvent(event);
+		return {
+			name: event.name,
+			handler: eventHasHandler(event),
+			...payloadDescriptionOf(event, entry.name, scope),
+			...(origin === undefined ? {} : { origin }),
+		};
+	};
 	const events = {
 		...Object.fromEntries(
 			Object.entries(lifecycle).map(([cycle, list]) => [
@@ -1428,6 +1582,22 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 			: {}),
 		...(declaresOwnMembers(Record) ? { implementation: "class" as const } : {}),
 	};
+}
+
+/** The indexes of a repository, each with the formula it comes from, if one. */
+function describedIndexes({
+	entity,
+	indexes,
+}: RepositoryInspection): ApplicationDescription["repositories"][string]["indexes"] {
+	const origins = indexOriginsOf(entity);
+	return origins.size === 0
+		? indexes
+		: Object.fromEntries(
+				Object.entries(indexes).map(([name, index]) => {
+					const origin = origins.get(name);
+					return [name, origin === undefined ? index : { ...index, origin }];
+				}),
+			);
 }
 
 /** What `describe` gives of what an application replaces: each key, opaque. */
@@ -1547,6 +1717,68 @@ function describeRegistry(
 		}
 		return value;
 	};
+	/** What the entity lists in `formulas`, with the classes among the options by name. */
+	const describeFormulas = (
+		entity: unknown,
+	): { formulas?: readonly FormulaDescriptor[] } => {
+		const formulas = formulasOf(entity);
+		return formulas.length === 0
+			? {}
+			: { formulas: describeOption(formulas) as readonly FormulaDescriptor[] };
+	};
+	/** The formula a use case comes from, or that added options to it. */
+	const originOf = (UseCase: AnyUseCaseClass): { origin?: FormulaOrigin } => {
+		const formula =
+			useCaseOriginOf(UseCase)?.formula ?? formulaAddingTo(UseCase);
+		if (formula === undefined) return {};
+		const { formula: name, version, option } = formula;
+		return {
+			origin: {
+				formula: name,
+				version,
+				...(option === undefined ? {} : { option }),
+			},
+		};
+	};
+	/** The resources of a command over entities with formulas, by repository. */
+	const describeResources = (
+		command: AnyCommand,
+	): { resources?: NonNullable<CommandDescription["resources"]> } => {
+		const batches = resourceBatchesOf(command);
+		return batches.length === 0
+			? {}
+			: {
+					resources: Object.fromEntries(
+						batches.map((batch) => {
+							const { repository, path, actions, access, made } = batch;
+							const operationOf = (operation: string) =>
+								servedAs(command.useCases, batch, operation);
+							const names = Object.fromEntries(
+								Object.keys(made).flatMap((operation) => {
+									const name = operationOf(operation);
+									return name === undefined || name === operation
+										? []
+										: [[operation, name]];
+								}),
+							);
+							return [
+								repositories.get(
+									(inspectRepository(repository) as RepositoryInspection).state,
+								) as string,
+								{
+									path,
+									// One written by hand over it is not of the resource.
+									actions: actions.filter(
+										(action) => operationOf(action) !== undefined,
+									),
+									...(access === undefined ? {} : { access }),
+									...(Object.keys(names).length === 0 ? {} : { names }),
+								},
+							];
+						}),
+					),
+				};
+	};
 	const describeGeneric = (
 		UseCase: AnyUseCaseClass,
 	): { generic?: NonNullable<UseCaseDescription["generic"]> } => {
@@ -1569,6 +1801,12 @@ function describeRegistry(
 				...(origin.index === undefined ? {} : { index: origin.index }),
 			},
 		};
+	};
+	const describeProbe = (
+		UseCase: AnyUseCaseClass,
+	): { probe?: NonNullable<UseCaseDescription["probe"]> } => {
+		const probe = probeOf(UseCase);
+		return probe === undefined ? {} : { probe: { ...probe } };
 	};
 	// The names of the registered blueprints a use case or command is typed with.
 	const refsOf = (
@@ -1691,9 +1929,13 @@ function describeRegistry(
 				scope,
 			),
 			...describedView(entry.value, scope),
+			...originOfDeclaration(entry.value),
 		})),
 		records: each("records", (entry) => recordDescriptionOf(entry, scope)),
-		entities: each("entities", (entry) => recordDescriptionOf(entry, scope)),
+		entities: each("entities", (entry) => ({
+			...recordDescriptionOf(entry, scope),
+			...describeFormulas(entry.value),
+		})),
 		environments: each("environments", (entry) => ({
 			from: entry.from,
 			fields: fieldsDescriptionOf(
@@ -1708,7 +1950,8 @@ function describeRegistry(
 				entity: scope.entities.get(info.entity) as string,
 				actions: info.actions,
 				deletion: info.deletion,
-				indexes: info.indexes,
+				indexes: describedIndexes(info),
+				...(info.text.length === 0 ? {} : { text: info.text }),
 				scans: info.scans,
 				relations: info.relations.map(
 					(relation) => repositories.get(relation) as string,
@@ -1820,6 +2063,8 @@ function describeRegistry(
 				),
 				implementation: describeImplementation(UseCase),
 				...describeGeneric(UseCase),
+				...describeProbe(UseCase),
+				...originOf(UseCase),
 			};
 		}),
 		commands: each("commands", (entry) => {
@@ -1843,6 +2088,7 @@ function describeRegistry(
 						{ ref: useCaseRefs.get(UseCase) as string },
 					]),
 				),
+				...describeResources(command),
 				transaction: command.transaction,
 				...(command.environments.length === 0
 					? {}
@@ -2206,17 +2452,17 @@ export function applicationOf<
 		extended.map((application) => runtimeSettings.get(application)),
 		settings.runtime,
 	);
-	const { publishers, origins } = publishersOf(
+	const { publishers: givenPublishers, origins } = publishersOf(
 		name,
 		settings.publishers,
 		extended,
 	);
-	const hasPublishers = Object.keys(publishers).length > 0;
+	const hasPublishers = Object.keys(givenPublishers).length > 0;
 	for (const entry of registry.commands.values()) {
 		for (const key of eventPolicyPublishersOf(
 			(entry.value as AnyCommand).events,
 		)) {
-			if (!Object.hasOwn(publishers, key)) {
+			if (!Object.hasOwn(givenPublishers, key)) {
 				throw new UnregisteredApplicationReference({
 					source: name,
 					details: {
@@ -2233,9 +2479,27 @@ export function applicationOf<
 		extended,
 		registry.repositories.values(),
 	);
+	const entities = [...registry.entities.values()];
+	const formulaSubscriptions = withFormulaDeclarations(
+		name,
+		"subscription",
+		settings.subscriptions,
+		entities,
+		[...registry.commands.values()],
+		extended,
+	);
+	const formulaJobs = withFormulaDeclarations(
+		name,
+		"job",
+		settings.jobs,
+		entities,
+		[...registry.commands.values()],
+		extended,
+	);
+	const formulaParts = [formulaSubscriptions.parts, formulaJobs.parts];
 	const subscriptions = applicationSubscriptionsOf(
 		name,
-		settings.subscriptions,
+		formulaSubscriptions.declared,
 		extended,
 		{
 			entities: registry.entities,
@@ -2251,7 +2515,7 @@ export function applicationOf<
 	);
 	const jobs = jobsOf({
 		source: name,
-		jobs: settings.jobs,
+		jobs: formulaJobs.declared,
 		queues: settings.queues,
 		delivery,
 		extended,
@@ -2325,7 +2589,15 @@ export function applicationOf<
 				[CountingApplicationKey]: name,
 			})
 		: undefined;
+	// A readiness check gets the providers of the application that binds it.
+	const needsReadiness = [
+		...[...registry.useCases.values()].map(({ value }) => value),
+		...[...registry.commands.values()].flatMap(({ value }) =>
+			Object.values((value as AnyCommand).useCases),
+		),
+	].some((UseCase) => reachesReadiness(UseCase as AnyUseCaseClass));
 	const rebinds =
+		needsReadiness ||
 		bindsProviders ||
 		hasParents ||
 		logger !== undefined ||
@@ -2415,6 +2687,14 @@ export function applicationOf<
 			);
 		}
 	}
+	const publishers = publishersOver(
+		givenPublishers,
+		(repository) =>
+			(bound.get(repository) ??
+				boundByState.get(repositoryDeclarationOf(repository) ?? repository)) as
+				| object
+				| undefined,
+	);
 	// A test application may give one provider to repositories that had two.
 	if (test === undefined) {
 		assertSharedCounters(
@@ -2444,6 +2724,15 @@ export function applicationOf<
 			}
 		}
 		for (const [declaration, list] of children) {
+			const { actions } = declaration as {
+				readonly actions: readonly string[];
+			};
+			if (actions.includes("deleteMany")) {
+				invalid(
+					name,
+					`"deleteMany" of ${recordNameOf(declaration)} does not reach the children of what it deletes, and other repositories name it in parents: read them with findMany and delete each.`,
+				);
+			}
 			setRepositoryChildren(boundByState.get(declaration) as object, list);
 		}
 	}
@@ -2492,6 +2781,57 @@ export function applicationOf<
 			? undefined
 			: schedulerOf(schedules, runner, runtime);
 
+	// What a readiness check asks: the default provider, those of
+	// `providersOf`, then those only a repository declares, each by name.
+	const ask = async (timeoutMs: number): Promise<readonly string[]> => {
+		const asked = new Map<IRepositoryProvider, string>();
+		if (provider !== undefined) {
+			asked.set(
+				provider,
+				defaultSlot === undefined ? "default" : slotEntry(defaultSlot).key,
+			);
+		}
+		for (const [key, { instance }] of named) {
+			if (!asked.has(instance)) asked.set(instance, key);
+		}
+		for (const [key, repository] of Object.entries(repositories)) {
+			const own = providerOfRepository(repository);
+			if (own !== undefined && !asked.has(own)) asked.set(own, key);
+		}
+		const answers = await Promise.all(
+			[...asked].map(async ([instance, key]) =>
+				(await pingProvider(instance, timeoutMs)) ? undefined : key,
+			),
+		);
+		const failed = answers.filter((key) => key !== undefined);
+		if (failed.length > 0) {
+			logger?.warn("readiness.failed", { failed });
+		}
+		return failed;
+	};
+	// A result is kept for a moment, so that /ready, which is public, asks the
+	// providers once a second at most however often it is called.
+	const results = new Map<
+		number,
+		{ until: number; failed: Promise<readonly string[]> }
+	>();
+	const readiness = async (timeoutMs: number): Promise<readonly string[]> => {
+		if (!started) {
+			results.clear();
+			return ["application"];
+		}
+		const held = results.get(timeoutMs);
+		if (held !== undefined && performance.now() < held.until) {
+			return held.failed;
+		}
+		const next = { until: Number.POSITIVE_INFINITY, failed: ask(timeoutMs) };
+		results.set(timeoutMs, next);
+		void next.failed.then(() => {
+			next.until = performance.now() + READINESS_KEPT_MS;
+		});
+		return next.failed;
+	};
+
 	// A use case is bound once: a subclass whose dependencies are the bound
 	// repositories and the bound use cases, never mutating the declared class.
 	const boundUseCases = new Map<AnyUseCaseClass, AnyUseCaseClass>();
@@ -2517,6 +2857,8 @@ export function applicationOf<
 		boundUseCases.set(UseCase, Bound as unknown as AnyUseCaseClass);
 		// A `replace` names the declared use case: it replaces the bound one too.
 		markBoundUseCase(Bound as unknown as AnyUseCaseClass, UseCase);
+		if (asksReadiness(UseCase)) setReadinessProbe(Bound, readiness);
+		if (keepsWrites(UseCase)) keepWrites(Bound);
 		const dependencies = Object.fromEntries(
 			Object.entries(UseCase.dependencies).map(([key, dependency]) => [
 				key,
@@ -2537,19 +2879,26 @@ export function applicationOf<
 			value: Object.freeze(dependencies),
 		});
 		// A step deleting through a repository a child restricts can end in
-		// `RepositoryDeleteRestricted`: listed with its errors (an output
-		// answers it with 409).
-		if (
-			hasParents &&
-			!UseCase.errors.includes(RepositoryDeleteRestricted) &&
-			everyStep(interpretedStepsOf(UseCase) ?? []).some(
+		// `RepositoryDeleteRestricted`, and one that writes many rows in
+		// `RepositoryLimitExceeded`: listed with its errors (an output answers
+		// each with 409).
+		const steps = everyStep(interpretedStepsOf(UseCase) ?? []);
+		const thrown = [
+			...(hasParents &&
+			steps.some(
 				([, step]) =>
 					typeof step.delete === "string" &&
 					restrictsDelete(dependencies[step.delete]),
 			)
-		) {
+				? [RepositoryDeleteRestricted]
+				: []),
+			...(steps.some(([, step]) => manyKindOf(step) !== undefined)
+				? [RepositoryLimitExceeded]
+				: []),
+		].filter((error) => !UseCase.errors.includes(error));
+		if (thrown.length > 0) {
 			Object.defineProperty(Bound, "errors", {
-				value: Object.freeze([...UseCase.errors, RepositoryDeleteRestricted]),
+				value: Object.freeze([...UseCase.errors, ...thrown]),
 			});
 		}
 		if (logger)
@@ -2693,6 +3042,7 @@ export function applicationOf<
 					tracer,
 					runtime,
 					isStopping: () => stops > 0 && (holding > 0 || !started),
+					checkReady: () => checkFormulaDeclarations(name, formulaParts),
 				});
 	const context: ApplicationContext = Object.freeze({
 		name,
@@ -2720,6 +3070,7 @@ export function applicationOf<
 	// In strict mode, the check while it runs, for its use cases.
 	let runningStrictWrites: StrictWrites | undefined;
 	const start = async (lock: unknown) => {
+		checkFormulaDeclarations(name, formulaParts);
 		if (lock !== undefined) {
 			if (!isLock(lock)) {
 				invalid(
@@ -2801,13 +3152,13 @@ export function applicationOf<
 				made,
 				Object.entries(repositories)
 					.filter(
-						([, repository]) =>
-							providerOfRepository(repository) === instance &&
-							(
-								inspectRepository(repository) as RepositoryInspection
-							).actions.includes("findCursor"),
+						([, repository]) => providerOfRepository(repository) === instance,
 					)
-					.map(([key]) => key),
+					.map(([key, repository]) => ({
+						key,
+						actions: (inspectRepository(repository) as RepositoryInspection)
+							.actions,
+					})),
 			);
 			for (const [key, repository] of Object.entries(repositories)) {
 				if (providerOfRepository(repository) !== instance) continue;
@@ -2821,6 +3172,7 @@ export function applicationOf<
 				if (inspection.scope !== undefined) assertScopes(key, made);
 			}
 		}
+		results.clear();
 		started = true;
 	};
 
@@ -3282,6 +3634,7 @@ export function applicationOf<
 	setSchedules(application, schedules);
 	publisherOrigins.set(application, Object.freeze(origins));
 	serviceSettings.set(application, services);
+	setFormulaDeclarations(application, formulaParts);
 	serviceOrigins.set(application, Object.freeze(serviceFrom));
 	return application as never;
 }

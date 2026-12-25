@@ -37,9 +37,13 @@ import {
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
 import { guard } from "../exception/guard";
+import { formulaPlanOf } from "../formula/entity";
+import { withFormulaIndexes } from "../formula/indexes";
+import { checkRepositoryRequirements } from "../formula/requirements";
 import { resolveLogger, writeLog } from "../logger/logger";
 import type { Issue } from "../parse/types/parse.interface";
 import { isProperty } from "../property/is-property";
+import type { AnyPropertyConstructor } from "../property/types/property-collection.type";
 import { recordDataOf, recordFieldDataOf } from "../record/abstract-record";
 import { derivedSourcesOf } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
@@ -51,6 +55,16 @@ import {
 	ScopeKey,
 	scopedProvider,
 } from "../use-case/scope";
+import { readAggregate } from "./aggregate";
+import {
+	assertSearchable,
+	holdsAt,
+	matchesNothing,
+	operatorsOf,
+	orderKindOf,
+	type ParsedWhere,
+	parseWhere,
+} from "./conditions";
 import { assertVersion, ShowsCurrent } from "./current";
 import { decodeCursor, encodeCursor } from "./cursor";
 import {
@@ -62,6 +76,7 @@ import {
 	RepositoryDeleteRestricted,
 	RepositoryEntityNotFound,
 	RepositoryIsFrozen,
+	RepositoryLimitExceeded,
 	UnstoredEntity,
 	UnsupportedIdentity,
 	UnsupportedSequence,
@@ -69,9 +84,20 @@ import {
 import { inMemoryProvider } from "./in-memory";
 import { type IncludeReads, including } from "./include";
 import { markHeld } from "./lock";
+import {
+	assertWritesMany,
+	isManyAction,
+	MANY_ACTIONS,
+	type ManyAction,
+	manyRefusalOf,
+	missedMultipleOf,
+	readMany,
+	type SumRule,
+	sumRuleOf,
+} from "./many";
 import { patchConditionOf, patchRefusalOf, patchSetOf } from "./patch";
-import { planQuery } from "./plan";
-import { isMembership, isMissingValue, prepareQuery } from "./query";
+import { type PlannedRepository, planQuery } from "./plan";
+import { prepareQuery } from "./query";
 import {
 	assertReferences,
 	parseEntity,
@@ -104,6 +130,10 @@ import {
 	tenantWhere,
 	unfilteredProviderOf,
 } from "./tenant";
+import type {
+	ProviderManyWrite,
+	ProviderNumberBounds,
+} from "./types/many.interface";
 import type {
 	ProviderCapabilities,
 	ProviderQuery,
@@ -187,6 +217,16 @@ export interface RepositorySettings<
 	readonly indexes?: Readonly<
 		Record<string, RepositoryIndex<EntityKeyOf<Entity>>>
 	>;
+	/**
+	 * The text keys of its entity a query may search regardless of case and
+	 * accents, by `startsWith` and `contains`, e.g. `["name", "email"]`. The
+	 * provider keeps the folded value of each one beside it; run
+	 * `app.migrate({ mode: "apply" })` when the list grows, to fill those of
+	 * the rows stored before.
+	 *
+	 * @experimental
+	 */
+	readonly text?: readonly EntityKeyOf<Entity>[];
 	/**
 	 * What a query only a scan serves does: runs (`"allow"`, the default),
 	 * logs `repository-scan` and runs (`"warn"`), or throws
@@ -426,7 +466,12 @@ function ownWhere(
 ): RepositoryQuery["where"] {
 	const tenant = tenantOfCall(self);
 	if (tenant === undefined) return where;
-	return tenantWhere(where, tenant) ?? { ...where, [tenant.key]: undefined };
+	return (
+		tenantWhere(self.context.entity, where, tenant) ?? {
+			...where,
+			[tenant.key]: undefined,
+		}
+	);
 }
 
 /** `unscopedQueryOf`, narrowed to the tenant of the call for a scoped repository. */
@@ -447,38 +492,17 @@ function unscopedQueryOf(self: Internal, query: unknown): ProviderQuery {
 	);
 	return {
 		...prepared,
-		...(prepared.where === undefined
-			? {}
-			: { where: presentWhere(prepared.where) }),
 		withDeleted: prepared.withDeleted ?? stateOf(self).deletion === "hard",
 		...expiryOf(self, prepared.withExpired),
 	};
 }
 
 /**
- * `where` without the missing values (`undefined` or `null`) of its `in`
- * lists, which match no entity.
+ * Whether no entity can match `where`, as when it gives a key a missing value
+ * (`undefined` or `null`): the provider is not asked.
  */
-function presentWhere(
-	where: NonNullable<RepositoryQuery["where"]>,
-): NonNullable<RepositoryQuery["where"]> {
-	return Object.fromEntries(
-		Object.entries(where).map(([key, value]) => [
-			key,
-			isMembership(value)
-				? { in: value.in.filter((item) => !isMissingValue(item)) }
-				: value,
-		]),
-	);
-}
-
-/**
- * Whether `where` gives a key a missing value (`undefined` or `null`): such a
- * query matches no entity, so the provider is not asked.
- */
-function matchesNothing(where: RepositoryQuery["where"]): boolean {
-	return Object.values(where ?? {}).some(isMissingValue);
-}
+const isImpossible = (self: Internal, where: RepositoryQuery["where"]) =>
+	matchesNothing(parseWhere(self.context.entity, where));
 
 /**
  * The stored row of `id`, for a write given an id; `undefined` when there is
@@ -534,20 +558,54 @@ function oneValue(
 	value: unknown,
 ): ProviderQuery | undefined {
 	const query = unscopedQueryOf(self, { where: { [key]: value } });
-	const one = query.where?.[key];
-	if (one === undefined || one === null) return undefined;
-	if (isMembership(one)) {
+	const asked = parseWhere(self.context.entity, query.where).all.get(key);
+	if (asked === undefined || asked.kind === "nothing") return undefined;
+	if (asked.kind !== "equal") {
 		throw new InvalidRepositoryQuery({
 			source: self.context.name,
 			details: {
-				reason: `"${key}" takes one value, not { in }: use findMany for a membership.`,
+				reason: `"${key}" takes one value, not ${asked.kind === "in" ? "{ in }: use findMany for a membership" : `${asked.kind === "not" ? "{ not }" : "a range"}: use findMany`}.`,
 			},
 		});
 	}
 	if (stateOf(self).scope === undefined) return query;
 	const where = ownWhere(self, query.where);
-	return matchesNothing(where) ? undefined : { ...query, where };
+	return isImpossible(self, where) ? undefined : { ...query, where };
 }
+
+/**
+ * Throws `InvalidRepositoryQuery` when `where` uses an operator the provider
+ * does not serve (`capabilities.operators`), before anything is read.
+ */
+function assertOperators(
+	source: string,
+	{ capabilities }: IRepositoryProvider,
+	where: ParsedWhere,
+): void {
+	const served = capabilities?.operators ?? [];
+	const refused = [...operatorsOf(where)].filter(
+		(operator) => !served.includes(operator),
+	);
+	if (refused.length === 0) return;
+	throw new InvalidRepositoryQuery({
+		source,
+		details: {
+			reason: `The provider does not serve ${refused.map((name) => `"${name}"`).join(", ")} (capabilities.operators).`,
+		},
+	});
+}
+
+/** What the planner reads of `context`, whose rows `provider` keeps. */
+const plannedOf = (
+	{ unique, indexes }: RepositoryContext,
+	{ capabilities }: IRepositoryProvider,
+): PlannedRepository => ({
+	unique,
+	...(indexes === undefined ? {} : { indexes }),
+	...(capabilities?.indexedOperators === true
+		? { ranges: capabilities.indexes === false ? "none" : "indexed" }
+		: {}),
+});
 
 /**
  * `query` with the index that serves it, after the scan policy: a scan logs
@@ -561,7 +619,13 @@ function planned<Query extends RepositoryQuery>(
 	orderBy: RepositoryQuery["orderBy"] = query.orderBy,
 ): Query & ProviderQuery {
 	const state = stateOf(self);
-	const plan = planQuery(self.context, { where: query.where, orderBy });
+	const where = parseWhere(self.context.entity, query.where);
+	assertOperators(state.name, self.provider, where);
+	assertSearchable(state.name, state.text, where);
+	const plan = planQuery(plannedOf(self.context, self.provider), {
+		where,
+		orderBy,
+	});
 	if (plan.access === "scan" && state.scans !== "allow") {
 		const fields = {
 			repository: state.name,
@@ -598,7 +662,7 @@ const reading = (
 const INCLUDE_READS: IncludeReads = {
 	queryOf: (child, query) => queryOf(child as Internal, query),
 	planned: (child, method, query) => planned(child as Internal, method, query),
-	matchesNothing,
+	isImpossible: (child, where) => isImpossible(child as Internal, where),
 	viewOf,
 };
 
@@ -672,13 +736,13 @@ const findManyBy = (key: string): Method =>
 
 const findMany = reading(async (self, query: unknown) => {
 	const prepared = planned(self, "findMany", queryOf(self, query));
-	if (matchesNothing(prepared.where)) return [];
+	if (isImpossible(self, prepared.where)) return [];
 	return self.hydrateMany(await self.provider.findMany(self.context, prepared));
 });
 
 const exists = action(async (self, query: unknown) => {
 	const prepared = planned(self, "exists", queryOf(self, query));
-	if (matchesNothing(prepared.where)) return false;
+	if (isImpossible(self, prepared.where)) return false;
 	return (await self.provider.findOne(self.context, prepared)) !== undefined;
 });
 
@@ -703,12 +767,21 @@ const explain = action(
 			(key, value) => queryValueOf(context, key, value),
 			EXPLAIN_OPTIONS,
 		);
-		return planQuery(
-			context,
-			state.scope === undefined
-				? prepared
-				: { ...prepared, where: { ...prepared.where, [state.scope.key]: "" } },
-		);
+		const where = parseWhere(context.entity, prepared.where);
+		// What a provider made as an application starts serves is not known before.
+		if (state.provider.capabilities !== undefined) {
+			assertOperators(state.name, state.provider, where);
+		}
+		assertSearchable(state.name, state.text, where);
+		const { scope } = state;
+		const all =
+			scope === undefined
+				? where.all
+				: new Map(where.all).set(scope.key, { kind: "equal", value: "" });
+		return planQuery(plannedOf(context, state.provider), {
+			...prepared,
+			where: { ...where, all },
+		});
 	},
 );
 
@@ -723,7 +796,7 @@ const findPage = reading(async (self, query: unknown) => {
 		offset = 0,
 		index,
 	} = planned(self, "findPage", queryOf(self, query));
-	if (matchesNothing(where)) return { items: [], total: 0, limit, offset };
+	if (isImpossible(self, where)) return { items: [], total: 0, limit, offset };
 	const expiry = withExpired === undefined ? {} : { withExpired, now };
 	const [rows, total] = await Promise.all([
 		self.provider.findMany(self.context, {
@@ -786,10 +859,7 @@ function cursorReadOf(self: Internal, query: unknown): CursorRead {
 		CURSOR_OPTIONS,
 	);
 	const { limit = 20 } = prepared;
-	const where = ownWhere(
-		self,
-		prepared.where === undefined ? undefined : presentWhere(prepared.where),
-	);
+	const where = ownWhere(self, prepared.where);
 	if (limit < 1) fail("Expected a positive integer for limit.");
 	const withDeleted = prepared.withDeleted ?? stateOf(self).deletion === "hard";
 	// The id breaks ties, so every row has one position in the order.
@@ -817,11 +887,20 @@ function cursorReadOf(self: Internal, query: unknown): CursorRead {
 	};
 }
 
-/** The page of `read` after the cursor `after` (the first one when `undefined`). */
-async function readCursor(self: Internal, read: CursorRead, after: unknown) {
+/**
+ * The page of `read` after the cursor `after` (the first one when
+ * `undefined`). One that is `own`, made by the page before in the same walk,
+ * holds what the store gave and is not checked by type.
+ */
+async function readCursor(
+	self: Internal,
+	read: CursorRead,
+	after: unknown,
+	own = false,
+) {
 	const { context } = self;
 	const { where, orderBy, withDeleted, limit, index } = read;
-	if (matchesNothing(where)) return { items: [], limit, next: undefined };
+	if (isImpossible(self, where)) return { items: [], limit, next: undefined };
 	const rows = await self.provider.findMany(context, {
 		where,
 		orderBy,
@@ -832,7 +911,14 @@ async function readCursor(self: Internal, read: CursorRead, after: unknown) {
 		...(index === undefined ? {} : { index }),
 		...(after === undefined
 			? {}
-			: { after: decodeCursor(context.name, orderBy, after) }),
+			: {
+					after: decodeCursor(
+						context.name,
+						orderBy,
+						after,
+						(key, value) => own || holdsAt(context.entity, key, value),
+					),
+				}),
 	});
 	const page = rows.slice(0, limit);
 	const last = page.at(-1);
@@ -895,7 +981,7 @@ const forEachPage = action(
 		let items = 0;
 		// `until` is checked before each page, never while one runs.
 		while (!stop()) {
-			const page = await readCursor(self, read, after);
+			const page = await readCursor(self, read, after, pages > 0);
 			// Only the last page can be empty: nothing left after `after`.
 			if (page.items.length > 0) {
 				await fn(page.items, { index: pages, next: page.next });
@@ -1247,6 +1333,19 @@ export function incrementSchemaOf(
 	return change.includes(key) ? numberSchemaOf(properties[key]) : undefined;
 }
 
+/** How `incrementMany` checks what it adds to `key`, a key `increment` takes, or why it cannot take it. */
+export function manySumOf(
+	entity: AnyRepositoryEntity,
+	key: string,
+): SumRule | string {
+	const properties = entity.blueprint.properties as Readonly<
+		Record<string, BlueprintField>
+	>;
+	return sumRuleOf(
+		fieldOf(properties[key] as BlueprintField) as AnyPropertyConstructor,
+	);
+}
+
 /**
  * Why `delta` cannot be added to a key of `schema`, if it cannot: the sum
  * would be a value the entity refuses, in a row no read could give back. A
@@ -1499,7 +1598,7 @@ const patch = writeAction(
 		const id = isIdValue(target)
 			? target
 			: storedIdOf(self, ownDataOf(self, target), "patch");
-		const { set, clear } = patchSetOf(context, given);
+		const { set, clear } = patchSetOf(context, given, options);
 		const { where, absent } = patchConditionOf(context, options);
 		assertPatching(context.name, self.provider);
 		const versioned = isVersionedEntityClass(context.entity);
@@ -1533,6 +1632,113 @@ const patch = writeAction(
 		return entity;
 	},
 );
+
+/**
+ * What a write over many rows does to each, from the `set` or the `by` it is
+ * given: the keys that must differ from row to row, or that hold the value of
+ * a key that was renamed, are written one by one.
+ */
+function manyChangeOf(
+	self: Internal,
+	action: ManyAction,
+	change: unknown,
+): Omit<ProviderManyWrite, "limit"> {
+	const { context } = self;
+	const versioned = isVersionedEntityClass(context.entity);
+	if (versioned) assertVersioning(self);
+	const now = nowOf(context);
+	if (action === "deleteMany") {
+		return stateOf(self).deletion === "hard"
+			? { remove: true }
+			: { set: { deletedAt: now, updatedAt: now }, versioned };
+	}
+	const { set, clear } =
+		action === "patchMany"
+			? patchSetOf(context, change)
+			: { set: {}, clear: [] };
+	const deltas = action === "patchMany" ? {} : deltasOf(context, change);
+	const properties = context.entity.blueprint.properties as Readonly<
+		Record<string, BlueprintField | undefined>
+	>;
+	const refuse = (key: string, why: string): never => {
+		throw new InvalidRepositoryQuery({
+			source: context.name,
+			details: {
+				reason: `"${action}" cannot write "${key}", which ${why}: write each entity.`,
+			},
+		});
+	};
+	for (const key of [...Object.keys(set), ...clear, ...Object.keys(deltas)]) {
+		const why = context.unique.includes(key)
+			? "is unique, so no two rows hold the same"
+			: renamedFromOf(properties[key]) !== undefined
+				? "was renamed, and a row may still hold its old key"
+				: undefined;
+		if (why !== undefined) refuse(key, why);
+	}
+	const bounds: Record<string, ProviderNumberBounds> = {};
+	for (const [key, delta] of Object.entries(deltas)) {
+		const rule = manySumOf(context.entity, key);
+		if (typeof rule === "string") refuse(key, rule);
+		const message = missedMultipleOf(rule as SumRule, delta);
+		if (message !== undefined) {
+			throw new InvalidRepositoryIncrement({
+				source: context.name,
+				details: {
+					reason: `"${context.name}" cannot increment "${key}".`,
+					issues: [
+						{
+							code: "invalid_value",
+							path: [key],
+							message,
+							source: context.name,
+						},
+					],
+				},
+			});
+		}
+		bounds[key] = (rule as SumRule).bounds;
+	}
+	return { set: { ...set, updatedAt: now }, clear, deltas, bounds, versioned };
+}
+
+const MANY = Object.keys(MANY_ACTIONS) as ManyAction[];
+/** An action that writes many rows. */
+const writingMany = (action: ManyAction): Method =>
+	writeAction(async (self, options: unknown) => {
+		const { context, provider } = self;
+		const { where, limit, change } = readMany(context.name, action, options);
+		const write = manyChangeOf(self, action, change);
+		assertWritesMany(context.name, action, provider);
+		if (write.set !== undefined) await referencesExist(self, write.set);
+		const query = planned(self, action, queryOf(self, { where }), []);
+		const written = await provider.writeMany(context, query, {
+			...write,
+			limit,
+		});
+		if (written === undefined) {
+			throw new RepositoryLimitExceeded({
+				source: context.name,
+				details: { action, limit },
+			});
+		}
+		if (written.outside !== undefined) {
+			const keys = written.outside.map((key) => `"${key}"`).join(" or ");
+			throw new InvalidRepositoryIncrement({
+				source: context.name,
+				details: {
+					reason: `"${action}" would take ${keys} of an entity out of what it may hold, so it wrote none.`,
+					issues: written.outside.map((key) => ({
+						code: "invalid_value",
+						path: [key],
+						message: "The sum is out of the bounds of the key.",
+						source: context.name,
+					})),
+				},
+			});
+		}
+		return { count: written.count };
+	});
 
 /**
  * A view of `repository` that reads and writes through the providers of
@@ -1781,8 +1987,34 @@ const restore = writeAction(async (self, target: unknown, options: unknown) => {
 const count = action(async (self, query: unknown) => {
 	// The order does not change a count, so it does not keep an index out.
 	const prepared = planned(self, "count", queryOf(self, query), []);
-	if (matchesNothing(prepared.where)) return 0;
+	if (isImpossible(self, prepared.where)) return 0;
 	return self.provider.count(self.context, prepared);
+});
+
+/** Throws `InvalidRepositoryDeclaration` when the provider has no `aggregate`, which may only be known once an application starts. */
+function assertAggregating(name: string, provider: IRepositoryProvider): void {
+	if (
+		provider.capabilities?.aggregates === true &&
+		typeof provider.aggregate === "function"
+	)
+		return;
+	invalid(
+		name,
+		'"aggregate" needs a provider that adds up its rows (capabilities.aggregates). Without one, keep the number in an entity of its own, by "increment".',
+	);
+}
+
+const aggregate = action(async (self, options: unknown) => {
+	const { query, asked, rowsOf } = readAggregate(self.context, options);
+	const { provider, context } = self;
+	assertAggregating(context.name, provider);
+	const prepared = planned(self, "aggregate", queryOf(self, query), []);
+	if (isImpossible(self, prepared.where)) return rowsOf([]);
+	return rowsOf(
+		await (
+			provider.aggregate as NonNullable<IRepositoryProvider["aggregate"]>
+		).call(provider, context, prepared, asked),
+	);
 });
 
 /** The provider methods each action calls. */
@@ -1795,6 +2027,7 @@ const NEEDS: Readonly<Record<string, readonly (keyof IRepositoryProvider)[]>> =
 		delete: ["findOne", "remove"],
 		restore: ["findOne", "update"],
 		count: ["count"],
+		aggregate: ["aggregate"],
 		findMany: ["findMany"],
 		exists: ["findOne"],
 		findPage: ["findMany", "count"],
@@ -1802,6 +2035,9 @@ const NEEDS: Readonly<Record<string, readonly (keyof IRepositoryProvider)[]>> =
 		explain: [],
 		increment: ["increment"],
 		patch: ["patch"],
+		patchMany: ["writeMany"],
+		incrementMany: ["writeMany"],
+		deleteMany: ["writeMany"],
 		forEachPage: ["findMany"],
 	};
 
@@ -1860,7 +2096,8 @@ const INDEX_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /**
  * The indexes of `settings.indexes`, checked against `entity` and frozen:
- * each holds known, distinct `where` keys, at least one, and an optional
+ * each holds known, distinct `where` keys, at least one unless it has an
+ * `orderBy` or a `startsWith`, one of these two at most, and an optional
  * scalar `orderBy` that is not sensitive (a sensitive key may be looked up by
  * equality, never ordered, as with a cursor); two indexes on the same keys and order throw.
  */
@@ -1909,13 +2146,18 @@ function indexesOf(
 			typeof value !== "object" ||
 			value === null ||
 			Array.isArray(value) ||
-			Object.keys(value).some((key) => key !== "where" && key !== "orderBy") ||
+			Object.keys(value).some(
+				(key) => key !== "where" && key !== "orderBy" && key !== "startsWith",
+			) ||
 			!Array.isArray(value.where) ||
-			value.where.length === 0
+			(value.where.length === 0 &&
+				value.orderBy === undefined &&
+				value.startsWith === undefined) ||
+			(value.orderBy !== undefined && value.startsWith !== undefined)
 		) {
 			invalid(
 				name,
-				`Expected the index "${index}" to be { where: [keys], orderBy?: key }.`,
+				`Expected the index "${index}" to be { where: [keys], orderBy?: key } or { where: [keys], startsWith: key }.`,
 			);
 		}
 		const where = (value.where as unknown[]).map((key) => keyOf(index, key));
@@ -1940,7 +2182,15 @@ function indexesOf(
 				);
 			}
 		}
-		const signature = JSON.stringify([[...where].sort(), orderBy ?? null]);
+		const startsWith =
+			value.startsWith === undefined
+				? undefined
+				: keyOf(index, value.startsWith);
+		const signature = JSON.stringify([
+			[...where].sort(),
+			orderBy ?? null,
+			startsWith ?? null,
+		]);
 		const other = seen.get(signature);
 		if (other !== undefined) {
 			invalid(name, `The indexes "${other}" and "${index}" are the same.`);
@@ -1949,9 +2199,48 @@ function indexesOf(
 		indexes[index] = Object.freeze({
 			where: Object.freeze(where),
 			...(orderBy === undefined ? {} : { orderBy }),
+			...(startsWith === undefined ? {} : { startsWith }),
 		});
 	}
 	return Object.freeze(indexes);
+}
+
+/**
+ * The keys of `settings.text`, checked against `entity` and frozen: distinct
+ * keys that hold a text, none of them sensitive, since what is kept to search
+ * a value tells the value.
+ */
+function textOf(
+	name: string,
+	entity: AnyRepositoryEntity,
+	declared: unknown,
+): readonly string[] {
+	if (declared === undefined) return Object.freeze([]);
+	if (!Array.isArray(declared)) {
+		invalid(name, 'Expected text to be a list of keys, e.g. ["name"].');
+	}
+	const { properties } = entity.blueprint;
+	const seen = new Set<string>();
+	for (const key of declared as unknown[]) {
+		if (typeof key !== "string" || !Object.hasOwn(properties, key)) {
+			invalid(
+				name,
+				`text names "${String(key)}", which is not a key of ${recordNameOf(entity)}.`,
+			);
+		}
+		if (seen.has(key)) invalid(name, `text names "${key}" twice.`);
+		if ((entity.options.sensitive as readonly string[]).includes(key)) {
+			invalid(
+				name,
+				`text names "${key}", which is sensitive and cannot be searched.`,
+			);
+		}
+		if (orderKindOf(entity, key) !== "text") {
+			invalid(name, `text names "${key}", which does not hold a text.`);
+		}
+		seen.add(key);
+	}
+	return Object.freeze([...seen]);
 }
 
 /**
@@ -2227,8 +2516,27 @@ export function repositoryOf<
 			}
 		}
 	}
-	const indexes = indexesOf(name, entity, settings.indexes);
+	const indexes = indexesOf(
+		name,
+		entity,
+		withFormulaIndexes(name, entity, settings.indexes),
+	);
+	const text = textOf(name, entity, settings.text);
+	for (const [index, { startsWith }] of Object.entries(indexes)) {
+		if (startsWith !== undefined && !text.includes(startsWith)) {
+			invalid(
+				name,
+				`The index "${index}" serves the start of "${startsWith}", which the option text does not have: add it, { text: ["${startsWith}"] }.`,
+			);
+		}
+	}
 	const scope = scopeOf(name, entity, settings.scope);
+	checkRepositoryRequirements(
+		name,
+		recordNameOf(entity),
+		formulaPlanOf(entity),
+		{ tenant: scope !== undefined, deletion },
+	);
 	if (
 		scope !== undefined &&
 		(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
@@ -2258,6 +2566,7 @@ export function repositoryOf<
 	methods.set("delete", ["delete", remove]);
 	methods.set("restore", ["restore", restore]);
 	methods.set("count", ["count", count]);
+	methods.set("aggregate", ["aggregate", aggregate]);
 	methods.set("findMany", ["findMany", findMany]);
 	methods.set("exists", ["exists", exists]);
 	methods.set("findPage", ["findPage", findPage]);
@@ -2265,6 +2574,7 @@ export function repositoryOf<
 	methods.set("explain", ["explain", explain]);
 	methods.set("increment", ["increment", increment]);
 	methods.set("patch", ["patch", patch]);
+	for (const many of MANY) methods.set(many, [many, writingMany(many)]);
 	methods.set("forEachPage", ["forEachPage", forEachPage]);
 
 	class DeclaredRepository extends AbstractRepository<
@@ -2304,6 +2614,23 @@ export function repositoryOf<
 				name,
 				'"findCursor" needs a provider that reads by cursor (capabilities.keyset).',
 			);
+		}
+		if (
+			kind === "aggregate" &&
+			settings.provider !== undefined &&
+			(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
+		) {
+			assertAggregating(name, provider);
+		}
+		if (isManyAction(kind)) {
+			const refusal = manyRefusalOf(entity, kind);
+			if (refusal !== undefined) invalid(name, refusal);
+			if (
+				settings.provider !== undefined &&
+				(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
+			) {
+				assertWritesMany(name, kind, provider);
+			}
 		}
 		if (kind === "patch") {
 			const refusal = patchRefusalOf(entity);
@@ -2355,6 +2682,7 @@ export function repositoryOf<
 		relations,
 		parents,
 		indexes,
+		text,
 		scans,
 		scope,
 	};

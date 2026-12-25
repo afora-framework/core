@@ -6,8 +6,8 @@ import {
 	isEntityClass,
 	jsonSchemaOf,
 } from "@afora/core";
-import { ENTITY_IDENTITY_KEYS } from "@afora/core/adapters";
-import { ColumnBuilder, is } from "drizzle-orm";
+import { ENTITY_IDENTITY_KEYS, orderKindOf } from "@afora/core/adapters";
+import { and, ColumnBuilder, is } from "drizzle-orm";
 import {
 	bigint,
 	boolean,
@@ -28,10 +28,11 @@ import {
 	text as sqliteText,
 	uniqueIndex as sqliteUniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { foldedNameOf, unfilledOf } from "./folded";
 import { snakeCaseOf } from "./migrate";
 import { uniqueNameOf } from "./names";
 import { entityNameOf } from "./provider";
-import { scopeOfTable } from "./scope-registry";
+import { scopeOfTable, textOfTable } from "./scope-registry";
 
 /** The SQL dialects `drizzleTableOf` builds a table for. */
 export type DrizzleDialect = "sqlite" | "postgres";
@@ -42,6 +43,8 @@ export interface DrizzleTableIndex {
 	readonly where: readonly string[];
 	/** The key the rows are read in order of. */
 	readonly orderBy?: string;
+	/** A key of the option `text`: the index is on its folded text. @experimental */
+	readonly startsWith?: string;
 }
 
 /**
@@ -66,6 +69,15 @@ export interface DrizzleTableOptions<Dialect extends DrizzleDialect> {
 	 * its `orderBy` key.
 	 */
 	readonly indexes?: Readonly<Record<string, DrizzleTableIndex>>;
+	/**
+	 * The keys of the option `text` of the repository. Each has a nullable
+	 * text column more, `<column>_folded`, where the provider keeps its text
+	 * without case and accents, and an index on the rows that lack it, empty
+	 * once `app.migrate({ mode: "apply" })` filled them.
+	 *
+	 * @experimental
+	 */
+	readonly text?: readonly string[];
 	/**
 	 * The key of the `scope` of the repository, when it has one. Each unique
 	 * key of the entity other than the id and the scope key itself is then
@@ -106,6 +118,9 @@ function invalid(reason: string): never {
 
 const isObject = (value: unknown): value is Schema =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The SQL name a column builder was given. */
+const sqlNameOf = (column: Builder): string => column.config.name;
 
 /** The kind of a JSON value, for `const` and `enum`. */
 function kindOfValue(value: unknown): Kind {
@@ -235,8 +250,9 @@ function referencedEntityOf(field: unknown): object | undefined {
  * `integer({ mode: "boolean" })` (`boolean`), nested records, lists and
  * variants as JSON (`text({ mode: "json" })`, `jsonb`), and a nested entity
  * as the column of its id; `NOT NULL` unless the key is optional; unique keys
- * `.unique()`; `schema_version` for an entity with `schemaVersion`; and an
- * index for each of `options.indexes`.
+ * `.unique()`; `schema_version` for an entity with `schemaVersion`; an
+ * index for each of `options.indexes`; and a column of folded text for each
+ * key of `options.text`.
  *
  * @throws {@link InvalidRepositoryDeclaration} when `entity` is not an
  * entity, a key has no SQL mapping (a file) and no override, or an override
@@ -381,18 +397,50 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			);
 	}
 
+	const text = options.text ?? [];
+	if (!Array.isArray(text))
+		invalid("Expected text to be a list of keys of the entity.");
+	/** The key of the folded column of each key of `text`. */
+	const folded = new Map<string, string>();
+	for (const key of text as readonly string[]) {
+		if (!Object.hasOwn(properties, key))
+			invalid(`text names "${String(key)}", not a key of ${entityName}.`);
+		if (orderKindOf(entity as never, key) !== "text")
+			invalid(`text names "${key}", which does not hold a text.`);
+		if (
+			(
+				entity as unknown as { options: { sensitive: readonly string[] } }
+			).options.sensitive.includes(key)
+		)
+			invalid(`text names "${key}", which is sensitive.`);
+		const name = foldedNameOf(sqlNameOf(columns[key]) || key);
+		if (
+			name in columns ||
+			Object.values(columns).some((column) => sqlNameOf(column) === name)
+		)
+			invalid(
+				`"${key}" of ${entityName} keeps its folded text in the column "${name}", which another key has: rename that key, or give one of the two columns another name in overrides.`,
+			);
+		folded.set(key, name);
+	}
+	for (const name of folded.values())
+		columns[name] = builderOf(dialect, "text", name);
+
 	const indexes = Object.entries(options.indexes ?? {});
 	for (const [name, declared] of indexes) {
 		const keys = isObject(declared)
 			? [
 					...(Array.isArray(declared.where) ? declared.where : []),
 					...(declared.orderBy === undefined ? [] : [declared.orderBy]),
+					...(declared.startsWith === undefined ? [] : [declared.startsWith]),
 				]
 			: [];
 		if (
 			!isObject(declared) ||
 			!Array.isArray(declared.where) ||
-			declared.where.length === 0
+			(declared.where.length === 0 &&
+				declared.orderBy === undefined &&
+				declared.startsWith === undefined)
 		)
 			invalid(`The index "${name}" must have where, a list of keys.`);
 		for (const key of keys) {
@@ -401,9 +449,19 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 					`The index "${name}" names "${String(key)}", not a key of ${entityName}.`,
 				);
 		}
+		const { startsWith, orderBy } = declared as DrizzleTableIndex;
+		if (startsWith === undefined) continue;
+		if (orderBy !== undefined)
+			invalid(`The index "${name}" takes orderBy or startsWith, not both.`);
+		if (!folded.has(startsWith))
+			invalid(
+				`The index "${name}" serves the start of "${startsWith}", which the option text does not have.`,
+			);
 	}
 	const declaredIndexes = (table: Record<string, unknown>) =>
-		indexes.map(([name, { where, orderBy }]) => {
+		indexes.map(([name, { where, startsWith, orderBy: declared }]) => {
+			const orderBy =
+				startsWith === undefined ? declared : folded.get(startsWith);
 			const make = dialect === "postgres" ? pgIndex : sqliteIndex;
 			const equal = where.map((key) => table[key]);
 			const indexName = `${tableName}_${snakeCaseOf(name)}`;
@@ -416,8 +474,10 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 				);
 			// The order the provider asks for, so that the index serves it.
 			return pgIndex(indexName).on(
-				...(equal as [never, ...never[]]),
-				...(orderedColumns(table[orderBy], table.id) as never[]),
+				...([...equal, ...orderedColumns(table[orderBy], table.id)] as [
+					never,
+					...never[],
+				]),
 			);
 		});
 	const scopedUnique = (table: Record<string, unknown>) =>
@@ -436,8 +496,22 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 						]),
 					).on(...([first, second] as [never, never]));
 				});
+	const pendingName = (key: string) =>
+		`${tableName}_${snakeCaseOf(key)}_folded_pending`;
+	/** The rows still to be filled, so that looking for one costs nothing. */
+	const pendingIndexes = (table: Record<string, unknown>) =>
+		[...folded].map(([key, name]) =>
+			(dialect === "postgres" ? pgIndex : sqliteIndex)(pendingName(key))
+				.on(table.id as never)
+				.where(
+					and(
+						...unfilledOf(table[key] as never, table[name] as never),
+					) as never,
+				),
+		);
 	const extra = (table: Record<string, unknown>) => [
 		...declaredIndexes(table),
+		...pendingIndexes(table),
 		...scopedUnique(table),
 	];
 	const table =
@@ -445,6 +519,16 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			? pgTable(tableName, columns, extra as never)
 			: sqliteTable(tableName, columns, extra as never);
 	if (scope !== undefined) scopeOfTable.set(table, scope);
+	if (folded.size > 0)
+		textOfTable.set(table, {
+			columns: folded,
+			indexes: new Set([
+				...[...folded.keys()].map(pendingName),
+				...indexes
+					.filter(([, { startsWith }]) => startsWith !== undefined)
+					.map(([name]) => `${tableName}_${snakeCaseOf(name)}`),
+			]),
+		});
 	return table as DrizzleTableOf<Dialect>;
 }
 

@@ -88,6 +88,12 @@
 					"type": "guide"
 				},
 				{
+					"title": "Guarantees by provider",
+					"path": "docs/guarantees.md",
+					"type": "guide"
+				},
+				{ "title": "Known limits", "path": "docs/limits.md", "type": "reference" },
+				{
 					"title": "Writing a package",
 					"path": "docs/writing-a-package.md",
 					"type": "guide"
@@ -141,6 +147,11 @@
 				{
 					"title": "Standard use cases",
 					"path": "docs/std-use-cases.md",
+					"type": "concept"
+				},
+				{
+					"title": "Formulas",
+					"path": "docs/formulas.md",
 					"type": "concept"
 				},
 				{ "title": "Outputs", "path": "docs/outputs.md", "type": "concept" },
@@ -226,6 +237,11 @@
 					"type": "recipe"
 				},
 				{
+					"title": "Sending webhooks",
+					"path": "docs/recipes/outgoing-webhooks.md",
+					"type": "recipe"
+				},
+				{
 					"title": "A custom property",
 					"path": "docs/recipes/custom-property.md",
 					"type": "recipe"
@@ -248,6 +264,16 @@
 				{
 					"title": "Running on AWS Lambda",
 					"path": "docs/recipes/lambda.md",
+					"type": "recipe"
+				},
+				{
+					"title": "Refuse weaker access in CI",
+					"path": "docs/recipes/api-diff.md",
+					"type": "recipe"
+				},
+				{
+					"title": "Run in a container",
+					"path": "docs/recipes/container.md",
 					"type": "recipe"
 				},
 				{

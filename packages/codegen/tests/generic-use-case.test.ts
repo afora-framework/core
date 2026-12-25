@@ -152,6 +152,7 @@ describe("catalog", () => {
 					ctx.archivable,
 					ctx.taggable,
 					ctx.authenticatable,
+					ctx.verifiable,
 				],
 			},
 		) {}
@@ -176,13 +177,26 @@ describe("catalog", () => {
 			entity: Key,
 			actions: ["findById", "create", "update"],
 		});
+		class Device extends entityOf(
+			blueprintOf(() => ({})),
+			{ expires: { after: { days: 30 } }, plugins: (ctx) => [ctx.session] },
+		) {}
+		const sessions = repositoryOf({
+			entity: Device,
+			actions: ["findById", "findPage", "findMany", "delete"],
+		});
 		for (const info of catalog().useCases) {
 			const make = StdUseCases.plugins[
 				info.name as keyof typeof StdUseCases.plugins
 			].make as unknown as (repository: unknown, options: unknown) => unknown;
 			let message = "";
 			try {
-				make(info.name.startsWith("apiKey") ? keys : repository, { nope: 1 });
+				const target = info.name.startsWith("apiKey")
+					? keys
+					: info.name.startsWith("session")
+						? sessions
+						: repository;
+				make(target, { nope: 1 });
 			} catch (error) {
 				message = (error as Error).message;
 			}
@@ -266,12 +280,13 @@ describe("validation", () => {
 			["teamMember", "memberId"],
 			["emailLink", "email"],
 			["apiKey", "scopes"],
+			["session", "subject"],
 		] as const) {
 			expect([key, over(plugin, ["note", key])]).toEqual([key, refused]);
 		}
-		// Keys the plugin itself changes, and the one a refresh compares.
+		// The keys a plugin itself changes.
 		expect(over("emailLink", ["note", "uses"])).toEqual([]);
-		expect(over("session", ["note", "generation", "subject"])).toEqual([]);
+		expect(over("session", ["note", "generation"])).toEqual([]);
 	});
 
 	const cases: [string, (spec: Draft) => void, string][] = [

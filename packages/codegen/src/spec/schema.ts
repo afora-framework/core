@@ -516,20 +516,45 @@ const Log = Type.Union(
 const StringList = (description: string) =>
 	Type.Array(Type.String(), { description });
 
+const BlueprintRef = Type.Union(
+	[
+		Type.String({
+			pattern: NAME,
+			description: "The name of a declared blueprint.",
+		}),
+		Type.Object({ fields: Fields }, { additionalProperties: false }),
+	],
+	{
+		description:
+			'A blueprint by name ("RegisterInput") or declared in place ({ "fields": {...} }).',
+	},
+);
+
+/** The definition of an event of an entity, `$defs.EntityEvent`. */
 const EntityEvent = Type.Union([
 	Type.String({ pattern: KEY, description: "An event without a handler." }),
 	Type.Object(
 		{
 			name: Type.String({ pattern: KEY }),
 			handler: Type.Optional(ImportRef),
+			payload: Type.Optional(BlueprintRef),
+			from: Type.Optional(
+				Type.Record(Type.String({ pattern: "^.+$" }), Type.String(), {
+					additionalProperties: false,
+					description:
+						'The key of the entity each key of the payload is copied from, or a path inside an object: { "postId": "id" }. A key left out takes the one of its own name.',
+				}),
+			),
 		},
 		{ additionalProperties: false },
 	),
 ]);
 
+const EntityEventRef = Type.Ref("#/$defs/EntityEvent");
+
 const EntityEventList = Type.Union([
-	EntityEvent,
-	Type.Array(EntityEvent, { minItems: 1 }),
+	EntityEventRef,
+	Type.Array(EntityEventRef, { minItems: 1 }),
 ]);
 
 const EntityEvents = Type.Object(
@@ -542,7 +567,7 @@ const EntityEvents = Type.Object(
 	{
 		additionalProperties: false,
 		description:
-			'Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }.',
+			'Entities only: the events each cycle raises and, in emits, those its methods raise (this.emit), generated as <Name>Events with eventOf. An event is a name ("created"), raised for a policy such as publishEvents, or { "name": "created", "handler": { "import": "./events.ts#onCreated" } }. With a "payload" (a blueprint, by name or in place) it carries that instead of the whole entity.',
 	},
 );
 
@@ -783,6 +808,23 @@ const EntityExpires = Type.Union(
 	},
 );
 
+const FormulaEntry = Type.Union([
+	Type.String({ minLength: 1 }),
+	Type.Object(
+		{
+			use: Type.String({ minLength: 1 }),
+			without: Type.Optional(
+				StringList("The parts of the formula to leave out."),
+			),
+		},
+		{
+			additionalProperties: true,
+			description:
+				'{ "use": "publishable", "without": ["unpublish"] }, with the options of the formula beside them.',
+		},
+	),
+]);
+
 const RecordDeclaration = Type.Object(
 	{
 		fields: Fields,
@@ -807,8 +849,14 @@ const RecordDeclaration = Type.Object(
 		),
 		plugins: Type.Optional(
 			StringList(
-				"Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session, emailLink, apiKey, teamMember, teamInvitation.",
+				"Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, verifiable (emailVerifiedAt), session, emailLink, accountLink, secondFactor, apiKey, teamMember, teamInvitation.",
 			),
+		),
+		formulas: Type.Optional(
+			Type.Array(FormulaEntry, {
+				description:
+					'Entities only: behaviors, each a record plugin with its use cases, routes and indexes: ["publishable"]. The "resources" of a command serve them. Experimental.',
+			}),
 		),
 		events: Type.Optional(EntityEvents),
 		id: Type.Optional(
@@ -877,7 +925,7 @@ const RepositoryDeclaration = Type.Object(
 		actions: Type.Optional(
 			Type.Array(Type.String(), {
 				description:
-					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), count.",
+					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), patchMany, incrementMany and deleteMany (every row that matches, up to a limit), count, aggregate (counts and sums by group).",
 			}),
 		),
 		provider: Type.Optional(ProviderOrKey),
@@ -887,19 +935,23 @@ const RepositoryDeclaration = Type.Object(
 			),
 		),
 		environments: Type.Optional(StringList("Environments it depends on.")),
+		text: Type.Optional(StringList("Keys searched without case and accents.")),
 		indexes: Type.Optional(
 			Type.Record(
 				Type.String({ pattern: KEY }),
 				Type.Object(
 					{
 						where: Type.Array(Type.String(), {
-							minItems: 1,
-							description: "Keys the query matches by equality.",
+							description:
+								"Keys matched by equality; [] for a range of orderBy.",
 						}),
 						orderBy: Type.Optional(
 							Type.String({
 								description: "The scalar key it reads in order of.",
 							}),
+						),
+						startsWith: Type.Optional(
+							Type.String({ description: "Or a key of text." }),
 						),
 					},
 					{ additionalProperties: false },
@@ -966,18 +1018,24 @@ const RepositoryDeclaration = Type.Object(
 	{ additionalProperties: false },
 );
 
-const BlueprintRef = Type.Union(
+/** The input of a use case, whose keys may be the ends of a range of a `list` with `filter`. */
+const InputRef = Type.Union(
 	[
-		Type.String({
-			pattern: NAME,
-			description: "The name of a declared blueprint.",
-		}),
-		Type.Object({ fields: Fields }, { additionalProperties: false }),
+		Type.String({ pattern: NAME }),
+		Type.Object(
+			{
+				fields: Type.Record(
+					Type.String({
+						pattern: "^[A-Za-z_$][A-Za-z0-9_$]*(\\.(gte?|lte?))?$",
+					}),
+					FieldRef,
+					{ additionalProperties: false },
+				),
+			},
+			{ additionalProperties: false },
+		),
 	],
-	{
-		description:
-			'A blueprint by name ("RegisterInput") or declared in place ({ "fields": {...} }).',
-	},
+	{ description: 'A blueprint name, or { "fields": {...} }.' },
 );
 
 const Exception = Type.Object(
@@ -1103,6 +1161,15 @@ const View = Type.Object(
 
 const StepExpression = Type.Ref("#/$defs/StepExpression");
 const StepWhen = Type.Optional(StepExpression);
+const ManyWhere = Type.Record(Type.String(), Type.Unknown(), {
+	minProperties: 1,
+	description: "Which rows, as in findMany, with its keys written out.",
+});
+const ManyLimit = Type.Integer({
+	minimum: 1,
+	maximum: 10000,
+	description: "When more match, none is written.",
+});
 const StepRef = Type.Ref("#/$defs/Step");
 const StepList = Type.Optional(Type.Array(StepRef));
 
@@ -1357,6 +1424,55 @@ const stepDefinition = Type.Union(
 							"What the stored entity must hold: a value, { in } or null (none). No match: nothing written, as is undefined.",
 					}),
 				),
+				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				patchMany: Type.String({
+					description:
+						"Experimental: a patch of every row that matches, all or none.",
+				}),
+				where: ManyWhere,
+				set: Type.Record(Type.String(), Type.Unknown(), {
+					minProperties: 1,
+				}),
+				limit: ManyLimit,
+				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				incrementMany: Type.String({
+					description: "Experimental: an increment of every row that matches.",
+				}),
+				where: ManyWhere,
+				by: Type.Record(Type.String(), Type.Unknown(), {
+					minProperties: 1,
+				}),
+				limit: ManyLimit,
+				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				deleteMany: Type.String({
+					description: "Experimental: deletes every row that matches.",
+				}),
+				where: ManyWhere,
+				limit: ManyLimit,
 				as: StepAs,
 				catch: StepCatch,
 				retry: StepRetry,
@@ -1676,6 +1792,12 @@ const UseCaseAccess = Type.Union(
 						},
 					),
 				),
+				verified: Type.Optional(
+					Type.Literal(true, {
+						description:
+							'The caller has a verified email (docs/auth.md). The sink says who: "auth": { "verified": { "repository" } }. Experimental.',
+					}),
+				),
 			},
 			{
 				additionalProperties: false,
@@ -1715,17 +1837,19 @@ const GenericUseCaseDeclaration = Type.Object(
 	{
 		generic: Type.String({
 			description:
-				"A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, emailLinkStart, emailLinkSend, emailLinkFinish, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove.",
+				"A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, loginVerify, totpStart, totpConfirm, totpStop, totpRecovery, emailLinkStart, emailLinkSend, emailLinkFinish, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove; health or ready (GET /health, /ready).",
 		}),
-		repository: Type.String({
-			pattern: NAME,
-			description:
-				"The declared repository it is made for: it must have the actions, and its entity the plugins, the use case needs.",
-		}),
+		repository: Type.Optional(
+			Type.String({
+				pattern: NAME,
+				description:
+					"The repository it is made for, with its actions and entity plugins; none for health and ready.",
+			}),
+		),
 		options: Type.Optional(
 			Type.Record(Type.String({ pattern: KEY }), Type.Unknown(), {
 				description:
-					'"errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); "attempts" for login and emailLinkStart ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); those of emailLink* and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
+					'"errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "filter" (list: optional input keys, or { "key", "range": true }: "<key>.gt", ".gte", ".lt", ".lte"), "search" (list: keys of the text of the repository, searched by the optional input "q"), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate), for changePassword and passwordResetFinish (with findMany and delete: they end every session of the account); "device" for login and emailLinkFinish ({ "label"?: "context.<key>", "address"?: "context.<key>" }, kept in the session with the plugin "sessionDevice"); sessionList, sessionRevoke and sessionRevokeAll need "owner": { "key": "subject", "context" }; "factors" for login, emailLinkFinish, loginVerify and totp* (the name of a repository of a versioned entity with the plugin "secondFactor": login then answers a challenge to an account with a second factor on; docs/auth.md); "attempts" for login, emailLinkStart, passwordResetStart, emailVerifyStart, changeEmail and an emailVerifyFinish of codes ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); "verified": true for login (403 until the email is proven) and "verify" for register ({ "job", "expiresIn"? }); those of emailLink*, passwordReset*, emailVerify*, changeEmail and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
 			}),
 		),
 		description: Type.Optional(Type.String()),
@@ -1759,7 +1883,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 					"Only on a contract with an input version: it also takes that version as If-Match.",
 			}),
 		),
-		input: BlueprintRef,
+		input: InputRef,
 		response: Type.Union([BlueprintRef, FieldRef], {
 			description:
 				'A blueprint, or a list written as a field: "Article[]", { "type": "Article", "list": { "maxItems": 50 } } or { "fields": {...}, "list": true }. The use case then answers an array.',
@@ -1803,16 +1927,57 @@ const UseCaseDeclaration = Type.Union(
 	},
 );
 
+const Resource = Type.Object(
+	{
+		path: Type.String({ pattern: "^/" }),
+		actions: Type.Optional(
+			Type.Array(
+				Type.Unsafe<string>({
+					enum: ["create", "get", "list", "update", "delete"],
+				}),
+				{
+					uniqueItems: true,
+					description:
+						"All by default; [] gives only the operations of the formulas.",
+				},
+			),
+		),
+		names: Type.Optional(
+			Type.Unsafe<object>({
+				type: "object",
+				additionalProperties: { type: "string", pattern: KEY },
+				description: "Operation -> its name in the command.",
+			}),
+		),
+		access: Type.Optional(
+			Type.Unsafe<object>({
+				type: "object",
+				description:
+					'One for every operation, or one by operation: { "publish": { "scopes": ["posts:publish"] } }.',
+			}),
+		),
+	},
+	{ additionalProperties: false },
+);
+
 const CommandDeclaration = Type.Object(
 	{
 		description: Type.Optional(Type.String()),
 		tags: Type.Optional(StringList("Tags, for documentation.")),
 		context: Type.Optional(BlueprintRef),
-		useCases: Type.Record(Type.String({ pattern: KEY }), Type.String(), {
-			minProperties: 1,
-			description:
-				'Operation name -> name of a declared use case (e.g. { "register": "Register" }).',
-		}),
+		useCases: Type.Optional(
+			Type.Record(Type.String({ pattern: KEY }), Type.String(), {
+				minProperties: 1,
+				description:
+					'Operation name -> name of a declared use case (e.g. { "register": "Register" }). Required without "resources".',
+			}),
+		),
+		resources: Type.Optional(
+			Type.Record(Type.String({ pattern: NAME }), Resource, {
+				description:
+					'Repository -> { "path": "/posts" }: create, get, list, update and delete over it with their routes, and the use cases of the formulas of its entity. Experimental.',
+			}),
+		),
 		transaction: Type.Optional(
 			Type.Boolean({
 				default: false,
@@ -2011,6 +2176,7 @@ export const specSchema = Type.Object(
 		title: "afora.json",
 		$defs: {
 			Field: fieldDefinition,
+			EntityEvent,
 			Step: stepDefinition,
 			StepExpression: stepExpressionDefinition,
 			StepCatch: stepCatchDefinition,

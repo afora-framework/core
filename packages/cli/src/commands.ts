@@ -96,6 +96,51 @@ export const COMMANDS: readonly Command[] = [
 		args: [0, 0],
 	},
 	{
+		name: "diff",
+		owner: "codegen",
+		flags: {
+			...CATALOG,
+			"fail-on": string,
+			format: string,
+		},
+		args: [2, 2],
+	},
+	{
+		name: "add",
+		owner: "codegen",
+		flags: {
+			...CATALOG,
+			to: string,
+			options: string,
+			without: string,
+			access: string,
+			dry: boolean,
+			yes: boolean,
+			format: string,
+			import: repeated,
+		},
+		args: [1, 2],
+	},
+	{
+		name: "eject",
+		owner: "codegen",
+		flags: {
+			...CATALOG,
+			from: string,
+			only: string,
+			dry: boolean,
+			yes: boolean,
+			import: repeated,
+		},
+		args: [1, 2],
+	},
+	{
+		name: "explain",
+		owner: "codegen",
+		flags: { ...CATALOG, format: string, import: repeated },
+		args: [1, 2],
+	},
+	{
 		name: "diagram",
 		owner: "codegen",
 		flags: {
@@ -105,6 +150,12 @@ export const COMMANDS: readonly Command[] = [
 			out: string,
 			import: repeated,
 		},
+		args: [0, 1],
+	},
+	{
+		name: "env",
+		owner: "codegen",
+		flags: { ...CATALOG, format: string },
 		args: [0, 1],
 	},
 	{

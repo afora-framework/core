@@ -241,3 +241,24 @@ describe("list where, at declaration", () => {
 		).toContain("owner");
 	});
 });
+
+test("where takes only keys that hold a scalar, as filter does", () => {
+	class Doc extends entityOf(
+		blueprintOf((ctx) => ({
+			meta: ctx.json,
+			kind: ctx.enumOf(["a", "b"]),
+			total: ctx.integer,
+			done: ctx.boolean,
+		})),
+	) {}
+	const Docs = repositoryOf({ entity: Doc, actions: ["findPage"] });
+	const listing = (key: "meta" | "kind" | "total" | "done") => () =>
+		commandOf({
+			name: "Docs",
+			useCases: (ctx) => ({ by: ctx.list(Docs, { where: [key] }) }),
+		});
+	expect(listing("meta")).toThrow('where "meta" must be a key that holds');
+	for (const key of ["kind", "total", "done"] as const) {
+		expect(listing(key)).not.toThrow();
+	}
+});

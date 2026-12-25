@@ -27,8 +27,24 @@ Usage:
   afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
                                                     write a typed client of the use cases of a
                                                     spec, or of the contracts a server serves
+  afora diff <old> <new> [--fail-on weaker|any] [--format text|json]
+                                                    compare the API of two specs or two describe() outputs
+  afora add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+                                                    show what a standard formula gives an entity
+                                                    (keys, use cases, who may call them, stored
+                                                    rows), then write it once confirmed, or with
+                                                    --yes; with --dry, only show it
+  afora eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+                                                    write what a formula gives an entity as
+                                                    declarations of its own, and generate
+  afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+                                                    list each part of an entity and where it
+                                                    comes from
   afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
+  afora env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    list the environment variables the spec
+                                                    declares, never their values
   afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
                                                     set up an agent for the project: its MCP
                                                     entry, its instructions and a check script

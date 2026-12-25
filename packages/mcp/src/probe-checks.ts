@@ -1,6 +1,7 @@
 import { type ProjectView, projectViewOfDescription } from "./project-view";
 import { isObject, objects, strings } from "./receipt";
 import { createIn } from "./step-kind";
+import { keepsToCaller } from "./where-guarantees";
 
 /**
  * What `afora_probe` asks of a running application, from what the
@@ -428,18 +429,22 @@ class Probe {
 		const reads = this.#subjectKeys(operation);
 		/** The steps that hold a row to the caller: a filter, or a comparison. */
 		const holds = operation.steps.some((step) => {
-			const compared =
-				typeof step.ensure === "string"
-					? [step.value, step.other]
-					: typeof step.find === "string"
-						? // Loading the caller itself says nothing of the row.
-							strings(step.args).length > 0
-							? []
-							: [step.args]
-						: typeof step.patch === "string"
-							? [step.where]
-							: [];
-			return textsIn(compared).some((text) => reads.has(text));
+			const isCaller = (value: unknown) =>
+				textsIn(value).some((text) => reads.has(text));
+			if (typeof step.ensure === "string") {
+				return isCaller([step.value, step.other]);
+			}
+			if (typeof step.find === "string") {
+				// Loading the caller itself says nothing of the row.
+				return (
+					strings(step.args).length === 0 && keepsToCaller(step.args, isCaller)
+				);
+			}
+			return (
+				[step.patch, step.patchMany, step.incrementMany, step.deleteMany].some(
+					(kind) => typeof kind === "string",
+				) && keepsToCaller({ where: step.where }, isCaller)
+			);
 		});
 		if (!holds && ownerInput === undefined) return;
 		for (const [key, entity] of this.#references(operation)) {

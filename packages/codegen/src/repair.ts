@@ -151,7 +151,7 @@ function* repositoryPositions(
 	for (const [name, useCase] of entriesOf(spec.useCases)) {
 		const path = ["useCases", name];
 		yield [[...path, "repository"], at(useCase, "repository")];
-		for (const option of ["sessions", "links"]) {
+		for (const option of ["sessions", "links", "factors"]) {
 			yield [[...path, "options", option], at(useCase, "options", option)];
 		}
 	}
@@ -162,7 +162,7 @@ function* repositoryPositions(
 	}
 	for (const [name, output] of entriesOf(spec.outputs)) {
 		for (const [index, stage] of itemsOf(at(output, "pipe"))) {
-			for (const option of ["check", "apiKey", "team"]) {
+			for (const option of ["check", "apiKey", "team", "verified"]) {
 				const named = ["options", "auth", option, "repository"];
 				yield [["outputs", name, "pipe", index, ...named], at(stage, ...named)];
 			}

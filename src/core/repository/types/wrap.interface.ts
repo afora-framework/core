@@ -16,8 +16,10 @@ export type ProviderOperation =
 	| "update"
 	| "remove"
 	| "count"
+	| "aggregate"
 	| "increment"
 	| "patch"
+	| "writeMany"
 	| "migrate";
 
 type ProviderArgsOf<Fn> = Fn extends (

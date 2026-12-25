@@ -1,4 +1,5 @@
 import * as core from "@afora/core";
+import { type FormulaEntry, opaqueFormulaKey } from "@afora/core/experimental";
 import { Type } from "typebox";
 import { stdProperty } from "../catalog";
 import { fieldsOfDecl } from "../graph";
@@ -54,7 +55,14 @@ export class DeclarationBuilder {
 	readonly clearable = new WeakMap<object, unknown>();
 	readonly steps: FactorySteps = new WeakMap();
 
-	constructor(private readonly scope: Scope) {}
+	constructor(
+		private readonly scope: Scope,
+		/** The entity to declare for one of the scope, and its formulas: by default itself, its plugins being those of its formulas too. */
+		private readonly entityOf: (spec: Record<string, unknown>) => {
+			readonly spec: Record<string, unknown>;
+			readonly formulas?: readonly FormulaEntry[];
+		} = (spec) => ({ spec }),
+	) {}
 
 	/** The declaration `name` built; throws `Unbuildable`. */
 	declaration(name: string): Built {
@@ -81,7 +89,8 @@ export class DeclarationBuilder {
 	}
 
 	private make(decl: Decl): Built {
-		const { spec } = decl;
+		const { spec, formulas = [] } =
+			decl.kind === "entity" ? this.entityOf(decl.spec) : { spec: decl.spec };
 		switch (decl.kind) {
 			case "property":
 				return this.property(decl);
@@ -102,6 +111,7 @@ export class DeclarationBuilder {
 					options.plugins = (ctx: Record<string, unknown>) =>
 						plugins.map((plugin) => ctx[plugin as string]);
 				}
+				if (formulas.length > 0) options.formulas = formulas;
 				if (decl.kind === "record") {
 					return (core.recordOf as (...args: unknown[]) => unknown)(
 						blueprint,
@@ -134,6 +144,7 @@ export class DeclarationBuilder {
 				schema: Type.Unknown(),
 			});
 			this.opaque.set(Opaque, decl.name);
+			opaqueFormulaKey(Opaque);
 			return Opaque;
 		}
 		let Property: AnyProperty;
@@ -158,7 +169,10 @@ export class DeclarationBuilder {
 		const steps = this.steps.get(Base);
 		if (steps) this.steps.set(Derived, steps);
 		const opaque = this.opaque.get(Base);
-		if (opaque !== undefined) this.opaque.set(Derived, opaque);
+		if (opaque !== undefined) {
+			this.opaque.set(Derived, opaque);
+			opaqueFormulaKey(Derived);
+		}
 		return Derived;
 	}
 

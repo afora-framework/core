@@ -1,5 +1,19 @@
 # Changelog
 
+## 27.2.0-beta.5 — 2026-12-25
+
+- A cursor with a value of another type than its key, and a NUL in a value of a `where`, are refused by the repository and no longer reach the database. A value of a cursor that Postgres refuses is `InvalidRepositoryCursor` too, outside a transaction.
+- `aggregate`: `capabilities.aggregates` is `true`. One statement counts and adds up by group, by period of a time zone and by currency, with exact sums, on Postgres and SQLite (#663).
+- `patchMany`, `incrementMany` and `deleteMany`: `capabilities.many` is `true` for a database with transactions. The write is undone when more rows match than its limit (#664).
+- Postgres: calls of `increment` with `create` that make the same row at once are all counted when the entity has another unique key too. Some were refused with `RepositoryUniqueViolation` before. Such a call sends an `UPDATE` first, which is all a counter that exists needs, then an `INSERT ... ON CONFLICT DO NOTHING`, then the upsert. On a table with a `DEFERRABLE` unique constraint, written by hand, Postgres refuses that insert: create the row before the `increment` (#691).
+- `capabilities.operators` lists `gt`, `gte`, `lt` and `lte`: a range in a `where` is a comparison in SQL, on Postgres and SQLite. Texts compare by code point (`COLLATE "C"` on Postgres, `BINARY` on SQLite), whatever the collation of the column (#659).
+- `or` and `not` in a `where` are an `OR` and a `NOT` in SQL, with the condition of a tenant beside the `OR` (#661).
+- `startsWith` and `contains` in a `where`, regardless of case and accents, over a column `<column>_folded` that every write keeps. `drizzleTableOf` takes `text`, and an index with `startsWith`. `app.migrate` adds the columns and indexes a table lacks and fills the rows, through `fillText`, and a search is refused until no row lacks its folded text. A table without `text` is declared and written as before. For a table written by hand, the option `text` of `drizzleProvider` names the keys: a column is never written for its name alone. See [Text](README.md#text) (#660).
+- An integer column of Postgres takes a fraction in a `where` by equality: no row has it, where the query failed before (#661).
+- `drizzleTableOf` makes the index of a repository index with an empty `where` and an `orderBy` (#659).
+- The provider has `ping()`, for readiness checks (#680).
+- On a synchronous SQLite driver, a call of the provider inside its own transaction that waits for it throws `InvalidRepositoryDeclaration` once the transaction has done nothing for 5 seconds. It never ended before, nor did any other call.
+
 ## 27.2.0-beta.4 — 2026-12-22
 
 - Postgres: a number out of the range of a `smallint`, `integer`, `bigint` or serial column, in a `where` or as the id of a read, an `update`, an `increment`, a `patch` or a `remove`, finds no row, and one in a cursor (`after`) has every row on one side. The query failed before.

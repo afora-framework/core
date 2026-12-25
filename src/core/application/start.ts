@@ -196,7 +196,13 @@ export function deferredProvider(
 		return provider;
 	};
 	const proxy: Record<string, unknown> = {};
-	for (const method of [...METHODS, "increment", "patch"]) {
+	for (const method of [
+		...METHODS,
+		"increment",
+		"patch",
+		"aggregate",
+		"writeMany",
+	]) {
 		proxy[method] = (...args: unknown[]) =>
 			(
 				real(method) as unknown as Record<
@@ -230,6 +236,12 @@ export function deferredProvider(
 			? counting.call(provider, context)
 			: undefined;
 	};
+	proxy.fillText = async (...args: unknown[]) => {
+		const { provider } = state;
+		if (!provider) real("fillText");
+		const fill = (provider as { readonly fillText?: unknown }).fillText;
+		return typeof fill === "function" ? fill.apply(provider, args) : undefined;
+	};
 	Object.defineProperty(proxy, "capabilities", {
 		get: () => state.provider?.capabilities,
 		enumerable: true,
@@ -250,6 +262,55 @@ export function isDeferredProvider(provider: unknown): boolean {
 	return (
 		typeof provider === "object" && provider !== null && deferred.has(provider)
 	);
+}
+
+/** The answers being waited for, so that calls that overlap ask once. */
+const pinging = new WeakMap<
+	object,
+	{ answer: Promise<boolean>; since: number }
+>();
+/** After this long, a ping that has not settled is abandoned and another is sent. */
+const PING_ABANDONED_MS = 30_000;
+
+/**
+ * Whether `provider` answers within `timeoutMs`: its `ping`, of the one made
+ * on start for a deferred provider. One without `ping` has nothing to ask.
+ * A call that comes while a ping has not settled waits for that one, so a
+ * database that hangs is asked again only once in 30 s. @internal
+ */
+export async function pingProvider(
+	provider: IRepositoryProvider,
+	timeoutMs: number,
+): Promise<boolean> {
+	const state = deferred.get(provider);
+	const made = state ? state.provider : provider;
+	if (made === undefined) return false;
+	if (typeof made.ping !== "function") return true;
+	let running = pinging.get(made);
+	if (!running || performance.now() - running.since >= PING_ABANDONED_MS) {
+		const answer = (async () => made.ping?.())()
+			.then(
+				() => true,
+				() => false,
+			)
+			.finally(() => {
+				// An abandoned ping that settles late leaves the newer one.
+				if (pinging.get(made)?.answer === answer) pinging.delete(made);
+			});
+		running = { answer, since: performance.now() };
+		pinging.set(made, running);
+	}
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			running.answer,
+			new Promise<boolean>((resolve) => {
+				timer = setTimeout(resolve, timeoutMs, false);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /** The environments the factory behind `provider` reads, if it is deferred. @internal */
@@ -396,23 +457,42 @@ export function checkIncludes(
 	});
 }
 
+const MANY = "does not write many rows in one atomic write";
+/** The actions a provider made on start may not have, by the capability that tells. */
+const CAPABLE = [
+	["findCursor", "keyset", "does not read by cursor"],
+	["aggregate", "aggregates", "does not add up its rows"],
+	["patchMany", "many", MANY],
+	["incrementMany", "many", MANY],
+	["deleteMany", "many", MANY],
+] as const;
+
 /**
- * Throws `InvalidApplicationDeclaration` when `provider` does not read by
- * cursor (`capabilities.keyset`) and some of `repositories` declare
- * `findCursor`.
+ * Throws `InvalidApplicationDeclaration` when `provider` lacks what an action
+ * of some of `repositories` needs: `findCursor` reads by cursor
+ * (`capabilities.keyset`), `aggregate` adds up (`capabilities.aggregates`),
+ * and the writes over many rows are one (`capabilities.many`).
  * @internal
  */
 export function checkCapabilities(
 	source: string,
 	provider: IRepositoryProvider,
-	repositories: readonly string[],
+	repositories: readonly {
+		readonly key: string;
+		readonly actions: readonly string[];
+	}[],
 ): void {
-	if (repositories.length === 0 || provider.capabilities?.keyset === true)
-		return;
-	throw new InvalidApplicationDeclaration({
-		source,
-		details: {
-			reason: `The provider made on start does not read by cursor (capabilities.keyset), which the findCursor of ${repositories.join(", ")} needs.`,
-		},
-	});
+	for (const [action, capability, lacks] of CAPABLE) {
+		if (provider.capabilities?.[capability] === true) continue;
+		const needing = repositories.filter(({ actions }) =>
+			actions.includes(action),
+		);
+		if (needing.length === 0) continue;
+		throw new InvalidApplicationDeclaration({
+			source,
+			details: {
+				reason: `The provider made on start ${lacks} (capabilities.${capability}), which the ${action} of ${needing.map(({ key }) => key).join(", ")} needs.`,
+			},
+		});
+	}
 }

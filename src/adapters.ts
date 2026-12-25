@@ -13,6 +13,7 @@ export {
 export type {
 	ApplicationDescription,
 	CommandDescription,
+	EventPayloadDescription,
 	ExceptionDescription,
 	FieldDescription,
 	FieldsDescription,
@@ -105,12 +106,34 @@ export {
 	propertyLineageOf,
 } from "./core/property/lineage";
 export { RESERVED_RECORD_KEYS } from "./core/record/abstract-record";
+// For providers that add up their rows (`capabilities.aggregates`): in memory
+// by `aggregateRows`, or as `periodOf` and `offsetTextOf` write a period.
+export { aggregateRows } from "./core/repository/aggregate";
+// For providers that serve the operators of `where` (`capabilities.operators`).
+export {
+	type Condition,
+	type OrderKind,
+	orderKindOf,
+	type ParsedWhere,
+	parseWhere,
+	type QueryOperator,
+	type RangeBound,
+	type RangeCondition,
+	type TextCondition,
+	type WhereReading,
+} from "./core/repository/conditions";
+export { exactSumOf } from "./core/repository/decimal";
+export { foldText, prefixRangeOf } from "./core/repository/fold";
+// What a provider with `capabilities.many` checks each row it added to with.
+export { keyOutsideOf } from "./core/repository/many";
+export { offsetTextOf, periodOf } from "./core/repository/period";
 export { providerDescriptionOf } from "./core/repository/provider";
 // For providers that filter, order and page rows themselves (document stores):
 // the same rules as `inMemoryProvider`.
 export {
 	matchesQuery,
 	prepareQuery,
+	rowMatcherOf,
 	sameValue,
 	selectRows,
 } from "./core/repository/query";
@@ -120,6 +143,18 @@ export {
 	sequenceNumberOf,
 } from "./core/repository/sequence";
 export { SCHEMA_VERSION_KEY } from "./core/repository/state";
+export type {
+	ProviderAggregate,
+	ProviderAggregation,
+	ProviderGroup,
+	ProviderMeasure,
+	ZoneOffset,
+} from "./core/repository/types/aggregate.interface";
+export type {
+	ProviderManyResult,
+	ProviderManyWrite,
+	ProviderNumberBounds,
+} from "./core/repository/types/many.interface";
 export type {
 	ProviderCapabilities,
 	ProviderDescription,

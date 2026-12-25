@@ -54,10 +54,11 @@ class PublishPostByDecorator extends useCaseOf({
 | `{ owner: { input } }`            | A caller whose `subject` equals the input key `input` (a scalar key), as its property handles it.            |
 | `{ owner: { input, claim } }`     | A caller whose claim `claim` equals that input key (a tenant, say).                                          |
 | `{ context: { key: … } }`         | Any authenticated caller; the context key is filled from it (see below).                                     |
+| `{ verified: true }`              | A caller whose email is [verified](#a-verified-email). Experimental.                                         |
 
 The options combine, and all of them must hold. `public: true` takes no other option. A declaration that does not fit the input throws `InvalidUseCaseDeclaration` when the use case is declared, as does a class whose `@Access` says something else than the access it already has. `PublishPost.access` is the frozen declaration, `app.describe().useCases.PublishPost.access` and `afora.json` carry it.
 
-**The caller** is a `Principal`: `{ subject, scopes, tenants?, claims? }`. `scopes` are the ones held everywhere, `tenants` those held in each [tenant](#access-per-tenant). The sink that receives a request makes it from the credentials (a bearer token, a cookie) and passes it with the call; see the package of each sink for how it authenticates. A call with no principal is an anonymous one.
+**The caller** is a `Principal`: `{ subject, scopes, tenants?, claims?, emailVerified? }`. `scopes` are the ones held everywhere, `tenants` those held in each [tenant](#access-per-tenant). The sink that receives a request makes it from the credentials (a bearer token, a cookie) and passes it with the call; see the package of each sink for how it authenticates. A call with no principal is an anonymous one.
 
 **`context`** fills keys of the [context](use-cases.md#context-and-metadata) of the call from the caller: `"subject"`, `"scopes"` or `"claims.<name>"`. The value replaces whatever the request sent for that key, so a use case that reads `this.context.userId` reads who was authenticated, never a header a client chose. A key the context of the operation does not declare throws `InvalidOutputStage` when the output is declared. This is also how the ownership of the [standard use cases](std-use-cases.md) is tied to the caller: their `owner: { context: "userId" }` option compares a field of the stored entity with that context key, inside the use case, with the one read it already makes.
 
@@ -215,8 +216,9 @@ The check is made once per operation, when the output is declared, and runs insi
 | A scope is missing (`details.scopes`)                                            | `Forbidden`       | 403    |
 | `access.tenant`, and no tenant in the call, or another one in a use case it runs | `Forbidden`       | 403    |
 | The caller is not the owner                                                      | `Forbidden`       | 403    |
+| `access.verified`, and the email of the caller is not verified                   | `EmailNotVerified` | 403   |
 
-Both are exceptions of the `Output` layer, served as `application/problem+json` like any other; `details.reason` of `Forbidden` is `"scope"`, `"tenant"` or `"owner"` (and `"limit"`, of [Limiting calls](#limiting-calls)). The check comes before the input is validated, so an anonymous caller learns nothing about the input of a protected operation. Over HTTP, who calls is asked before the body is read: without a caller the answer is 401 whatever the body, while scopes, the tenant and the owner are checked once it was read, so a known caller without the scope gets the 400 of a body that is not valid JSON. In these cases the body is read first: on Fastify, whose own 413, 415 and 400 for a body it cannot read come before; on Elysia, for a body that is not `multipart/form-data`; on a route of [`webhooks`](outputs.md#webhooks), whose signature covers the bytes and is checked before the caller; and in an operation whose `invoke` a [transform](outputs.md) wraps or replaces, which asks by itself. Only the owner key is parsed, by its own property, once the caller is authenticated and has the scopes.
+They are exceptions of the `Output` layer, served as `application/problem+json` like any other; `details.reason` of `Forbidden` is `"scope"`, `"tenant"` or `"owner"` (and `"limit"`, of [Limiting calls](#limiting-calls)). The check comes before the input is validated, so an anonymous caller learns nothing about the input of a protected operation. Over HTTP, who calls is asked before the body is read: without a caller the answer is 401 whatever the body, while scopes, the tenant and the owner are checked once it was read, so a known caller without the scope gets the 400 of a body that is not valid JSON. In these cases the body is read first: on Fastify, whose own 413, 415 and 400 for a body it cannot read come before; on Elysia, for a body that is not `multipart/form-data`; on a route of [`webhooks`](outputs.md#webhooks), whose signature covers the bytes and is checked before the caller; and in an operation whose `invoke` a [transform](outputs.md) wraps or replaces, which asks by itself. Only the owner key is parsed, by its own property, once the caller is authenticated and has the scopes.
 
 - **It fails closed.** A sink that passes no principal gets a 401 from every operation with an `access` other than `public`. Adding `access` to a use case served by a sink with no authentication configured closes that operation.
 - **A call in process is trusted.** `new UseCase(input).execute()`, `app.run(...)` and `command.run(...)` are your own code and are not checked: the boundary is the output.
@@ -309,7 +311,7 @@ export const BoxOffice = commandOf({
 
 ## In the OpenAPI document
 
-With `security.schemes` in the options of the sink, an operation with an `access` gets its `security` from the declaration: the `default` scheme, else the only scheme, with the declared `scopes`. `{ public: true }` is `security: []` under a `default`. Each such operation documents a `401`, and a `403` when it declares `scopes` or an `owner`. An operation whose `limits` count per a claim, a key of the input or a key of the context documents a `403` too, also when it is public: a [blank value](#limiting-calls) is refused with one. An entry in `security.operations` still documents an operation by hand, but `false` on an operation with an `access` throws `InvalidOutputStage`: the document would call public what the output refuses.
+With `security.schemes` in the options of the sink, an operation with an `access` gets its `security` from the declaration: the `default` scheme, else the only scheme, with the declared `scopes`. `{ public: true }` is `security: []` under a `default`. Each such operation documents a `401`, and a `403` when it declares `scopes`, an `owner` or `verified`. An operation whose `limits` count per a claim, a key of the input or a key of the context documents a `403` too, also when it is public: a [blank value](#limiting-calls) is refused with one. An entry in `security.operations` still documents an operation by hand, but `false` on an operation with an `access` throws `InvalidOutputStage`: the document would call public what the output refuses.
 
 ## Changing a password
 
@@ -344,7 +346,7 @@ const Account = commandOf({
 });
 ```
 
-`owner: { key: "id", context }` compares the id of the entity with the caller, so a user changes only their own password; the access `context: { userId: "subject" }` fills that context from the token. `change.password` stays on the entity, for a reset flow written by hand (a token sent by email, say).
+`owner: { key: "id", context }` compares the id of the entity with the caller, so a user changes only their own password; the access `context: { userId: "subject" }` fills that context from the token. Someone who forgot the password uses [a link sent by email](#a-forgotten-password).
 
 **Login does not tell which emails exist.** When the email is unknown, `login` still verifies the password given against a hash of a password nobody has, made once by the configured hasher on the first such login (not at import), and answers the same `UseCaseInvalidCredentials`, so the time of the answer is the same for a known and an unknown email. A stored hash the default hasher cannot read gets that answer too, in the same time (see [Runtime](runtime.md#password-hashing)).
 
@@ -380,7 +382,7 @@ const Account = commandOf({
 
 ## Tokens and sessions
 
-**Partly experimental.** `jwtOf`, its options and `InvalidJwtOptions` are stable and come from `@afora/core/adapters`: the signer, the verifier and the `authenticator` follow the compatibility policy (see [API tiers](api-tiers.md)). The ready-made sessions built on them, `login`, `refresh` and `logout` with `StdTokenOptions`, are marked **Experimental** where they are described and may change in any release.
+**Stable.** `jwtOf`, its options and `InvalidJwtOptions` come from `@afora/core/adapters`: the signer, the verifier and the `authenticator` follow the compatibility policy. So do the ready-made sessions built on them, since 27.2.0-beta.5: `login`, `refresh` and `logout` with `token` (`StdTokenOptions`) and `sessions`, and the record plugin `session`. [Sessions that are stable](api-tiers.md#sessions-that-are-stable) lists what that covers; what is not covered says **Experimental** where it is described.
 
 afora ships one ready-made way to authenticate: JSON Web Tokens signed with a shared secret (HMAC), on Web Crypto, so the same code runs on Bun, Node and Workers. It is three pieces that share one set of options.
 
@@ -578,7 +580,7 @@ hono({}, { authenticator: jwt.authenticator() });
 
 ### Sessions per device
 
-**Experimental.** `token.versionFrom` ends every session of an entity at once. To end one device and not the others, and to use each refresh token once without logging the other devices out, give `login`, `refresh` and `logout` a sessions repository: `sessions`, a repository of an entity with the `session` record plugin (`subject`, the id of who logged in, and `generation`), with the actions `create`, `findById`, `increment` and `delete`.
+`token.versionFrom` ends every session of an entity at once. To end one device and not the others, and to use each refresh token once without logging the other devices out, give `login`, `refresh` and `logout` a sessions repository: `sessions`, a repository of an entity with the `session` record plugin (`subject`, the id of who logged in, and `generation`), with the actions `create`, `findById`, `increment` and `delete`.
 
 ```ts
 import { blueprintOf, commandOf, entityOf, repositoryOf } from "@afora/core";
@@ -647,16 +649,178 @@ const Auth = commandOf({
 });
 ```
 
-- **One session per login.** Each `login` stores a session for the entity, at generation 0, and its refresh token carries the session (`sid`), the generation (`gen`) and an id of its own (`jti`). Nothing else of the session or the entity goes into the token.
+- **One session per login.** Each `login` stores a session for the entity, at generation 0, and its refresh token carries the session (`sid`), the generation (`gen`) and an id of its own (`jti`). The access token carries `sid` alone, so that [the use cases of a caller](#the-sessions-of-a-caller) know which session calls: `token.claims` cannot then name `sid`. Nothing else of the session goes into a token.
 - **Each refresh token is used once.** `refresh` reads the session the token names, and accepts the token only when the session belongs to its subject and is at the generation the token carries. It then adds 1 to the generation with `increment` and issues the new refresh token with the new value. A refresh on one device leaves the sessions of the other devices as they were.
-- **A reuse ends the session.** A refresh token of an older generation is one that was already used: a copy of it was stolen, or replayed. `refresh` then deletes the session, so every refresh token of it, the newest one included, is refused with `UseCaseInvalidCredentials` (401). Two refreshes of the same token at the same moment count as a reuse too: the generation is compared after the increment, and only the refresh that took it from the generation the token carries to the next is accepted; the other finds a generation it did not expect and deletes the session, so the winner's new token is refused as well. There is no grace window: two tabs that refresh at once log that device out (as the OAuth 2.0 security best current practice advises for refresh token rotation).
+- **A reuse ends the session.** A refresh token of an older generation is one that was already used: a copy of it was stolen, or replayed. `refresh` then deletes the session, so every refresh token of it, the newest one included, is refused with `UseCaseInvalidCredentials` (401). Two refreshes of the same token at the same moment count as a reuse too: the generation is compared after the increment, and only the refresh that took it from the generation the token carries to the next is accepted; the other finds a generation it did not expect and deletes the session, so the winner's new token is refused as well. There is no grace window: two tabs that refresh at once log that device out (as the OAuth 2.0 security best current practice advises for refresh token rotation). So does a client that sends a refresh token again because the answer was lost on the way: its person logs in again.
 - **The one use holds on every provider.** It rests on `increment`, which each provider does in one atomic write and which gives back the value it stored: the in-memory provider runs writes one at a time, drizzle runs one `UPDATE ... SET generation = generation + 1 ... RETURNING`, and DynamoDB one `UpdateItem` with `ReturnValues: ALL_NEW`. Of any number of concurrent refreshes of one token, at most one gets the generation that is accepted.
-- **No input of an `update` sets the generation.** `generation` is sensitive: the standard `update` never takes it, so one over an entity with no other change key is refused when it is declared, and responses mask it. If anything besides these use cases writes the sessions, such as an `update` of the name of a device, make their entity `versioned`: a repository stores the whole entity, so a write that read the session before a refresh would put the generation back, and `versioned` refuses it (`RepositoryConcurrencyConflict`).
+- **The end stands in a transaction too.** In a command with `transaction: true`, `refresh` with `sessions` runs outside of it: each of its writes is atomic, and a refusal would otherwise roll back the end of the session. Run it as an operation of a command, not inside a use case of yours with a transaction. A class that extends it runs in the transaction, all of it, since what it adds may count on one: a refusal then rolls the end of the session back too.
+- **No input of an `update` sets the generation, nor the subject.** An entity that lists `subject` in its `change` is refused at declaration. `generation` is sensitive: the standard `update` never takes it, so one over an entity with no other change key is refused when it is declared, and responses mask it. If anything besides these use cases writes the sessions, such as an `update` of the name of a device, make their entity `versioned`: a repository stores the whole entity, so a write that read the session before a refresh would put the generation back, and `versioned` refuses it (`RepositoryConcurrencyConflict`).
 - **`logout` ends its session only.** With `sessions` its input is `{ refreshToken }` (from the body, or from a cookie with `route.cookie`), and it needs no caller, so it works after the access token expired. It verifies the token as the `login` and `refresh` of the same sessions repository sign them, and deletes the session it names. A token that does not verify, or names no session of its subject, changes nothing and still gets the empty tokens. A `logout` run in a process that declares no `login` or `refresh` of the same entity and sessions repository has nothing to verify the token by, and throws `UseCaseUnavailable`. Give the refresh cookie a `path` that covers both `refresh` and `logout` (`/auth` above).
 - **With `token.versionFrom` as well**, `refresh` checks both: the version against the entity and the generation against the session. The version stays the way to end every session at once (`changePassword`, a log out everywhere, a role taken away). `token.rotate` cannot go with `sessions`: rotating the version would end the sessions of the other devices again.
 - **A refresh token of a session goes through `sessions` only.** A `refresh` of the same entity declared without `sessions` refuses a refresh token that names a session, as it refuses one it cannot verify, so that a token is never used past its one use or after its session ended.
 
+- **An entity of sessions for each entity of accounts.** A session holds the id of its account and not whose id it is. Two entities of accounts whose ids may be the same (`Serial`, `Key` or an id strategy of your own) cannot share one: the second is refused when it is declared. Those with the default ids or `Uuid` can.
+
 `sessions` without `token.refresh`, with `token.rotate`, or naming a repository without the `session` plugin or one of the four actions throws `UseCaseUnavailable` when the use case is declared. A session that is never refreshed lives until `expires`; expired rows stay in the database until you delete them. Each refresh costs one read and one atomic write on the sessions repository. Without `sessions` nothing changes: the same claims, the same steps, and `logout` takes no input.
+
+#### Deleting an account
+
+`delete` of an account removes the account alone. Its sessions and the row of its [second factor](#a-second-factor) are of other entities: delete them with it, those whose `subject` is the id of the account, in one [transaction](../packages/drizzle/README.md#transactions) where the provider has them. And do not give an account id twice, since all that names an account names it by its id. The ids afora generates are never the same; with `Key`, or a table that numbers its rows again after a delete (an SQLite key without `AUTOINCREMENT`), it is yours to hold.
+
+### The sessions of a caller
+
+**Experimental.** Three standard use cases, over the sessions repository itself, show a person where they are signed in and end what they choose: `sessionList`, `sessionRevoke` and `sessionRevokeAll`.
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	repositoryOf,
+} from "@afora/core";
+import { hono } from "@afora/hono";
+
+class Person extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text })),
+	{ plugins: (ctx) => [ctx.authenticatable] },
+) {}
+const People = repositoryOf({
+	entity: Person,
+	provider: inMemoryProvider(),
+	actions: ["findByEmail"],
+});
+
+class SignIn extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "SignIn",
+		plugins: (ctx) => [ctx.session, ctx.sessionDevice],
+		expires: { after: { days: 30 } },
+	},
+) {}
+const SignIns = repositoryOf({
+	entity: SignIn,
+	provider: inMemoryProvider(),
+	actions: [
+		"create",
+		"findById",
+		"increment",
+		"delete",
+		"findPage", // sessionList
+		"findMany", // sessionRevokeAll
+	],
+});
+
+const mine = {
+	owner: { key: "subject", context: "userId" },
+	access: { context: { userId: "subject" } },
+} as const;
+
+const Signed = commandOf({
+	name: "Signed",
+	useCases: (ctx) => ({
+		login: ctx.login(People, {
+			token: {
+				secret: { env: "JWT_SECRET" },
+				refresh: { expiresIn: 60 * 60 * 24 * 30 },
+			},
+			sessions: SignIns,
+			device: { label: "context.userAgent" }, // and address, if you need it
+			route: { method: "post", path: "/login" },
+			access: { public: true },
+		}),
+		list: ctx.sessionList(SignIns, {
+			...mine,
+			route: { method: "get", path: "/sessions" },
+		}),
+		revoke: ctx.sessionRevoke(SignIns, {
+			...mine,
+			route: { method: "delete", path: "/sessions/{id}" },
+		}),
+		revokeAll: ctx.sessionRevokeAll(SignIns, {
+			...mine,
+			route: { method: "post", path: "/sessions/end" },
+		}),
+	}),
+});
+
+export const Api = outputOf({
+	name: "Api",
+	commands: [Signed],
+	pipe: [
+		hono({
+			auth: { jwt: { secret: { env: "JWT_SECRET" } } },
+			context: { headers: { userAgent: "user-agent" } },
+		}),
+	],
+});
+```
+
+- **`sessionList`** takes `{ limit?, offset? }` (100 at most) and answers `{ items, total, limit, offset }`, the last made first. An item is `{ id, createdAt, lastUsedAt, expiresAt, current }`, with `label` and `address` when the entity has the plugin `sessionDevice`. It never has a token, nor how many times one was used. `lastUsedAt` is the last write of the session: its login or its last refresh, and any write of yours. `current` marks the session of the access token that calls.
+- **`sessionRevoke`** takes `{ id }` and answers `{ done: true }`. A session of another account is a 404, the same as one that does not exist.
+- **`sessionRevokeAll`** ends them all and answers `{ revoked }`, how many. With `{ keepCurrent: true }` it keeps the one that calls. A caller with no session to keep gets a 403 and nothing ends: a token of a `login` without `sessions`, one issued before 27.2.0-beta.5, or a call in process.
+- **`owner: { key: "subject", context }` is required,** so none of the three can be declared for the sessions of everyone. With a [`scope`](repositories.md#tenants) in the repository, they stay in the tenant of the call too.
+- **A session that ended reaches no other.** An access token lives until it expires, but these three refuse one whose session is gone (401). An [API key](#api-keys) has no sessions, and gets a 403.
+- **`expires` is required by `sessionList`.** Every read leaves out a session past its date, and no refresh works on it. Give it the life of the refresh token at least. Removing the rows for good is up to the [database](entities.md#records-that-expire).
+- **Declare an index on `subject`,** `indexes: { bySubject: { where: ["subject"], orderBy: "createdAt" } }` on the repository of the sessions ([Indexes](repositories.md#indexes)): the list and the end of all the sessions ask by it, and without one a store reads every session to answer.
+
+**What a session keeps of the device.** `device` of `login` and `emailLinkFinish` names the context keys that hold the user agent (`label`) and the address (`address`) of the caller, which the sink fills. Neither is kept unless you name it. The plugin `sessionDevice` adds the two optional keys: only an application that wants them gets the columns. They are written at the login; a refresh does not change them. Both come from the request, so anyone can write anything in them: control and invisible characters are removed, and the rest is cut at 200 and 64 characters. Show them as text, escaped as any other, and decide nothing on them. An address is personal data: keep it only if you need it.
+
+**What ends a session, and what does not:**
+
+| What happens                                             | Refresh tokens issued before                                                     | The stored sessions       |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------- |
+| `logout`, `sessionRevoke`                                | that session no longer refreshes                                                 | that one is deleted       |
+| `sessionRevokeAll`                                       | none refreshes, but the one kept                                                 | deleted, but the one kept |
+| `changePassword` with `sessions`                         | none refreshes                                                                   | all deleted               |
+| `changePassword` with `token.versionFrom` only           | none refreshes                                                                   | stay in the list          |
+| `changePassword` with neither                            | **still refresh**                                                                | stay                      |
+| `passwordResetFinish`, which needs `token.versionFrom`   | none refreshes                                                                   | deleted with `sessions`   |
+| `changeEmail` and `emailVerifyFinish`                    | still refresh                                                                    | stay                      |
+| An API key made or revoked                               | no change                                                                        | no change                 |
+| A refresh token used twice                               | that session no longer refreshes                                                 | that one is deleted       |
+
+- **Give `sessions` to `changePassword` and `passwordResetFinish`** when a person can see their sessions: the repository then needs `findMany` and `delete`. With `token.versionFrom` as well, a login with the old password that is in progress meanwhile is refused at its first refresh; without it, that session stays.
+- **An access token issued before lives until it expires,** 15 minutes by default, whatever ended its session. [`auth.check`](#checking-the-token-on-each-request) compares the token version, so it stops at once what a new password ended, and does not see that one session was revoked. Keep `expiresIn` short.
+
+<!-- card: signed-in-devices | keywords: devices, signed in, sign out everywhere, log out all, revoke, end session, user agent, sessionList, sessionRevoke | names: Device=entity, Devices=repository, Sessions=useCase, EndSession=useCase, EndSessions=useCase -->
+Give `login`, `refresh` and `logout` `"sessions": "Devices"` and a `token` with `refresh`. Input of `EndSessions`: `{ "keepCurrent"?: true }`.
+
+```json afora:partial
+{
+	"entities": {
+		"Device": {
+			"fields": {},
+			"plugins": ["session"],
+			"expires": { "after": { "days": 30 } }
+		}
+	},
+	"repositories": { "Devices": { "entity": "Device" } },
+	"useCases": {
+		"Sessions": {
+			"generic": "sessionList",
+			"repository": "Devices",
+			"options": { "owner": { "key": "subject", "context": "userId" } },
+			"access": { "context": { "userId": "subject" } }
+		},
+		"EndSession": {
+			"generic": "sessionRevoke",
+			"repository": "Devices",
+			"options": { "owner": { "key": "subject", "context": "userId" } },
+			"access": { "context": { "userId": "subject" } }
+		},
+		"EndSessions": {
+			"generic": "sessionRevokeAll",
+			"repository": "Devices",
+			"options": { "owner": { "key": "subject", "context": "userId" } },
+			"access": { "context": { "userId": "subject" } }
+		}
+	}
+}
+```
+<!-- /card -->
 
 ### A link sent by email
 
@@ -819,9 +983,734 @@ It holds the email and not a yes or no, so an account that changes its email is 
 
 **What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration, for the accounts and for the links. The entity of `links` cannot declare `expires`, because its row is used again by the next link of the email: remove old rows yourself, by `expiresAt`. A row has the email of whoever asked, when an email was sent. There is no HTML body and no code to type in place of the link.
 
+### A forgotten password
+
+**Experimental.** Three standard use cases let a person who forgot their password choose another, with a link sent to their email. They are made as those of [the sign-in link](#a-link-sent-by-email) are:
+
+1. **`passwordResetStart`** takes `{ email }`, asks a [job](jobs.md) for the link and answers `{ done: true }`.
+2. **`passwordResetSend`** is what that job runs. It makes the token, stores its digest and sends the link, when the email has an account. It also sends the notice of step 3.
+3. **`passwordResetFinish`** takes `{ token, password }` from the page the link opens. It uses the link once, stores the new password, ends every session of the account and asks the job for a notice to the same address. It answers `{ done: true }` and no token: the person signs in with the new password.
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	repositoryOf,
+	StdUseCases,
+} from "@afora/core";
+import { deliveriesOf, Delivery } from "@afora/core/experimental";
+import { hono } from "@afora/hono";
+import { Mail } from "@afora/mail";
+import { smtpMail } from "@afora/mail/smtp";
+
+class Person extends entityOf(
+	blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
+	{
+		versioned: true, // no write in progress undoes a reset
+		sensitive: ["sessionVersion"], // never an input of update
+		change: ["sessionVersion"],
+		plugins: (ctx) => [ctx.authenticatable],
+	},
+) {}
+const People = repositoryOf({
+	entity: Person,
+	actions: ["findByEmail", "create", "patch"],
+});
+
+// One row for each account: its last link.
+class ResetLink extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "ResetLink", versioned: true, plugins: (ctx) => [ctx.accountLink] },
+) {}
+const ResetLinks = repositoryOf({
+	entity: ResetLink,
+	actions: ["findBySlot", "findByDigest", "create", "update"],
+});
+
+const SendReset = StdUseCases.context.passwordResetSend(People, {
+	name: "SendReset",
+	links: ResetLinks,
+	mail: Mail,
+	url: { env: "RESET_PAGE" }, // https://app.example/reset
+});
+
+const token = {
+	secret: { env: "JWT_SECRET" },
+	refresh: { expiresIn: 60 * 60 * 24 * 30 },
+	versionFrom: "sessionVersion",
+} as const;
+
+const Accounts = commandOf({
+	name: "Accounts",
+	useCases: (ctx) => ({
+		login: ctx.login(People, {
+			token,
+			route: { method: "post", path: "/login" },
+			access: { public: true },
+		}),
+		startReset: ctx.passwordResetStart(People, {
+			job: "sendReset",
+			attempts: {
+				max: 5,
+				window: { minutes: 15 },
+				by: ["email", "context.address"],
+			},
+			route: { method: "post", path: "/password/reset" },
+			access: { public: true },
+		}),
+		finishReset: ctx.passwordResetFinish(People, {
+			links: ResetLinks,
+			token,
+			job: "sendReset",
+			route: { method: "post", path: "/password" },
+			access: { public: true },
+		}),
+	}),
+});
+
+const Deliveries = deliveriesOf();
+
+export const App = applicationOf({
+	name: "accounts",
+	provider: inMemoryProvider(),
+	entities: { Person, ResetLink, Delivery },
+	repositories: { People, ResetLinks, Deliveries },
+	useCases: { SendReset },
+	commands: { Accounts },
+	outputs: {
+		Http: outputOf({
+			name: "Http",
+			commands: [Accounts],
+			// The header your proxy writes, replacing what the caller sent.
+			pipe: [hono({ context: { headers: { address: "x-real-ip" } } })],
+		}),
+	},
+	services: {
+		mail: smtpMail({ host: "smtp.example.com", from: "door@app.example" }),
+	},
+	delivery: { repository: Deliveries },
+	jobs: { sendReset: { run: SendReset } },
+});
+```
+
+The link is the page of `url` with the token after `#token=`, as in the sign-in link. The page reads it, asks for the new password and sends both with a POST.
+
+- **The answer does not say who has an account.** `passwordResetStart` reads no account: it counts the attempt and stores a job, for any email. An account that was deleted, softly too, counts as none, and nothing is sent.
+- **A link works once, for a short time, and only the last one asked for works.** The database has the SHA-256 of the token, and the job has only the email. Of several uses at once, one sets the password. A link that expired, was used, was replaced or was altered gets the same 401 (`UseCaseInvalidCredentials`). A password that breaks the rules is a 400, and leaves the link as it was.
+- **A link is of one account, at the address it was sent to.** If the address of the account changed since, the link does nothing, even when the change comes while the link is used.
+- **Every session opened before ends.** `token` is required, with `versionFrom`: the password and the new token version are stored in one write, so no refresh token issued before refreshes, those of [stored sessions](#sessions-per-device) included. A `login`, `refresh` or `emailLinkFinish` of the same entity whose refresh tokens carry another version, or none, is refused at declaration. An access token stays valid until it expires, unless the sink [checks it on each request](#checking-the-token-on-each-request).
+- **No other write undoes it.** The entity of the accounts must be [versioned](entities.md#versioned-entities): an `update` or a `changePassword` that read the account before the reset gets a 409 (`RepositoryConcurrencyConflict`), and does not put the old password back. The repository needs `patch` or `update`. An application that turns `versioned` on for accounts already stored adds [a nullable column](entities.md#turning-versioned-on-for-stored-rows).
+- **Requests are limited.** `attempts` is required, by `"email"`: without it, anyone could fill the mailbox of another person. Add the address of the caller, as above ([Limiting attempts](#limiting-attempts)). Every request counts.
+- **`url` is configuration**, a text or the variable that holds it, and never the host of the request.
+- **When the mail service fails**, the job fails with `AccountEmailNotSent` and tries again with a new token, until the link would have expired.
+
+| Option                          | Of               | Does                                                                                                             |
+| ------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `job`                           | start and finish | the job of the application that runs `passwordResetSend`                                                         |
+| `expiresIn`                     | start            | the life of the link, `{ minutes: 15 }` by default, from 1 minute to 1 hour                                      |
+| `attempts`                      | start            | required: how many requests are answered in a window of time                                                     |
+| `before`                        | start            | runs first (after `attempts`), with its `dependencies` and `throws`                                              |
+| `links`                         | send and finish  | a repository of an entity with the plugin `accountLink`, `versioned: true` and no other required key             |
+| `token`                         | finish           | the token options of `login`, or `{ versionFrom }`                                                               |
+| `mail`, `url`                   | send             | the mail service (any service with the `send` of `@afora/mail`) and the page                                     |
+| `from`, `subject`, `text`       | send             | the message; `text` has `{link}` where the link goes                                                             |
+| `noticeSubject`, `noticeText`   | send             | the notice that the password changed, which has no link                                                          |
+
+**What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration. It does not end the API keys an account made. The entity of `links` cannot declare `expires`, because its row is used again by the next link of the account.
+
+<!-- card: password-reset | keywords: forgot password, reset password, password reset, recover, recovery, forgotten, email, link, token | names: User=entity, ResetLink=entity, Users=repository, ResetLinks=repository, StartReset=useCase, SendReset=useCase, FinishReset=useCase -->
+Give `login` and `refresh` the same `token.versionFrom`. The page of `url` posts the `token` after its `#`, with the new password.
+
+```json afora:partial
+{
+	"entities": {
+		"User": {
+			"fields": { "sessionVersion": "integer" },
+			"plugins": ["authenticatable"],
+			"versioned": true,
+			"sensitive": ["sessionVersion"],
+			"change": ["sessionVersion"]
+		},
+		"ResetLink": {
+			"fields": {},
+			"plugins": ["accountLink"],
+			"versioned": true
+		}
+	},
+	"repositories": { "ResetLinks": { "entity": "ResetLink" } },
+	"services": { "mail": { "import": "./mail.ts#mail" } },
+	"delivery": {},
+	"jobs": { "sendReset": { "run": "SendReset" } },
+	"useCases": {
+		"StartReset": {
+			"generic": "passwordResetStart",
+			"repository": "Users",
+			"options": {
+				"job": "sendReset",
+				"attempts": {
+					"max": 5,
+					"window": { "minutes": 15 },
+					"by": ["email", "context.address"]
+				}
+			},
+			"access": { "public": true }
+		},
+		"SendReset": {
+			"generic": "passwordResetSend",
+			"repository": "Users",
+			"options": {
+				"links": "ResetLinks",
+				"mail": "mail",
+				"url": "https://app.example/reset"
+			}
+		},
+		"FinishReset": {
+			"generic": "passwordResetFinish",
+			"repository": "Users",
+			"options": {
+				"links": "ResetLinks",
+				"token": { "versionFrom": "sessionVersion" },
+				"job": "sendReset"
+			},
+			"access": { "public": true }
+		}
+	}
+}
+```
+<!-- /card -->
+
+### A verified email
+
+**Experimental.** An account made with `register` has an email nobody proved to have. The record plugin `verifiable` adds the optional key `emailVerifiedAt` and the getter `isEmailVerified`, and four standard use cases set it, with a link or a short code sent to the address:
+
+1. **`emailVerifyStart`** takes `{ email }`, asks a [job](jobs.md) for the message and answers `{ done: true }`.
+2. **`emailVerifySend`** is what that job runs. It makes the token, or the code, stores its digest and sends it, when the email has an account that is not verified yet.
+3. **`emailVerifyFinish`** takes `{ token }` from the page the link opens, or `{ email, code }`, uses it once and answers `{ done: true }`. A code of `changeEmail` goes with the `id` of the account it moves: `{ id, email, code }`.
+4. **`changeEmail`** takes `{ id, currentPassword, email }`. The account keeps its address until `emailVerifyFinish` gets what was sent to the new one, and a notice goes to the current one.
+
+The plugin is a choice of each entity: `authenticatable` alone adds no key, so an application that does not ask for it has no migration to run. In one that does, the column is optional, and an account stored without it is not verified. `emailVerifyFinish` needs the entity to be [versioned](entities.md#versioned-entities) too, whose column may be [added as nullable](entities.md#turning-versioned-on-for-stored-rows).
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	repositoryOf,
+	StdUseCases,
+	useCaseOf,
+} from "@afora/core";
+import { deliveriesOf, Delivery } from "@afora/core/experimental";
+import { hono } from "@afora/hono";
+import { Mail } from "@afora/mail";
+import { smtpMail } from "@afora/mail/smtp";
+
+class Reader extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "Reader",
+		versioned: true, // no write in progress puts the old address back
+		plugins: (ctx) => [ctx.authenticatable, ctx.verifiable],
+	},
+) {}
+const Readers = repositoryOf({
+	entity: Reader,
+	actions: ["findById", "findByEmail", "create", "patch"],
+});
+
+// One row for each account and purpose: its last link.
+class EmailLink extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "EmailLink", versioned: true, plugins: (ctx) => [ctx.accountLink] },
+) {}
+const EmailLinks = repositoryOf({
+	entity: EmailLink,
+	actions: ["findBySlot", "findByDigest", "create", "update"],
+});
+
+const SendVerification = StdUseCases.context.emailVerifySend(Readers, {
+	name: "SendVerification",
+	links: EmailLinks,
+	mail: Mail,
+	url: { env: "VERIFY_PAGE" }, // https://app.example/verify
+});
+
+const secret = { env: "JWT_SECRET" } as const;
+const attempts = {
+	max: 5,
+	window: { minutes: 15 },
+	by: ["email", "context.address"],
+} as const;
+
+class Subscribe extends useCaseOf({
+	name: "Subscribe",
+	blueprint: blueprintOf((ctx) => ({ plan: ctx.string })),
+	response: blueprintOf((ctx) => ({ plan: ctx.string })),
+	route: { method: "post", path: "/subscription" },
+	access: { verified: true }, // 403 until the email is verified
+	steps: [{ return: { plan: "$input.plan" } }],
+}) {}
+
+const Accounts = commandOf({
+	name: "Accounts",
+	useCases: (ctx) => ({
+		register: ctx.register(Readers, {
+			omit: ["emailVerifiedAt"],
+			verify: { job: "sendVerification" },
+			route: { method: "post", path: "/readers" },
+			access: { public: true },
+		}),
+		login: ctx.login(Readers, {
+			token: { secret },
+			route: { method: "post", path: "/login" },
+			access: { public: true },
+		}),
+		startVerification: ctx.emailVerifyStart(Readers, {
+			job: "sendVerification",
+			attempts,
+			route: { method: "post", path: "/email/verification" },
+			access: { public: true },
+		}),
+		finishVerification: ctx.emailVerifyFinish(Readers, {
+			links: EmailLinks,
+			route: { method: "post", path: "/email/verified" },
+			access: { public: true },
+		}),
+		changeEmail: ctx.changeEmail(Readers, {
+			job: "sendVerification",
+			attempts,
+			owner: { key: "id", context: "userId" },
+			route: { method: "post", path: "/email" },
+			access: { context: { userId: "subject" } },
+		}),
+		subscribe: Subscribe,
+	}),
+});
+
+const Deliveries = deliveriesOf();
+
+export const App = applicationOf({
+	name: "readers",
+	provider: inMemoryProvider(),
+	entities: { Reader, EmailLink, Delivery },
+	repositories: { Readers, EmailLinks, Deliveries },
+	useCases: { SendVerification },
+	commands: { Accounts },
+	outputs: {
+		Http: outputOf({
+			name: "Http",
+			commands: [Accounts],
+			pipe: [
+				hono({
+					auth: { jwt: { secret }, verified: { repository: "Readers" } },
+					// The header your proxy writes, replacing what the caller sent.
+					context: { headers: { address: "x-real-ip" } },
+				}),
+			],
+		}),
+	},
+	services: {
+		mail: smtpMail({ host: "smtp.example.com", from: "door@app.example" }),
+	},
+	delivery: { repository: Deliveries },
+	jobs: { sendVerification: { run: SendVerification } },
+});
+```
+
+**`access: { verified: true }`** is for a caller whose email is verified. Any other gets a 403, `EmailNotVerified`, a name of its own, so that a client can offer to send the link again. It is checked after the scopes and the owner, and is in the OpenAPI document, in `describe()` and in `afora.json`.
+
+- **The sink says who is verified.** `auth.verified: { repository }` of an HTTP sink names the repository of the accounts, as [`auth.check`](#checking-the-token-on-each-request) does. It reads the account of the caller on each request of an operation that asks, and of no other, so a verification counts at once, with the same token.
+- **It fails closed.** An output that serves such an operation is refused when it is built if nothing says who is verified, or if the entity named lacks the plugin. An account that is gone, a caller with an [API key](#api-keys) and one that nobody vouches for are not verified. An `authenticator` of yours may say it with `emailVerified: true` in the principal; with `auth.verified`, what is stored decides. `mcpTools` has no `auth.verified`: say it in an authenticator.
+- **`login` with `verified: true`** refuses an account with the same 403 until it is verified, and only once the password matched, so it tells nothing to anyone else.
+
+What the link and the code hold to:
+
+- **The answer does not say who has an account.** `emailVerifyStart` reads no account, as the [reset](#a-forgotten-password) does. `changeEmail` answers the same when another account has the new address: the job sends nothing there.
+- **Each works once, for a limited time, and only the last one asked for works.** The database has the SHA-256 of the token or of the code, and no job, log or span has either. A link of a verification does nothing in a change nor in a reset. The refusal is always the same 401 (`UseCaseInvalidCredentials`).
+- **What changed since ends them.** The link of a verification is of the address it was sent to. That of a change ends when the address or the password of the account changes from what they were when it was asked for: whoever did not ask for the change cancels it with a new password, set by `changePassword` or by a [reset](#a-forgotten-password), also before its message was sent. The notice to the current address names both. When `changePassword` answers 429, the reset by email still works, and cancels the change.
+- **On DynamoDB, give the repository `update`.** A `patch` there cannot change a unique key, and the email is one. With both actions, a change of address is written by `update`.
+- **The new address is compared again when it is written.** If another account took it meanwhile, the change is refused and the old address stays.
+- **No other write undoes it.** An `update` or a `changePassword` that read the account before gets a 409 (`RepositoryConcurrencyConflict`), and does not put the old address back.
+- **`changeEmail` counts wrong passwords by account.** They count whatever the new address is, with the same `max` and `window` as its requests. A right password is not counted. Its `max` is 10 at most, in 15 minutes at least, since each request may send a code.
+- **A code is short, so its tries are few.** With `code: true` in `emailVerifySend` and in `emailVerifyFinish`, the message has six digits. `emailVerifyFinish` then needs `attempts` by `"email"`, with a `max` of 10 at most and a `window` of 15 minutes at least, and a code lives an hour at most. A try is compared with the code of one account, however many asked for the same address. A code has a million values, so `max: 5` in 15 minutes gives whoever keeps guessing at one address at most about 1 chance in 2,100 in a day, and 10 give twice that. Prefer the link where you can: its token cannot be guessed. And whoever knows an address can use up its tries: the codes of that address are then refused with a 429 until the window ends, also the right one. A link takes no `attempts`, so nobody can block it.
+- **A code needs a counter that all instances share.** The default one is [in the memory of each process](#limiting-attempts), so with N instances N times as many codes can be tried. And six digits have a million values: whoever can read the database can find a code from its digest while it lives, which they cannot do with the token of a link.
+- **Only these use cases write the key.** An input that takes `emailVerifiedAt` is refused at declaration: leave it out with `omit`. So is an entity with `email` in its `change`, whose address an update could replace. A method of yours that sets `email` must clear `emailVerifiedAt` too.
+
+| Option                         | Of                      | Does                                                                                                                                        |
+| ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verify: { job, expiresIn? }`  | `register`              | asks for the link of the new account                                                                                                        |
+| `verified: true`               | `login`                 | refuses an account whose email is not verified                                                                                              |
+| `job`                          | start and `changeEmail` | the job of the application that runs `emailVerifySend`                                                                                      |
+| `expiresIn`                    | start and `changeEmail` | the life of the link: `{ days: 1 }` by default and 7 days at most for a verification, `{ hours: 1 }` and 1 day at most for a change          |
+| `attempts`                     | start, `changeEmail`, and finish with `code` | required, by `"email"`: how many requests, or tries, are answered in a window of time                                  |
+| `owner`                        | `changeEmail`           | required, `{ key: "id", context }`: the account is the caller                                                                                         |
+| `links`                        | send and finish         | a repository of an entity with the plugin `accountLink`, `versioned: true` and no other required key; the one of a reset will do             |
+| `code: true`                   | send and finish         | six digits in place of the link                                                                                                             |
+| `mail`, `url`                  | send                    | the mail service and the page, which `code` does not take                                                                                   |
+| `from`, `subject`, `text`      | send                    | the message; `text` has `{link}`, or `{code}`, where it goes                                                                                |
+| `noticeSubject`, `noticeText`  | send                    | the notice to the current address, which opens nothing                                                                                      |
+
+**What it does not do.** It says who reads the mailbox, not who made the account. Someone can register with the address of another person, who then opens the link: the account is verified, and whoever made it still has its password. Say in the message that an account they did not make must not be confirmed, and let its owner [reset the password](#a-forgotten-password), which ends the sessions opened before. It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration. Neither a [link to sign in](#a-link-sent-by-email) nor a reset marks the email as verified. A change of email ends [no session](#the-sessions-of-a-caller).
+
+<!-- card: verified-email | keywords: verify email, verified, confirm email, confirmation, emailVerifiedAt, code, change email, new email, activation, EmailNotVerified, 403 | names: User=entity, Link=entity, Users=repository, Links=repository, Register=useCase, StartVerify=useCase, SendVerify=useCase, FinishVerify=useCase -->
+A sink that serves `"access": { "verified": true }` needs `"auth": { "verified": { "repository": "Users" } }` beside its `jwt`. The page of `url` posts the `token` after its `#`. `changeEmail` takes a `job` too.
+
+```json afora:partial
+{
+	"entities": {
+		"User": {
+			"fields": {},
+			"plugins": ["authenticatable", "verifiable"],
+			"versioned": true
+		},
+		"Link": {
+			"fields": {},
+			"plugins": ["accountLink"],
+			"versioned": true
+		}
+	},
+	"repositories": { "Links": { "entity": "Link" } },
+	"services": { "mail": { "import": "./mail.ts#mail" } },
+	"delivery": {},
+	"jobs": { "sendVerify": { "run": "SendVerify" } },
+	"useCases": {
+		"Register": {
+			"generic": "register",
+			"repository": "Users",
+			"options": {
+				"omit": ["emailVerifiedAt"],
+				"verify": { "job": "sendVerify" }
+			},
+			"access": { "public": true }
+		},
+		"StartVerify": {
+			"generic": "emailVerifyStart",
+			"repository": "Users",
+			"options": {
+				"job": "sendVerify",
+				"attempts": {
+					"max": 5,
+					"window": { "minutes": 15 },
+					"by": ["email", "context.address"]
+				}
+			},
+			"access": { "public": true }
+		},
+		"SendVerify": {
+			"generic": "emailVerifySend",
+			"repository": "Users",
+			"options": {
+				"links": "Links",
+				"mail": "mail",
+				"url": "https://app.example/verify"
+			}
+		},
+		"FinishVerify": {
+			"generic": "emailVerifyFinish",
+			"repository": "Users",
+			"options": { "links": "Links" },
+			"access": { "public": true }
+		}
+	}
+}
+```
+<!-- /card -->
+
+### A second factor
+
+**Experimental.** An account can ask for a code besides its password: the six digits an authenticator app shows, which change every 30 seconds (TOTP, RFC 6238). With it on, the password alone signs nobody in.
+
+1. **`totpStart`** takes `{ id, currentPassword }` and answers `{ secret, uri }`: the secret, and the `otpauth://` address to show as a QR code. It changes nothing yet.
+2. **`totpConfirm`** takes `{ id, code }`, a first code of that secret, within 15 minutes. The second factor is on, and the answer is `{ recoveryCodes }`: ten codes for whoever loses the app. They are shown once.
+3. **`login`** answers `{ challenge }` to an account that has it on, and nothing else: no account, no token, no session.
+4. **`loginVerify`** takes `{ challenge, code }`, with a code of the app or a recovery code, and answers what `login` answers to the others.
+
+`totpRecovery` gives ten new recovery codes in place of the ones before, and `totpStop` turns the second factor off. Both take `{ id, currentPassword, code }`.
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+} from "@afora/core";
+
+class Client extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text })),
+	{ plugins: (ctx) => [ctx.authenticatable] },
+) {}
+const Clients = repositoryOf({
+	entity: Client,
+	provider: inMemoryProvider(),
+	actions: ["findById", "findByEmail"],
+});
+
+// One row for each account: its own table, so no account gets a column.
+class Factor extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "Factor", versioned: true, plugins: (ctx) => [ctx.secondFactor] },
+) {}
+const Factors = repositoryOf({
+	entity: Factor,
+	provider: inMemoryProvider(),
+	actions: ["findBySubject", "findByChallenge", "create", "update"],
+});
+
+const token = { secret: { env: "JWT_SECRET" } } as const;
+const attempts = { max: 5, window: { minutes: 15 } } as const;
+const mine = {
+	factors: Factors,
+	attempts,
+	owner: { key: "id", context: "userId" },
+	access: { context: { userId: "subject" } },
+} as const;
+
+export const SignIn = commandOf({
+	name: "SignIn",
+	useCases: (ctx) => ({
+		login: ctx.login(Clients, {
+			token,
+			factors: Factors,
+			route: { method: "post", path: "/login" },
+			access: { public: true },
+		}),
+		verify: ctx.loginVerify(Clients, {
+			token,
+			factors: Factors,
+			attempts,
+			route: { method: "post", path: "/login/verify" },
+			access: { public: true },
+		}),
+		start: ctx.totpStart(Clients, {
+			...mine,
+			issuer: "Acme", // the name the app shows
+			route: { method: "post", path: "/factor" },
+		}),
+		confirm: ctx.totpConfirm(Clients, {
+			...mine,
+			route: { method: "post", path: "/factor/confirm" },
+		}),
+		codes: ctx.totpRecovery(Clients, {
+			...mine,
+			route: { method: "post", path: "/factor/codes" },
+		}),
+		stop: ctx.totpStop(Clients, {
+			...mine,
+			route: { method: "post", path: "/factor/stop" },
+		}),
+	}),
+});
+```
+
+**The secret is not encrypted in the database.** It has to be read to check a code, so it cannot be a digest. It is `sensitive`: no response, log, trace or `describe()` shows it. But whoever reads the table of the factors, or a backup of it, can make codes, and still needs the password. Keep that table as you keep your other secrets. The recovery codes and the challenge are stored as digests only.
+
+- **A challenge is not a token.** No `access` nor `refresh` takes it. It lives five minutes, works once, and a newer login of the account replaces it. A new password, a new email, a new token version (`token.versionFrom`) and turning the second factor off all cancel it.
+- **A code works once,** and the one of the step before or after is taken too, for a clock that is off by up to 30 seconds. A recovery code works once. Of two calls at the same moment with the same code or challenge, one is accepted: the entity of the factors must be [versioned](entities.md#versioned-entities).
+- **`attempts` is required,** `{ max, window }`, 10 at most in 15 minutes at least. Take `max: 5`: a code has a million values and three are taken at a time, so 5 tries in 15 minutes give whoever has the password about 1 chance in 700 in a day, and 10 give twice that. A person rarely mistypes five times. Wrong codes are counted by account, in one count for all the use cases that also ask for the password. Only who gave the password reaches it, so a stranger cannot lock the owner out. Someone who has the password can: they use up the tries, and the owner gets a 429 too. A new password stops them from getting other challenges, but the count runs until its window ends. Wrong passwords given to `totpStart`, `totpStop` and `totpRecovery` have a count of their own. The default counter is [in the memory of each process](#limiting-attempts): give a shared one to several instances.
+- **Many sign-ins of one account at the same moment** write the same row, one after the other. One that never gets its turn is a 409 (`RepositoryConcurrencyConflict`): send it again.
+- **Every refusal of `loginVerify` is the same 401,** `UseCaseInvalidCredentials`: a challenge that ended, a wrong code and a used one are not told apart. Past `max` it is a 429.
+- **Changing the app** is `totpStart` again, with a `code` of the second factor that is on, or a recovery code. The one before works until `totpConfirm` takes a code of the new one, which also replaces the recovery codes.
+- **`totpStart` keeps nothing for a new password.** A secret asked for with the password before cannot be confirmed after it changes.
+- **The answer of `login` has optional keys.** With `factors`, its type and its OpenAPI schema have every key optional, and `challenge`. A client looks at `challenge` first. A route that sets cookies from `token` or `refreshToken` sets none when there is only a challenge: put them in the route of `loginVerify` too.
+
+**Every way in asks for it.** A use case that signs in to the same entity without `factors` is refused at declaration, whichever is declared first. That sees the use cases of one process only: a second service that signs in to the same accounts needs `factors` too, over the same table. Two entities of accounts need an entity of factors each, with a table of its own: two repositories of one entity are refused.
+
+| Use case                             | With the second factor on                                                                                  |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `login`, `emailLinkFinish`           | answer a challenge: a mailbox is one factor, as a password is                                              |
+| `passwordResetFinish`                | sets the password, gives no session and leaves the second factor on: the next login asks for it            |
+| `refresh`                            | goes on with a session that already passed, and asks for nothing                                           |
+| `register`                           | gives no token, and a new account has no second factor                                                     |
+| `apiKeyCreate`                       | is called by someone signed in, and asks for nothing. A key works on its own until it is revoked           |
+| One of yours, or `jwtOf`             | is yours to guard: afora does not know that it signs someone in                                            |
+
+- **Sessions opened before it was on stay open.** End them with [`sessionRevokeAll`](#the-sessions-of-a-caller) and `keepCurrent`, once `totpConfirm` answers.
+- **Someone who lost the app and the recovery codes** needs a person: delete their row of the factors with a use case of your own, after you know who they are. The next login then asks for the password only.
+- **Someone who has only the password can turn it on** for an account that has it off, and then the owner is asked for codes they do not have. A reset by email leaves it on by design: otherwise a mailbox would be enough to pass it by. So tell the owner of each change, by email, with what to do if it was not them.
+
+**Telling the owner.** Let the entity of the factors raise an event when `confirmedAt` changes: it does when the second factor is turned on, replaced or turned off, and never at a sign-in. A [subscription](subscriptions.md) then sends the message:
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	type EventDefinition,
+	entityOf,
+	eventOf,
+	inMemoryProvider,
+	type RecordEffects,
+	repositoryOf,
+	serviceOf,
+	useCaseOf,
+} from "@afora/core";
+import { Delivery, deliveriesOf } from "@afora/core/experimental";
+
+class Client extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.authenticatable] },
+) {}
+class Factor extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		versioned: true,
+		plugins: (ctx) => [ctx.secondFactor],
+		emits: () => [FactorChanged],
+	},
+) {
+	protected override onSet(): RecordEffects<Factor> {
+		return { confirmedAt: () => this.emit(FactorChanged) };
+	}
+}
+const FactorChanged: EventDefinition = eventOf("changed", Factor);
+
+const Clients = repositoryOf({ entity: Client, actions: ["findById"] });
+const Factors = repositoryOf({
+	entity: Factor,
+	actions: ["findBySubject", "create", "update"],
+});
+const Deliveries = deliveriesOf();
+const Mail = serviceOf<{
+	send(message: { to: string; subject: string; text: string }): Promise<unknown>;
+}>("mail");
+
+class TellOwner extends useCaseOf({
+	name: "TellOwner",
+	blueprint: blueprintOf((ctx) => ({
+		clientId: ctx.id,
+		confirmedAt: ctx.optional.dateTime, // absent when it was turned off
+	})),
+	response: blueprintOf((ctx) => ({ done: ctx.boolean })),
+	dependencies: { clients: Clients, mail: Mail },
+}) {
+	override async execute({
+		clients = this.dependencies.clients,
+		mail = this.dependencies.mail,
+	} = {}) {
+		const client = await clients.findById(this.input.clientId);
+		const state = this.input.confirmedAt ? "on" : "off";
+		await (client &&
+			mail.send({
+				to: client.email,
+				subject: "Your second factor changed",
+				text: `The second factor of your account is now ${state}. If this was not you, write to us.`,
+			}));
+		return { done: true };
+	}
+}
+
+const mine = {
+	factors: Factors,
+	attempts: { max: 5, window: { minutes: 15 } },
+	owner: { key: "id", context: "userId" },
+} as const;
+const Security = commandOf({
+	name: "Security",
+	transaction: true, // the change and its event are stored together
+	useCases: (ctx) => ({
+		start: ctx.totpStart(Clients, { ...mine, issuer: "Acme" }),
+		confirm: ctx.totpConfirm(Clients, mine),
+		stop: ctx.totpStop(Clients, mine),
+	}),
+});
+
+export const App = applicationOf({
+	name: "acme",
+	provider: inMemoryProvider(),
+	entities: { Client, Factor, Delivery },
+	repositories: { Clients, Factors, Deliveries },
+	commands: {
+		Security, // the login goes here too: it writes the factors
+		Notices: commandOf({ name: "Notices", useCases: { tell: TellOwner } }),
+	},
+	services: { mail: () => ({ send: async () => {} }) },
+	delivery: { repository: Deliveries },
+	subscriptions: {
+		tellOfFactor: {
+			on: "Factor.changed",
+			run: "Notices.tell",
+			input: {
+				clientId: "$event.subject",
+				confirmedAt: "$event.confirmedAt",
+			},
+		},
+	},
+});
+```
+
+Every command that writes the factors needs `transaction: true` for it, `login` included. The message goes at least once. New recovery codes raise no event, and `afora.json` has no way to raise one for a change of a single key.
+
+**What it does not do.** There is no `access` that asks for a second factor: a token does not say whether one was used. It has no tenant: the repository of the factors cannot have a [`scope`](repositories.md#tenants), nor its entity `expires`, since a row that is not found would sign in without the code. Deleting an account leaves its row: [delete it with the account](#deleting-an-account). Passkeys are not covered.
+
+<!-- card: second-factor | keywords: second factor, two factor, 2fa, mfa, totp, authenticator app, recovery codes, otpauth, qr code | names: Factor=entity, Users=repository, Factors=repository, Login=useCase, LoginVerify=useCase, StartFactor=useCase, ConfirmFactor=useCase -->
+`login` answers `{ challenge }` alone when it is on; `loginVerify` takes it with a `code`. `totpStop` and `totpRecovery` take the options of `totpConfirm`.
+
+```json afora:partial
+{
+	"entities": {
+		"Factor": {
+			"fields": {},
+			"plugins": ["secondFactor"],
+			"versioned": true
+		}
+	},
+	"repositories": { "Factors": { "entity": "Factor" } },
+	"useCases": {
+		"Login": {
+			"generic": "login",
+			"repository": "Users",
+			"options": {
+				"token": { "secret": { "env": "JWT_SECRET" } },
+				"factors": "Factors"
+			},
+			"access": { "public": true }
+		},
+		"LoginVerify": {
+			"generic": "loginVerify",
+			"repository": "Users",
+			"options": {
+				"token": { "secret": { "env": "JWT_SECRET" } },
+				"factors": "Factors",
+				"attempts": { "max": 5, "window": { "minutes": 15 } }
+			},
+			"access": { "public": true }
+		},
+		"StartFactor": {
+			"generic": "totpStart",
+			"repository": "Users",
+			"options": {
+				"factors": "Factors",
+				"attempts": { "max": 5, "window": { "minutes": 15 } },
+				"owner": { "key": "id", "context": "userId" },
+				"issuer": "Acme"
+			},
+			"access": { "context": { "userId": "subject" } }
+		},
+		"ConfirmFactor": {
+			"generic": "totpConfirm",
+			"repository": "Users",
+			"options": {
+				"factors": "Factors",
+				"attempts": { "max": 5, "window": { "minutes": 15 } },
+				"owner": { "key": "id", "context": "userId" }
+			},
+			"access": { "context": { "userId": "subject" } }
+		}
+	}
+}
+```
+<!-- /card -->
+
 ### Limiting attempts
 
-**Experimental.** `login` and `emailLinkStart` take `attempts`: how many a caller may make in a window of time. Past it the answer is a 429, `UseCaseLimitReached`, until the window ends.
+**Experimental.** `login`, `emailLinkStart`, `passwordResetStart`, `emailVerifyStart`, `changeEmail` and an `emailVerifyFinish` of codes take `attempts`: how many a caller may make in a window of time. `changePassword` takes one [of its own](#wrong-passwords-of-an-account). Past it the answer is a 429, `UseCaseLimitReached`, until the window ends.
 
 ```ts
 import {
@@ -888,11 +1777,11 @@ export const Store = applicationOf({
 - **A limit by email alone lets someone lock out another person.** Whoever knows an email can use up its attempts, and its owner gets the 429 too, even with the right password. A limit by address alone does not stop guesses at one account from many addresses. Use both, and leave another way in, such as a link by email.
 - **The address comes from a context key you name.** afora does not guess it from a header, because a caller can send any header. The use case declares the key as a required `text`, and the output fills it: `context: { headers: { address: "x-real-ip" } }` for a header that your proxy always writes, or `variables` for a value that a middleware set. Do not name a header that reaches your server as the caller sent it, `X-Forwarded-For` included: each request would bring a new address. A call without the key, or with a blank one, is a 400, and is never counted with others. One person may hold many IPv6 addresses: give the /64 prefix instead.
 - **The answer does not say who has an account.** An attempt is counted before the account is read. A blocked email gets the same 429 with or without an account, and no password is checked. The email is counted trimmed and in lower case, and per tenant when the repository has a [`scope`](repositories.md#tenants).
-- **A sign-in that succeeds forgives.** The count of its email starts again, and the attempt is taken back from the count of the address. The address does not start again: whoever has an account would sign in to it between two guesses. In `emailLinkStart` every request counts.
+- **A sign-in that succeeds forgives.** The count of its email starts again, and the attempt is taken back from the count of the address. The address does not start again: whoever has an account would sign in to it between two guesses. In `emailLinkStart` and `passwordResetStart` every request counts.
 - **Attempts at the same time cannot pass `max`.** Each is counted before its password is checked. So with `max: 5`, five that are still being checked refuse a sixth, even a right one.
 - **The window is fixed.** It starts at the first attempt, and refused ones do not extend it. Around the end of a window, up to twice `max` can pass in a short time.
 - **One `max` for each thing in `by`.** For a looser limit by address, beside this one, add [`limits`](#limiting-calls), which counts every call: `limits: [{ max: 50, per: "context.address", window: { minutes: 15 } }]`.
-- **Each use case counts on its own.** `changePassword`, which checks a password too, has no `attempts`, since it is for a caller who signed in: give it `limits` per `"subject"`.
+- **Each use case counts on its own.** The attempts of a `login` are not those of a `changePassword`.
 
 The answer has the header `Retry-After`, and the body the same number, for the callers that have no headers (MCP tools and WebSocket). A client made by `clientOf` throws `UseCaseLimitReached`, with `code` and `retryAfter` in its `details`:
 
@@ -961,6 +1850,24 @@ configure({ counter });
 
 In `afora.json`, `attempts` is written the same in `options`: `"attempts": { "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }`.
 
+#### Wrong passwords of an account
+
+`changePassword` asks a caller who signed in for the current password. With `attempts: { max, window }`, and no `by`, it counts the wrong ones by account, whoever gives them, and answers the 429 past `max`. It then needs `owner`: the id comes from the input, and without it anyone who may call the use case could use up the attempts of someone else.
+
+```json
+{
+	"generic": "changePassword",
+	"repository": "Customers",
+	"options": {
+		"owner": { "key": "id", "context": "userId" },
+		"attempts": { "max": 5, "window": { "minutes": 15 } }
+	},
+	"access": { "context": { "userId": "subject" } }
+}
+```
+
+An attempt is counted before the password is checked and taken back when it is right, so a right one costs nothing. Without the option nothing is counted. `changeEmail` always counts them, with the `max` and the `window` of its own `attempts`, and always needs `owner`. Whoever holds an access token of the account can still use them up: its owner then sets a new password with a [reset by email](#a-forgotten-password).
+
 ### Checking the token on each request
 
 **Experimental.** An access token is verified by its signature only. To refuse it as soon as its version changes, give the HTTP sink `auth.check`, with the name of the repository of the entity and the key of its token version (the `token.versionFrom` of `login`):
@@ -978,6 +1885,7 @@ In `afora.json`, `attempts` is written the same in `options`: `"attempts": { "ma
 - **The repository is named.** The options are JSON, so `repository` is the name the application registers the repository under: an output served by an application (`app.outputs.Api.build()`) reads that repository, bound to the provider of the application. Outside an application, give it in the hooks of the sink, `hono(options, { repositories: { Members } })` (the other HTTP sinks take the same hook), which also comes first inside one. A name found in neither throws `InvalidOutputStage` when the output is built.
 - **It fails closed and says nothing.** An error of the read (the database is down, say) answers 401 too, with no word of the cause. A request with no token never reads the repository.
 - **Its repository cannot have a [`scope`](repositories.md#tenants).** The check reads before the call has a tenant, so every token would be refused: register another repository of the entity, without a scope, and name it.
+- **It does not read the sessions.** One ended by [`logout` or `sessionRevoke`](#the-sessions-of-a-caller) keeps its access token until it expires.
 - **It costs one read per request**, which short-lived access tokens exist to avoid: give it where a change must take effect at once. Without `auth.check` nothing is read. `mcpTools` refuses the option; check the token in an `authenticator` hook there.
 
 ## API keys

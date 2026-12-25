@@ -12,6 +12,7 @@ import { lockLines } from "./held-rows";
 import { type Reach, reachBeyond, reachesOf, shown } from "./reach";
 import { isObject, keysWith, objects, strings, withInherited } from "./receipt";
 import { createIn } from "./step-kind";
+import { holdingCaller, keysOfCondition, leavesOf } from "./where-guarantees";
 
 /**
  * What a spec holds that a change can take away without making it invalid:
@@ -39,6 +40,7 @@ const CORE_CONFLICTS = [
 	"RepositoryConcurrencyConflict",
 	"UseCaseEntityConflict",
 	"RepositoryDeleteRestricted",
+	"RepositoryLimitExceeded",
 	"IdempotencyKeyInUse",
 ];
 
@@ -68,18 +70,16 @@ const pathsIn = (value: unknown): string[] =>
 			? Object.values(value).flatMap(pathsIn)
 			: [];
 
-/** Each value inside `value`, with its path: `where.organizer`. */
-function leavesOf(value: unknown, path = ""): [path: string, leaf: unknown][] {
-	return typeof value === "object" && value !== null
-		? Object.entries(value).flatMap(([key, held]) =>
-				leavesOf(held, path === "" ? key : `${path}.${key}`),
-			)
-		: [[path, value]];
-}
+/** The kinds of step that write every row their `where` matches (#664). */
+const MANY: readonly string[] = ["patchMany", "incrementMany", "deleteMany"];
 
 /** What a use case does with the kind `verb` of a step: `finds`, `patches`. */
 const plural = (verb: string): string =>
-	verb.endsWith("ch") ? `${verb}es` : `${verb}s`;
+	MANY.includes(verb)
+		? `runs ${verb} on`
+		: verb.endsWith("ch")
+			? `${verb}es`
+			: `${verb}s`;
 
 /** The keys of a step that hold values, not steps. */
 const VALUES: ReadonlySet<string> = new Set([
@@ -291,9 +291,8 @@ interface Reading {
 
 /** The keys a condition at `path` of a step is on: `ownerId` for `0.where.ownerId`, or for `findByOwnerId`. */
 function conditionOf(step: Json, path: string): string[] {
-	const parts = path.split(".");
-	const where = parts.indexOf("where");
-	if (where >= 0) return parts.slice(where + 1);
+	const keys = keysOfCondition(path);
+	if (keys !== undefined) return keys;
 	const key = /\.find(?:Many|Page|Cursor)?By([A-Z]\w*)$/.exec(
 		String(step.find),
 	)?.[1];
@@ -335,7 +334,7 @@ function stepsRead(
 		after(pathsIn(value).flatMap((path) => changed(step, path)));
 	/** The same of the keys a condition of `step` picks rows by. */
 	const pickedAfter = (step: Json, verb: string, path: string): string => {
-		if (verb !== "find" && verb !== "patch") return "";
+		if (verb !== "find" && verb !== "patch" && !MANY.includes(verb)) return "";
 		const [repository = ""] = String(step[verb]).split(".");
 		const picked = conditionOf(step, path);
 		for (const key of picked) keys.add(key);
@@ -366,7 +365,11 @@ function stepsRead(
 			const under = [...runs, ...ended];
 			const ensured = ensuredErrorOf(step);
 			let thrown = ensured === undefined ? undefined : [ensured];
-			for (const reached of [step.find, step.patch]) {
+			for (const reached of [
+				step.find,
+				step.patch,
+				...MANY.map((kind) => step[kind]),
+			]) {
 				if (typeof reached !== "string") continue;
 				entities.add(changed.entityOf(reached.split(".")[0] ?? ""));
 			}
@@ -379,8 +382,11 @@ function stepsRead(
 					errors: thrown,
 				});
 			};
-			const caller = (value: unknown) =>
-				leavesOf(value).filter(([, leaf]) => readsCaller(leaf));
+			const caller = (value: unknown, query = false) => {
+				const leaves = leavesOf(value, "", true);
+				const callers = leaves.filter(([, leaf]) => readsCaller(leaf));
+				return query ? holdingCaller(callers, leaves) : callers;
+			};
 			if (step.ensure !== undefined) {
 				const compared =
 					typeof step.ensure === "string"
@@ -445,15 +451,21 @@ function stepsRead(
 				["build", step.values],
 				["increment", { id: step.id, by: step.by, create: step.create }],
 				["patch", { id: step.id, set: step.set, where: step.where }],
+				["patchMany", { set: step.set, where: step.where }],
+				["incrementMany", { by: step.by, where: step.where }],
+				["deleteMany", { where: step.where }],
 			] as const) {
 				if (step[verb] === undefined) continue;
-				for (const [path, leaf] of caller(value)) {
+				for (const [path, leaf] of caller(
+					value,
+					verb === "find" || verb === "patch" || MANY.includes(verb),
+				)) {
 					tell(
 						`owner: ${name} ${plural(verb)} ${step[verb]} with ${path === "" ? "" : `${path} = `}${text(leaf)}${pickedAfter(step, verb, path)}`,
 					);
 				}
 			}
-			for (const [path, leaf] of caller(step.include)) {
+			for (const [path, leaf] of caller(step.include, true)) {
 				tell(`owner: ${name} ${step.find} includes ${path} = ${text(leaf)}`);
 			}
 			for (const [key, value] of changedBy(step)) {
@@ -548,6 +560,9 @@ function accessLines(name: string, access: unknown): string[] {
 		...(isObject(access.tenant)
 			? [`access: ${name} in the tenant ${access.tenant.context}`]
 			: []),
+		...(access.verified === true
+			? [`access: ${name} needs a verified email`]
+			: []),
 	];
 }
 
@@ -563,11 +578,25 @@ function ownerLines(name: string, { options }: Json): string[] {
 function signInLines(name: string, { generic, options }: Json): string[] {
 	if (typeof generic !== "string" || !isObject(options)) return [];
 	return [
+		...(generic === "login" && options.verified === true
+			? [`session: ${name} needs a verified email`]
+			: []),
 		...(typeof options.verified === "string"
 			? [`owner: ${name} needs an email proven in ${options.verified}`]
 			: []),
 		...(typeof options.sessions === "string"
-			? [`session: ${name} keeps each in ${options.sessions}`]
+			? [
+					["changePassword", "passwordResetFinish"].includes(generic)
+						? `session: ${name} ends every one in ${options.sessions}`
+						: `session: ${name} keeps each in ${options.sessions}`,
+				]
+			: []),
+		...(typeof options.factors === "string"
+			? [
+					generic === "login" || generic === "emailLinkFinish"
+						? `session: ${name} asks for a second factor in ${options.factors}`
+						: `session: ${name} takes a second factor in ${options.factors}`,
+				]
 			: []),
 	];
 }
@@ -613,6 +642,29 @@ function livesOf(name: string, { generic, options }: Json): [string, number][] {
 	if (generic === "emailLinkStart") {
 		return life("a link", given.expiresIn ?? DEFAULT_LIFE);
 	}
+	if (generic === "passwordResetStart") {
+		return life(
+			"a link",
+			given.expiresIn === undefined ? DEFAULT_LIFE : secondsOf(given.expiresIn),
+		);
+	}
+	const verifies: Readonly<Record<string, [unknown, number]>> = {
+		emailVerifyStart: [given.expiresIn, 86_400],
+		changeEmail: [given.expiresIn, 3_600],
+		...(isObject(given.verify)
+			? { register: [given.verify.expiresIn, 86_400] }
+			: {}),
+	};
+	const verify = Object.hasOwn(verifies, generic as string)
+		? verifies[generic as string]
+		: undefined;
+	if (verify !== undefined) {
+		const [expiresIn, usual] = verify;
+		return life(
+			"a link",
+			expiresIn === undefined ? usual : secondsOf(expiresIn),
+		);
+	}
 	if (generic === "teamInvite") {
 		return life("an invitation", given.expiresIn ?? INVITATION_LIFE);
 	}
@@ -625,7 +677,11 @@ function livesOf(name: string, { generic, options }: Json): [string, number][] {
 		);
 	}
 	const { token } = given;
-	if (!["login", "refresh", "emailLinkFinish"].includes(String(generic))) {
+	if (
+		!["login", "refresh", "emailLinkFinish", "loginVerify"].includes(
+			String(generic),
+		)
+	) {
 		return [];
 	}
 	if (!isObject(token)) return [];
@@ -668,16 +724,23 @@ function limitsOf(
 		seconds: secondsOf(window),
 	});
 	const counts = Array.isArray(limits) ? limits.filter(isObject) : [];
+	const pathsOf = ({ by }: Json): unknown[] => [
+		...(by === undefined ? [] : [by].flat()),
+		// The wrong passwords and codes, whoever gives them.
+		...(["changePassword", "changeEmail", "loginVerify"].includes(
+			String(generic),
+		) || String(generic).startsWith("totp")
+			? ["account"]
+			: []),
+	];
 	const perOf = ({ per }: Json) =>
 		(Array.isArray(per) ? [...per].sort() : [per]).join(" and ");
 	return [
 		...(typeof generic === "string" && isObject(attempts)
-			? (Array.isArray(attempts.by) ? attempts.by : [attempts.by]).map(
-					(path): [string, Limit] => [
-						`limit: ${name} by ${path}`,
-						limitOf(attempts),
-					],
-				)
+			? pathsOf(attempts).map((path): [string, Limit] => [
+					`limit: ${name} by ${path}`,
+					limitOf(attempts),
+				])
 			: []),
 		// Several of one key, as a minute and a day, are told apart by their order.
 		...counts.map((limit, index): [string, Limit] => {
@@ -702,6 +765,9 @@ const CATCHING = [
 	"restore",
 	"increment",
 	"patch",
+	"patchMany",
+	"incrementMany",
+	"deleteMany",
 	"call",
 	"service",
 	"run",
@@ -962,6 +1028,7 @@ function throwsOf(
 			...(kind === "delete" && kept.has(entity)
 				? ["RepositoryDeleteRestricted"]
 				: []),
+			...(MANY.includes(kind) ? ["RepositoryLimitExceeded"] : []),
 		].filter((error) => conflicts.has(error));
 	const ofUseCases = new Map<Json, readonly string[]>();
 	const throwsIn = (useCase: Json): readonly string[] => {

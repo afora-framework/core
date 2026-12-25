@@ -1,5 +1,6 @@
 import {
 	Exception,
+	InvalidRepositoryCursor,
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
 	RepositoryConcurrencyConflict,
@@ -10,10 +11,22 @@ import {
 } from "@afora/core";
 import type {
 	IRepositoryProvider,
+	QueryOperator,
+	RangeBound,
+	RangeCondition,
 	RepositoryContext,
 	RepositoryData,
+	TextCondition,
 } from "@afora/core/adapters";
-import { sequenceCounterOf, sequenceNumberOf } from "@afora/core/adapters";
+import {
+	exactSumOf,
+	orderKindOf,
+	type ParsedWhere,
+	parseWhere,
+	prefixRangeOf,
+	sequenceCounterOf,
+	sequenceNumberOf,
+} from "@afora/core/adapters";
 import {
 	and,
 	type Column,
@@ -27,6 +40,7 @@ import {
 	isNull,
 	lt,
 	ne,
+	not,
 	or,
 	type SQL,
 	sql,
@@ -39,11 +53,29 @@ import {
 	type BaseSQLiteDatabase,
 	getTableConfig as sqliteConfigOf,
 } from "drizzle-orm/sqlite-core";
-import { columnNameOf, type DdlDialect, quote } from "./create-table";
-import { driverFailure, shielded } from "./driver-error";
+import { aggregateStatementOf } from "./aggregate";
+import {
+	columnNameOf,
+	type DdlDialect,
+	isPostgresTable,
+	quote,
+} from "./create-table";
+import { driverFailure, isOutOfRange, shielded } from "./driver-error";
+import {
+	assertFilled,
+	type DeclaredText,
+	declaredTextOf,
+	type FillOptions,
+	type FoldedColumns,
+	fillFolded,
+	foldedColumnsOf,
+	foldedNameOf,
+	withFolded,
+} from "./folded";
 import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
 import { lazyTransactions, type Transaction } from "./lazy-transaction";
+import { manyWrittenBy, OutsideBounds, PAST_LIMIT } from "./many";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import {
@@ -52,6 +84,7 @@ import {
 	openNested,
 	runNested,
 } from "./open-nested";
+import { type Activity, ownWait } from "./own-wait";
 import { absentConditionsOf, patchChangesOf } from "./patch";
 import {
 	innermost,
@@ -88,6 +121,15 @@ export interface DrizzleProviderOptions {
 	 * `afora_sequences`; without it the provider uses the one of that name.
 	 */
 	readonly tables: Readonly<Record<string, DrizzleTable>>;
+	/**
+	 * For the tables written by hand, the keys whose folded text they keep in a
+	 * column `<column>_folded`, by the key of `tables`: `{ User: ["name"] }`.
+	 * Every write sets those columns, and no other column by such a name is
+	 * touched. A table of `drizzleTableOf` takes its own option `text` instead.
+	 *
+	 * @experimental
+	 */
+	readonly text?: Readonly<Record<string, readonly string[]>>;
 	/**
 	 * Opt in to `migrate(context, plan)`, which `app.migrate` calls with the
 	 * structural changes of an entity: `"apply"` runs the DDL on `db`,
@@ -132,6 +174,10 @@ export interface Settings {
 	readonly json: JsonReader;
 	/** The dialect of the database, which names the columns. */
 	readonly dialect: DdlDialect;
+	/** The keys whose folded text the tables written by hand keep. */
+	readonly text: DeclaredText;
+	/** The keys of each table whose rows were all found with their folded text. */
+	readonly filled: WeakMap<object, Set<string>>;
 }
 
 /** The default column of the schema version. */
@@ -160,6 +206,25 @@ function invalid(reason: string): never {
 function badQuery(reason: string): never {
 	throw new InvalidRepositoryQuery({ source: SOURCE, details: { reason } });
 }
+
+/** Refuses the `after` of `findCursor`, as the repository does. */
+function badCursor(source: string, cause?: unknown): never {
+	const reason = "The cursor holds a value that is not of its key.";
+	throw new InvalidRepositoryCursor({
+		source,
+		details: {
+			reason,
+			issues: [
+				{ code: "invalid_value", path: ["after"], message: reason, source },
+			],
+		},
+		...(cause === undefined ? {} : { cause }),
+	});
+}
+
+/** Whether Postgres refused a value of a statement: the class 22, data exception. */
+const isValueRefused = (error: unknown): boolean =>
+	causesOf(error).some(({ code }) => /^22[0-9A-Z]{3}$/.test(code));
 
 /**
  * A query with the `after` of `findCursor`, the declared `index` that serves
@@ -200,9 +265,24 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly generatedIds: true;
 		readonly scopes: true;
 		readonly sequences: true;
+		/** The operators of `where` it serves. */
+		readonly operators: readonly QueryOperator[];
 		/** Not on an asynchronous SQLite driver (libsql), nor on one that runs no transaction (`neon-http`). */
 		readonly locks: boolean;
+		readonly many: boolean;
 	};
+	/**
+	 * Writes the folded text of the rows of `context` that lack it, or have
+	 * that of another value, and gives how many they are; with `apply` as
+	 * `false` it only counts them. `undefined` for a table that keeps none.
+	 * `app.migrate` calls it.
+	 *
+	 * @experimental
+	 */
+	fillText(
+		context: RepositoryContext,
+		options?: FillOptions,
+	): Promise<number | undefined>;
 };
 
 /**
@@ -227,10 +307,25 @@ const WITHOUT_TRANSACTIONS = new Set<unknown>([
  * time, which an asynchronous one does not say it does.
  */
 function holdsRows(db: Executor): boolean {
-	if (db.resultKind === "async") return false;
+	return db.resultKind !== "async" && runsTransactions(db);
+}
+
+/** Whether `db` runs a transaction, as a write in more than one statement needs. */
+function runsTransactions(db: Executor): boolean {
 	const session = db.session?.constructor;
 	return !WITHOUT_TRANSACTIONS.has(session?.[entityKind]);
 }
+
+const OPERATORS: readonly QueryOperator[] = Object.freeze([
+	"gt",
+	"gte",
+	"lt",
+	"lte",
+	"not",
+	"or",
+	"startsWith",
+	"contains",
+]);
 
 const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 	Object.freeze({
@@ -240,19 +335,25 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		versioning: true,
 		atomic: true,
 		patch: true,
+		aggregates: true,
 		expiry: true,
 		generatedIds: true,
 		scopes: true,
 		sequences: true,
+		operators: OPERATORS,
 		locks: holdsRows(db),
+		many: runsTransactions(db),
 	});
 
-interface Mapping {
+export interface Mapping {
+	readonly entity: object;
 	readonly table: DrizzleTable;
 	/** The columns by data key: the key of the Drizzle table, but the schema version column under the schema key (`$v`). */
 	readonly columns: Readonly<Record<string, Column>>;
 	/** The key of the Drizzle table of each data key. */
 	readonly property: Readonly<Record<string, string>>;
+	/** The columns of folded text, by the data key they are of: written, never read nor given. */
+	readonly folded: FoldedColumns;
 	/** The data key of the schema version, mapped to its column when the table has one. */
 	readonly schemaKey: string;
 	readonly postgres: boolean;
@@ -415,14 +516,18 @@ function mappingOfTable(
 	const table = tableOf(settings, context);
 	const schemaKey = schemaKeyOf(context);
 	const cached = settings.mappings.get(table);
-	if (cached && cached.schemaKey === schemaKey) return cached;
+	if (cached?.schemaKey === schemaKey && cached.entity === context.entity)
+		return cached;
 	const declared = getTableColumns(table) as Record<string, Column>;
 	if (!declared.id)
 		invalid(`The table of "${context.name}" has no "id" column.`);
 	const version = versionPropertyOf(declared, settings.schemaVersionColumn);
 	const columns: Record<string, Column> = {};
 	const property: Record<string, string> = {};
+	const folded = foldedColumnsOf(table, context.entity, declared, settings);
+	const kept = new Set(Object.values(folded).map(({ property }) => property));
 	for (const [key, column] of Object.entries(declared)) {
+		if (kept.has(key)) continue;
 		const dataKey = key === version ? schemaKey : key;
 		columns[dataKey] = column;
 		property[dataKey] = key;
@@ -431,9 +536,11 @@ function mappingOfTable(
 		column.columnType.startsWith("Pg"),
 	);
 	const mapping: Mapping = {
+		entity: context.entity,
 		table,
 		columns,
 		property,
+		folded,
 		schemaKey,
 		postgres,
 		selection: selectionOf(columns, postgres, settings),
@@ -460,6 +567,9 @@ function toColumn(column: Column, value: unknown): unknown {
 	if (isMissing(value)) return null;
 	if (column.dataType === "date" && typeof value === "string")
 		return new Date(value);
+	// A column of text holds a date and time as `fromColumn` gives it.
+	if (value instanceof Date && column.dataType !== "date")
+		return value.toISOString();
 	return value;
 }
 
@@ -483,7 +593,7 @@ function dataOf(
 	const row: Record<string, unknown> = {};
 	for (const [key, column] of Object.entries(mapping.columns))
 		row[mapping.property[key] as string] = toColumn(column, data[key]);
-	return row;
+	return withFolded(row, mapping.folded, data);
 }
 
 /**
@@ -555,6 +665,12 @@ function canHold(column: Column, value: unknown): boolean {
 	return value >= -limit && value < limit;
 }
 
+/** Whether `value` has a fraction and `column` holds integers, which Postgres refuses to compare. */
+const isBetweenIntegers = (column: Column, value: unknown): value is number =>
+	typeof value === "number" &&
+	!Number.isInteger(value) &&
+	INTEGER_BITS[column.columnType] !== undefined;
+
 /** The row of `id`: none when the column cannot hold it. */
 const isRow = (column: Column, id: string | number): SQL =>
 	canHold(column, id) ? eq(column, id) : sql`1 = 0`;
@@ -562,12 +678,16 @@ const isRow = (column: Column, id: string | number): SQL =>
 function conditionOf(column: Column, condition: unknown): SQL {
 	// A missing value (`undefined` or `null`), also inside `in`, matches no row,
 	// and neither does one the column cannot hold.
+	const held = (value: unknown) =>
+		!isMissing(value) &&
+		canHold(column, value) &&
+		!isBetweenIntegers(column, value);
 	if (!isIn(condition))
-		return isMissing(condition) || !canHold(column, condition)
-			? sql`1 = 0`
-			: eq(column, toColumn(column, condition));
+		return held(condition)
+			? eq(column, toColumn(column, condition))
+			: sql`1 = 0`;
 	const present = condition.in
-		.filter((value) => !isMissing(value) && canHold(column, value))
+		.filter(held)
 		.map((value) => toColumn(column, value));
 	return present.length > 0 ? inArray(column, present) : sql`1 = 0`;
 }
@@ -618,20 +738,134 @@ function scopeConditionOf(
 		: (or(...given.map((value) => exactly(mapping, column, value))) as SQL);
 }
 
+/** What an end of a range compares with `value`. */
+const SIDES = {
+	lower: { open: ">", closed: ">=" },
+	upper: { open: "<", closed: "<=" },
+} as const;
+
+/**
+ * The rows whose value of `key` is inside `range`; one without a value never
+ * is. Texts compare by code point whatever the column is: a uuid or a `citext`
+ * is compared as its text, and on SQLite a `NOCASE` column byte for byte.
+ */
+function rangeOf(
+	mapping: Mapping,
+	{ entity }: RepositoryContext,
+	key: string,
+	range: RangeCondition,
+): SQL {
+	const column = columnOf(mapping, key);
+	const text = orderKindOf(entity, key) === "text";
+	const endOf = (side: "lower" | "upper", end: RangeBound): SQL => {
+		let { value, inclusive } = end;
+		if (isBetweenIntegers(column, value)) {
+			value = side === "lower" ? Math.ceil(value) : Math.floor(value);
+			inclusive = true;
+		}
+		const operator = SIDES[side][inclusive ? "closed" : "open"];
+		if (!text) return compare(mapping, column, operator, value);
+		if (!mapping.postgres)
+			return sql`${column} ${sql.raw(operator)} ${sql.param(toColumn(column, value), column)} COLLATE BINARY`;
+		return isPgText(column)
+			? compare(mapping, column, operator, value)
+			: sql`CAST(${column} AS text) COLLATE "C" ${sql.raw(operator)} ${value}`;
+	};
+	return and(
+		range.lower && endOf("lower", range.lower),
+		range.upper && endOf("upper", range.upper),
+	) as SQL;
+}
+
+/**
+ * The rows whose value of `key` starts with a text, or holds it, by the folded
+ * column of the key or, when `exact`, by its own. No pattern is written, so no
+ * character of the text means another thing: the start is a range by code
+ * point, which an index serves.
+ */
+function textOf(
+	mapping: Mapping,
+	context: RepositoryContext,
+	key: string,
+	{ match, exact, value }: TextCondition,
+	searched: Set<string>,
+): SQL {
+	const { postgres, folded } = mapping;
+	const own = columnOf(mapping, key);
+	if (!exact) searched.add(key);
+	if (exact && match === "startsWith")
+		return rangeOf(mapping, context, key, prefixRangeOf(value));
+	const column =
+		(exact ? own : folded[key]?.column) ??
+		badQuery(
+			`The table of "${context.name}" has no column "${foldedNameOf(own.name)}" for the folded text of "${key}": give the option text to drizzleTableOf or, for a table of your own, add the column and name the key in the option text of drizzleProvider.`,
+		);
+	if (match === "startsWith") {
+		const { lower, upper } = prefixRangeOf(value);
+		return and(
+			lower && compare(mapping, column, ">=", lower.value),
+			upper && compare(mapping, column, "<", upper.value),
+		) as SQL;
+	}
+	return postgres
+		? sql`strpos(CAST(${column} AS text) COLLATE "C", ${value}) > 0`
+		: sql`instr(${column}, ${value}) > 0`;
+}
+
+/** Each of `conditions` in SQL: a row must meet them all. */
+function conditionsOf(
+	mapping: Mapping,
+	context: RepositoryContext,
+	conditions: ParsedWhere["all"],
+	/** Given the keys whose folded text they compare. */
+	searched: Set<string>,
+): SQL[] {
+	return [...conditions].map(([key, condition]) => {
+		const column = columnOf(mapping, key);
+		const matching = (values: unknown): SQL =>
+			key === context.scope?.key
+				? scopeConditionOf(mapping, column, strictly(column, values))
+				: conditionOf(column, values);
+		switch (condition.kind) {
+			case "range":
+				return rangeOf(mapping, context, key, condition);
+			case "text":
+				return textOf(mapping, context, key, condition, searched);
+			case "nothing":
+				return sql`1 = 0`;
+			case "not":
+				// A row without a value is not one that holds another.
+				return and(
+					isNotNull(column),
+					not(matching({ in: condition.values })),
+				) as SQL;
+			case "in":
+				return matching({ in: condition.values });
+			default:
+				return matching(condition.value);
+		}
+	});
+}
+
 function whereOf(
 	mapping: Mapping,
 	context: RepositoryContext,
 	query: KeysetQuery = {},
+	searched: Set<string> = new Set(),
 ): SQL | undefined {
-	const parts: (SQL | undefined)[] = [];
-	const scope = context.scope?.key;
-	for (const [key, condition] of Object.entries(query.where ?? {})) {
-		const column = columnOf(mapping, key);
-		parts.push(
-			key === scope
-				? scopeConditionOf(mapping, column, strictly(column, condition))
-				: conditionOf(column, condition),
+	const { all, any } = parseWhere(context.entity, query.where);
+	const parts: (SQL | undefined)[] = conditionsOf(
+		mapping,
+		context,
+		all,
+		searched,
+	);
+	if (any !== undefined) {
+		// `false` first, for an `or` of no branch.
+		const branches = any.map((branch) =>
+			and(...conditionsOf(mapping, context, branch, searched)),
 		);
+		parts.push(or(sql`1 = 0`, ...branches));
 	}
 	const deleted = mapping.columns.deletedAt;
 	if (deleted && query.withDeleted !== true) parts.push(isNull(deleted));
@@ -670,9 +904,12 @@ function exactly(mapping: Mapping, column: Column, value: unknown): SQL {
 	) as SQL;
 }
 
+const isPgText = (column: Column): boolean =>
+	/^Pg(Text|Varchar|Char)/.test(column.columnType);
+
 /** A text column compared bytewise on Postgres, whose default collation is the database's. */
 function collate(mapping: Mapping, column: Column): SQL {
-	return mapping.postgres && /^Pg(Text|Varchar|Char)/.test(column.columnType)
+	return mapping.postgres && isPgText(column)
 		? sql`${column} COLLATE "C"`
 		: sql`${column}`;
 }
@@ -707,19 +944,17 @@ function orderOf(mapping: Mapping, query: RepositoryQuery): SQL[] {
 function compare(
 	mapping: Mapping,
 	column: Column,
-	operator: ">" | "<",
+	operator: ">" | ">=" | "<" | "<=",
 	value: unknown,
 ): SQL {
 	if (!canHold(column, value)) {
 		const beyond = value as number | bigint;
-		return (operator === "<" ? beyond > 0 : beyond < 0)
+		return (operator.startsWith("<") ? beyond > 0 : beyond < 0)
 			? isNotNull(column)
 			: sql`1 = 0`;
 	}
 	const bound = sql.param(toColumn(column, value), column);
-	return operator === ">"
-		? sql`${collate(mapping, column)} > ${bound}`
-		: sql`${collate(mapping, column)} < ${bound}`;
+	return sql`${collate(mapping, column)} ${sql.raw(operator)} ${bound}`;
 }
 
 /**
@@ -728,7 +963,11 @@ function compare(
  * position on every order before and comes later on that one. A missing value
  * is first when ascending and last when descending, as `orderOf` sorts it.
  */
-function keysetOf(mapping: Mapping, query: KeysetQuery): SQL | undefined {
+function keysetOf(
+	source: string,
+	mapping: Mapping,
+	query: KeysetQuery,
+): SQL | undefined {
 	const { after, orderBy = [] } = query;
 	if (after === undefined) return undefined;
 	if (after.length !== orderBy.length)
@@ -738,6 +977,13 @@ function keysetOf(mapping: Mapping, query: KeysetQuery): SQL | undefined {
 	orderBy.forEach(({ key, direction = "asc" }, index) => {
 		const column = columnOf(mapping, key);
 		const value = after[index];
+		const bound = toColumn(column, value);
+		if (
+			// Postgres has no text with a NUL, so no row gave this position.
+			(mapping.postgres && typeof bound === "string" && bound.includes("\0")) ||
+			(bound instanceof Date && Number.isNaN(bound.getTime()))
+		)
+			badCursor(source);
 		let later: SQL | undefined;
 		if (direction === "desc") {
 			// Missing values are last: nothing comes after one of them.
@@ -880,6 +1126,9 @@ type Guard = <Result>(
 	work: (exec: Executor) => Promise<Result>,
 ) => Promise<Result>;
 
+/** What `providerOver` gives. */
+type Over = IRepositoryProvider & Pick<DrizzleProvider, "fillText">;
+
 /** One executor (a database or a transaction) as an `IRepositoryProvider`. */
 function providerOver(
 	settings: Settings,
@@ -890,8 +1139,10 @@ function providerOver(
 		/** Runs an insert that needs the connection of the scope for itself; `guard` where none does. */
 		alone?: Guard;
 		transaction: IRepositoryProvider["transaction"];
+		/** Whether the operation that asks runs in a transaction. */
+		inTransaction: () => boolean;
 	},
-): IRepositoryProvider {
+): Over {
 	const select = async (
 		context: RepositoryContext,
 		query: KeysetQuery,
@@ -900,9 +1151,18 @@ function providerOver(
 		const mapping = mappingOf(settings, context);
 		const limit = one ? Math.min(query.limit ?? 1, 1) : query.limit;
 		if (limit === 0 || query.group?.limit === 0) return [];
+		const searched = new Set<string>();
 		const matching = and(
-			whereOf(mapping, context, query),
-			keysetOf(mapping, query),
+			whereOf(mapping, context, query, searched),
+			keysetOf(context.name, mapping, query),
+		);
+		await assertFilled(
+			settings.filled,
+			exec,
+			context,
+			mapping,
+			searched,
+			hooks.inTransaction(),
 		);
 		const order = orderOf(mapping, query);
 		if (query.group?.count) {
@@ -1073,7 +1333,30 @@ function providerOver(
 		};
 	}
 
-	/** `insertNumbered` in a transaction of its own, or a savepoint of the current one. */
+	/** The statements of `work` in a transaction of their own, or a savepoint of the current one. */
+	const whole = async <Result>(
+		exec: Executor,
+		work: (tx: Executor) => Statements<Result>,
+	): Promise<Result> => {
+		if (!isSyncSqlite(exec)) {
+			return await exec.transaction((tx: Executor) => inTurn(work(tx)));
+		}
+		// Without an await while it holds the lock of the database: another
+		// connection of this process would wait for it and never let it end.
+		const name = `afora_sq_${++savepoints}`;
+		exec.run(sql.raw(`SAVEPOINT ${name}`));
+		try {
+			const made = atOnce(work(exec));
+			exec.run(sql.raw(`RELEASE ${name}`));
+			return made;
+		} catch (error) {
+			exec.run(sql.raw(`ROLLBACK TO ${name}`));
+			exec.run(sql.raw(`RELEASE ${name}`));
+			throw error;
+		}
+	};
+
+	/** `insertNumbered`, whole or not at all. */
 	const numbered = async (
 		exec: Executor,
 		context: RepositoryContext,
@@ -1081,24 +1364,9 @@ function providerOver(
 		data: RepositoryData,
 	) => {
 		try {
-			if (!isSyncSqlite(exec)) {
-				return await exec.transaction((tx: Executor) =>
-					inTurn(insertNumbered(tx, context, mapping, data)),
-				);
-			}
-			// Without an await while it holds the lock of the database: another
-			// connection of this process would wait for it and never let it end.
-			const name = `afora_sq_${++savepoints}`;
-			exec.run(sql.raw(`SAVEPOINT ${name}`));
-			try {
-				const made = atOnce(insertNumbered(exec, context, mapping, data));
-				exec.run(sql.raw(`RELEASE ${name}`));
-				return made;
-			} catch (error) {
-				exec.run(sql.raw(`ROLLBACK TO ${name}`));
-				exec.run(sql.raw(`RELEASE ${name}`));
-				throw error;
-			}
+			return await whole(exec, (tx) =>
+				insertNumbered(tx, context, mapping, data),
+			);
 		} catch (error) {
 			if (lacksSequences(error)) {
 				invalid(
@@ -1137,6 +1405,29 @@ function providerOver(
 	 * Runs one operation; a driver error leaves it as an `UnexpectedError`
 	 * without the SQL or the bound parameters (see `driverFailure`).
 	 */
+	/**
+	 * The rows of `query`. When Postgres refuses a value, and takes the same
+	 * query without its `after`, the value is one of the cursor. In a
+	 * transaction, which the error aborted, there is no telling.
+	 */
+	const page = async (
+		context: RepositoryContext,
+		query: KeysetQuery,
+	): Promise<RepositoryData[]> => {
+		try {
+			return await select(context, query, false);
+		} catch (error) {
+			if (query.after === undefined || !isValueRefused(error)) throw error;
+			const { after: _after, ...rest } = query;
+			const taken = await select(context, { ...rest, limit: 1 }, false).then(
+				() => true,
+				() => false,
+			);
+			if (taken) badCursor(context.name, error);
+			throw error;
+		}
+	};
+
 	const guarded = <Result>(
 		context: RepositoryContext,
 		operation: string,
@@ -1196,6 +1487,7 @@ function providerOver(
 			const column = mapping.columns[key];
 			if (!column) invalid(`"${key}" has no column in the table.`);
 			changes[mapping.property[key] as string] = toColumn(column, value);
+			withFolded(changes, mapping.folded, set, [key]);
 		}
 		for (const [key, delta] of Object.entries(deltas)) {
 			const column = mapping.columns[key];
@@ -1216,15 +1508,65 @@ function providerOver(
 				async () => (await select(context, query, true))[0],
 			),
 		findMany: (context, query = {}) =>
-			guarded(context, "findMany", () => select(context, query, false)),
+			guarded(context, "findMany", () => page(context, query)),
 		count: (context, query = {}) =>
 			guarded(context, "count", async () => {
 				const mapping = mappingOf(settings, context);
+				const searched = new Set<string>();
+				const matching = whereOf(
+					mapping,
+					context,
+					{ ...query, limit: undefined },
+					searched,
+				);
+				await assertFilled(
+					settings.filled,
+					exec,
+					context,
+					mapping,
+					searched,
+					hooks.inTransaction(),
+				);
 				const [found] = await exec
 					.select({ total: sql<number>`count(*)` })
 					.from(mapping.table)
-					.where(whereOf(mapping, context, { ...query, limit: undefined }));
+					.where(matching);
 				return Number(found?.total ?? 0);
+			}),
+		aggregate: (context, query, aggregation) =>
+			guarded(context, "aggregate", async () => {
+				const mapping = mappingOf(settings, context);
+				const searched = new Set<string>();
+				const matching = whereOf(mapping, context, query, searched);
+				await assertFilled(
+					settings.filled,
+					exec,
+					context,
+					mapping,
+					searched,
+					hooks.inTransaction(),
+				);
+				const { table, postgres } = mapping;
+				const { fields, from, groupBy, rowOf } = aggregateStatementOf(
+					{
+						table,
+						postgres,
+						columnOf: (key) => columnOf(mapping, key),
+						isText: (key) => orderKindOf(context.entity, key) === "text",
+						refuse: badQuery,
+					},
+					aggregation,
+					matching,
+					exactSumOf,
+				);
+				const selected = exec.select(fields).from(from);
+				const rows = (await (groupBy.length === 0
+					? selected
+					: selected.groupBy(...groupBy).limit(aggregation.limit))) as Record<
+					string,
+					unknown
+				>[];
+				return rows.map(rowOf);
 			}),
 		insert: (context, data) =>
 			context.sequences !== undefined
@@ -1373,7 +1715,7 @@ function providerOver(
 							);
 				// The row is read first: a tenant column may compare more loosely in SQL than here.
 				await refusedRow();
-				if (options.create === undefined) {
+				const increased = async () => {
 					const [updated] = (await write(context, mapping, () =>
 						exec
 							.update(mapping.table)
@@ -1381,14 +1723,35 @@ function providerOver(
 							.where(and(isRow(idColumn, id), alive, fresh, tenant?.guard))
 							.returning(mapping.selection),
 					)) as Record<string, unknown>[];
-					if (!updated) {
-						await refusedRow();
-						throw notFound(context, id);
-					}
-					return dataFromRow(updated);
+					return updated && dataFromRow(updated);
+				};
+				if (options.create === undefined) {
+					const updated = await increased();
+					if (updated) return updated;
+					await refusedRow();
+					throw notFound(context, id);
+				}
+				const row = dataOf(mapping, { ...options.create, id });
+				if (
+					isPostgresTable(Object.values(mapping.columns)) &&
+					context.unique.some((key) => key !== "id")
+				) {
+					// `ON CONFLICT (id)` does not cover the other unique indexes, where
+					// a call that creates the same row at once may be met first. A row
+					// that is there takes one statement; for one that is not, the
+					// insert waits for that call, and leaves its row to the upsert.
+					const updated = await increased();
+					if (updated) return updated;
+					const [inserted] = (await write(context, mapping, () =>
+						exec
+							.insert(mapping.table)
+							.values(row)
+							.onConflictDoNothing()
+							.returning(mapping.selection),
+					)) as Record<string, unknown>[];
+					if (inserted) return dataFromRow(inserted);
 				}
 				// One statement: inserted, or incremented when a row holds the id.
-				const row = dataOf(mapping, { ...options.create, id });
 				const [stored] = (await write(context, mapping, () =>
 					exec
 						.insert(mapping.table)
@@ -1451,6 +1814,68 @@ function providerOver(
 				)) as Record<string, unknown>[];
 				return stored === undefined ? undefined : dataFromRow(stored);
 			}),
+		writeMany: (context, query, given) =>
+			guarded(
+				context,
+				"writeMany",
+				async (at) => {
+					const mapping = mappingOf(settings, context);
+					const { scope } = context;
+					const searched = new Set<string>();
+					const matches = and(
+						whereOf(mapping, context, query, searched),
+						scope?.value === undefined
+							? undefined
+							: exactly(mapping, columnOf(mapping, scope.key), scope.value),
+					);
+					await assertFilled(
+						settings.filled,
+						at,
+						context,
+						mapping,
+						searched,
+						hooks.inTransaction(),
+					);
+					const { deltas = {}, limit, remove = false, set = {} } = given;
+					const table = { ...mapping, name: context.name, toColumn, invalid };
+					const changes = remove
+						? undefined
+						: {
+								...incrementOf(context, mapping, deltas),
+								...patchChangesOf(table, set, given),
+							};
+					const idColumn = columnOf(mapping, "id");
+					const target = {
+						table: mapping.table,
+						id: idColumn,
+						matches,
+						changes,
+						added: Object.fromEntries(
+							Object.keys(deltas).map((key) => [key, columnOf(mapping, key)]),
+						),
+						bounds: given.bounds,
+					};
+					try {
+						const count = await write(context, mapping, () =>
+							whole(at, (tx) =>
+								manyWrittenBy(tx, target, limit, mapping.postgres),
+							),
+						);
+						return { count: count as number };
+					} catch (error) {
+						if (error === PAST_LIMIT) return undefined;
+						if (error instanceof OutsideBounds) {
+							return { count: 0, outside: error.keys };
+						}
+						// The column may hold less than the key.
+						if (Object.keys(deltas).length > 0 && isOutOfRange(error)) {
+							return { count: 0, outside: Object.keys(deltas) };
+						}
+						throw error;
+					}
+				},
+				true,
+			),
 		remove: (context, id, options = {}) =>
 			guarded(context, "remove", async () => {
 				const mapping = mappingOf(settings, context);
@@ -1512,6 +1937,26 @@ function providerOver(
 				throw notFound(context, id);
 			}),
 		transaction: hooks.transaction,
+		fillText: async (context, options) => {
+			const mapping = mappingOf(settings, context);
+			if (Object.keys(mapping.folded).length === 0) return undefined;
+			return fillFolded(
+				{
+					context,
+					mapping,
+					dialect: settings.dialect,
+					// Each step in a turn of its own, so that other calls go on.
+					run: (work) => guarded(context, "fillText", work),
+					equals: (column, value) =>
+						isMissing(value)
+							? isNull(column)
+							: exactly(mapping, column, toColumn(column, value)),
+					after: (id) => compare(mapping, columnOf(mapping, "id"), ">", id),
+					byId: collate(mapping, columnOf(mapping, "id")),
+				},
+				options,
+			);
+		},
 	};
 }
 
@@ -1527,13 +1972,18 @@ function replacingExpired(
 	dialect: DdlDialect,
 ): Record<string, unknown> {
 	const set: Record<string, unknown> = {};
-	for (const [dataKey, column] of Object.entries(mapping.columns)) {
-		const key = mapping.property[dataKey] as string;
-		if (key === "id") continue;
+	const replace = (key: string, column: Column) => {
 		const kept = Object.hasOwn(changes, key) ? changes[key] : column;
 		set[key] =
 			sql`CASE WHEN ${fresh} THEN ${kept} ELSE excluded.${sql.identifier(columnNameOf(column, dialect))} END`;
+	};
+	for (const [dataKey, column] of Object.entries(mapping.columns)) {
+		const key = mapping.property[dataKey] as string;
+		if (key === "id") continue;
+		replace(key, column);
 	}
+	for (const { property, column } of Object.values(mapping.folded))
+		replace(property, column);
 	return set;
 }
 
@@ -1630,6 +2080,8 @@ interface Scope extends Place {
 	readonly nested: OpenNested;
 	/** What its operations failed with, which its work may have caught. */
 	readonly failures: unknown[];
+	/** Of the whole transaction. */
+	readonly activity: Activity;
 }
 
 /**
@@ -1689,6 +2141,7 @@ function transactionsOver(
 					turns: turnsOf(),
 					nested: openNested(),
 					failures: [],
+					activity: outer?.activity ?? { count: 0, open: true },
 					alive: () => running && (outer?.alive() ?? true),
 				};
 				let result: Result;
@@ -1704,6 +2157,7 @@ function transactionsOver(
 					throw error;
 				} finally {
 					running = false;
+					if (!outer) scope.activity.open = false;
 					// One nested that nobody waited for rolls back before this one ends,
 					// and the operations asked for by then end in it.
 					await scope.nested.end(hasEnded());
@@ -1730,6 +2184,7 @@ async function runAt<Result>(
 	work: (exec: Executor) => Promise<Result>,
 ): Promise<Result> {
 	assertOpen(at);
+	at.activity.count++;
 	return at.turns[kind](async () => {
 		if (at.connection.over()) throw hasEnded();
 		try {
@@ -1750,6 +2205,7 @@ function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
 	return providerOver(settings, scope.connection.exec, {
 		guard: inTurnOf("share"),
 		alone: inTurnOf("alone"),
+		inTransaction: () => true,
 		transaction: async (run) => {
 			const at = innermost(scope);
 			assertOpen(at);
@@ -1766,12 +2222,14 @@ function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
  * The turns are of the client, so every provider over it takes them, whatever
  * Drizzle database it was given. The work of a transaction may ask another of
  * these providers and wait for the answer, which could never come in turn: it
- * runs in that transaction, whose connection it is.
+ * runs in that transaction, whose connection it is. What it asks of the
+ * provider the transaction was opened with, and not of the one it was given,
+ * is meant for outside of it, and waits for its end (`ownWait`).
  */
 function singleConnection(
 	settings: Settings,
 	db: Executor,
-): { readonly provider: IRepositoryProvider; readonly turn: Turn } {
+): { readonly provider: Over; readonly turn: Turn } {
 	const connection = manualConnection(db);
 	// Where the runtime cannot tell who asks, that wait would have no end.
 	const turns = tellsPlaces()
@@ -1785,26 +2243,42 @@ function singleConnection(
 		const at = around();
 		return at?.settings === settings ? undefined : at;
 	};
-	const begin = transactionsOver(settings, connection, turns);
-	const beginWriting = transactionsOver(
-		settings,
-		manualConnection(db, undefined, true),
-		turns,
-	);
+	const writing = manualConnection(db, undefined, true);
 	const provider = providerOver(settings, db, {
 		guard: async (work) => {
-			const at = joined();
-			return at === undefined
-				? turns.share(() => work(db))
-				: runAt(at, "share", () => work(db));
+			const at = around();
+			if (at === undefined) return turns.share(() => work(db));
+			if (at.settings !== settings) return runAt(at, "share", () => work(db));
+			return ownWait(at.activity, (begin) =>
+				turns.share(async () => {
+					begin();
+					return work(db);
+				}),
+			);
 		},
+		inTransaction: () => isTransaction(db) || joined() !== undefined,
 		transaction: async <Result>(
 			run: (provider: IRepositoryProvider) => Promise<Result>,
 			options?: { readonly [HELD_ROW]?: boolean },
 		) => {
-			const at = joined();
-			if (at === undefined)
-				return options?.[HELD_ROW] === true ? beginWriting(run) : begin(run);
+			const at = around();
+			const own = options?.[HELD_ROW] === true ? writing : connection;
+			if (at === undefined) return transactionsOver(settings, own, turns)(run);
+			if (at.settings === settings) {
+				return ownWait(at.activity, (begin) =>
+					transactionsOver(
+						settings,
+						{
+							...own,
+							transaction: async (work) => {
+								begin();
+								return own.transaction(work);
+							},
+						},
+						turns,
+					)(run),
+				);
+			}
 			assertOpen(at);
 			const inner = at.connection.through?.(db) ?? at.connection;
 			return transactionsOver(settings, inner, at.turns, at)(run);
@@ -1820,6 +2294,10 @@ function singleConnection(
 		},
 	};
 }
+
+/** Whether the application gave a transaction of its own as the `db`. */
+const isTransaction = (db: Executor): boolean =>
+	typeof db.rollback === "function";
 
 function isSyncSqlite(db: Executor): boolean {
 	return db.resultKind === "sync";
@@ -1869,6 +2347,8 @@ export function drizzleProvider(
 		tables,
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
 		mappings: new WeakMap(),
+		filled: new WeakMap(),
+		text: declaredTextOf(options.text, tables),
 		json: jsonReaderOf(db),
 		dialect: (db as Executor).dialect,
 	};
@@ -1878,13 +2358,26 @@ export function drizzleProvider(
 		single?.provider ??
 		providerOver(settings, db, {
 			guard: (work) => work(db),
+			inTransaction: () => isTransaction(db),
 			transaction:
 				transactions === "eager"
 					? eager
 					: lazyTransactions(async () => eager, capabilitiesOf(db)),
 		});
-	if (migrations === undefined) return provider as DrizzleProvider;
+	// What a readiness check asks: the smallest statement each dialect takes.
+	const ping = async () => {
+		const exec = db as Executor;
+		const query = sql`SELECT 1`;
+		await shielded(SOURCE, "ping", () =>
+			typeof exec.execute === "function"
+				? exec.execute(query)
+				: exec.run(query),
+		);
+	};
+	if (migrations === undefined)
+		return Object.assign(provider, { ping }) as DrizzleProvider;
 	return Object.assign(provider, {
+		ping,
 		...evolutionOf(settings, db, migrations, createTables, single?.turn),
 	}) as DrizzleProvider;
 }

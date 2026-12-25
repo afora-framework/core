@@ -18,6 +18,10 @@ import type {
 	IEventPublisher,
 } from "../../event-policy/types/event-policy.interface";
 import type { ExceptionLayers } from "../../exception/enums/exception-layers";
+import type {
+	FormulaDescriptor,
+	FormulaOrigin,
+} from "../../formula/types/formula.interface";
 import type { ILogger, LogLevel, LogSettings } from "../../logger/logger";
 import type {
 	AnyOutput,
@@ -346,7 +350,8 @@ export interface SubscriptionSettings {
 	readonly run: string;
 	/**
 	 * The input of the operation, as JSON: `"$event.<key>"` is a value of the
-	 * entity that raised the event, `{ literal: x }` a text that starts with `$`.
+	 * payload the event declares, else of the entity that raised it, and
+	 * `{ literal: x }` a text that starts with `$`.
 	 */
 	readonly input?: Readonly<Record<string, unknown>>;
 	/**
@@ -367,6 +372,8 @@ export interface SubscriptionSettings {
 export interface SubscriptionDescription extends SubscriptionSettings {
 	/** The application that declared it. */
 	readonly from: string;
+	/** The formula it comes from; present only for one of a formula. @experimental */
+	readonly origin?: FormulaOrigin;
 }
 
 /**
@@ -807,6 +814,20 @@ export type FieldDescription =
 /** The fields of a blueprint, record or entity in a description, by name. */
 export type FieldsDescription = Readonly<Record<string, FieldDescription>>;
 
+/** The payload an event declares, in place of the entity whole. */
+export interface EventPayloadDescription {
+	/** The name of the registered blueprint that is the payload, if it is one. */
+	readonly ref?: string;
+	readonly fields: FieldsDescription;
+	/**
+	 * The key or the path of the entity each key of the payload is copied
+	 * from, for those whose name differs, or `"opaque"` for a function, which
+	 * a spec cannot hold. Absent when every key has the name of
+	 * the one it takes.
+	 */
+	readonly from?: Readonly<Record<string, string>> | "opaque";
+}
+
 /** A record or an entity: its fields (an entity's identity and its plugins' keys left out), options and plugins. */
 export interface RecordDescription {
 	readonly from: string;
@@ -816,7 +837,12 @@ export interface RecordDescription {
 		readonly unique: readonly string[];
 		readonly change: readonly string[];
 	};
-	readonly plugins: readonly RecordPluginDescriptor[];
+	readonly plugins: readonly (RecordPluginDescriptor & {
+		/** The formula of the entity that applies it; present only for one of a formula. @experimental */
+		readonly origin?: FormulaOrigin;
+	})[];
+	/** The `formulas` of an entity, in order; present only when it has some. @experimental */
+	readonly formulas?: readonly FormulaDescriptor[];
 	/**
 	 * What fills each key of the `derive` option when a new record is given
 	 * none: the key or the path it is copied from, or `{ kind: "opaque" }` for
@@ -834,7 +860,14 @@ export interface RecordDescription {
 		Partial<
 			Record<
 				"onCreate" | "onUpdate" | "onDelete" | "emits",
-				readonly { readonly name: string; readonly handler: boolean }[]
+				readonly {
+					readonly name: string;
+					readonly handler: boolean;
+					/** The formula it comes from; present only for one of a formula. @experimental */
+					readonly origin?: FormulaOrigin;
+					/** Present only when the event declares one. */
+					readonly payload?: EventPayloadDescription;
+				}[]
 			>
 		>
 	>;
@@ -953,6 +986,13 @@ export interface UseCaseDescription {
 		/** The declared index of the repository that serves what it reads, when it says one does. */
 		readonly index?: string;
 	};
+	/** For a probe of `healthCheckOf` or `readinessCheckOf`: which one, and the time limit of readiness. */
+	readonly probe?: {
+		readonly kind: "health" | "ready";
+		readonly timeoutMs?: number;
+	};
+	/** The formula it comes from, or the first that added options to it; present only for one of a formula. @experimental */
+	readonly origin?: FormulaOrigin;
 }
 
 /** A command: its metadata, context, operations and policies. */
@@ -966,6 +1006,26 @@ export interface CommandDescription {
 	readonly refs?: { readonly context?: string };
 	/** Each operation and the name of its use case in the application. */
 	readonly operations: Readonly<Record<string, { readonly ref: string }>>;
+	/**
+	 * The resources (`resourceOf`) it serves over entities with formulas, by
+	 * repository, as they were declared; present only when it has some.
+	 *
+	 * @experimental
+	 */
+	readonly resources?: Readonly<
+		Record<
+			string,
+			{
+				readonly path: string;
+				readonly actions: readonly string[];
+				readonly access?:
+					| AccessDeclaration
+					| Readonly<Record<string, AccessDeclaration | undefined>>;
+				/** The name the command has an operation as, by operation; present only for those it renames. */
+				readonly names?: Readonly<Record<string, string>>;
+			}
+		>
+	>;
 	readonly transaction: boolean;
 	/** The names of its environments, when it declares any. */
 	readonly environments?: readonly string[];
@@ -1124,6 +1184,8 @@ export interface ApplicationDescription {
 				readonly fields: FieldsDescription;
 				/** What it was declared with, for a view made by `viewOf`. */
 				readonly view?: ViewDescription;
+				/** The formula it comes from; present only for one of a formula. @experimental */
+				readonly origin?: FormulaOrigin;
 			}
 		>
 	>;
@@ -1144,7 +1206,17 @@ export interface ApplicationDescription {
 				readonly actions: readonly string[];
 				readonly deletion: "hard" | "soft";
 				/** Its declared indexes, by name. */
-				readonly indexes: Readonly<Record<string, RepositoryIndex>>;
+				readonly indexes: Readonly<
+					Record<
+						string,
+						RepositoryIndex & {
+							/** The formula of the entity that gives it; present only for one of a formula. @experimental */
+							readonly origin?: FormulaOrigin;
+						}
+					>
+				>;
+				/** The keys it searches regardless of case and accents; absent when it has none. @experimental */
+				readonly text?: readonly string[];
 				/** What it does with a query only a scan serves. */
 				readonly scans: RepositoryScans;
 				/** The names of the repositories of the entities its entity holds. */

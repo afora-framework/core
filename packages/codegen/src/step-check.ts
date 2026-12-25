@@ -1,5 +1,8 @@
+import { checkAggregate, typeOfAggregate } from "./aggregate";
 import { fieldsOfDecl } from "./graph";
 import { numericChangeKeysOf } from "./increment";
+import { isDeclaredJson } from "./json-where";
+import type { ManyKind } from "./many-kinds";
 import type { Field } from "./model";
 import { scopeOfRepository } from "./repository-scope";
 import type { Decl, issue, Scope } from "./scope";
@@ -33,6 +36,13 @@ import {
 } from "./step-types";
 import { isComputedValue, isLiteralEscape, parseReference } from "./use-case";
 import { instanceFieldsOf, isViewValue, sourceOf } from "./views";
+import {
+	checkOperators,
+	conditionsIn,
+	holdsScalar,
+	jsonInputOf,
+	referencesIn,
+} from "./where-operators";
 
 type Json = Readonly<Record<string, unknown>>;
 type Path = readonly (string | number)[];
@@ -54,6 +64,8 @@ interface StepTypesContext {
 		at: Path,
 		meant?: Parameters<typeof issue>[3],
 	) => void;
+	/** Told a condition that is valid and may not be the one its author meant. */
+	readonly warn?: (message: string, at: Path) => void;
 }
 
 const string = typeOfName("string");
@@ -352,45 +364,134 @@ function queryTypesOf(field: StepType, scope: Scope): readonly StepType[] {
 	return [field, field.list ? listOfType(id) : id];
 }
 
-/** Checks the values `where` holds by key: each equal, or `{ in }`. */
+/** Tells of `value`, a whole condition of a query, when it is one `json`. */
+function checkWholeWhere(
+	value: unknown,
+	at: Path,
+	context: StepTypesContext,
+): void {
+	if (!isDeclaredJson(value, context)) return;
+	context.warn?.(
+		`"${value}" is json and is taken as it is, so whoever gives it chooses the keys and the operators of the query, and every row they reach. Write the conditions out, each with a value of its own type.`,
+		at,
+	);
+}
+
+/**
+ * Checks that `value`, compared with `key`, is no `json` of the input, which
+ * may be an object. One that comes from elsewhere, or in the list of an `in`,
+ * is told as a warning.
+ */
+function checkComparable(
+	value: unknown,
+	key: string,
+	entity: Decl,
+	at: Path,
+	context: StepTypesContext,
+): void {
+	const { scope, roots, fail } = context;
+	const input = roots.get("input");
+	const given = jsonInputOf(value, { entity, key, scope, input });
+	if (given === undefined) {
+		if (!holdsScalar(entity, key, scope)) return;
+		const among =
+			isObject(value) && Object.keys(value).join() === "in" ? value.in : value;
+		const json = (Array.isArray(among) ? among : [among])
+			.flatMap(referencesIn)
+			.find((text) => isDeclaredJson(text, context));
+		if (json === undefined) return;
+		context.warn?.(
+			among === value
+				? `"${json}" is json, which may hold an object, and "${key}" is compared with a value: the step fails when it is one. Declare it with the type of "${key}".`
+				: `"${json}" is json, and the "in" of "${key}" takes a list of its values: the step fails with anything else. Declare it as a list of the type of "${key}".`,
+			at,
+		);
+		return;
+	}
+	fail(
+		"type_mismatch",
+		`"${given}" does not fit here: it is json, which may hold an object, and "${key}" is compared with a value. Declare it in the input with the type of "${key}".`,
+		at,
+	);
+}
+
+/** Whether `value`, given for `key` in a `where`, is an operator, which is then checked. */
+const isOperator = (
+	value: unknown,
+	key: string,
+	entity: Decl,
+	repository: Decl | undefined,
+	at: Path,
+	equalityOnly: boolean,
+	context: StepTypesContext,
+): boolean =>
+	checkOperators(value, {
+		repository,
+		entity,
+		key,
+		at: [...at, key],
+		scope: context.scope,
+		equalityOnly,
+		fail: context.fail,
+		checkBound: (bound, type, path) => {
+			checkFit(bound, maybe(type), path, context);
+			checkComparable(bound, key, entity, path, context);
+		},
+		checkValue: (given, path) => {
+			checkEquality(given, key, entity, path, false, context);
+			checkComparable(given, key, entity, path, context);
+		},
+	});
+
+/** Checks `value`, what a `where` holds for `key`: equal, or `{ in }`. */
+function checkEquality(
+	value: unknown,
+	key: string,
+	entity: Decl,
+	at: Path,
+	written: boolean,
+	context: StepTypesContext,
+): void {
+	const field = instanceFieldsOf(entity)[key] as Field;
+	const types = queryTypesOf(fieldOf(entity, key), context.scope);
+	const among =
+		isObject(value) && Object.keys(value).join() === "in"
+			? value.in
+			: undefined;
+	if (among !== undefined) {
+		if (field.list) return;
+		checkFit(among, { types: types.map(listOfType) }, [...at, "in"], context);
+		return;
+	}
+	checkFit(
+		value,
+		{ types, optional: true, nullable: written || field.clearable === true },
+		at,
+		context,
+	);
+}
+
+/** Checks the values `where` holds by key: each equal, `{ in }` or an operator. */
 function checkWhere(
 	where: unknown,
 	entity: Decl,
+	repository: Decl | undefined,
 	at: Path,
-	nullable: boolean,
+	written: boolean,
 	context: StepTypesContext,
 ): void {
-	const { scope } = context;
+	checkWholeWhere(where, at, context);
 	if (!isObject(where) || isLiteralEscape(where)) return;
-	const fields = instanceFieldsOf(entity);
-	for (const [key, value] of Object.entries(where)) {
-		const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
-		if (field === undefined) continue;
-		const types = queryTypesOf(fieldOf(entity, key), scope);
-		const among =
-			isObject(value) && Object.keys(value).join() === "in"
-				? value.in
-				: undefined;
-		if (among !== undefined) {
-			if (field.list) continue;
-			checkFit(
-				among,
-				{ types: types.map(listOfType) },
-				[...at, key, "in"],
-				context,
-			);
-			continue;
+	const known = Object.keys(instanceFieldsOf(entity));
+	for (const { conditions, path } of conditionsIn(where, known)) {
+		const here = [...at, ...path];
+		for (const [key, value] of Object.entries(conditions)) {
+			if (!known.includes(key)) continue;
+			if (isOperator(value, key, entity, repository, here, written, context))
+				continue;
+			checkEquality(value, key, entity, [...here, key], written, context);
+			checkComparable(value, key, entity, [...here, key], context);
 		}
-		checkFit(
-			value,
-			{
-				types,
-				optional: true,
-				nullable: nullable || field.clearable === true,
-			},
-			[...at, key],
-			context,
-		);
 	}
 }
 
@@ -427,6 +528,7 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 	const entity = entityOf(repository, context);
 	const first = Array.isArray(step.args) ? step.args[0] : undefined;
 	const at = ["args", 0];
+	if (entity !== undefined) checkWholeWhere(step.args, ["args"], context);
 	if (entity !== undefined && first !== undefined) {
 		const key = keyOfRead(action, entity);
 		if (key !== undefined) {
@@ -439,7 +541,9 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 				at,
 				context,
 			);
+			checkComparable(first, key, entity, at, context);
 		} else if (typeof first === "string") {
+			checkWholeWhere(first, at, context);
 			// A text that is no reference is told with the query.
 			if (first.startsWith("$"))
 				checkFit(first, maybe(QUERY_TYPE), at, context);
@@ -450,7 +554,35 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 					checkFit(value, maybe(type), [...at, option], context);
 				}
 			}
-			checkWhere(first.where, entity, [...at, "where"], false, context);
+			checkWhere(
+				first.where,
+				entity,
+				context.dependencies.get(repository),
+				[...at, "where"],
+				false,
+				context,
+			);
+		}
+	}
+	if (action === "aggregate" && entity !== undefined) {
+		checkAggregate(first, { entity, scope, at, fail: context.fail });
+	}
+	for (const [name, options] of Object.entries(
+		isObject(step.include) ? step.include : {},
+	)) {
+		const child = entityOf(name, context);
+		if (child === undefined || !isObject(options)) continue;
+		checkWholeWhere(options.where, ["include", name, "where"], context);
+		if (!isObject(options.where) || isLiteralEscape(options.where)) continue;
+		const known = Object.keys(instanceFieldsOf(child));
+		for (const { conditions, path } of conditionsIn(options.where, known)) {
+			const here = ["include", name, "where", ...path];
+			for (const [key, value] of Object.entries(conditions)) {
+				const repository = context.dependencies.get(name);
+				if (isOperator(value, key, child, repository, here, false, context))
+					continue;
+				checkComparable(value, key, child, [...here, key], context);
+			}
 		}
 	}
 	return typeOfRead(step, action, entity, context);
@@ -465,6 +597,10 @@ function typeOfRead(
 ): StepType {
 	if (action === "exists") return boolean;
 	if (action === "count") return integer;
+	if (action === "aggregate") {
+		const query = Array.isArray(step.args) ? step.args[0] : undefined;
+		return typeOfAggregate(query, entity, context.scope);
+	}
 	if (action === "explain") {
 		return objectOfTypes({
 			access: {
@@ -473,6 +609,7 @@ function typeOfRead(
 				optional: false,
 			},
 			index: maybeType(string),
+			branches: maybeType(listOfType(typeOfName("json"))),
 		});
 	}
 	const read = entity === undefined ? UNKNOWN : typeOfName(entity.name);
@@ -596,6 +733,31 @@ const withOptional = (fields: Fields, keys: readonly string[]): StepType =>
 		),
 	);
 
+/** Checks the values a patch stores by key. */
+function checkPatchValues(
+	set: unknown,
+	entity: Decl,
+	context: StepTypesContext,
+): void {
+	for (const [key, value] of Object.entries(
+		isObject(set) && !isLiteralEscape(set) ? set : {},
+	)) {
+		checkFit(
+			value,
+			{ types: [fieldOf(entity, key)], optional: true, nullable: true },
+			["set", key],
+			context,
+		);
+	}
+}
+
+/** Checks the numbers an increment adds by key. */
+function checkAdded(by: unknown, context: StepTypesContext): void {
+	for (const [key, value] of Object.entries(isObject(by) ? by : {})) {
+		checkFit(value, maybe(number), ["by", key], context);
+	}
+}
+
 /** Checks the values of `increment` and `patch`, whose keys are checked on their own. */
 function checkAtomicWrite(
 	kind: "increment" | "patch",
@@ -608,23 +770,11 @@ function checkAtomicWrite(
 	const type = typeOfName(entity.name);
 	checkFit(step.id, { types: [type, fieldOf(entity, "id")] }, ["id"], context);
 	if (kind === "patch") {
-		for (const [key, value] of Object.entries(
-			isObject(step.set) && !isLiteralEscape(step.set) ? step.set : {},
-		)) {
-			const field = fieldOf(entity, key);
-			checkFit(
-				value,
-				{ types: [field], optional: true, nullable: true },
-				["set", key],
-				context,
-			);
-		}
-		checkWhere(step.where, entity, ["where"], true, context);
+		checkPatchValues(step.set, entity, context);
+		checkWhere(step.where, entity, undefined, ["where"], true, context);
 		return maybeType(type);
 	}
-	for (const [key, value] of Object.entries(isObject(step.by) ? step.by : {})) {
-		checkFit(value, maybe(number), ["by", key], context);
-	}
+	checkAdded(step.by, context);
 	const { create } = step;
 	if (create !== undefined) {
 		const tenant = scopeOfRepository(dependencies.get(String(step[kind])))?.key;
@@ -652,6 +802,31 @@ function checkAtomicWrite(
 		}
 	}
 	return type;
+}
+
+/** Checks the values of a step that writes many rows, whose keys are checked on their own. */
+function checkManyWrite(
+	kind: ManyKind,
+	step: Json,
+	context: StepTypesContext,
+): StepType {
+	const entity = entityOf(step[kind], context);
+	const written = objectOfTypes({ count: number });
+	if (entity === undefined) return written;
+	checkWhere(
+		step.where,
+		entity,
+		context.dependencies.get(String(step[kind])),
+		["where"],
+		false,
+		context,
+	);
+	if (kind === "patchMany") {
+		checkPatchValues(step.set, entity, context);
+	} else if (kind === "incrementMany") {
+		checkAdded(step.by, context);
+	}
+	return written;
 }
 
 /**
@@ -687,6 +862,10 @@ export function checkStepTypes(
 		case "increment":
 		case "patch":
 			return checkAtomicWrite(kind, step, context);
+		case "patchMany":
+		case "incrementMany":
+		case "deleteMany":
+			return checkManyWrite(kind, step, context);
 		case "call": {
 			const useCase = dependencies.get(String(step.call));
 			if (useCase?.kind !== "useCase") return UNKNOWN;
