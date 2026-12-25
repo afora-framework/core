@@ -14,9 +14,13 @@ interface Served {
 
 /**
  * Sends a POST to the output `Api` of `app`, as a sink does, and gives what
- * the client gets. Who calls is the text of the header `x-caller`.
+ * the client gets. Who calls is the text of the header `x-caller`. `arrived` is
+ * awaited once a request came in, before its body is read.
  */
-export function clientOf(app: unknown) {
+export function clientOf(
+	app: unknown,
+	arrived: () => Promise<void> = async () => {},
+) {
 	const { Api } = (app as Served).outputs;
 	const { routes } = compileRoutes(
 		Api.operations,
@@ -42,7 +46,10 @@ export function clientOf(app: unknown) {
 				name === "content-type" ? "application/json" : headers[name],
 			param: () => undefined,
 			query: () => ({}),
-			text: async () => JSON.stringify(body),
+			text: async () => {
+				await arrived();
+				return JSON.stringify(body);
+			},
 		};
 		const { status, body: text, cookies } = await route.handle(request);
 		return {

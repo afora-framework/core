@@ -1,6 +1,6 @@
 {
 	"memory": {
-		"source": "171f0319e5231818",
+		"source": "d4fd7bed56b8ada6",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -46,6 +46,12 @@
 				"locked": "holds",
 				"stopped-halfway": "holds"
 			},
+			"tenant-conditions": {
+				"race": "holds"
+			},
+			"cursors": {
+				"race": "holds"
+			},
 			"idempotent-calls": {
 				"race": "holds",
 				"stopped-after-commit": "holds",
@@ -71,6 +77,10 @@
 			"schedules": {
 				"race": "holds"
 			},
+			"webhooks": {
+				"race": "holds",
+				"stopped-before-the-mark": "holds"
+			},
 			"single-use-links": {
 				"race": "holds",
 				"stopped-halfway": "holds"
@@ -80,11 +90,33 @@
 			},
 			"team-owner": {
 				"race": "holds"
+			},
+			"password-reset": {
+				"race": "holds",
+				"late-write": "holds",
+				"write-meanwhile": "holds",
+				"stopped-halfway": "holds"
+			},
+			"email-change": {
+				"race": "holds",
+				"late-write": "holds",
+				"write-meanwhile": "holds",
+				"cancelled": "holds"
+			},
+			"ended-sessions": {
+				"revoke-all": "holds",
+				"new-password": "holds"
+			},
+			"second-factor": {
+				"code": "holds",
+				"recovery-code": "holds",
+				"challenge": "holds",
+				"logins": "holds"
 			}
 		}
 	},
 	"sqlite": {
-		"source": "171f0319e5231818",
+		"source": "d4fd7bed56b8ada6",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -130,6 +162,12 @@
 				"locked": "holds",
 				"stopped-halfway": "holds"
 			},
+			"tenant-conditions": {
+				"race": "holds"
+			},
+			"cursors": {
+				"race": "holds"
+			},
 			"idempotent-calls": {
 				"race": "holds",
 				"stopped-after-commit": "holds",
@@ -155,6 +193,10 @@
 			"schedules": {
 				"race": "holds"
 			},
+			"webhooks": {
+				"race": "holds",
+				"stopped-before-the-mark": "holds"
+			},
 			"single-use-links": {
 				"race": "holds",
 				"stopped-halfway": "holds"
@@ -164,11 +206,33 @@
 			},
 			"team-owner": {
 				"race": "holds"
+			},
+			"password-reset": {
+				"race": "holds",
+				"late-write": "holds",
+				"write-meanwhile": "holds",
+				"stopped-halfway": "holds"
+			},
+			"email-change": {
+				"race": "holds",
+				"late-write": "holds",
+				"write-meanwhile": "holds",
+				"cancelled": "holds"
+			},
+			"ended-sessions": {
+				"revoke-all": "holds",
+				"new-password": "holds"
+			},
+			"second-factor": {
+				"code": "holds",
+				"recovery-code": "holds",
+				"challenge": "holds",
+				"logins": "holds"
 			}
 		}
 	},
 	"postgres": {
-		"source": "171f0319e5231818",
+		"source": "d4fd7bed56b8ada6",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -214,6 +278,12 @@
 				"locked": "holds",
 				"stopped-halfway": "holds"
 			},
+			"tenant-conditions": {
+				"race": "holds"
+			},
+			"cursors": {
+				"race": "holds"
+			},
 			"idempotent-calls": {
 				"race": "holds",
 				"stopped-after-commit": "holds",
@@ -239,6 +309,10 @@
 			"schedules": {
 				"race": "holds"
 			},
+			"webhooks": {
+				"race": "holds",
+				"stopped-before-the-mark": "holds"
+			},
 			"single-use-links": {
 				"race": "holds",
 				"stopped-halfway": "holds"
@@ -248,11 +322,33 @@
 			},
 			"team-owner": {
 				"race": "holds"
+			},
+			"password-reset": {
+				"race": "holds",
+				"late-write": "holds",
+				"write-meanwhile": "holds",
+				"stopped-halfway": "holds"
+			},
+			"email-change": {
+				"race": "holds",
+				"late-write": "holds",
+				"write-meanwhile": "holds",
+				"cancelled": "holds"
+			},
+			"ended-sessions": {
+				"revoke-all": "holds",
+				"new-password": "holds"
+			},
+			"second-factor": {
+				"code": "holds",
+				"recovery-code": "holds",
+				"challenge": "holds",
+				"logins": "holds"
 			}
 		}
 	},
 	"dynamodb": {
-		"source": "171f0319e5231818",
+		"source": "d4fd7bed56b8ada6",
 		"outcomes": {
 			"masked-values": {
 				"race": "holds"
@@ -298,6 +394,12 @@
 				"locked": "not-offered",
 				"stopped-halfway": "not-offered"
 			},
+			"tenant-conditions": {
+				"race": "holds"
+			},
+			"cursors": {
+				"race": "holds"
+			},
 			"idempotent-calls": {
 				"race": "holds",
 				"stopped-after-commit": "not-offered",
@@ -323,6 +425,10 @@
 			"schedules": {
 				"race": "holds"
 			},
+			"webhooks": {
+				"race": "not-offered",
+				"stopped-before-the-mark": "not-offered"
+			},
 			"single-use-links": {
 				"race": "holds",
 				"stopped-halfway": "holds"
@@ -332,6 +438,28 @@
 			},
 			"team-owner": {
 				"race": "not-offered"
+			},
+			"password-reset": {
+				"race": "holds",
+				"late-write": "holds",
+				"write-meanwhile": "holds",
+				"stopped-halfway": "holds"
+			},
+			"email-change": {
+				"race": "holds",
+				"late-write": "holds",
+				"write-meanwhile": "holds",
+				"cancelled": "holds"
+			},
+			"ended-sessions": {
+				"revoke-all": "holds",
+				"new-password": "holds"
+			},
+			"second-factor": {
+				"code": "holds",
+				"recovery-code": "holds",
+				"challenge": "holds",
+				"logins": "holds"
 			}
 		}
 	}
