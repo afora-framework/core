@@ -32,6 +32,7 @@
 - `{ in: "text" }`, with something else than a list, and an object that is no operator, `{}` included, on a key that holds a scalar throw `InvalidRepositoryQuery`; `{ in: undefined }` matches nothing (#659).
 - In the steps of a use case only the operators written in the step are operators: a reference or an `{ expr }` that gives an object for a key that holds a scalar, or an end that does not fit, is invalid input (a 400). `{ in: [...] }` from a reference is still a list. Outside of steps, never pass an unvalidated object to `where` (#659).
 - `capabilities.indexedOperators` says that a provider reads a range only through an index ordered by its key, as `@afora/dynamodb` does: queries are planned on such an index, and `explain` and `scans: "reject"` agree with the provider (#659).
+- `@afora/drizzle` on a synchronous SQLite driver: a call of the provider inside its own transaction that waits for it, such as `app.repositories` or `app.commands` in a use case of a command with `transaction: true`, throws `InvalidRepositoryDeclaration` once the transaction has done nothing for 5 seconds. It never ended, and kept the connection from every other call. Use the repositories and use cases of `this.dependencies`. See [Transactions](packages/drizzle/README.md#transactions).
 
 ### Standard use cases
 
