@@ -16,6 +16,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `afora_diff`: what changed in the API since an older spec of the project, read-only (#273).
 - The `guarantees` of a change say which sign-in asks for a second factor, with the limit of its codes, and `afora_docs` has the card `second-factor` (#668).
 - `afora_project` shows the health and readiness use cases of an application as standard ones (#680).
+- `afora_project` gives the `text` of a repository, and a search in the place of the equality that keeps a read to its caller is told as a guarantee lost (#660).
 
 ## 27.2.0-beta.4 — 2026-12-22
 

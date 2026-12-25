@@ -957,6 +957,8 @@ function repositoryDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	if (environments.length > 0) {
 		props.push(["environmentDependencies", listDoc(environments)]);
 	}
+	const text = names(spec.text);
+	if (text.length > 0) props.push(["text", literal(text)]);
 	const indexes = spec.indexes;
 	if (
 		typeof indexes === "object" &&
@@ -2248,12 +2250,16 @@ export function generate(
 		// The key of their scope: one per entity, also when only some of its
 		// repositories have one.
 		const scopeKeys = new Map<string, string>();
+		// The keys any of its repositories searches.
+		const texts = new Map<string, Set<string>>();
 		for (const decl of repositoriesDecls) {
 			if (tablesEntryOf(decl.spec.provider ?? spec.provider) !== entry)
 				continue;
 			const entity = decl.spec.entity as string;
 			const indexes = isObject(decl.spec.indexes) ? decl.spec.indexes : {};
 			stored.set(entity, { ...stored.get(entity), ...indexes });
+			for (const key of Array.isArray(decl.spec.text) ? decl.spec.text : [])
+				texts.set(entity, (texts.get(entity) ?? new Set()).add(String(key)));
 			const scopeKey = scopeOfRepository(decl)?.key;
 			if (scopeKey !== undefined) scopeKeys.set(entity, scopeKey);
 		}
@@ -2293,6 +2299,8 @@ export function generate(
 				if (Object.keys(indexes).length > 0) {
 					props.push(["indexes", literal(indexes as Json)]);
 				}
+				const text = texts.get(entity);
+				if (text !== undefined) props.push(["text", literal([...text])]);
 				const scopeKey = scopeKeys.get(entity);
 				if (scopeKey !== undefined) props.push(["scope", literal(scopeKey)]);
 				body.push([

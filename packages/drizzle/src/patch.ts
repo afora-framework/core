@@ -3,6 +3,7 @@ import type {
 	RepositoryData,
 } from "@afora/core/adapters";
 import { type Column, isNull, type SQL, sql } from "drizzle-orm";
+import { type FoldedColumns, withFolded } from "./folded";
 
 /** What a patch reads of a table and of how its values are stored. */
 export interface PatchTable {
@@ -12,17 +13,19 @@ export interface PatchTable {
 	readonly columns: Readonly<Record<string, Column>>;
 	/** The key of the Drizzle table of each data key. */
 	readonly property: Readonly<Record<string, string>>;
+	/** The columns of folded text, by data key. */
+	readonly folded: FoldedColumns;
 	readonly toColumn: (column: Column, value: unknown) => unknown;
 	readonly invalid: (reason: string) => never;
 }
 
 /**
  * What the `UPDATE` of a patch sets: the values of `set`, `NULL` for the
- * keys it clears and, for a versioned entity, the version one higher (a row
+ * keys it clears, the folded text of both where the table keeps it, and, for a versioned entity, the version one higher (a row
  * with none counts as 1).
  */
 export function patchChangesOf(
-	{ name, columns, property, toColumn, invalid }: PatchTable,
+	{ name, columns, property, folded, toColumn, invalid }: PatchTable,
 	set: RepositoryData,
 	{ clear = [], versioned }: ProviderPatchOptions,
 ): Record<string, unknown> {
@@ -41,7 +44,8 @@ export function patchChangesOf(
 	if (versioned) {
 		store("version", (column) => sql`coalesce(${column}, 1) + 1`);
 	}
-	return changes;
+	const written = Object.keys(set).filter((key) => set[key] !== undefined);
+	return withFolded(changes, folded, set, [...written, ...clear]);
 }
 
 /** The conditions of the keys the stored row must have no value for. */

@@ -330,6 +330,13 @@ export interface StdListOptions<Repository>
 		| KeyOf<Repository>
 		| { readonly key: KeyOf<Repository>; readonly range: true }
 	)[];
+	/**
+	 * Keys of the entity a text of the caller is searched in: the optional
+	 * input `q`, 1 to 200 characters, gives the entities that hold it in any of
+	 * them, regardless of case and accents, and asks nothing when it is left
+	 * out or blank. Each must be in the `text` of the repository.
+	 */
+	readonly search?: readonly KeyOf<Repository>[];
 	/** The order of the page; newest first (`createdAt`, descending) by default. */
 	readonly orderBy?: readonly {
 		readonly key: KeyOf<Repository>;
@@ -591,6 +598,13 @@ type FilterInput<Repository, Options> = [FilterItem<Options>] extends [never]
 				: never;
 		};
 
+/** The `q` the option `search` adds to the input of `list`. */
+type SearchInput<Options> = Options extends {
+	readonly search: readonly unknown[];
+}
+	? { readonly q: OptionalProperty<typeof StringProperty> }
+	: unknown;
+
 type OwnerKey<Options> = Options extends { readonly owner: infer Owner }
 	? Owner extends { readonly key: infer Key }
 		? Key
@@ -797,9 +811,10 @@ export type GetMaker = <
 	options?: Options,
 ) => EntityUseCase<Repository, Options, ById<Repository>>;
 
-/** The input of `list`: the page, a required key per key of `where`, and the optional ones of `filter`. */
+/** The input of `list`: the page, a required key per key of `where`, and the optional ones of `filter` and `search`. */
 type ListInput<Repository, Options> = PageInput<Repository, Options> &
-	FilterInput<Repository, Options>;
+	FilterInput<Repository, Options> &
+	SearchInput<Options>;
 
 type PageInput<Repository, Options> = [WhereKeys<Options>] extends [never]
 	? {

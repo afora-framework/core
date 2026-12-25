@@ -22,6 +22,7 @@ import {
 } from "../index";
 import { patchCases } from "./patch-contract";
 import { choiceCases, rangeCases } from "./query-contract";
+import { textCases } from "./text-contract";
 
 /** The parts of a test runner the kit uses; `bun:test`, vitest and jest fit. */
 export interface ContractRunner {
@@ -1138,6 +1139,7 @@ export function providerContract(
 			} satisfies Parameters<typeof rangeCases>[0];
 			rangeCases(kit);
 			choiceCases(kit);
+			textCases(kit);
 		});
 
 		const withTransactions = async () => {

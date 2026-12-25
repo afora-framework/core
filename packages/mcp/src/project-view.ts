@@ -962,6 +962,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			entity: value.entity,
 			actions: value.actions,
 			scans: value.scans,
+			...(value.text === undefined ? {} : { text: value.text }),
 			indexes: value.indexes,
 			scope: value.scope,
 		};

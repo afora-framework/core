@@ -9,6 +9,7 @@ import { ENSURE_KINDS } from "./ensure-kinds";
 import { previousNamesInUse } from "./entity-schema";
 import { comparedReadOf } from "./expression";
 import { loginsWithoutRefresh } from "./generic-token";
+import { jsonConditionsOf } from "./json-where";
 import { everyStepOf, isStepOf, listsOf } from "./nested-steps";
 import { unreadableTokenChecks } from "./output";
 import { tenantContextsOf } from "./repository-scope";
@@ -22,6 +23,7 @@ import {
 	rolesNotRead,
 	scopesWithoutRole,
 } from "./team-warnings";
+import { wideSearchesOf } from "./text";
 import { unknownHandledOf } from "./try";
 import { unverifiedOutputs } from "./verify-email";
 import { optionalBoundsOf } from "./where-operators";
@@ -433,6 +435,8 @@ export function warningsOf(
 				...rolesNotRead(scope),
 				...unknownHandledOf(scope),
 				...optionalBoundsOf(scope),
+				...wideSearchesOf(scope),
+				...jsonConditionsOf(scope),
 			);
 		}
 	} catch {

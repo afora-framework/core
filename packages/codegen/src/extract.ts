@@ -868,6 +868,9 @@ export function extractSpec(
 		...(value.environments.length > 0
 			? { environments: [...value.environments] }
 			: {}),
+		...(value.text === undefined || value.text.length === 0
+			? {}
+			: { text: [...value.text] }),
 		...(Object.values(value.indexes ?? {}).some(
 			({ origin }) => origin === undefined,
 		)
@@ -875,11 +878,12 @@ export function extractSpec(
 					indexes: Object.fromEntries(
 						Object.entries(value.indexes)
 							.filter(([, { origin }]) => origin === undefined)
-							.map(([index, { where, orderBy }]) => [
+							.map(([index, { where, orderBy, startsWith }]) => [
 								index,
 								{
 									where: [...where],
 									...(orderBy === undefined ? {} : { orderBy }),
+									...(startsWith === undefined ? {} : { startsWith }),
 								},
 							]),
 					),

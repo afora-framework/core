@@ -6,6 +6,7 @@ import { isProperty } from "../property/is-property";
 import { recordNameOf } from "../record/name";
 import { rawTypeOf } from "../schema/schema";
 import { InvalidRepositoryQuery } from "./exceptions";
+import { foldText } from "./fold";
 import type { KeyReader } from "./key-reader";
 import type { ProviderQuery } from "./types/query.interface";
 import type { AnyRepositoryEntity } from "./types/repository.interface";
@@ -22,7 +23,15 @@ import {
  * `capabilities.operators`. Equality and `in` are not listed: every provider
  * serves them.
  */
-export type QueryOperator = "gt" | "gte" | "lt" | "lte" | "not" | "or";
+export type QueryOperator =
+	| "gt"
+	| "gte"
+	| "lt"
+	| "lte"
+	| "not"
+	| "or"
+	| "startsWith"
+	| "contains";
 
 /** One end of a range. */
 export interface RangeBound {
@@ -38,6 +47,18 @@ export interface RangeCondition {
 	readonly upper?: RangeBound;
 }
 
+/** A text a value starts with, or holds anywhere. */
+export interface TextCondition {
+	readonly kind: "text";
+	readonly match: "startsWith" | "contains";
+	/** The text as it was given. */
+	readonly text: string;
+	/** What to compare with: `text` when `exact`, else `foldText(text)`, for the folded values. */
+	readonly value: string;
+	/** Whether the value is compared as it is stored, with its case and accents. */
+	readonly exact: boolean;
+}
+
 /**
  * What a `where` asks of the value of one key. A row without a value for the
  * key meets none of them.
@@ -50,7 +71,8 @@ export type Condition =
 	| { readonly kind: "in"; readonly values: readonly unknown[] }
 	/** A value that is none of these, all present ones. */
 	| { readonly kind: "not"; readonly values: readonly unknown[] }
-	| RangeCondition;
+	| RangeCondition
+	| TextCondition;
 
 /** A `where` read: every condition of `all` must hold, and one branch of `any`. */
 export interface ParsedWhere {
@@ -66,8 +88,18 @@ export interface ParsedWhere {
 export type OrderKind = "number" | "text" | "date" | "date-time";
 
 const RANGE_OPERATORS = ["gt", "gte", "lt", "lte"] as const;
+const RANGE_NAMES: ReadonlySet<string> = new Set(RANGE_OPERATORS);
 /** The names that say an object given for a key is an operator, besides `in`. */
-const OPERATORS: ReadonlySet<string> = new Set([...RANGE_OPERATORS, "not"]);
+const OPERATORS: ReadonlySet<string> = new Set([
+	...RANGE_OPERATORS,
+	"not",
+	"startsWith",
+	"contains",
+	"exact",
+]);
+const TEXT_OPERATORS = ["startsWith", "contains"] as const;
+/** The most characters a text to search for may have. */
+const MAX_TEXT = 200;
 
 /** What the operators need to know of a key. */
 interface KeyShape {
@@ -245,6 +277,30 @@ function excludedOf(
 	);
 }
 
+/** Why `text` cannot be searched for, or what to compare the values with. */
+function searchedOf(
+	text: unknown,
+	exact: boolean,
+): { readonly value: string } | { readonly expected: string } {
+	if (typeof text !== "string" || text === "")
+		return { expected: "a text that is not empty" };
+	if (text.length > MAX_TEXT)
+		return { expected: `a text of at most ${MAX_TEXT} characters` };
+	if (/[\0\ud800-\udfff]/u.test(text))
+		return { expected: "a text without a NUL or half a surrogate pair" };
+	const value = exact ? text : foldText(text);
+	// Every value starts with, and holds, the empty text.
+	return value === ""
+		? { expected: "a text with more than accents" }
+		: { value };
+}
+
+/** What a text has to be to be searched for regardless of case and accents, when `text` is not it. */
+export function searchRefusal(text: string): string | undefined {
+	const searched = searchedOf(text, false);
+	return "expected" in searched ? searched.expected : undefined;
+}
+
 /** The condition `written` asks of `key` of `entity`. */
 function conditionOf(
 	entity: AnyRepositoryEntity,
@@ -289,7 +345,9 @@ function conditionOf(
 		return fail(
 			names.includes("not")
 				? `"${key}" does not hold a scalar, so it takes no "not".`
-				: `"${key}" has no order, so it takes no ${names.join(" nor ")}.`,
+				: names.some((name) => RANGE_NAMES.has(name))
+					? `"${key}" has no order, so it takes no ${names.join(" nor ")}.`
+					: `"${key}" is no text, so it takes no ${names.join(" nor ")}.`,
 		);
 	}
 	if (names.join() === "in") {
@@ -302,7 +360,7 @@ function conditionOf(
 		return fail(
 			unknown === "in"
 				? `"in" of "${key}" goes with no other operator.`
-				: `"${key}" takes a value, { in }, { not } or a range (${RANGE_OPERATORS.join(", ")})${unknown === undefined ? "" : `, not "${unknown}"`}.`,
+				: `"${key}" takes a value, { in }, { not } or a range (${RANGE_OPERATORS.join(", ")})${shape.order === "text" ? `, or ${TEXT_OPERATORS.join(" or ")}` : ""}${unknown === undefined ? "" : `, not "${unknown}"`}.`,
 		);
 	}
 	if (equalityOnly) {
@@ -324,20 +382,52 @@ function conditionOf(
 		if (isMissingValue(list)) return { kind: "nothing" };
 		if (reading.unknown?.(list)) return { kind: "not", values: [] };
 		if (!Array.isArray(list)) return fail(`"in" of "${key}" takes a list.`);
-		const values = list.map((one) => {
-			if (isMissingValue(one) || reading.unknown?.(one)) return one;
+		const values = list.flatMap((one) => {
+			if (isMissingValue(one) || reading.unknown?.(one)) return [one];
 			const value = map(key, one);
-			if (isMissingValue(value)) return value;
+			if (isMissingValue(value)) return [value];
 			// One of another type would leave nothing out, without a word.
 			const excluded = excludedOf(value, shape);
 			return "expected" in excluded
 				? fail(`"not" of "${key}" takes ${excluded.expected}.`)
-				: excluded.value;
+				: // Equality compares a date and time as it is given, so a row
+					// stored in that form is left out too.
+					typeof value === "string" && value !== excluded.value
+					? [value, excluded.value]
+					: [excluded.value];
 		});
 		// A value that is missing would let through the rows it was to leave out.
 		return values.some(isMissingValue)
 			? { kind: "nothing" }
-			: { kind: "not", values };
+			: { kind: "not", values: [...new Set(values)] };
+	}
+	if (names.some((name) => !RANGE_NAMES.has(name))) {
+		const [match, other] = TEXT_OPERATORS.filter((name) =>
+			Object.hasOwn(written, name),
+		);
+		const { exact = false } = written;
+		if (match === undefined || other !== undefined) {
+			return fail(
+				`"${key}" takes one of ${TEXT_OPERATORS.join(" or ")}, not "${names.join('", "')}".`,
+			);
+		}
+		const beside = names.find((name) => name !== match && name !== "exact");
+		if (beside !== undefined)
+			return fail(`"${match}" of "${key}" goes with no "${beside}".`);
+		if (shape.order !== "text")
+			return fail(`"${key}" is no text, so it takes no "${match}".`);
+		if ((entity.options?.sensitive as readonly string[])?.includes(key))
+			return fail(`"${key}" is sensitive and cannot be searched.`);
+		if (typeof exact !== "boolean")
+			return fail(`"exact" of "${key}" takes true or false.`);
+		const text = written[match];
+		if (isMissingValue(text)) return { kind: "nothing" };
+		if (reading.unknown?.(text))
+			return { kind: "text", match, text: "", value: "", exact };
+		const searched = searchedOf(text, exact);
+		return "expected" in searched
+			? fail(`"${match}" of "${key}" takes ${searched.expected}.`)
+			: { kind: "text", match, text: text as string, exact, ...searched };
 	}
 	if (shape.order === undefined) {
 		return fail(`"${key}" has no order, so it takes no range.`);
@@ -488,6 +578,11 @@ function writtenOf(condition: Condition): unknown {
 						: value,
 			};
 		}
+		case "text":
+			return {
+				[condition.match]: condition.text,
+				...(condition.exact ? { exact: true } : {}),
+			};
 		default: {
 			const { lower, upper } = condition;
 			return {
@@ -530,6 +625,7 @@ export function operatorsOf(where: ParsedWhere): ReadonlySet<QueryOperator> {
 	for (const conditions of [where.all, ...(where.any ?? [])]) {
 		for (const condition of conditions.values()) {
 			if (condition.kind === "not") used.add("not");
+			if (condition.kind === "text") used.add(condition.match);
 			if (condition.kind !== "range") continue;
 			const { lower, upper } = condition;
 			if (lower) used.add(lower.inclusive ? "gte" : "gt");
@@ -539,12 +635,46 @@ export function operatorsOf(where: ParsedWhere): ReadonlySet<QueryOperator> {
 	return used;
 }
 
+/**
+ * Throws when `where` searches, regardless of case and accents, a key that is
+ * not among those of `context.text`, whose folded values a store keeps.
+ *
+ * @throws {@link InvalidRepositoryQuery} for such a key.
+ */
+export function assertSearchable(
+	source: string,
+	text: readonly string[] | undefined,
+	{ all, any = [] }: ParsedWhere,
+): void {
+	for (const conditions of [all, ...any]) {
+		for (const [key, condition] of conditions) {
+			if (condition.kind !== "text" || condition.exact) continue;
+			if (text?.includes(key)) continue;
+			throw new InvalidRepositoryQuery({
+				source,
+				details: {
+					reason: `"${condition.match}" of "${key}" needs the key in the option text of the repository, { text: ["${key}"] }, or { exact: true } to compare the values as they are stored.`,
+				},
+			});
+		}
+	}
+}
+
 /** A date as the text it is stored by, so that both compare alike. */
 const comparable = (value: unknown): unknown =>
 	value instanceof Date ? value.toISOString() : value;
 
 const isNumeric = (value: unknown): boolean =>
 	typeof value === "number" || typeof value === "bigint";
+
+/** Whether `stored` starts with the text of `condition`, or holds it. Apart from `holds`, which every row of a scan runs. */
+function holdsText(condition: TextCondition, stored: unknown): boolean {
+	if (typeof stored !== "string") return false;
+	const held = condition.exact ? stored : foldText(stored);
+	return condition.match === "startsWith"
+		? held.startsWith(condition.value)
+		: held.includes(condition.value);
+}
 
 /** Whether `stored`, the value a row holds, meets `condition`. */
 export function holds(condition: Condition, stored: unknown): boolean {
@@ -558,6 +688,8 @@ export function holds(condition: Condition, stored: unknown): boolean {
 			return condition.values.some((value) => sameValue(stored, value));
 		case "not":
 			return !condition.values.some((value) => sameValue(stored, value));
+		case "text":
+			return holdsText(condition, stored);
 		default: {
 			const { lower, upper } = condition;
 			const held = comparable(stored);

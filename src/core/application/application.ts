@@ -1947,6 +1947,7 @@ function describeRegistry(
 				actions: info.actions,
 				deletion: info.deletion,
 				indexes: describedIndexes(info),
+				...(info.text.length === 0 ? {} : { text: info.text }),
 				scans: info.scans,
 				relations: info.relations.map(
 					(relation) => repositories.get(relation) as string,

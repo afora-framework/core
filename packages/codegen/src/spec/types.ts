@@ -462,6 +462,8 @@ export interface RepositorySpec {
 	readonly relations?: readonly string[];
 	/** The environments it depends on. */
 	readonly environments?: readonly string[];
+	/** The keys a text is searched in regardless of case and accents, e.g. `["name"]`. */
+	readonly text?: readonly string[];
 	/** Its access patterns by name, e.g. `{ "byOwner": { "where": ["owner"] } }`. */
 	readonly indexes?: Readonly<Record<string, RepositoryIndexSpec>>;
 	/** What a query only a scan serves does (default `"allow"`). */
@@ -496,6 +498,8 @@ export interface RepositoryIndexSpec {
 	/** The keys matched by equality; `[]` when it only takes a range of `orderBy`. */
 	readonly where: readonly string[];
 	readonly orderBy?: string;
+	/** In the place of `orderBy`: the key of `text` whose start it finds. */
+	readonly startsWith?: string;
 }
 
 /** A declared exception (`exceptionOf`). */

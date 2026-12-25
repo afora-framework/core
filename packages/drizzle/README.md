@@ -180,11 +180,31 @@ A [range](../../docs/repositories.md#ranges) (`gt`, `gte`, `lt`, `lte`) is a com
 
 With soft deletion, a partial index (``.where(sql`"deletedAt" IS NULL`)``) keeps the deleted rows out of it. `capabilities.indexes` stays unset: the provider does not serve indexes itself, and `providerContract` checks with `{ indexes: true }` that an indexed query answers as the scan does.
 
+### Text
+
+The keys a repository searches with [`text`](../../docs/repositories.md#text) have their folded text in a column of their own, which `drizzleTableOf` declares with the same option:
+
+<!-- docs:code skip: the options of a table and a repository declared above -->
+```ts
+const text = ["name"] as const;
+const indexes = { byName: { where: ["team"], startsWith: "name" } } as const;
+
+const users = drizzleTableOf(User, { dialect: "postgres", text, indexes });
+const Users = repositoryOf({ entity: User, provider, text, indexes, actions: ["findMany"] });
+```
+
+- **The column** is `<column>_folded`, a `text` that may be null. A table written by hand has it by that name, `nameFolded: text("name_folded")`, and says so to the provider: `drizzleProvider({ db, tables: { User: users }, text: { User: ["name"] } })`. Without that option a column with such a name is yours, and is never written. The provider writes it with every value it writes (`create`, `update`, `patch`, `increment`, `restore`), for every repository over the table, and never gives it back. A table without one is written as before.
+- **The indexes.** One with `startsWith` is over the folded column, with `COLLATE "C"` on Postgres. A small partial index over the rows that lack the folded text, `<table>_<column>_folded_pending`, keeps the check below cheap. On Postgres an entry of an index holds up to about 2,700 bytes, so leave a key with longer texts out of `startsWith`: the write fails, and so does the fill of `app.migrate`, which names the row.
+- **Existing tables.** With `migrations`, `app.migrate({ mode: "apply" })` adds the columns and the indexes a table lacks, also when its plan is in the journal already, then fills the rows, a page at a time, deleted and expired ones and those of every tenant included. The columns are committed first and the indexes built after, so reads wait only for the first; a run that stops halfway goes on in the next one. Building an index blocks the writes of the table on Postgres until it is done: for a big one, use `{ file }` and [build it `CONCURRENTLY`](#an-index-with-an-orderby-on-postgres). In the fill, a row is written only while it holds the value that was read, so the application may go on writing. With `{ file }` the DDL goes to the file, and the run after it is applied fills the rows. With `drizzle-kit` alone, apply its migration, then run `app.migrate`, which fills them without `migrations` too.
+- **Until then** a search throws `InvalidRepositoryQuery` that names `app.migrate`. The provider looks for a row with a value and no folded text on the first search of each key, and no more once what is committed has none. A provider over a schema per tenant looks in the first one it searches, so migrate every schema before the application searches.
+- **SQL of your own**, and an instance of a version without `text` still running during a deploy, change a value and not its folded text. A search then goes by the old value and nothing tells. Write both (`foldText` of `@afora/core/adapters`), or run `app.migrate({ mode: "apply" })` after it, which compares every row and repairs those that differ. Do the same when `text` comes back to a table that had it before.
+- **In SQL** `startsWith` is a range of the column and `contains` is `strpos` on Postgres and `instr` on SQLite. No pattern is written, so no character of a search has a meaning of its own.
+
 ### An index with an `orderBy` on Postgres
 
 On Postgres, `drizzleTableOf` declares an index with an `orderBy` as the provider orders: `("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C")`, the `where` keys first, then the `orderBy` key ascending with missing values first, then the `id` that breaks ties. `COLLATE "C"` is on `text`, `varchar` and `char` columns only; a number or a date has no collation (`"rank" NULLS FIRST`). Ascending reads the index forwards; descending reads it backwards (`NULLS LAST`) and puts the ties by `id` in order one group at a time, so a query sorts only the rows tied on the key. This holds when the query holds equality on every `where` key of the index. SQLite is unchanged (its default collation is already bytewise and it reads `rowid`), and MySQL is not a dialect of this package.
 
-Indexes created before 27.2 were `("team", "name")`, which Postgres cannot use for that order when the database collation is not `C`, nor for `NULLS FIRST`. `migrate` never creates, compares or drops indexes that are not for a unique key, so an existing database keeps the old one and nothing reports drift or locks it: to move to the new one, let `drizzle-kit generate` write the change (it shows the old index dropped and the new one created) or write it yourself. `CREATE INDEX CONCURRENTLY` does not block writes while it builds, and the old one can be dropped after. If you use `drizzle-kit generate`, put these statements in the generated migration in place of its `CREATE INDEX` and `DROP INDEX`, and run it outside a transaction: `CONCURRENTLY` cannot run inside one, so the runner of that migration must not wrap it.
+Indexes created before 27.2 were `("team", "name")`, which Postgres cannot use for that order when the database collation is not `C`, nor for `NULLS FIRST`. `migrate` creates, compares and drops only the indexes of unique keys and, when they are missing, creates those over [folded text](#text), so an existing database keeps the old one and nothing reports drift or locks it: to move to the new one, let `drizzle-kit generate` write the change (it shows the old index dropped and the new one created) or write it yourself. `CREATE INDEX CONCURRENTLY` does not block writes while it builds, and the old one can be dropped after. If you use `drizzle-kit generate`, put these statements in the generated migration in place of its `CREATE INDEX` and `DROP INDEX`, and run it outside a transaction: `CONCURRENTLY` cannot run inside one, so the runner of that migration must not wrap it.
 
 <!-- docs:code skip: SQL for a Postgres database that already has the table -->
 ```sql

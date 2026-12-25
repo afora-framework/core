@@ -98,7 +98,8 @@ export function resolvedCondition(
 				fail(inner, "must be a value, not an object");
 			if (!reader.takes(key, { not: given }))
 				fail(inner, "is no value of the key");
-		}
+		} else if (isDynamic(inner) && !reader.takes(key, resolved))
+			fail(inner, "is no text to search for");
 	}
 	return resolved;
 }

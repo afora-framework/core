@@ -1,7 +1,7 @@
 /*
  * What a condition on the caller in a `where` guarantees. Only equality keeps
- * a read to the rows of the caller: a range or a `not` holds for the rows of
- * others too, and so does a branch of an `or` beside one that says nothing of
+ * a read to the rows of the caller: a range, a text or a `not` holds for the
+ * rows of others too, and so does a branch of an `or` beside one that says nothing of
  * the caller.
  */
 
@@ -11,6 +11,9 @@ const OPERATORS: ReadonlySet<string> = new Set([
 	"lt",
 	"lte",
 	"not",
+	"startsWith",
+	"contains",
+	"exact",
 ]);
 
 type Leaf = readonly [path: string, leaf: unknown];

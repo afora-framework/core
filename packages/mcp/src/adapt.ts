@@ -302,15 +302,17 @@ function branchesAskedBy(where: Readonly<Record<string, unknown>>): string[] {
 		: [];
 }
 
-/** The keys the caller of a list chooses the rows by: those of its `where` and its `filter`. */
+/** The keys the caller of a list chooses the rows by: those of its `where`, `filter` and `search`. */
 const keysChosen = (options: unknown): unknown[] => {
 	const where = at(options, "where");
 	const filter = at(options, "filter");
+	const search = at(options, "search");
 	return [
 		...(Array.isArray(where) ? where : []),
 		...(Array.isArray(filter) ? filter : []).map((given) =>
 			isObject(given) ? given.key : given,
 		),
+		...(Array.isArray(search) ? search : []),
 	];
 };
 

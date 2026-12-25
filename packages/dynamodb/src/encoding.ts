@@ -8,7 +8,11 @@
  * - counter of a sequence: `pk = S#<JSON of [context.name, counter]>`, `sk = "n"`
  */
 
-import type { RangeCondition } from "@afora/core/adapters";
+import {
+	foldText,
+	prefixRangeOf,
+	type RangeCondition,
+} from "@afora/core/adapters";
 import type { AttributeValue } from "@aws-sdk/client-dynamodb";
 import { NumberValue } from "@aws-sdk/lib-dynamodb";
 
@@ -373,6 +377,22 @@ export const indexPartitionOf = (
 export const indexSortKeyOf = (order: unknown, id: string): string =>
 	order === undefined ? id : `${sortValueOf(order)}${END}${id}`;
 
+/**
+ * The most characters of a folded text a sort key holds: the longest search
+ * has as many before it is folded, and with 4 bytes each they leave room for
+ * the id. A longer text is found by these, then compared whole.
+ */
+const FOLDED_LENGTH = 200;
+
+/**
+ * What the sort key of an index with `startsWith` holds of `value`: the start
+ * of its folded text, or `null` for a missing value.
+ */
+export const foldedOrderOf = (value: unknown): string | null =>
+	typeof value === "string"
+		? Array.from(foldText(value)).slice(0, FOLDED_LENGTH).join("")
+		: null;
+
 /** The first and the last sort key of a range, both in it. */
 export interface SortKeyRange {
 	readonly first: string;
@@ -410,3 +430,7 @@ export function sortKeyRangeOf({ lower, upper }: RangeCondition): SortKeyRange {
 		last: fits(past) ? past : `${kind + 1}`,
 	};
 }
+
+/** The sort keys of an index with `startsWith` whose text may start with `folded`. */
+export const foldedRangeOf = (folded: string): SortKeyRange =>
+	sortKeyRangeOf(prefixRangeOf(foldedOrderOf(folded) as string));

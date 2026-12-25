@@ -15,10 +15,12 @@ import type {
 	RangeCondition,
 	RepositoryContext,
 	RepositoryData,
+	TextCondition,
 } from "@afora/core/adapters";
 import {
 	matchesQuery,
 	parseWhere,
+	prefixRangeOf,
 	rowMatcherOf,
 	selectRows,
 	sequenceCounterOf,
@@ -43,6 +45,8 @@ import {
 	counterKey,
 	entityPk,
 	exactNumber,
+	foldedOrderOf,
+	foldedRangeOf,
 	indexPartitionOf,
 	indexSortKeyOf,
 	isPresent,
@@ -208,6 +212,8 @@ interface IndexLayout {
 	readonly gsi: string;
 	readonly where: readonly string[];
 	readonly orderBy?: string;
+	/** The key whose folded text the sort key holds. */
+	readonly startsWith?: string;
 	/** A key of its `where` is sensitive: the partition key holds a hash of the values. */
 	readonly hashed: boolean;
 }
@@ -244,11 +250,14 @@ const OPERATORS: readonly QueryOperator[] = Object.freeze([
 	"lte",
 	"not",
 	"or",
+	"startsWith",
 ]);
 
 /** A query as it finds its rows: `where` holds the values, by equality and `in`. */
 interface LookupQuery extends ProviderQuery {
 	readonly ranges: ReadonlyMap<string, RangeCondition>;
+	/** The folded text the value of a key starts with, by key. */
+	readonly prefixes: ReadonlyMap<string, string>;
 	/** The operators `asked` has that find no rows, and only filter those found: `not` and `or`. */
 	readonly filters: readonly QueryOperator[];
 	/** The `where` given, which the rows read are filtered by. */
@@ -261,15 +270,28 @@ interface LookupQuery extends ProviderQuery {
  * `where` leaves no row to match.
  */
 function presentQuery(
-	{ entity }: RepositoryContext,
+	{ entity, name }: RepositoryContext,
 	query: ProviderQuery,
 ): LookupQuery | undefined {
+	const prefixes = new Map<string, string>();
 	const ranges = new Map<string, RangeCondition>();
 	const where: Record<string, unknown> = {};
 	const filters = new Set<QueryOperator>();
 	const impossible = ({ kind }: { readonly kind: string }) =>
 		kind === "nothing";
 	const { all, any } = parseWhere(entity, query.where);
+	for (const conditions of [all, ...(any ?? [])]) {
+		for (const [key, { kind, ...condition }] of conditions) {
+			if (kind !== "text" || (condition as TextCondition).match !== "contains")
+				continue;
+			throw new InvalidRepositoryQuery({
+				source: name,
+				details: {
+					reason: `DynamoDB does not serve "contains" ("${key}"), which no index finds: search the start of the text with "startsWith", or in a store made for it.`,
+				},
+			});
+		}
+	}
 	if (any !== undefined) {
 		if (any.every((branch) => [...branch.values()].some(impossible)))
 			return undefined;
@@ -282,7 +304,10 @@ function presentQuery(
 			continue;
 		}
 		if (condition.kind === "range") ranges.set(key, condition);
-		else
+		else if (condition.kind === "text") {
+			if (condition.exact) ranges.set(key, prefixRangeOf(condition.value));
+			else prefixes.set(key, condition.value);
+		} else
 			where[key] =
 				condition.kind === "in" ? { in: condition.values } : condition.value;
 	}
@@ -290,6 +315,7 @@ function presentQuery(
 		...query,
 		...(query.where === undefined ? {} : { where }),
 		ranges,
+		prefixes,
 		filters: [...filters],
 		asked: query.where,
 	};
@@ -299,7 +325,13 @@ function presentQuery(
 const selected = (
 	context: RepositoryContext,
 	rows: readonly RepositoryData[],
-	{ ranges: _, filters: _filters, asked, ...query }: LookupQuery,
+	{
+		ranges: _,
+		prefixes: _prefixes,
+		filters: _filters,
+		asked,
+		...query
+	}: LookupQuery,
 ): RepositoryData[] =>
 	selectRows(
 		rows,
@@ -311,7 +343,13 @@ const selected = (
 /** Whether a row read is one `query` asks for. */
 const matcherOf = (
 	context: RepositoryContext,
-	{ ranges: _, filters: _filters, asked, ...query }: LookupQuery,
+	{
+		ranges: _,
+		prefixes: _prefixes,
+		filters: _filters,
+		asked,
+		...query
+	}: LookupQuery,
 ): ((row: RepositoryData) => boolean) =>
 	rowMatcherOf(context, { ...query, where: asked });
 
@@ -835,11 +873,21 @@ export function dynamoDbProvider(
 					invalid(
 						`The index "${name}" of "${context.name}" orders by a sensitive key.`,
 					);
+				if (
+					index.startsWith !== undefined &&
+					sensitive.includes(index.startsWith)
+				)
+					invalid(
+						`The index "${name}" of "${context.name}" searches a sensitive key.`,
+					);
 				return {
 					name,
 					gsi: gsis[position] as string,
 					where: index.where,
 					...(index.orderBy === undefined ? {} : { orderBy: index.orderBy }),
+					...(index.startsWith === undefined
+						? {}
+						: { startsWith: index.startsWith }),
 					hashed: index.where.some((key) => sensitive.includes(key)),
 				};
 			}),
@@ -881,7 +929,11 @@ export function dynamoDbProvider(
 		id: string,
 	): string {
 		const order =
-			index.orderBy === undefined ? undefined : (data[index.orderBy] ?? null);
+			index.startsWith !== undefined
+				? foldedOrderOf(data[index.startsWith])
+				: index.orderBy === undefined
+					? undefined
+					: (data[index.orderBy] ?? null);
 		const sk = indexSortKeyOf(order, id);
 		if (byteLength(sk) > MAX_SORT_KEY_BYTES)
 			throw tooLong(context, "sort key", MAX_SORT_KEY_BYTES);
@@ -952,6 +1004,7 @@ export function dynamoDbProvider(
 			layout.flatMap((index) => [
 				...index.where,
 				...(index.orderBy === undefined ? [] : [index.orderBy]),
+				...(index.startsWith === undefined ? [] : [index.startsWith]),
 			]),
 		);
 		[...keys].forEach((key, index) => {
@@ -1043,6 +1096,68 @@ export function dynamoDbProvider(
 			}
 			return;
 		}
+	}
+
+	/**
+	 * The item that says that every row of `context` has its folded text in
+	 * `index`, as it is declared now. Its partition is one of its own, among
+	 * those of the counters.
+	 */
+	const filledItem = (context: RepositoryContext, index: IndexLayout) => ({
+		...counterKey(context.name, [
+			"text",
+			index.name,
+			index.gsi,
+			index.startsWith,
+			...index.where,
+		]),
+		filled: true,
+	});
+
+	/** The partitions of `filledItem` this provider knows to be there. */
+	const filled = new Set<string>();
+
+	/**
+	 * Refuses a search of the folded text of `index` while an item lacks it:
+	 * the search would miss it without a word. Once per table the partition is
+	 * read for one, unless `migrate`, which writes them, has said there is none.
+	 */
+	async function assertFilled(
+		context: RepositoryContext,
+		index: IndexLayout,
+	): Promise<void> {
+		const Item = filledItem(context, index);
+		const { pk, sk } = Item;
+		if (filled.has(pk)) return;
+		const known = await db.send(
+			new GetCommand({ TableName, Key: { pk, sk }, ConsistentRead: true }),
+		);
+		if (known.Item === undefined) {
+			const keys = gsiAttributes(index.gsi);
+			const holds = ({ data, ...item }: EntityItem) => {
+				const expected = indexAttributesOf(context, data);
+				return [keys.pk, keys.sk].every((key) => expected[key] === item[key]);
+			};
+			for await (const item of itemsOf(entityPk(context.name))) {
+				if (holds(item)) continue;
+				// An increment or a patch writes the keys right after the item.
+				await sleep(backoffOf(1, baseDelayMs));
+				const again = await getItem(context, item.sk);
+				if (again === undefined || holds(again)) continue;
+				throw new InvalidRepositoryQuery({
+					source: context.name,
+					details: {
+						reason: `Items of "${context.name}" were stored before the index "${index.name}" kept the folded text of "${index.startsWith}", and a search would miss them: run app.migrate({ mode: "apply" }), which writes it.`,
+					},
+				});
+			}
+			try {
+				await db.send(new PutCommand({ TableName, Item }));
+			} catch {
+				// Whoever may only read the table looks again in another process.
+			}
+		}
+		filled.add(pk);
 	}
 
 	// ── reads ───────────────────────────────────────────────────────────────
@@ -1374,11 +1489,16 @@ export function dynamoDbProvider(
 		const named = layout.find((one) => one.name === query.index);
 		if (named === undefined) return undefined;
 		const served = servedFrom(context, query, named);
-		if (served !== undefined || query.ranges.size !== 1) return served;
+		if (served !== undefined || query.ranges.size + query.prefixes.size !== 1)
+			return served;
 		// An index chosen by its equality alone does not read the range: one
-		// ordered by its key does.
+		// ordered by its key does, as one of its folded text reads a start of it.
 		for (const index of layout) {
-			if (index.orderBy === undefined || !query.ranges.has(index.orderBy))
+			const { orderBy, startsWith } = index;
+			if (
+				!(orderBy !== undefined && query.ranges.has(orderBy)) &&
+				!(startsWith !== undefined && query.prefixes.has(startsWith))
+			)
 				continue;
 			const other = servedFrom(context, query, index);
 			if (other !== undefined) return other;
@@ -1396,14 +1516,24 @@ export function dynamoDbProvider(
 		const values = index.where.map((key) => where[key]);
 		if (!values.every((value) => isPresent(value) && !isMembership(value)))
 			return undefined;
-		// A range of the key the index is ordered by, and of no other.
-		const { ranges } = query;
+		// A range of the key the index is ordered by, or a start of the text it
+		// holds, and of no other.
+		const { ranges, prefixes } = query;
+		const prefix =
+			index.startsWith === undefined
+				? undefined
+				: prefixes.get(index.startsWith);
+		if (prefixes.size !== (prefix === undefined ? 0 : 1)) return undefined;
 		const range =
 			index.orderBy === undefined ? undefined : ranges.get(index.orderBy);
 		if (ranges.size !== (range === undefined ? 0 : 1)) return undefined;
 		// Its whole partition, for an index of an order alone, is all the rows.
-		if (index.where.length === 0 && range === undefined) return undefined;
-		const between = range && sortKeyRangeOf(range);
+		if (index.where.length === 0 && range === undefined && prefix === undefined)
+			return undefined;
+		const between =
+			prefix === undefined
+				? range && sortKeyRangeOf(range)
+				: foldedRangeOf(prefix);
 		const pk = indexPartitionOf(
 			context.name,
 			index.name,
@@ -1434,7 +1564,9 @@ export function dynamoDbProvider(
 		const query = presentQuery(context, given);
 		if (
 			query === undefined ||
-			(query.ranges.size === 0 && query.filters.length === 0)
+			(query.ranges.size === 0 &&
+				query.prefixes.size === 0 &&
+				query.filters.length === 0)
 		)
 			return query;
 		const where = query.where ?? {};
@@ -1444,6 +1576,14 @@ export function dynamoDbProvider(
 			servedBy(context, query) !== undefined
 		)
 			return query;
+		if (query.prefixes.size > 0) {
+			throw new InvalidRepositoryQuery({
+				source: context.name,
+				details: {
+					reason: `DynamoDB serves "startsWith" (${[...query.prefixes.keys()].map((key) => `"${key}"`).join(", ")}) beside "id" or a unique key, or on the startsWith of a declared index, with every key of its where given by equality and no range or start of another key.`,
+				},
+			});
+		}
 		if (query.ranges.size === 0) {
 			throw new InvalidRepositoryQuery({
 				source: context.name,
@@ -1529,6 +1669,8 @@ export function dynamoDbProvider(
 		served: Served,
 		query: LookupQuery,
 	): Record<string, unknown> | "nothing" | null | undefined {
+		// It is in the order of the folded text, which no query asks for.
+		if (served.index.startsWith !== undefined) return undefined;
 		const orders = query.orderBy ?? [];
 		const { orderBy } = served.index;
 		const [first, second] = orders;
@@ -1634,7 +1776,10 @@ export function dynamoDbProvider(
 			return getMany(context, await markedIds(context, key, where));
 		}
 		const served = byIndex ? servedBy(context, query) : undefined;
-		if (served !== undefined) return indexRows(served, query);
+		if (served !== undefined) {
+			if (query.prefixes.size > 0) await assertFilled(context, served.index);
+			return indexRows(served, query);
+		}
 		return partition(context);
 	}
 
@@ -2224,7 +2369,8 @@ export function dynamoDbProvider(
 		assertMoved,
 		assertIndexable(context, set, id) {
 			for (const index of layoutOf(context)) {
-				if (index.orderBy !== undefined && isPresent(set[index.orderBy]))
+				const sorted = index.startsWith ?? index.orderBy;
+				if (sorted !== undefined && isPresent(set[sorted]))
 					indexSk(context, index, set, id);
 				const values = index.where.map((key) => set[key]);
 				if (values.every(isPresent)) indexPk(context, index, values);
@@ -2631,6 +2777,11 @@ export function dynamoDbProvider(
 			if (layoutOf(context).length === 0) return;
 			for await (const item of itemsOf(entityPk(context.name)))
 				await syncIndexes(context, item);
+			for (const index of layoutOf(context))
+				if (index.startsWith !== undefined)
+					await sendOne({
+						Put: { TableName, Item: filledItem(context, index) },
+					});
 		},
 
 		...(legacy === undefined
