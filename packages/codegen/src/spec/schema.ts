@@ -1163,14 +1163,12 @@ const StepExpression = Type.Ref("#/$defs/StepExpression");
 const StepWhen = Type.Optional(StepExpression);
 const ManyWhere = Type.Record(Type.String(), Type.Unknown(), {
 	minProperties: 1,
-	description:
-		"Which rows, as the where of findMany, with its keys written out: a reference gives a value, and one that is missing matches none.",
+	description: "Which rows, as in findMany, with its keys written out.",
 });
 const ManyLimit = Type.Integer({
 	minimum: 1,
 	maximum: 10000,
-	description:
-		"The most rows it may write. When more match, none is written: RepositoryLimitExceeded.",
+	description: "When more match, none is written.",
 });
 const StepRef = Type.Ref("#/$defs/Step");
 const StepList = Type.Optional(Type.Array(StepRef));
@@ -1437,12 +1435,11 @@ const stepDefinition = Type.Union(
 			{
 				patchMany: Type.String({
 					description:
-						"Experimental: stores the same values in every row that matches, in one atomic write. A repository dependency.",
+						"Experimental: a patch of every row that matches, all or none.",
 				}),
 				where: ManyWhere,
 				set: Type.Record(Type.String(), Type.Unknown(), {
 					minProperties: 1,
-					description: "Change key -> value, as in patch.",
 				}),
 				limit: ManyLimit,
 				as: StepAs,
@@ -1455,13 +1452,11 @@ const stepDefinition = Type.Union(
 		Type.Object(
 			{
 				incrementMany: Type.String({
-					description:
-						"Experimental: adds to number keys of every row that matches, in one atomic write. A repository dependency.",
+					description: "Experimental: an increment of every row that matches.",
 				}),
 				where: ManyWhere,
 				by: Type.Record(Type.String(), Type.Unknown(), {
 					minProperties: 1,
-					description: "Number key -> what to add, as in increment.",
 				}),
 				limit: ManyLimit,
 				as: StepAs,
@@ -1474,8 +1469,7 @@ const stepDefinition = Type.Union(
 		Type.Object(
 			{
 				deleteMany: Type.String({
-					description:
-						"Experimental: deletes every row that matches, in one atomic write. A repository dependency.",
+					description: "Experimental: deletes every row that matches.",
 				}),
 				where: ManyWhere,
 				limit: ManyLimit,

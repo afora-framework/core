@@ -362,6 +362,57 @@ describe("guarantees", () => {
 		]);
 	});
 
+	test("a write over many rows tells what it takes of the caller (#664)", () => {
+		const of = (where: object, kind = "deleteMany", more: object = {}) => ({
+			spec: {
+				version: 1,
+				exceptions: { TooMany: { layer: "use-case", status: 409 } },
+				useCases: {
+					Clear: {
+						implementation: {
+							steps: [
+								{
+									[kind]: "jobs",
+									where,
+									limit: 100,
+									catch: { RepositoryLimitExceeded: "TooMany" },
+									...more,
+								},
+							],
+						},
+					},
+				},
+			} as unknown as Spec,
+			extended: {},
+		});
+		const mine = { worker: "$context.userId", list: "$input.list" };
+		for (const [kind, more] of [
+			["deleteMany", {}],
+			["patchMany", { set: { status: "done" } }],
+			["incrementMany", { by: { tries: 1 } }],
+		] as const) {
+			const line = `owner: Clear runs ${kind} on jobs with where.worker = $context.userId`;
+			expect(guaranteesOf(undefined, of(mine, kind, more)).added).toEqual([
+				"409: TooMany",
+				"409: Clear catches RepositoryLimitExceeded, TooMany",
+				line,
+			]);
+			// Without the caller it reaches the rows of everyone.
+			expect(
+				guaranteesOf(
+					of(mine, kind, more),
+					of({ list: "$input.list" }, kind, more),
+				).lost,
+			).toEqual([line]);
+			expect(
+				guaranteesOf(
+					of(mine, kind, more),
+					of({ or: [mine, { list: "$input.list" }] }, kind, more),
+				).lost,
+			).toEqual([line]);
+		}
+	});
+
 	/** What a spec of one use case loses when `before` becomes `after`. */
 	const lost = (before: object, after: object, more: object = {}) => {
 		const of = (useCase: object) => ({

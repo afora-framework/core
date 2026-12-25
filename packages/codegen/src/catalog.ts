@@ -397,15 +397,15 @@ const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 	},
 	{
 		action: "patchMany",
-		rule: 'Patches every row that matches, in one atomic write: patchMany({ where, set, limit }) gives { count }. Past "limit" it writes none and throws RepositoryLimitExceeded. Not for an entity with onUpdate, nor on dynamodb.',
+		rule: "Patches every row that matches, all or none: patchMany({ where, set, limit }) gives { count }. Past limit none is written. Not with onUpdate events, nor on dynamodb.",
 	},
 	{
 		action: "incrementMany",
-		rule: "The same, adding numbers: incrementMany({ where, by, limit }).",
+		rule: "The same, with by in place of set.",
 	},
 	{
 		action: "deleteMany",
-		rule: "The same, deleting: deleteMany({ where, limit }). Not for an entity with onDelete, nor one that is a parent.",
+		rule: "The same, with no set. Not with onDelete events, nor for a parent.",
 	},
 	{
 		action: "count",
