@@ -10,6 +10,7 @@ import {
 	InvalidRepositoryQuery,
 } from "./exceptions";
 import { patchRefusalOf } from "./patch";
+import type { ProviderNumberBounds } from "./types/many.interface";
 import type { RepositoryQuery } from "./types/query.interface";
 import type {
 	AnyRepositoryEntity,
@@ -77,6 +78,47 @@ export function manyRefusalOf(
 			: `"deleteMany" deletes without reading the entities, and ${recordNameOf(entity)} declares ${own}, which it would not run: ${instead}.`;
 	}
 	return patchRefusalOf(entity)?.replace('"patch"', `"${action}"`);
+}
+
+/**
+ * What a number key of `schema` may hold: its own bounds, inside what a number
+ * holds, exactly for an integer. A row out of them could not be read back.
+ */
+export function boundsOf(schema: {
+	readonly type?: unknown;
+	readonly minimum?: number;
+	readonly maximum?: number;
+	readonly exclusiveMinimum?: number;
+	readonly exclusiveMaximum?: number;
+}): ProviderNumberBounds {
+	const most =
+		schema.type === "integer" ? Number.MAX_SAFE_INTEGER : Number.MAX_VALUE;
+	const { exclusiveMinimum, exclusiveMaximum } = schema;
+	return {
+		minimum: Math.max(schema.minimum ?? -most, -most),
+		maximum: Math.min(schema.maximum ?? most, most),
+		...(exclusiveMinimum === undefined ? {} : { exclusiveMinimum }),
+		...(exclusiveMaximum === undefined ? {} : { exclusiveMaximum }),
+	};
+}
+
+/** The first key of `bounds` whose value in `row` leaves them, for a provider with `writeMany`. */
+export function keyOutsideOf(
+	row: Readonly<Record<string, unknown>>,
+	bounds: Readonly<Record<string, ProviderNumberBounds>> = {},
+): string | undefined {
+	for (const [key, bound] of Object.entries(bounds)) {
+		// A driver may give the text of a decimal, or a bigint.
+		const value = Number(row[key]);
+		const inside =
+			value >= bound.minimum &&
+			value <= bound.maximum &&
+			(bound.exclusiveMinimum === undefined ||
+				value > bound.exclusiveMinimum) &&
+			(bound.exclusiveMaximum === undefined || value < bound.exclusiveMaximum);
+		if (!inside) return key;
+	}
+	return undefined;
 }
 
 /** Throws `InvalidRepositoryDeclaration` when the provider does not write many rows at once, which may only be known once an application starts. */

@@ -9,6 +9,7 @@ import {
 	RepositoryUniqueViolation,
 	TenantMismatch,
 } from "./exceptions";
+import { keyOutsideOf } from "./many";
 import { providerOf } from "./provider";
 import { matchesQuery, rowMatcherOf, sameValue, selectRows } from "./query";
 import { sequenceCounterOf, sequenceNumberOf } from "./sequence";
@@ -449,10 +450,15 @@ function scopeOf(
 							row[context.scope.key] === context.scope.value),
 				);
 				if (rows.length > write.limit) return undefined;
-				for (const [id, row] of rows) {
-					if (write.remove) table.delete(id);
-					else table.set(id, writtenRow(row, write));
+				const written = write.remove
+					? []
+					: rows.map(([id, row]) => [id, writtenRow(row, write)] as const);
+				for (const [, row] of written) {
+					const key = keyOutsideOf(row, write.bounds);
+					if (key !== undefined) return { count: 0, outside: [key] };
 				}
+				if (write.remove) for (const [id] of rows) table.delete(id);
+				for (const [id, row] of written) table.set(id, row);
 				return { count: rows.length };
 			}),
 		remove: (context, id, options = {}) =>

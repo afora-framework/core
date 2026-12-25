@@ -124,6 +124,8 @@ export {
 } from "./core/repository/conditions";
 export { exactSumOf } from "./core/repository/decimal";
 export { foldText, prefixRangeOf } from "./core/repository/fold";
+// What a provider with `capabilities.many` checks each row it added to with.
+export { keyOutsideOf } from "./core/repository/many";
 export { offsetTextOf, periodOf } from "./core/repository/period";
 export { providerDescriptionOf } from "./core/repository/provider";
 // For providers that filter, order and page rows themselves (document stores):
@@ -148,7 +150,11 @@ export type {
 	ProviderMeasure,
 	ZoneOffset,
 } from "./core/repository/types/aggregate.interface";
-export type { ProviderManyWrite } from "./core/repository/types/many.interface";
+export type {
+	ProviderManyResult,
+	ProviderManyWrite,
+	ProviderNumberBounds,
+} from "./core/repository/types/many.interface";
 export type {
 	ProviderCapabilities,
 	ProviderDescription,

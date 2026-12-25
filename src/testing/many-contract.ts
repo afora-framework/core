@@ -85,6 +85,30 @@ export function manyCases(
 		expect(await namesOf(provider)).toEqual(["a 1", "a 1", "a 1"]);
 	});
 
+	it("writeMany that takes a number out of its bounds writes none, and says which", async (provider, write) => {
+		for (const visits of [1, 5]) {
+			await provider.insert(context, row({ name: "a", visits }));
+		}
+		const add = (visits: number, bounds: object = {}) =>
+			write(
+				context,
+				{ where },
+				{
+					limit: 5,
+					deltas: { visits },
+					bounds: { visits: { minimum: 0, maximum: 9, ...bounds } },
+				},
+			);
+		const none = { count: 0, outside: ["visits"] };
+		expect(await add(-2)).toEqual(none);
+		expect(await add(5)).toEqual(none);
+		expect(await add(-1, { exclusiveMinimum: 0 })).toEqual(none);
+		expect(await add(4, { exclusiveMaximum: 9 })).toEqual(none);
+		expect(await namesOf(provider)).toEqual(["a 1", "a 5"]);
+		expect(await add(-1)).toEqual({ count: 2 });
+		expect(await namesOf(provider)).toEqual(["a 0", "a 4"]);
+	});
+
 	it("writeMany leaves out what a read does", async (provider, write) => {
 		const now = "2026-01-01T00:00:00.000Z";
 		await provider.insert(context, row({ name: "a", visits: 1 }));

@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it, setDefaultTimeout } from "bun:test";
 import {
 	blueprintOf,
 	entityOf,
+	InvalidRepositoryIncrement,
 	inMemoryProvider,
 	RepositoryLimitExceeded,
 	repositoryOf,
@@ -34,12 +35,13 @@ class Task extends entityOf(
 		status: ctx.string,
 		title: ctx.optional.string,
 		tries: ctx.optional.integer,
+		left: ctx.optional.integer.with({ min: 0, max: 9 }),
 		cost: ctx.optional.number,
 		until: ctx.optional.dateTime,
 	})),
 	{
 		name: "Task",
-		change: ["status", "title", "tries", "cost", "list"],
+		change: ["status", "title", "tries", "cost", "list", "left"],
 		versioned: true,
 		expires: { at: "until" },
 	},
@@ -156,6 +158,7 @@ for (const [label, open] of Object.entries(stores)) {
 						status: pick(["open", "done"]),
 						title: pick(["São Paulo", "sao", undefined]),
 						tries: pick([1, 5, undefined]),
+						left: pick([undefined, 2, 5]),
 						cost: pick([0.5, -2, undefined]),
 						until: pick([
 							undefined,
@@ -195,6 +198,7 @@ for (const [label, open] of Object.entries(stores)) {
 					]) as { list: string };
 					const limit = pick([1, 5, 40, 200]);
 					const kind = random();
+					const left = pick([-1, 0, 1]);
 					const set = pick([
 						{ status: "late", cost: null },
 						{ title: "Belém" },
@@ -207,11 +211,13 @@ for (const [label, open] of Object.entries(stores)) {
 							: kind < 0.93
 								? on.incrementMany({
 										where,
-										by: { tries: 2, cost: 0.5 },
+										by: { tries: 2, cost: 0.5, left },
 										limit,
 									})
 								: on.deleteMany({ where, limit })
 						).catch((error) => {
+							if (error instanceof InvalidRepositoryIncrement)
+								return error.message;
 							expect(error).toBeInstanceOf(RepositoryLimitExceeded);
 							return "past";
 						});
@@ -301,6 +307,79 @@ for (const [label, open] of Object.entries(stores)) {
 				),
 			]);
 			expect(await tasks.count()).toBe(45 - written.count);
+		});
+
+		it("a sum that a key cannot hold is refused, in a transaction that goes on (#664)", async () => {
+			const { provider, tasks } = await ready();
+			await tasks.create(
+				new Task({ list: "a", status: "open", tries: 3, cost: 1.7e308 }),
+			);
+			await tasks.create(
+				new Task({ list: "a", status: "open", tries: 2 ** 31 - 2, cost: 1 }),
+			);
+			const context = {
+				entity: Task,
+				name: "Tasks",
+				unique: ["id"],
+				env: {},
+			} as never;
+			await provider.transaction?.(async (inside) => {
+				for (const [key, delta, most] of [
+					["cost", 1.7e308, Number.MAX_VALUE],
+					["tries", Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
+				] as const) {
+					expect(
+						await inside.writeMany?.(
+							context,
+							{ where: { list: "a" } },
+							{
+								limit: 9,
+								deltas: { [key]: delta },
+								bounds: { [key]: { minimum: -most, maximum: most } },
+							},
+						),
+					).toEqual({ count: 0, outside: [key] });
+				}
+				expect(await inside.count(context, {})).toBe(2);
+			});
+			for (const by of [
+				{ cost: 1.7e308 },
+				{ tries: Number.MAX_SAFE_INTEGER },
+			]) {
+				await expect(
+					tasks.incrementMany({ where: { list: "a" }, by, limit: 9 }),
+				).rejects.toBeInstanceOf(InvalidRepositoryIncrement);
+			}
+			expect((await tasks.findMany()).map(({ tries }) => tries).sort()).toEqual(
+				[2 ** 31 - 2, 3],
+			);
+		});
+
+		it("a stock that many calls reduce at once never goes below its minimum (#664)", async () => {
+			const { tasks } = await ready();
+			for (let index = 0; index < 5; index++) {
+				await tasks.create(new Task({ list: "a", status: "open", left: 7 }));
+			}
+			const taken = await Promise.allSettled(
+				Array.from({ length: 12 }, () =>
+					tasks.incrementMany({
+						where: { list: "a" },
+						by: { left: -2 },
+						limit: 5,
+					}),
+				),
+			);
+			expect(taken.filter(({ status }) => status === "fulfilled")).toHaveLength(
+				3,
+			);
+			for (const one of taken) {
+				if (one.status === "rejected") {
+					expect(one.reason).toBeInstanceOf(InvalidRepositoryIncrement);
+				}
+			}
+			expect((await tasks.findMany()).map(({ left }) => left)).toEqual([
+				1, 1, 1, 1, 1,
+			]);
 		});
 
 		it("writes as many rows as the limit may be (#664)", async () => {

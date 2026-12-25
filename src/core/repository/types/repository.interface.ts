@@ -26,6 +26,7 @@ import type {
 	RepositoryIncludes,
 } from "./include.interface";
 import type {
+	ProviderManyResult,
 	ProviderManyWrite,
 	RepositoryDeleteMany,
 	RepositoryIncrementMany,
@@ -743,7 +744,8 @@ export interface IRepositoryProvider<Environment = unknown> {
 	/**
 	 * Writes every row that matches `query`, in one atomic write, and gives how
 	 * many they are. When more than `write.limit` match it writes none and
-	 * gives `undefined`; a call at once that changes the rows never makes it
+	 * gives `undefined`; when a row would leave `write.bounds` it writes none
+	 * and gives `{ count: 0, outside: [key] }`. A call at once that changes the rows never makes it
 	 * write more, nor a row that no longer matches. The rows it reaches are
 	 * those `count` counts, of the tenant of `context.scope`. No unique key is
 	 * ever in `write`. Advertised by `capabilities.many`.
@@ -752,7 +754,7 @@ export interface IRepositoryProvider<Environment = unknown> {
 		context: RepositoryContext<Environment>,
 		query: ProviderQuery,
 		write: ProviderManyWrite,
-	): Promise<{ readonly count: number } | undefined>;
+	): Promise<ProviderManyResult | undefined>;
 	count(
 		context: RepositoryContext<Environment>,
 		query?: ProviderQuery,

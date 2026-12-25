@@ -214,6 +214,47 @@ test("what it stores is checked: change keys, values, and no unique key (#664)",
 	}
 });
 
+test("incrementMany that takes a key of one row out of its bounds writes none (#664)", async () => {
+	class Item extends entityOf(
+		blueprintOf((ctx) => ({
+			stock: ctx.integer.with({ min: 0, max: 10 }),
+			share: ctx.number.with({ exclusiveMin: 0, exclusiveMax: 1 }),
+			size: ctx.optional.number,
+			made: ctx.optional.integer,
+		})),
+		{ change: ["stock", "share", "size", "made"] },
+	) {}
+	const Items = repositoryOf({
+		entity: Item,
+		actions: ["create", "findMany", "incrementMany"],
+	});
+	for (const stock of [2, 5]) {
+		await Items.create(
+			new Item({ stock, share: 0.5, size: 1.7e308, made: 2 ** 53 - 2 }),
+		);
+	}
+	const add = (by: object) =>
+		Items.incrementMany({ where: { share: 0.5 }, by, limit: 9 });
+	for (const by of [
+		{ stock: -3 },
+		{ stock: 6 },
+		{ share: -0.5 },
+		{ share: 0.5 },
+		{ size: 1.7e308 },
+		{ made: 2 },
+	]) {
+		const [key] = Object.keys(by);
+		const error = await add(by).catch((thrown) => thrown);
+		expect(error).toBeInstanceOf(InvalidRepositoryIncrement);
+		expect(error.message).toContain(`"${key}" of an entity out of`);
+	}
+	expect((await Items.findMany()).map(({ stock }) => stock)).toEqual([2, 5]);
+	// To the bound itself, and back.
+	expect(await add({ stock: -2 })).toEqual({ count: 2 });
+	expect(await add({ stock: 7 })).toEqual({ count: 2 });
+	expect((await Items.findMany()).map(({ stock }) => stock)).toEqual([7, 10]);
+});
+
 test("an expired row is not reached (#664)", async () => {
 	const Tasks = tasksOf();
 	await Tasks.create(task({ until: "2020-01-01T00:00:00.000Z" }));

@@ -713,7 +713,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface IFormulaUse<Formula extends AnyFormula = AnyFormula> { readonly [Kind]: "formula-use"; readonly formula: Formula; readonly options: Readonly<Record<string, unknown>>; }",
   ],
   "(internal) IRepositoryProvider": [
-    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; readonly sequences?: Readonly<Record<string, number>>; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; patch?(context: RepositoryContext<Environment>, id: IdValue, set: RepositoryData, options?: ProviderPatchOptions): Promise<RepositoryData | undefined>; writeMany?(context: RepositoryContext<Environment>, query: ProviderQuery, write: ProviderManyWrite): Promise<{ readonly count: number; } | undefined>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; aggregate?(context: RepositoryContext<Environment>, query: ProviderQuery, aggregation: ProviderAggregation): Promise<readonly ProviderAggregate[]>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; ping?(): Promise<void>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan, related?: readonly RelatedRepository[]): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
+    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; readonly sequences?: Readonly<Record<string, number>>; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; patch?(context: RepositoryContext<Environment>, id: IdValue, set: RepositoryData, options?: ProviderPatchOptions): Promise<RepositoryData | undefined>; writeMany?(context: RepositoryContext<Environment>, query: ProviderQuery, write: ProviderManyWrite): Promise<ProviderManyResult | undefined>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; aggregate?(context: RepositoryContext<Environment>, query: ProviderQuery, aggregation: ProviderAggregation): Promise<readonly ProviderAggregate[]>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; ping?(): Promise<void>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan, related?: readonly RelatedRepository[]): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
   ],
   "(internal) IdField": [
     "type IdField<Repository> = FieldAt<Props<Repository>, "id">;",
@@ -1186,14 +1186,20 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ProviderKeyset": [
     "export type ProviderKeyset<Provider> = undefined extends Provider ? true : Provider extends { readonly capabilities?: infer Capabilities; } ? [ NonNullable<Capabilities> ] extends [ { readonly keyset?: infer Keyset; } ] ? true extends Keyset ? true : false : false : false;",
   ],
+  "(internal) ProviderManyResult": [
+    "export interface ProviderManyResult { readonly count: number; readonly outside?: readonly string[]; }",
+  ],
   "(internal) ProviderManyWrite": [
-    "export interface ProviderManyWrite { readonly limit: number; readonly remove?: boolean; readonly set?: RepositoryData; readonly clear?: readonly string[]; readonly deltas?: Readonly<Record<string, number>>; readonly versioned?: boolean; }",
+    "export interface ProviderManyWrite { readonly limit: number; readonly remove?: boolean; readonly set?: RepositoryData; readonly clear?: readonly string[]; readonly deltas?: Readonly<Record<string, number>>; readonly bounds?: Readonly<Record<string, ProviderNumberBounds>>; readonly versioned?: boolean; }",
   ],
   "(internal) ProviderMeasure": [
     "export interface ProviderMeasure { readonly give: "count" | "distinct" | "sum" | "min" | "max"; readonly key: string; readonly part?: "amount" | "currency"; readonly integer?: boolean; }",
   ],
   "(internal) ProviderMigrationResult": [
     "export type ProviderMigrationResult = { readonly deferred?: true; readonly notes?: readonly string[]; };",
+  ],
+  "(internal) ProviderNumberBounds": [
+    "export interface ProviderNumberBounds { readonly minimum: number; readonly maximum: number; readonly exclusiveMinimum?: number; readonly exclusiveMaximum?: number; }",
   ],
   "(internal) ProviderPatchOptions": [
     "export interface ProviderPatchOptions { readonly where?: ProviderQuery["where"]; readonly absent?: readonly string[]; readonly clear?: readonly string[]; readonly versioned?: boolean; readonly now?: string; }",
@@ -5652,7 +5658,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface HttpResult { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly cookies: readonly string[]; readonly body: string | null; }",
   ],
   "IRepositoryProvider": [
-    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; readonly sequences?: Readonly<Record<string, number>>; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; patch?(context: RepositoryContext<Environment>, id: IdValue, set: RepositoryData, options?: ProviderPatchOptions): Promise<RepositoryData | undefined>; writeMany?(context: RepositoryContext<Environment>, query: ProviderQuery, write: ProviderManyWrite): Promise<{ readonly count: number; } | undefined>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; aggregate?(context: RepositoryContext<Environment>, query: ProviderQuery, aggregation: ProviderAggregation): Promise<readonly ProviderAggregate[]>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; ping?(): Promise<void>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan, related?: readonly RelatedRepository[]): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
+    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; readonly sequences?: Readonly<Record<string, number>>; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; patch?(context: RepositoryContext<Environment>, id: IdValue, set: RepositoryData, options?: ProviderPatchOptions): Promise<RepositoryData | undefined>; writeMany?(context: RepositoryContext<Environment>, query: ProviderQuery, write: ProviderManyWrite): Promise<ProviderManyResult | undefined>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; aggregate?(context: RepositoryContext<Environment>, query: ProviderQuery, aggregation: ProviderAggregation): Promise<readonly ProviderAggregate[]>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; ping?(): Promise<void>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan, related?: readonly RelatedRepository[]): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
   ],
   "InvalidJwtOptions": [
     "InvalidJwtOptions: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
@@ -5741,14 +5747,20 @@ exports[`adapters entry (contract) 1`] = `
   "ProviderKeyset": [
     "export type ProviderKeyset<Provider> = undefined extends Provider ? true : Provider extends { readonly capabilities?: infer Capabilities; } ? [ NonNullable<Capabilities> ] extends [ { readonly keyset?: infer Keyset; } ] ? true extends Keyset ? true : false : false : false;",
   ],
+  "ProviderManyResult": [
+    "export interface ProviderManyResult { readonly count: number; readonly outside?: readonly string[]; }",
+  ],
   "ProviderManyWrite": [
-    "export interface ProviderManyWrite { readonly limit: number; readonly remove?: boolean; readonly set?: RepositoryData; readonly clear?: readonly string[]; readonly deltas?: Readonly<Record<string, number>>; readonly versioned?: boolean; }",
+    "export interface ProviderManyWrite { readonly limit: number; readonly remove?: boolean; readonly set?: RepositoryData; readonly clear?: readonly string[]; readonly deltas?: Readonly<Record<string, number>>; readonly bounds?: Readonly<Record<string, ProviderNumberBounds>>; readonly versioned?: boolean; }",
   ],
   "ProviderMeasure": [
     "export interface ProviderMeasure { readonly give: "count" | "distinct" | "sum" | "min" | "max"; readonly key: string; readonly part?: "amount" | "currency"; readonly integer?: boolean; }",
   ],
   "ProviderMigrationResult": [
     "export type ProviderMigrationResult = { readonly deferred?: true; readonly notes?: readonly string[]; };",
+  ],
+  "ProviderNumberBounds": [
+    "export interface ProviderNumberBounds { readonly minimum: number; readonly maximum: number; readonly exclusiveMinimum?: number; readonly exclusiveMaximum?: number; }",
   ],
   "ProviderPatchOptions": [
     "export interface ProviderPatchOptions { readonly where?: ProviderQuery["where"]; readonly absent?: readonly string[]; readonly clear?: readonly string[]; readonly versioned?: boolean; readonly now?: string; }",
@@ -5911,6 +5923,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "jwtOf": [
     "export declare function jwtOf(options: JwtOptions): Jwt;",
+  ],
+  "keyOutsideOf": [
+    "export declare function keyOutsideOf(row: Readonly<Record<string, unknown>>, bounds?: Readonly<Record<string, ProviderNumberBounds>>): string | undefined;",
   ],
   "matchesQuery": [
     "export declare function matchesQuery(data: RepositoryData, query: ProviderQuery, expiry?: string, now?: number): boolean;",
@@ -6512,7 +6527,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface IRecordPlugin<Record extends AnyRecordClass = AnyRecordClass, Name extends string = string> { readonly [Kind]: "record-plugin"; readonly name: Name; readonly version: string; readonly description?: string; readonly record: Record; readonly keys: readonly string[]; readonly members: readonly string[]; readonly options: RecordSettings<IBlueprintCollection>; readonly requires: readonly AnyRecordPlugin[]; is(value: unknown): value is InstanceType<Record>; toJSON(): RecordPluginDescriptor; }",
   ],
   "(internal) IRepositoryProvider": [
-    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; readonly sequences?: Readonly<Record<string, number>>; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; patch?(context: RepositoryContext<Environment>, id: IdValue, set: RepositoryData, options?: ProviderPatchOptions): Promise<RepositoryData | undefined>; writeMany?(context: RepositoryContext<Environment>, query: ProviderQuery, write: ProviderManyWrite): Promise<{ readonly count: number; } | undefined>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; aggregate?(context: RepositoryContext<Environment>, query: ProviderQuery, aggregation: ProviderAggregation): Promise<readonly ProviderAggregate[]>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; ping?(): Promise<void>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan, related?: readonly RelatedRepository[]): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
+    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; readonly sequences?: Readonly<Record<string, number>>; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; patch?(context: RepositoryContext<Environment>, id: IdValue, set: RepositoryData, options?: ProviderPatchOptions): Promise<RepositoryData | undefined>; writeMany?(context: RepositoryContext<Environment>, query: ProviderQuery, write: ProviderManyWrite): Promise<ProviderManyResult | undefined>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; aggregate?(context: RepositoryContext<Environment>, query: ProviderQuery, aggregation: ProviderAggregation): Promise<readonly ProviderAggregate[]>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; ping?(): Promise<void>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan, related?: readonly RelatedRepository[]): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
   ],
   "(internal) ISchema": [
     "export interface ISchema<SchemaType extends TSchema, Value = Static<SchemaType>> { match(value: unknown): value is Value; matchShape(value: unknown): boolean; errors(value: unknown): string[]; toString(): string; get type(): ISchemaType<SchemaType, Value>; }",
@@ -6780,14 +6795,20 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) ProviderIncrementOptions": [
     "export interface ProviderIncrementOptions { readonly set?: RepositoryData; readonly create?: RepositoryData; readonly now?: string; }",
   ],
+  "(internal) ProviderManyResult": [
+    "export interface ProviderManyResult { readonly count: number; readonly outside?: readonly string[]; }",
+  ],
   "(internal) ProviderManyWrite": [
-    "export interface ProviderManyWrite { readonly limit: number; readonly remove?: boolean; readonly set?: RepositoryData; readonly clear?: readonly string[]; readonly deltas?: Readonly<Record<string, number>>; readonly versioned?: boolean; }",
+    "export interface ProviderManyWrite { readonly limit: number; readonly remove?: boolean; readonly set?: RepositoryData; readonly clear?: readonly string[]; readonly deltas?: Readonly<Record<string, number>>; readonly bounds?: Readonly<Record<string, ProviderNumberBounds>>; readonly versioned?: boolean; }",
   ],
   "(internal) ProviderMeasure": [
     "export interface ProviderMeasure { readonly give: "count" | "distinct" | "sum" | "min" | "max"; readonly key: string; readonly part?: "amount" | "currency"; readonly integer?: boolean; }",
   ],
   "(internal) ProviderMigrationResult": [
     "export type ProviderMigrationResult = { readonly deferred?: true; readonly notes?: readonly string[]; };",
+  ],
+  "(internal) ProviderNumberBounds": [
+    "export interface ProviderNumberBounds { readonly minimum: number; readonly maximum: number; readonly exclusiveMinimum?: number; readonly exclusiveMaximum?: number; }",
   ],
   "(internal) ProviderPatchOptions": [
     "export interface ProviderPatchOptions { readonly where?: ProviderQuery["where"]; readonly absent?: readonly string[]; readonly clear?: readonly string[]; readonly versioned?: boolean; readonly now?: string; }",
@@ -8111,7 +8132,7 @@ exports[`steps entry (not contract) 1`] = `
     "export interface IRecord<Properties extends IBlueprintCollection, Sensitive extends string = never> { readonly [Meta]: { readonly blueprint: IBlueprint<Properties>; readonly options: RecordSettings<Properties>; }; toJSON(): RecordJson<Properties, Sensitive>; }",
   ],
   "(internal) IRepositoryProvider": [
-    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; readonly sequences?: Readonly<Record<string, number>>; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; patch?(context: RepositoryContext<Environment>, id: IdValue, set: RepositoryData, options?: ProviderPatchOptions): Promise<RepositoryData | undefined>; writeMany?(context: RepositoryContext<Environment>, query: ProviderQuery, write: ProviderManyWrite): Promise<{ readonly count: number; } | undefined>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; aggregate?(context: RepositoryContext<Environment>, query: ProviderQuery, aggregation: ProviderAggregation): Promise<readonly ProviderAggregate[]>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; ping?(): Promise<void>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan, related?: readonly RelatedRepository[]): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
+    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; readonly sequences?: Readonly<Record<string, number>>; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; patch?(context: RepositoryContext<Environment>, id: IdValue, set: RepositoryData, options?: ProviderPatchOptions): Promise<RepositoryData | undefined>; writeMany?(context: RepositoryContext<Environment>, query: ProviderQuery, write: ProviderManyWrite): Promise<ProviderManyResult | undefined>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; aggregate?(context: RepositoryContext<Environment>, query: ProviderQuery, aggregation: ProviderAggregation): Promise<readonly ProviderAggregate[]>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; ping?(): Promise<void>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan, related?: readonly RelatedRepository[]): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
   ],
   "(internal) ISchema": [
     "export interface ISchema<SchemaType extends TSchema, Value = Static<SchemaType>> { match(value: unknown): value is Value; matchShape(value: unknown): boolean; errors(value: unknown): string[]; toString(): string; get type(): ISchemaType<SchemaType, Value>; }",
@@ -8253,14 +8274,20 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) ProviderIncrementOptions": [
     "export interface ProviderIncrementOptions { readonly set?: RepositoryData; readonly create?: RepositoryData; readonly now?: string; }",
   ],
+  "(internal) ProviderManyResult": [
+    "export interface ProviderManyResult { readonly count: number; readonly outside?: readonly string[]; }",
+  ],
   "(internal) ProviderManyWrite": [
-    "export interface ProviderManyWrite { readonly limit: number; readonly remove?: boolean; readonly set?: RepositoryData; readonly clear?: readonly string[]; readonly deltas?: Readonly<Record<string, number>>; readonly versioned?: boolean; }",
+    "export interface ProviderManyWrite { readonly limit: number; readonly remove?: boolean; readonly set?: RepositoryData; readonly clear?: readonly string[]; readonly deltas?: Readonly<Record<string, number>>; readonly bounds?: Readonly<Record<string, ProviderNumberBounds>>; readonly versioned?: boolean; }",
   ],
   "(internal) ProviderMeasure": [
     "export interface ProviderMeasure { readonly give: "count" | "distinct" | "sum" | "min" | "max"; readonly key: string; readonly part?: "amount" | "currency"; readonly integer?: boolean; }",
   ],
   "(internal) ProviderMigrationResult": [
     "export type ProviderMigrationResult = { readonly deferred?: true; readonly notes?: readonly string[]; };",
+  ],
+  "(internal) ProviderNumberBounds": [
+    "export interface ProviderNumberBounds { readonly minimum: number; readonly maximum: number; readonly exclusiveMinimum?: number; readonly exclusiveMaximum?: number; }",
   ],
   "(internal) ProviderPatchOptions": [
     "export interface ProviderPatchOptions { readonly where?: ProviderQuery["where"]; readonly absent?: readonly string[]; readonly clear?: readonly string[]; readonly versioned?: boolean; readonly now?: string; }",
@@ -8985,7 +9012,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface IRecord<Properties extends IBlueprintCollection, Sensitive extends string = never> { readonly [Meta]: { readonly blueprint: IBlueprint<Properties>; readonly options: RecordSettings<Properties>; }; toJSON(): RecordJson<Properties, Sensitive>; }",
   ],
   "(internal) IRepositoryProvider": [
-    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; readonly sequences?: Readonly<Record<string, number>>; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; patch?(context: RepositoryContext<Environment>, id: IdValue, set: RepositoryData, options?: ProviderPatchOptions): Promise<RepositoryData | undefined>; writeMany?(context: RepositoryContext<Environment>, query: ProviderQuery, write: ProviderManyWrite): Promise<{ readonly count: number; } | undefined>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; aggregate?(context: RepositoryContext<Environment>, query: ProviderQuery, aggregation: ProviderAggregation): Promise<readonly ProviderAggregate[]>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; ping?(): Promise<void>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan, related?: readonly RelatedRepository[]): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
+    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; readonly sequences?: Readonly<Record<string, number>>; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; patch?(context: RepositoryContext<Environment>, id: IdValue, set: RepositoryData, options?: ProviderPatchOptions): Promise<RepositoryData | undefined>; writeMany?(context: RepositoryContext<Environment>, query: ProviderQuery, write: ProviderManyWrite): Promise<ProviderManyResult | undefined>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; aggregate?(context: RepositoryContext<Environment>, query: ProviderQuery, aggregation: ProviderAggregation): Promise<readonly ProviderAggregate[]>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; ping?(): Promise<void>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan, related?: readonly RelatedRepository[]): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
   ],
   "(internal) ISchema": [
     "export interface ISchema<SchemaType extends TSchema, Value = Static<SchemaType>> { match(value: unknown): value is Value; matchShape(value: unknown): boolean; errors(value: unknown): string[]; toString(): string; get type(): ISchemaType<SchemaType, Value>; }",
@@ -9238,14 +9265,20 @@ exports[`testing entry (contract) 1`] = `
   "(internal) ProviderIncrementOptions": [
     "export interface ProviderIncrementOptions { readonly set?: RepositoryData; readonly create?: RepositoryData; readonly now?: string; }",
   ],
+  "(internal) ProviderManyResult": [
+    "export interface ProviderManyResult { readonly count: number; readonly outside?: readonly string[]; }",
+  ],
   "(internal) ProviderManyWrite": [
-    "export interface ProviderManyWrite { readonly limit: number; readonly remove?: boolean; readonly set?: RepositoryData; readonly clear?: readonly string[]; readonly deltas?: Readonly<Record<string, number>>; readonly versioned?: boolean; }",
+    "export interface ProviderManyWrite { readonly limit: number; readonly remove?: boolean; readonly set?: RepositoryData; readonly clear?: readonly string[]; readonly deltas?: Readonly<Record<string, number>>; readonly bounds?: Readonly<Record<string, ProviderNumberBounds>>; readonly versioned?: boolean; }",
   ],
   "(internal) ProviderMeasure": [
     "export interface ProviderMeasure { readonly give: "count" | "distinct" | "sum" | "min" | "max"; readonly key: string; readonly part?: "amount" | "currency"; readonly integer?: boolean; }",
   ],
   "(internal) ProviderMigrationResult": [
     "export type ProviderMigrationResult = { readonly deferred?: true; readonly notes?: readonly string[]; };",
+  ],
+  "(internal) ProviderNumberBounds": [
+    "export interface ProviderNumberBounds { readonly minimum: number; readonly maximum: number; readonly exclusiveMinimum?: number; readonly exclusiveMaximum?: number; }",
   ],
   "(internal) ProviderOperation": [
     "export type ProviderOperation = "findOne" | "findMany" | "insert" | "update" | "remove" | "count" | "aggregate" | "increment" | "patch" | "writeMany" | "migrate";",

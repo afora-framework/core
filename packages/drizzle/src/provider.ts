@@ -59,7 +59,7 @@ import {
 	isPostgresTable,
 	quote,
 } from "./create-table";
-import { driverFailure, shielded } from "./driver-error";
+import { driverFailure, isOutOfRange, shielded } from "./driver-error";
 import {
 	assertFilled,
 	type DeclaredText,
@@ -74,7 +74,7 @@ import {
 import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
 import { lazyTransactions, type Transaction } from "./lazy-transaction";
-import { manyWrittenBy, PAST_LIMIT } from "./many";
+import { manyWrittenBy, OutsideBounds, PAST_LIMIT } from "./many";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import {
@@ -1793,6 +1793,10 @@ function providerOver(
 						id: idColumn,
 						matches,
 						changes,
+						added: Object.fromEntries(
+							Object.keys(deltas).map((key) => [key, columnOf(mapping, key)]),
+						),
+						bounds: given.bounds,
 					};
 					try {
 						const count = await write(context, mapping, () =>
@@ -1803,6 +1807,13 @@ function providerOver(
 						return { count: count as number };
 					} catch (error) {
 						if (error === PAST_LIMIT) return undefined;
+						if (error instanceof OutsideBounds) {
+							return { count: 0, outside: error.keys };
+						}
+						// The column may hold less than the key.
+						if (Object.keys(deltas).length > 0 && isOutOfRange(error)) {
+							return { count: 0, outside: Object.keys(deltas) };
+						}
 						throw error;
 					}
 				},

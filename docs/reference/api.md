@@ -1689,7 +1689,8 @@ A method of a repository got a value that is not an entity of it.
 *const* · tier: stable · `import { InvalidRepositoryIncrement } from "@afora/core"`
 
 `increment` got deltas it cannot apply: a key that is not a number in the
-`change` list of the entity, or a value that is not a finite number. Its
+`change` list of the entity, or a value that is not a finite number; or
+`incrementMany` would take an entity out of the bounds of a key. Its
 `issues` name each, so an output answers it as invalid input.
 
 ### InvalidRepositoryPatch
@@ -6213,7 +6214,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 138 exports.
+Tier: adapters. 141 exports.
 
 ### ApplicationDescription
 
@@ -6552,6 +6553,14 @@ with no provider (the default in-memory one reads by cursor). `repositoryOf`
 infers only the `capabilities` of a provider: one without them keeps
 `findCursor` in the type and is rejected at declaration.
 
+### ProviderManyResult
+
+*interface* · tier: adapters · `import type { ProviderManyResult } from "@afora/core/adapters"`
+
+What `IRepositoryProvider.writeMany` gives: how many rows it wrote, or, with
+`outside`, that it wrote none since one would leave the `bounds` of those
+keys.
+
 ### ProviderManyWrite
 
 *interface* · tier: adapters · `import type { ProviderManyWrite } from "@afora/core/adapters"`
@@ -6572,6 +6581,13 @@ What `IRepositoryProvider.migrate` may give. With `deferred` it did not
 apply the plan to the store (it wrote it to a file to be run later):
 `app.migrate` skips the backfill of the entity and reports it `deferred`.
 `notes` says what of the plan it left undone, for the report.
+
+### ProviderNumberBounds
+
+*interface* · tier: adapters · `import type { ProviderNumberBounds } from "@afora/core/adapters"`
+
+What a number may be once `IRepositoryProvider.writeMany` added to it, by
+the names of JSON Schema.
 
 ### ProviderPatchOptions
 
@@ -7046,6 +7062,12 @@ registered name and rejects a scope that is not a scope token (not empty,
 no space or control character). Throws `InvalidJwtOptions` for options
 it cannot use, and when the secret of `{ env }` is missing or shorter than
 32 characters, on the first token.
+
+### keyOutsideOf
+
+*function* · tier: adapters · `import { keyOutsideOf } from "@afora/core/adapters"`
+
+The first key of `bounds` whose value in `row` leaves them, for a provider with `writeMany`.
 
 ### matchesQuery
 

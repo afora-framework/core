@@ -250,7 +250,8 @@ export const RepositoryDeleteRestricted = exceptionOf({
 
 /**
  * `increment` got deltas it cannot apply: a key that is not a number in the
- * `change` list of the entity, or a value that is not a finite number. Its
+ * `change` list of the entity, or a value that is not a finite number; or
+ * `incrementMany` would take an entity out of the bounds of a key. Its
  * `issues` name each, so an output answers it as invalid input.
  */
 export const InvalidRepositoryIncrement = exceptionOf({

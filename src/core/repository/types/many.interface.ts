@@ -68,7 +68,7 @@ export interface RepositoryPatchMany<Entity = unknown> {
  * atomic write.
  *
  * @throws {@link RepositoryLimitExceeded} when more than `limit` match: none is written
- * @throws {@link InvalidRepositoryIncrement} for a key it cannot add to
+ * @throws {@link InvalidRepositoryIncrement} for a key it cannot add to, or when an entity would leave the `min` or `max` of one: none is written
  * @experimental
  */
 export interface RepositoryIncrementMany<Entity = unknown> {
@@ -90,6 +90,27 @@ export interface RepositoryDeleteMany<Entity = unknown> {
 	): Promise<RepositoryManyResult>;
 }
 
+/**
+ * What a number may be once `IRepositoryProvider.writeMany` added to it, by
+ * the names of JSON Schema.
+ */
+export interface ProviderNumberBounds {
+	readonly minimum: number;
+	readonly maximum: number;
+	readonly exclusiveMinimum?: number;
+	readonly exclusiveMaximum?: number;
+}
+
+/**
+ * What `IRepositoryProvider.writeMany` gives: how many rows it wrote, or, with
+ * `outside`, that it wrote none since one would leave the `bounds` of those
+ * keys.
+ */
+export interface ProviderManyResult {
+	readonly count: number;
+	readonly outside?: readonly string[];
+}
+
 /** What `IRepositoryProvider.writeMany` does to each row that matches, checked. */
 export interface ProviderManyWrite {
 	/** The most rows it may write. */
@@ -102,6 +123,8 @@ export interface ProviderManyWrite {
 	readonly clear?: readonly string[];
 	/** What to add to each number key; a missing value counts as 0. */
 	readonly deltas?: Readonly<Record<string, number>>;
+	/** What each key of `deltas` may hold after the write. */
+	readonly bounds?: Readonly<Record<string, ProviderNumberBounds>>;
 	/** Whether the entity is versioned: each row gets the next `version`, where a missing one counts as 1. */
 	readonly versioned?: boolean;
 }

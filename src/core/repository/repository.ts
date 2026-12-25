@@ -84,6 +84,7 @@ import { type IncludeReads, including } from "./include";
 import { markHeld } from "./lock";
 import {
 	assertWritesMany,
+	boundsOf,
 	isManyAction,
 	MANY_ACTIONS,
 	type ManyAction,
@@ -1281,6 +1282,10 @@ function isPlainObject(
 /** What `increment` reads of the schema of a number. */
 interface NumberSchema {
 	readonly type: "number" | "integer";
+	readonly minimum?: number;
+	readonly maximum?: number;
+	readonly exclusiveMinimum?: number;
+	readonly exclusiveMaximum?: number;
 	readonly multipleOf?: number;
 }
 
@@ -1638,7 +1643,13 @@ function manyChangeOf(
 			});
 		}
 	}
-	return { set: { ...set, updatedAt: now }, clear, deltas, versioned };
+	const bounds = Object.fromEntries(
+		Object.keys(deltas).map((key) => [
+			key,
+			boundsOf(incrementSchemaOf(context.entity, key) ?? {}),
+		]),
+	);
+	return { set: { ...set, updatedAt: now }, clear, deltas, bounds, versioned };
 }
 
 const MANY = Object.keys(MANY_ACTIONS) as ManyAction[];
@@ -1659,6 +1670,21 @@ const writingMany = (action: ManyAction): Method =>
 			throw new RepositoryLimitExceeded({
 				source: context.name,
 				details: { action, limit },
+			});
+		}
+		if (written.outside !== undefined) {
+			const keys = written.outside.map((key) => `"${key}"`).join(" or ");
+			throw new InvalidRepositoryIncrement({
+				source: context.name,
+				details: {
+					reason: `"${action}" would take ${keys} of an entity out of what it may hold, so it wrote none.`,
+					issues: written.outside.map((key) => ({
+						code: "invalid_value",
+						path: [key],
+						message: "The sum is out of the bounds of the key.",
+						source: context.name,
+					})),
+				},
 			});
 		}
 		return { count: written.count };
