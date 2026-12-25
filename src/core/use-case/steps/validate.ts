@@ -156,7 +156,7 @@ const nameReason = (name: unknown): string =>
 const DELIVERY_KEYS = new Set(["id", "attempt"]);
 const DURATION_UNITS = new Set(["days", "hours", "minutes", "seconds"]);
 const READ_ACTION =
-	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|count)$/;
+	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|count|aggregate)$/;
 const WRITE_ACTIONS = new Set([
 	"create",
 	"update",

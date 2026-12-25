@@ -214,7 +214,7 @@ function tenantProvider(
 		const where = tenantWhere(entity, query?.where, tenant);
 		return where === undefined ? undefined : ({ ...query, where } as Query);
 	};
-	const { increment, patch, transaction } = provider;
+	const { aggregate, increment, patch, transaction } = provider;
 	const target: Partial<IRepositoryProvider> = {
 		async findOne(context, query) {
 			const own = narrowed(context, query);
@@ -228,6 +228,20 @@ function tenantProvider(
 			const own = narrowed(context, query);
 			return own ? provider.count(scoped(context), own) : 0;
 		},
+		...(typeof aggregate === "function"
+			? {
+					async aggregate(context, query, aggregation) {
+						const own = narrowed(context, query);
+						// Of no tenant, there are no rows: what a query that matches none gives.
+						return aggregate.call(
+							provider,
+							scoped(context),
+							own ?? { ...query, where: { [tenant.key]: { in: [] } } },
+							aggregation,
+						);
+					},
+				}
+			: {}),
 		async insert(context, data) {
 			assertTenant(name, tenant, data);
 			return provider.insert(scoped(context), data);

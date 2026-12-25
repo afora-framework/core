@@ -54,6 +54,7 @@ import {
 	ScopeKey,
 	scopedProvider,
 } from "../use-case/scope";
+import { readAggregate } from "./aggregate";
 import {
 	assertSearchable,
 	matchesNothing,
@@ -1836,6 +1837,32 @@ const count = action(async (self, query: unknown) => {
 	return self.provider.count(self.context, prepared);
 });
 
+/** Throws `InvalidRepositoryDeclaration` when the provider has no `aggregate`, which may only be known once an application starts. */
+function assertAggregating(name: string, provider: IRepositoryProvider): void {
+	if (
+		provider.capabilities?.aggregates === true &&
+		typeof provider.aggregate === "function"
+	)
+		return;
+	invalid(
+		name,
+		'"aggregate" needs a provider that adds up its rows (capabilities.aggregates). Without one, keep the number in an entity of its own, by "increment".',
+	);
+}
+
+const aggregate = action(async (self, options: unknown) => {
+	const { query, asked, rowsOf } = readAggregate(self.context, options);
+	const { provider, context } = self;
+	assertAggregating(context.name, provider);
+	const prepared = planned(self, "aggregate", queryOf(self, query), []);
+	if (isImpossible(self, prepared.where)) return rowsOf([]);
+	return rowsOf(
+		await (
+			provider.aggregate as NonNullable<IRepositoryProvider["aggregate"]>
+		).call(provider, context, prepared, asked),
+	);
+});
+
 /** The provider methods each action calls. */
 const NEEDS: Readonly<Record<string, readonly (keyof IRepositoryProvider)[]>> =
 	{
@@ -1846,6 +1873,7 @@ const NEEDS: Readonly<Record<string, readonly (keyof IRepositoryProvider)[]>> =
 		delete: ["findOne", "remove"],
 		restore: ["findOne", "update"],
 		count: ["count"],
+		aggregate: ["aggregate"],
 		findMany: ["findMany"],
 		exists: ["findOne"],
 		findPage: ["findMany", "count"],
@@ -2381,6 +2409,7 @@ export function repositoryOf<
 	methods.set("delete", ["delete", remove]);
 	methods.set("restore", ["restore", restore]);
 	methods.set("count", ["count", count]);
+	methods.set("aggregate", ["aggregate", aggregate]);
 	methods.set("findMany", ["findMany", findMany]);
 	methods.set("exists", ["exists", exists]);
 	methods.set("findPage", ["findPage", findPage]);
@@ -2427,6 +2456,13 @@ export function repositoryOf<
 				name,
 				'"findCursor" needs a provider that reads by cursor (capabilities.keyset).',
 			);
+		}
+		if (
+			kind === "aggregate" &&
+			settings.provider !== undefined &&
+			(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
+		) {
+			assertAggregating(name, provider);
 		}
 		if (kind === "patch") {
 			const refusal = patchRefusalOf(entity);

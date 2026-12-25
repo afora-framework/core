@@ -1,3 +1,4 @@
+import { checkAggregate, typeOfAggregate } from "./aggregate";
 import { fieldsOfDecl } from "./graph";
 import { numericChangeKeysOf } from "./increment";
 import { isDeclaredJson } from "./json-where";
@@ -562,6 +563,9 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 			);
 		}
 	}
+	if (action === "aggregate" && entity !== undefined) {
+		checkAggregate(first, { entity, scope, at, fail: context.fail });
+	}
 	for (const [name, options] of Object.entries(
 		isObject(step.include) ? step.include : {},
 	)) {
@@ -592,6 +596,10 @@ function typeOfRead(
 ): StepType {
 	if (action === "exists") return boolean;
 	if (action === "count") return integer;
+	if (action === "aggregate") {
+		const query = Array.isArray(step.args) ? step.args[0] : undefined;
+		return typeOfAggregate(query, entity, context.scope);
+	}
 	if (action === "explain") {
 		return objectOfTypes({
 			access: {

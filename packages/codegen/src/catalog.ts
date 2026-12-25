@@ -400,6 +400,10 @@ const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 		rule: "Counts the entities; takes an optional query to count only the matching ones.",
 	},
 	{
+		action: "aggregate",
+		rule: 'Counts and adds up by group: aggregate({ where?, by?: ["status", { key: "paidAt", every: "day", zone? }, { currency: "total" }], give: { n: "count", revenue: { sum: "total" } } }) gives a row per group (also avg, min, max, countDistinct). Not on dynamodb.',
+	},
+	{
 		action: "findMany",
 		rule: "Queries with { where?, orderBy?, limit?, offset? }. Needs no key.",
 	},

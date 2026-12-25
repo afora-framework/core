@@ -106,7 +106,8 @@ const BUDGET = {
 		// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
 		// Raised with the use cases of a second factor, its plugin and their card (#668).
 		// Raised with the option `search` of a list (#660).
-		"afora://catalog": 9367,
+		// Raised with the action `aggregate` (#663).
+		"afora://catalog": 9405,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -168,7 +169,8 @@ const BUDGET = {
 	// Raised with afora_diff (#273).
 	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
 	// Raised with the option `search` of a list in the catalog (#660).
-	firstCall: 14_544,
+	// Raised with the action `aggregate` (#663).
+	firstCall: 14_620,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -353,7 +355,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
 		// Raised with the names of five more standard formulas, and of their cards (#655).
 		// Raised with the use cases of a second factor, its plugin and their card (#668).
-		afora_catalog: 1_374,
+		// Raised with the action `aggregate` (#663).
+		afora_catalog: 1_377,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -366,7 +369,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
 		// Raised with what the five more standard formulas are, which only this section and `formulas` say (#655).
 		// Raised with the use cases of a second factor, its plugin and their card (#668).
-		'afora_catalog {"section":"all"}': 10_120,
+		// Raised with the action `aggregate` (#663).
+		'afora_catalog {"section":"all"}': 10_190,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,

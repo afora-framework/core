@@ -196,7 +196,7 @@ export function deferredProvider(
 		return provider;
 	};
 	const proxy: Record<string, unknown> = {};
-	for (const method of [...METHODS, "increment", "patch"]) {
+	for (const method of [...METHODS, "increment", "patch", "aggregate"]) {
 		proxy[method] = (...args: unknown[]) =>
 			(
 				real(method) as unknown as Record<
@@ -451,23 +451,37 @@ export function checkIncludes(
 	});
 }
 
+/** The actions a provider made on start may not have, by the capability that tells. */
+const CAPABLE = [
+	["findCursor", "keyset", "does not read by cursor"],
+	["aggregate", "aggregates", "does not add up its rows"],
+] as const;
+
 /**
- * Throws `InvalidApplicationDeclaration` when `provider` does not read by
- * cursor (`capabilities.keyset`) and some of `repositories` declare
- * `findCursor`.
+ * Throws `InvalidApplicationDeclaration` when `provider` lacks what an action
+ * of some of `repositories` needs: `findCursor` reads by cursor
+ * (`capabilities.keyset`), and `aggregate` adds up (`capabilities.aggregates`).
  * @internal
  */
 export function checkCapabilities(
 	source: string,
 	provider: IRepositoryProvider,
-	repositories: readonly string[],
+	repositories: readonly {
+		readonly key: string;
+		readonly actions: readonly string[];
+	}[],
 ): void {
-	if (repositories.length === 0 || provider.capabilities?.keyset === true)
-		return;
-	throw new InvalidApplicationDeclaration({
-		source,
-		details: {
-			reason: `The provider made on start does not read by cursor (capabilities.keyset), which the findCursor of ${repositories.join(", ")} needs.`,
-		},
-	});
+	for (const [action, capability, lacks] of CAPABLE) {
+		if (provider.capabilities?.[capability] === true) continue;
+		const needing = repositories.filter(({ actions }) =>
+			actions.includes(action),
+		);
+		if (needing.length === 0) continue;
+		throw new InvalidApplicationDeclaration({
+			source,
+			details: {
+				reason: `The provider made on start ${lacks} (capabilities.${capability}), which the ${action} of ${needing.map(({ key }) => key).join(", ")} needs.`,
+			},
+		});
+	}
 }

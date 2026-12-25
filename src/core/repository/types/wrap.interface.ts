@@ -16,6 +16,7 @@ export type ProviderOperation =
 	| "update"
 	| "remove"
 	| "count"
+	| "aggregate"
 	| "increment"
 	| "patch"
 	| "migrate";

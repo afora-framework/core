@@ -985,6 +985,36 @@ A `return` makes the view of a value, or of each item of a list, as its whole va
 
 The fields are generated as `viewOf` in `views.ts` (or in `entities.ts`, when a blueprint holds a view), and the client has the view as the type of the response. `check` reports a path the source lacks (`unknown_path`), a name that is not a view (`unknown_view`) and anything else that is wrong (`invalid_view`) with its place in the view, such as `views.PostView.fields.title`. A sensitive key stays masked, and no function is given one. The rules are in [A view as the response](use-cases.md#a-view-as-the-response). The view hosts of [`@afora/mvc`](views.md) are screens, another thing.
 
+## Counts and sums by group
+
+Experimental. A `find` of `aggregate` counts and adds up a repository by group ([Aggregate](repositories.md#aggregate)), and gives a list with a row for each:
+
+```json afora:useCases
+"TicketsByHolder": {
+	"input": { "fields": { "eventId": "string" } },
+	"response": { "fields": { "holders": { "fields": { "holder": "text", "tickets": "integer" }, "list": true } } },
+	"dependencies": { "tickets": "Tickets" },
+	"implementation": {
+		"steps": [
+			{
+				"find": "tickets.aggregate",
+				"args": [
+					{
+						"where": { "event": "$input.eventId" },
+						"by": ["holder"],
+						"give": { "tickets": "count" }
+					}
+				],
+				"as": "holders"
+			},
+			{ "return": { "holders": "$holders" } }
+		]
+	}
+}
+```
+
+`by` also takes `{ "key": "paidAt", "every": "day", "zone": "America/Sao_Paulo" }` and `{ "currency": "total" }`, and `give` the functions `sum`, `avg`, `min`, `max` and `countDistinct`, as `{ "revenue": { "sum": "total" } }`. Both are written out, never a reference: `check` reports a key that does not exist (`unknown_key`), and one that is sensitive or of a kind its function does not take (`invalid_aggregate`). A row has a type, checked against the response: a sum of an optional key, or without `by`, is optional.
+
 ## A count against a limit
 
 An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>). A guard on capacity counts with a `find` of `count` and compares the count with the limit:
@@ -1214,7 +1244,7 @@ A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transact
 
 | Step                              | What its `as` holds                                                                                                  |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `find`                            | what the action gives: the entity or nothing for `findById` and `findBy<Key>`, a list for `findMany`, a page for `findPage`, a number for `count`; with `include`, the entity and its children |
+| `find`                            | what the action gives: the entity or nothing for `findById` and `findBy<Key>`, a list for `findMany`, a page for `findPage`, a number for `count`, a list of rows for `aggregate`; with `include`, the entity and its children |
 | `build`, `change`                 | the record or entity                                                                                                 |
 | `create`, `update`, `patch`, ...  | the entity, as stored; for `patch`, or nothing                                                                       |
 | `call`                            | the response of the use case it calls, when that is written in the spec and not standard                             |

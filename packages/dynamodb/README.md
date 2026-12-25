@@ -91,6 +91,7 @@ A read through a declared index queries its GSI instead of the partition (see [I
 - `sequences`: `create` assigns the numbers of a `ctx.sequence`. See [Sequences](#sequences).
 - `transactions` is **not** a capability: DynamoDB writes up to 100 items at once, without reads in between, so `commandOf({ transaction: true })` cannot run on it.
 - `groups` is **not** a capability: the children of many parents are a query for each here, so a read with [`include`](../../docs/repositories.md#include) throws `InvalidRepositoryDeclaration`, and a step with it is refused when the application is declared or starts. Read the children with a query of their own, over an index that starts with the key of the parent.
+- `aggregates` is **not** a capability: DynamoDB adds up no rows, so a repository with the action [`aggregate`](../../docs/repositories.md#aggregate) throws `InvalidRepositoryDeclaration` when it is declared, before any request. Keep the number where it is read, in an entity of its own that `increment` changes as the rows are written: one with an id of its own by day, with `{ orders: 1, revenue: order.total }` and `create` for the first of the day.
 - `generatedIds` is **not** a capability: DynamoDB has no auto-increment, so an entity declared with `Serial` ids cannot be created through it (`repositoryOf` with `create` throws `UnsupportedIdentity`). Use UUIDs (the default), `Uuid` or a natural `Key`.
 
 ## Tenants

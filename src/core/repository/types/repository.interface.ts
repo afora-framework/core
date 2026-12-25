@@ -13,6 +13,14 @@ import type { CountedSequence } from "../../property/types/property-type.interfa
 import type { RecordSettings } from "../../record/types/record.interface";
 import type { AbstractRepository } from "../repository";
 import type {
+	AggregateGroup,
+	AggregateOptions,
+	AggregateRow,
+	AggregateValue,
+	ProviderAggregate,
+	ProviderAggregation,
+} from "./aggregate.interface";
+import type {
 	ReadWithIncludes,
 	RepositoryIncludeOptions,
 	RepositoryIncludes,
@@ -244,6 +252,24 @@ export interface RepositoryCount<Entity = unknown> {
 	count(query?: RepositoryQuery<Entity>): Promise<number>;
 }
 
+/**
+ * `aggregate`: counts and adds up the entities that match, by group, as plain
+ * values and not entities. It reads what `findMany` would: the tenant, soft
+ * deletion and expiry apply. Sums are exact: one larger than a number holds
+ * exactly is refused, and so is a sum of amounts in two currencies.
+ *
+ * @throws {@link InvalidRepositoryQuery} for a key it cannot group by or add up, for more groups than `maxGroups`, and for amounts in two currencies
+ * @experimental
+ */
+export interface RepositoryAggregate<Entity = unknown> {
+	aggregate<
+		const Give extends Readonly<Record<string, AggregateValue<Entity>>>,
+		const By extends readonly AggregateGroup<Entity>[] = readonly [],
+	>(
+		options: AggregateOptions<Entity, By, Give>,
+	): Promise<AggregateRow<Entity, By, Give>[]>;
+}
+
 /** The options of `findBy<Key>`. */
 export interface RepositoryFindByOptions {
 	/**
@@ -315,6 +341,7 @@ export type RepositoryMethods<
 	("increment" extends Actions ? RepositoryIncrement<Entity> : unknown) &
 	("patch" extends Actions ? RepositoryPatch<Entity> : unknown) &
 	("count" extends Actions ? RepositoryCount<Entity> : unknown) &
+	("aggregate" extends Actions ? RepositoryAggregate<Entity> : unknown) &
 	("findMany" extends Actions ? RepositoryFindMany<Entity> : unknown) &
 	("exists" extends Actions ? RepositoryExists<Entity> : unknown) &
 	("findPage" extends Actions ? RepositoryFindPage<Entity> : unknown) &
@@ -333,6 +360,7 @@ export type RepositoryAction<Entity> =
 	| "increment"
 	| "patch"
 	| "count"
+	| "aggregate"
 	| "findMany"
 	| "exists"
 	| "findPage"
@@ -702,6 +730,20 @@ export interface IRepositoryProvider<Environment = unknown> {
 		context: RepositoryContext<Environment>,
 		query?: ProviderQuery,
 	): Promise<number>;
+	/**
+	 * The rows that match `query`, counted and added up by group, in one read:
+	 * at most `aggregation.limit` groups, in any order, and always one when it
+	 * groups by nothing. A sum is given as the text of its exact decimal, so
+	 * that no store rounds it; the text of a group is told apart byte by byte,
+	 * and `min` and `max` compare as `orderBy` does. The rows it reads are
+	 * those `count` counts. Advertised by `capabilities.aggregates`; a provider
+	 * that holds its rows in memory leaves it to `aggregateRows`.
+	 */
+	aggregate?(
+		context: RepositoryContext<Environment>,
+		query: ProviderQuery,
+		aggregation: ProviderAggregation,
+	): Promise<readonly ProviderAggregate[]>;
 	readonly capabilities?: ProviderCapabilities;
 	transaction?<Result>(
 		run: (provider: IRepositoryProvider<Environment>) => Promise<Result>,

@@ -18,6 +18,7 @@ import type {
 	TextCondition,
 } from "@afora/core/adapters";
 import {
+	exactSumOf,
 	orderKindOf,
 	type ParsedWhere,
 	parseWhere,
@@ -51,6 +52,7 @@ import {
 	type BaseSQLiteDatabase,
 	getTableConfig as sqliteConfigOf,
 } from "drizzle-orm/sqlite-core";
+import { aggregateStatementOf } from "./aggregate";
 import {
 	columnNameOf,
 	type DdlDialect,
@@ -307,6 +309,7 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		versioning: true,
 		atomic: true,
 		patch: true,
+		aggregates: true,
 		expiry: true,
 		generatedIds: true,
 		scopes: true,
@@ -1457,6 +1460,41 @@ function providerOver(
 					.from(mapping.table)
 					.where(matching);
 				return Number(found?.total ?? 0);
+			}),
+		aggregate: (context, query, aggregation) =>
+			guarded(context, "aggregate", async () => {
+				const mapping = mappingOf(settings, context);
+				const searched = new Set<string>();
+				const matching = whereOf(mapping, context, query, searched);
+				await assertFilled(
+					settings.filled,
+					exec,
+					context,
+					mapping,
+					searched,
+					hooks.inTransaction(),
+				);
+				const { table, postgres } = mapping;
+				const { fields, from, groupBy, rowOf } = aggregateStatementOf(
+					{
+						table,
+						postgres,
+						columnOf: (key) => columnOf(mapping, key),
+						isText: (key) => orderKindOf(context.entity, key) === "text",
+						refuse: badQuery,
+					},
+					aggregation,
+					matching,
+					exactSumOf,
+				);
+				const selected = exec.select(fields).from(from);
+				const rows = (await (groupBy.length === 0
+					? selected
+					: selected.groupBy(...groupBy).limit(aggregation.limit))) as Record<
+					string,
+					unknown
+				>[];
+				return rows.map(rowOf);
 			}),
 		insert: (context, data) =>
 			context.sequences !== undefined

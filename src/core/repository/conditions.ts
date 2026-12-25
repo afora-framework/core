@@ -194,6 +194,12 @@ export const orderKindOf = (
 	key: string,
 ): OrderKind | undefined => shapeOf(entity, key).order;
 
+/** Whether the values of `key` are scalars. */
+export const isScalarKey = (
+	entity: AnyRepositoryEntity,
+	key: string,
+): boolean => shapeOf(entity, key).scalar;
+
 /** Whether the numbers of `key` are integers. */
 export const holdsIntegers = (
 	entity: AnyRepositoryEntity,
