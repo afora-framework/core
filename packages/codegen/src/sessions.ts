@@ -70,6 +70,37 @@ function checkRepository(
 	}
 }
 
+/** Whether an account of one entity may have the id of one of the other: a UUID is of no other account, nor a number. */
+function mayShareIds(one: Decl, other: Decl): boolean {
+	const kinds = [one, other].map(({ spec }) =>
+		spec.id === "key" ? "key" : spec.id === "serial" ? "serial" : "uuid",
+	);
+	return kinds.includes("key") || !kinds.includes("uuid");
+}
+
+/** Checks that no other entity of accounts whose ids may be the same keeps its sessions with those of `accounts`: one holds only the id. */
+function checkAccounts(
+	accounts: Decl,
+	sessions: unknown,
+	scope: Scope,
+	invalid: Invalid,
+): void {
+	const rows = entityOf(sessions, scope);
+	if (rows === undefined) return;
+	for (const other of scope.decls.values()) {
+		if (other.kind !== "useCase" || !isObject(other.spec.options)) continue;
+		const theirs = entityOf(other.spec.repository, scope);
+		if (theirs === undefined || theirs === accounts) continue;
+		if (entityOf(other.spec.options.sessions, scope) !== rows) continue;
+		if (!mayShareIds(accounts, theirs)) continue;
+		invalid(
+			"sessions",
+			`"${rows.name}" keeps the sessions of "${other.name}", which is of another entity of accounts, whose ids may be the same: give them an entity each.`,
+		);
+		return;
+	}
+}
+
 /** Checks the option `device`, kept in the session. */
 function checkDevice(
 	{ device, sessions }: Json,
@@ -126,6 +157,9 @@ export function checkSessions(
 	const options = isObject(given) ? given : {};
 	if (options.sessions !== undefined && known.includes("sessions")) {
 		checkRepository(generic, options.sessions, scope, invalid);
+		if (entity?.kind === "entity") {
+			checkAccounts(entity, options.sessions, scope, invalid);
+		}
 		const claims = isObject(options.token) ? options.token.claims : undefined;
 		if (isObject(claims) && Object.hasOwn(claims, "sid")) {
 			invalid(
