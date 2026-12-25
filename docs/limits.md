@@ -19,7 +19,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **`maxGroups` limits the answer, not what is read.** Narrow the `where` for that. See [Aggregate](repositories.md#aggregate).
 - **No standard use case or view gives an aggregate yet.** Declare a use case of your own with a step. See [Aggregates in a step](use-cases.md#aggregates-in-a-step).
 - **A write over many rows needs a `limit`, 10,000 at most,** and past it nothing is written: it is not a page. See [Writes over many rows](repositories.md).
-- **A write over many rows makes no event and runs no `onDestroy`,** so an entity that needs them is refused. Read with `findMany` and write each in a transaction. See [Writes over many rows](repositories.md).
+- **A write over many rows makes no event and runs no `onDestroy`,** so an entity that has them is refused; write `onDestroy` as a method, since one given as a class field is not seen. Read with `findMany` and write each in a transaction. See [Writes over many rows](repositories.md#writes-over-many-rows).
 
 ## `@afora/dynamodb`
 
@@ -83,5 +83,5 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
 
-- **Experimental in the core:** [formulas](formulas.md), [teams](teams.md), [`aggregate`](repositories.md#aggregate), writes over many rows, jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), and the newer [forms of steps](use-cases.md).
+- **Experimental in the core:** [formulas](formulas.md), [teams](teams.md), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), and the newer [forms of steps](use-cases.md).
 - **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.
