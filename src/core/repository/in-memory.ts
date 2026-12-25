@@ -62,6 +62,8 @@ const OPERATORS: readonly QueryOperator[] = Object.freeze([
 	"lte",
 	"not",
 	"or",
+	"startsWith",
+	"contains",
 ]);
 
 type Table = Map<IdValue, RepositoryData>;

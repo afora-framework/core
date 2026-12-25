@@ -30,6 +30,7 @@ import type {
 import { Integer } from "../properties/primitives";
 import { builtFrom } from "./derived";
 import { listFiltersOf } from "./list-filter";
+import { listSearchOf } from "./list-search";
 import {
 	asOf,
 	capitalize,
@@ -520,6 +521,7 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 			"owner",
 			"where",
 			"filter",
+			"search",
 			"orderBy",
 			"maxLimit",
 		]);
@@ -557,7 +559,17 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 				);
 			}
 		}
+		const meta = metaOf(target, options, "List");
 		const optional = listFiltersOf(target, options, owner, filtered);
+		const search = listSearchOf(
+			target,
+			options,
+			owner,
+			filtered,
+			Object.keys(optional?.input ?? {}),
+			String(meta.name),
+		);
+		const chosen = optional !== undefined || search !== undefined;
 		const {
 			orderBy = [{ key: "createdAt", direction: "desc" }],
 			maxLimit = MAX_LIMIT,
@@ -576,7 +588,7 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 		}
 		const index = indexOf(target, owner, filters, orderBy);
 		return {
-			...metaOf(target, options, "List"),
+			...meta,
 			...(index === undefined ? {} : { index }),
 			// The keys of `where` are the entity's, and none is sensitive.
 			blueprint: ownInputOf(
@@ -585,6 +597,7 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 						filters.map((plan) => [plan.input.key, plan.input.field]),
 					),
 					...optional?.input,
+					...search?.input,
 					limit: optionalOf(Limit),
 					offset: optionalOf(Offset),
 				})),
@@ -598,7 +611,7 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 			...contextOf(owner),
 			dependencies: { repository: target.repository },
 			steps: [
-				...(optional === undefined
+				...(!chosen
 					? []
 					: [
 							{
@@ -608,7 +621,8 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 									input: Readonly<Record<string, unknown>>,
 									caller?: unknown,
 								) => ({
-									...optional.whereOf(input),
+									...optional?.whereOf(input),
+									...search?.whereOf(input),
 									...Object.fromEntries(
 										filters.map((plan) => [plan.key, input[plan.input.key]]),
 									),
@@ -625,7 +639,7 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 					find: "repository.findPage",
 					args: [
 						{
-							...(optional !== undefined
+							...(chosen
 								? { where: "$where" }
 								: owner || filters.length > 0
 									? {

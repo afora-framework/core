@@ -88,6 +88,7 @@ import {
 } from "./spec/types";
 import { checkSubscriptions } from "./subscriptions";
 import { checkTeams } from "./team";
+import { checkRepositoryText, startsWithProblem } from "./text";
 import { urlOptionProblem } from "./url-options";
 import { checkException, checkUseCase, type InlineChecker } from "./use-case";
 import {
@@ -1047,10 +1048,12 @@ function checkRecord(
 /**
  * The `indexes` of a repository: `{ name: { where: [keys], orderBy?: key } }`
  * over the keys of `entity` (when it is known), none of them sensitive, with
- * a scalar `orderBy`, and no two the same.
+ * a scalar `orderBy` or a `startsWith` of the `text` of the repository, and no
+ * two the same.
  */
 function checkIndexes(
 	indexes: unknown,
+	text: unknown,
 	path: Path,
 	entity: Decl | undefined,
 	scope: Scope,
@@ -1090,29 +1093,38 @@ function checkIndexes(
 		}
 		if (
 			!isObject(index) ||
-			Object.keys(index).some((key) => key !== "where" && key !== "orderBy") ||
+			Object.keys(index).some(
+				(key) => !["where", "orderBy", "startsWith"].includes(key),
+			) ||
 			!Array.isArray(index.where) ||
-			(index.where.length === 0 && index.orderBy === undefined) ||
+			(index.where.length === 0 &&
+				index.orderBy === undefined &&
+				index.startsWith === undefined) ||
 			index.where.some((key) => typeof key !== "string") ||
-			(index.orderBy !== undefined && typeof index.orderBy !== "string")
+			(index.orderBy !== undefined && typeof index.orderBy !== "string") ||
+			(index.startsWith !== undefined && typeof index.startsWith !== "string")
 		) {
 			issues.push(
 				issue(
 					here,
 					"invalid_index",
-					'Expected { "where": [keys], "orderBy"?: key }, with a key in where or an orderBy.',
+					'Expected { "where": [keys], "orderBy"?: key, "startsWith"?: key }, with a key in where, an orderBy or a startsWith.',
 				),
 			);
 			continue;
 		}
 		const where = index.where as string[];
 		const orderBy = index.orderBy as string | undefined;
+		const startsWith = index.startsWith as string | undefined;
 		let valid = true;
 		const named: [Path, string][] = [
 			...where.map((key, at): [Path, string] => [[...here, "where", at], key]),
 			...(orderBy === undefined
 				? []
 				: [[[...here, "orderBy"], orderBy] as [Path, string]]),
+			...(startsWith === undefined
+				? []
+				: [[[...here, "startsWith"], startsWith] as [Path, string]]),
 		];
 		for (const [at, key] of named) {
 			if (keys && !keys.has(key)) {
@@ -1156,8 +1168,17 @@ function checkIndexes(
 			);
 			valid = false;
 		}
+		const searched = startsWithProblem(index, text);
+		if (valid && searched !== undefined) {
+			issues.push(issue([...here, "startsWith"], "invalid_index", searched));
+			valid = false;
+		}
 		if (!valid) continue;
-		const signature = JSON.stringify([[...where].sort(), orderBy ?? null]);
+		const signature = JSON.stringify([
+			[...where].sort(),
+			orderBy ?? null,
+			startsWith ?? null,
+		]);
 		const other = seen.get(signature);
 		if (other !== undefined) {
 			issues.push(
@@ -1190,6 +1211,7 @@ function checkRepository(
 				"deletion",
 				"relations",
 				"environments",
+				"text",
 				"indexes",
 				"scans",
 				"parents",
@@ -1200,7 +1222,7 @@ function checkRepository(
 				issue(
 					[...path, key],
 					"unknown_key",
-					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, indexes, scans, parents, scope.`,
+					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, text, indexes, scans, parents, scope.`,
 					{
 						name: key,
 						among: [
@@ -1210,6 +1232,7 @@ function checkRepository(
 							"deletion",
 							"relations",
 							"environments",
+							"text",
 							"indexes",
 							"scans",
 							"parents",
@@ -1258,8 +1281,17 @@ function checkRepository(
 	}
 	const target =
 		typeof spec.entity === "string" ? scope.decls.get(spec.entity) : undefined;
+	checkRepositoryText(
+		spec.text,
+		[...path, "text"],
+		target?.kind === "entity" ? target : undefined,
+		target?.kind === "entity" ? keysOf(target) : [],
+		scope,
+		issues,
+	);
 	checkIndexes(
 		spec.indexes,
+		spec.text,
 		[...path, "indexes"],
 		target?.kind === "entity" ? target : undefined,
 		scope,

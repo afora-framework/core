@@ -55,8 +55,10 @@ import {
 	scopedProvider,
 } from "../use-case/scope";
 import {
+	assertSearchable,
 	matchesNothing,
 	operatorsOf,
+	orderKindOf,
 	type ParsedWhere,
 	parseWhere,
 } from "./conditions";
@@ -196,6 +198,16 @@ export interface RepositorySettings<
 	readonly indexes?: Readonly<
 		Record<string, RepositoryIndex<EntityKeyOf<Entity>>>
 	>;
+	/**
+	 * The text keys of its entity a query may search regardless of case and
+	 * accents, by `startsWith` and `contains`, e.g. `["name", "email"]`. The
+	 * provider keeps the folded value of each one beside it; run
+	 * `app.migrate({ mode: "apply" })` when the list grows, to fill those of
+	 * the rows stored before.
+	 *
+	 * @experimental
+	 */
+	readonly text?: readonly EntityKeyOf<Entity>[];
 	/**
 	 * What a query only a scan serves does: runs (`"allow"`, the default),
 	 * logs `repository-scan` and runs (`"warn"`), or throws
@@ -590,6 +602,7 @@ function planned<Query extends RepositoryQuery>(
 	const state = stateOf(self);
 	const where = parseWhere(self.context.entity, query.where);
 	assertOperators(state.name, self.provider, where);
+	assertSearchable(state.name, state.text, where);
 	const plan = planQuery(plannedOf(self.context, self.provider), {
 		where,
 		orderBy,
@@ -740,6 +753,7 @@ const explain = action(
 		if (state.provider.capabilities !== undefined) {
 			assertOperators(state.name, state.provider, where);
 		}
+		assertSearchable(state.name, state.text, where);
 		const { scope } = state;
 		const all =
 			scope === undefined
@@ -1898,7 +1912,7 @@ const INDEX_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 /**
  * The indexes of `settings.indexes`, checked against `entity` and frozen:
  * each holds known, distinct `where` keys, at least one unless it has an
- * `orderBy`, and an optional
+ * `orderBy` or a `startsWith`, one of these two at most, and an optional
  * scalar `orderBy` that is not sensitive (a sensitive key may be looked up by
  * equality, never ordered, as with a cursor); two indexes on the same keys and order throw.
  */
@@ -1947,13 +1961,18 @@ function indexesOf(
 			typeof value !== "object" ||
 			value === null ||
 			Array.isArray(value) ||
-			Object.keys(value).some((key) => key !== "where" && key !== "orderBy") ||
+			Object.keys(value).some(
+				(key) => key !== "where" && key !== "orderBy" && key !== "startsWith",
+			) ||
 			!Array.isArray(value.where) ||
-			(value.where.length === 0 && value.orderBy === undefined)
+			(value.where.length === 0 &&
+				value.orderBy === undefined &&
+				value.startsWith === undefined) ||
+			(value.orderBy !== undefined && value.startsWith !== undefined)
 		) {
 			invalid(
 				name,
-				`Expected the index "${index}" to be { where: [keys], orderBy?: key }.`,
+				`Expected the index "${index}" to be { where: [keys], orderBy?: key } or { where: [keys], startsWith: key }.`,
 			);
 		}
 		const where = (value.where as unknown[]).map((key) => keyOf(index, key));
@@ -1978,7 +1997,15 @@ function indexesOf(
 				);
 			}
 		}
-		const signature = JSON.stringify([[...where].sort(), orderBy ?? null]);
+		const startsWith =
+			value.startsWith === undefined
+				? undefined
+				: keyOf(index, value.startsWith);
+		const signature = JSON.stringify([
+			[...where].sort(),
+			orderBy ?? null,
+			startsWith ?? null,
+		]);
 		const other = seen.get(signature);
 		if (other !== undefined) {
 			invalid(name, `The indexes "${other}" and "${index}" are the same.`);
@@ -1987,9 +2014,48 @@ function indexesOf(
 		indexes[index] = Object.freeze({
 			where: Object.freeze(where),
 			...(orderBy === undefined ? {} : { orderBy }),
+			...(startsWith === undefined ? {} : { startsWith }),
 		});
 	}
 	return Object.freeze(indexes);
+}
+
+/**
+ * The keys of `settings.text`, checked against `entity` and frozen: distinct
+ * keys that hold a text, none of them sensitive, since what is kept to search
+ * a value tells the value.
+ */
+function textOf(
+	name: string,
+	entity: AnyRepositoryEntity,
+	declared: unknown,
+): readonly string[] {
+	if (declared === undefined) return Object.freeze([]);
+	if (!Array.isArray(declared)) {
+		invalid(name, 'Expected text to be a list of keys, e.g. ["name"].');
+	}
+	const { properties } = entity.blueprint;
+	const seen = new Set<string>();
+	for (const key of declared as unknown[]) {
+		if (typeof key !== "string" || !Object.hasOwn(properties, key)) {
+			invalid(
+				name,
+				`text names "${String(key)}", which is not a key of ${recordNameOf(entity)}.`,
+			);
+		}
+		if (seen.has(key)) invalid(name, `text names "${key}" twice.`);
+		if ((entity.options.sensitive as readonly string[]).includes(key)) {
+			invalid(
+				name,
+				`text names "${key}", which is sensitive and cannot be searched.`,
+			);
+		}
+		if (orderKindOf(entity, key) !== "text") {
+			invalid(name, `text names "${key}", which does not hold a text.`);
+		}
+		seen.add(key);
+	}
+	return Object.freeze([...seen]);
 }
 
 /**
@@ -2270,6 +2336,15 @@ export function repositoryOf<
 		entity,
 		withFormulaIndexes(name, entity, settings.indexes),
 	);
+	const text = textOf(name, entity, settings.text);
+	for (const [index, { startsWith }] of Object.entries(indexes)) {
+		if (startsWith !== undefined && !text.includes(startsWith)) {
+			invalid(
+				name,
+				`The index "${index}" serves the start of "${startsWith}", which the option text does not have: add it, { text: ["${startsWith}"] }.`,
+			);
+		}
+	}
 	const scope = scopeOf(name, entity, settings.scope);
 	checkRepositoryRequirements(
 		name,
@@ -2403,6 +2478,7 @@ export function repositoryOf<
 		relations,
 		parents,
 		indexes,
+		text,
 		scans,
 		scope,
 	};

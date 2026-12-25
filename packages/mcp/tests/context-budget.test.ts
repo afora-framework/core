@@ -105,7 +105,8 @@ const BUDGET = {
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
 		// Raised with the sessions of a caller, `sessionDevice` and their card (#669).
 		// Raised with the use cases of a second factor, its plugin and their card (#668).
-		"afora://catalog": 9365,
+		// Raised with the option `search` of a list (#660).
+		"afora://catalog": 9367,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -166,7 +167,8 @@ const BUDGET = {
 	// Raised with the use cases of a second factor, its plugin and their card (#668).
 	// Raised with afora_diff (#273).
 	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
-	firstCall: 14_541,
+	// Raised with the option `search` of a list in the catalog (#660).
+	firstCall: 14_544,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).

@@ -531,6 +531,18 @@ export interface RepositoryContext<Environment = unknown> {
 	 */
 	readonly indexes?: Readonly<Record<string, RepositoryIndex>>;
 	/**
+	 * For a repository declared with `text`, the keys a query may search by
+	 * `startsWith` and `contains` regardless of case and accents. A provider
+	 * that serves them by its store keeps `foldText` of each value beside it,
+	 * in every write, never gives it back, and refuses a search while a row
+	 * has a value and no folded one. A `fillText(context, { apply })` method of
+	 * its own then writes those that differ, for `app.migrate`, and gives how
+	 * many they are.
+	 *
+	 * @experimental
+	 */
+	readonly text?: readonly string[];
+	/**
 	 * For an entity declared with `expires`, the key holding the date at which
 	 * a record expires (`expiresAt`, or the key of `at`): reads leave out the
 	 * records whose date is at or before `query.now`, unless

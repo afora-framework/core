@@ -295,12 +295,19 @@ type SharingKeys<Value, Expected> = Expected extends object
 		: Expected
 	: never;
 
-/** Whether `Value` has every key of the objects of `Expected` it can be: a range is no `{ in }`. */
-type IsWhole<Value, Expected> = [Expected] extends [never]
-	? false
-	: [Exclude<RequiredKeys<Expected>, keyof Value>] extends [never]
-		? true
-		: false;
+/**
+ * `true` when `Value` has every key of one of the objects of `Expected`: a
+ * range is no `{ in }`, and `{ contains, exact }` is no `{ startsWith, exact }`.
+ */
+type IsWhole<Value, Expected> = true extends (
+	Expected extends unknown
+		? [Exclude<RequiredKeys<Expected>, keyof Value>] extends [never]
+			? true
+			: false
+		: never
+)
+	? true
+	: false;
 
 type CheckMapping<Value, Expected, Scope> = unknown extends Expected
 	? {
