@@ -138,7 +138,7 @@ More entities match the `where` of `patchMany`, `incrementMany` or `deleteMany` 
 
 ### InvalidRepositoryCursor
 
-`findCursor` got an `after` that is not a cursor it gave, or one made for another `orderBy` or `where`. Pass back the `next` of the page before, with the same query. An output answers 400. See the [cursor recipe](recipes/cursor-pagination.md).
+`findCursor` got an `after` that is not a cursor it gave, one made for another `orderBy`, or one with a value of another type than its key. Pass back the `next` of the page before, with the same query. An output answers 400. See the [cursor recipe](recipes/cursor-pagination.md).
 
 ### InvalidRepositoryQuery
 

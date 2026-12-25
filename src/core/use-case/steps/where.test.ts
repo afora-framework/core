@@ -271,3 +271,24 @@ describe("a value a reference gives is never an operator of a where", () => {
 		expect(await count(v, [{ place: "x" }])).toEqual({ found: "1" });
 	});
 });
+
+test("a NUL the input gives to a where is invalid input", async () => {
+	const { run } = await setup();
+	const v = "x\0";
+	for (const [step, body] of [
+		[{ args: [{ where: { place: "$input.body.v" } }] }, { v }],
+		[{ args: [{ where: { place: { in: "$input.body.v" } } }] }, { v: [v] }],
+		[{ args: [{ where: { place: { in: ["$input.body.v"] } } }] }, { v }],
+		[{ args: [{ where: { place: "$input.body.v" } }] }, { v: { in: [v] } }],
+		[{ args: [{ where: { place: { gt: "$input.body.v" } } }] }, { v }],
+		[{ args: [{ where: { place: { not: "$input.body.v" } } }] }, { v }],
+		[{ args: [{ where: { data: { k: "$input.body.v" } } }] }, { v }],
+		[{ args: [{ where: { or: [{ place: "$input.body.v" }] } }] }, { v }],
+		[{ args: [{ where: { or: "$input.body.v" } }] }, { v: [{ place: v }] }],
+		[{ find: "tickets.findManyByPlace", args: ["$input.body.v"] }, { v }],
+		[{ find: "tickets.findByToken", args: ["$input.body.v"] }, { v }],
+	] as const) {
+		const call = run({ find: "tickets.findMany", ...step }, body);
+		expect([step, await refusalOf(call)]).toEqual([step, 400]);
+	}
+});

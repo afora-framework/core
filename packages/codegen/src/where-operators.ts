@@ -87,6 +87,15 @@ export function orderedOf(type: StepType, scope: Scope): Ordered | undefined {
 	};
 }
 
+/** Whether the values of `field` are known to be no scalar: a list, a nested object, a `json` or a file. */
+export function holdsNoScalar(field: Field | undefined, scope: Scope): boolean {
+	if (field?.kind === "type" && !field.list) {
+		const root = rootOf(field.type, scope);
+		if (root?.kind === "std" && root.info.schemaType === "other") return true;
+	}
+	return field !== undefined && orderedOf(field, scope)?.scalar === false;
+}
+
 const FORMS = {
 	date: { pattern: /^\d{4}-\d\d-\d\d$/, told: "a date, YYYY-MM-DD" },
 	dateTime: {
@@ -349,10 +358,8 @@ export function checkListFilter(filter: unknown, check: FilterCheck): void {
 			: new Set<string>();
 	const seen = new Set<string>();
 	for (const { key, range } of filterKeysOf(filter)) {
-		const ordered =
-			entity?.kind === "entity"
-				? orderedOf(fieldOf(entity, key), scope)
-				: undefined;
+		const field = entity?.kind === "entity" ? fieldOf(entity, key) : undefined;
+		const ordered = field && orderedOf(field, scope);
 		if (seen.has(key)) invalid(`"filter" names "${key}" twice.`);
 		else if (owner && key === (owner.key ?? "ownerId")) {
 			invalid(
@@ -370,7 +377,7 @@ export function checkListFilter(filter: unknown, check: FilterCheck): void {
 			invalid(
 				`"${key}" would take the input of the page, "limit" and "offset".`,
 			);
-		} else if (ordered?.scalar === false) {
+		} else if (holdsNoScalar(field, scope)) {
 			invalid(`"${key}" does not hold a scalar value to filter by.`);
 		} else if (range && ordered && ordered.bound === undefined) {
 			invalid(`"${key}" has no order, so it takes no range.`);

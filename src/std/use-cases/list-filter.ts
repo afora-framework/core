@@ -4,11 +4,14 @@ import type { AnyPropertyConstructor } from "../../core/property/types/property-
 import { isScalarProperty } from "../../core/record/json-blueprint";
 import {
 	holdsIntegers,
+	keyReaderFor,
 	type OrderKind,
 	orderKindOf,
 } from "../../core/repository/conditions";
+import { holdsNul } from "../../core/repository/values";
 import { isPlain } from "../../core/use-case/steps/references";
 import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interface";
+import { invalidUseCaseValue } from "../../core/use-case/use-case";
 import {
 	Integer,
 	NumberProperty,
@@ -29,6 +32,24 @@ export interface ListFilters {
 	whereOf(input: Values): Record<string, unknown>;
 }
 
+/** Refuses the input `name` of the use case `source`. */
+const refuse = (source: string, name: string, message: string): never =>
+	invalidUseCaseValue(
+		[{ code: "invalid_value", path: [name], message, source: name }],
+		source,
+		"input",
+	);
+
+/** The value of the input `name`, to match a key by equality; one no database compares is invalid input. */
+export const matchedOf = (
+	source: string,
+	input: Values,
+	name: string,
+): unknown =>
+	holdsNul(input[name])
+		? refuse(source, name, "must be a text without a NUL")
+		: input[name];
+
 /** What the input takes for an end of a range: the type of the key, without its bounds. */
 function endFieldOf(target: UseCaseTargetInfo, key: string, order: OrderKind) {
 	switch (order) {
@@ -46,13 +67,14 @@ function endFieldOf(target: UseCaseTargetInfo, key: string, order: OrderKind) {
 /**
  * The option `filter` of `list`, checked: keys that hold a scalar value, not
  * sensitive, that neither `owner`, the scope nor `where` (`matched`) match
- * already. `undefined` when there is none.
+ * already. `source` is the name of the use case. `undefined` when there is none.
  */
 export function listFiltersOf(
 	target: UseCaseTargetInfo,
 	{ filter }: Options,
 	owner: Owner | undefined,
 	matched: ReadonlySet<string>,
+	source: string,
 ): ListFilters | undefined {
 	if (filter === undefined) return undefined;
 	if (!Array.isArray(filter)) {
@@ -123,16 +145,32 @@ export function listFiltersOf(
 		for (const end of ENDS) input[`${key}.${end}`] = field;
 		ranges.push(key);
 	}
+	const reader = keyReaderFor(target.entity);
 	return {
 		input,
 		whereOf(given) {
 			const where: Record<string, unknown> = {};
 			for (const [key, from] of equal) {
-				if (given[from] !== undefined) where[key] = given[from];
+				if (given[from] !== undefined)
+					where[key] = matchedOf(source, given, from);
 			}
 			for (const key of ranges) {
 				const ends = ENDS.filter((end) => given[`${key}.${end}`] !== undefined);
 				if (ends.length === 0) continue;
+				for (const end of ends) {
+					const name = `${key}.${end}`;
+					if (ends.includes(`${end}e` as (typeof ENDS)[number])) {
+						refuse(source, name, `cannot go with "${name}e"`);
+					}
+					// The format of an input takes a leap second, which no time is.
+					const expected = reader.boundRefusal(
+						key,
+						matchedOf(source, given, name),
+					);
+					if (expected !== undefined) {
+						refuse(source, name, `must be ${expected}`);
+					}
+				}
 				where[key] = Object.fromEntries(
 					ends.map((end) => [end, given[`${key}.${end}`]]),
 				);

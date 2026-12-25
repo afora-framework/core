@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
+import { statusOf } from "../../adapters";
 import {
 	applicationOf,
 	blueprintOf,
@@ -16,6 +17,7 @@ class Invoice extends entityOf(
 		status: ctx.enumOf(["open", "paid"]),
 		total: ctx.integer.with({ min: 1, max: 1000 }),
 		weight: ctx.optional.number,
+		note: ctx.optional.string,
 		due: ctx.optional.date,
 		sentAt: ctx.optional.dateTime,
 		secret: ctx.optional.string,
@@ -41,6 +43,7 @@ const FILTER = [
 	{ key: "sentAt", range: true },
 	{ key: "due", range: true },
 	{ key: "weight", range: true },
+	{ key: "note", range: true },
 ] as const;
 
 async function shopOf(provider = inMemoryProvider()) {
@@ -126,6 +129,35 @@ describe("list with filter", () => {
 		expect(spy.calls("Invoice")).toEqual([]);
 	});
 
+	test("an end no query takes is invalid input that names it", async () => {
+		const spy = spyProvider(inMemoryProvider());
+		const { Shop } = await shopOf(spy);
+		spy.reset();
+		const caller = { context: { userId: ana } };
+		for (const [input, named] of [
+			[{ "total.gte": 1, "total.gt": 1 }, "total.gt"],
+			[{ "total.lte": 1, "total.lt": 1, "total.gte": 0 }, "total.lt"],
+			[{ "sentAt.lt": "2016-12-31T23:59:60Z" }, "sentAt.lt"],
+			[{ shop: "s1", "sentAt.gte": "2016-12-31T23:59:60Z" }, "sentAt.gte"],
+			[{ shop: "s\0" }, "shop"],
+			[{ "note.gte": "s\0" }, "note.gte"],
+		] as const) {
+			const error = await Shop.run(
+				"shop" in input ? "mine" : "all",
+				input as never,
+				caller as never,
+			).catch((thrown) => thrown);
+			let raised = error;
+			while (raised.details === undefined) raised = raised.cause;
+			expect([error.name, raised.details.issues[0].path]).toEqual([
+				"InvalidUseCaseInput",
+				[named],
+			]);
+			expect(statusOf(error)).toBe(400);
+		}
+		expect(spy.calls("Invoice")).toEqual([]);
+	});
+
 	test("the input is typed by the filters (#659)", async () => {
 		const { Shop } = await shopOf();
 		type Input = Parameters<typeof Shop.run<"all">>[1];
@@ -138,7 +170,7 @@ describe("list with filter", () => {
 			| "limit"
 			| "offset"
 			| "status"
-			| `${"total" | "sentAt" | "due" | "weight"}.${"gt" | "gte" | "lt" | "lte"}`
+			| `${"total" | "sentAt" | "due" | "weight" | "note"}.${"gt" | "gte" | "lt" | "lte"}`
 		>();
 		// @ts-expect-error a number
 		await Shop.run("all", { "total.gte": "1" }).catch(() => undefined);

@@ -10,6 +10,7 @@ import { foldText } from "./fold";
 import type { KeyReader } from "./key-reader";
 import type { ProviderQuery } from "./types/query.interface";
 import type { AnyRepositoryEntity } from "./types/repository.interface";
+import { hasUpgrades } from "./upcast";
 import {
 	compareScalars,
 	isMembership,
@@ -212,6 +213,34 @@ export const holdsIntegers = (
  */
 export const takesOr = (entity: AnyRepositoryEntity): boolean =>
 	!Object.hasOwn(fieldsOf(entity), "or");
+
+/**
+ * Whether a row may hold `value` for `key`, by its type: what a cursor says of
+ * the position it is at. A row keeps a date and time as it was given, and a
+ * text with a NUL where the store takes one. With `upgrade` steps, a row of an
+ * older version may hold any value.
+ */
+export function holdsAt(
+	entity: AnyRepositoryEntity,
+	key: string,
+	value: unknown,
+): boolean {
+	const fits = (shape: KeyShape): boolean => {
+		if (shape.forms !== undefined) return shape.forms.some(fits);
+		if (shape.order === "date-time" && typeof value === "string")
+			return Format.IsDateTime(value);
+		// One past what a number holds is out of the range of its column too.
+		if (typeof value === "bigint" && !Number.isFinite(Number(value)))
+			return false;
+		return (
+			(shape.order === undefined && shape.values === undefined) ||
+			"value" in excludedOf(value, shape)
+		);
+	};
+	return (
+		isMissingValue(value) || hasUpgrades(entity) || fits(shapeOf(entity, key))
+	);
+}
 
 /** How a `where` is read, besides what the entity says. */
 export interface WhereReading {

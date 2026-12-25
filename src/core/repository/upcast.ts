@@ -138,6 +138,10 @@ function upcastPlanOf(entity: object): UpcastPlan | undefined {
 	return needed ?? undefined;
 }
 
+/** Whether a row of `entity` stored by an older version may hold values of another type. */
+export const hasUpgrades = (entity: object): boolean =>
+	Object.keys(fullUpcastPlanOf(entity).upgrade).length > 0;
+
 /** The plan of `entity`, even when it changes nothing but the keys it no longer declares. */
 export function fullUpcastPlanOf(entity: object): UpcastPlan {
 	const settings = (

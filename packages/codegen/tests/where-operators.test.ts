@@ -473,6 +473,24 @@ describe("ranges and filters in a spec", () => {
 		).toEqual(["invalid_generic_option@ListOrders.options.filter"]);
 	});
 
+	test("where of list takes only keys that hold a scalar, as filter does", () => {
+		const messages = (where: string) =>
+			validateSpec(shop({ list: { where: [where] } })).map(
+				({ message }) => message,
+			);
+		for (const key of ["data", "tags"]) {
+			expect(messages(key)).toEqual([
+				`"${key}" does not hold a scalar value, which the input can match by equality.`,
+			]);
+		}
+		for (const key of ["shop", "status"]) {
+			expect(messages(key)).toEqual([]);
+		}
+		expect(issuesOf(shop({ list: { filter: ["data"] } }))).toEqual([
+			"invalid_generic_option@ListOrders.options.filter",
+		]);
+	});
+
 	test("the key of the scope is no filter (#659)", () => {
 		const spec = shop({ list: { filter: ["shop"] } }) as unknown as {
 			repositories: { Orders: Json };

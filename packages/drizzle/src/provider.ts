@@ -1,5 +1,6 @@
 import {
 	Exception,
+	InvalidRepositoryCursor,
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
 	RepositoryConcurrencyConflict,
@@ -205,6 +206,25 @@ function invalid(reason: string): never {
 function badQuery(reason: string): never {
 	throw new InvalidRepositoryQuery({ source: SOURCE, details: { reason } });
 }
+
+/** Refuses the `after` of `findCursor`, as the repository does. */
+function badCursor(source: string, cause?: unknown): never {
+	const reason = "The cursor holds a value that is not of its key.";
+	throw new InvalidRepositoryCursor({
+		source,
+		details: {
+			reason,
+			issues: [
+				{ code: "invalid_value", path: ["after"], message: reason, source },
+			],
+		},
+		...(cause === undefined ? {} : { cause }),
+	});
+}
+
+/** Whether Postgres refused a value of a statement: the class 22, data exception. */
+const isValueRefused = (error: unknown): boolean =>
+	causesOf(error).some(({ code }) => /^22[0-9A-Z]{3}$/.test(code));
 
 /**
  * A query with the `after` of `findCursor`, the declared `index` that serves
@@ -547,6 +567,9 @@ function toColumn(column: Column, value: unknown): unknown {
 	if (isMissing(value)) return null;
 	if (column.dataType === "date" && typeof value === "string")
 		return new Date(value);
+	// A column of text holds a date and time as `fromColumn` gives it.
+	if (value instanceof Date && column.dataType !== "date")
+		return value.toISOString();
 	return value;
 }
 
@@ -940,7 +963,11 @@ function compare(
  * position on every order before and comes later on that one. A missing value
  * is first when ascending and last when descending, as `orderOf` sorts it.
  */
-function keysetOf(mapping: Mapping, query: KeysetQuery): SQL | undefined {
+function keysetOf(
+	source: string,
+	mapping: Mapping,
+	query: KeysetQuery,
+): SQL | undefined {
 	const { after, orderBy = [] } = query;
 	if (after === undefined) return undefined;
 	if (after.length !== orderBy.length)
@@ -950,6 +977,13 @@ function keysetOf(mapping: Mapping, query: KeysetQuery): SQL | undefined {
 	orderBy.forEach(({ key, direction = "asc" }, index) => {
 		const column = columnOf(mapping, key);
 		const value = after[index];
+		const bound = toColumn(column, value);
+		if (
+			// Postgres has no text with a NUL, so no row gave this position.
+			(mapping.postgres && typeof bound === "string" && bound.includes("\0")) ||
+			(bound instanceof Date && Number.isNaN(bound.getTime()))
+		)
+			badCursor(source);
 		let later: SQL | undefined;
 		if (direction === "desc") {
 			// Missing values are last: nothing comes after one of them.
@@ -1120,7 +1154,7 @@ function providerOver(
 		const searched = new Set<string>();
 		const matching = and(
 			whereOf(mapping, context, query, searched),
-			keysetOf(mapping, query),
+			keysetOf(context.name, mapping, query),
 		);
 		await assertFilled(
 			settings.filled,
@@ -1371,6 +1405,29 @@ function providerOver(
 	 * Runs one operation; a driver error leaves it as an `UnexpectedError`
 	 * without the SQL or the bound parameters (see `driverFailure`).
 	 */
+	/**
+	 * The rows of `query`. When Postgres refuses a value, and takes the same
+	 * query without its `after`, the value is one of the cursor. In a
+	 * transaction, which the error aborted, there is no telling.
+	 */
+	const page = async (
+		context: RepositoryContext,
+		query: KeysetQuery,
+	): Promise<RepositoryData[]> => {
+		try {
+			return await select(context, query, false);
+		} catch (error) {
+			if (query.after === undefined || !isValueRefused(error)) throw error;
+			const { after: _after, ...rest } = query;
+			const taken = await select(context, { ...rest, limit: 1 }, false).then(
+				() => true,
+				() => false,
+			);
+			if (taken) badCursor(context.name, error);
+			throw error;
+		}
+	};
+
 	const guarded = <Result>(
 		context: RepositoryContext,
 		operation: string,
@@ -1451,7 +1508,7 @@ function providerOver(
 				async () => (await select(context, query, true))[0],
 			),
 		findMany: (context, query = {}) =>
-			guarded(context, "findMany", () => select(context, query, false)),
+			guarded(context, "findMany", () => page(context, query)),
 		count: (context, query = {}) =>
 			guarded(context, "count", async () => {
 				const mapping = mappingOf(settings, context);
