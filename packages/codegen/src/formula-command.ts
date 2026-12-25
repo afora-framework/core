@@ -5,7 +5,8 @@ import { catalog } from "./catalog";
 import { checkSpec } from "./check";
 import { diffApi } from "./diff";
 import { extractSpec } from "./extract";
-import { ejectFormula } from "./formula-eject";
+import { type Ejected, ejectFormula } from "./formula-eject";
+import { extendersOf } from "./formula-extenders";
 import { entityOfRepository } from "./formula-parts";
 import {
 	explainEntity,
@@ -490,6 +491,37 @@ export async function explainCommand(
 	return 0;
 }
 
+/** Tells what the specs of the project that extend `file` would lose; `false` when one would not be the same. */
+async function extendersStay(
+	file: string,
+	ejected: Ejected,
+	options: CodegenOptions,
+	{ say, warn }: CommandTools,
+): Promise<boolean> {
+	const { root, found, partial } = await extendersOf(
+		file,
+		ejected.spec as unknown as Spec,
+		options,
+	);
+	for (const { path, changes, unread } of found) {
+		if (unread !== undefined) warn(`${path} was not compared: ${unread}.`);
+		else if (changes.length === 0) say(`${path} stays the same.`);
+		else {
+			warn(`${path} would not stay the same:`);
+			for (const change of changes) warn(`  ${change}`);
+		}
+	}
+	if (partial) warn(`${root} has too many directories: not all were read.`);
+	else if (found.length === 0) say(`No spec under ${root} extends this one.`);
+	const stay = found.every(({ changes }) => changes.length === 0);
+	if (!stay) {
+		warn(
+			"Nothing was written: write in those specs what they would lose first, by hand and with the same options, then run it again.",
+		);
+	}
+	return stay;
+}
+
 /** The declarations of `after` that `before` does not have, file by file. */
 function newCode(
 	before: readonly GeneratedFile[],
@@ -563,6 +595,17 @@ export async function ejectCommand(
 	say(
 		`This goes one way: from then on it is yours, and a newer version of "${formula}" no longer changes ${only === undefined ? `"${entity}"` : `"${only}"`}. Stored data stays as it is.`,
 	);
+	if (ejected.lost.length > 0) {
+		warn(
+			`A spec that extends this one and serves "${entity}" with its own resources no longer gets, from "${formula}": ${ejected.lost.join("; ")}. A use case it writes by hand is no longer refused without those options either. Run ${tools.bin} diff on each, as it was and as it is.`,
+		);
+		if (
+			!target.includes("#") &&
+			!(await extendersStay(resolve(target), ejected, options, tools))
+		) {
+			return 1;
+		}
+	}
 
 	if (target.includes("#")) {
 		print(

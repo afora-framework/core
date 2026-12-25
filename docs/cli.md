@@ -339,11 +339,12 @@ bunx afora add publishable --to Post --access '{ "publish": { "scopes": ["editor
 
 ### afora eject
 
-Experimental. Writes what a formula gives an entity as declarations of `afora.json`, once you confirm, and generates the code again. The application stays the same: `describe()` before and after differs only in who gave each part. See [Writing a formula out](formulas.md#writing-a-formula-out).
+Experimental. Writes what a formula gives an entity as declarations of `afora.json`, once you confirm, and generates the code again. The application of that spec stays the same: `describe()` before and after differs only in who gave each part. See [Writing a formula out](formulas.md#writing-a-formula-out).
 
 - **Arguments.** `<formula> --from <Entity>`, and the spec (`afora.json` by default).
 - **`--only`.** One use case, or one standard operation, of the formula. The rest of it stays, with that part in `without`.
 - **It goes one way.** What is written is yours, and a newer version of the formula no longer changes it. The command says so before it writes. Stored data is not touched.
+- **Specs that extend this one.** Before it asks, and with `--dry` and `--yes` too, it names what they no longer get in resources of their own. It reads each `afora.json` under the repository (else the workspace, else the directory of the spec) that extends this one, at any depth, and writes nothing when one would not stay the same. One it could not compare is only named, and for an application in TypeScript none is read.
 - **`--dry` and `--yes`.** As in `afora add`.
 - **A file in the way.** When `generate` would refuse a file written by hand, nothing is written, the spec included. A spec with `remotes` is written, and `afora generate` writes the code.
 - **An application in TypeScript.** It prints the declarations to paste, and changes no file.

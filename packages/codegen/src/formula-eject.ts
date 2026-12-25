@@ -28,6 +28,8 @@ export interface Ejected {
 	readonly changed: readonly (readonly [collection: string, name: string])[];
 	/** What is now written out: keys of plugins, use cases and indexes. */
 	readonly written: readonly string[];
+	/** What the resources of a spec that extends this one no longer get: a use case, or a standard operation with the options it had. */
+	readonly lost: readonly string[];
 }
 
 const plain = (value: unknown): Json => (isObject(value) ? value : {});
@@ -56,11 +58,17 @@ function withoutParts(entry: unknown, names: readonly string[]): Json {
 	} as Json;
 }
 
-/** A complete spec with nothing of who gave what, to compare two. */
-function bare(complete: {
+interface Complete {
 	readonly spec: unknown;
 	readonly extended: Readonly<Record<string, ResolvedSpec>>;
-}): string {
+}
+
+/** Whether two complete specs say the same, whoever gave it. */
+export const sameButOrigins = (one: Complete, other: Complete): boolean =>
+	bare(one) === bare(other);
+
+/** A complete spec with nothing of who gave what, to compare two. */
+function bare(complete: Complete): string {
 	const spec = structuredClone(
 		normalizeComplete(complete.spec as Spec, complete.extended),
 	) as unknown as Json;
@@ -226,10 +234,28 @@ export function ejectFormula(
 		return `Written out, the spec would not be valid: ${problem.path.join(".")}: ${problem.message}`;
 	}
 	if (
-		bare(completeSpec(spec as unknown as Spec, extended, options)) !==
-		bare(complete)
+		!sameButOrigins(
+			completeSpec(spec as unknown as Spec, extended, options),
+			complete,
+		)
 	) {
 		return `Written out, "${formula}" would not give "${entity}" the same as before, so it stays.`;
 	}
-	return { spec, changed: [...changed.values()], written };
+	const lost = new Set([
+		...ejected.flatMap(({ kind, name, value }) =>
+			kind === "useCase"
+				? [name]
+				: kind === "operation"
+					? [`${name} (${Object.keys(plain(value)).join(", ")})`]
+					: [],
+		),
+		// With the use cases of other formulas that are written out too.
+		...[...left.values()].flatMap((names) => [...names]),
+	]);
+	return {
+		spec,
+		changed: [...changed.values()],
+		written,
+		lost: [...lost],
+	};
 }

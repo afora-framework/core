@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
@@ -188,6 +188,20 @@ describe("a formula written out", () => {
 		).toContain('"publish" is not a part');
 	}, 60_000);
 
+	test.each(NAMES)(
+		"%s gives the same with several commands over one repository (#688)",
+		async (formula) => {
+			const spec = specWith(NAMES);
+			spec.commands.Office = structuredClone(spec.commands.Desk);
+			// One resource of a repository in two commands is the same use cases.
+			spec.commands.Office.resources.Items.actions = ["get", "update"];
+			expect(validateSpec(spec)).toEqual([]);
+			const after = eject(spec, formula);
+			expect(await describeOf(after)).toEqual(await describeOf(spec));
+		},
+		60_000,
+	);
+
 	test("says why it cannot (#688)", () => {
 		const spec = specWith(["publishable"]);
 		const why = (formula: string, entity: string) =>
@@ -287,6 +301,98 @@ describe("afora eject", () => {
 		expect(text).toContain("PublishItem");
 		expect(text).toContain("Nothing was written");
 	}, 60_000);
+
+	/** A spec over `desk`, in a workspace, that serves its items with `more` in the command. */
+	const extender = (dir: string, more: Any) => {
+		writeFileSync(join(dir, "package.json"), '{ "workspaces": ["*"] }');
+		mkdirSync(join(dir, "top/mid"), { recursive: true });
+		writeFileSync(
+			join(dir, "top/mid/afora.json"),
+			JSON.stringify({
+				version: 1,
+				name: "mid",
+				extends: ["../../afora.json"],
+			}),
+		);
+		writeFileSync(
+			join(dir, "top/afora.json"),
+			JSON.stringify({
+				version: 1,
+				name: "top",
+				extends: ["./mid/afora.json"],
+				...more,
+			}),
+		);
+	};
+	const owned = () => {
+		const spec = specWith(["ownable"]);
+		spec.commands.Desk.resources.Items.actions = ["get", "list"];
+		spec.repositories.Items.actions = ["findById", "findPage", "update"];
+		return spec;
+	};
+	const ejectOwner = (file: string, ...more: string[]) => [
+		...["eject", "ownable", "--from", "Item", file],
+		...more,
+	];
+	const LOST = /extends this one.*"Item".*"ownable".*update \(owner/;
+
+	test("a spec that extends it and would lose the owner stops it (#688)", async () => {
+		const spec = written(owned());
+		const before = spec.text();
+		const resource = (more: Any) => ({
+			commands: {
+				Counter: {
+					resources: {
+						Items: {
+							path: "/counter",
+							actions: ["update"],
+							access: { update: signed },
+						},
+					},
+					...more,
+				},
+			},
+		});
+		extender(spec.dir, resource({}));
+		for (const flag of ["--dry", "--yes"]) {
+			const { code, text } = await run(ejectOwner(spec.file, flag));
+			expect(code).toBe(1);
+			expect(text).toMatch(LOST);
+			expect(text).toContain("top/afora.json would not stay the same");
+			expect(text).toMatch(/weaker Counter\.update: .*owner/);
+			expect(text).toContain("top/mid/afora.json stays the same");
+			expect(spec.text()).toBe(before);
+		}
+		// Written by hand there with the same owner, nothing is lost.
+		extender(spec.dir, {
+			useCases: {
+				Change: {
+					generic: "update",
+					repository: "Items",
+					route: { method: "patch", path: "/counter/{id}" },
+					options: { owner: { context: "userId" } },
+					access: signed,
+				},
+			},
+			commands: { Counter: { useCases: { update: "Change" } } },
+		});
+		const { code, text } = await run(ejectOwner(spec.file, "--yes"));
+		expect(text).toContain("top/afora.json stays the same");
+		expect(code).toBe(0);
+	});
+
+	test("what a spec that extends it no longer gets is said before it asks (#688)", async () => {
+		const spec = written(owned());
+		const asked = mock(async () => false);
+		const { text } = await run(ejectOwner(spec.file), { confirm: asked });
+		expect(asked).toHaveBeenCalledTimes(1);
+		expect(text).toMatch(LOST);
+		expect(text).toContain("No spec under");
+		expect(text.search(LOST)).toBeLessThan(text.indexOf("Nothing was written"));
+		expect(
+			(await run(args(written(specWith(["publishable"])).file, "--dry"))).text,
+		).toContain('from "publishable": publish; unpublish');
+	});
 
 	test("used wrongly is 2 (#688)", async () => {
 		expect((await run(["eject", "publishable"])).code).toBe(2);
