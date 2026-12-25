@@ -30,7 +30,7 @@ import {
 import { discoverCatalog, mergeCatalogs, replacedLine } from "./discover";
 import { ENV_FORMATS, environmentText, environmentVariablesOf } from "./env";
 import { extractSpec } from "./extract";
-import { addCommand, explainCommand } from "./formula-command";
+import { addCommand, ejectCommand, explainCommand } from "./formula-command";
 import { generate, InvalidSpecError } from "./generate";
 import {
 	AGENT_FILES,
@@ -118,6 +118,9 @@ Usage:
                                                     (keys, use cases, who may call them, stored
                                                     rows), then write it once confirmed, or with
                                                     --yes; with --dry, only show it
+  afora-codegen eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+                                                    write what a formula gives an entity as
+                                                    declarations of its own, and generate
   afora-codegen explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
                                                     list each part of an entity and where it
                                                     comes from
@@ -1250,8 +1253,12 @@ export async function main(
 		if (command === "validators") return await validators(args);
 		if (command === "diagram") return await diagram(args);
 		if (command === "diff") return await diff(args);
-		if (command === "add" || command === "explain") {
-			const run = command === "add" ? addCommand : explainCommand;
+		if (command === "add" || command === "eject" || command === "explain") {
+			const run = {
+				add: addCommand,
+				eject: ejectCommand,
+				explain: explainCommand,
+			}[command];
 			return await run(args, {
 				bin,
 				usage,
