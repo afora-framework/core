@@ -17,7 +17,9 @@ import {
 	type FormulaRequirement,
 	FormulaRequirementMissing,
 	FormulaSensitiveKey,
+	formulaOfDescriptor,
 	formulaPlanOf,
+	formulasOf,
 	InvalidFormula,
 	InvalidFormulaOption,
 	keepsFormulaOptions,
@@ -43,6 +45,9 @@ import { DeclarationBuilder, Unbuildable } from "./validators/build";
 
 type Json = Record<string, unknown>;
 type Path = readonly (string | number)[];
+
+/** `value` when it is an object, and an empty one otherwise. */
+const plain = (value: unknown): Json => (isObject(value) ? value : {});
 
 /** The operations a resource gives, in their order. */
 const RESOURCE_ACTIONS = ["create", "get", "list", "update", "delete"] as const;
@@ -86,6 +91,8 @@ interface Expansion {
 	readonly plain: Path[];
 	/** Standard use cases written by hand that lose the options of a formula, by name; wrong once a command serves them. */
 	readonly losing: Map<string, SpecIssue>;
+	/** Those of them a spec that this one extends declares: told where a command serves each. */
+	readonly inherited: Set<string>;
 	/** The keys formulas use of which the kind and the sensitivity are not known. */
 	readonly unchecked: SpecIssue[];
 	/** What the formulas of each entity give it, by its name; none for one that cannot be read. */
@@ -363,6 +370,7 @@ class Expander {
 		unserved: new Set(),
 		plain: [],
 		losing: new Map(),
+		inherited: new Set(),
 		unchecked: [],
 		plans: new Map(),
 		served: [],
@@ -662,19 +670,18 @@ class Expander {
 
 	/** Refuses a standard use case written by hand without the options a formula adds to it, as a command does. */
 	private byHand(): void {
-		for (const { name, spec } of ownOf(this.scope, "useCase")) {
+		for (const { name, spec, kind, via } of this.scope.decls.values()) {
+			if (kind !== "useCase") continue;
 			const entity = this.scope.decls.get(String(spec.repository))?.spec.entity;
 			const plan = typeof entity === "string" ? this.planOf(entity) : undefined;
 			const part = plan?.parts.find(
-				(part) => part.kind === "operation" && part.name === spec.generic,
+				(part) =>
+					part.kind === "operation" &&
+					part.name === spec.generic &&
+					!keepsFormulaOptions(part.value, spec.options),
 			);
-			if (
-				part === undefined ||
-				(part.kind === "operation" &&
-					keepsFormulaOptions(part.value, spec.options))
-			) {
-				continue;
-			}
+			if (part === undefined) continue;
+			if (via !== undefined) this.expansion.inherited.add(name);
 			this.expansion.losing.set(
 				name,
 				issue(
@@ -1026,10 +1033,25 @@ class Expander {
 	}
 }
 
+/** Whether an entity of one of `extended`, at any depth, has formulas. */
+const inheritsFormulas = (
+	extended: Readonly<Record<string, ResolvedSpec>>,
+): boolean =>
+	Object.values(isObject(extended) ? extended : {}).some(
+		(resolved) =>
+			isObject(resolved) &&
+			((isObject(resolved.spec) &&
+				Object.values(plain(resolved.spec.entities)).some(
+					(entity) => isObject(entity) && entity.formulas !== undefined,
+				)) ||
+				inheritsFormulas(resolved.extends ?? {})),
+	);
+
 /**
  * Writes what the formulas and the resources of the spec of `draft` give as
  * plain declarations: record plugins, indexes, standard use cases and the
- * operations of a command. A spec with neither is left as it is.
+ * operations of a command. A spec with neither, which extends none with
+ * formulas, is left as it is.
  */
 export function expandFormulas(
 	draft: FormulaDraft,
@@ -1042,7 +1064,13 @@ export function expandFormulas(
 		Object.values(spec[collection]).some(
 			(value) => isObject(value) && value[key] !== undefined,
 		);
-	if (!has("entities", "formulas") && !has("commands", "resources")) return;
+	if (
+		!has("entities", "formulas") &&
+		!has("commands", "resources") &&
+		!inheritsFormulas(extended)
+	) {
+		return;
+	}
 	const expansion = new Expander(draft, extended, catalog).run();
 	// What the author wrote is never the key: they may change it and ask again.
 	if (draft.spec === spec) draft.spec = { ...spec };
@@ -1056,15 +1084,16 @@ export function withFormulaIssues(
 ): SpecIssue[] {
 	const expansion = expansions.get(spec);
 	if (expansion === undefined) return [...found];
-	const { issues, unread, unserved, losing } = expansion;
+	const { issues, unread, unserved, losing, inherited } = expansion;
 	const { commands } = spec as { readonly commands?: unknown };
-	const held = new Set(
-		Object.values(isObject(commands) ? commands : {}).flatMap((command) =>
-			isObject(command) && isObject(command.useCases)
-				? Object.values(command.useCases)
-				: [],
-		),
-	);
+	/** Where the commands serve the use case `name`. */
+	const placesOf = (name: string): Path[] =>
+		Object.entries(plain(commands)).flatMap(([command, declared]) =>
+			Object.entries(plain(plain(declared).useCases)).flatMap(
+				([operation, held]) =>
+					held === name ? [["commands", command, "useCases", operation]] : [],
+			),
+		);
 	const all = [
 		// The actions a resource needs are derived once it can be read.
 		...found.filter(
@@ -1075,7 +1104,11 @@ export function withFormulaIssues(
 				!unserved.has(String(name)),
 		),
 		...issues,
-		...[...losing].flatMap(([name, lost]) => (held.has(name) ? [lost] : [])),
+		...[...losing].flatMap(([name, lost]) => {
+			const places = placesOf(name);
+			if (inherited.has(name)) return places.map((path) => ({ ...lost, path }));
+			return places.length > 0 ? [lost] : [];
+		}),
 	];
 	// Its class cannot be made for a reason the rest of the validator tells.
 	return all.length > 0
@@ -1232,8 +1265,23 @@ export function compactResources(command: Json): void {
 }
 
 /** Whether a spec can list the formula `name`. */
-export const isStdFormula = (name: string): boolean =>
+const isStdFormula = (name: string): boolean =>
 	Object.hasOwn(StdFormulas.formulas, name);
+
+/** The first formula of the entity `Entity` that is not a standard one, by itself and not by its name. */
+export function ownFormulaOf(
+	Entity: unknown,
+): { readonly name: string; readonly namedAsStd: boolean } | undefined {
+	const other = formulasOf(Entity).find(
+		(descriptor) =>
+			!isStdFormula(descriptor.name) ||
+			formulaOfDescriptor(descriptor) !==
+				(StdFormulas.formulas as unknown as Readonly<Record<string, unknown>>)[
+					descriptor.name
+				],
+	);
+	return other && { name: other.name, namedAsStd: isStdFormula(other.name) };
+}
 
 /** What `describe()` says of the formulas of an entity, as a spec lists them. */
 export const describedFormulas = (

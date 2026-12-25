@@ -52,6 +52,8 @@ export interface FormulasPreview {
 	readonly formulas: readonly FormulaPreview[];
 	/** What else changes in the API, as `afora diff` tells it. */
 	readonly api: readonly ApiChange[];
+	/** Why `api` says nothing: one of the two specs is not valid, so nothing was compared. */
+	readonly notCompared?: string;
 	/** What makes the spec invalid, but for the accesses that `attention` asks for. */
 	readonly issues: readonly SpecIssue[];
 	/** Whether the change can be written: no issue, and an access for every use case. */
@@ -303,10 +305,21 @@ export function previewFormulas(
 			});
 		}
 	}
+	const invalid =
+		old.issues.length > 0
+			? "the spec is not valid as it was before"
+			: next.issues.length > 0
+				? "the spec is not valid with it"
+				: undefined;
 	return {
 		formulas,
+		...(formulas.length === 0 || invalid === undefined
+			? {}
+			: {
+					notCompared: `What else changes in the API was not compared: ${invalid}.`,
+				}),
 		api:
-			formulas.length === 0 || old.issues.length > 0 || next.issues.length > 0
+			formulas.length === 0 || invalid !== undefined
 				? []
 				: diffApi(
 						{ value: before, extended: extended.before },
@@ -322,6 +335,7 @@ export function previewFormulas(
 export function previewText({
 	formulas,
 	api,
+	notCompared,
 	issues,
 }: FormulasPreview): string {
 	const lines: string[] = [];
@@ -354,6 +368,7 @@ export function previewText({
 			),
 		);
 	}
+	if (notCompared !== undefined) lines.push("", notCompared);
 	if (issues.length > 0) {
 		lines.push(
 			"",

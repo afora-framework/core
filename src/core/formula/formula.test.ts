@@ -104,7 +104,11 @@ describe("an entity with a formula", () => {
 
 	test("formulasOf lists its formulas (#652)", () => {
 		expect(formulasOf(Post)).toEqual([
-			{ name: "publishable", version: "1.0.0" },
+			{
+				name: "publishable",
+				version: "1.0.0",
+				operations: { create: { omit: ["publishedAt"] } },
+			},
 		]);
 		expect(formulasOf(entityOf(Fields))).toEqual([]);
 		expect(formulasOf(class extends Post {})).toEqual(formulasOf(Post));
@@ -244,7 +248,12 @@ describe("without", () => {
 		// @ts-expect-error it was left out
 		expect(useCases.unpublish).toBeUndefined();
 		expect(formulasOf(Note)).toEqual([
-			{ name: "publishable", version: "1.0.0", without: ["unpublish"] },
+			{
+				name: "publishable",
+				version: "1.0.0",
+				without: ["unpublish"],
+				operations: { create: { omit: ["publishedAt"] } },
+			},
 		]);
 	});
 
@@ -801,7 +810,10 @@ describe("an application with an entity that has formulas", () => {
 					actions: ["create", "get"],
 					access,
 				})(ctx),
-				create: ctx.create(Posts, { name: "WritePost" }),
+				create: ctx.create(Posts, {
+					name: "WritePost",
+					omit: ["publishedAt"],
+				}),
 			}),
 		});
 		const { commands } = applicationOf({

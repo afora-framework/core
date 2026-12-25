@@ -10,6 +10,7 @@ export const Blog = commandOf({
 	name: "Blog",
 	useCases: {
 		// publishable 1.0.0 gives publish, unpublish
+		// publishable 1.0.0 adds to create
 		...resourceOf(Posts, {
 			path: "/posts",
 			actions: ["create", "list"],
