@@ -441,8 +441,9 @@ class Probe {
 				);
 			}
 			return (
-				typeof step.patch === "string" &&
-				keepsToCaller({ where: step.where }, isCaller)
+				[step.patch, step.patchMany, step.incrementMany, step.deleteMany].some(
+					(kind) => typeof kind === "string",
+				) && keepsToCaller({ where: step.where }, isCaller)
 			);
 		});
 		if (!holds && ownerInput === undefined) return;

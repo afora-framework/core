@@ -236,6 +236,29 @@ describe("diffApi", () => {
 		).toStartWith("unknown:");
 	});
 
+	test("a write over many rows is never passed over: added, wider or with another limit (#664)", () => {
+		const written = (steps: unknown[]): Data => ({
+			input: { fields: { id: "string" } },
+			response: { fields: { id: "string" } },
+			implementation: { steps },
+		});
+		const erase = {
+			deleteMany: "posts",
+			where: { ownerId: "$context.userId", title: "$input.id" },
+			limit: 10,
+		};
+		const old = spec({ Get: written([erase]) });
+		for (const steps of [
+			[erase, { ...erase, limit: 5 }],
+			[{ ...erase, where: { title: "$input.id" } }],
+			[{ ...erase, limit: 1000 }],
+		]) {
+			expect(effects(old, spec({ Get: written(steps) }))[0]).toStartWith(
+				"unknown:",
+			);
+		}
+	});
+
 	test("lists a declaration that changed, never passing over it (#273)", () => {
 		const after = spec(
 			{ Get: get() },
