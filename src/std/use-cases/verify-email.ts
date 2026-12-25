@@ -53,6 +53,7 @@ import {
 	Secret,
 	timeOf,
 } from "./sent-link";
+import { isNotFound } from "./session-store";
 import {
 	checkOptions,
 	distinct,
@@ -479,6 +480,7 @@ export const emailVerifyFinish = useCasePluginOf<
 			checkGuesses(target, options, "a code has a million values");
 		}
 		const updates = accountWriteOf(target) === "update";
+		const updatable = target.actions.includes("update");
 		const invalid = errorOf(
 			target,
 			options,
@@ -513,12 +515,14 @@ export const emailVerifyFinish = useCasePluginOf<
 		): Promise<boolean> => {
 			const account = await accountOf(link, accounts);
 			if (!account) return false;
+			const moves = link.email !== account.email;
 			const set = {
-				...(link.email === account.email ? {} : { email: link.email }),
+				...(moves ? { email: link.email } : {}),
 				emailVerifiedAt: new Date(currentTime()).toISOString(),
 			};
 			try {
-				if (updates) {
+				// A provider may refuse a unique key in a patch, as DynamoDB does.
+				if (updates || (moves && updatable)) {
 					for (const [key, value] of Object.entries(set)) {
 						account.set(key, value);
 					}
@@ -531,8 +535,8 @@ export const emailVerifyFinish = useCasePluginOf<
 				});
 				if (written) return true;
 			} catch (error) {
-				// Another account took the address meanwhile: this one keeps its own.
-				if (isTaken(error)) return false;
+				// Another account took the address meanwhile, or this one is gone.
+				if (isTaken(error) || isNotFound(error)) return false;
 				if (!isConflict(error)) throw error;
 			}
 			return tries > 1 && write(link, accounts, tries - 1);
