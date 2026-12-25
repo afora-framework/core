@@ -787,7 +787,7 @@ Experimental. A `find` of [`aggregate`](repositories.md#aggregate) counts and ad
 { return: { shops: "$shops" } },
 ```
 
-The values of `where` take references. Write `by` and `give` out: with `strictSteps`, TypeScript reads the type of the rows from them. The response declares the rows as a list of a blueprint, which is what OpenAPI and the typed client describe.
+The values of `where` take references. Write `by` and `give` out: with `strictSteps`, TypeScript reads the type of the rows from them. A key of `by` can come from the input in a step written in TypeScript, and the caller then chooses what to group by: list the keys you allow, with an enum in the input. The response declares the rows as a list of a blueprint, which is what OpenAPI and the typed client describe.
 
 #### Writes over many rows
 

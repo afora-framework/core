@@ -137,6 +137,31 @@ describe("a second factor in afora.json (#668)", () => {
 		expect(Value.Check(specSchema, spec)).toBe(true);
 	});
 
+	test("SEC-112: two entities of accounts need an entity of factors each, whatever their repositories", () => {
+		const second = (factors: string) =>
+			draft((c) => {
+				c.entities.Admin = c.entities.Member;
+				c.repositories.Admins = { ...c.repositories.Members, entity: "Admin" };
+				c.entities.AdminFactor = c.entities.Factor;
+				c.repositories.AdminFactors = {
+					...c.repositories.Factors,
+					entity: factors,
+				};
+				c.useCases.AdminLogin = {
+					generic: "login",
+					repository: "Admins",
+					options: { token, factors: "AdminFactors" },
+				};
+				c.commands.Auth.useCases.adminLogin = "AdminLogin";
+			});
+		expect(
+			validateSpec(second("Factor")).map(({ message }) => message),
+		).toContain(
+			'"Factor" keeps the second factors of "Login", which is of another entity of accounts, whose ids may be the same: give them an entity each.',
+		);
+		expect(validateSpec(second("AdminFactor"))).toEqual([]);
+	});
+
 	const at = (useCase: string, key: string) =>
 		`invalid_generic_option@useCases.${useCase}.options.${key}`;
 	test.each<[string, string, (c: Draft) => void]>([

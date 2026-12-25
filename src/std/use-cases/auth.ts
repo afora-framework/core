@@ -24,7 +24,11 @@ import {
 	UseCaseEntityNotFound,
 	UseCaseInvalidCredentials,
 } from "../../core/use-case/exceptions";
-import { keepWrites, useCasePluginOf } from "../../core/use-case/plugin";
+import {
+	keepWrites,
+	onceMade,
+	useCasePluginOf,
+} from "../../core/use-case/plugin";
 import { isPlain } from "../../core/use-case/steps/references";
 import type {
 	UseCaseCompilation,
@@ -250,11 +254,13 @@ function versionOf(
  * the tokens issued before through that key: one that does not carry it would
  * outlive the reset.
  */
-const issuedVersions = new WeakMap<object, Map<string, string | undefined>>();
-const resetVersions = new WeakMap<object, Map<string, string | undefined>>();
+const issuedVersions = new WeakMap<object, VersionOf[]>();
+const resetVersions = new WeakMap<object, VersionOf[]>();
+/** The name of a use case, which others may have too, and its token version. */
+type VersionOf = readonly [by: string, key: string | undefined];
 
 /**
- * Records `key`, the token version of `by`, and throws `UseCaseUnavailable`
+ * Records `key`, the token version of `by`, once it is made, and throws `UseCaseUnavailable`
  * when a refresh token of the entity does not carry the one a password reset
  * adds 1 to, whichever is declared first.
  */
@@ -269,7 +275,7 @@ export function endedByReset(
 			? [issuedVersions, resetVersions]
 			: [resetVersions, issuedVersions];
 	const entity = recordedClassOf(target.entity);
-	const clash = [...(other.get(entity) ?? [])].find(([, held]) => held !== key);
+	const clash = other.get(entity)?.find(([, held]) => held !== key);
 	if (clash) {
 		const [issuer, reset, version] =
 			side === "issues" ? [by, clash[0], clash[1]] : [clash[0], by, key];
@@ -277,8 +283,11 @@ export function endedByReset(
 			`${reset} ends the sessions of an account through its token version "${version}", which the refresh tokens of ${issuer} do not carry: give both the same token.versionFrom`,
 		);
 	}
-	const recorded = own.get(entity) ?? new Map<string, string | undefined>();
-	own.set(entity, recorded.set(by, key));
+	onceMade(target, () => {
+		const known = own.get(entity) ?? [];
+		if (known.some(([name, held]) => name === by && held === key)) return;
+		own.set(entity, [...known, [by, key]]);
+	});
 }
 
 /** What a `run` step gives its function after the args: the bound dependencies of the call. */
@@ -747,8 +756,7 @@ export function tokensOf(
 
 /**
  * Records how the refresh tokens of a login or refresh that stores its
- * sessions in `sessions` are verified, for `logout`; called once the use
- * case compiled, so that one refused at declaration leaves nothing.
+ * sessions in `sessions` are verified, for `logout`, once it is made.
  */
 export function recordVerifier(
 	sessions: AnyRepository | undefined,
@@ -756,9 +764,11 @@ export function recordVerifier(
 	verify: (token: string) => Promise<RefreshCaller>,
 ): void {
 	if (sessions === undefined) return;
-	const known = sessionVerifiers.get(sessions) ?? [];
-	known.push({ entity: recordedClassOf(target.entity), verify });
-	sessionVerifiers.set(sessions, known);
+	onceMade(target, () => {
+		const known = sessionVerifiers.get(sessions) ?? [];
+		known.push({ entity: recordedClassOf(target.entity), verify });
+		sessionVerifiers.set(sessions, known);
+	});
 }
 
 /** The hash a login of an unknown email is checked against, by hasher: made once each, on first use. */

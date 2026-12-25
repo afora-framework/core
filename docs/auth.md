@@ -659,7 +659,13 @@ const Auth = commandOf({
 - **With `token.versionFrom` as well**, `refresh` checks both: the version against the entity and the generation against the session. The version stays the way to end every session at once (`changePassword`, a log out everywhere, a role taken away). `token.rotate` cannot go with `sessions`: rotating the version would end the sessions of the other devices again.
 - **A refresh token of a session goes through `sessions` only.** A `refresh` of the same entity declared without `sessions` refuses a refresh token that names a session, as it refuses one it cannot verify, so that a token is never used past its one use or after its session ended.
 
+- **An entity of sessions for each entity of accounts.** A session holds the id of its account and not whose id it is. Two entities of accounts whose ids may be the same (`Serial`, `Key` or an id strategy of your own) cannot share one: the second is refused when it is declared. Those with the default ids or `Uuid` can.
+
 `sessions` without `token.refresh`, with `token.rotate`, or naming a repository without the `session` plugin or one of the four actions throws `UseCaseUnavailable` when the use case is declared. A session that is never refreshed lives until `expires`; expired rows stay in the database until you delete them. Each refresh costs one read and one atomic write on the sessions repository. Without `sessions` nothing changes: the same claims, the same steps, and `logout` takes no input.
+
+#### Deleting an account
+
+`delete` of an account removes the account alone. Its sessions and the row of its [second factor](#a-second-factor) are of other entities: delete them with it, those whose `subject` is the id of the account, in one [transaction](../packages/drizzle/README.md#transactions) where the provider has them. And do not give an account id twice, since all that names an account names it by its id. The ids afora generates are never the same; with `Key`, or a table that numbers its rows again after a delete (an SQLite key without `AUTOINCREMENT`), it is yours to hold.
 
 ### The sessions of a caller
 
@@ -1332,7 +1338,7 @@ What the link and the code hold to:
 - **The new address is compared again when it is written.** If another account took it meanwhile, the change is refused and the old address stays.
 - **No other write undoes it.** An `update` or a `changePassword` that read the account before gets a 409 (`RepositoryConcurrencyConflict`), and does not put the old address back.
 - **`changeEmail` counts wrong passwords by account.** They count whatever the new address is, with the same `max` and `window` as its requests. A right password is not counted. Its `max` is 10 at most, in 15 minutes at least, since each request may send a code.
-- **A code is short, so its tries are few.** With `code: true` in `emailVerifySend` and in `emailVerifyFinish`, the message has six digits. `emailVerifyFinish` then needs `attempts` by `"email"`, with a `max` of 10 at most and a `window` of 15 minutes at least, and a code lives an hour at most. A try is compared with the code of one account, however many asked for the same address. Prefer the link where you can: its token cannot be guessed. And whoever knows an address can use up its tries: the codes of that address are then refused with a 429 until the window ends, also the right one. A link takes no `attempts`, so nobody can block it.
+- **A code is short, so its tries are few.** With `code: true` in `emailVerifySend` and in `emailVerifyFinish`, the message has six digits. `emailVerifyFinish` then needs `attempts` by `"email"`, with a `max` of 10 at most and a `window` of 15 minutes at least, and a code lives an hour at most. A try is compared with the code of one account, however many asked for the same address. A code has a million values, so `max: 5` in 15 minutes gives whoever keeps guessing at one address at most about 1 chance in 2,100 in a day, and 10 give twice that. Prefer the link where you can: its token cannot be guessed. And whoever knows an address can use up its tries: the codes of that address are then refused with a 429 until the window ends, also the right one. A link takes no `attempts`, so nobody can block it.
 - **A code needs a counter that all instances share.** The default one is [in the memory of each process](#limiting-attempts), so with N instances N times as many codes can be tried. And six digits have a million values: whoever can read the database can find a code from its digest while it lives, which they cannot do with the token of a link.
 - **Only these use cases write the key.** An input that takes `emailVerifiedAt` is refused at declaration: leave it out with `omit`. So is an entity with `email` in its `change`, whose address an update could replace. A method of yours that sets `email` must clear `emailVerifiedAt` too.
 
@@ -1514,7 +1520,7 @@ export const SignIn = commandOf({
 - **`totpStart` keeps nothing for a new password.** A secret asked for with the password before cannot be confirmed after it changes.
 - **The answer of `login` has optional keys.** With `factors`, its type and its OpenAPI schema have every key optional, and `challenge`. A client looks at `challenge` first. A route that sets cookies from `token` or `refreshToken` sets none when there is only a challenge: put them in the route of `loginVerify` too.
 
-**Every way in asks for it.** A use case that signs in to the same entity without `factors` is refused at declaration, whichever is declared first. That sees the use cases of one process only: a second service that signs in to the same accounts needs `factors` too, over the same table.
+**Every way in asks for it.** A use case that signs in to the same entity without `factors` is refused at declaration, whichever is declared first. That sees the use cases of one process only: a second service that signs in to the same accounts needs `factors` too, over the same table. Two entities of accounts need an entity of factors each, with a table of its own: two repositories of one entity are refused.
 
 | Use case                             | With the second factor on                                                                                  |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
@@ -1642,7 +1648,7 @@ export const App = applicationOf({
 
 Every command that writes the factors needs `transaction: true` for it, `login` included. The message goes at least once. New recovery codes raise no event, and `afora.json` has no way to raise one for a change of a single key.
 
-**What it does not do.** There is no `access` that asks for a second factor: a token does not say whether one was used. It has no tenant: the repository of the factors cannot have a [`scope`](repositories.md#tenants), nor its entity `expires`, since a row that is not found would sign in without the code. Deleting an account leaves its row. Passkeys are not covered.
+**What it does not do.** There is no `access` that asks for a second factor: a token does not say whether one was used. It has no tenant: the repository of the factors cannot have a [`scope`](repositories.md#tenants), nor its entity `expires`, since a row that is not found would sign in without the code. Deleting an account leaves its row: [delete it with the account](#deleting-an-account). Passkeys are not covered.
 
 <!-- card: second-factor | keywords: second factor, two factor, 2fa, mfa, totp, authenticator app, recovery codes, otpauth, qr code | names: Factor=entity, Users=repository, Factors=repository, Login=useCase, LoginVerify=useCase, StartFactor=useCase, ConfirmFactor=useCase -->
 `login` answers `{ challenge }` alone when it is on; `loginVerify` takes it with a `code`. `totpStop` and `totpRecovery` take the options of `totpConfirm`.
