@@ -74,6 +74,7 @@ import {
 import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
 import { lazyTransactions, type Transaction } from "./lazy-transaction";
+import { manyWrittenBy, PAST_LIMIT } from "./many";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import {
@@ -247,6 +248,7 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly operators: readonly QueryOperator[];
 		/** Not on an asynchronous SQLite driver (libsql), nor on one that runs no transaction (`neon-http`). */
 		readonly locks: boolean;
+		readonly many: boolean;
 	};
 	/**
 	 * Writes the folded text of the rows of `context` that lack it, or have
@@ -284,7 +286,11 @@ const WITHOUT_TRANSACTIONS = new Set<unknown>([
  * time, which an asynchronous one does not say it does.
  */
 function holdsRows(db: Executor): boolean {
-	if (db.resultKind === "async") return false;
+	return db.resultKind !== "async" && runsTransactions(db);
+}
+
+/** Whether `db` runs a transaction, as a write in more than one statement needs. */
+function runsTransactions(db: Executor): boolean {
 	const session = db.session?.constructor;
 	return !WITHOUT_TRANSACTIONS.has(session?.[entityKind]);
 }
@@ -315,6 +321,7 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		sequences: true,
 		operators: OPERATORS,
 		locks: holdsRows(db),
+		many: runsTransactions(db),
 	});
 
 export interface Mapping {
@@ -1291,7 +1298,30 @@ function providerOver(
 		};
 	}
 
-	/** `insertNumbered` in a transaction of its own, or a savepoint of the current one. */
+	/** The statements of `work` in a transaction of their own, or a savepoint of the current one. */
+	const whole = async <Result>(
+		exec: Executor,
+		work: (tx: Executor) => Statements<Result>,
+	): Promise<Result> => {
+		if (!isSyncSqlite(exec)) {
+			return await exec.transaction((tx: Executor) => inTurn(work(tx)));
+		}
+		// Without an await while it holds the lock of the database: another
+		// connection of this process would wait for it and never let it end.
+		const name = `afora_sq_${++savepoints}`;
+		exec.run(sql.raw(`SAVEPOINT ${name}`));
+		try {
+			const made = atOnce(work(exec));
+			exec.run(sql.raw(`RELEASE ${name}`));
+			return made;
+		} catch (error) {
+			exec.run(sql.raw(`ROLLBACK TO ${name}`));
+			exec.run(sql.raw(`RELEASE ${name}`));
+			throw error;
+		}
+	};
+
+	/** `insertNumbered`, whole or not at all. */
 	const numbered = async (
 		exec: Executor,
 		context: RepositoryContext,
@@ -1299,24 +1329,9 @@ function providerOver(
 		data: RepositoryData,
 	) => {
 		try {
-			if (!isSyncSqlite(exec)) {
-				return await exec.transaction((tx: Executor) =>
-					inTurn(insertNumbered(tx, context, mapping, data)),
-				);
-			}
-			// Without an await while it holds the lock of the database: another
-			// connection of this process would wait for it and never let it end.
-			const name = `afora_sq_${++savepoints}`;
-			exec.run(sql.raw(`SAVEPOINT ${name}`));
-			try {
-				const made = atOnce(insertNumbered(exec, context, mapping, data));
-				exec.run(sql.raw(`RELEASE ${name}`));
-				return made;
-			} catch (error) {
-				exec.run(sql.raw(`ROLLBACK TO ${name}`));
-				exec.run(sql.raw(`RELEASE ${name}`));
-				throw error;
-			}
+			return await whole(exec, (tx) =>
+				insertNumbered(tx, context, mapping, data),
+			);
 		} catch (error) {
 			if (lacksSequences(error)) {
 				invalid(
@@ -1741,6 +1756,57 @@ function providerOver(
 				)) as Record<string, unknown>[];
 				return stored === undefined ? undefined : dataFromRow(stored);
 			}),
+		writeMany: (context, query, given) =>
+			guarded(
+				context,
+				"writeMany",
+				async (at) => {
+					const mapping = mappingOf(settings, context);
+					const { scope } = context;
+					const searched = new Set<string>();
+					const matches = and(
+						whereOf(mapping, context, query, searched),
+						scope?.value === undefined
+							? undefined
+							: exactly(mapping, columnOf(mapping, scope.key), scope.value),
+					);
+					await assertFilled(
+						settings.filled,
+						at,
+						context,
+						mapping,
+						searched,
+						hooks.inTransaction(),
+					);
+					const { deltas = {}, limit, remove = false, set = {} } = given;
+					const table = { ...mapping, name: context.name, toColumn, invalid };
+					const changes = remove
+						? undefined
+						: {
+								...incrementOf(context, mapping, deltas),
+								...patchChangesOf(table, set, given),
+							};
+					const idColumn = columnOf(mapping, "id");
+					const target = {
+						table: mapping.table,
+						id: idColumn,
+						matches,
+						changes,
+					};
+					try {
+						const count = await write(context, mapping, () =>
+							whole(at, (tx) =>
+								manyWrittenBy(tx, target, limit, mapping.postgres),
+							),
+						);
+						return { count: count as number };
+					} catch (error) {
+						if (error === PAST_LIMIT) return undefined;
+						throw error;
+					}
+				},
+				true,
+			),
 		remove: (context, id, options = {}) =>
 			guarded(context, "remove", async () => {
 				const mapping = mappingOf(settings, context);

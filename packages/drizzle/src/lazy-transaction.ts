@@ -152,6 +152,12 @@ export function lazyTransactions(
 				operate((tx) =>
 					(tx.patch as NonNullable<IRepositoryProvider["patch"]>)(...args),
 				),
+			writeMany: (...args) =>
+				operate((tx) =>
+					(tx.writeMany as NonNullable<IRepositoryProvider["writeMany"]>)(
+						...args,
+					),
+				),
 			transaction: async (nested) => {
 				const at = innermost(scope);
 				at.check();
