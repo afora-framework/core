@@ -31,7 +31,7 @@ export const textOf = ({ digits, scale }: Decimal): string =>
 	`${digits}${scale === 0 ? "" : `e-${scale}`}`;
 
 /** The exact sum of `numbers`, as text: `"NaN"` when one of them is no decimal. */
-export function exactSumOf(numbers: readonly number[]): string {
+export function exactSumOf(numbers: readonly (number | string)[]): string {
 	let sum = ZERO;
 	for (const number of numbers) {
 		const decimal = decimalOf(number);

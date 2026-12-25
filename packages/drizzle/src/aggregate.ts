@@ -144,8 +144,8 @@ function periodIn(
 /** The first and the second half of a sum of integers, that no number of rows overflows. */
 const HALF = 4_294_967_296n;
 
-/** The sum of the numbers in `list`, each as SQLite writes it whole, as the text of a decimal. */
-type AddUp = (list: readonly number[]) => string;
+/** The exact sum of `list`, numbers or the text of decimals, as the text of a decimal. */
+type AddUp = (list: readonly (number | string)[]) => string;
 
 /**
  * The statement of `aggregation` over the rows that match `where`. `addUp`
@@ -210,10 +210,27 @@ export function aggregateStatementOf(
 				break;
 		}
 		if (postgres) {
-			// By its text, a float is the decimal it is written as.
-			const number = measure.integer ? value : `CAST(${value} AS text)`;
-			field(name, `CAST(sum(CAST(${number} AS numeric)) AS text)`);
-			return plain;
+			if (measure.integer) {
+				field(name, `CAST(sum(CAST(${value} AS numeric)) AS text)`);
+				return plain;
+			}
+			// By its text, a float is the decimal it is written as. Past 2^53 Postgres
+			// may write one more digit than JavaScript does: those are read, and added here.
+			const large = `abs(${value}) >= 9007199254740992`;
+			field(
+				name,
+				`CAST(sum(CASE WHEN ${large} THEN 0 ELSE CAST(CAST(${value} AS text) AS numeric) END) AS text)`,
+			);
+			field(
+				`${name}l`,
+				`string_agg(CASE WHEN ${large} THEN CAST(${value} AS text) END, ',')`,
+			);
+			return (row: Readonly<Record<string, unknown>>) => {
+				const [sum, others] = [row[name], row[`${name}l`]];
+				return typeof sum === "string" && typeof others === "string"
+					? addUp([sum, ...others.split(",").map(Number)])
+					: sum;
+			};
 		}
 		if (measure.integer) {
 			field(`${name}h`, `CAST(sum(${value} >> 32) AS text)`);
