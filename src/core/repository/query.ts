@@ -24,6 +24,7 @@ import type {
 } from "./types/repository.interface";
 import {
 	compareScalars,
+	holdsNul,
 	isMembership,
 	isMissingValue,
 	plain,
@@ -81,17 +82,17 @@ export function prepareQuery(
 	let where: Record<string, unknown> | undefined;
 	if (input.where !== undefined) {
 		if (!plain(input.where)) return fail("Expected where to be an object.");
-		const read = {
-			...reading,
-			source: context.name,
-			map,
-			refusesNul: true,
-		};
+		const read = { ...reading, source: context.name, map };
 		const branches = branchesOf(context.entity, input.where, read);
 		for (const key of Object.keys(input.where))
 			if (key !== "or" || branches === undefined) keyOf(key);
 		for (const branch of branches ?? [])
 			for (const key of Object.keys(branch)) keyOf(key);
+		// Not every database takes a NUL: a repository answers the same on all.
+		for (const conditions of [input.where, ...(branches ?? [])])
+			for (const [key, value] of Object.entries(conditions))
+				if ((key !== "or" || branches === undefined) && holdsNul(value))
+					fail(`"${key}" takes a text without a NUL.`);
 		where = normalizedWhere(context.entity, input.where, read);
 	}
 	if (input.orderBy !== undefined) {

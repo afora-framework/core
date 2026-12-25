@@ -21,7 +21,7 @@
 ### What behaves differently from beta 4
 
 - **`where` of the standard `list` takes only keys that hold a scalar,** as its docs say and as `filter` does. A key of type `json`, or another that holds an object, throws `UseCaseUnavailable` when the use case is declared, and `validateSpec` gives `invalid_generic_option`, for `filter` too. To match such a key, write the use case with steps.
-- **A NUL in a value of a `where` is refused by every provider,** in an equality, `in`, `not` and a range, as a search already refused it: `InvalidRepositoryQuery`, or a 400 when the input of a use case gives it. It was an error of the database on Postgres.
+- **A NUL in a value of a `where` is refused by a repository, whatever its provider,** in an equality, `in`, `not` and a range, as a search already refused it: `InvalidRepositoryQuery`, or a 400 when the input of a use case gives it. It was an error of the database on Postgres.
 
 ### Guarantees
 

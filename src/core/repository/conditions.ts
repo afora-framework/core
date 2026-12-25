@@ -246,11 +246,6 @@ export interface WhereReading {
 	readonly source?: string;
 	/** Gives a value as it is stored. */
 	readonly map?: (key: string, value: unknown) => unknown;
-	/**
-	 * Refuses a text with a NUL, which not every database takes: a repository
-	 * answers the same on all. A provider reads what it is given.
-	 */
-	readonly refusesNul?: boolean;
 	/** Refuses the operators, for a condition that takes equality and `in` only. */
 	readonly equalityOnly?: boolean;
 	/** Whether a value is only known later, as a reference of a step: it is not checked. */
@@ -355,8 +350,6 @@ function conditionOf(
 	};
 	if (isMissingValue(written)) return { kind: "nothing" };
 	if (reading.unknown?.(written)) return { kind: "equal", value: written };
-	if (reading.refusesNul && holdsNul(written))
-		return fail(`"${key}" takes a text without a NUL.`);
 	if (isMembership(written)) {
 		return {
 			kind: "in",
