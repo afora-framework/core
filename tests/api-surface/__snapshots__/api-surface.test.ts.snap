@@ -111,7 +111,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ApplicationServices<Application extends AnyApplication> = NonNullable<Application[typeof ApplicationServiceTypes]>;",
   ],
   "(internal) ArchivableParts": [
-    "export interface ArchivableParts { readonly useCases: { readonly archive: { readonly plugin: "archive"; }; readonly unarchive: { readonly plugin: "unarchive"; }; }; }",
+    "export interface ArchivableParts { readonly operations: { readonly create: Unset<"archivedAt">; } & UnsetByPlugins<"archivedAt">; readonly useCases: { readonly archive: { readonly plugin: "archive"; }; readonly unarchive: { readonly plugin: "unarchive"; }; }; }",
   ],
   "(internal) ArchivableRecord": [
     "export declare class ArchivableRecord extends ArchivableRecord_base { get isArchived(): boolean; archive(at?: string): this; restore(): this; }",
@@ -611,7 +611,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type FormulaOptionSpecs = Readonly<Record<string, FormulaOptionSpec>>;",
   ],
   "(internal) FormulaOptionsOf": [
-    "export type FormulaOptionsOf<Entity, Operation> = Entity extends { readonly [EntityFormulas]: infer Applied extends readonly FormulaEntry[]; } ? [ AddedArgument<Applied[number], Operation> ] extends [ never ] ? never : AddedArgument<Applied[number], Operation> extends (added: infer Options) => void ? Options : never : never;",
+    "export type FormulaOptionsOf<Entity, Operation> = Entity extends { readonly [EntityFormulas]: infer Applied extends readonly FormulaEntry[]; } ? [ AddedArgument<Applied[number], Operation> ] extends [ never ] ? never : AddedArgument<Applied[number], Operation> extends (added: infer Options) => void ? WithLeftOut<Options, LeftOutOfInput<Applied[number], Operation>> : never : never;",
   ],
   "(internal) FormulaOrigin": [
     "export interface FormulaOrigin { readonly formula: string; readonly version: string; readonly option?: string; }",
@@ -827,6 +827,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) LeftOut": [
     "type LeftOut<Entry> = Entry extends { readonly without: readonly (infer Name)[]; } ? Name : never;",
     "type LeftOut<Options> = EntityIdentityKey | OwnerKey<Options> | (Options extends { readonly omit: readonly (infer Key)[]; } ? Key : never) | (Options extends { readonly computed: readonly (infer Key)[]; } ? Key : never) | (Options extends { readonly values: infer Values; } ? keyof Values : never);",
+  ],
+  "(internal) LeftOutOfInput": [
+    "type LeftOutOfInput<Entry, Operation> = Entry extends unknown ? AddedByEntry<Entry, Operation> extends infer Added ? Added extends { readonly omit: readonly (infer Key)[]; } ? Key : never : never : never;",
   ],
   "(internal) LimitCount": [
     "export interface LimitCount { readonly count: number; readonly resetsAt: number; }",
@@ -1139,7 +1142,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
   ],
   "(internal) PublishableParts": [
-    "export interface PublishableParts { readonly useCases: { readonly publish: { readonly plugin: "publish"; }; readonly unpublish: { readonly plugin: "unpublish"; }; }; }",
+    "export interface PublishableParts { readonly operations: { readonly create: Unset<"publishedAt">; } & UnsetByPlugins<"publishedAt">; readonly useCases: { readonly publish: { readonly plugin: "publish"; }; readonly unpublish: { readonly plugin: "unpublish"; }; }; }",
   ],
   "(internal) PublishableRecord": [
     "export declare class PublishableRecord extends PublishableRecord_base { get isPublished(): boolean; publish(at?: string): this; unpublish(): this; }",
@@ -1608,7 +1611,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type TagInput<Repository> = ById<Repository> & { readonly tags: IBlueprintList<typeof StringProperty>; };",
   ],
   "(internal) TaggableParts": [
-    "export interface TaggableParts { readonly useCases: { readonly tag: { readonly plugin: "tag"; }; readonly untag: { readonly plugin: "untag"; }; }; }",
+    "export interface TaggableParts { readonly operations: { readonly register: Unset<"tags">; }; readonly useCases: { readonly tag: { readonly plugin: "tag"; }; readonly untag: { readonly plugin: "untag"; }; }; }",
   ],
   "(internal) TaggableRecord": [
     "export declare class TaggableRecord extends TaggableRecord_base { hasTag(tag: string): boolean; tag(...tags: string[]): this; untag(...tags: string[]): this; }",
@@ -1723,6 +1726,12 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) UnknownKeys": [
     "type UnknownKeys<Include, Repository> = Include extends { readonly where: infer Where; } ? { readonly where: { readonly [Key in Exclude<keyof Where, EntityKeyOf<EntityOfRepository<Repository>> | "or">]: never; }; } : unknown;",
+  ],
+  "(internal) Unset": [
+    "export type Unset<Key extends string> = { readonly omit: readonly [ Key ]; };",
+  ],
+  "(internal) UnsetByPlugins": [
+    "export interface UnsetByPlugins<Key extends string> { readonly register: Unset<Key>; readonly apiKeyCreate: Unset<Key>; }",
   ],
   "(internal) UpdateInput": [
     "type UpdateInput<Repository> = { readonly [Key in "id" | Exclude<ChangeKey<Repository>, SensitiveKey<Repository>> as Key extends "id" ? Key : HoldsEntity<Props<Repository>[Key]> extends true ? never : Key]: Key extends "id" ? IdField<Repository> : Changed<Props<Repository>[Key]>; };",
@@ -1842,6 +1851,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) WithFormulas": [
     "export type WithFormulas<Applied extends readonly FormulaEntry[]> = [ Applied[number] ] extends [ never ] ? unknown : { readonly [EntityFormulas]: Applied; };",
+  ],
+  "(internal) WithLeftOut": [
+    "type WithLeftOut<Options, Keys> = [ Keys ] extends [ never ] ? Options : Omit<Options, "omit"> & { readonly omit: readonly Keys[]; };",
   ],
   "(internal) WithPassword": [
     "type WithPassword<Repository> = ById<Repository> & { readonly currentPassword: typeof StringProperty; };",
@@ -5952,7 +5964,7 @@ exports[`experimental entry (not contract) 1`] = `
     "Archivable: IRecordPlugin<typeof ArchivableRecord, "archivable">",
   ],
   "(internal) ArchivableParts": [
-    "export interface ArchivableParts { readonly useCases: { readonly archive: { readonly plugin: "archive"; }; readonly unarchive: { readonly plugin: "unarchive"; }; }; }",
+    "export interface ArchivableParts { readonly operations: { readonly create: Unset<"archivedAt">; } & UnsetByPlugins<"archivedAt">; readonly useCases: { readonly archive: { readonly plugin: "archive"; }; readonly unarchive: { readonly plugin: "unarchive"; }; }; }",
   ],
   "(internal) ArchivableRecord": [
     "export declare class ArchivableRecord extends ArchivableRecord_base { get isArchived(): boolean; archive(at?: string): this; restore(): this; }",
@@ -6614,7 +6626,7 @@ exports[`experimental entry (not contract) 1`] = `
     "Publishable: IRecordPlugin<typeof PublishableRecord, "publishable">",
   ],
   "(internal) PublishableParts": [
-    "export interface PublishableParts { readonly useCases: { readonly publish: { readonly plugin: "publish"; }; readonly unpublish: { readonly plugin: "unpublish"; }; }; }",
+    "export interface PublishableParts { readonly operations: { readonly create: Unset<"publishedAt">; } & UnsetByPlugins<"publishedAt">; readonly useCases: { readonly publish: { readonly plugin: "publish"; }; readonly unpublish: { readonly plugin: "unpublish"; }; }; }",
   ],
   "(internal) PublishableRecord": [
     "export declare class PublishableRecord extends PublishableRecord_base { get isPublished(): boolean; publish(at?: string): this; unpublish(): this; }",
@@ -6941,7 +6953,7 @@ exports[`experimental entry (not contract) 1`] = `
     "Taggable: IRecordPlugin<typeof TaggableRecord, "taggable">",
   ],
   "(internal) TaggableParts": [
-    "export interface TaggableParts { readonly useCases: { readonly tag: { readonly plugin: "tag"; }; readonly untag: { readonly plugin: "untag"; }; }; }",
+    "export interface TaggableParts { readonly operations: { readonly register: Unset<"tags">; }; readonly useCases: { readonly tag: { readonly plugin: "tag"; }; readonly untag: { readonly plugin: "untag"; }; }; }",
   ],
   "(internal) TaggableRecord": [
     "export declare class TaggableRecord extends TaggableRecord_base { hasTag(tag: string): boolean; tag(...tags: string[]): this; untag(...tags: string[]): this; }",
@@ -6975,6 +6987,12 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) UnknownKeys": [
     "type UnknownKeys<Include, Repository> = Include extends { readonly where: infer Where; } ? { readonly where: { readonly [Key in Exclude<keyof Where, EntityKeyOf<EntityOfRepository<Repository>> | "or">]: never; }; } : unknown;",
+  ],
+  "(internal) Unset": [
+    "export type Unset<Key extends string> = { readonly omit: readonly [ Key ]; };",
+  ],
+  "(internal) UnsetByPlugins": [
+    "export interface UnsetByPlugins<Key extends string> { readonly register: Unset<Key>; readonly apiKeyCreate: Unset<Key>; }",
   ],
   "(internal) UpdatedAt": [
     "export declare class UpdatedAt extends UpdatedAt_base { }",
@@ -7530,6 +7548,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "formulaOf": [
     "export declare function formulaOf<const Name extends string, const Plugins extends readonly AnyRecordPlugin[] = readonly [ ], const Options extends FormulaOptionSpecs = Record<never, never>, const Parts extends FormulaParts = Record<never, never>, const Given extends FormulaParts = Record<never, never>>(name: Name, settings: FormulaSettings<Plugins, Options, Given> & Parts): IFormula<Name, Plugins, Options, Parts & Given>;",
+  ],
+  "formulaOfDescriptor": [
+    "formulaOfDescriptor: (descriptor: FormulaDescriptor) => AnyFormula | undefined",
   ],
   "formulaPlanOf": [
     "export declare function formulaPlanOf(entity: unknown): FormulaPlan | undefined;",

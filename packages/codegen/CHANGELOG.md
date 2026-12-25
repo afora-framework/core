@@ -14,6 +14,9 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - What a formula asks of an entity is checked, experimental: `formula_requirement_missing`, with a `fix` to review where one exists, `formula_sensitive_key`, `formula_opaque_key` for a formula that reads the kind of an opaque key, and the warning `formula_key_unchecked` (#653).
 - `afora-codegen add` and `explain`, `previewFormulas`, `previewText` and `explainEntity`, experimental: what a formula gives an entity, before and after it is applied. The generated code has a comment with what each formula gives, so code generated from a spec with formulas changes once (#687).
 - `afora-codegen eject`, experimental: writes what a formula gives an entity as declarations of the spec (#688).
+- `check` compares a standard operation written by hand with what the formulas of its entity add also when the entity, or the use case, comes from a spec that this one extends.
+- `extractSpec` refuses a formula of your own that has the name of a standard one.
+- `previewFormulas` gives `notCompared`, and `add` says it, when the API was not compared because a spec is not valid (#687).
 - **Type change:** `CommandSpec.useCases` is optional, for a command that has only `resources`. Code that reads it has to take `undefined` (#652).
 - `extendedIssues`, experimental: what makes each spec that another one extends invalid, at any depth (#687).
 - `afora-codegen diff` and `diffApi`: what changed in the API between two specs or two `describe()` outputs, and whether each change weakens access (#273).

@@ -155,6 +155,19 @@ describe("a formula written out", () => {
 		);
 	}, 60_000);
 
+	test("SEC-121: what each formula leaves out of create stays out", async () => {
+		const spec = specWith(["publishable", "archivable"]);
+		const { Items } = spec.commands.Desk.resources;
+		Items.actions = ["create", ...Items.actions];
+		Items.access.create = signed;
+		for (const formula of ["publishable", "archivable"]) {
+			const after = eject(spec, formula);
+			expect(await describeOf(after)).toEqual(await describeOf(spec));
+		}
+		const none = eject(eject(spec, "publishable"), "archivable");
+		expect(await describeOf(none)).toEqual(await describeOf(spec));
+	}, 60_000);
+
 	test("one part alone: the rest stays, and no use case is there twice (#688)", async () => {
 		const spec = specWith(["publishable", "ownable"]);
 		const after = eject(spec, "publishable", "publish");

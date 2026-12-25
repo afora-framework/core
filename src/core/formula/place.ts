@@ -161,6 +161,21 @@ export function isAccessByOperation(
 	return true;
 }
 
+/**
+ * `options` of an operation with those of `more`: what each leaves out of the
+ * input is left out, and of any other option the one of `more` wins. @internal
+ */
+export function joinedOptions(
+	options: Readonly<Record<string, unknown>>,
+	more: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+	const joined = { ...options, ...more };
+	if (Array.isArray(options.omit) && Array.isArray(more.omit)) {
+		joined.omit = [...new Set([...options.omit, ...more.omit])];
+	}
+	return joined;
+}
+
 /** The name of the use case plugin `value` is made by. */
 const pluginNameOf = ({ plugin }: FormulaUseCase): string =>
 	typeof plugin === "string" ? plugin : plugin.name;
@@ -176,7 +191,7 @@ function useCaseOptionsOf(
 	plan: FormulaPlan,
 ): Readonly<Record<string, unknown>> {
 	const own: Readonly<Record<string, unknown>> = part.value.options ?? {};
-	const added: Record<string, unknown> = {};
+	let added: Readonly<Record<string, unknown>> = {};
 	for (const operation of plan.parts) {
 		if (
 			operation.kind !== "operation" ||
@@ -185,10 +200,13 @@ function useCaseOptionsOf(
 			continue;
 		}
 		const { access: _, ...options } = operation.value;
-		for (const [option, value] of Object.entries(options)) {
-			if (!Object.hasOwn(own, option)) {
-				added[option] = value;
-			} else if (operation.origin.formula !== part.origin.formula) {
+		added = joinedOptions(added, options);
+		for (const option of Object.keys(options)) {
+			if (
+				option !== "omit" &&
+				Object.hasOwn(own, option) &&
+				operation.origin.formula !== part.origin.formula
+			) {
 				throw new FormulaConflict({
 					source,
 					details: {
@@ -201,7 +219,7 @@ function useCaseOptionsOf(
 			}
 		}
 	}
-	return { ...added, ...own };
+	return joinedOptions(added, own);
 }
 
 /** An access a formula gives to an operation. */
@@ -282,7 +300,7 @@ export function placeFormulas(
 		given.set(part.name, operationAccessOf(plan, part.name));
 		const before = operations[part.name as FormulaOperation];
 		operations[part.name as FormulaOperation] = {
-			options: { ...before?.options, ...options },
+			options: joinedOptions(before?.options ?? {}, options),
 			origins: [...(before?.origins ?? []), part.origin],
 		};
 	}

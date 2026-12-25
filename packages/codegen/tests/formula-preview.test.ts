@@ -501,3 +501,26 @@ describe("afora add and afora explain", () => {
 		expect((await run(["explain"])).code).toBe(2);
 	});
 });
+
+describe("a preview of a spec that is not valid", () => {
+	const broken = () => {
+		const spec = specWith([]);
+		spec.entities.Item.fields.more = "nothing";
+		return spec;
+	};
+
+	test("says that the API was not compared (#687)", () => {
+		const good = previewOf(applied("ownable"));
+		expect(good.notCompared).toBeUndefined();
+		expect(previewText(good)).not.toContain("not compared");
+
+		const before = previewOf(applied("ownable"), broken());
+		expect(before.api).toEqual([]);
+		expect(before.notCompared).toContain("not valid as it was before");
+		expect(previewText(before)).toContain(String(before.notCompared));
+
+		const after = applied("ownable");
+		after.commands.Desk.useCases = { more: "Nothing" };
+		expect(previewOf(after).notCompared).toContain("not valid with it");
+	});
+});

@@ -19,7 +19,7 @@ import { genericUseCase, stdProperty } from "./catalog";
 import { chainedWith } from "./chained-with";
 import { isEmailLink } from "./email-link";
 import { describedPayload } from "./event-payload";
-import { describedFormulas, isStdFormula } from "./formulas";
+import { describedFormulas, ownFormulaOf } from "./formulas";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
@@ -764,11 +764,11 @@ export function extractSpec(
 				: {}),
 		};
 	});
-	for (const [name, { formulas = [] }] of own(description.entities)) {
-		const other = formulas.find((formula) => !isStdFormula(formula.name));
+	for (const [name] of own(description.entities)) {
+		const other = ownFormulaOf(app.entities[name]);
 		if (other === undefined) continue;
 		throw new ExtractionError(
-			`"${name}" has the formula "${other.name}", which is not one of @afora/core: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
+			`"${name}" has the formula "${other.name}", which is not ${other.namedAsStd ? "the one of that name in" : "one of"} @afora/core: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
 		);
 	}
 	const entities = entries(description.entities, (value, name) => ({
