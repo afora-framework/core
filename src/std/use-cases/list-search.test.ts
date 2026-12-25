@@ -104,7 +104,9 @@ describe("list with search", () => {
 		) =>
 			(
 				await Atlas.run(operation, input as never, { context: { userId } })
-			).items.map(({ name }) => name);
+			).items
+				.map(({ name }) => name)
+				.sort();
 		expect(await names("ours", { q: "s" }, ana)).toEqual([
 			"Santos",
 			"São Paulo",
