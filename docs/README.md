@@ -82,6 +82,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database.   |
 | [Conformance suite](conformance.md)                 | Cases, as data, for what a spec gives: values and issues, readable by any runner.  |
 | [Guarantees by provider](guarantees.md)            | What holds on each provider with calls at once, and when a process stops halfway. |
+| [Known limits](limits.md)                          | What afora does not do or guarantee, and what to do instead.                      |
 
 ## Concepts
 

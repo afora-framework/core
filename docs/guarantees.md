@@ -103,7 +103,7 @@ afora states that a unique key holds, that a counter loses no call, that an even
 - **known limit**: the checks the provider can run hold, and it lacks a capability (transactions, row locks) for the others. The link says what is left without it.
 - **not offered**: the provider lacks a capability the guarantee needs. A declaration that needs it is refused, and does not run without it.
 
-A guarantee that does not hold is not in the table: the run fails, and so does the check of this page.
+A guarantee that does not hold is not in the table: the run fails, and so does the check of this page. What afora does not promise at all is in [Known limits](limits.md).
 
 ## How it is measured
 
