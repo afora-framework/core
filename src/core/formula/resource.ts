@@ -117,9 +117,23 @@ export function servedAs(
 		: Object.keys(useCases).find((key) => useCases[key] === UseCase);
 }
 
+/** An option as it is compared: the key of an owner is `ownerId` when it says none. */
+const meaningOf = (option: string, value: unknown): string =>
+	textOf(
+		option === "owner" && isPlain(value)
+			? { key: "ownerId", ...definedOf(value) }
+			: value,
+	);
+
+/** `value` without what is `undefined`, which says nothing. */
+const definedOf = (value: Readonly<Record<string, unknown>>) =>
+	Object.fromEntries(
+		Object.entries(value).filter(([, item]) => item !== undefined),
+	);
+
 /**
  * Whether the options `given` to a use case written by hand have every one a
- * formula adds to its operation, as `added`, so that none is lost. The access
+ * formula adds to its operation, as `added` and by what it means, so that none is lost. The access
  * is its author's to say: the option `owner` holds whatever it is. @internal
  */
 export function keepsFormulaOptions(
@@ -131,7 +145,7 @@ export function keepsFormulaOptions(
 			option === "access" ||
 			(isPlain(given) &&
 				Object.hasOwn(given, option) &&
-				textOf(given[option]) === textOf(value)),
+				meaningOf(option, given[option]) === meaningOf(option, value)),
 	);
 }
 

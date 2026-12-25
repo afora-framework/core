@@ -199,6 +199,30 @@ describe("the standard formulas in afora.json", () => {
 		expect(withRevoke({ owner: { context: "userId" } })).toEqual([]);
 	});
 
+	test("values never gives the owner that owner fills (#655)", () => {
+		const withCreate = (values: object, owner: object) =>
+			issuesWith(
+				(spec) => {
+					spec.useCases = {
+						Make: {
+							generic: "create",
+							repository: "Items",
+							options: { owner, values },
+							access: signed,
+						},
+					};
+					spec.commands.Desk.useCases = { make: "Make" };
+				},
+				["ownable"],
+			);
+		const id = "0190a000-0000-7000-8000-000000000001";
+		const owner = { context: "userId", key: "ownerId" };
+		expect(withCreate({ ownerId: id }, owner).join()).toContain(
+			"invalid_generic_option@useCases.Make.options.values",
+		);
+		expect(withCreate({ title: "Untitled" }, owner)).toEqual([]);
+	});
+
 	test("what ownable keeps for the owner is never public (#655)", () => {
 		const [found] = issuesWith((spec) => {
 			spec.commands.Desk.resources.Items.access.register = open;

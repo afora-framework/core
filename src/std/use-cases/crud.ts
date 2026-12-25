@@ -119,6 +119,11 @@ export function createCompilation(
 	const omitted = keysOf(target, options, "omit");
 	const computed = keysOf(target, options, "computed");
 	const constants = valuesOf(target, options, "values");
+	if (owner && Object.hasOwn(constants, owner.plan.key)) {
+		target.unavailable(
+			`"${owner.plan.key}" is the owner key, which the option owner fills from the context; leave it out of values`,
+		);
+	}
 	const path = String(
 		(options.route as { readonly path?: unknown } | undefined)?.path ?? "",
 	);

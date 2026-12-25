@@ -1279,7 +1279,11 @@ export interface DerivedValue {
 	/** The paths of the declarations it was derived from. */
 	readonly from: readonly (readonly (string | number)[])[];
 	/** The formula it comes from, when one gives it. */
-	readonly origin?: { readonly formula: string; readonly version: string };
+	readonly origin?: {
+		readonly formula: string;
+		readonly version: string;
+		readonly option?: string;
+	};
 }
 
 /** A spec with what it leaves out filled in, and what was filled in. */

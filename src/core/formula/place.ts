@@ -322,7 +322,7 @@ export function placeFormulas(
 		}
 		return first?.access;
 	};
-	/** `accessOf`, but for an operation kept for its owner that anyone may call: it would refuse every call. */
+	/** `accessOf`, but for an operation kept for its owner that anyone may call: nothing says who calls. */
 	const checkedAccessOf = (
 		operation: string,
 	): AccessDeclaration | undefined => {
@@ -346,25 +346,30 @@ export function placeFormulas(
 		throw new InvalidFormula({
 			source,
 			details: {
-				reason: `"${operation}" is public, and the formula "${guard?.origin.formula}" keeps it for the owner, who is "${context}" of the context: a public call has none, so every one would fail. Give it an access that asks for a caller, as { ${operation}: { context: { ${context}: "subject" } } }, or leave it out of what the formula guards, with { use, without: ["${guard?.name}"] }`,
+				reason: `"${operation}" is public, and the formula "${guard?.origin.formula}" keeps it for the owner, who is "${context}" of the context: nothing in a public call says who that is. Give it an access that asks for a caller, as { ${operation}: { context: { ${context}: "subject" } } }, or leave it out of what the formula guards, with { use, without: ["${guard?.name}"] }. When the server puts "${context}" in the context itself, write "${operation}" by hand with the same owner`,
 			},
 		});
 	};
+
+	// Their author did not write these operations: none is open by silence.
+	const [silent, ...more] = useCases.filter(
+		({ name }) => checkedAccessOf(name) === undefined,
+	);
+	if (silent !== undefined) {
+		const { name, origin } = silent;
+		throw new InvalidFormula({
+			source,
+			details: {
+				reason: `nothing says who may call "${name}", which the formula "${origin.formula}" adds${more.length === 0 ? "" : ` (nor ${more.map((part) => `"${part.name}"`).join(", ")})`}: give the resource an entry for it in access, as { ${name}: { scopes: ["..."] } }, or { ${name}: { public: true } } if anyone may`,
+				withoutAccess: [name, ...more.map((part) => part.name)],
+			},
+		});
+	}
 
 	return {
 		useCases: useCases.map(({ name, origin, value }) => {
 			const { plugin, route } = value;
 			const options = optionsOf.get(name) ?? {};
-			const allowed = checkedAccessOf(name);
-			if (allowed === undefined) {
-				// Its author did not write this operation: it is never open by silence.
-				throw new InvalidFormula({
-					source,
-					details: {
-						reason: `nothing says who may call "${name}", which the formula "${origin.formula}" adds: give the resource an entry for it in access, as { ${name}: { scopes: ["..."] } }, or { ${name}: { public: true } } if anyone may`,
-					},
-				});
-			}
 			return {
 				name,
 				plugin,
@@ -372,7 +377,7 @@ export function placeFormulas(
 				...(route === undefined
 					? {}
 					: { route: { ...route, path: `${path}${route.path ?? ""}` } }),
-				access: allowed,
+				access: checkedAccessOf(name) as AccessDeclaration,
 				origin,
 			};
 		}),
