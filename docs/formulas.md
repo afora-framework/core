@@ -2,7 +2,7 @@
 
 A behavior is often several declarations: "posts can be published" is a record plugin on the entity, two use cases in a command, their routes, sometimes an index and a job. A formula holds them under one name, and an entity that lists it gets each one where it belongs.
 
-Formulas are experimental: what they are may change in a minor release. `entityOf` takes the standard ones by name; what declares and reads them comes from `@afora/core/experimental`.
+Formulas are experimental: what they are may change in any release. `entityOf` takes the standard ones by name; what declares and reads them comes from `@afora/core/experimental`.
 
 ```ts
 import {

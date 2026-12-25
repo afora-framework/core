@@ -1333,7 +1333,7 @@ What the link and the code hold to:
 
 - **The answer does not say who has an account.** `emailVerifyStart` reads no account, as the [reset](#a-forgotten-password) does. `changeEmail` answers the same when another account has the new address: the job sends nothing there.
 - **Each works once, for a limited time, and only the last one asked for works.** The database has the SHA-256 of the token or of the code, and no job, log or span has either. A link of a verification does nothing in a change nor in a reset. The refusal is always the same 401 (`UseCaseInvalidCredentials`).
-- **What changed since ends them.** The link of a verification is of the address it was sent to. That of a change ends when the address or the password of the account changes from what they were when it was asked for: whoever did not ask for the change cancels it with a new password, set by `changePassword` or by a [reset](#a-forgotten-password), also before its message was sent. The notice to the current address names both. With a stolen access token, someone could keep `changePassword` at its 429 with wrong guesses: the reset by email still works then, and cancels the change.
+- **What changed since ends them.** The link of a verification is of the address it was sent to. That of a change ends when the address or the password of the account changes from what they were when it was asked for: whoever did not ask for the change cancels it with a new password, set by `changePassword` or by a [reset](#a-forgotten-password), also before its message was sent. The notice to the current address names both. When `changePassword` answers 429, the reset by email still works, and cancels the change.
 - **On DynamoDB, give the repository `update`.** A `patch` there cannot change a unique key, and the email is one. With both actions, a change of address is written by `update`.
 - **The new address is compared again when it is written.** If another account took it meanwhile, the change is refused and the old address stays.
 - **No other write undoes it.** An `update` or a `changePassword` that read the account before gets a 409 (`RepositoryConcurrencyConflict`), and does not put the old address back.
@@ -1424,7 +1424,7 @@ A sink that serves `"access": { "verified": true }` needs `"auth": { "verified":
 
 ### A second factor
 
-**Experimental.** An account can ask for a code besides its password: the six digits an authenticator app shows, which change every 30 seconds (TOTP, RFC 6238). With it on, the password alone opens nothing.
+**Experimental.** An account can ask for a code besides its password: the six digits an authenticator app shows, which change every 30 seconds (TOTP, RFC 6238). With it on, the password alone signs nobody in.
 
 1. **`totpStart`** takes `{ id, currentPassword }` and answers `{ secret, uri }`: the secret, and the `otpauth://` address to show as a QR code. It changes nothing yet.
 2. **`totpConfirm`** takes `{ id, code }`, a first code of that secret, within 15 minutes. The second factor is on, and the answer is `{ recoveryCodes }`: ten codes for whoever loses the app. They are shown once.
@@ -1532,9 +1532,8 @@ export const SignIn = commandOf({
 | One of yours, or `jwtOf`             | is yours to guard: afora does not know that it signs someone in                                            |
 
 - **Sessions opened before it was on stay open.** End them with [`sessionRevokeAll`](#the-sessions-of-a-caller) and `keepCurrent`, once `totpConfirm` answers.
-- **Who lost the app and the recovery codes** needs a person: delete their row of the factors with a use case of your own, after you know who they are. The next login then asks for the password only.
-
-- **Who has only the password can turn it on** for an account that has it off, and then the owner is asked for codes they do not have. A reset by email leaves it on by design: otherwise a mailbox would be enough to pass it by. So tell the owner of each change, by email, with what to do if it was not them.
+- **Someone who lost the app and the recovery codes** needs a person: delete their row of the factors with a use case of your own, after you know who they are. The next login then asks for the password only.
+- **Someone who has only the password can turn it on** for an account that has it off, and then the owner is asked for codes they do not have. A reset by email leaves it on by design: otherwise a mailbox would be enough to pass it by. So tell the owner of each change, by email, with what to do if it was not them.
 
 **Telling the owner.** Let the entity of the factors raise an event when `confirmedAt` changes: it does when the second factor is turned on, replaced or turned off, and never at a sign-in. A [subscription](subscriptions.md) then sends the message:
 

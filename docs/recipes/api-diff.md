@@ -1,6 +1,6 @@
 # Refuse weaker access in CI
 
-A change to `afora.json` can open an operation that was closed: a scope dropped, an `owner` removed, a repository that lost its `scope`. [`afora diff`](../cli.md#afora-diff) lists what changed in the API, and with `--fail-on weaker` the build stops on such a change.
+A change to `afora.json` can open an operation that was closed: a scope dropped, an `owner` removed, a repository that lost its `scope`. [`afora diff`](../cli.md#afora-diff) lists what changed in the API, and with `--fail-on weaker` the build stops on such a change, and on one that cannot be ranked.
 
 ## With a spec
 
@@ -37,4 +37,4 @@ bunx afora diff base-api.json api.json --fail-on weaker
 
 ## When the change is meant
 
-The command reports; it does not know what you intend. To accept a weaker access, say so in the pull request and let that run of the job be overridden, or give the step a label that skips it. Do not drop `--fail-on`: the next change would pass too.
+The command reports; it does not know what you intend. To accept a weaker access, say so in the pull request and let that run of the job be overridden, or give that one pull request a label that skips the step. Do not drop `--fail-on`: the next change would pass too.

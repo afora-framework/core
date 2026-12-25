@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.5 — 2026-12-25
 
 - **Behavior change:** a key of type `json` or a file in the `where` or the `filter` of the standard `list` is `invalid_generic_option`, as the use case refuses it when it is declared.
 - `owner_not_declared` tells a write over many rows whose `where` holds the owner, or what ties its rows to the caller, only in some branches of an `or` or under a `not` (SEC-125).

@@ -19,7 +19,7 @@ Commit the lockfile of the project: with a `bun.lock` the image installs exactly
 
 | Operation     | Answers                                                                                        | Use it for                           |
 | ------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `GET /health` | 200 `{ "status": "ok" }` while the process serves. It asks nothing of anything.                | liveness: restart when it fails      |
+| `GET /health` | 200 `{ "status": "ok" }` while the process serves. It checks no provider.                      | liveness: restart when it fails      |
 | `GET /ready`  | 200 `{ "status": "ready", "failed": [] }`, or 503 with the names of the providers that failed  | readiness: send traffic while it works |
 
 `/ready` asks the providers of the data only: it does not check queues, publishers or remote services. Its result is kept for one second.

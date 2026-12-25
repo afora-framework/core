@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.5 — 2026-12-25
 
 - A cursor with a value of another type than its key, and a NUL in a value of a `where`, are refused by the repository and no longer reach the database. A value of a cursor that Postgres refuses is `InvalidRepositoryCursor` too, outside a transaction.
 - `aggregate`: `capabilities.aggregates` is `true`. One statement counts and adds up by group, by period of a time zone and by currency, with exact sums, on Postgres and SQLite (#663).

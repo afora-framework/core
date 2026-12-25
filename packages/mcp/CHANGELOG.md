@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.5 — 2026-12-25
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
