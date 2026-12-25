@@ -18,6 +18,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **`min`, `max` and plain groups compare a date-time as its stored text,** so two spellings of one instant are two values. Store date-times in UTC, as afora does. See [Aggregate](repositories.md#aggregate).
 - **`maxGroups` limits the answer, not what is read.** Narrow the `where` for that. See [Aggregate](repositories.md#aggregate).
 - **No standard use case or view gives an aggregate yet.** Declare a use case of your own with a step. See [Aggregates in a step](use-cases.md#aggregates-in-a-step).
+- **The length of an `in` and of an `or` is not limited by afora,** and a database refuses a statement with too many values or branches, as a 500. When the list comes from the caller, give its input a `max`, and give a `limit` that comes from the caller a `min` of 1. See [Repositories](repositories.md).
 - **A write over many rows needs a `limit`, 10,000 at most,** and past it nothing is written: it is not a page. See [Writes over many rows](repositories.md#writes-over-many-rows).
 - **A write over many rows makes no event and runs no `onDestroy`,** so an entity that has them is refused; write `onDestroy` as a method, since one given as a class field is not seen. Read with `findMany` and write each in a transaction. See [Writes over many rows](repositories.md#writes-over-many-rows).
 
