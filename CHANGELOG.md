@@ -10,6 +10,11 @@
 
 - `@afora/drizzle` on Postgres: a `findCursor` or `forEachPage` served by an index with an `orderBy` reads its page from the index. It sorted every row tied on the key, which for a key most rows lack is most of them. A cursor by a `Serial` id reads the primary key, where it sorted the table on each page. The rows and their order are the same (#500).
 
+### Real time
+
+- **`redisHub({ client })`, from `@afora/ws/redis`, reaches the sockets of every process** (experimental). It is a `WsHub` over the publish and subscribe of Redis, with the client you already use and no Redis library as a dependency. While Redis is away, sockets keep their topics and events reach those of their own process; when it returns, no subscription is lost. See [More than one process](docs/real-time.md#6-more-than-one-process) (#673).
+- **`hubContract`, from `@afora/ws/testing`, checks a `WsHub` of your own** (experimental). The README of `@afora/ws` has a hub over Bun's `server.publish` and one for a Durable Object, both checked with it (#673).
+
 ### Formulas
 
 - **A package exports formulas,** experimental (#654). An entity picks one from the catalog of the package in TypeScript, and an `afora.json` names it as it names a standard one, once the package is installed: `afora add`, `explain`, `eject`, `extract` and `afora_catalog` know it. What each formula is and requires is data in the `package.json` of the package, made by `formulaEntriesOf`, so nothing of the package runs to read it. `formulaOption` puts an option in a part without code, a catalog has `recordPlugins` and `useCasePlugins` by name, and `formulaContract` of `@afora/core/testing` checks a package, its data against its code included. `afora new package --kind formula` writes one that passes ([A package of formulas](docs/writing-a-package.md#a-package-of-formulas)).
