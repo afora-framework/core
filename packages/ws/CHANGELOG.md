@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `redisHub({ client })`, in the entry `@afora/ws/redis` (experimental): a hub that reaches the sockets of every process, over the publish and subscribe of Redis, with the client given by the application (#673).
+- `hubContract`, in the entry `@afora/ws/testing` (experimental): the test kit of a `WsHub`, passed by `wsHub()`, `redisHub()` and the recipes of the README for Bun's `server.publish` and a Durable Object (#673).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.4. See the [root CHANGELOG](../../CHANGELOG.md).

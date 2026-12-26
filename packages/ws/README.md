@@ -182,7 +182,223 @@ server.addEventListener("close", () => session.close());
 return new Response(null, { status: 101, webSocket: client });
 ```
 
-`wsHub()` keeps its subscribers in memory, so it reaches the sockets of one process or isolate. To reach every instance, implement `WsHub` (`subscribe`, `unsubscribe`, `size`, `publish`) over a broker: Bun's `ws.subscribe` and `server.publish`, Redis, or a Durable Object that holds the sockets.
+`wsHub()` keeps its subscribers in memory, so it reaches the sockets of one process or isolate. For more, use a hub of [More than one process](#more-than-one-process).
+
+## More than one process
+
+A hub is a `WsHub`: `subscribe`, `unsubscribe`, `size` (the sockets of this process) and `publish`. What follows is experimental.
+
+### Redis
+
+`redisHub({ client })`, from `@afora/ws/redis`, sends each event to the hubs of the other processes over the publish and subscribe of Redis. It takes the place of `wsHub()`, and nothing else changes:
+
+<!-- docs:code context
+import type { RedisHubClient } from "@afora/ws/redis";
+declare const client: RedisHubClient;
+-->
+```ts
+import { redisHub } from "@afora/ws/redis";
+
+export const hub = redisHub({ client });
+
+// publishers: { realtime: hub }, and endpoint.session(ws, { hub })
+```
+
+The package depends on no Redis library. `client` is two functions over the one you use, and over two connections, since one that subscribes usually takes no other command: `publish(channel, message)`, and `subscribe(channel, listener)`, which calls `listener(message)`. The hub calls `subscribe` again when it no longer hears the channel: open a new connection then, since one can stay open and carry nothing. Let the connection that publishes refuse a command while it is away, rather than queue it: what is queued goes out late, once the broker is back.
+
+**node-redis**
+
+<!-- docs:code skip: node-redis is not a dependency of this repository -->
+```ts
+import { createClient } from "redis";
+
+const publisher = createClient({ url, disableOfflineQueue: true });
+publisher.on("error", console.error); // without it, a lost connection ends the process
+void publisher.connect();
+let subscriber: ReturnType<typeof createClient> | undefined;
+
+export const client: RedisHubClient = {
+	publish: (channel, message) => publisher.publish(channel, message),
+	async subscribe(channel, listener) {
+		// Called again when the subscription was lost: use a new connection.
+		subscriber?.destroy();
+		const connection = createClient({ url });
+		subscriber = connection;
+		connection.on("error", console.error);
+		await connection.connect();
+		await connection.subscribe(channel, listener);
+	},
+};
+```
+
+**ioredis**, whose `subscribe` takes no listener: do not give the library itself as `client`
+
+<!-- docs:code skip: ioredis is not a dependency of this repository -->
+```ts
+import { Redis } from "ioredis";
+
+const publisher = new Redis(url, { enableOfflineQueue: false });
+publisher.on("error", console.error);
+let subscriber: Redis | undefined;
+
+export const client: RedisHubClient = {
+	publish: (channel, message) => publisher.publish(channel, message),
+	subscribe(channel, listener) {
+		// Called again when the subscription was lost: use a new connection.
+		subscriber?.disconnect();
+		subscriber = new Redis(url);
+		subscriber.on("error", console.error);
+		subscriber.on("message", (from, message) => {
+			if (from === channel) listener(message);
+		});
+		return subscriber.subscribe(channel);
+	},
+};
+```
+
+**Bun**, whose client neither subscribes again when it reconnects, nor reconnects for ever
+
+```ts
+import type { RedisHubClient } from "@afora/ws/redis";
+import { RedisClient } from "bun";
+
+export function bunRedis(url: string): RedisHubClient & { close(): void } {
+	const publisher = new RedisClient(url, { enableOfflineQueue: false });
+	let subscriber: RedisClient | undefined;
+	return {
+		async publish(channel, message) {
+			// After its retries, a RedisClient connects only when asked.
+			if (!publisher.connected) await publisher.connect();
+			return publisher.publish(channel, message);
+		},
+		async subscribe(channel, listener) {
+			// A RedisClient that connects again does not subscribe again: use a new one.
+			subscriber?.close();
+			subscriber = new RedisClient(url);
+			return subscriber.subscribe(channel, listener);
+		},
+		close() {
+			publisher.close();
+			subscriber?.close();
+		},
+	};
+}
+```
+
+| Option            | Meaning                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `client`          | The two functions above.                                                                                                                                     |
+| `channel`         | The channel the processes share, `"afora:hub"` by default. Applications, or environments, on one Redis need one each.                                        |
+| `maxMessageBytes` | The largest message sent to or read from the channel, in bytes. 1 MiB by default.                                                                            |
+| `checkMs`         | How often the hub checks that it hears the channel, by a message to itself. 5000 by default.                                                                 |
+| `onError`         | Told of each `HubSubscriptionLost` and `InvalidHubMessage`, which no caller sees. Give it your log: a client written wrong shows here as a subscription lost. |
+
+- **Delivery.** An event reaches the sockets of its own process at once, with no broker in between, and those of the others through it: once each.
+- **Order.** The events of a topic published by one process arrive everywhere in that order. Between two processes there is none: two events at the same moment may reach their sockets in either order. Publish over one connection, not a pool: an event that another of the same process overtakes on the way is lost to the other processes, though its `publish` settled.
+- **While the broker is away,** sockets stay open with their topics, and events reach the sockets of the process that published them. What the others missed is not sent again. `publish` rejects with `HubPublishFailed`, at most 2 seconds later: `publishEvents` logs it and the call goes on.
+- **When it returns,** the hub goes on, and subscribes again if its client did not. It finds that out within `checkMs` and a second.
+- **What must arrive** goes through the [outbox](../../docs/recipes/outbox.md), with the hub as its publisher: an event the broker did not take is tried again, and a hub that already had it leaves out the repeat. It reaches the sockets connected by then, so a client that was away itself still reads the current state when it returns.
+- **`hub.ready()`** settles once the hub hears the others. The first subscription starts the hub otherwise, and until it is connected an event of another process can be missed. `hub.close()` stops it; the connections are yours to close.
+- **Load.** Every process reads every event of the channel, and gives it to the sockets it has.
+- **Trust.** A message that is malformed or too large is left out. One that is well formed is delivered: whoever can publish to the channel can send an event to any socket, so keep the Redis to the application.
+
+### Bun's `server.publish`
+
+One process, with Bun keeping who follows what. It takes only the sockets of `Bun.serve`:
+
+```ts
+import type { WsHub } from "@afora/ws";
+import type { Server, ServerWebSocket } from "bun";
+
+export function bunHub<Data>(server: () => Server<Data>): WsHub {
+	return {
+		subscribe: (topic, socket) =>
+			(socket as ServerWebSocket<Data>).subscribe(topic),
+		unsubscribe: (topic, socket) =>
+			(socket as ServerWebSocket<Data>).unsubscribe(topic),
+		size: (topic) => server().subscriberCount(topic),
+		publish(topic, event) {
+			server().publish(topic, JSON.stringify({ topic, event }));
+		},
+	};
+}
+```
+
+### A Durable Object
+
+On Workers, a request cannot write to the socket of another, so one Durable Object holds the sockets, their sessions and a `wsHub()`. The application, wherever it runs, publishes to the object:
+
+<!-- docs:code skip: needs the types of Workers; packages/ws/tests/recipes/durable has it, checked and run on workerd -->
+```ts
+import { env } from "cloudflare:workers";
+import type { IEventPublisher } from "@afora/core";
+
+export const object = () => env.REALTIME.get(env.REALTIME.idFromName("hub"));
+
+/** Declared in `applicationOf({ publishers: { realtime } })`. */
+export const realtime: IEventPublisher = {
+	publish: (topic, event) => object().publish(topic, event),
+};
+```
+
+<!-- docs:code skip: needs the types of Workers; packages/ws/tests/recipes/durable has it, checked and run on workerd -->
+```ts
+import { DurableObject } from "cloudflare:workers";
+import type { PublishedEvent } from "@afora/core";
+import { wsHub } from "@afora/ws";
+import { App } from "./app";
+import { object } from "./realtime";
+
+const endpoint = App.outputs.Live.build();
+
+export class Realtime extends DurableObject {
+	readonly hub = wsHub();
+
+	override async fetch(request: Request) {
+		const values = { "x-user": request.headers.get("x-user") ?? undefined };
+		const { 0: client, 1: server } = new WebSocketPair();
+		server.accept();
+		const session = endpoint.session(server, { hub: this.hub, values });
+		server.addEventListener("message", (event) => session.message(event.data));
+		server.addEventListener("close", () => session.close());
+		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	publish(topic: string, event: PublishedEvent) {
+		this.hub.publish(topic, event);
+	}
+}
+
+export default { fetch: (request: Request) => object().fetch(request) };
+```
+
+One object serves a bounded number of sockets: to spread them, name an object per tenant or per document in place of `"hub"`. The object above keeps its sessions in memory, so it does not hibernate.
+
+### A hub of your own
+
+`hubContract`, from `@afora/ws/testing`, checks a hub: each event once and in order, unsubscribing, a socket that is gone, two hubs, and a broker that goes away and returns. `wsHub()`, `redisHub()` and the two recipes above pass it.
+
+<!-- docs:code context
+import { redisHub, type RedisHubClient } from "@afora/ws/redis";
+declare const client: () => RedisHubClient;
+-->
+```ts
+import { describe, it } from "bun:test"; // or vitest, or jest
+import { hubContract } from "@afora/ws/testing";
+
+hubContract(
+	{ describe, it },
+	{
+		name: "my hub",
+		processes: "many", // it reaches other processes: `peer` is the hub of one
+		create: () => ({
+			hub: redisHub({ client: client() }),
+			peer: redisHub({ client: client() }),
+		}),
+		// broker: { stop, start }, to check a lost connection
+	},
+);
+```
 
 ## Options
 
