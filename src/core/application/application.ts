@@ -233,6 +233,7 @@ import {
 	slotEntry,
 	slotsOf,
 } from "./providers";
+import { applicationQueuesOf, checkEventQueues } from "./queues";
 import { setStartedApplication, startedApplication } from "./registry";
 import {
 	type ApplicationSchedules,
@@ -2521,7 +2522,14 @@ export function applicationOf<
 		extended,
 		useCases: registry.useCases.values(),
 		commands: registry.commands.values(),
+		test: test !== undefined,
 	});
+	checkEventQueues(
+		jobs.settings,
+		[...registry.commands.values()].map(({ value }) => value as AnyCommand),
+		subscriptions?.list ?? [],
+		(reason) => invalid(name, reason),
+	);
 	checkTeamJobs(registry.useCases.values(), jobs.jobs, (reason) => {
 		throw new InvalidApplicationDeclaration({
 			source: name,
@@ -2770,6 +2778,7 @@ export function applicationOf<
 			: jobRunnerOf({
 					source: name,
 					jobs: jobs.jobs,
+					queues: jobs.settings,
 					repository: boundByState.get(delivery.state) as DeliveryRepository,
 					runtime,
 					boundUseCase: (useCase) =>
@@ -3044,6 +3053,16 @@ export function applicationOf<
 					isStopping: () => stops > 0 && (holding > 0 || !started),
 					checkReady: () => checkFormulaDeclarations(name, formulaParts),
 				});
+	const queues = applicationQueuesOf({
+		source: name,
+		queues: jobs.settings,
+		runOf: runner?.runOf ?? (() => undefined),
+		logger,
+		tracer,
+		runtime,
+		isStopping: () => stops > 0 && (holding > 0 || !started),
+		checkReady: () => checkFormulaDeclarations(name, formulaParts),
+	});
 	const context: ApplicationContext = Object.freeze({
 		name,
 		env(environment: AnyEnvironment) {
@@ -3199,7 +3218,9 @@ export function applicationOf<
 			let settings: NonNullable<typeof log>["settings"];
 			try {
 				// First, while the providers it marks its deliveries in are open.
-				if (delivery !== undefined) await deliveries.stop();
+				if (delivery !== undefined) {
+					await Promise.all([queues.stop(), deliveries.stop()]);
+				}
 				started = false;
 				if (wasStarting) await wasStarting.catch(() => undefined);
 				closes = letGo();
@@ -3225,6 +3246,7 @@ export function applicationOf<
 		logger: logger ?? silentLogger,
 		context,
 		deliveries,
+		queues,
 		jobs: runner?.handles ?? Object.freeze({}),
 		schedules: scheduler?.handles ?? Object.freeze({}),
 		...(logger ? { [ApplicationLoggerKey]: logger } : {}),

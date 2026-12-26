@@ -16,6 +16,7 @@ import {
 	type JobHandle,
 } from "../delivery/job";
 import { storedJsonOf } from "../delivery/payload";
+import { isQueueBackend } from "../delivery/queue";
 import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
 import type {
 	DeliveryRepository,
@@ -60,6 +61,17 @@ import {
 	UnregisteredUseCaseDependency,
 } from "./exceptions";
 import type { ApplicationDelivery } from "./outbox";
+import {
+	type ApplicationQueuesSettings,
+	backendOf,
+	checkSend,
+	describedQueue,
+	enqueueStepProblem,
+	queuedJobProblem,
+	relayTargetOf,
+	sendJob,
+	testQueueOf,
+} from "./queues";
 import type {
 	JobDescription,
 	JobSettings,
@@ -129,9 +141,10 @@ function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
 /** Whether `queue` is the settings of a queue. */
 function isQueue(queue: unknown): queue is QueueSettings {
 	if (!isObject(queue)) return false;
-	const { concurrency, ...others } = queue;
+	const { concurrency, backend, ...others } = queue;
 	return (
 		Object.keys(others).length === 0 &&
+		(backend === undefined || isQueueBackend(backend)) &&
 		(concurrency === undefined ||
 			(Number.isSafeInteger(concurrency) && (concurrency as number) > 0))
 	);
@@ -172,6 +185,8 @@ interface JobsSource {
 	readonly extended: readonly object[];
 	readonly useCases: Iterable<Registered>;
 	readonly commands: Iterable<Registered>;
+	/** Whether the application is one of a test: its queues are in memory. */
+	readonly test: boolean;
 }
 
 /**
@@ -182,6 +197,8 @@ interface JobsSource {
  */
 export function jobsOf(given: JobsSource): ApplicationJobs {
 	const { source, delivery, extended } = given;
+	const kept = (settings: QueueSettings): QueueSettings =>
+		given.test ? testQueueOf(settings) : settings;
 	const invalid = (reason: string): never => {
 		throw new InvalidApplicationDeclaration({ source, details: { reason } });
 	};
@@ -217,7 +234,7 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 	for (const application of extended) {
 		const inherited = jobSettings.get(application);
 		for (const [name, queue] of inherited?.queues ?? []) {
-			queues.set(name, queue);
+			queues.set(name, { ...queue, settings: kept(queue.settings) });
 		}
 		for (const job of inherited?.jobs.values() ?? []) {
 			addJob(job);
@@ -245,7 +262,7 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 			if (name === "") invalid("Expected `queues` to have no empty name.");
 			if (!isQueue(queue)) {
 				return invalid(
-					`Expected queues.${name} to be { concurrency? }, a whole number of at least 1.`,
+					`Expected queues.${name} to be { concurrency?, backend? }: a whole number of at least 1, and a backend made by queueBackendOf.`,
 				);
 			}
 			const other =
@@ -257,7 +274,10 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 					`The queue "${name}" is declared in \`queues\` and in \`delivery.queues\` with another concurrency: keep one.`,
 				);
 			}
-			queues.set(name, { from: source, settings: Object.freeze({ ...queue }) });
+			queues.set(name, {
+				from: source,
+				settings: kept(Object.freeze({ ...queue })),
+			});
 		}
 	}
 	const top = Object.fromEntries(
@@ -270,6 +290,13 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 			: delivery.from === source
 				? { ...waited, ...top, ...delivery.queues }
 				: { ...waited, ...delivery.queues, ...top };
+	for (const name of Object.keys(delivery?.queues ?? {})) {
+		if (delivery?.from === source && backendOf(top, name) !== undefined) {
+			invalid(
+				`The queue "${name}" has a backend in \`queues\`, and \`delivery.queues\` tunes those of the database: take it out of there.`,
+			);
+		}
+	}
 
 	const declare = (name: string, value: unknown): Job => {
 		const at = `jobs.${name}`;
@@ -520,7 +547,15 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 		for (const [name, value] of declared) addJob(declare(name, value));
 	}
 
-	for (const [name, useCase] of useCases) checkUse(source, name, useCase, jobs);
+	// Inherited ones too: this application may have given their queue a backend.
+	for (const [name, job] of jobs) {
+		const backend = backendOf(settings, job.queue);
+		const problem = backend && queuedJobProblem(name, job, backend);
+		if (problem !== undefined) invalid(problem);
+	}
+	for (const [name, useCase] of useCases) {
+		checkUse(source, name, useCase, jobs, settings);
+	}
 	return { jobs, queues, settings };
 }
 
@@ -590,19 +625,26 @@ export function jobInputIssuesOf(
 	return parsed.issues ?? contextIssuesOf(job, contextFor(job, parsed.value));
 }
 
-/** The steps of `UseCase` that enqueue, with where they are. */
-function enqueueStepsOf(UseCase: unknown): (readonly [string, string])[] {
+/** The steps of `UseCase` that enqueue, with where they are and the job of each. */
+function enqueueStepsOf(
+	UseCase: unknown,
+): (readonly [string, string, Readonly<Record<string, unknown>>])[] {
 	return everyStep(interpretedStepsOf(UseCase) ?? [])
 		.filter(([, step]) => Object.hasOwn(step, "enqueue"))
-		.map(([position, step]) => [position.join("/"), step.enqueue as string]);
+		.map(([position, step]) => [
+			position.join("/"),
+			step.enqueue as string,
+			step,
+		]);
 }
 
-/** Refuses a use case that enqueues a job which is not in `jobs`, or runs another use case. */
+/** Refuses a use case that enqueues a job which is not in `jobs`, runs another use case, or waits in a queue whose backend cannot do what a step asks. */
 function checkUse(
 	source: string,
 	name: string,
 	UseCase: AnyUseCaseClass,
 	jobs: ReadonlyMap<string, Job>,
+	queues: Readonly<Record<string, QueueSettings>>,
 ): void {
 	for (const [key, dependency] of Object.entries(UseCase.dependencies)) {
 		if (!isJobReference(dependency)) continue;
@@ -625,8 +667,19 @@ function checkUse(
 			});
 		}
 	}
-	for (const [position, job] of enqueueStepsOf(UseCase)) {
-		if (jobs.has(job)) continue;
+	for (const [position, job, step] of enqueueStepsOf(UseCase)) {
+		const found = jobs.get(job);
+		if (found !== undefined) {
+			const backend = backendOf(queues, found.queue);
+			const reason = backend && enqueueStepProblem(job, step, backend);
+			if (reason === undefined) continue;
+			throw new InvalidApplicationDeclaration({
+				source,
+				details: {
+					reason: `Step ${position} of use case "${name}": ${reason}`,
+				},
+			});
+		}
 		throw new UnregisteredApplicationReference({
 			source,
 			details: {
@@ -667,7 +720,7 @@ export function jobsDescriptionOf({ jobs, queues }: ApplicationJobs): {
 					queues: Object.fromEntries(
 						[...queues].map(([name, { from, settings }]) => [
 							name,
-							{ from, ...settings },
+							{ from, ...describedQueue(settings) },
 						]),
 					),
 				}),
@@ -761,14 +814,18 @@ export interface JobRunner {
 	 * throws `InvalidUseCaseInput` otherwise.
 	 */
 	readonly payloadOf: (name: string, input: unknown) => JsonValue;
-	/** What runs the deliveries of the job `name`. */
+	/** What runs the deliveries of the job `name`, or sends them to the backend of its queue. */
 	readonly targetOf: (name: string) => DeliveryTarget | undefined;
+	/** What runs a message of `queue` for the job `name`; `undefined` when that is not a job of the queue. */
+	readonly runOf: ApplicationQueuesSettings["runOf"];
 }
 
 /** What `jobRunnerOf` takes. */
 interface JobRunnerSettings {
 	readonly source: string;
 	readonly jobs: ReadonlyMap<string, Job>;
+	/** The settings of its queues. */
+	readonly queues: Readonly<Record<string, QueueSettings>>;
 	/** The repository of `delivery`, as the application bound it. */
 	readonly repository: DeliveryRepository;
 	readonly runtime: RuntimeServices | undefined;
@@ -777,9 +834,9 @@ interface JobRunnerSettings {
 	readonly boundCommand: (command: AnyCommand) => AnyCommand;
 }
 
-/** Stores and runs the jobs of an application. */
+/** Stores, sends and runs the jobs of an application. */
 export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
-	const { source, jobs, repository, runtime } = settings;
+	const { source, jobs, queues, repository, runtime } = settings;
 	const fail = (reason: string): never => {
 		throw new InvalidDeliveryRequest({ source, details: { reason } });
 	};
@@ -812,12 +869,32 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 		return payload;
 	};
 
+	const inRuntime = <Value>(run: () => Value): Value =>
+		runtime === undefined ? run() : withApplicationRuntime(runtime, run);
+
 	const store = async (
 		job: Job,
 		payload: JsonValue,
 		{ dueAt, key }: { readonly dueAt?: string; readonly key?: string },
 		scope: ExecutionScope | undefined,
+		/** A tick of a schedule: always stored, as its key keeps it to one. */
+		ticks = false,
 	): Promise<DeliveryReceipt> => {
+		const backend = backendOf(queues, job.queue);
+		if (backend !== undefined) {
+			const { name, queue } = job;
+			const asked = {
+				...(dueAt === undefined ? {} : { dueAt }),
+				...(key === undefined || ticks ? {} : { key }),
+			};
+			checkSend(name, payload, asked, backend, fail);
+			// In a transaction it is stored with what the call writes, and the
+			// engine sends it after the commit.
+			if (!ticks && !(scope !== undefined && scope.providers.size > 0)) {
+				const sent = { job: name, queue, input: payload, ...asked };
+				return inRuntime(() => sendJob(sent, backend, repository, scope?.span));
+			}
+		}
 		const [receipt] = await deliveryWriterOf(repository, scope).write([
 			{
 				kind: "job",
@@ -841,9 +918,6 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 			scope,
 		);
 	};
-	const inRuntime = <Value>(run: () => Value): Value =>
-		runtime === undefined ? run() : withApplicationRuntime(runtime, run);
-
 	const run = async (
 		job: Job,
 		payload: JsonValue,
@@ -905,18 +979,27 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 				payloadOf(job, input),
 				{ key, ...(dueAt === undefined ? {} : { dueAt }) },
 				undefined,
+				true,
 			);
 		},
 		payloadOf: (name, input) => payloadOf(jobOf(name), input),
 		targetOf: (name) => {
 			const job = jobs.get(name);
-			return job === undefined
-				? undefined
+			if (job === undefined) return undefined;
+			const backend = backendOf(queues, job.queue);
+			return backend !== undefined
+				? relayTargetOf(name, backend)
 				: {
 						...job.attempts,
 						handle: ({ id, attempt, payload }, span) =>
 							run(job, payload, Object.freeze({ id, attempt }), span),
 					};
+		},
+		runOf: (queue, name) => {
+			const job = jobs.get(name);
+			return job === undefined || job.queue !== queue
+				? undefined
+				: (input, delivery, span) => run(job, input, delivery, span);
 		},
 	};
 }
