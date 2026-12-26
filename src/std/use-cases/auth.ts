@@ -7,6 +7,7 @@ import {
 	VERSION_CLAIM,
 } from "../../core/auth/jwt";
 import { fieldOf } from "../../core/blueprint/callable";
+import { isUndated } from "../../core/entity/abstract-entity";
 import { Exception } from "../../core/exception/exception";
 import type { JsonValue } from "../../core/json";
 import { coerceTextValues } from "../../core/output/coerce";
@@ -321,8 +322,13 @@ interface SessionsRepository {
 
 /** The claim of a refresh token that says when its account was created, in ms: an id alone does not tell it from a later account. */
 const SINCE_CLAIM = "since";
-const createdOf = (account: Readonly<Record<string, unknown>>): number =>
-	new Date(account.createdAt as string).getTime();
+/** When the store says `account` was created, in ms; `undefined` when it does not. */
+const createdOf = (
+	account: Readonly<Record<string, unknown>>,
+): number | undefined =>
+	isUndated(account)
+		? undefined
+		: new Date(account.createdAt as string).getTime();
 /** What a verified refresh token says: its subject and its claims. */
 interface RefreshCaller {
 	readonly subject: unknown;
@@ -700,6 +706,7 @@ function tokensOf(
 					}
 				: {}),
 		};
+		const created = createdOf(entity);
 		return {
 			token: await jwt.sign(subject),
 			...(refresh
@@ -708,7 +715,7 @@ function tokensOf(
 							{
 								subject: subject.subject,
 								claims: {
-									[SINCE_CLAIM]: createdOf(entity),
+									...(created === undefined ? {} : { [SINCE_CLAIM]: created }),
 									...(version
 										? { [VERSION_CLAIM]: entity[version.key] as number }
 										: {}),
@@ -1127,7 +1134,9 @@ function isSameTime(one: number, other: number): boolean {
 /**
  * `found`, when it is live and the account `caller` was given its refresh
  * token for, not a later one with the same id. A token issued before it said
- * so is of no account created after it.
+ * so is of no account created after it. An account stored without a
+ * `createdAt` cannot be told from a later one, so its tokens say nothing and
+ * are not compared.
  */
 const liveCallerOf = (
 	found: Readonly<Record<string, unknown>> | undefined,
@@ -1139,8 +1148,8 @@ const liveCallerOf = (
 	const since = claims?.[SINCE_CLAIM];
 	const theirs =
 		typeof since === "number"
-			? isSameTime(created, since)
-			: created < (issuedAt + ISSUED_BEFORE) * 1000;
+			? created !== undefined && isSameTime(created, since)
+			: created === undefined || created < (issuedAt + ISSUED_BEFORE) * 1000;
 	return theirs ? live : undefined;
 };
 
