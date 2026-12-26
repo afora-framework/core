@@ -137,6 +137,9 @@ export {
 	sameValue,
 	selectRows,
 } from "./core/repository/query";
+// For providers that search words (`capabilities.search`), which keep and look
+// for those `searchWordsOf` gives.
+export { searchWordsOf } from "./core/repository/search";
 export {
 	type SequenceCounter,
 	sequenceCounterOf,
@@ -183,6 +186,7 @@ export type {
 	SchemaLockField,
 	SchemaPlan,
 } from "./core/repository/types/schema.interface";
+export type { ProviderSearch } from "./core/repository/types/search.interface";
 export { Demo } from "./core/symbols/demo";
 export { Kind } from "./core/symbols/kind";
 export {

@@ -227,7 +227,7 @@ describe("declared indexes", () => {
 			null,
 		]) {
 			expect(reason(declare({ a: value }))).toBe(
-				'Expected the index "a" to be { where: [keys], orderBy?: key } or { where: [keys], startsWith: key }.',
+				'Expected the index "a" to be { where: [keys], orderBy?: key } or { where: [keys], startsWith: key }, or { where: [], search: [keys], language? }.',
 			);
 		}
 		expect(reason(declare([]))).toBe(
