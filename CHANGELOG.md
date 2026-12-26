@@ -2,7 +2,15 @@
 
 ## Unreleased
 
-### Added
+### What behaves differently from beta 5
+
+- **On Postgres, `drizzle-kit generate` writes a new index for one whose `orderBy` is the `id`,** in a table of `drizzleTableOf` made by 27.2.0-beta.5 or earlier: the old one is dropped and `("team", "id" COLLATE "C")` created under the same name. Until then a read in the order of that index sorts what it matches. Over a table made by 27.1 or earlier it writes one for every index with an `orderBy`, as since beta 1. `app.migrate` leaves them all as they are. To change them without blocking writes, follow [the steps](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres) (#500).
+
+### Repositories
+
+- `@afora/drizzle` on Postgres: a `findCursor` or `forEachPage` served by an index with an `orderBy` reads its page from the index. It sorted every row tied on the key, which for a key most rows lack is most of them. A cursor by a `Serial` id reads the primary key, where it sorted the table on each page. The rows and their order are the same (#500).
+
+### Formulas
 
 - **A package exports formulas,** experimental (#654). An entity picks one from the catalog of the package in TypeScript, and an `afora.json` names it as it names a standard one, once the package is installed: `afora add`, `explain`, `eject`, `extract` and `afora_catalog` know it. What each formula is and requires is data in the `package.json` of the package, made by `formulaEntriesOf`, so nothing of the package runs to read it. `formulaOption` puts an option in a part without code, a catalog has `recordPlugins` and `useCasePlugins` by name, and `formulaContract` of `@afora/core/testing` checks a package, its data against its code included. `afora new package --kind formula` writes one that passes ([A package of formulas](docs/writing-a-package.md#a-package-of-formulas)).
 
