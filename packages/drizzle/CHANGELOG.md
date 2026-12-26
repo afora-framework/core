@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Postgres: an order by the `id`, which every cursor ends with, is sent without `NULLS FIRST` or `NULLS LAST`, so an index with an `orderBy`, or the primary key of a `Serial` id, serves a cursor with no sort ascending, and descending when the `id` is descending too. The rows and their order are the same (#500).
+- Postgres: the index `drizzleTableOf` declares for an `orderBy` that is the `id` has no `NULLS FIRST`. `drizzle-kit generate` writes the change for an existing table, and `app.migrate` leaves the index as it is: see [An index with an `orderBy` on Postgres](README.md#an-index-with-an-orderby-on-postgres), which now says what such an index serves (#500).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 - A cursor with a value of another type than its key, and a NUL in a value of a `where`, are refused by the repository and no longer reach the database. A value of a cursor that Postgres refuses is `InvalidRepositoryCursor` too, outside a transaction.
