@@ -1,4 +1,5 @@
 /** A catalog as a package exports one, for the tests of formulas of a package. */
+import { currentTime } from "../../core/clock";
 import { formulaCatalogOf, formulaOf, formulaOption } from "../../experimental";
 import {
 	blueprintBuilderOf,
@@ -21,7 +22,7 @@ const Reviewable = recordPluginOf(
 		{ change: ["stars"] },
 	) {
 		review(): this {
-			return this.set("reviewedAt", new Date().toISOString());
+			return this.set("reviewedAt", new Date(currentTime()).toISOString());
 		}
 	},
 );

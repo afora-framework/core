@@ -376,7 +376,7 @@ function assertNoCollision(
 }
 
 /** The file of a template that is the `"afora"` field of its package.json, where a name is not all there is to say. */
-const AFORA_FIELD = "_afora.json";
+const AFORA_FIELD = "_catalog.json";
 
 /** Template files whose name changes in the package (npm drops a .gitignore from a tarball). */
 const RENAMED: Readonly<Record<string, string>> = { _gitignore: ".gitignore" };

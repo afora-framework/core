@@ -12,7 +12,7 @@ import { PACKAGE_TEMPLATES_DIR } from "../src/scaffold";
 import { AforaTemplateFormulas } from "../templates/formula/src/index";
 
 const { formulas } = JSON.parse(
-	readFileSync(join(PACKAGE_TEMPLATES_DIR, "formula/_afora.json"), "utf8"),
+	readFileSync(join(PACKAGE_TEMPLATES_DIR, "formula/_catalog.json"), "utf8"),
 );
 
 describe("the formula template (#654)", () => {
