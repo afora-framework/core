@@ -11,14 +11,14 @@
 		"test": "bun test"
 	},
 	"dependencies": {
-		"@afora/core": "27.1.0-rc.3",
-		"@afora/hono": "27.1.0-rc.3",
+		"@afora/core": "27.1.0-rc.4",
+		"@afora/hono": "27.1.0-rc.4",
 		"hono": "^4.13.23",
 		"typebox": "^1.4.7"
 	},
 	"devDependencies": {
-		"@afora/cli": "27.1.0-rc.3",
-		"@afora/codegen": "27.1.0-rc.3",
+		"@afora/cli": "27.1.0-rc.4",
+		"@afora/codegen": "27.1.0-rc.4",
 		"@types/bun": "^1.4.5"
 	}
 }

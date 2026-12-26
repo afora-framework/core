@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-rc.4 — 2026-12-26
 
 - Postgres: calls of `increment` with `create` that make the same row at once are all counted when the entity has another unique key too. A row that is there takes one statement, as before; for a new one, an insert is tried before the upsert. A table with a `DEFERRABLE` unique constraint takes no new row this way.
 
