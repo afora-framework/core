@@ -81,7 +81,7 @@ describe("searchable", () => {
 	});
 
 	test("a row of another tenant, a deleted or expired one and a sensitive value never reach a result (#662)", async () => {
-		const { Posts, Blog, provider } = blogOf();
+		const { Blog, provider } = blogOf();
 		const at = (tenantId: string) => ({ context: { tenantId } });
 		const run = (
 			name: "create" | "search" | "delete",

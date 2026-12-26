@@ -1,6 +1,9 @@
 import type { IEventPublisher, PublishedEvent } from "@afora/core";
 
-/** What the sink sends messages through: a WebSocket of any runtime has `send`. */
+/**
+ * What a hub sends the events of a topic to, as text: a WebSocket of any
+ * runtime has `send`, and so can anything else that follows a topic.
+ */
 export interface WsSocket {
 	send(text: string): void;
 }
@@ -13,7 +16,7 @@ export interface WsSocket {
 export interface WsHub extends IEventPublisher {
 	subscribe(topic: string, socket: WsSocket): void;
 	unsubscribe(topic: string, socket: WsSocket): void;
-	/** How many sockets are subscribed to `topic`. */
+	/** How many sockets of this process are subscribed to `topic`. */
 	size(topic: string): number;
 }
 
@@ -21,8 +24,9 @@ export interface WsHub extends IEventPublisher {
  * A hub in memory: it reaches the sockets of this process (or Workers
  * isolate) only. `publish` sends `{ topic, event }` as JSON to each socket
  * subscribed to the topic, and drops a socket whose `send` throws; it never
- * throws itself. To reach the sockets of other instances, implement `WsHub`
- * over a broker (Redis, a Durable Object, Bun's `server.publish`).
+ * throws itself. To reach the sockets of other processes, use `redisHub` of
+ * `@afora/ws/redis`, or a `WsHub` of your own, checked with `hubContract` of
+ * `@afora/ws/testing`.
  */
 export function wsHub(): WsHub {
 	const topics = new Map<string, Set<WsSocket>>();

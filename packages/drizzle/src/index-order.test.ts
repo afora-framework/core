@@ -251,7 +251,7 @@ for (const [on, open] of Object.entries(stores)) {
 			expect(await plan()).not.toContain("Sort");
 			await Rows.findCursor({ limit: 20, after: first.next as string });
 			const read = await plan();
-			expect(read).toMatch(/_by_team|_pkey/);
+			expect(read).toMatch(/_by_team/);
 			expect(read).toContain("Index Cond");
 			expect(read).not.toContain("Sort");
 		});

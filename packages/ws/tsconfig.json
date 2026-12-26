@@ -4,7 +4,10 @@
 		"paths": {
 			"@afora/core": ["../../src/index.ts"],
 			"@afora/core/adapters": ["../../src/adapters.ts"],
-			"@afora/core/experimental": ["../../src/experimental.ts"]
+			"@afora/core/experimental": ["../../src/experimental.ts"],
+			"@afora/ws": ["./src/index.ts"],
+			"@afora/ws/redis": ["./src/redis.ts"],
+			"@afora/ws/testing": ["./src/testing.ts"]
 		}
 	},
 	"include": ["src", "scripts", "tests"],
