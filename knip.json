@@ -44,7 +44,15 @@
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
 		"packages/ws": {
-			"entry": ["src/index.ts", "tests/**/*.test.ts"],
+			"entry": [
+				"src/index.ts",
+				"src/redis.ts",
+				"src/testing.ts",
+				"tests/**/*.test.ts",
+				"tests/publisher-process.ts",
+				"tests/recipes/durable/worker.ts",
+				"tests/workerd/worker.ts"
+			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"],
 			"ignoreDependencies": ["@hono/bun", "hono"]
 		},

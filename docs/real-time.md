@@ -165,7 +165,30 @@ A session holds at most 1000 topics: past that, a new subscription is a 403 `WsT
 
 ## 6. More than one process
 
-`wsHub()` keeps its subscribers in memory, so it reaches the sockets of one process or isolate. To reach every instance behind a load balancer, implement `WsHub` (`subscribe`, `unsubscribe`, `size`, `publish`) over a broker: Bun's `server.publish`, Redis, or a Durable Object that holds the sockets. The command and the sink do not change.
+`wsHub()` keeps its subscribers in memory, so it reaches the sockets of one process. Behind a load balancer, the client that follows a task may be on another instance than the one that changes it. `redisHub` (experimental) takes its place, and the command and the sink do not change:
+
+<!-- docs:code context
+import type { RedisHubClient } from "@afora/ws/redis";
+declare const client: RedisHubClient;
+-->
+```ts
+import { redisHub } from "@afora/ws/redis";
+
+const hub = redisHub({ client }); // instead of wsHub()
+```
+
+`client` is two functions, `publish` and `subscribe`, over the Redis library you already use: the [package README](../packages/ws/README.md#redis) has them for node-redis, ioredis and Bun, with the options.
+
+An event reaches the sockets of its own process at once, and those of the others through Redis, once each. The events of a topic published by one process arrive in that order everywhere; between two processes there is no order.
+
+**When Redis is away,** no socket is closed and no topic is lost. Events still reach the sockets of the process that published them, and the call that raised them succeeds, with the failure in the log. The sockets of the other processes miss those events, and they are not sent again when Redis returns. So:
+
+- a client that shows a state should read it again now and then, and when it reconnects;
+- an event that must reach the other processes goes through the [outbox](recipes/outbox.md): declare `outboxEvents` in place of `publishEvents`, with the same hub as its publisher, and what Redis did not take is tried again.
+
+Keep that Redis to the application: whoever can publish to its channel can send an event to any socket.
+
+For Bun's `server.publish`, and for a Durable Object that holds the sockets, the README has [a hub of each](../packages/ws/README.md#buns-serverpublish). For another broker, write a `WsHub` and check it with `hubContract` from `@afora/ws/testing`.
 
 ## 7. Testing it
 
