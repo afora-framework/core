@@ -839,7 +839,7 @@ function providerOver(
 									),
 								),
 							);
-				if (options.create === undefined) {
+				const increased = async () => {
 					const [updated] = (await write(context, mapping, () =>
 						exec
 							.update(mapping.table)
@@ -847,11 +847,31 @@ function providerOver(
 							.where(and(isRow(idColumn, id), alive, fresh))
 							.returning(mapping.selection),
 					)) as Record<string, unknown>[];
-					if (!updated) throw notFound(context, id);
-					return dataFromRow(updated);
+					return updated && dataFromRow(updated);
+				};
+				if (options.create === undefined) {
+					const updated = await increased();
+					if (updated) return updated;
+					throw notFound(context, id);
+				}
+				const row = dataOf(mapping, { ...options.create, id });
+				if (mapping.postgres && context.unique.some((key) => key !== "id")) {
+					// `ON CONFLICT (id)` does not cover the other unique indexes, where
+					// a call that creates the same row at once may be met first. A row
+					// that is there takes one statement; for one that is not, the
+					// insert waits for that call, and leaves its row to the upsert.
+					const updated = await increased();
+					if (updated) return updated;
+					const [inserted] = (await write(context, mapping, () =>
+						exec
+							.insert(mapping.table)
+							.values(row)
+							.onConflictDoNothing()
+							.returning(mapping.selection),
+					)) as Record<string, unknown>[];
+					if (inserted) return dataFromRow(inserted);
 				}
 				// One statement: inserted, or incremented when a row holds the id.
-				const row = dataOf(mapping, { ...options.create, id });
 				const [stored] = (await write(context, mapping, () =>
 					exec
 						.insert(mapping.table)
