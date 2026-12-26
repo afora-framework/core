@@ -2,6 +2,7 @@ import { blueprintBuilderOf } from "../../core/blueprint/blueprint";
 import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
 import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
+import { isEncryptedKey } from "../../core/entity/encrypted";
 import { isDeclaredException } from "../../core/exception/exception";
 import { hasPlugin } from "../../core/record/plugin";
 import { assertVersion } from "../../core/repository/current";
@@ -343,6 +344,16 @@ export function ownerOf(
 		field: plan.field,
 		reference: `$item.${plan.key}`,
 	};
+}
+
+/** Refuses the key of `plan`, which `use` matches or orders by in the store, when it is encrypted. */
+export function assertReadable(
+	target: UseCaseTargetInfo,
+	key: string,
+	use: string,
+): void {
+	if (!isEncryptedKey(target.entity, key)) return;
+	target.unavailable(`${use} "${key}" is encrypted: the store cannot read it`);
 }
 
 /** The context blueprint an owner needs, if there is one. */

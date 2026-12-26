@@ -743,6 +743,8 @@ An email address of up to 254 characters, trimmed and lowercased.
 
 What `entityBuilderOf` returns: `entityOf`, declaring entities with the
 identity it was given, whose `options.plugins` picks from `Context`.
+`PluginKey` is the keys of those plugins, for `encrypted`: written out, it
+spares the type check of every entity from reading them all.
 
 ### EntityBuilderSettings
 

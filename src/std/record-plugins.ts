@@ -519,6 +519,51 @@ export interface StdPlugins {
 }
 
 /**
+ * The keys the standard plugins add, for `encrypted` of an entity: written by
+ * hand, as computing them would cost the type check of every entity.
+ */
+export type StdPluginKey =
+	| "publishedAt"
+	| "archivedAt"
+	| "tags"
+	| "ownerId"
+	| "email"
+	| "password"
+	| "emailVerifiedAt"
+	| "subject"
+	| "generation"
+	| "label"
+	| "address"
+	| "digest"
+	| "browser"
+	| "requestedAt"
+	| "expiresAt"
+	| "uses"
+	| "purpose"
+	| "slot"
+	| "seal"
+	| "secret"
+	| "pending"
+	| "pendingSeal"
+	| "pendingUntil"
+	| "step"
+	| "recovery"
+	| "challenge"
+	| "challengeSeal"
+	| "challengeUntil"
+	| "confirmedAt"
+	| "teamId"
+	| "memberId"
+	| "role"
+	| "membership"
+	| "invitedBy"
+	| "invitation"
+	| "prefix"
+	| "scopes"
+	| "createdBy"
+	| "revokedAt";
+
+/**
  * The standard plugins, by name, for `options.plugins` to pick from, as
  * `(ctx) => [ctx.publishable, ctx.taggable]`, and to resolve their
  * descriptors.

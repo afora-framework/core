@@ -85,6 +85,32 @@ describe("aesGcmCipher", () => {
 		messageOf(() => aesGcmCipher(undefined as never));
 	});
 
+	test("does not show a key given where its id goes (#197)", () => {
+		const secret = Buffer.from(new Uint8Array(32).fill(9)).toString(
+			"base64url",
+		);
+		const told: string[] = [];
+		const tell = (run: () => unknown) => {
+			try {
+				run();
+			} catch (error) {
+				told.push(`${(error as Error).message} ${JSON.stringify(error)}`);
+			}
+		};
+		tell(() => aesGcmCipher({ keys: { [secret]: "a" }, current: "a" }));
+		for (const text of [
+			`${secret}:2027a`,
+			`${secret}:${secret},${secret}:2027a`,
+		]) {
+			process.env[KEYS_VARIABLE] = text;
+			tell(() => currentCipher());
+		}
+		delete process.env[KEYS_VARIABLE];
+		expect(told).toHaveLength(3);
+		expect(told.join()).not.toContain(secret);
+		expect(told[1]).toContain("key 1 must be 32 bytes");
+	});
+
 	test("takes a key in base64url, padded or not (#197)", () => {
 		const bytes = Buffer.from(new Uint8Array(32).fill(0xfb));
 		for (const key of [

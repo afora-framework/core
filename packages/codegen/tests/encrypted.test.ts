@@ -270,6 +270,67 @@ describe("encrypted in a spec", () => {
 		).toEqual([]);
 	});
 
+	test("refuses a standard use case that matches or orders by one (#197)", () => {
+		const generic = (name: string, options: object) =>
+			codes(
+				edit((copy) => {
+					copy.entities.Patient.fields.ownerId = "id";
+					copy.entities.Patient.encrypted.push("ownerId");
+					copy.repositories.Patients.actions.push(
+						"exists",
+						"restore",
+						"delete",
+					);
+					copy.repositories.Patients.deletion = "soft";
+					copy.useCases = {
+						Use: { generic: name, repository: "Patients", options },
+					};
+				}),
+			);
+		const owner = { context: "userId" };
+		expect(generic("list", { owner })).toEqual([
+			"invalid_generic_option@useCases.Use.options.owner",
+		]);
+		expect(generic("restore", { owner })).toEqual([
+			"invalid_generic_option@useCases.Use.options.owner",
+		]);
+		expect(
+			generic("list", { orderBy: [{ key: "document", direction: "asc" }] }),
+		).toEqual(["invalid_generic_option@useCases.Use.options.orderBy"]);
+		expect(generic("get", { owner })).toEqual([]);
+	});
+
+	test("refuses a copy of a key of an entity it holds (#197)", () => {
+		const visit = (options: object) =>
+			codes(
+				edit((copy) => {
+					copy.entities.Visit = {
+						fields: { patient: "Patient", copy: "text" },
+						derive: { copy: "patient.document" },
+						...options,
+					};
+				}),
+			);
+		expect(visit({ sensitive: ["copy"] })).toEqual([
+			"invalid_encrypted@entities.Visit.derive.copy",
+		]);
+		expect(visit({ encrypted: ["copy"] })).toEqual([]);
+		expect(
+			codes(
+				edit((copy) => {
+					copy.records = {
+						Summary: {
+							fields: { patient: "Patient", copy: "text" },
+							sensitive: ["copy"],
+							derive: { copy: "patient.document" },
+						},
+					};
+					copy.entities.Visit = { fields: { all: "Summary[]" } };
+				}),
+			),
+		).toEqual(["invalid_encrypted@entities.Visit.fields.all"]);
+	});
+
 	test("is masked wherever a sensitive key is (#197)", () => {
 		const list = (options: object) =>
 			codes(
