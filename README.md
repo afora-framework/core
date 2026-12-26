@@ -372,9 +372,9 @@ afora validates and transforms faster than Zod 4 on most of the fourteen measure
 
 <!-- bench:start -->
 
-![Validations per second on the body of an API request, Node v24.22.3](bench/results/chart.svg)
+![Validations per second on the body of an API request, Node v24.24.0](bench/results/chart.svg)
 
-afora 27.1.0-rc.1 on Bun 1.4.4, Node v22.23.5 and Node v24.22.3, Intel(R) Xeon(R) 6975P-C; generated from `bench/results/latest.json`. Every case, runtime and library, and how it is measured: [Performance](docs/performance.md).
+afora 27.1.0-rc.4 on Bun 1.4.4, Node v22.24.0 and Node v24.24.0, Intel(R) Xeon(R) 6975P-C; generated from `bench/results/latest.json`. Every case, runtime and library, and how it is measured: [Performance](docs/performance.md).
 
 <!-- bench:end -->
 
