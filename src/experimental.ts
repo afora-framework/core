@@ -119,6 +119,8 @@ export { formulaCatalogOf, formulaOf } from "./core/formula/formula";
 export { withFormulaIndexes } from "./core/formula/indexes";
 // promote when: with `formulaPlanOf`.
 export { opaqueFormulaKey } from "./core/formula/model";
+// promote when: with `formulaOf`, and `@afora/store` writes its formulas with it.
+export { formulaOption } from "./core/formula/option";
 // promote when: with `formulaPlanOf`.
 export {
 	type FormulaPlace,
@@ -160,6 +162,17 @@ export type {
 	IFormulaCatalog,
 	IFormulaUse,
 } from "./core/formula/types/formula.interface";
+// promote when: with `formulaEntriesOf`, once every kind of a package is told
+// as data in one shape (#341).
+export type {
+	FormulaCatalogEntry,
+	FormulaFieldData,
+	FormulaOptionData,
+	FormulaPartsData,
+	FormulaRecordPluginData,
+	FormulaUseCaseData,
+	FormulaUseCasePluginData,
+} from "./core/formula/types/package.interface";
 // promote when: with `attempts`, once an application has run on a counter
 // shared by its instances without a change to the interface.
 export {
@@ -319,6 +332,9 @@ export {
 	TracedDelivery,
 	tracedDeliveriesOf,
 } from "./std/delivery";
+// promote when: `@afora/store` ships its formulas with it, and #341 settles the
+// shape of the catalog of a package.
+export { formulaEntriesOf } from "./std/formulas/entries";
 // promote when: with `formulaOf`, the formulas `entityOf` picks from.
 export {
 	type StdFormulaContext,

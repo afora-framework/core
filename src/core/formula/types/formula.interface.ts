@@ -395,7 +395,40 @@ export interface IFormulaCatalog<
 	readonly list: readonly AnyFormula[];
 	/** What `formulas` of an entity is given. */
 	readonly context: FormulaContext<Formulas>;
+	/** The record plugins its formulas apply, by name: what an entity lists in `plugins` to have one without the formula. */
+	readonly recordPlugins: FormulaRecordPlugins<Formulas>;
+	/** The plugins its formulas make use cases with, by name, but for those they only name. */
+	readonly useCasePlugins: FormulaUseCasePlugins<Formulas>;
 }
+
+/** The record plugins of `Formulas`, by name. @internal */
+export type FormulaRecordPlugins<Formulas> = {
+	readonly [Plugin in PluginOfEntry<
+		Formulas[keyof Formulas]
+	> as Plugin["name"]]: Plugin;
+};
+
+/** The plugin objects the use cases of a formula are made with. */
+type UseCasePluginOf<Formula> = Formula extends {
+	readonly [FormulaGives]?: infer Parts;
+}
+	? Parts extends { readonly useCases: infer UseCases }
+		? {
+				[Name in keyof UseCases]: UseCases[Name] extends {
+					readonly plugin: infer Plugin extends AnyUseCasePlugin;
+				}
+					? Plugin
+					: never;
+			}[keyof UseCases]
+		: never
+	: never;
+
+/** The use case plugins of `Formulas`, by name. @internal */
+export type FormulaUseCasePlugins<Formulas> = {
+	readonly [Plugin in UseCasePluginOf<
+		Formulas[keyof Formulas]
+	> as Plugin["name"]]: Plugin;
+};
 
 /** The `formulas` of an entity: a list, or a function picking them from the context. @experimental */
 export type FormulasOption<Applied extends readonly FormulaEntry[], Context> =

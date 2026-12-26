@@ -19,6 +19,11 @@ export {
 	MissingSample,
 	UnexpectedEvents,
 } from "./exceptions";
+export type {
+	FormulaContractCase,
+	FormulaContractOptions,
+} from "./formula-contract";
+export { formulaContract } from "./formula-contract";
 export { guaranteeEntities } from "./guarantees/entities";
 export type {
 	FaultyProvider,
