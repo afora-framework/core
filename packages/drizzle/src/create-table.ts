@@ -1,9 +1,17 @@
 import { InvalidRepositoryDeclaration } from "@afora/core";
-import { type Column, getTableName, is, SQL, sql } from "drizzle-orm";
+import {
+	type Column,
+	getTableColumns,
+	getTableName,
+	is,
+	SQL,
+	sql,
+} from "drizzle-orm";
 import { getTableConfig as pgConfigOf } from "drizzle-orm/pg-core";
 import { getTableConfig as sqliteConfigOf } from "drizzle-orm/sqlite-core";
 import { uniqueNameOf } from "./names";
 import type { DrizzleTable } from "./provider";
+import { searchStatementsOf } from "./words";
 
 /** The part of a Drizzle dialect the DDL needs; that of the database, for its `casing`. */
 export interface DdlDialect {
@@ -423,7 +431,12 @@ export function createStatementsOf(
 		for (const { config: index } of config.indexes)
 			indexes.push(indexStatementOf(config, index, dialect, postgres));
 	}
-	return [...created, ...indexes, ...foreignKeys];
+	const searches = postgres
+		? []
+		: tables.flatMap((table) =>
+				searchStatementsOf(table, getTableColumns(table), dialect),
+			);
+	return [...created, ...indexes, ...foreignKeys, ...searches];
 }
 
 /**

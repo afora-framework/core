@@ -25,7 +25,7 @@ import {
 	type TableIndex,
 } from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
-import { foldedColumnsOf } from "./folded";
+import { foldedColumnsOf, keptColumnsOf } from "./folded";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import {
 	type DrizzleProviderOptions,
@@ -36,13 +36,19 @@ import {
 	tableOf,
 	versionPropertyOf,
 } from "./provider";
-import { textOfTable } from "./scope-registry";
+import { searchOfTable, textOfTable } from "./scope-registry";
 import {
 	drizzleSequencesTable,
 	SEQUENCES_TABLE,
 	sequencesDdlOf,
 } from "./sequences";
 import type { Turn } from "./turns";
+import {
+	dropSearchOf,
+	isSearchName,
+	searchObjectsOf,
+	searchStatementsOf,
+} from "./words";
 
 /**
  * The part of a `SchemaPlan` of `@afora/core` the provider reads, written out
@@ -1030,16 +1036,71 @@ function tablesRead(
 	];
 }
 
-/** The columns of folded text of the table of `context`, by data key. */
-const foldedOfTable = (
+/** The columns of folded text and of words of the table of `context`. */
+const keptOfTable = (
 	settings: Settings,
 	context: RepositoryContext,
 	table: DrizzleTable,
-) => foldedColumnsOf(table, context.entity, columnsOf(table), settings);
+) => {
+	const columns = columnsOf(table);
+	return keptColumnsOf(
+		table,
+		columns,
+		foldedColumnsOf(table, context.entity, columns, settings),
+	);
+};
 
 /**
- * The DDL of the columns of folded text the table of `context` lacks, and of
- * the indexes `drizzleTableOf` gave them. No plan has them, since the text of
+ * The names of the searches the database has over `table`, of these keys or of
+ * others: the indexes of Postgres and, on SQLite, those whose objects are all
+ * there. `stale` has those the table no longer declares.
+ */
+async function searchesOf(
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	table: DrizzleTable,
+	postgres: boolean,
+	indexes: readonly string[],
+): Promise<{ readonly lacking: boolean; readonly stale: string[] }> {
+	const name = getTableName(table);
+	const wanted = searchOfTable.get(table)?.name;
+	if (postgres)
+		return {
+			lacking: false,
+			stale: indexes.filter(
+				(index) => index !== wanted && isSearchName(index, name, postgres),
+			),
+		};
+	const triggers = rowsOf(
+		await db.all(
+			sql`SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ${name}`,
+		),
+		["name"],
+	).map((row) => String(row.name));
+	const found = new Set(
+		triggers
+			.map((trigger) => trigger.replace(/_(insert|update|delete)$/, ""))
+			.filter((search) => isSearchName(search, name, postgres)),
+	);
+	const objects = searchObjectsOf(table);
+	const there = new Set(
+		objects.length === 0 ? [] : await namesTaken(db, postgres),
+	);
+	const lacking = objects.some((object) => !there.has(object));
+	return {
+		lacking,
+		// One left half made is made again.
+		stale: [
+			...[...found].filter((search) => search !== wanted),
+			...(lacking && wanted !== undefined ? [wanted] : []),
+		],
+	};
+}
+
+/**
+ * The DDL of the columns of folded text and of words the table of `context`
+ * lacks, and of the indexes `drizzleTableOf` gave them, with the search of the
+ * words in the place of one over other keys. No plan has them, since the text of
  * a repository is not in the lock of its entity; none for a table that does
  * not exist.
  */
@@ -1050,10 +1111,11 @@ async function foldedStatementsOf(
 	context: RepositoryContext,
 ): Promise<{ readonly columns: string[]; readonly indexes: string[] }> {
 	const table = tableOf(settings, context);
-	const folded = Object.values(foldedOfTable(settings, context, table));
-	if (folded.length === 0) return { columns: [], indexes: [] };
+	const kept = keptOfTable(settings, context, table);
 	const postgres = isPostgres(table);
 	const name = getTableName(table);
+	if (kept.length === 0 && !textOfTable.has(table))
+		return { columns: [], indexes: [] };
 	const existing = new Set(
 		(await existingColumns(db, name, postgres)).map((each) =>
 			foldOf(each, postgres),
@@ -1061,26 +1123,34 @@ async function foldedStatementsOf(
 	);
 	if (existing.size === 0) return { columns: [], indexes: [] };
 	const { dialect } = settings;
-	const columns = folded
+	const columns = kept
 		.map(({ column }) => columnNameOf(column, dialect))
 		.filter((column) => !existing.has(foldOf(column, postgres)))
 		.map(
 			(column) =>
 				`ALTER TABLE ${quote(name)} ADD COLUMN ${quote(column)} text;`,
 		);
-	const has = new Set(
-		(await existingIndexes(db, name, postgres)).map((index) =>
-			foldOf(index.name, postgres),
-		),
+	const taken = (await existingIndexes(db, name, postgres)).map(
+		(index) => index.name,
 	);
+	const has = new Set(taken.map((index) => foldOf(index, postgres)));
 	const indexes = new Set(
 		[...(textOfTable.get(table)?.indexes ?? [])].filter(
 			(index) => !has.has(foldOf(index, postgres)),
 		),
 	);
+	const searches = await searchesOf(db, table, postgres, taken);
 	return {
 		columns,
-		indexes: indexStatementsOf(table, indexes, dialect, postgres),
+		indexes: [
+			...searches.stale.flatMap((stale) =>
+				postgres ? [`DROP INDEX ${quote(stale)};`] : dropSearchOf(stale),
+			),
+			...indexStatementsOf(table, indexes, dialect, postgres),
+			...(searches.lacking
+				? searchStatementsOf(table, columnsOf(table), dialect)
+				: []),
+		],
 	};
 }
 
@@ -1240,11 +1310,9 @@ function migrateOf(
 		const applied = recorded.delete(plan.entity);
 		const table = tableOf(settings, context);
 		const kept = new Set(
-			Object.values(foldedOfTable(settings, context, table)).map(
-				({ property }) => property,
-			),
+			keptOfTable(settings, context, table).map(({ property }) => property),
 		);
-		// Those of folded text are of no key, so no change of the plan has them.
+		// Those of folded text and of words are of no key, so no change of the plan has them.
 		const columns = Object.fromEntries(
 			Object.entries(columnsOf(table)).filter(([key]) => !kept.has(key)),
 		);
