@@ -56,6 +56,12 @@
 				"module": "@afora/ws",
 				"export": "websocket",
 				"kind": "sink"
+			},
+			{
+				"name": "sse",
+				"module": "@afora/ws",
+				"export": "sse",
+				"kind": "transform"
 			}
 		]
 	},

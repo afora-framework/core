@@ -1635,6 +1635,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) StageDescription": [
     "export type StageDescription = { readonly kind: "transform" | "sink"; readonly name: string; readonly options: StageOptions; readonly hooks?: true; } | { readonly kind: "opaque"; };",
   ],
+  "(internal) StageStream": [
+    "export interface StageStream { readonly path: string; readonly operation: OperationDescriptor; readonly statuses?: Readonly<Record<string, number>>; readonly query?: Readonly<Record<string, { readonly description: string; readonly required?: boolean; }>>; open(request: StreamRequest): Promise<ReadableStream<Uint8Array>>; }",
+  ],
   "(internal) StdApiKeyOptions": [
     "export interface StdApiKeyOptions { readonly access: Exclude<AccessDeclaration, { readonly public: true; }>; readonly scopes: readonly string[]; readonly prefix?: string; readonly maxLife?: EntityDuration; readonly team?: AnyTeam; readonly idempotent?: false; }",
   ],
@@ -1689,11 +1692,23 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) StepServiceTarget": [
     "type StepServiceTarget<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyService ? Dependencies[Key] extends ServiceDeclaration<infer Value> ? \`\${Key}.\${MethodsOf<Value>}\` : never : never; }[keyof Dependencies & string];",
   ],
+  "(internal) StoredEvent": [
+    "export interface StoredEvent { readonly id: string; readonly topic: string; readonly event: PublishedEvent; }",
+  ],
+  "(internal) StoredEvents": [
+    "export interface StoredEvents { after(query: { readonly id: string; readonly publisher: string; readonly queue?: string; readonly topics: ReadonlySet<string>; }): Promise<readonly StoredEvent[] | undefined>; }",
+  ],
   "(internal) StoredField": [
     "export type StoredField<Field> = Field extends { readonly [Callable]: infer Property; } ? Property : Field;",
   ],
   "(internal) StoredFields": [
     "export type StoredFields<Fields> = { [Key in keyof Fields]: StoredField<Fields[Key]>; };",
+  ],
+  "(internal) StreamCaller": [
+    "export interface StreamCaller { readonly principal: Principal | null; readonly expiresIn?: number; }",
+  ],
+  "(internal) StreamRequest": [
+    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; }",
   ],
   "(internal) SubscriptionDescription": [
     "export interface SubscriptionDescription extends SubscriptionSettings { readonly from: string; readonly origin?: FormulaOrigin; }",
@@ -3378,7 +3393,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type Stage = TransformStage<any> | SinkStage<any, any>;",
   ],
   "StageContext": [
-    "export interface StageContext { readonly output: { readonly name: string; readonly statuses: OutputStatuses; }; readonly repositories?: Readonly<Record<string, unknown>>; }",
+    "export interface StageContext { readonly output: { readonly name: string; readonly statuses: OutputStatuses; }; readonly repositories?: Readonly<Record<string, unknown>>; readonly publishers?: Readonly<Record<string, IEventPublisher>>; readonly storedEvents?: StoredEvents; readonly streams?: readonly StageStream[]; }",
   ],
   "StageFactory": [
     "export type StageFactory = TransformFactory<any> | SinkFactory<any, any>;",
@@ -3532,13 +3547,13 @@ exports[`exports of the package and their declarations 1`] = `
     "export type TraceStatus = "ok" | "error";",
   ],
   "TransformFactory": [
-    "export type TransformFactory<Options extends object = StageOptions> = (options?: Options) => TransformStage<Options>;",
+    "export type TransformFactory<Options extends object = StageOptions, Hooks = never> = (options?: Options, hooks?: Hooks) => TransformStage<Options>;",
   ],
   "TransformSettings": [
-    "export interface TransformSettings<Options extends object> { readonly name: string; readonly apply: (operation: OperationDescriptor, options: Options, context: StageContext) => OperationDescriptor | null; readonly validate?: (options: Options) => string | undefined; }",
+    "export interface TransformSettings<Options extends object, Hooks = never> { readonly name: string; readonly apply: (operation: OperationDescriptor, options: Options, context: StageContext) => OperationDescriptor | null; readonly validate?: (options: Options) => string | undefined; readonly stream?: (options: Options, context: StageContext, hooks: Hooks | undefined) => StageStream; }",
   ],
   "TransformStage": [
-    "export interface TransformStage<Options extends object = StageOptions> { readonly kind: "transform"; readonly name?: string; readonly options?: Options; apply(operation: OperationDescriptor, context: StageContext): OperationDescriptor | null; }",
+    "export interface TransformStage<Options extends object = StageOptions> { readonly kind: "transform"; readonly name?: string; readonly options?: Options; apply(operation: OperationDescriptor, context: StageContext): OperationDescriptor | null; stream?(context: StageContext): StageStream; }",
   ],
   "Transport": [
     "export interface Transport { send(request: TransportRequest): Promise<Response>; }",
@@ -3985,7 +4000,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function resourceOf<Repository extends AnyRepository, const Actions extends readonly ResourceAction[] = readonly [ "create", "get", "list", "update", "delete" ], const Names extends ResourceNames<ResourceAction | FormulaOperationName<Repository>> = Record<never, never>>(repository: Repository, options: ResourceOptions<Actions, FormulaOperationName<Repository>> & { readonly names?: Names; }): (ctx: StdUseCaseContext) => NamedOperations<ResourceOperations<Repository, Actions[number]>, Names>;",
   ],
   "select": [
-    "select: import("./types/output.interface.js").TransformFactory<SelectOptions>",
+    "select: import("./types/output.interface.js").TransformFactory<SelectOptions, never>",
   ],
   "sequenceOf": [
     "export declare function sequenceOf(options?: SequenceOptions): PropertyClass<TOptional<TInteger>, number> & SequenceMark;",
@@ -4001,7 +4016,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function toOpenAPI<const Models extends Record<string, BlueprintField>>(models: Models, options?: OpenAPIOptions): OpenAPIComponents<keyof Models & string>;",
   ],
   "transformOf": [
-    "export declare function transformOf<Options extends object = StageOptions>(settings: TransformSettings<Options>): TransformFactory<Options>;",
+    "export declare function transformOf<Options extends object = StageOptions, Hooks = never>(settings: TransformSettings<Options, Hooks>): TransformFactory<Options, Hooks>;",
   ],
   "useApplication": [
     "export declare function useApplication(): RegisteredApplication;",
@@ -5433,13 +5448,16 @@ exports[`adapters entry (contract) 1`] = `
     "export type Stage = TransformStage<any> | SinkStage<any, any>;",
   ],
   "(internal) StageContext": [
-    "export interface StageContext { readonly output: { readonly name: string; readonly statuses: OutputStatuses; }; readonly repositories?: Readonly<Record<string, unknown>>; }",
+    "export interface StageContext { readonly output: { readonly name: string; readonly statuses: OutputStatuses; }; readonly repositories?: Readonly<Record<string, unknown>>; readonly publishers?: Readonly<Record<string, IEventPublisher>>; readonly storedEvents?: StoredEvents; readonly streams?: readonly StageStream[]; }",
   ],
   "(internal) StageFactory": [
     "export type StageFactory = TransformFactory<any> | SinkFactory<any, any>;",
   ],
   "(internal) StageOptions": [
     "export type StageOptions = { readonly [key: string]: JsonValue; };",
+  ],
+  "(internal) StageStream": [
+    "export interface StageStream { readonly path: string; readonly operation: OperationDescriptor; readonly statuses?: Readonly<Record<string, number>>; readonly query?: Readonly<Record<string, { readonly description: string; readonly required?: boolean; }>>; open(request: StreamRequest): Promise<ReadableStream<Uint8Array>>; }",
   ],
   "(internal) StandardSchemaV1": [
     "export interface StandardSchemaV1<Input = unknown, Output = Input> { readonly "~standard": StandardSchemaV1.Props<Input, Output>; }",
@@ -5507,6 +5525,18 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) StepValue": [
     "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly expr: StepExpression; } | { readonly [key: string]: StepValue; };",
   ],
+  "(internal) StoredEvent": [
+    "export interface StoredEvent { readonly id: string; readonly topic: string; readonly event: PublishedEvent; }",
+  ],
+  "(internal) StoredEvents": [
+    "export interface StoredEvents { after(query: { readonly id: string; readonly publisher: string; readonly queue?: string; readonly topics: ReadonlySet<string>; }): Promise<readonly StoredEvent[] | undefined>; }",
+  ],
+  "(internal) StreamCaller": [
+    "export interface StreamCaller { readonly principal: Principal | null; readonly expiresIn?: number; }",
+  ],
+  "(internal) StreamRequest": [
+    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; }",
+  ],
   "(internal) StringConstraints": [
     "export interface StringConstraints { readonly min?: number; readonly max?: number; readonly pattern?: string | RegExp; }",
   ],
@@ -5526,10 +5556,10 @@ exports[`adapters entry (contract) 1`] = `
     "export type TeamRoles = Readonly<Record<string, readonly string[]>>;",
   ],
   "(internal) TransformFactory": [
-    "export type TransformFactory<Options extends object = StageOptions> = (options?: Options) => TransformStage<Options>;",
+    "export type TransformFactory<Options extends object = StageOptions, Hooks = never> = (options?: Options, hooks?: Hooks) => TransformStage<Options>;",
   ],
   "(internal) TransformStage": [
-    "export interface TransformStage<Options extends object = StageOptions> { readonly kind: "transform"; readonly name?: string; readonly options?: Options; apply(operation: OperationDescriptor, context: StageContext): OperationDescriptor | null; }",
+    "export interface TransformStage<Options extends object = StageOptions> { readonly kind: "transform"; readonly name?: string; readonly options?: Options; apply(operation: OperationDescriptor, context: StageContext): OperationDescriptor | null; stream?(context: StageContext): StageStream; }",
   ],
   "(internal) Types": [
     "interface Types<Input = unknown, Output = Input> { readonly input: Input; readonly output: Output; }",
@@ -5610,7 +5640,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
   ],
   "CompileRoutesSettings": [
-    "export interface CompileRoutesSettings { readonly source: string; readonly authenticator?: Authenticator; readonly repositories?: Readonly<Record<string, unknown>>; readonly document?: (document: unknown) => unknown; readonly bytes?: boolean; readonly bindings?: (request: HttpRequest) => Readonly<Record<string, unknown>> | undefined; }",
+    "export interface CompileRoutesSettings { readonly source: string; readonly authenticator?: Authenticator; readonly repositories?: Readonly<Record<string, unknown>>; readonly document?: (document: unknown) => unknown; readonly bytes?: boolean; readonly streams?: boolean; readonly bindings?: (request: HttpRequest) => Readonly<Record<string, unknown>> | undefined; }",
   ],
   "CompiledRoute": [
     "export interface CompiledRoute { readonly operation: OperationDescriptor; readonly method: OpenAPIMethod; readonly path: string; readonly parameters: readonly string[]; handle(request: HttpRequest): Promise<HttpResult>; }",
@@ -5652,10 +5682,10 @@ exports[`adapters entry (contract) 1`] = `
     "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "HttpRequest": [
-    "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly native?: unknown; }",
+    "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; queryAll?(name: string): readonly string[]; readonly method?: string; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly native?: unknown; }",
   ],
   "HttpResult": [
-    "export interface HttpResult { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly cookies: readonly string[]; readonly body: string | null; }",
+    "export interface HttpResult { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly cookies: readonly string[]; readonly body: string | null; readonly stream?: ReadableStream<Uint8Array>; }",
   ],
   "IRepositoryProvider": [
     "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; readonly sequences?: Readonly<Record<string, number>>; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; patch?(context: RepositoryContext<Environment>, id: IdValue, set: RepositoryData, options?: ProviderPatchOptions): Promise<RepositoryData | undefined>; writeMany?(context: RepositoryContext<Environment>, query: ProviderQuery, write: ProviderManyWrite): Promise<ProviderManyResult | undefined>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; aggregate?(context: RepositoryContext<Environment>, query: ProviderQuery, aggregation: ProviderAggregation): Promise<readonly ProviderAggregate[]>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; ping?(): Promise<void>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan, related?: readonly RelatedRepository[]): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
@@ -5808,7 +5838,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface RepositorySchema { readonly version: number; readonly key: string; readonly previousNames: readonly string[]; }",
   ],
   "RouteTable": [
-    "export interface RouteTable { readonly routes: readonly CompiledRoute[]; readonly docs?: { readonly path: string; handle(request?: Pick<HttpRequest, "header">): HttpResult; }; readonly contracts?: { readonly path: string; handle(request?: Pick<HttpRequest, "header">): HttpResult; }; notFound(request?: Pick<HttpRequest, "header">): HttpResult; failure(error: unknown, options?: { readonly operation?: OperationDescriptor; readonly status?: number; readonly request?: Pick<HttpRequest, "header">; }): HttpResult; }",
+    "export interface RouteTable { readonly routes: readonly CompiledRoute[]; readonly docs?: { readonly path: string; handle(request?: Pick<HttpRequest, "header">): HttpResult; }; readonly contracts?: { readonly path: string; handle(request?: Pick<HttpRequest, "header">): HttpResult; }; readonly streams?: readonly { readonly path: string; handle(request: HttpRequest): Promise<HttpResult>; }[]; notFound(request?: Pick<HttpRequest, "header">): HttpResult; failure(error: unknown, options?: { readonly operation?: OperationDescriptor; readonly status?: number; readonly request?: Pick<HttpRequest, "header">; }): HttpResult; }",
   ],
   "SCHEMA_VERSION_KEY": [
     "SCHEMA_VERSION_KEY = "$v"",
@@ -7390,6 +7420,9 @@ exports[`experimental entry (not contract) 1`] = `
   "DeliveryWriter": [
     "export interface DeliveryWriter { write(drafts: readonly DeliveryDraft[]): Promise<readonly DeliveryReceipt[]>; }",
   ],
+  "EVENT_STREAM_MEDIA_TYPE": [
+    "EVENT_STREAM_MEDIA_TYPE = "text/event-stream"",
+  ],
   "EmailLinkMailer": [
     "export interface EmailLinkMailer { send(message: { readonly from?: string; readonly to: string; readonly subject: string; readonly text: string; }): Promise<unknown>; }",
   ],
@@ -7401,6 +7434,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "EntityStorageSettings": [
     "export interface EntityStorageSettings { readonly versioned: boolean; readonly expires?: EntityExpires; readonly schemaVersioned: boolean; readonly schemaVersion: number; readonly upgrade: EntityUpgrades; readonly previousNames: readonly string[]; }",
+  ],
+  "EventStreamFrame": [
+    "export interface EventStreamFrame { readonly id?: string; readonly event?: string; readonly data?: string; readonly retry?: number; }",
   ],
   "FormulaConflict": [
     "FormulaConflict: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly part: string; readonly name: string; readonly owner: string; }>",
@@ -7672,6 +7708,9 @@ exports[`experimental entry (not contract) 1`] = `
   "SlicedValue": [
     "export type SlicedValue<Value, Mask> = Value extends readonly (infer Item)[] ? SlicedValue<Item, Mask>[] : Value extends { readonly [Meta]: { readonly blueprint: IBlueprint<infer Properties, boolean>; }; toJSON(): unknown; } ? SlicedValue<BlueprintData<Properties>, Mask> : Value extends { toJSON(): infer Json; } ? SlicedValue<Json, Mask> : Value extends object ? { [Key in keyof Value as Key extends keyof Mask ? Key : never]: Key extends keyof Mask ? Mask[Key] extends true ? Value[Key] : SlicedValue<Value[Key], Mask[Key]> : never; } : Value;",
   ],
+  "StageStream": [
+    "export interface StageStream { readonly path: string; readonly operation: OperationDescriptor; readonly statuses?: Readonly<Record<string, number>>; readonly query?: Readonly<Record<string, { readonly description: string; readonly required?: boolean; }>>; open(request: StreamRequest): Promise<ReadableStream<Uint8Array>>; }",
+  ],
   "StdApiKeyOptions": [
     "export interface StdApiKeyOptions { readonly access: Exclude<AccessDeclaration, { readonly public: true; }>; readonly scopes: readonly string[]; readonly prefix?: string; readonly maxLife?: EntityDuration; readonly team?: AnyTeam; readonly idempotent?: false; }",
   ],
@@ -7710,6 +7749,18 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "StepRetry": [
     "export interface StepRetry { readonly times: number; readonly delay?: number; readonly when: readonly string[]; }",
+  ],
+  "StoredEvent": [
+    "export interface StoredEvent { readonly id: string; readonly topic: string; readonly event: PublishedEvent; }",
+  ],
+  "StoredEvents": [
+    "export interface StoredEvents { after(query: { readonly id: string; readonly publisher: string; readonly queue?: string; readonly topics: ReadonlySet<string>; }): Promise<readonly StoredEvent[] | undefined>; }",
+  ],
+  "StreamCaller": [
+    "export interface StreamCaller { readonly principal: Principal | null; readonly expiresIn?: number; }",
+  ],
+  "StreamRequest": [
+    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; }",
   ],
   "SubscriptionDescription": [
     "export interface SubscriptionDescription extends SubscriptionSettings { readonly from: string; readonly origin?: FormulaOrigin; }",
@@ -7791,6 +7842,12 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "eventPolicyDescriptionOf": [
     "export declare function eventPolicyDescriptionOf(handler: unknown): EventPolicyDescription | undefined;",
+  ],
+  "eventStreamComment": [
+    "eventStreamComment: (text?: string) => string",
+  ],
+  "eventStreamFrame": [
+    "export declare function eventStreamFrame({ id, event, data, retry, }: EventStreamFrame): string;",
   ],
   "formulaCatalogOf": [
     "export declare function formulaCatalogOf<const Formulas extends readonly AnyFormula[]>(...formulas: Formulas): IFormulaCatalog<FormulasByName<Formulas>>;",
@@ -9578,13 +9635,16 @@ exports[`testing entry (contract) 1`] = `
     "export type Stage = TransformStage<any> | SinkStage<any, any>;",
   ],
   "(internal) StageContext": [
-    "export interface StageContext { readonly output: { readonly name: string; readonly statuses: OutputStatuses; }; readonly repositories?: Readonly<Record<string, unknown>>; }",
+    "export interface StageContext { readonly output: { readonly name: string; readonly statuses: OutputStatuses; }; readonly repositories?: Readonly<Record<string, unknown>>; readonly publishers?: Readonly<Record<string, IEventPublisher>>; readonly storedEvents?: StoredEvents; readonly streams?: readonly StageStream[]; }",
   ],
   "(internal) StageDescription": [
     "export type StageDescription = { readonly kind: "transform" | "sink"; readonly name: string; readonly options: StageOptions; readonly hooks?: true; } | { readonly kind: "opaque"; };",
   ],
   "(internal) StageOptions": [
     "export type StageOptions = { readonly [key: string]: JsonValue; };",
+  ],
+  "(internal) StageStream": [
+    "export interface StageStream { readonly path: string; readonly operation: OperationDescriptor; readonly statuses?: Readonly<Record<string, number>>; readonly query?: Readonly<Record<string, { readonly description: string; readonly required?: boolean; }>>; open(request: StreamRequest): Promise<ReadableStream<Uint8Array>>; }",
   ],
   "(internal) StandardSchemaV1": [
     "export interface StandardSchemaV1<Input = unknown, Output = Input> { readonly "~standard": StandardSchemaV1.Props<Input, Output>; }",
@@ -9652,6 +9712,18 @@ exports[`testing entry (contract) 1`] = `
   "(internal) StepValue": [
     "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly expr: StepExpression; } | { readonly [key: string]: StepValue; };",
   ],
+  "(internal) StoredEvent": [
+    "export interface StoredEvent { readonly id: string; readonly topic: string; readonly event: PublishedEvent; }",
+  ],
+  "(internal) StoredEvents": [
+    "export interface StoredEvents { after(query: { readonly id: string; readonly publisher: string; readonly queue?: string; readonly topics: ReadonlySet<string>; }): Promise<readonly StoredEvent[] | undefined>; }",
+  ],
+  "(internal) StreamCaller": [
+    "export interface StreamCaller { readonly principal: Principal | null; readonly expiresIn?: number; }",
+  ],
+  "(internal) StreamRequest": [
+    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; }",
+  ],
   "(internal) StringConstraints": [
     "export interface StringConstraints { readonly min?: number; readonly max?: number; readonly pattern?: string | RegExp; }",
   ],
@@ -9671,7 +9743,7 @@ exports[`testing entry (contract) 1`] = `
     "export type TeamRoles = Readonly<Record<string, readonly string[]>>;",
   ],
   "(internal) TransformStage": [
-    "export interface TransformStage<Options extends object = StageOptions> { readonly kind: "transform"; readonly name?: string; readonly options?: Options; apply(operation: OperationDescriptor, context: StageContext): OperationDescriptor | null; }",
+    "export interface TransformStage<Options extends object = StageOptions> { readonly kind: "transform"; readonly name?: string; readonly options?: Options; apply(operation: OperationDescriptor, context: StageContext): OperationDescriptor | null; stream?(context: StageContext): StageStream; }",
   ],
   "(internal) Types": [
     "interface Types<Input = unknown, Output = Input> { readonly input: Input; readonly output: Output; }",

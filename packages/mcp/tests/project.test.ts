@@ -368,6 +368,38 @@ export const App`,
 		expect(none.data).toContain("no afora.json");
 	});
 
+	test("shows the streams of an output (#674)", async () => {
+		const { dir, client } = await setup();
+		const options = {
+			path: "/events",
+			topics: ["items/*"],
+			publisher: "live",
+		};
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				name: "shop",
+				publishers: { live: { import: "./live.ts#live" } },
+				entities: { Item: { fields: { name: "text" } } },
+				repositories: { Items: { entity: "Item", actions: ["create"] } },
+				useCases: { AddItem: { generic: "create", repository: "Items" } },
+				commands: { Catalog: { useCases: { addItem: "AddItem" } } },
+				outputs: {
+					Api: {
+						commands: ["Catalog"],
+						pipe: [{ transform: "sse", options }, { sink: "hono" }],
+					},
+				},
+			}),
+		);
+		const { isError, data } = await client.call("afora_project");
+		expect(isError, JSON.stringify(data)).toBe(false);
+		expect(data.outputs[0].streams).toEqual([
+			{ ...options, access: "any authenticated caller" },
+		]);
+	});
+
 	test("maps an afora.json, with default routes and the notes on access", async () => {
 		const { dir, client } = await setup();
 		await writeFile(

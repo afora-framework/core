@@ -393,6 +393,27 @@ hubContract(
 );
 ```
 
+## Server-sent events
+
+`sse(options, hooks?)` (experimental) is a transform that goes before a sink that serves HTTP (`hono`, `fastify`, `express`, `elysia`) and adds `GET {path}?topic=…&topic=…`, a `text/event-stream` with the events of the hub. The operations are left as they are. Before a sink that does not serve streams, the build throws `InvalidOutputStage`. The guide is in [Real time](../../docs/real-time.md#7-without-a-websocket-server-sent-events).
+
+| Option                | Meaning                                                                                                                                   |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`                | The path of the route, with no parameters. `basePath` is not added.                                                                       |
+| `topics`              | The topics a stream may follow; `*` is one segment.                                                                                       |
+| `publisher`           | The key of the hub in the `publishers` of the application.                                                                                |
+| `access`              | `{ scopes?, verified? }` or `{ "public": true }`. Any authenticated caller by default.                                                    |
+| `headers`             | The request headers `authorize` reads in `values`.                                                                                        |
+| `resume`              | `true`, or `{ "queue": … }`: after a reconnection, sends what was missed from the outbox. Needs the `delivery` of the application.         |
+| `keepAliveSeconds`    | How often a quiet stream sends a comment. 15 by default.                                                                                  |
+| `checkSeconds`        | How often an open stream asks again who calls and what they may follow. 60 by default.                                                    |
+| `maxTopics`           | The most topics of a stream: past it, a 400 `InvalidSseRequest`. 50 by default.                                                           |
+| `maxStreamsPerCaller` | The most streams of a caller in each process: past it, a 429 `SseStreamLimit`. 10 by default. Callers nobody knows count in `maxStreams`. |
+| `maxStreams`          | The most streams of each process: past it, a 503 `SseStreamsFull`. 10,000 by default.                                                     |
+| `maxQueueBytes`       | The most bytes that wait for a slow reader: past it, the stream ends. 1 MiB by default.                                                   |
+
+`hooks.authorize(topic, values, principal)` is the function a session takes. An event is `id` and `data: {"topic", "event"}`, with no type, so `onmessage` reads it. `reset` says that something may be missing, and `end` why the server ended the stream.
+
 ## Options
 
 All options are JSON, so the stage can live in an `afora.json` (`{ "sink": "websocket", "options": { ... } }`).
@@ -414,12 +435,13 @@ Invalid options throw `InvalidOutputStage` when the stage is made.
 | `{ id?, op, input? }`           | `{ id, value }` or `{ id, problem }`                                        |
 | `{ id?, subscribe: topic }`     | `{ id, subscribed: topic }` or `{ id, problem }`                            |
 | `{ id?, unsubscribe: topic }`   | `{ id, unsubscribed: topic }`                                               |
-| (an event published to a topic) | `{ topic, event: { name, command, operation, entity } }` to its subscribers |
+| (an event published to a topic) | `{ topic, event: { name, command, operation, entity }, eventId? }` to its subscribers |
 
 - **Calls.** `op` is an operation id. The input is validated by the operation (a 400 problem with `issues`), the response goes through `outputValueOf` (sensitive values masked), and an error is `problemOf` with the status of `statusOf` and the output `statuses`; a 5xx says `"Internal error."` unless `debug` is on or the output declares the exception. An unknown `op` is a 404 `NotFound` problem.
 - **`id`** is a non-empty string or a number, echoed in the reply; `null` when the request had none.
+- **`eventId`** is the id of the stored delivery of an event that comes from `outboxEvents`, the same when it is sent again; absent for the others.
 - **Invalid messages.** Text that is not UTF-8 or JSON, a frame that is not an object, an unknown key, not exactly one of `op`, `subscribe` and `unsubscribe`, `input` or `idempotencyKey` without `op`, an `idempotencyKey` that is not a text or is sent to an operation that is not `idempotent`, a `subscribe` or `unsubscribe` topic over 512 bytes (UTF-8), or a message over `maxMessageBytes`: a 400 problem `InvalidWsMessage`, whose `detail` says why.
-- **Subscriptions.** A topic must match `subscriptions.topics`, then `authorize(topic, values)` of the session, if given (ownership, roles): otherwise a 403 `WsTopicForbidden`. A session holds at most 1000 topics, since a pattern such as `posts/*` matches endless ones: past that, a new topic is a 403 `WsTopicForbidden` too, until the session unsubscribes from one. Subscribing again to a topic it holds answers `subscribed` and does not count twice. A topic is at most 512 bytes (UTF-8): a longer one is a 400 `InvalidWsMessage`, before `subscriptions.topics` and `authorize` are asked, so a session holds at most 1000 × 512 bytes of topics. Publishing is done by the server (`publishEvents`, `hub.publish`), never by a client; an event published to a longer topic reaches no one. A session without a hub, or `handle`, answers a 501 `WsSubscriptionsUnavailable`. The output `statuses` can change these three statuses.
+- **Subscriptions.** A topic must match `subscriptions.topics`, then `authorize(topic, values, principal)` of the session, if given (ownership, roles): otherwise a 403 `WsTopicForbidden`. A session holds at most 1000 topics, since a pattern such as `posts/*` matches endless ones: past that, a new topic is a 403 `WsTopicForbidden` too, until the session unsubscribes from one. Subscribing again to a topic it holds answers `subscribed` and does not count twice. A topic is at most 512 bytes (UTF-8): a longer one is a 400 `InvalidWsMessage`, before `subscriptions.topics` and `authorize` are asked, so a session holds at most 1000 × 512 bytes of topics. Publishing is done by the server (`publishEvents`, `hub.publish`), never by a client; an event published to a longer topic reaches no one. A session without a hub, or `handle`, answers a 501 `WsSubscriptionsUnavailable`. The output `statuses` can change these three statuses.
 - **Never throws.** `session.message` catches everything and answers a problem; a socket whose `send` throws is dropped by the hub.
 
 `endpoint.handle(message, { values })` answers one message with no connection (calls only), for tests or a transport that is not a socket. `endpoint.operations` lists the operations served with their input JSON Schema.
@@ -431,9 +453,10 @@ Invalid options throw `InvalidOutputStage` when the stage is made.
 
 ## Catalog
 
-`WsStages` is `stageCatalogOf(websocket)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "websocket" }` in an `afora.json`. The package.json of `@afora/ws` declares them in its `"afora"` field, which the CLIs and the MCP server read in the packages a project depends on, so a project that lists `@afora/ws` needs no flag ([Catalogs](../../docs/cli.md#catalogs)). With `--no-discover`, the CLIs read `--stages` as a file: re-export them from a module of the project (`export { stages } from "@afora/ws";` in `stages.ts`) and pass `--stages ./stages.ts`:
+`WsStages` is `stageCatalogOf(websocket, sse)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "websocket" }` and `{ "transform": "sse" }` in an `afora.json`. The package.json of `@afora/ws` declares them in its `"afora"` field, which the CLIs and the MCP server read in the packages a project depends on, so a project that lists `@afora/ws` needs no flag ([Catalogs](../../docs/cli.md#catalogs)). With `--no-discover`, the CLIs read `--stages` as a file: re-export them from a module of the project (`export { stages } from "@afora/ws";` in `stages.ts`) and pass `--stages ./stages.ts`:
 
 ```ts
 import { stages } from "@afora/ws";
-// [{ name: "websocket", module: "@afora/ws", export: "websocket", kind: "sink" }]
+// [{ name: "websocket", module: "@afora/ws", export: "websocket", kind: "sink" },
+//  { name: "sse", module: "@afora/ws", export: "sse", kind: "transform" }]
 ```

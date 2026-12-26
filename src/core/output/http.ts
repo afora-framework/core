@@ -1,4 +1,5 @@
 import { apiKeyOriginOf } from "../auth/api-key";
+import { expiryOf } from "../auth/expiry";
 import {
 	isTenantsClaim,
 	jwtOf,
@@ -65,6 +66,7 @@ import {
 import { tracerOfOperation } from "./output";
 import { outputValueOf, PROBLEM_MEDIA_TYPE, problemOf } from "./problem";
 import { statusOf } from "./status";
+import { compileStreams, type KnownCaller, withStreams } from "./streams";
 import { teamAuthOf, teamOptionIssue } from "./team-auth";
 import type {
 	Authenticator,
@@ -534,6 +536,12 @@ export function compileRoutes(
 		);
 	}
 	const checkToken = tokenCheckOf(options, context, settings);
+	// Read only for a sink that serves them: see `StageContext.streams`.
+	const added = settings.streams === true ? (context.streams ?? []) : [];
+	const guarding =
+		added.length === 0
+			? operations
+			: [...operations, ...added.map(({ operation }) => operation)];
 	const teamAuth = teamAuthOf(
 		operations,
 		options,
@@ -541,7 +549,7 @@ export function compileRoutes(
 		settings,
 		authenticator !== undefined,
 	);
-	const verifiedAuth = verifiedAuthOf(operations, options, context, settings);
+	const verifiedAuth = verifiedAuthOf(guarding, options, context, settings);
 	const routes = operationRoutes(operations, options, source);
 	const debug = options.debug === true;
 	const maxParts = options.maxParts ?? DEFAULT_MAX_PARTS;
@@ -623,6 +631,34 @@ export function compileRoutes(
 	const failure: RouteTable["failure"] = (error, given) =>
 		fail(error, given?.operation, given?.request, given?.status);
 
+	/** Who sends `request`, as every route asks it: the same for a call and for a stream. */
+	const callerOf = async (
+		request: HttpRequest,
+		operation: OperationDescriptor,
+		cookie: (name: string) => string | undefined,
+	): Promise<KnownCaller> => {
+		let principal = await (authenticator as Authenticator)({
+			header: (name) => request.header(name),
+			cookie,
+			operation,
+			native: request.native,
+		});
+		if (!principal) return { principal };
+		const expiresAt = expiryOf(principal);
+		// auth.check: the entity of the token, read on each request. An
+		// API key was read as it is now.
+		if (checkToken && !apiKeyOriginOf(principal)) {
+			await checkToken(principal);
+		}
+		// auth.team: only the store says what a caller holds in a tenant.
+		if (teamAuth) principal = teamAuth.strip(principal);
+		// auth.verified: only the store says whether the email is proven.
+		if (verifiedAuth && asksVerifiedEmail(operation)) {
+			principal = await verifiedAuth(principal);
+		}
+		return { principal, expiresAt };
+	};
+
 	const compiled: CompiledRoute[] = operations.map((operation) => {
 		const route = routes.get(operation.id) as OperationRoute;
 		const { method, path, parameters, status, statuses, body } = route;
@@ -661,7 +697,6 @@ export function compileRoutes(
 
 		const readsCookies = cookieKeys.length > 0;
 		const authenticates = guarded && authenticator !== undefined;
-		const asksVerified = asksVerifiedEmail(operation);
 		// Not one whose `invoke` a transform replaced: that one decides.
 		const asksCaller = guardedInvoke.has(operation.invoke);
 		// A route that reads the header into a key of its own keeps it.
@@ -746,26 +781,10 @@ export function compileRoutes(
 				let cookies: Map<string, string> | undefined;
 				let principal: Principal | null | undefined;
 				if (authenticates) {
-					principal = await (authenticator as Authenticator)({
-						header: (name) => request.header(name),
-						cookie: (name) => {
-							cookies ??= cookiesOf(request.header("cookie"));
-							return cookies.get(name);
-						},
-						operation,
-						native: request.native,
-					});
-					// auth.check: the entity of the token, read on each request. An
-					// API key was read as it is now.
-					if (principal && checkToken && !apiKeyOriginOf(principal)) {
-						await checkToken(principal);
-					}
-					// auth.team: only the store says what a caller holds in a tenant.
-					if (principal && teamAuth) principal = teamAuth.strip(principal);
-					// auth.verified: only the store says whether the email is proven.
-					if (principal && verifiedAuth && asksVerified) {
-						principal = await verifiedAuth(principal);
-					}
+					({ principal } = await callerOf(request, operation, (name) => {
+						cookies ??= cookiesOf(request.header("cookie"));
+						return cookies.get(name);
+					}));
 				}
 				// `invoke` asks the same: here it comes before the input is read,
 				// so that a caller nobody knows is told nothing about it.
@@ -1067,10 +1086,11 @@ export function compileRoutes(
 		}).build(operations, context);
 		const document =
 			first === undefined ? built : withAlternatives(built, first, schemes);
+		const streamed = withStreams(document, added, Object.keys(schemes));
 		const served =
 			Object.keys(webhooks).length > 0
-				? withWebhooks(document, webhooks, routes)
-				: document;
+				? withWebhooks(streamed, webhooks, routes)
+				: streamed;
 		const text = JSON.stringify(
 			settings.document ? settings.document(served) : served,
 		);
@@ -1118,8 +1138,32 @@ export function compileRoutes(
 		});
 	}
 
+	const streams = compileStreams(added, {
+		source,
+		callerOf: async (request, operation) => {
+			if (operation.access?.public === true || authenticator === undefined) {
+				return { principal: null };
+			}
+			const cookies = cookiesOf(request.header("cookie"));
+			return callerOf(request, operation, (name) => cookies.get(name));
+		},
+		fail,
+		headersOf,
+		taken: (path) => {
+			const route = compiled.find(
+				(route) => route.method === "get" && patternMatches(route.path, path),
+			);
+			if (route) return `the GET operation route "${route.path}"`;
+			if (docs && trimmed(docs.path) === path) return "docs.path";
+			return contracts && trimmed(contracts.path) === path
+				? "contracts.path"
+				: undefined;
+		},
+	});
+
 	return Object.freeze({
 		routes: Object.freeze(compiled),
+		...(streams.length > 0 ? { streams: Object.freeze(streams) } : {}),
 		...(docs ? { docs } : {}),
 		...(contracts ? { contracts } : {}),
 		notFound: (request?: Pick<HttpRequest, "header">) =>

@@ -190,7 +190,47 @@ Keep that Redis to the application: whoever can publish to its channel can send 
 
 For Bun's `server.publish`, and for a Durable Object that holds the sockets, the README has [a hub of each](../packages/ws/README.md#buns-serverpublish). For another broker, write a `WsHub` and check it with `hubContract` from `@afora/ws/testing`.
 
-## 7. Testing it
+## 7. Without a WebSocket: server-sent events
+
+A page that only listens needs no socket. `sse` (experimental) is a stage that goes before the sink that serves HTTP (`hono`, `fastify`, `express` or `elysia`) and adds one route to it, `GET /events?topic=…`, a stream of the events of the hub:
+
+<!-- docs:code skip: a fragment of a pipe; the cases of packages/ws/tests/sse-cases.ts run it -->
+```ts
+pipe: [
+	sse(
+		{ path: "/events", topics: ["tasks/*"], publisher: "realtime", resume: true },
+		{ authorize: (topic, values, principal) => canFollow(principal, topic) },
+	),
+	hono({ auth: { jwt: { secret: { env: "JWT_SECRET" }, cookie: "session" } } }),
+],
+```
+
+`publisher` is the key of the hub in the `publishers` of the application, so what `publishEvents` sends to the sockets reaches the streams too, from any process with `redisHub`. In a browser:
+
+<!-- docs:code skip: browser code, with a page's own functions -->
+```ts
+const events = new EventSource("/events?topic=tasks/42");
+events.onmessage = ({ data }) => show(JSON.parse(data)); // { topic, event }
+events.addEventListener("reset", () => readAgain());
+```
+
+**Who may listen.** The sink authenticates the request as it does a call, with its `auth` or its `authenticator`, and each topic passes `topics` and then `authorize`, the function a WebSocket session takes. One topic refused is a 403 and no stream. An `EventSource` cannot send headers, so give it the session in a cookie (`auth.jwt.cookie`, `HttpOnly` and `Secure`), or read the stream with `fetch`, which sends `authorization`. Do not put a token in the URL: addresses are kept in logs and histories.
+
+**When it ends.** The server ends a stream with an event `end` whose data is `{ "reason": … }`: `expired` at the date of the token or the API key, `forbidden` when the caller no longer holds (`auth.check`, a revoked key) or may no longer follow one of the topics, which is asked again every `checkSeconds` (60), and `slow` when what waits for the reader passes `maxQueueBytes` (1 MiB) or nothing is read for two `keepAliveSeconds` (15). An `EventSource` then connects again by itself, and stops at a 401 or a 403. An authenticator written by hand gives no date: its streams end by the check.
+
+**What was missed.** Each event has an id, which the browser sends back when it reconnects. With `resume: true` and [`outboxEvents`](recipes/outbox.md) in the command, the stream first sends what the outbox kept since then, of the topics it asks for and may follow. It can repeat an event, with the same id. In every other case (no outbox, an id it does not know, a delivery no longer kept, more than about a thousand events or half of `maxQueueBytes`) the stream starts with an event `reset`: something may be missing, so read the state again. It never says which case it was.
+
+**Limits, in each process:** 10 streams for each caller (`maxStreamsPerCaller`, a 429), 10,000 in all (`maxStreams`, a 503) and 50 topics for each stream (`maxTopics`, a 400). A browser opens at most six connections to a host over HTTP/1.1, so follow several topics in one stream, or serve HTTP/2.
+
+**Where it runs.** On any server that keeps a response open. Three settings to look at:
+
+- `Bun.serve` closes a connection after 10 seconds of silence: give it a larger `idleTimeout`, or a `keepAliveSeconds` under that.
+- A proxy that buffers or compresses responses holds the events back. The answer asks it not to (`x-accel-buffering: no`, `no-transform`).
+- `@afora/lambda` gives a response only when it is complete, so a stream does not work there: serve this output from a server.
+
+The options are in the [package README](../packages/ws/README.md#server-sent-events).
+
+## 8. Testing it
 
 `endpoint.handle(message, { values })` answers one message with no connection, so a test calls operations without a socket. Subscriptions need a session: give `endpoint.session` an object with a `send` method and read what it received.
 

@@ -27,6 +27,8 @@ import {
 	type WsRequest,
 	type WsRequestId,
 } from "./protocol";
+import { sse } from "./sse";
+import { areTopicPatterns, type TopicAuthorizer, topicGateOf } from "./topics";
 
 /** The options of the `websocket` sink. JSON, so the stage can live in an `afora.json`. */
 export interface WebSocketOptions {
@@ -77,12 +79,11 @@ export interface WsSessionOptions {
 	readonly hub?: WsHub;
 	/**
 	 * A check after the topics of the options, such as ownership: a topic it
-	 * refuses is a 403 problem. All topics the options allow by default.
+	 * refuses is a 403 problem. All topics the options allow by default. It is
+	 * given the `principal` of the session, so one function can also be that of
+	 * `sse`.
 	 */
-	readonly authorize?: (
-		topic: string,
-		values: WsValues,
-	) => boolean | Promise<boolean>;
+	readonly authorize?: TopicAuthorizer;
 }
 
 /** One connection: what to do with each message, and when it closes. */
@@ -164,13 +165,7 @@ function validate(options: WebSocketOptions): string | undefined {
 		if (
 			!isObject(subscriptions) ||
 			Object.keys(subscriptions).some((key) => key !== "topics") ||
-			!Array.isArray(subscriptions.topics) ||
-			subscriptions.topics.some(
-				(topic) =>
-					typeof topic !== "string" ||
-					topic === "" ||
-					topic.split("/").some((segment) => segment === ""),
-			)
+			!areTopicPatterns(subscriptions.topics)
 		) {
 			return 'Expected websocket.subscriptions to be { "topics": ["posts/*", ...] }, with no empty segment.';
 		}
@@ -194,19 +189,6 @@ function validate(options: WebSocketOptions): string | undefined {
  * while keeping a socket's share of the hub bounded.
  */
 const MAX_SESSION_TOPICS = 1000;
-
-/** Whether `topic` matches `pattern`, where `*` is one segment. */
-function matches(pattern: string, topic: string): boolean {
-	const wanted = pattern.split("/");
-	const given = topic.split("/");
-	return (
-		wanted.length === given.length &&
-		wanted.every(
-			(segment, index) =>
-				segment === given[index] || (segment === "*" && given[index] !== ""),
-		)
-	);
-}
 
 /**
  * Serves the operations over WebSocket messages, on any runtime: the sink
@@ -398,6 +380,7 @@ export const websocket = sinkOf<
 		) => {
 			const { hub, authorize } = sessionOptions;
 			const values = sessionOptions.values ?? {};
+			const mayFollow = topicGateOf(patterns, authorize);
 			const topics = new Set<string>();
 			let closed = false;
 			const send = (reply: WsReply) => {
@@ -413,9 +396,11 @@ export const websocket = sinkOf<
 				id: WsRequestId | null,
 			): Promise<WsReply> => {
 				if (!hub) return unavailable(id);
-				const allowed =
-					patterns.some((pattern) => matches(pattern, topic)) &&
-					(authorize ? await authorize(topic, values) : true);
+				const allowed = await mayFollow(
+					topic,
+					values,
+					sessionOptions.principal,
+				);
 				// Checked after `authorize`, so subscriptions awaiting it at once
 				// cannot pass the limit together; a held topic does not count twice.
 				const full = !topics.has(topic) && topics.size >= MAX_SESSION_TOPICS;
@@ -490,10 +475,11 @@ export const websocket = sinkOf<
 	},
 });
 
-/** The runtime catalog of this package: the stage name `websocket` resolves to the sink. */
-export const WsStages = stageCatalogOf(websocket);
+/** The runtime catalog of this package: the stage names `websocket` and `sse`. */
+export const WsStages = stageCatalogOf(websocket, sse);
 
 /** The catalog entries codegen reads (`--stages @afora/ws`): `{ name, module, export, kind }`. */
 export const stages = [
 	{ name: "websocket", module: "@afora/ws", export: "websocket", kind: "sink" },
+	{ name: "sse", module: "@afora/ws", export: "sse", kind: "transform" },
 ] as const;
