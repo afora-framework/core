@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(59);
+		expect(exports.length).toBe(62);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -86,6 +86,7 @@ describe("@afora/core/experimental", () => {
 			"Delivery",
 			"DeliveryIndexes",
 			"DeliveryRejected",
+			"EVENT_STREAM_MEDIA_TYPE",
 			"EmailLinkNotSent",
 			"EmailNotVerified",
 			"FormulaConflict",
@@ -115,6 +116,8 @@ describe("@afora/core/experimental", () => {
 			"deliveriesOf",
 			"deliveryContract",
 			"eventPolicyDescriptionOf",
+			"eventStreamComment",
+			"eventStreamFrame",
 			"formulaCatalogOf",
 			"formulaOf",
 			"formulaOfDescriptor",
