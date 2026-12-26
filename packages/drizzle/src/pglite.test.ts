@@ -1112,7 +1112,7 @@ describe("the index of a declared orderBy on Postgres", () => {
 			}),
 		)[1];
 		expect(statement).toBe(
-			'CREATE INDEX "shape_c_by_team" ON "shape_c" ("team", "id" COLLATE "C" ASC NULLS FIRST)',
+			'CREATE INDEX "shape_c_by_team" ON "shape_c" ("team", "id" COLLATE "C")',
 		);
 	});
 });

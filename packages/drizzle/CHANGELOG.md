@@ -3,6 +3,8 @@
 ## Unreleased
 
 - `drizzleTableOf` makes the column of an `encrypted` key a text, whatever it holds, and refuses one in an index (#197).
+- Postgres: an order by the `id`, which every cursor ends with, is sent without `NULLS FIRST` or `NULLS LAST`, so an index with an `orderBy`, or the primary key of a `Serial` id, serves a cursor with no sort ascending, and descending when the `id` is descending too. The rows and their order are the same (#500).
+- Postgres: the index `drizzleTableOf` declares for an `orderBy` that is the `id` has no `NULLS FIRST`. `drizzle-kit generate` writes the change for an existing table, and `app.migrate` leaves the index as it is: see [An index with an `orderBy` on Postgres](README.md#an-index-with-an-orderby-on-postgres), which now says what such an index serves (#500).
 
 ## 27.2.0-beta.5 — 2026-12-25
 

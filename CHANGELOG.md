@@ -2,10 +2,20 @@
 
 ## Unreleased
 
+### What behaves differently from beta 5
+
+- **On Postgres, `drizzle-kit generate` writes a new index for one whose `orderBy` is the `id`,** in a table of `drizzleTableOf` made by 27.2.0-beta.5 or earlier: the old one is dropped and `("team", "id" COLLATE "C")` created under the same name. Until then a read in the order of that index sorts what it matches. Over a table made by 27.1 or earlier it writes one for every index with an `orderBy`, as since beta 1. `app.migrate` leaves them all as they are. To change them without blocking writes, follow [the steps](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres) (#500).
+
+### Encrypted keys
+
 - **Encrypted keys,** experimental: `encrypted: ["document"]` of `entityOf`, and of an entity in `afora.json`, stores those values encrypted, whatever the provider, and gives them back to your code. They are `sensitive` too, and refused where the store would have to read them: unique, indexes, `where`, `orderBy`, `text`, `aggregate`, `increment`. Each value is bound to its entity and key. `acceptPlain` moves a table that has them in clear, and `app.migrate` encrypts the rows again after a new key. See [Encrypted keys](docs/entities.md#encrypted-keys) (#197).
 - **`cipher` in `configure`, in `withRuntime` and in the `runtime` of an application,** experimental: AES-256-GCM of Web Crypto by default, with the keys of `AFORA_ENCRYPTION_KEYS`; `aesGcmCipher` of `@afora/core/experimental` takes them from anywhere else. `app.start()` fails when an entity has encrypted keys and there is no key (#197).
 - The secrets of a second factor are stored encrypted when the entity of the factors has `encrypted: ["secret", "pending"]` (#197).
 - `providerContract` has the cases of encrypted keys; `encryption: false` leaves them out (#197).
+
+### Repositories
+
+- `@afora/drizzle` on Postgres: a `findCursor` or `forEachPage` served by an index with an `orderBy` reads its page from the index. It sorted every row tied on the key, which for a key most rows lack is most of them. A cursor by a `Serial` id reads the primary key, where it sorted the table on each page. The rows and their order are the same (#500).
 
 ## 27.2.0-beta.5 — 2026-12-25
 
