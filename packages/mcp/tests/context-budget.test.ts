@@ -217,7 +217,8 @@ const BUDGET = {
 	// Raised with the use cases of a second factor, its plugin and their card (#668).
 	// Raised with afora_diff (#273).
 	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
-	leanCallWithApp: 5_242,
+	// Raised with the card of `searchable` (#662).
+	leanCallWithApp: 5_255,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
