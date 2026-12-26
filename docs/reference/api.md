@@ -743,6 +743,8 @@ An email address of up to 254 characters, trimmed and lowercased.
 
 What `entityBuilderOf` returns: `entityOf`, declaring entities with the
 identity it was given, whose `options.plugins` picks from `Context`.
+`PluginKey` is the keys of those plugins, for `encrypted`: written out, it
+spares the type check of every entity from reading them all.
 
 ### EntityBuilderSettings
 
@@ -4272,8 +4274,9 @@ an object of use case classes, or a function of the standard use cases
 
 *function* · tier: stable · `import { configure } from "@afora/core"`
 
-Replaces the password hasher, the id generator, the random source, the clock
-and/or the counter of the limits of the process; `withRuntime` and the `runtime` of an application come first.
+Replaces the password hasher, the id generator, the random source, the clock,
+the counter of the limits and/or the cipher of the process; `withRuntime`
+and the `runtime` of an application come first.
 
 ### consoleLogProvider
 
@@ -5571,7 +5574,7 @@ Where the runtime has `AsyncLocalStorage` (Bun, Node, Deno, Workers with
 `nodejs_compat`), the services follow `fn` across awaits; elsewhere they
 cover only its synchronous part, up to its first `await`.
 
-**Throws** {TypeError} when `services` holds something other than a hasher, an id generator, a random source, a clock or a counter.
+**Throws** {TypeError} when `services` holds something other than a hasher, an id generator, a random source, a clock, a counter or a cipher.
 
 **Example**
 
@@ -7370,7 +7373,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 190 exports.
+Tier: experimental (may change in any release). 200 exports.
 
 ### AccountEmailNotSent
 
@@ -7380,6 +7383,12 @@ The mail service failed to send a message about an account
 (`passwordResetSend`, `emailVerifySend`), and the job tries again. As in `EmailLinkNotSent`,
 `details.failure` is the name of its error and its numeric code, since the
 message may quote the email, which may have a token.
+
+### AesGcmCipherOptions
+
+*interface* · tier: experimental · `import type { AesGcmCipherOptions } from "@afora/core/experimental"`
+
+What {@link aesGcmCipher } takes.
 
 ### AggregateGroup
 
@@ -7436,6 +7445,26 @@ Reads the API keys `apiKeyCreate` makes (see `apiKeysOf`).
 *interface* · tier: experimental · `import type { ApiKeysOptions } from "@afora/core/experimental"`
 
 Where the keys of `apiKeyCreate` are, for {@link ApiKeys}.
+
+### Cipher
+
+*interface* · tier: experimental · `import type { Cipher } from "@afora/core/experimental"`
+
+Encrypts and opens the values of the `encrypted` keys of an entity. It must
+authenticate: `decrypt` never gives bytes that were changed, or that were
+bound to something else.
+
+### CipherFailed
+
+*const* · tier: experimental · `import { CipherFailed } from "@afora/core/experimental"`
+
+The cipher failed, as when a key service does not answer: the value may be good.
+
+### CipherUse
+
+*interface* · tier: experimental · `import type { CipherUse } from "@afora/core/experimental"`
+
+What a value is encrypted for.
 
 ### CommandTransactionInfo
 
@@ -7586,6 +7615,20 @@ of the link, so it is left out, and so is the cause.
 
 The caller did not prove to have the email of their account: an `access`
 with `verified`, or a `login` with it. A 403.
+
+### EncryptedValueUnreadable
+
+*const* · tier: experimental · `import { EncryptedValueUnreadable } from "@afora/core/experimental"`
+
+A stored value of an `encrypted` key was not opened: in clear, changed,
+moved from another key, or of an encryption key that is gone. `source` is
+the entity name.
+
+### EncryptionKeyRequired
+
+*const* · tier: experimental · `import { EncryptionKeyRequired } from "@afora/core/experimental"`
+
+An entity has `encrypted` keys and there is no key to encrypt them with.
 
 ### EntityStorageSettings
 
@@ -7803,6 +7846,20 @@ The `idempotency` of an application.
 `app.deliveries` was asked for something it cannot do: a queue the
 application does not have, a `retry` or a `discard` of a delivery that is
 not dead, an invalid option; `details.reason` says what.
+
+### InvalidEncryptedKey
+
+*const* · tier: experimental · `import { InvalidEncryptedKey } from "@afora/core/experimental"`
+
+An entity cannot encrypt a key of its option `encrypted`: it has no such
+key, or the key is one a store has to read (unique, assigned by afora, an
+entity). `source` is the entity name.
+
+### InvalidEncryptionKeys
+
+*const* · tier: experimental · `import { InvalidEncryptionKeys } from "@afora/core/experimental"`
+
+The encryption keys, or the cipher, are not usable. The reason never holds a key.
 
 ### InvalidFormula
 
@@ -8387,6 +8444,12 @@ Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives i
 
 A mask for values, which have no blueprint to check its keys against.
 
+### ValueNotEncrypted
+
+*const* · tier: experimental · `import { ValueNotEncrypted } from "@afora/core/experimental"`
+
+A value could not be encrypted, so nothing was stored. `source` is the entity name.
+
 ### WebhookDeliveryFailed
 
 *const* · tier: experimental · `import { WebhookDeliveryFailed } from "@afora/core/experimental"`
@@ -8444,6 +8507,18 @@ What `webhookPublisher` takes.
 *interface* · tier: experimental · `import type { WebhookTarget } from "@afora/core/experimental"`
 
 An endpoint with a name and a secret of its own.
+
+### aesGcmCipher
+
+*function* · tier: experimental · `import { aesGcmCipher } from "@afora/core/experimental"`
+
+A cipher of AES-256-GCM over Web Crypto, with the keys it is given: the one
+to use when they come from a secret store and not from
+`AFORA_ENCRYPTION_KEYS`. It writes with `current` and reads with any of
+`keys`, so a key is replaced by adding the new one, making it `current`,
+running `app.migrate({ mode: "apply" })`, and only then removing the old one.
+
+**Throws** {
 
 ### apiKeysOf
 

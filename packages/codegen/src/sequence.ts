@@ -1,4 +1,5 @@
 import { identityKeysOf } from "./catalog";
+import { maskedKeysOf } from "./encrypted";
 import { fieldsOfDecl, flagOf } from "./graph";
 import type { Field } from "./model";
 import { holdsTextOrNumber, isOptional } from "./repository-scope";
@@ -85,7 +86,7 @@ export function checkEntitySequences(
 	issues: SpecIssue[],
 ): void {
 	const change = stringsIn(decl.spec.change);
-	const sensitive = stringsIn(decl.spec.sensitive);
+	const sensitive = maskedKeysOf(decl.spec);
 	for (const [key, { per }] of sequenceFieldsOf(fields)) {
 		const at = [...path, "fields", key, "sequence"];
 		if (change.includes(key)) {

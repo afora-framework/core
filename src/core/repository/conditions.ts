@@ -1,6 +1,7 @@
 import { Format } from "typebox/format";
 import { fieldOf } from "../blueprint/callable";
 import type { BlueprintField } from "../blueprint/types/blueprint.interface";
+import { isEncryptedKey } from "../entity/encrypted";
 import { parseField } from "../parse/parse";
 import { isProperty } from "../property/is-property";
 import { recordNameOf } from "../record/name";
@@ -350,6 +351,9 @@ function conditionOf(
 			details: { reason },
 		});
 	};
+	if (isEncryptedKey(entity, key)) {
+		return fail(`"${key}" is encrypted and cannot be in where.`);
+	}
 	if (isMissingValue(written)) return { kind: "nothing" };
 	if (reading.unknown?.(written)) return { kind: "equal", value: written };
 	if (isMembership(written)) {

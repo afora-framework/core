@@ -249,7 +249,8 @@ function referencedEntityOf(field: unknown): object | undefined {
  * Postgres), numbers as `real` (`doublePrecision`), booleans as
  * `integer({ mode: "boolean" })` (`boolean`), nested records, lists and
  * variants as JSON (`text({ mode: "json" })`, `jsonb`), and a nested entity
- * as the column of its id; `NOT NULL` unless the key is optional; unique keys
+ * as the column of its id; a key of `encrypted` as `text`, whatever it
+ * holds; `NOT NULL` unless the key is optional; unique keys
  * `.unique()`; `schema_version` for an entity with `schemaVersion`; an
  * index for each of `options.indexes`; and a column of folded text for each
  * key of `options.text`.
@@ -282,7 +283,10 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 		};
 		readonly [EntityIdStrategy]?: { readonly generatedBy?: string };
 		readonly [EntityUniqueKeys]?: readonly string[];
-		readonly [EntitySettings]?: { readonly schemaVersioned?: boolean };
+		readonly [EntitySettings]?: {
+			readonly schemaVersioned?: boolean;
+			readonly encryption?: { readonly keys: ReadonlySet<string> };
+		};
 	};
 	const document = jsonSchemaOf(entity as never) as Schema;
 	const properties = (document.properties ?? {}) as Readonly<
@@ -302,9 +306,13 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 		scope !== undefined && key !== "id" && key !== scope;
 	const identity = new Set<string>(ENTITY_IDENTITY_KEYS);
 	const serial = typed[EntityIdStrategy]?.generatedBy === "database";
+	/** Whether what is stored of `key` is a text made by the cipher, whatever it holds. */
+	const isEncrypted = (key: string): boolean =>
+		typed[EntitySettings]?.encryption?.keys.has(key) === true;
 
 	/** The kind of `key`: of the id of the entity it references, or of its value. */
 	const kindOfKey = (key: string, schema: Schema): Kind | undefined => {
+		if (isEncrypted(key)) return "text";
 		const target = referencedEntityOf(fields[key]);
 		if (target === undefined) return kindOf(schema, defs);
 		const ref = typeof schema.$ref === "string" ? schema.$ref : undefined;
@@ -448,6 +456,8 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 				invalid(
 					`The index "${name}" names "${String(key)}", not a key of ${entityName}.`,
 				);
+			if (isEncrypted(key))
+				invalid(`The index "${name}" names "${key}", which is encrypted.`);
 		}
 		const { startsWith, orderBy } = declared as DrizzleTableIndex;
 		if (startsWith === undefined) continue;

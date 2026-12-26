@@ -6,6 +6,7 @@ import {
 	recordPlugin,
 	stdProperty,
 } from "./catalog";
+import { maskedKeysOf } from "./encrypted";
 import { payloadTypesOf } from "./event-payload";
 import { fieldsOfDecl, flagOf, rootOf, typesIn } from "./graph";
 import { PROTOTYPE_KEYS } from "./json-patch";
@@ -85,9 +86,8 @@ export const typesOfDecl = (decl: Decl): string[] =>
 
 /** The keys of a declaration that hold something sensitive by its own options. */
 function sensitiveKeysOf(decl: Decl): ReadonlySet<string> {
-	const keys = new Set<string>();
-	const { sensitive, plugins } = decl.spec;
-	if (Array.isArray(sensitive)) for (const key of sensitive) keys.add(key);
+	const keys = new Set<string>(maskedKeysOf(decl.spec));
+	const { plugins } = decl.spec;
 	if (Array.isArray(plugins)) {
 		for (const plugin of plugins) {
 			const info =

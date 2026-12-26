@@ -18,6 +18,7 @@ import {
 	queueAwaited,
 	storeEntityVersion,
 } from "../entity/abstract-entity";
+import { isEncryptedKey } from "../entity/encrypted";
 import { isEntityClass } from "../entity/entity";
 import { enqueueLifecycle, moveEntityEvents } from "../entity/event";
 import {
@@ -67,6 +68,7 @@ import {
 } from "./conditions";
 import { assertVersion, ShowsCurrent } from "./current";
 import { decodeCursor, encodeCursor } from "./cursor";
+import { assertNotEncrypted, carriedFrom, encrypts } from "./encrypted";
 import {
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryEntity,
@@ -312,9 +314,10 @@ export abstract class AbstractRepository<
 	/** How it reads and writes. */
 	protected get provider(): IRepositoryProvider<Environment> {
 		const state = stateOf(this);
-		// That of a scoped repository only reaches the rows of the call's tenant.
+		// That of a scoped repository only reaches the rows of the call's tenant,
+		// and that of encrypted keys seals them over the provider of the call.
 		return (
-			state.scope === undefined
+			state.scope === undefined && !encrypts(state)
 				? state.provider
 				: callProviderOf(state, executionScopeOf(this))
 		) as IRepositoryProvider<Environment>;
@@ -1330,7 +1333,9 @@ export function incrementSchemaOf(
 	const properties = entity.blueprint.properties as Readonly<
 		Record<string, BlueprintField | undefined>
 	>;
-	return change.includes(key) ? numberSchemaOf(properties[key]) : undefined;
+	return change.includes(key) && !isEncryptedKey(entity, key)
+		? numberSchemaOf(properties[key])
+		: undefined;
 }
 
 /** How `incrementMany` checks what it adds to `key`, a key `increment` takes, or why it cannot take it. */
@@ -1393,6 +1398,13 @@ function deltasOf(
 				code: "undeclared_key",
 				path: [key],
 				message: `"${key}" holds the tenant of ${recordNameOf(context.entity)} and never changes.`,
+				source,
+			});
+		} else if (isEncryptedKey(context.entity, key)) {
+			issues.push({
+				code: "undeclared_key",
+				path: [key],
+				message: `"${key}" is encrypted and cannot be incremented.`,
 				source,
 			});
 		} else if (schema === undefined) {
@@ -1499,9 +1511,12 @@ async function bringUpRenamed(
 	) {
 		return;
 	}
-	const data = withSchemaVersion(
-		context.entity,
-		upcast(context.name, fullUpcastPlanOf(context.entity), stored, false),
+	const data = carriedFrom(
+		stored,
+		withSchemaVersion(
+			context.entity,
+			upcast(context.name, fullUpcastPlanOf(context.entity), stored, false),
+		),
 	);
 	const expected = stored.version;
 	try {
@@ -1755,7 +1770,7 @@ function viewOf(
 		// That of a scoped repository comes from the scope, with its tenant.
 		if (state.scope === undefined) {
 			Object.defineProperty(view, "provider", {
-				value: scopedProvider(scope, state.provider),
+				value: callProviderOf(state, scope),
 			});
 		}
 	}
@@ -2543,6 +2558,13 @@ export function repositoryOf<
 	) {
 		assertScopes(name, provider);
 	}
+	assertNotEncrypted(name, entity, {
+		actions,
+		indexes,
+		text,
+		parents,
+		scope: scope?.key,
+	});
 	const unique = entity[EntityUniqueKeys];
 	for (const [key, { per }] of Object.entries(sequencesOf(entity) ?? {})) {
 		if (unique.includes(key) && per !== undefined && per !== scope?.key) {

@@ -85,6 +85,25 @@ export type {
 	DeliveryReceipt,
 	DeliveryWriter,
 } from "./core/delivery/types/delivery.interface";
+// promote when: an application has rotated its keys on `aesGcmCipher`, and a
+// cipher over a key service was written, without a change to `Cipher`.
+export { aesGcmCipher } from "./core/encryption/cipher";
+// promote when: with `aesGcmCipher`, what the `encrypted` of an entity, and a
+// value it lists, fail with.
+export {
+	CipherFailed,
+	EncryptedValueUnreadable,
+	EncryptionKeyRequired,
+	InvalidEncryptedKey,
+	InvalidEncryptionKeys,
+	ValueNotEncrypted,
+} from "./core/encryption/exceptions";
+// promote when: with `aesGcmCipher`, what it takes and the cipher it gives.
+export type {
+	AesGcmCipherOptions,
+	Cipher,
+	CipherUse,
+} from "./core/encryption/types/cipher.interface";
 // promote when: it gives `{ kind: "opaque" }` for a handler written by hand,
 // as `stageDescriptionOf` and `providerDescriptionOf` do, and a package or a
 // reader of `describe()` outside the core needs it.

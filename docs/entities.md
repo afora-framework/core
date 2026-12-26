@@ -401,6 +401,123 @@ The repository uses it for optimistic concurrency: `update` (and a soft `delete`
 
 Rows stored before the entity was `versioned` hold no `version` (a null column in SQL, no key in DynamoDB). An entity built from one has version 1, and the providers (`inMemoryProvider`, `@afora/drizzle`, `@afora/dynamodb`) treat the stored absence as 1 for the expected version of a write: the first `update` of an old row writes version 2, and a second writer that read the same old row gets `RepositoryConcurrencyConflict`, as with any other version. The match is for an expected version of 1 only, so a row that reads as 1 cannot be taken for 5. Nothing has to be migrated or backfilled; with SQL, add the `version` column as nullable (or with default 1) before the first write. A provider of your own must do the same to pass `providerContract`.
 
+## Encrypted keys
+
+**Experimental.** `encrypted` lists the keys whose values are encrypted before they reach the store, and opened when a repository reads them. Whoever reads the table, a replica or a backup finds text that says nothing without the encryption key:
+
+<!-- docs:code file: clinic.ts -->
+```ts
+import { applicationOf, blueprintOf, entityOf, repositoryOf } from "@afora/core";
+
+class Patient extends entityOf(
+	blueprintOf((ctx) => ({
+		name: ctx.string,
+		document: ctx.string,
+		notes: ctx.optionalOf(ctx.text),
+	})),
+	{ name: "Patient", encrypted: ["document", "notes"] },
+) {}
+
+const Patients = repositoryOf({
+	entity: Patient,
+	actions: ["create", "findById", "findMany"],
+});
+
+export const App = applicationOf({
+	name: "clinic",
+	entities: { Patient },
+	repositories: { Patients },
+});
+
+const { id } = await App.repositories.Patients.create({
+	name: "Ana",
+	document: "111.222",
+});
+// The row holds "afora:enc:1:2027a:..." under document.
+(await App.repositories.Patients.findById(id))?.document; // "111.222"
+```
+
+The keys to encrypt with come from the variable `AFORA_ENCRYPTION_KEYS`, or from a cipher you give the runtime, never from the declaration: see [The cipher](runtime.md#the-cipher). With none, `app.start()` fails with `EncryptionKeyRequired`, and so does the first read or write of an application that was not started. Nothing is ever stored in clear for lack of a key.
+
+- **An encrypted key is `sensitive` too,** in the types and at run time: `toJSON()` masks it, so responses, events and logs never show it. Your code reads the value from the entity.
+- **The store cannot read it.** It cannot be `unique`, in an index, in `text`, the key of a `scope` or of a parent, nor the date the entity expires at: each is refused when it is declared. In a `where`, an `orderBy`, an `aggregate` or an `increment` it is refused when the call is made, and before that by `validateSpec` for a step of `afora.json`. `list` of the standard use cases refuses one in `orderBy`, and `list` and `restore` one that says who the owner is, when they are declared. Identity keys, sequences and keys that hold an entity are not encrypted either; encrypt the keys of the entity they hold.
+- **Any value that is JSON can be encrypted:** a number, a list or an object is stored as one text, so its column is a text. `drizzleTableOf` makes it so. A key without a value is stored without one, which anyone who reads the table can see, as they can see about how long a value is.
+- **`name` is required.** Each value is bound to the name of the entity and to its key, so one copied to another column, or to another table, does not open. It is not bound to the id of the row, which a `Serial` entity does not have before it is stored: who can write to the table can still move a value from one row to another of the same column.
+- **A value that does not open is an error,** `InvalidRepositoryData`, caused by `EncryptedValueUnreadable`. It says the key and why, never the value, what is stored or the encryption key.
+- **A key derived from an encrypted one** has to be in `encrypted` too, or `entityOf` throws `InvalidEncryptedKey`: a key of its own, one of an entity it holds (`"patient.document"`), and one that a record it holds derives, where the key to list is the one that holds the record. What a function of `derive` reads is not checked: list its key as well.
+
+### To find a row by an encrypted value
+
+Two encryptions of one value are never equal, so there is no `findBy` on an encrypted key. Keep beside it a digest made with a secret of its own (an HMAC), in a key that is unique and `sensitive`, and look for the digest. A plain hash is not enough: whoever has the table can try every document number against it.
+
+```ts
+import { createHmac } from "node:crypto";
+import { blueprintOf, entityOf } from "@afora/core";
+
+export const digestOf = (document: string) =>
+	createHmac("sha256", process.env.DOCUMENT_DIGEST_KEY as string)
+		.update(document)
+		.digest("hex");
+
+export class Client extends entityOf(
+	blueprintOf((ctx) => ({ document: ctx.string, documentDigest: ctx.string })),
+	{
+		name: "Client",
+		encrypted: ["document"],
+		unique: ["documentDigest"],
+		sensitive: ["documentDigest"],
+	},
+) {}
+
+// clients.create({ document, documentDigest: digestOf(document) });
+// clients.findByDocumentDigest(digestOf(document));
+```
+
+A digest says that two rows have the same value, and it changes for every row when its secret does.
+
+### Changing the encryption key
+
+Each value says the id of the key it was encrypted with. Put a new key first in `AFORA_ENCRYPTION_KEYS` and keep the old one after it: rows of both are read, and every write uses the new one. Then rewrite the rows that are left, and take the old key out:
+
+<!-- docs:code context
+import { App } from "./clinic";
+-->
+```ts
+await App.migrate({ mode: "apply" }); // encrypts again what has an older key
+const { entities } = await App.migrate({ mode: "check" });
+entities.Patient?.upToDate; // every row, when the old key can go
+```
+
+`check` tells the rows with an older key as `upgraded` and those that do not open as `invalid`, by id. When several instances run, give them all the new key as a second one first, then make it the first: an instance that does not have it cannot read what the others write.
+
+### A table that already has the values in clear
+
+A value in clear under an encrypted key is refused, so that a row written around afora is not taken for a good one. To move a table, say so with `acceptPlain`, the keys that may still be in clear:
+
+1. If the column is not a text, change it to one with a migration of your own. `app.migrate` does not change the type of a column.
+2. Deploy with `encrypted: ["document"], acceptPlain: ["document"]`. Rows in clear are read, and every write encrypts. Where the key is a number, a list or an object, its text is read as JSON (`70.5`, `["x"]`). Text in any other form, such as a boolean that the column kept as `1`, is an invalid row: write it as JSON in the migration of step 1.
+3. Run `app.migrate({ mode: "apply" })`, which encrypts the rest, then `check` until every row is `upToDate`.
+4. Take `acceptPlain` out. Backups made before still have the values in clear, and so may the pages a database has not reused yet.
+
+Taking a key out of `encrypted` does not decrypt its rows: write them in clear with a step of your own first.
+
+### Renaming or removing an encrypted key
+
+- **A key with `renamedFrom` goes in `encrypted` by its new name.** Left out, its rows are refused, and `app.migrate` lists them as `invalid`, instead of storing the value in clear. That is only seen while the entity encrypts some other key: without any, afora does not look for encrypted values, and the text stays as it is.
+- **A key the entity no longer has stays encrypted** in the rows that keep it, until `app.migrate({ mode: "apply", destructive: true })` removes it. A new encryption key encrypts it again as the others.
+- **An `upgrade` step is given its value, opened.** A row where it does not open is refused, as for any encrypted key, so that no step works on the encrypted text.
+
+### Copies of an entity
+
+| Copy | What it holds |
+| --- | --- |
+| A response, an event published or stored (outbox, subscriptions, webhooks), a log, a trace, the answer kept by an idempotent call | the mask |
+| The `payload` of an event | nothing of it: a path that copies it into a key that is not sensitive is refused, and into one that is, it is masked |
+| The input of a job, `limits` and an idempotent input | refused, as for any sensitive value |
+| A cursor | nothing: it cannot be ordered by |
+| A stored delivery | what it was given. List `payload` in the `encrypted` of a delivery entity of your own to encrypt it |
+| What your code copies: a function of a `payload` or of `derive`, the response of a use case that puts the value in another key | the value in clear: it is yours to look after |
+
 ## Schema evolution
 
 Three options describe how the stored shape of an entity changed, so that a repository still reads the rows written before. They are not record options: the entity keeps them, with `versioned` and `expires`, under the `EntitySettings` symbol.

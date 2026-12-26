@@ -302,6 +302,12 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ChildOf": [
     "type ChildOf<Field, Key> = Field extends { readonly properties: infer Fields; } ? Key extends keyof Fields ? Fields[Key] : never : Field extends { readonly item: infer Item; } ? Key extends \`\${number}\` ? Item : never : Field extends { readonly type: IPropertyType<TSchema, infer Value>; } ? [ Value ] extends [ Scalar ] ? never : Anything : never;",
   ],
+  "(internal) Cipher": [
+    "export interface Cipher { currentKeyId(): string; encrypt(plain: Uint8Array, use: CipherUse): Promise<Uint8Array>; decrypt(data: Uint8Array, use: CipherUse): Promise<Uint8Array | undefined>; }",
+  ],
+  "(internal) CipherUse": [
+    "export interface CipherUse { readonly keyId: string; readonly aad: Uint8Array; }",
+  ],
   "(internal) ClassContext": [
     "type ClassContext = { readonly kind: string; };",
   ],
@@ -337,6 +343,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) ContextFields": [
     "type ContextFields<Sources extends readonly BlueprintSource[]> = Omit<BlueprintPluginContext<Sources>, keyof BlueprintFactoryContext<Sources>>;",
+  ],
+  "(internal) ContextPluginKey": [
+    "export type ContextPluginKey<Context> = { readonly [Name in keyof Context]: Extract<keyof PluginProperties<Context[Name]>, string>; }[keyof Context];",
   ],
   "(internal) ContextValue": [
     "type ContextValue<Repository, Options> = OwnerContext<Repository, Options> extends infer Context extends IBlueprintCollection ? Readonly<BlueprintValue<Context>> : undefined;",
@@ -482,6 +491,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) EntityClassBrand": [
     "EntityClassBrand: unique symbol",
+  ],
+  "(internal) EntityEncryptionOptions": [
+    "interface EntityEncryptionOptions<Encrypted extends readonly string[] = readonly string[]> { readonly encrypted?: Encrypted; readonly acceptPlain?: readonly NoInfer<Encrypted[number]>[]; }",
   ],
   "(internal) EntityFormulaContext": [
     "export type EntityFormulaContext<Formulas, Properties> = typeof NamesNoKeys extends keyof Formulas ? FormulaContext<Formulas> : [ NamingKeys<Formulas> ] extends [ never ] ? FormulaContext<Formulas> : FormulaContext<Formulas, Properties>;",
@@ -1274,7 +1286,7 @@ exports[`exports of the package and their declarations 1`] = `
     "RecordDerivedKeys: unique symbol",
   ],
   "(internal) RecordDescription": [
-    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
+    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly encrypted?: readonly string[]; readonly acceptPlain?: readonly string[]; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
   ],
   "(internal) RecordInput": [
     "type RecordInput<Record extends AnyRecordClass> = ConstructorParameters<Record>[0] extends infer Input ? 0 extends 1 & Input ? object : Input : never;",
@@ -1649,6 +1661,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) StdIdentity": [
     "type StdIdentity = StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>;",
+  ],
+  "(internal) StdPluginKey": [
+    "export type StdPluginKey = "publishedAt" | "archivedAt" | "tags" | "ownerId" | "email" | "password" | "emailVerifiedAt" | "subject" | "generation" | "label" | "address" | "digest" | "browser" | "requestedAt" | "expiresAt" | "uses" | "purpose" | "slot" | "seal" | "secret" | "pending" | "pendingSeal" | "pendingUntil" | "step" | "recovery" | "challenge" | "challengeSeal" | "challengeUntil" | "confirmedAt" | "teamId" | "memberId" | "role" | "membership" | "invitedBy" | "invitation" | "prefix" | "scopes" | "createdBy" | "revokedAt";",
   ],
   "(internal) StdPlugins": [
     "export interface StdPlugins { readonly publishable: typeof Publishable; readonly archivable: typeof Archivable; readonly taggable: typeof Taggable; readonly ownable: typeof Ownable; readonly authenticatable: typeof Authenticatable; readonly verifiable: typeof Verifiable; readonly session: typeof Session; readonly sessionDevice: typeof SessionDevice; readonly emailLink: typeof EmailLink; readonly accountLink: typeof AccountLink; readonly secondFactor: typeof SecondFactor; readonly teamMember: typeof TeamMember; readonly teamInvitation: typeof TeamInvitation; readonly apiKey: typeof ApiKey; }",
@@ -2308,7 +2323,7 @@ exports[`exports of the package and their declarations 1`] = `
     "Email: import("../../index.js").PropertyClass<Type.TString, string>",
   ],
   "EntityBuilder": [
-    "export type EntityBuilder<Identity extends IEntityIdentity, Context = Record<never, never>, Formulas = Record<never, never>> = <Properties extends IBlueprintCollection & Partial<Record<EntityIdentityKey, never>>, const Change extends readonly RecordKey<Properties>[] = [ ], const Unique extends readonly RecordKey<Properties>[] = [ ], const Plugins extends readonly AnyRecordPlugin[] = [ ], const Sensitive extends readonly RecordKey<Properties>[] = [ ], const Versioned extends boolean = false, const Expires extends EntityExpires<RecordKey<Properties>> | undefined = undefined, const Id extends IdStrategy | undefined = undefined, Derived extends RecordKey<Properties> = never, const Applied extends readonly FormulaEntry[] = [ ]>(blueprint: IBlueprint<Properties, boolean>, options?: EntityOptions<NoInfer<Properties>, Change, Unique, Plugins, Context, Sensitive, Expires> & { readonly versioned?: Versioned; readonly id?: Id; } & RecordDeriveOption<NoInfer<Properties>, Derived> & EntityFormulasOption<Applied, EntityFormulaContext<Formulas, NoInfer<Properties>>>) => WithFormulas<Applied> & ([ Id ] extends [ IdStrategy ] ? EntityConstructorWithId<VersionedIdentity<ExpiringIdentity<IdentityWithId<Identity, Id>, Expires>, Versioned>, WithPluginProperties<Properties, WithFormulaPlugins<Plugins, Applied>>, Change, readonly (Unique[number] | PluginUniqueKey<WithFormulaPlugins<Plugins, Applied>>)[], PluginMembers<WithFormulaPlugins<Plugins, Applied>>, Sensitive[number] | PluginSensitiveKey<WithFormulaPlugins<Plugins, Applied>>, Id, DerivedInput<EntityInput<VersionedIdentity<ExpiringIdentity<IdentityWithId<Identity, Id>, Expires>, Versioned>, WithPluginProperties<Properties, WithFormulaPlugins<Plugins, Applied>>> & RequiredIdInput<Id>, Derived | PluginDerivedKey<WithFormulaPlugins<Plugins, Applied>>>, Derived | PluginDerivedKey<WithFormulaPlugins<Plugins, Applied>>> : EntityConstructor<VersionedIdentity<ExpiringIdentity<Identity, Expires>, Versioned>, WithPluginProperties<Properties, WithFormulaPlugins<Plugins, Applied>>, Change, readonly (Unique[number] | PluginUniqueKey<WithFormulaPlugins<Plugins, Applied>>)[], PluginMembers<WithFormulaPlugins<Plugins, Applied>>, Sensitive[number] | PluginSensitiveKey<WithFormulaPlugins<Plugins, Applied>>, Derived | PluginDerivedKey<WithFormulaPlugins<Plugins, Applied>>>);",
+    "export type EntityBuilder<Identity extends IEntityIdentity, Context = Record<never, never>, Formulas = Record<never, never>, PluginKey extends string = ContextPluginKey<Context>> = <Properties extends IBlueprintCollection & Partial<Record<EntityIdentityKey, never>>, const Change extends readonly RecordKey<Properties>[] = [ ], const Unique extends readonly RecordKey<Properties>[] = [ ], const Plugins extends readonly AnyRecordPlugin[] = [ ], const Sensitive extends readonly RecordKey<Properties>[] = [ ], const Versioned extends boolean = false, const Expires extends EntityExpires<RecordKey<Properties>> | undefined = undefined, const Id extends IdStrategy | undefined = undefined, Derived extends RecordKey<Properties> = never, const Applied extends readonly FormulaEntry[] = [ ], const Encrypted extends readonly (RecordKey<Properties> | PluginKey)[] = [ ]>(blueprint: IBlueprint<Properties, boolean>, options?: EntityOptions<NoInfer<Properties>, Change, Unique, Plugins, Context, Sensitive, Expires> & { readonly versioned?: Versioned; readonly id?: Id; } & RecordDeriveOption<NoInfer<Properties>, Derived> & EntityFormulasOption<Applied, EntityFormulaContext<Formulas, NoInfer<Properties>>> & EntityEncryptionOptions<Encrypted>) => WithFormulas<Applied> & ([ Id ] extends [ IdStrategy ] ? EntityConstructorWithId<VersionedIdentity<ExpiringIdentity<IdentityWithId<Identity, Id>, Expires>, Versioned>, WithPluginProperties<Properties, WithFormulaPlugins<Plugins, Applied>>, Change, readonly (Unique[number] | PluginUniqueKey<WithFormulaPlugins<Plugins, Applied>>)[], PluginMembers<WithFormulaPlugins<Plugins, Applied>>, Sensitive[number] | Encrypted[number] | PluginSensitiveKey<WithFormulaPlugins<Plugins, Applied>>, Id, DerivedInput<EntityInput<VersionedIdentity<ExpiringIdentity<IdentityWithId<Identity, Id>, Expires>, Versioned>, WithPluginProperties<Properties, WithFormulaPlugins<Plugins, Applied>>> & RequiredIdInput<Id>, Derived | PluginDerivedKey<WithFormulaPlugins<Plugins, Applied>>>, Derived | PluginDerivedKey<WithFormulaPlugins<Plugins, Applied>>> : EntityConstructor<VersionedIdentity<ExpiringIdentity<Identity, Expires>, Versioned>, WithPluginProperties<Properties, WithFormulaPlugins<Plugins, Applied>>, Change, readonly (Unique[number] | PluginUniqueKey<WithFormulaPlugins<Plugins, Applied>>)[], PluginMembers<WithFormulaPlugins<Plugins, Applied>>, Sensitive[number] | Encrypted[number] | PluginSensitiveKey<WithFormulaPlugins<Plugins, Applied>>, Derived | PluginDerivedKey<WithFormulaPlugins<Plugins, Applied>>>);",
   ],
   "EntityBuilderSettings": [
     "export interface EntityBuilderSettings<Identity extends IEntityIdentity, Catalogs extends readonly IRecordPluginCatalog[] = [ ], Formulas = Record<never, never>> { readonly identity: IBlueprint<Identity>; readonly generateId: () => string; readonly now: () => string; readonly expiresAt?: ExpiresAtField; readonly plugins?: Catalogs; readonly formulas?: IFormulaCatalog<Formulas>; }",
@@ -2371,7 +2386,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type EntityOfRepository<Repository> = Repository extends { readonly entity: infer Entity; } ? Entity : never;",
   ],
   "EntityOptions": [
-    "export type EntityOptions<Properties extends IBlueprintCollection, Change extends readonly RecordKey<Properties>[] = readonly RecordKey<Properties>[], Unique extends readonly RecordKey<Properties>[] = readonly RecordKey<Properties>[], Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Context = unknown, Sensitive extends readonly RecordKey<Properties>[] = readonly RecordKey<Properties>[], Expires extends EntityExpires<RecordKey<Properties>> | undefined = EntityExpires<RecordKey<Properties>> | undefined> = RecordOptions<Properties, Change, Unique, Plugins, Context, Sensitive> & EntityEvents & EntityStorageOptions<RecordKey<Properties>, Expires> & EntityIdOptions;",
+    "export type EntityOptions<Properties extends IBlueprintCollection, Change extends readonly RecordKey<Properties>[] = readonly RecordKey<Properties>[], Unique extends readonly RecordKey<Properties>[] = readonly RecordKey<Properties>[], Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Context = unknown, Sensitive extends readonly RecordKey<Properties>[] = readonly RecordKey<Properties>[], Expires extends EntityExpires<RecordKey<Properties>> | undefined = EntityExpires<RecordKey<Properties>> | undefined> = RecordOptions<Properties, Change, Unique, Plugins, Context, Sensitive> & EntityEvents & EntityStorageOptions<RecordKey<Properties>, Expires> & EntityEncryptionOptions & EntityIdOptions;",
   ],
   "EntityProperties": [
     "export type EntityProperties<Identity extends IEntityIdentity, Properties extends IBlueprintCollection> = JoinedProperties<readonly [ { readonly properties: Identity; }, { readonly properties: Properties; } ]>;",
@@ -3306,7 +3321,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type RouteStatus = 200 | 201 | 202 | 204;",
   ],
   "RuntimeServices": [
-    "export interface RuntimeServices { hasher?: PasswordHasher; idGenerator?: IdGenerator; random?: RandomSource; clock?: Clock; counter?: LimitCounter; }",
+    "export interface RuntimeServices { hasher?: PasswordHasher; idGenerator?: IdGenerator; random?: RandomSource; clock?: Clock; counter?: LimitCounter; cipher?: Cipher; }",
   ],
   "SchemaLockMismatch": [
     "SchemaLockMismatch: import("../../index.js").DeclaredExceptionClass<{ readonly problems: readonly string[]; }>",
@@ -3786,7 +3801,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function entityBuilderOf<Identity extends IEntityIdentity, const Catalogs extends readonly IRecordPluginCatalog[] = [ ], Formulas = Record<never, never>>(settings: EntityBuilderSettings<Identity, Catalogs, Formulas>): EntityBuilder<Identity, RecordPluginContext<Catalogs>, Formulas>;",
   ],
   "entityOf": [
-    "entityOf: EntityBuilder<StdIdentity, StdPlugins, StdFormulasByName>",
+    "entityOf: EntityBuilder<StdIdentity, StdPlugins, StdFormulasByName, StdPluginKey>",
   ],
   "enumOf": [
     "export declare function enumOf<const Values extends TEnumValue[], Optional extends boolean = false, const Default extends Values[number] | undefined = Values[number] | undefined>(values: readonly [ ...Values ], { name, optional, default: given, }?: { name?: string; optional?: Optional; default?: Default; }): EnumClass<Values, Optional> & InputDefaultMark<Default>;",
@@ -5796,7 +5811,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface RangeCondition { readonly kind: "range"; readonly lower?: RangeBound; readonly upper?: RangeBound; }",
   ],
   "RecordDescription": [
-    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
+    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly encrypted?: readonly string[]; readonly acceptPlain?: readonly string[]; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
   ],
   "RepositoryContext": [
     "export interface RepositoryContext<Environment = unknown> { readonly entity: AnyRepositoryEntity; readonly name: string; readonly unique: readonly string[]; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly text?: readonly string[]; readonly expiry?: { readonly key: string; }; readonly schema?: RepositorySchema; readonly scope?: { readonly key: string; readonly value?: IdValue; }; readonly sequences?: Readonly<Record<string, CountedSequence>>; readonly env: Environment; }",
@@ -7306,6 +7321,9 @@ exports[`experimental entry (not contract) 1`] = `
   "AccountEmailNotSent": [
     "AccountEmailNotSent: import("../../index.js").DeclaredExceptionClass<{ readonly failure: string; }>",
   ],
+  "AesGcmCipherOptions": [
+    "export interface AesGcmCipherOptions { readonly keys: Readonly<Record<string, string>>; readonly current: string; }",
+  ],
   "AggregateGroup": [
     "export type AggregateGroup<Entity = unknown> = KeyHolding<Entity, Scalar> | { readonly key: KeyHolding<Entity, string>; readonly every: AggregatePeriod; readonly zone?: string | undefined; } | { readonly currency: KeyHolding<Entity, Carried>; };",
   ],
@@ -7329,6 +7347,15 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "ApiKeysOptions": [
     "export interface ApiKeysOptions { readonly repository: object; readonly tenant?: string; }",
+  ],
+  "Cipher": [
+    "export interface Cipher { currentKeyId(): string; encrypt(plain: Uint8Array, use: CipherUse): Promise<Uint8Array>; decrypt(data: Uint8Array, use: CipherUse): Promise<Uint8Array | undefined>; }",
+  ],
+  "CipherFailed": [
+    "CipherFailed: import("../../index.js").DeclaredExceptionClass<{ readonly operation: "encrypt" | "decrypt"; readonly error: string; }>",
+  ],
+  "CipherUse": [
+    "export interface CipherUse { readonly keyId: string; readonly aad: Uint8Array; }",
   ],
   "CommandTransactionInfo": [
     "export interface CommandTransactionInfo extends CommandEventInfo { readonly deliveries: DeliveryWriter; }",
@@ -7399,8 +7426,14 @@ exports[`experimental entry (not contract) 1`] = `
   "EmailNotVerified": [
     "EmailNotVerified: import("../../index.js").DeclaredExceptionClass<undefined>",
   ],
+  "EncryptedValueUnreadable": [
+    "EncryptedValueUnreadable: import("../../index.js").DeclaredExceptionClass<{ readonly key: string; readonly reason: string; }>",
+  ],
+  "EncryptionKeyRequired": [
+    "EncryptionKeyRequired: import("../../index.js").DeclaredExceptionClass<undefined>",
+  ],
   "EntityStorageSettings": [
-    "export interface EntityStorageSettings { readonly versioned: boolean; readonly expires?: EntityExpires; readonly schemaVersioned: boolean; readonly schemaVersion: number; readonly upgrade: EntityUpgrades; readonly previousNames: readonly string[]; }",
+    "export interface EntityStorageSettings { readonly versioned: boolean; readonly expires?: EntityExpires; readonly schemaVersioned: boolean; readonly schemaVersion: number; readonly upgrade: EntityUpgrades; readonly previousNames: readonly string[]; readonly encryption?: { readonly keys: ReadonlySet<string>; readonly acceptPlain: ReadonlySet<string>; }; }",
   ],
   "FormulaConflict": [
     "FormulaConflict: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly part: string; readonly name: string; readonly owner: string; }>",
@@ -7500,6 +7533,12 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "InvalidDeliveryRequest": [
     "InvalidDeliveryRequest: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+  ],
+  "InvalidEncryptedKey": [
+    "InvalidEncryptedKey: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+  ],
+  "InvalidEncryptionKeys": [
+    "InvalidEncryptionKeys: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
   "InvalidFormula": [
     "InvalidFormula: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; readonly withoutAccess?: readonly string[]; }>",
@@ -7750,6 +7789,9 @@ exports[`experimental entry (not contract) 1`] = `
   "ValueMask": [
     "export interface ValueMask { readonly [key: string]: true | ValueMask | undefined; }",
   ],
+  "ValueNotEncrypted": [
+    "ValueNotEncrypted: import("../../index.js").DeclaredExceptionClass<{ readonly key: string; readonly reason: string; }>",
+  ],
   "WebhookDeliveryFailed": [
     "WebhookDeliveryFailed: import("../../index.js").DeclaredExceptionClass<{ readonly host: string; readonly reason: string; readonly status?: number; }>",
   ],
@@ -7773,6 +7815,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "WebhookTarget": [
     "export interface WebhookTarget { readonly id: string; readonly url: string; readonly secret?: string; }",
+  ],
+  "aesGcmCipher": [
+    "export declare function aesGcmCipher(options: AesGcmCipherOptions): Cipher;",
   ],
   "apiKeysOf": [
     "export declare function apiKeysOf(options: ApiKeysOptions): ApiKeys;",
@@ -8735,6 +8780,12 @@ exports[`testing entry (contract) 1`] = `
   "(internal) CheckedIncludes": [
     "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> : Includes[Name]; };",
   ],
+  "(internal) Cipher": [
+    "export interface Cipher { currentKeyId(): string; encrypt(plain: Uint8Array, use: CipherUse): Promise<Uint8Array>; decrypt(data: Uint8Array, use: CipherUse): Promise<Uint8Array | undefined>; }",
+  ],
+  "(internal) CipherUse": [
+    "export interface CipherUse { readonly keyId: string; readonly aad: Uint8Array; }",
+  ],
   "(internal) Cleared": [
     "Cleared: unique symbol",
   ],
@@ -9353,7 +9404,7 @@ exports[`testing entry (contract) 1`] = `
     "interface RecordDeclaration<Properties extends IBlueprintCollection> { readonly blueprint: IBlueprint<Properties>; readonly options: RecordSettings<Properties>; }",
   ],
   "(internal) RecordDescription": [
-    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
+    "export interface RecordDescription { readonly from: string; readonly fields: FieldsDescription; readonly options: { readonly sensitive: readonly string[]; readonly unique: readonly string[]; readonly change: readonly string[]; }; readonly encrypted?: readonly string[]; readonly acceptPlain?: readonly string[]; readonly plugins: readonly (RecordPluginDescriptor & { readonly origin?: FormulaOrigin; })[]; readonly formulas?: readonly FormulaDescriptor[]; readonly derive?: Readonly<Record<string, string | { readonly kind: "opaque"; }>>; readonly events?: Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly { readonly name: string; readonly handler: boolean; readonly origin?: FormulaOrigin; readonly payload?: EventPayloadDescription; }[]>>>; readonly id?: { readonly property: string; readonly generated: boolean | "database"; }; readonly versioned?: true; readonly expires?: EntityExpires; readonly schemaVersion?: number; readonly upgrade?: readonly number[]; readonly previousNames?: readonly string[]; readonly implementation?: "class"; }",
   ],
   "(internal) RecordEffect": [
     "export type RecordEffect<Value> = (value: Value, previous: Value) => void;",
@@ -9500,7 +9551,7 @@ exports[`testing entry (contract) 1`] = `
     "export type RouteSuccessStatus = 200 | 201 | 202 | 204;",
   ],
   "(internal) RuntimeServices": [
-    "export interface RuntimeServices { hasher?: PasswordHasher; idGenerator?: IdGenerator; random?: RandomSource; clock?: Clock; counter?: LimitCounter; }",
+    "export interface RuntimeServices { hasher?: PasswordHasher; idGenerator?: IdGenerator; random?: RandomSource; clock?: Clock; counter?: LimitCounter; cipher?: Cipher; }",
   ],
   "(internal) ScheduleDescription": [
     "export type ScheduleDescription = ScheduleSettings & { readonly from: string; };",
@@ -9827,7 +9878,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface PropertyContractOptions { readonly valid: readonly unknown[]; readonly invalid: readonly unknown[]; readonly stored?: readonly (readonly [ input: unknown, stored: unknown ])[]; readonly converts?: readonly unknown[]; }",
   ],
   "ProviderContractOptions": [
-    "export interface ProviderContractOptions { readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly operators?: readonly string[]; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly patchUniqueKeys?: boolean; readonly expiry?: boolean; readonly generatedIds?: boolean; readonly scopes?: boolean; readonly sequences?: boolean; readonly schemaEvolution?: boolean; readonly schemaVersionKey?: boolean; readonly journal?: boolean; }",
+    "export interface ProviderContractOptions { readonly transactions?: boolean; readonly keyset?: boolean; readonly groups?: boolean; readonly indexes?: boolean; readonly operators?: readonly string[]; readonly versioning?: boolean; readonly atomic?: boolean; readonly patch?: boolean; readonly patchUniqueKeys?: boolean; readonly expiry?: boolean; readonly generatedIds?: boolean; readonly scopes?: boolean; readonly sequences?: boolean; readonly schemaEvolution?: boolean; readonly schemaVersionKey?: boolean; readonly journal?: boolean; readonly encryption?: boolean; }",
   ],
   "ProviderFault": [
     "export interface ProviderFault { readonly at: "before-commit" | "after-commit" | "mid-batch"; readonly as?: "stop" | "error"; readonly on?: (write: ProviderWrite) => boolean; readonly nth?: number; }",
@@ -11942,6 +11993,13 @@ exports[`afora.json schema 1`] = `
         "^[A-Z][A-Za-z0-9]*$": {
           "additionalProperties": false,
           "properties": {
+            "acceptPlain": {
+              "description": "Entities only: those of encrypted still stored in clear, until app.migrate. Experimental.",
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
             "change": {
               "description": "Keys that get a change.<key>(value) method.",
               "items": {
@@ -11958,6 +12016,13 @@ exports[`afora.json schema 1`] = `
                 },
               },
               "type": "object",
+            },
+            "encrypted": {
+              "description": "Entities only: keys stored encrypted (AFORA_ENCRYPTION_KEYS), masked as sensitive; never unique, matched, ordered by, indexed or incremented. Experimental.",
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
             },
             "events": {
               "additionalProperties": false,
@@ -13002,6 +13067,13 @@ exports[`afora.json schema 1`] = `
         "^[A-Z][A-Za-z0-9]*$": {
           "additionalProperties": false,
           "properties": {
+            "acceptPlain": {
+              "description": "Entities only: those of encrypted still stored in clear, until app.migrate. Experimental.",
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
             "change": {
               "description": "Keys that get a change.<key>(value) method.",
               "items": {
@@ -13018,6 +13090,13 @@ exports[`afora.json schema 1`] = `
                 },
               },
               "type": "object",
+            },
+            "encrypted": {
+              "description": "Entities only: keys stored encrypted (AFORA_ENCRYPTION_KEYS), masked as sensitive; never unique, matched, ordered by, indexed or incremented. Experimental.",
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
             },
             "events": {
               "additionalProperties": false,

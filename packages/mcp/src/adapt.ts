@@ -1165,8 +1165,13 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 	const refines = (entity: Json, field: string, to: unknown, card: Json) => {
 		const from = objectAt(entity, "fields")[field];
 		if (from !== "text" && from !== "string") return false;
-		const { sensitive } = entity;
-		if (Array.isArray(sensitive) && sensitive.includes(field)) return false;
+		const { sensitive, encrypted } = entity;
+		if (
+			[sensitive, encrypted].some(
+				(keys) => Array.isArray(keys) && keys.includes(field),
+			)
+		)
+			return false;
 		if (isObject(to)) return equal(Object.keys(to), ["enum"]);
 		const property =
 			scope.get(String(to)) === undefined

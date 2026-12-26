@@ -3,6 +3,7 @@
  * job answers with `emailLinkSend`, and `emailLinkFinish`. The rules are
  * those the core holds at declaration, told before anything is generated.
  */
+import { maskedKeysOf } from "./encrypted";
 import { fieldsOfDecl } from "./graph";
 import { derivedFromInput, keptOut, makesEntity } from "./input-keys";
 import { deriveOf } from "./record-derive";
@@ -493,7 +494,7 @@ export function isProvenEmail(verified: unknown, entity: Decl): boolean {
 		field?.kind === "type" &&
 		field.type === "email" &&
 		field.optional === true &&
-		listed(entity.spec.sensitive, String(verified))
+		maskedKeysOf(entity.spec).includes(String(verified))
 	);
 }
 

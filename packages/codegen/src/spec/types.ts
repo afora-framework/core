@@ -191,6 +191,21 @@ export interface BlueprintSpec {
 export interface RecordSpec {
 	readonly fields: FieldsSpec;
 	readonly sensitive?: readonly string[];
+	/**
+	 * Entities only: the keys stored encrypted, by the cipher of the runtime
+	 * (AFORA_ENCRYPTION_KEYS by default). They are masked too, and the store
+	 * cannot match, order or index them.
+	 *
+	 * @experimental
+	 */
+	readonly encrypted?: readonly string[];
+	/**
+	 * Entities only: those of `encrypted` that may still be stored in clear,
+	 * until `app.migrate` has rewritten the rows.
+	 *
+	 * @experimental
+	 */
+	readonly acceptPlain?: readonly string[];
 	readonly unique?: readonly string[];
 	readonly change?: readonly string[];
 	/**
