@@ -19,6 +19,7 @@ const KINDS = [
 	"afora-stage",
 	"afora-plugin",
 	"afora-service",
+	"afora-formula",
 	"afora-tool",
 ];
 

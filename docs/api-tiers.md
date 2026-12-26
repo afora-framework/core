@@ -9,7 +9,7 @@ Every export of `@afora/core` belongs to one tier. The tier says where it is imp
 | stable       | `@afora/core`              | yes      | The reader path of the README and these docs: properties, blueprints, records, entities, repositories, use cases, commands, outputs, applications, environments, exceptions, logging, the Std catalog. |
 | stable       | `@afora/core/client`       | yes      | The part of the stable tier a client needs to declare blueprints, parse values and call use cases through their contracts, the same objects; it reaches no module only a server runs.                  |
 | adapters     | `@afora/core/adapters`     | yes      | The plumbing for authors of sinks, providers and code generators: the provider SPI, `sinkOf`, `problemOf`, `statusOf`, the route helpers, the `app.describe()` types, reserved keys.                   |
-| testing      | `@afora/core/testing`      | yes      | The contract kits (`providerContract`, `httpProviderContract`, `propertyContract`, `useCasePluginContract`, `serviceContract`) and `memoryPublisher`, which packages test against, `manualClock`, `testApplicationOf`, test data and assertions on events.                                                                   |
+| testing      | `@afora/core/testing`      | yes      | The contract kits (`providerContract`, `httpProviderContract`, `propertyContract`, `useCasePluginContract`, `serviceContract`, `formulaContract`) and `memoryPublisher`, which packages test against, `manualClock`, `testApplicationOf`, test data and assertions on events.                                                                   |
 | experimental | `@afora/core/experimental` | no       | Features that may change in any release: slicing, use case introspection, types cut before 27.0. Each says what would promote it.                                                                     |
 | experimental | `@afora/core/steps`        | no       | `stepsOf`, which runs the steps of a use case on a step engine. The only entry that loads `@esteira/core`. |
 | internal     | nowhere                    | no       | Machinery of the core: base classes, runtime guards, constants of a rule. No longer exported.                                                                                                          |
@@ -280,6 +280,10 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `IFormula`, `AnyFormula`, `IFormulaUse`, `IFormulaCatalog`, `FormulaEntry`, `StdFormulasByName`, `StdFormulaContext` | type | What `formulaOf`, a catalog and `formulas` of `entityOf` are typed with. | With `formulaOf`. |
 | `formulaPlanOf`, `placeFormulas`, `withFormulaIndexes` | value | What the formulas of an entity give it, and where a resource and a repository put it, for codegen. | With `formulaOf`, to `@afora/core/adapters`. |
 | `FormulaPlan`, `FormulaPart`, `FormulaPartValues`, `FormulaPlace`, `PlacedFormulas`, `PlacedUseCase`, `PlacedOperation` | type | What those take and give. | With `formulaPlanOf`. |
+| `formulaOption` | value | The value of an option inside a part of a formula, without code (#654). | With `formulaOf`. |
+| `formulaEntriesOf` | value | The formulas of a catalog as a package writes them in its `package.json` (#654). | Two packages of formulas ship on it without a change to its shape. |
+| `FormulaCatalogEntry`, `FormulaFieldData`, `FormulaOptionData`, `FormulaRecordPluginData`, `FormulaUseCasePluginData`, `FormulaUseCaseData`, `FormulaPartsData` | type | What `formulaEntriesOf` gives. | With `formulaEntriesOf`. |
+| `FormulasByName`, `AbstractProperty`, `Callable`, `StoredFields` | type | Named by the declaration files of a package that exports a catalog or a record (#654). | With `formulaCatalogOf`. |
 | `FormulaDescriptor`, `FormulaOrigin` | type | How `formulasOf` and `app.describe()` give a formula. | With `formulaOf`. |
 | `checkedUseCase` | value | experimental | `@afora/core/experimental` | Refuses a use case class that differs from its spec; called by the `application.ts` of `@afora/codegen`. |
 | `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
@@ -954,6 +958,9 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `UseCasePluginContractOptions` | type  | testing | The options of `useCasePluginContract`.                                                         |
 | `ServiceContractCase`          | type  | testing | A case of a kind of service, for `serviceContract`.                                             |
 | `ServiceContractSettings`      | type  | testing | The settings of `serviceContract`.                                                              |
+| `formulaContract`              | value | testing | Experimental: the contract test kit that packages of formulas run against (#654).               |
+| `FormulaContractCase`          | type  | testing | Experimental: an entity a formula is applied to, for `formulaContract`.                         |
+| `FormulaContractOptions`       | type  | testing | Experimental: what `formulaContract` takes.                                                     |
 | `httpProviderContract`         | value | testing | The cases an HTTP sink for a server runs against, as `@afora/hono` does.                        |
 | `HttpProviderContractSettings` | type  | testing | The settings of `httpProviderContract`.                                                         |
 | `guaranteesContract`           | value | testing | Experimental: the guarantees over a provider, as tests of a runner (#691).                      |

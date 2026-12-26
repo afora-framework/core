@@ -33,6 +33,8 @@ From an `afora.json`, once the package is in the dependencies of the project:
 
 `afora check` finds the name through the `"afora"` field of this package's `package.json`, and `afora add aforaTemplate --to Post` shows what it gives before it writes it.
 
+Formulas are experimental in `@afora/core`, so this package accepts one minor version of it at a time.
+
 ## Develop
 
 ```bash

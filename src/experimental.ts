@@ -157,6 +157,7 @@ export type {
 	FormulaRequirement,
 	FormulaRequirements,
 	FormulaSettings,
+	FormulasByName,
 	FormulaUseCase,
 	IFormula,
 	IFormulaCatalog,
@@ -190,6 +191,14 @@ export {
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
 } from "./core/output/exceptions";
+// promote when: with `formulaCatalogOf`: only the declarations (`.d.ts`) of a
+// package that exports a catalog or a record name them.
+export type { AbstractProperty } from "./core/property/abstract-property";
+// promote when: with `AbstractProperty`.
+export type {
+	Callable,
+	StoredFields,
+} from "./core/property/types/property-options.interface";
 // promote when: the use cases of a team are promoted, once a second application
 // has run on them (#643).
 export {

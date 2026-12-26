@@ -8,17 +8,24 @@ import {
 } from "@afora/core";
 import { formulaCatalogOf, formulaOf } from "@afora/core/experimental";
 
-/** What the formula adds to an entity: its keys, and the methods that change them. */
-const AforaTemplateRecord = recordPluginOf(
+/**
+ * What the formula adds to an entity: its keys, and the methods that change
+ * them. It is exported, as the plugins are, so that the declarations of the
+ * package can name it.
+ */
+export class AforaTemplateRecord extends recordOf(
+	blueprintOf((ctx) => ({ aforaTemplateAt: ctx.optional.dateTime })),
+) {
+	/** Sets `aforaTemplateAt` to now. */
+	markAforaTemplate(): this {
+		return this.set("aforaTemplateAt", new Date().toISOString());
+	}
+}
+
+/** The record plugin that adds them. */
+export const aforaTemplateRecordPlugin = recordPluginOf(
 	"aforaTemplate",
-	class extends recordOf(
-		blueprintOf((ctx) => ({ aforaTemplateAt: ctx.optional.dateTime })),
-	) {
-		/** Sets `aforaTemplateAt` to now. */
-		markAforaTemplate(): this {
-			return this.set("aforaTemplateAt", new Date().toISOString());
-		}
-	},
+	AforaTemplateRecord,
 );
 
 const fields = blueprintBuilderOf();
@@ -28,7 +35,7 @@ const fields = blueprintBuilderOf();
  * `compile` hands on the options it is given (name, route, access,
  * description, tags), which `resourceOf` and generated code fill.
  */
-const markAforaTemplate = useCasePluginOf("markAforaTemplate", {
+export const markAforaTemplate = useCasePluginOf("markAforaTemplate", {
 	description: "Sets the date of an entity to now.",
 	requires: { actions: ["findById", "update"], plugins: ["aforaTemplate"] },
 	compile: (target, { name, ...settings }) => ({
@@ -59,7 +66,7 @@ export const AforaTemplateFormulas = formulaCatalogOf(
 	formulaOf("aforaTemplate", {
 		version: "1.0.0",
 		description: "A date, and the use case that sets it.",
-		plugins: [AforaTemplateRecord],
+		plugins: [aforaTemplateRecordPlugin],
 		useCases: {
 			mark: {
 				plugin: markAforaTemplate,

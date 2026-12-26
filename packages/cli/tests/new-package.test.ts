@@ -404,6 +404,10 @@ describe("the names and ranges of a new package (#324)", () => {
 	test("the peer range follows VERSIONING.md: ^x.y.z for a release, bounded for a prerelease (#324)", () => {
 		expect(corePeerRangeOf("27.1.0")).toBe("^27.1.0");
 		expect(corePeerRangeOf("27.1.0-beta.3")).toBe(">=27.1.0-beta.3 <28");
+		expect(corePeerRangeOf("27.2.0", true)).toBe("~27.2.0");
+		expect(corePeerRangeOf("27.2.0-beta.6", true)).toBe(
+			">=27.2.0-beta.6 <27.3",
+		);
 	});
 
 	test("a formula package takes no name of a standard formula or record plugin (#654)", () => {

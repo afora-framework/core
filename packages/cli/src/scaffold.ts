@@ -220,15 +220,20 @@ export function namesOf(name: string, kind: PackageKind): PackageNames {
  * (VERSIONING.md, "Packages built on afora"): `^27.1.0` for a release, and
  * `>=27.1.0-beta.3 <28` for a prerelease, which admits the prereleases of
  * that version from this one on and every release of the major, but not a
- * prerelease of a later minor nor the next major.
+ * prerelease of a later minor nor the next major. A package that imports
+ * `@afora/core/experimental`, as a formula does, is held to one `minor`:
+ * `~27.2.0`, or `>=27.2.0-beta.6 <27.3`.
  */
-export function corePeerRangeOf(version: string): string {
+export function corePeerRangeOf(version: string, minorOnly = false): string {
 	const match = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?/.exec(version);
 	if (!match) return "^27.1.0";
 	const [, major, minor, patch, pre] = match;
+	const next = minorOnly
+		? `${major}.${Number(minor) + 1}`
+		: `${Number(major) + 1}`;
 	return pre
-		? `>=${major}.${minor}.${patch}${pre} <${Number(major) + 1}`
-		: `^${major}.${minor}.${patch}`;
+		? `>=${major}.${minor}.${patch}${pre} <${next}`
+		: `${minorOnly ? "~" : "^"}${major}.${minor}.${patch}`;
 }
 
 /** The package.json of a new package. */
@@ -265,7 +270,7 @@ function manifestOf(
 			prepublishOnly: "tsc",
 		},
 		peerDependencies: {
-			"@afora/core": corePeerRangeOf(version),
+			"@afora/core": corePeerRangeOf(version, kind === "formula"),
 			typebox: "^1",
 		},
 		devDependencies: {

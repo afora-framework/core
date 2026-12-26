@@ -115,7 +115,13 @@ const SPECS: Partial<Record<PackageKind, Record<string, unknown>>> = {
 	formula: {
 		version: 1,
 		name: "demo",
-		entities: { Note: { fields: { title: "text" }, formulas: ["audit"] } },
+		entities: {
+			Note: {
+				fields: { title: "text" },
+				change: ["title"],
+				formulas: ["audit"],
+			},
+		},
 		repositories: { Notes: { entity: "Note" } },
 		commands: {
 			Journal: {
