@@ -204,7 +204,7 @@ export const hub = redisHub({ client });
 // publishers: { realtime: hub }, and endpoint.session(ws, { hub })
 ```
 
-The package depends on no Redis library. `client` is two functions over the one you use, and over two connections, since one that subscribes usually takes no other command: `publish(channel, message)`, and `subscribe(channel, listener)`, which calls `listener(message)`. Let the connection that publishes refuse a command while it is away, rather than queue it: what is queued goes out late, once the broker is back.
+The package depends on no Redis library. `client` is two functions over the one you use, and over two connections, since one that subscribes usually takes no other command: `publish(channel, message)`, and `subscribe(channel, listener)`, which calls `listener(message)`. The hub calls `subscribe` again when it no longer hears the channel: open a new connection then, since one can stay open and carry nothing. Let the connection that publishes refuse a command while it is away, rather than queue it: what is queued goes out late, once the broker is back.
 
 **node-redis**
 
@@ -213,15 +213,21 @@ The package depends on no Redis library. `client` is two functions over the one 
 import { createClient } from "redis";
 
 const publisher = createClient({ url, disableOfflineQueue: true });
-const subscriber = createClient({ url });
-for (const connection of [publisher, subscriber]) {
-	connection.on("error", console.error); // without it, a lost connection ends the process
-	void connection.connect();
-}
+publisher.on("error", console.error); // without it, a lost connection ends the process
+void publisher.connect();
+let subscriber: ReturnType<typeof createClient> | undefined;
 
 export const client: RedisHubClient = {
 	publish: (channel, message) => publisher.publish(channel, message),
-	subscribe: (channel, listener) => subscriber.subscribe(channel, listener),
+	async subscribe(channel, listener) {
+		// Called again when the subscription was lost: use a new connection.
+		subscriber?.destroy();
+		const connection = createClient({ url });
+		subscriber = connection;
+		connection.on("error", console.error);
+		await connection.connect();
+		await connection.subscribe(channel, listener);
+	},
 };
 ```
 
@@ -232,15 +238,16 @@ export const client: RedisHubClient = {
 import { Redis } from "ioredis";
 
 const publisher = new Redis(url, { enableOfflineQueue: false });
-const subscriber = new Redis(url);
-for (const connection of [publisher, subscriber]) {
-	connection.on("error", console.error);
-}
+publisher.on("error", console.error);
+let subscriber: Redis | undefined;
 
 export const client: RedisHubClient = {
 	publish: (channel, message) => publisher.publish(channel, message),
 	subscribe(channel, listener) {
-		subscriber.removeAllListeners("message");
+		// Called again when the subscription was lost: use a new connection.
+		subscriber?.disconnect();
+		subscriber = new Redis(url);
+		subscriber.on("error", console.error);
 		subscriber.on("message", (from, message) => {
 			if (from === channel) listener(message);
 		});
@@ -287,7 +294,7 @@ export function bunRedis(url: string): RedisHubClient & { close(): void } {
 | `onError`         | Told of each `HubSubscriptionLost` and `InvalidHubMessage`, which no caller sees. Give it your log: a client written wrong shows here as a subscription lost. |
 
 - **Delivery.** An event reaches the sockets of its own process at once, with no broker in between, and those of the others through it: once each.
-- **Order.** The events of a topic published by one process arrive everywhere in that order. Between two processes there is none: two events at the same moment may reach their sockets in either order. Publish over one connection, not a pool.
+- **Order.** The events of a topic published by one process arrive everywhere in that order. Between two processes there is none: two events at the same moment may reach their sockets in either order. Publish over one connection, not a pool: an event that another of the same process overtakes on the way is lost to the other processes, though its `publish` settled.
 - **While the broker is away,** sockets stay open with their topics, and events reach the sockets of the process that published them. What the others missed is not sent again. `publish` rejects with `HubPublishFailed`, at most 2 seconds later: `publishEvents` logs it and the call goes on.
 - **When it returns,** the hub goes on, and subscribes again if its client did not. It finds that out within `checkMs` and a second.
 - **What must arrive** goes through the [outbox](../../docs/recipes/outbox.md), with the hub as its publisher: an event the broker did not take is tried again, and a hub that already had it leaves out the repeat. It reaches the sockets connected by then, so a client that was away itself still reads the current state when it returns.

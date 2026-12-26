@@ -2,7 +2,15 @@
 
 ## Unreleased
 
-### Added
+### What behaves differently from beta 5
+
+- **On Postgres, `drizzle-kit generate` writes a new index for one whose `orderBy` is the `id`,** in a table of `drizzleTableOf` made by 27.2.0-beta.5 or earlier: the old one is dropped and `("team", "id" COLLATE "C")` created under the same name. Until then a read in the order of that index sorts what it matches. Over a table made by 27.1 or earlier it writes one for every index with an `orderBy`, as since beta 1. `app.migrate` leaves them all as they are. To change them without blocking writes, follow [the steps](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres) (#500).
+
+### Repositories
+
+- `@afora/drizzle` on Postgres: a `findCursor` or `forEachPage` served by an index with an `orderBy` reads its page from the index. It sorted every row tied on the key, which for a key most rows lack is most of them. A cursor by a `Serial` id reads the primary key, where it sorted the table on each page. The rows and their order are the same (#500).
+
+### Real time
 
 - **`redisHub({ client })`, from `@afora/ws/redis`, reaches the sockets of every process** (experimental). It is a `WsHub` over the publish and subscribe of Redis, with the client you already use and no Redis library as a dependency. While Redis is away, sockets keep their topics and events reach those of their own process; when it returns, no subscription is lost. See [More than one process](docs/real-time.md#6-more-than-one-process) (#673).
 - **`hubContract`, from `@afora/ws/testing`, checks a `WsHub` of your own** (experimental). The README of `@afora/ws` has a hub over Bun's `server.publish` and one for a Durable Object, both checked with it (#673).

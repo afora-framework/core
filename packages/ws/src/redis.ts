@@ -54,13 +54,15 @@ export const InvalidHubMessage = exceptionOf({
 export interface RedisHubClient {
 	/**
 	 * Sends `message` to `channel`; settles once the broker answered. Over one
-	 * connection, so that messages leave in the order of the calls.
+	 * connection, so that messages leave in the order of the calls: one that
+	 * another overtakes, as over a pool, is lost to the other processes.
 	 */
 	publish(channel: string, message: string): unknown;
 	/**
 	 * Calls `listener` with each message of `channel`; settles once
 	 * subscribed. Called again, with the same listener, when the subscription
-	 * failed or was lost.
+	 * failed or was lost: open a new connection then, since the old one may be
+	 * open and carry nothing.
 	 */
 	subscribe(channel: string, listener: (message: string) => void): unknown;
 }
