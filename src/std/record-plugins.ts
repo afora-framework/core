@@ -325,7 +325,8 @@ const Verifiable: IRecordPlugin<typeof VerifiableRecord, "verifiable"> =
  * first code; the `step` of the last code used; digests of the `recovery`
  * codes that are left and of the `challenge` of the last sign-in; and when it
  * was turned on (`confirmedAt`). The secrets are sensitive, and stored as they
- * are: a code cannot be checked with a digest. No key has `change`, so no
+ * are, since a code cannot be checked with a digest: an entity with
+ * `encrypted: ["secret", "pending"]` stores them encrypted. No key has `change`, so no
  * input takes one. The entity of the repository given as `factors` to `login`
  * and to the use cases of a second factor has it.
  *
@@ -377,7 +378,7 @@ const SecondFactor: IRecordPlugin<typeof SecondFactorRecord, "secondFactor"> =
 	keepPluginKeys(
 		recordPluginOf("secondFactor", SecondFactorRecord, {
 			description:
-				"The second factor of an account: the secret of its codes, sensitive and not encrypted, and digests of its recovery codes; for the option factors of login.",
+				"The second factor of an account: the secret of its codes, sensitive (list secret and pending in encrypted to store them so), and digests of its recovery codes; for the option factors of login.",
 		}),
 	);
 

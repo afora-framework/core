@@ -213,6 +213,14 @@ export type PluginUniqueKey<Plugins extends readonly AnyRecordPlugin[]> =
 			: never
 		: never;
 
+/** The keys the plugins of the context `Context` add, whichever a record picks. */
+export type ContextPluginKey<Context> = {
+	readonly [Name in keyof Context]: Extract<
+		keyof PluginProperties<Context[Name]>,
+		string
+	>;
+}[keyof Context];
+
 /** The keys the record classes of the plugins list in `options.sensitive`. */
 export type PluginSensitiveKey<Plugins extends readonly AnyRecordPlugin[]> =
 	Plugins[number] extends infer Plugin

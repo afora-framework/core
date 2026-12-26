@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { RepositoryContext } from "../../adapters";
 import {
 	compileRoutes,
 	type HttpOptions,
@@ -8,6 +9,7 @@ import {
 	statusOf,
 } from "../../adapters";
 import { stepOf, totpOf } from "../../core/auth/totp";
+import { aesGcmCipher } from "../../experimental";
 import {
 	type AnyRepository,
 	applicationOf,
@@ -54,7 +56,10 @@ const token = {
 const { versionFrom: _version, ...plainToken } = token;
 
 /** New classes each time: what signs in to an entity is known by its class. */
-function declare(provider = inMemoryProvider()) {
+function declare(
+	provider = inMemoryProvider(),
+	encrypted: readonly ("secret" | "pending")[] = [],
+) {
 	class Member extends entityOf(
 		blueprintOf((ctx) => ({ sessionVersion: ctx.integer })),
 		{
@@ -71,6 +76,7 @@ function declare(provider = inMemoryProvider()) {
 			name: "Factor",
 			versioned: true,
 			plugins: (ctx) => [ctx.secondFactor],
+			encrypted,
 		},
 	) {}
 	class Device extends entityOf(
@@ -114,13 +120,15 @@ const capture = sinkOf<
 function build({
 	max = 5,
 	provider,
+	encrypted,
 }: {
 	readonly max?: number;
+	readonly encrypted?: readonly ("secret" | "pending")[];
 	readonly provider?: ReturnType<typeof inMemoryProvider>;
 } = {}) {
 	const clock = manualClock("2027-01-01T09:00:00Z");
 	configure({ clock });
-	const { Members, Factors, Devices } = declare(provider);
+	const { Members, Factors, Devices } = declare(provider, encrypted);
 	const tries = { ...attempts, max };
 	const mine = { factors: Factors, attempts: tries, owner, access };
 	const Auth = commandOf({
@@ -201,6 +209,50 @@ const refused = { name: "UseCaseInvalidCredentials" };
 const kept = (ends: readonly PromiseSettledResult<unknown>[]) =>
 	ends.filter(({ status }) => status === "fulfilled").length;
 afterEach(() => resetRuntime());
+
+test("the secrets of an entity that lists them in encrypted are stored encrypted, and the second factor works as before (#197)", async () => {
+	configure({
+		cipher: aesGcmCipher({
+			keys: { a: Buffer.from(new Uint8Array(32).fill(7)).toString("base64") },
+			current: "a",
+		}),
+	});
+	const provider = inMemoryProvider();
+	const { Auth, Factors, as, codeOf, signUp, enrol, challengeOf } = build({
+		provider,
+		encrypted: ["secret", "pending"],
+	});
+	const { context } = Factors as unknown as { context: RepositoryContext };
+	const rows = () => provider.findMany(context);
+	const { id, secret, recoveryCodes } = await enrol();
+	const [row] = await rows();
+	expect(row?.secret).toMatch(/^afora:enc:1:a:/);
+	expect(JSON.stringify(row)).not.toContain(secret);
+	await Auth.run("verify", {
+		challenge: await challengeOf(),
+		code: await codeOf(secret),
+	});
+	await Auth.run("verify", {
+		challenge: await challengeOf(),
+		code: recoveryCodes[0] as string,
+	});
+	await Auth.run(
+		"stop",
+		{ id, currentPassword: PASSWORD, code: recoveryCodes[1] as string },
+		as(id),
+	);
+	expect((await rows())[0]?.secret).toBeUndefined();
+
+	const eva = await signUp("eva@x.dev");
+	const { secret: pending } = await Auth.run(
+		"start",
+		{ id: eva.id, currentPassword: PASSWORD },
+		as(eva.id),
+	);
+	const waiting = (await rows()).find(({ subject }) => subject === eva.id);
+	expect(waiting?.pending).toMatch(/^afora:enc:1:a:/);
+	expect(JSON.stringify(await rows())).not.toContain(pending);
+});
 
 describe("a sign-in with a second factor (#668)", () => {
 	test("login answers a challenge and nothing else, and the second step the session (#668)", async () => {

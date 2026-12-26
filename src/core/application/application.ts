@@ -103,6 +103,7 @@ import { type PropertyLineage, propertyLineageOf } from "../property/lineage";
 import { derivedKeysOf } from "../record/derived-keys";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
 import { pluginsOf } from "../record/plugin";
+import { checkCiphers } from "../repository/encrypted";
 import {
 	RepositoryDeleteRestricted,
 	RepositoryLimitExceeded,
@@ -3111,6 +3112,7 @@ export function applicationOf<
 				cause,
 			});
 		}
+		await checkCiphers(Object.values(repositories));
 		// The log first, so that whoever makes the provider can log.
 		if (isLogFactory(declaredLog)) {
 			log?.set(checkLogSettings(await declaredLog.create(context)));

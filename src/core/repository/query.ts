@@ -3,6 +3,7 @@ import { isBlueprintList } from "../blueprint/list";
 import { recordFieldOf } from "../blueprint/record-field";
 import { isBlueprintVariant } from "../blueprint/variant";
 import { currentTime } from "../clock";
+import { isEncryptedKey } from "../entity/encrypted";
 import {
 	branchesOf,
 	holds,
@@ -106,6 +107,8 @@ export function prepareQuery(
 			)
 				return fail("Expected an order with key and optional direction.");
 			keyOf(order.key);
+			if (isEncryptedKey(context.entity, order.key))
+				fail(`"${order.key}" is encrypted and cannot be ordered by.`);
 			if (
 				order.direction !== undefined &&
 				order.direction !== "asc" &&

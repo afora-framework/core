@@ -3,6 +3,7 @@ import { isIdValue } from "../entity/id";
 import type { IdValue } from "../entity/types/id.interface";
 import { type ExecutionScope, scopedProvider } from "../use-case/scope";
 import { holds, parseWhere } from "./conditions";
+import { encryptedProviderOf } from "./encrypted";
 import {
 	InvalidRepositoryDeclaration,
 	RepositoryScopeRequired,
@@ -173,7 +174,7 @@ export function callProviderOf(
 	scope: ExecutionScope | undefined,
 ): IRepositoryProvider {
 	return state.scope === undefined || scope === EVERY_TENANT
-		? scopedProvider(scope, state.provider)
+		? encryptedProviderOf(state, scopedProvider(scope, state.provider))
 		: viewOfCall(state, scope).provider;
 }
 
@@ -186,7 +187,7 @@ export function unfilteredProviderOf(
 	scope: ExecutionScope | undefined,
 ): IRepositoryProvider {
 	if (state.scope !== undefined) assertScopes(state.name, state.provider);
-	return scopedProvider(scope, state.provider);
+	return encryptedProviderOf(state, scopedProvider(scope, state.provider));
 }
 
 /**
