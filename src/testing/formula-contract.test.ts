@@ -11,7 +11,7 @@ import {
 	entityOf,
 	useCasePluginOf,
 } from "../index";
-import { Reviews } from "../std/formulas/entries.fixtures";
+import { markReviewed, Reviews } from "../std/formulas/entries.fixtures";
 import {
 	type FormulaContractCase,
 	type FormulaContractOptions,
@@ -66,6 +66,20 @@ const contractOf = (formula: AnyFormula, given = onTitle) => {
 };
 
 describe("formulaContract", () => {
+	test("takes a formula whose every use case has its own access (#654)", async () => {
+		const [reviewable] = Reviews.list as readonly AnyFormula[];
+		expect(
+			await contractOf(
+				formulaOf("open", {
+					plugins: reviewable?.plugins ?? [],
+					useCases: {
+						review: { plugin: markReviewed, access: { public: true } },
+					},
+				}),
+			),
+		).toEqual([]);
+	});
+
 	test("catches a package.json that differs from the code, and says where (#654)", async () => {
 		const edited = (edit: (entry: Record<string, unknown>) => void) => {
 			const copy = structuredClone(entries);

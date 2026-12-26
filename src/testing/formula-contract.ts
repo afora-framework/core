@@ -374,7 +374,13 @@ function formulaCases(
 					useCases: resourceOf(repository, {
 						path: PATH,
 						actions: [],
-						access: Object.fromEntries(silent.map((each) => [each, SCOPES])),
+						...(silent.length === 0
+							? {}
+							: {
+									access: Object.fromEntries(
+										silent.map((each) => [each, SCOPES]),
+									),
+								}),
 					} as never),
 				} as never).useCases as never;
 			} catch (error) {
