@@ -112,6 +112,17 @@ const SPECS: Partial<Record<PackageKind, Record<string, unknown>>> = {
 		name: "demo",
 		services: { store: { use: "audit", options: { prefix: "demo:" } } },
 	},
+	formula: {
+		version: 1,
+		name: "demo",
+		entities: { Note: { fields: { title: "text" }, formulas: ["audit"] } },
+		repositories: { Notes: { entity: "Note" } },
+		commands: {
+			Journal: {
+				resources: { Notes: { path: "/notes", access: { public: true } } },
+			},
+		},
+	},
 };
 
 let tarballs: Record<string, string>;

@@ -6,6 +6,7 @@ import {
 	type StageCatalogEntry,
 	specSchema,
 } from "@afora/codegen";
+import type { FormulaCatalogEntry } from "@afora/core/experimental";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
 	CallToolRequestSchema,
@@ -35,6 +36,8 @@ export interface ServerOptions {
 	readonly policies?: readonly EventPolicyCatalogEntry[];
 	/** The service builders a spec's `services.<name>.use` may name; none is built in. */
 	readonly services?: readonly ServiceCatalogEntry[];
+	/** The formulas of packages an entity may list, as `formulaEntriesOf` gives them; those of `@afora/core` are built in. @experimental */
+	readonly formulas?: readonly FormulaCatalogEntry[];
 	/**
 	 * Whether the catalogs the packages of the project declare in the
 	 * `"afora"` field of their package.json are read (again on each call),
@@ -91,6 +94,7 @@ export function projectOf(options: ServerOptions): Promise<Project> {
 		options.policies,
 		options.services,
 		options.discover ?? true,
+		options.formulas,
 	);
 }
 

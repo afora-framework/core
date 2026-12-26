@@ -12,6 +12,7 @@ import {
 } from "../entity-events";
 import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
+import { installedFormulas, type PackageExport } from "../formula-installed";
 import { type FormulaComments, formulaCommentsOf } from "../formula-parts";
 import { fieldsOfDecl, orderOf } from "../graph";
 import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
@@ -607,14 +608,16 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 		options.push([
 			"plugins",
 			[
-				"(ctx) => ",
+				plugins.some((plugin) => !installedFormulas().recordPlugins.has(plugin))
+					? "(ctx) => "
+					: "",
 				group([
 					"[",
 					indent([
 						softline,
 						join(
 							[",", line],
-							plugins.map((p) => `ctx.${p}`),
+							plugins.map((plugin) => recordPluginDoc(plugin, e, providers)),
 						),
 					]),
 					ifBreak(","),
@@ -625,7 +628,7 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 		]);
 	}
 	if (entity) {
-		for (const [key, value] of formulasDoc(decl.spec.formulas)) {
+		for (const [key, value] of formulasDoc(decl.spec.formulas, e, providers)) {
 			options.push([key, value, providers.comments.entities.get(decl.name)]);
 		}
 	}
@@ -704,17 +707,46 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	];
 }
 
-/** The `formulas` option of an entity: `(ctx) => [ctx.publishable]`. */
-function formulasDoc(formulas: unknown): [string, Doc][] {
+/** The catalog a package exports, imported in the file of `e`. */
+const catalogDoc = (
+	{ module, export: exported }: PackageExport,
+	e: Emitter,
+	providers: Providers,
+): string => e.bind(module, exported, providers.taken);
+
+/** A record plugin of an entity: `ctx.publishable`, or that of the catalog of a package. */
+function recordPluginDoc(name: string, e: Emitter, providers: Providers): Doc {
+	const from = installedFormulas().recordPlugins.get(name);
+	return from === undefined
+		? `ctx.${name}`
+		: `${catalogDoc(from, e, providers)}.recordPlugins.${name}`;
+}
+
+/** The `formulas` option of an entity: `(ctx) => [ctx.publishable]`, with those of a package taken from its catalog. */
+function formulasDoc(
+	formulas: unknown,
+	e: Emitter,
+	providers: Providers,
+): [string, Doc][] {
 	if (!Array.isArray(formulas) || formulas.length === 0) return [];
+	const { exports } = installedFormulas();
+	const contextOf = (name: string): string => {
+		const from = exports.get(name);
+		return from === undefined
+			? `ctx.${name}`
+			: `${catalogDoc(from, e, providers)}.context.${name}`;
+	};
+	const standard = formulas.some(
+		(entry) => !exports.has(isObject(entry) ? String(entry.use) : entry),
+	);
 	const entries = (formulas as (string | Record<string, unknown>)[]).map(
 		(entry): Doc => {
-			if (typeof entry === "string") return `ctx.${entry}`;
+			if (typeof entry === "string") return contextOf(entry);
 			const { use, without, ...options } = entry;
 			const formula: Doc =
 				Object.keys(options).length === 0
-					? `ctx.${use}`
-					: callWithObject(`ctx.${use}`, literal(options));
+					? contextOf(String(use))
+					: callWithObject(contextOf(String(use)), literal(options));
 			return without === undefined
 				? formula
 				: objectDoc([
@@ -727,7 +759,7 @@ function formulasDoc(formulas: unknown): [string, Doc][] {
 		[
 			"formulas",
 			[
-				"(ctx) => ",
+				standard ? "(ctx) => " : "",
 				group([
 					"[",
 					indent([softline, join([",", line], entries)]),
@@ -1315,10 +1347,16 @@ function genericUseCaseDoc(
 			? e.ref(name)
 			: e.use(name);
 	};
+	const from = installedFormulas().useCasePlugins.get(String(spec.generic));
 	// The name is given always: the default one follows the entity, not the key.
 	const props: [string, Doc][] = [["name", literal(decl.name)]];
 	for (const [key, value] of Object.entries(options)) {
 		if (key === "name") continue;
+		// What the options of a package mean is known by its code alone.
+		if (from !== undefined) {
+			props.push([key, literal(value)]);
+			continue;
+		}
 		if (key === "before" || key === "after") {
 			props.push([key, importedDoc(value, e, providers)]);
 			continue;
@@ -1375,6 +1413,19 @@ function genericUseCaseDoc(
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
 	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
+	if (from !== undefined) {
+		return [
+			"export const ",
+			decl.name,
+			" = ",
+			callHuggingLast(
+				`${catalogDoc(from, e, providers)}.useCasePlugins.${spec.generic as string}.make`,
+				[e.ref(spec.repository as string)],
+				props,
+			),
+			";",
+		];
+	}
 	return [
 		"export const ",
 		decl.name,

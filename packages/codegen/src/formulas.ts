@@ -29,7 +29,8 @@ import {
 	StdFormulas,
 	withFormulaIndexes,
 } from "@afora/core/experimental";
-import { catalog } from "./catalog";
+import { recordPlugin } from "./catalog";
+import { installedFormulas, keepFormulasOf } from "./formula-installed";
 import { useCaseNamesOf } from "./graph";
 import { pointerOf } from "./json-patch";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
@@ -153,6 +154,7 @@ export function resourcesRead(spec: object): boolean {
 export function keepExpansion(from: object, to: object): void {
 	const expansion = expansions.get(from);
 	if (expansion !== undefined) expansions.set(to, expansion);
+	keepFormulasOf(to);
 }
 
 /** What `deriveSpec` fills in a spec with. */
@@ -171,7 +173,7 @@ function entryOf(
 	value: unknown,
 	path: Path,
 	issues: SpecIssue[],
-	catalog: SpecFormulas = StdFormulas,
+	catalog: SpecFormulas = installedFormulas(),
 ): FormulaEntry | undefined {
 	const formulas = catalog.formulas as Readonly<Record<string, AnyFormula>>;
 	const refuse = (at: Path, code: string, message: string): undefined => {
@@ -329,9 +331,7 @@ function requirementFix(
 		);
 	switch (requirement.kind) {
 		case "plugin":
-			return catalog().recordPlugins.some(
-				(plugin) => plugin.name === requirement.name,
-			)
+			return recordPlugin(requirement.name) !== undefined
 				? listed("plugins", requirement.name)
 				: undefined;
 		case "unique":
@@ -1056,7 +1056,7 @@ const inheritsFormulas = (
 export function expandFormulas(
 	draft: FormulaDraft,
 	extended: Readonly<Record<string, ResolvedSpec>>,
-	catalog: SpecFormulas = StdFormulas,
+	catalog: SpecFormulas = installedFormulas(),
 ): void {
 	const { spec } = draft;
 	const has = (collection: string, key: string): boolean =>
@@ -1268,18 +1268,20 @@ export function compactResources(command: Json): void {
 const isStdFormula = (name: string): boolean =>
 	Object.hasOwn(StdFormulas.formulas, name);
 
-/** The first formula of the entity `Entity` that is not a standard one, by itself and not by its name. */
+/** Whether a spec can list the formula of `descriptor`: a standard one, by itself and not by its name, or one of a package, at the version it tells. */
+function isListed(descriptor: ReturnType<typeof formulasOf>[number]): boolean {
+	const { exports, formulas } = installedFormulas();
+	const known = formulas[descriptor.name];
+	return isStdFormula(descriptor.name)
+		? formulaOfDescriptor(descriptor) === known
+		: exports.has(descriptor.name) && known?.version === descriptor.version;
+}
+
+/** The first formula of the entity `Entity` that a spec cannot list. */
 export function ownFormulaOf(
 	Entity: unknown,
 ): { readonly name: string; readonly namedAsStd: boolean } | undefined {
-	const other = formulasOf(Entity).find(
-		(descriptor) =>
-			!isStdFormula(descriptor.name) ||
-			formulaOfDescriptor(descriptor) !==
-				(StdFormulas.formulas as unknown as Readonly<Record<string, unknown>>)[
-					descriptor.name
-				],
-	);
+	const other = formulasOf(Entity).find((descriptor) => !isListed(descriptor));
 	return other && { name: other.name, namedAsStd: isStdFormula(other.name) };
 }
 

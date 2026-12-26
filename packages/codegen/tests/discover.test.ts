@@ -351,6 +351,7 @@ describe("discoverCatalog (#318)", () => {
 			stages: [],
 			policies: [],
 			services: [],
+			formulas: [],
 			issues: [],
 		});
 		const missing = await project({ "@afora/hono": "*" }, {});

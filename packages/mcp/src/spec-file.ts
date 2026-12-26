@@ -52,6 +52,8 @@ export interface Project {
 	readonly policies?: readonly EventPolicyCatalogEntry[];
 	/** Service builders `services.<name>.use` may name (none is built in). */
 	readonly services?: readonly ServiceCatalogEntry[];
+	/** Formulas of packages an entity may list (those of `@afora/core` are built in). */
+	readonly formulas?: CodegenOptions["formulas"];
 	/** Whether the `"afora"` fields of the packages of the project are read, on each call (unless `false`). */
 	readonly discover?: boolean;
 	/** The contracts this server compiled and did not write yet. */
@@ -88,6 +90,7 @@ export async function catalogsOf(project: Project): Promise<ProjectCatalogs> {
 		...(project.stages ? { stages: project.stages } : {}),
 		...(project.policies ? { policies: project.policies } : {}),
 		...(project.services ? { services: project.services } : {}),
+		...(project.formulas ? { formulas: project.formulas } : {}),
 	};
 	if (project.discover === false)
 		return { options: given, issues: [], replaced: [] };
@@ -112,6 +115,7 @@ export async function openProject(
 	policies?: readonly EventPolicyCatalogEntry[],
 	services?: readonly ServiceCatalogEntry[],
 	discover = true,
+	formulas?: CodegenOptions["formulas"],
 ): Promise<Project> {
 	let root: string;
 	try {
@@ -128,6 +132,7 @@ export async function openProject(
 		...(stages ? { stages } : {}),
 		...(policies ? { policies } : {}),
 		...(services ? { services } : {}),
+		...(formulas ? { formulas } : {}),
 	};
 }
 

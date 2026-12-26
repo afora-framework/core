@@ -60,7 +60,13 @@ export interface DevOptions {
 type Outcome = "changed" | "unchanged" | "invalid" | "refused";
 
 /** The catalog flags, by the key of the catalog they give. */
-const CATALOG_FLAGS = ["providers", "stages", "policies", "services"] as const;
+const CATALOG_FLAGS = [
+	"providers",
+	"stages",
+	"policies",
+	"services",
+	"formulas",
+] as const;
 type CatalogFlag = (typeof CATALOG_FLAGS)[number];
 
 /** A line of `dev`: what happened, and the path or text it is about. */
@@ -369,6 +375,7 @@ export async function dev(
 			stages: { type: "string" },
 			policies: { type: "string" },
 			services: { type: "string" },
+			formulas: { type: "string" },
 			"no-discover": { type: "boolean" },
 		},
 		allowPositionals: true,
@@ -528,6 +535,7 @@ export async function dev(
 				stages?: readonly StageCatalogEntry[];
 				policies?: readonly EventPolicyCatalogEntry[];
 				services?: readonly ServiceCatalogEntry[];
+				formulas?: CodegenOptions["formulas"];
 			};
 			if (values["no-discover"]) catalogs = typed;
 			else {

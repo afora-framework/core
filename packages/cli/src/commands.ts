@@ -33,6 +33,7 @@ const CATALOG: Readonly<Record<string, FlagSpec>> = {
 	stages: string,
 	policies: string,
 	services: string,
+	formulas: string,
 	"no-discover": boolean,
 };
 
@@ -65,7 +66,12 @@ export const COMMANDS: readonly Command[] = [
 	{
 		name: "extract",
 		owner: "codegen",
-		flags: { "output-dir": string, import: repeated },
+		flags: {
+			"output-dir": string,
+			import: repeated,
+			formulas: string,
+			"no-discover": boolean,
+		},
 		args: [1, 1],
 	},
 	{

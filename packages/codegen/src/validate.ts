@@ -2,6 +2,7 @@ import {
 	catalog,
 	identityKeysOf,
 	KEYLESS_REPOSITORY_ACTIONS,
+	knownRecordPlugins,
 	recordPlugin,
 } from "./catalog";
 import { checkNotClearable } from "./clearable";
@@ -12,6 +13,7 @@ import { whyNoActions } from "./derive";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
+import { installedFormulas, resumeFormulasOf } from "./formula-installed";
 import { withFormulaIssues } from "./formulas";
 import {
 	entitiesIn,
@@ -839,7 +841,6 @@ function checkRecord(
 	const owner = decl.kind as "record" | "entity";
 	const path = [collection, decl.name];
 	const fields = checkFieldsOf(decl, collection, owner, scope, issues);
-	const entries = catalog();
 	if (
 		decl.spec.id !== undefined &&
 		!["uuid7", "uuid", "key", "serial"].includes(decl.spec.id as string)
@@ -961,7 +962,9 @@ function checkRecord(
 				issue(
 					here,
 					"unknown_plugin",
-					`"${name}" is not a Std record plugin. Available: ${entries.recordPlugins.map((p) => p.name).join(", ")}.`,
+					`"${name}" is not a Std record plugin. Available: ${knownRecordPlugins()
+						.map((p) => p.name)
+						.join(", ")}.`,
 				),
 			);
 			continue;
@@ -1698,6 +1701,8 @@ function check(
 	checkStageCatalog(stages, issues);
 	checkPolicyCatalog(policies, issues);
 	checkServiceCatalog(services, issues);
+	resumeFormulasOf(input);
+	issues.push(...installedFormulas().issues);
 	const stageMap = stageEntries(stages);
 	const policyMap = policyEntries(policies);
 	checkPublishers(input.publishers, issues);

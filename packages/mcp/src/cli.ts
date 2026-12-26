@@ -7,6 +7,7 @@ import {
 	type ServiceCatalogEntry,
 	type StageCatalogEntry,
 } from "@afora/codegen";
+import type { FormulaCatalogEntry } from "@afora/core/experimental";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer, type ServerOptions } from "./server";
 
@@ -14,7 +15,7 @@ import { createServer, type ServerOptions } from "./server";
 export const USAGE = `afora-mcp: an MCP server (stdio) to build a domain from an afora.json
 (the same server is \`afora mcp\` with @afora/cli)
 
-Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>] [--services <module>] [--no-discover] [--probe]
+Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>] [--services <module>] [--formulas <module>] [--no-discover] [--probe]
 
   --project  the project directory; all writes stay inside it (default: the current directory)
   --app      an application to extract the spec from when the project has no afora.json, e.g. src/app.ts#App
@@ -27,6 +28,8 @@ Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module
   --services the same for the service builders a spec's services.<name>.use may name: \`services\` (or a default
               export), an array of { name, module, export, description?, options? }, options being the JSON Schema
               of the builder's options (none is built in)
+  --formulas the same for the formulas of packages an entity may list: \`formulas\` (or a default export), an array of
+              the entries formulaEntriesOf gives, each with its module (those of @afora/core are built in)
   --no-discover read the catalogs only from the flags: by default, the "afora" field of the package.json of
               each package the project lists in dependencies or devDependencies (and of its own) is read
               again on each call, and the flags add to it, an entry given by flag replacing a discovered one
@@ -41,6 +44,7 @@ interface Flags {
 	readonly stages?: string;
 	readonly policies?: string;
 	readonly services?: string;
+	readonly formulas?: string;
 	readonly "no-discover"?: boolean;
 	readonly probe?: boolean;
 }
@@ -69,11 +73,16 @@ export async function serverOptionsOf(flags: Flags): Promise<ServerOptions> {
 		from(flags.services),
 		"services",
 	);
+	const formulas = await loadCatalog<FormulaCatalogEntry>(
+		from(flags.formulas),
+		"formulas",
+	);
 	return {
 		...(providers ? { providers } : {}),
 		...(stages ? { stages } : {}),
 		...(policies ? { policies } : {}),
 		...(services ? { services } : {}),
+		...(formulas ? { formulas } : {}),
 		...(flags["no-discover"] ? { discover: false } : {}),
 		...(flags.probe ? { probe: true } : {}),
 		...(flags.project ? { project: flags.project } : {}),
@@ -90,6 +99,7 @@ export async function main(argv: string[]): Promise<number> {
 		stages?: string;
 		policies?: string;
 		services?: string;
+		formulas?: string;
 		"no-discover"?: boolean;
 		probe?: boolean;
 		help?: boolean;
@@ -104,6 +114,7 @@ export async function main(argv: string[]): Promise<number> {
 				stages: { type: "string" },
 				policies: { type: "string" },
 				services: { type: "string" },
+				formulas: { type: "string" },
 				"no-discover": { type: "boolean" },
 				probe: { type: "boolean" },
 				help: { type: "boolean", short: "h" },

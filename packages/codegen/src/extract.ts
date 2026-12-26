@@ -15,10 +15,12 @@ import type {
 	ProviderReference,
 	ViewDescription,
 } from "@afora/core/adapters";
+import type { FormulaCatalogEntry } from "@afora/core/experimental";
 import { genericUseCase, stdProperty } from "./catalog";
 import { chainedWith } from "./chained-with";
 import { isEmailLink } from "./email-link";
 import { describedPayload } from "./event-payload";
+import { installFormulas } from "./formula-packages";
 import { describedFormulas, ownFormulaOf } from "./formulas";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
@@ -70,6 +72,8 @@ export interface ExtractOptions {
 	 * `ExtractionError` instead of giving a spec that would not validate.
 	 */
 	readonly services?: readonly ServiceCatalogEntry[];
+	/** The formulas of packages a spec may list (`--formulas`): an entity with any other throws an `ExtractionError`. @experimental */
+	readonly formulas?: readonly FormulaCatalogEntry[];
 }
 
 /** Thrown by `extractSpec` when the application holds something the spec cannot express without help. */
@@ -616,6 +620,7 @@ export function extractSpec(
 	app: AnyApplication,
 	options: ExtractOptions = {},
 ): Spec {
+	installFormulas(undefined, options.formulas ?? []);
 	const description = app.describe();
 	const extraction = new Extraction(description, options);
 	// What `delivery` and `idempotency` generate is written as them, not as declarations.
@@ -768,7 +773,7 @@ export function extractSpec(
 		const other = ownFormulaOf(app.entities[name]);
 		if (other === undefined) continue;
 		throw new ExtractionError(
-			`"${name}" has the formula "${other.name}", which is not ${other.namedAsStd ? "the one of that name in" : "one of"} @afora/core: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
+			`"${name}" has the formula "${other.name}", which is not ${other.namedAsStd ? "the one of that name in" : "one of"} @afora/core${other.namedAsStd ? "" : ", nor one of a package of the project, at the version it tells"}: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
 		);
 	}
 	const entities = entries(description.entities, (value, name) => ({
