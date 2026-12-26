@@ -1,5 +1,20 @@
 # Changelog
 
+## 27.1.0-rc.4 — 2026-12-26
+
+The fourth release candidate of 27.1. It fixes three vulnerabilities of the standard use cases, a counter of `@afora/drizzle` on Postgres that lost calls made at once, and a session that a refused `refresh` left open. Three changes may refuse what rc.3 accepted: read them first.
+
+### What behaves differently from rc.3
+
+- **With `owner`, the standard `create`, `register` and `update` check the entities an input names at any depth,** inside an object, a list, a variant or a record, and no longer only those held directly by a key. One of another owner is `notFound`, as one that does not exist. When an input names an entity that is shared on purpose, say so with `relations: { <key>: { shared: true } }`, which `update` now takes too. An `update` still accepts what the entity already held (SEC-120).
+- **`list` and the `find` steps refuse to order by a sensitive key.** `list` refuses it when it is declared (`UseCaseUnavailable`), a step when it is written or, when the order comes from an input, with a 400, and `validateSpec` tells both. An entity that marks `createdAt` as sensitive needs an `orderBy` in its `list`. `findMany` and `findPage` called from your code are as before: do not answer rows in such an order (SEC-124).
+- **A refresh token is of the account it was issued to, and not only of its id.** It says when the account was created, and `refresh` refuses it for another account. One issued by an earlier version goes on, unless the account was created after it. An account whose row has no `createdAt` is not compared (SEC-113).
+
+### Fixed
+
+- `refresh` with `sessions`, in a command with `transaction: true`: the session of a refresh token used again ends, though the refresh is refused. Its end was rolled back with the refusal. Two refreshes of one token at once now end the session there too, as they do without a transaction. `refresh` runs outside of the transaction; a class of yours that extends it runs inside, as before.
+- `@afora/drizzle` on Postgres: calls of `increment` with `create` that make the same row at once are all counted when the entity has another unique key too. Some were refused with `RepositoryUniqueViolation`. A table with a `DEFERRABLE` unique constraint, written by hand, no longer takes the row from such a call: create it first.
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 The third release candidate of 27.1. It fixes what could lose or change stored data in transactions, `app.migrate` and `increment`, and bugs of sign-in, HTTP, the MCP server and Stripe. One declaration of the public API changes: `generation` of a session is sensitive. A database that `app.migrate` changed with `migrations: "apply"` may need a repair: see "To repair" below.

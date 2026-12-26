@@ -66,6 +66,7 @@ import {
 	startSpan,
 } from "../tracing/tracing";
 import { accessDeclarationOf } from "./access";
+import { keepBoundView } from "./bound-view";
 import {
 	ServiceNotBound,
 	ServiceOutsideExecution,
@@ -531,7 +532,7 @@ function issuesSummaryOf(issues: readonly Issue[]): string {
 	return `: ${path === "" ? "" : `"${path}" `}${first.message}${more}.`;
 }
 
-function invalidValue(
+export function invalidValue(
 	issues: readonly Issue[],
 	source: string,
 	phase: string,
@@ -729,6 +730,7 @@ function bindRepository(
 			Reflect.defineProperty(repository, key, descriptor),
 		deleteProperty: (_target, key) => Reflect.deleteProperty(repository, key),
 	});
+	keepBoundView(bound, view);
 	// Each method by name, with the span its call is a child of.
 	const calls: Record<
 		string,

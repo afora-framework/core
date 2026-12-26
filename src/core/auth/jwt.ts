@@ -92,6 +92,10 @@ function jsonOf(part: string): Record<string, unknown> | undefined {
 	}
 }
 
+/** When a token that `verify` accepted was issued, in seconds; `NaN` when it does not say. @internal */
+export const issuedAtOf = (token: string): number =>
+	Number(jsonOf(token.split(".")[1] ?? "")?.iat);
+
 /**
  * Why `options` cannot be the options of `jwtOf`, naming them `where`;
  * `undefined` when they can. `extra` are other keys the caller accepts, and

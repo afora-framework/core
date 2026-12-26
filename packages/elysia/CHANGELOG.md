@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.1.0-rc.4 — 2026-12-26
+
+A candidate of 27.1.0, with no changes since 27.1.0-rc.3. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 A candidate of 27.1.0, with no changes since 27.1.0-rc.2. See the [root CHANGELOG](../../CHANGELOG.md).

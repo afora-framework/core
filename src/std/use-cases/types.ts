@@ -200,8 +200,9 @@ export interface StdCreateOptions<Repository>
 	/** Values the entity is built with, in place of taking them from the input. */
 	readonly values?: { readonly [Key in KeyOf<Repository>]?: unknown };
 	/**
-	 * Per key that holds an entity: with `owner`, an entity the input names
-	 * must be the caller's when it has the same owner key (else `notFound`);
+	 * Per key that holds an entity, itself or inside an object, a list, a
+	 * variant or a record: with `owner`, an entity the input names must be the
+	 * caller's when it has the same owner key (else `notFound`);
 	 * `shared: true` lets any owner's in.
 	 */
 	readonly relations?: {
@@ -618,7 +619,8 @@ export type ListMaker = <
 /** `update`: for a repository with `findById` and `update`. */
 export type UpdateMaker = <
 	Repository extends AnyRepository,
-	const Options extends StdEntityOptions<Repository> = None,
+	const Options extends StdEntityOptions<Repository> &
+		Pick<StdCreateOptions<Repository>, "relations"> = None,
 	const Owner = undefined,
 	const Dependencies extends UseCaseCollection = None,
 >(

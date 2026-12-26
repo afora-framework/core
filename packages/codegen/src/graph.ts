@@ -273,3 +273,41 @@ export function flagOf(
 	const root = rootOf(field.type, scope);
 	return root?.kind === "std" && root.info[flag];
 }
+
+/**
+ * The entities `fields` hold, at any depth (inline fields, blueprints and
+ * records that are not entities), stopping at each entity.
+ */
+export function entitiesIn(
+	fields: Readonly<Record<string, Field>>,
+	scope: Scope,
+): Set<string> {
+	const found = new Set<string>();
+	const seen = new Set<string>();
+	const walk = (list: Readonly<Record<string, Field>>): void => {
+		const named = (type: string): void => {
+			const decl = /^[A-Z]/.test(type) ? scope.decls.get(type) : undefined;
+			if (!decl) return;
+			if (decl.kind === "entity") found.add(decl.name);
+			else if (
+				(decl.kind === "blueprint" || decl.kind === "record") &&
+				!seen.has(decl.name)
+			) {
+				seen.add(decl.name);
+				walk(fieldsOfDecl(decl) ?? {});
+			}
+		};
+		for (const field of Object.values(list)) {
+			if (field.kind === "inline") walk(field.fields);
+			else if (field.kind === "type") named(field.type);
+			else if (field.kind === "variant") {
+				for (const target of Object.values(field.variants)) {
+					if ("type" in target) named(target.type);
+					else walk(target.fields);
+				}
+			}
+		}
+	};
+	walk(fields);
+	return found;
+}

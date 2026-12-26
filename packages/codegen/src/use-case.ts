@@ -6,7 +6,7 @@ import {
 	stdProperty,
 } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
-import { fieldsOfDecl, flagOf } from "./graph";
+import { entitiesIn, fieldsOfDecl, flagOf } from "./graph";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
 import { checkAccess, checkRoute } from "./route";
@@ -362,6 +362,10 @@ function entityHoldingKeysOf(decl: Decl, scope: Scope): Set<string> {
 	return held;
 }
 
+/** Why nothing a caller sees is ordered by the sensitive `key`. */
+const sensitiveOrder = (key: string): string =>
+	`"${key}" is sensitive, and the order would tell its value: order by another key.`;
+
 /** The sensitive keys of an entity declaration: its option, its properties and its plugins'. */
 function sensitiveKeysOf(decl: Decl, scope: Scope): Set<string> {
 	const sensitive = new Set<string>(
@@ -693,7 +697,11 @@ function checkGenericUseCase(
 		if (key === "relations") {
 			const held =
 				entity?.kind === "entity"
-					? entityHoldingKeysOf(entity, scope)
+					? new Set(
+							Object.entries(fieldsOfDecl(entity) ?? {})
+								.filter(([, field]) => entitiesIn({ field }, scope).size > 0)
+								.map(([name]) => name),
+						)
 					: undefined;
 			if (!isObject(value)) {
 				invalid(
@@ -836,6 +844,11 @@ function checkGenericUseCase(
 					key,
 					'"orderBy" must be a list of { "key": a key of the entity, "direction"?: "asc" | "desc" }.',
 				);
+			} else if (entity?.kind === "entity") {
+				const sensitive = sensitiveKeysOf(entity, scope);
+				for (const { key: name } of value) {
+					if (sensitive.has(name)) invalid(key, sensitiveOrder(name));
+				}
 			}
 		}
 		if (key === "before" || key === "after") {
@@ -1734,6 +1747,18 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 															"unknown_key",
 															`"${order.key}" is not a key of "${entity?.name}".`,
 															{ name: order.key, among: entityKeys },
+														),
+													);
+												}
+												if (
+													entity?.kind === "entity" &&
+													sensitiveKeysOf(entity, scope).has(order.key)
+												) {
+													issues.push(
+														issue(
+															[...orderPath, "key"],
+															"invalid_args",
+															sensitiveOrder(order.key),
 														),
 													);
 												}

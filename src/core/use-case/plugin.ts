@@ -69,6 +69,24 @@ export function useCaseOriginOf(
 		: undefined;
 }
 
+/** The compilations of the core that `keepWrites` marked, and the classes made of them. */
+const keeping = new WeakSet<object>();
+
+/**
+ * Says that what a use case of the core writes must stand when it refuses the
+ * call: a command with a transaction runs the class made of `made`, and the
+ * one an application binds of that class, outside of it. Each write of it has
+ * to be atomic by itself. A class that extends that one is not marked, since
+ * its own writes may count on the transaction. @internal
+ */
+export function keepWrites<Made extends object>(made: Made): Made {
+	keeping.add(made);
+	return made;
+}
+
+/** Whether a command runs `UseCase` outside of its transaction. @internal */
+export const keepsWrites = (UseCase: object): boolean => keeping.has(UseCase);
+
 /**
  * A use case that is made for a repository. `settings.compile` gets what is
  * known of the repository and its entity (`UseCaseTargetInfo`) and the
@@ -175,7 +193,8 @@ export function useCasePluginOf<
 				},
 			});
 		}
-		const { index, ...settings } = compile(target, options);
+		const compiled = compile(target, options);
+		const { index, ...settings } = compiled;
 		const UseCase = useCaseOf(settings as never) as unknown as AnyUseCaseClass;
 		Object.defineProperty(UseCase, UseCaseOrigin, {
 			value: Object.freeze({
@@ -185,6 +204,7 @@ export function useCasePluginOf<
 				...(index === undefined ? {} : { index }),
 			}),
 		});
+		if (keeping.has(compiled)) keeping.add(UseCase);
 		classes.set(key, UseCase);
 		return UseCase;
 	};

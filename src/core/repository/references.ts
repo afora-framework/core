@@ -48,7 +48,7 @@ function recordClassOf(field: BlueprintField | undefined) {
  * lists, optional records and records that are not entities, stopping at each
  * entity, whose own entities are the concern of its repository.
  */
-function entityClassesOf(
+export function entityClassesOf(
 	properties: IBlueprintCollection,
 ): ReadonlySet<AnyRepositoryEntity> {
 	const found = new Set<AnyRepositoryEntity>();
@@ -223,12 +223,63 @@ function loadByIds(
 	state: RepositoryState,
 	ids: readonly IdValue[],
 	scope: ExecutionScope | undefined,
+	gone = true,
 ): Promise<readonly RepositoryData[]> {
 	return scopedProvider(scope, state.provider).findMany(contextOf(state), {
 		where: { id: { in: ids } },
-		withDeleted: true,
-		withExpired: true,
+		withDeleted: gone,
+		withExpired: gone,
 	});
+}
+
+/** The ids of the entities a value holds, by their class. */
+export type HeldIds = ReadonlyMap<AnyRepositoryEntity, ReadonlySet<IdValue>>;
+
+/** The ids of the entities of the keys of `classes` that `data`, a stored value of `state`, holds at any depth. */
+export function heldIdsIn(
+	state: RepositoryState,
+	data: RepositoryData,
+	classes: ReadonlyMap<AnyRepositoryEntity, string>,
+): HeldIds {
+	const held = new Map<AnyRepositoryEntity, Set<IdValue>>();
+	mapReferences(state.entity.blueprint.properties, data, (target, value) => {
+		if (classes.has(target) && isIdValue(value)) {
+			held.set(target, (held.get(target) ?? new Set()).add(value));
+		}
+		return value;
+	});
+	return held;
+}
+
+/**
+ * Whether each entity of `held` but those of `known` is one a read gives, not
+ * deleted nor expired, with `value` in the key `keys` gives its class. One batch for each class,
+ * and none when there is nothing to read.
+ */
+export async function everyHeldHas(
+	state: RepositoryState,
+	held: HeldIds,
+	keys: ReadonlyMap<AnyRepositoryEntity, string>,
+	value: unknown,
+	scope?: ExecutionScope,
+	known?: HeldIds,
+): Promise<boolean> {
+	for (const [target, all] of held) {
+		const ids = [...all].filter((id) => !known?.get(target)?.has(id));
+		if (ids.length === 0) continue;
+		const relation = state.relations.get(target);
+		const key = keys.get(target);
+		if (!relation || key === undefined) return false;
+		const rows = upcastRows(
+			relation,
+			await loadByIds(relation, ids, scope, false),
+		);
+		const theirs = new Set(
+			rows.filter((row) => row[key] === value).map((row) => row.id),
+		);
+		if (!ids.every((id) => theirs.has(id))) return false;
+	}
+	return true;
 }
 
 /**
