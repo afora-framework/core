@@ -1509,7 +1509,20 @@ export const SignIn = commandOf({
 });
 ```
 
-**The secret is not encrypted in the database.** It has to be read to check a code, so it cannot be a digest. It is `sensitive`: no response, log, trace or `describe()` shows it. But whoever reads the table of the factors, or a backup of it, can make codes, and still needs the password. Keep that table as you keep your other secrets. The recovery codes and the challenge are stored as digests only.
+**Encrypt the secret.** It has to be read to check a code, so it cannot be a digest. It is `sensitive`: no response, log, trace or `describe()` shows it. But whoever reads the table of the factors, or a backup of it, can make codes, and then needs only the password. List both of its keys in the [`encrypted`](entities.md#encrypted-keys) (experimental) of the entity, and give the application an [encryption key](runtime.md#the-cipher):
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+
+export class Factor extends entityOf(blueprintOf(() => ({})), {
+	name: "Factor",
+	versioned: true,
+	plugins: (ctx) => [ctx.secondFactor],
+	encrypted: ["secret", "pending"], // the one in use, and the one that waits for its first code
+}) {}
+```
+
+Without it the secrets are stored as they are, as before: the plugin does not ask for a key an application may not have. For a table that has rows, add `acceptPlain: ["secret", "pending"]` until [`app.migrate`](entities.md#a-table-that-already-has-the-values-in-clear) has encrypted them. The recovery codes and the challenge are stored as digests only.
 
 - **A challenge is not a token.** No `access` nor `refresh` takes it. It lives five minutes, works once, and a newer login of the account replaces it. A new password, a new email, a new token version (`token.versionFrom`) and turning the second factor off all cancel it.
 - **A code works once,** and the one of the step before or after is taken too, for a clock that is off by up to 30 seconds. A recovery code works once. Of two calls at the same moment with the same code or challenge, one is accepted: the entity of the factors must be [versioned](entities.md#versioned-entities).

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_project` gives the `encrypted` keys of an entity, and the ones that may still be in clear (`acceptPlain`). The guarantees and the receipt of a write count them as masked (#197).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

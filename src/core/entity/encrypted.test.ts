@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { blueprintOf } from "../../std/blueprint";
 import { entityOf } from "../../std/entity";
+import { InvalidEncryptedKey } from "../encryption/exceptions";
 import { encryptionIn } from "./encrypted";
-import { InvalidEncryptedKey } from "./exceptions";
+
 import { sequenceOf } from "./sequence-of";
 
 const reasonOf = (declare: () => unknown): string => {

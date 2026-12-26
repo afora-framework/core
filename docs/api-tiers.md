@@ -213,6 +213,9 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `EntityProperties`                 | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `EntityStorageOptions`             | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `EmailLinkMailer` | type | What `emailLinkSend` sends with: any service with this `send`, as that of `@afora/mail`. | The use cases of the email link are promoted, once an application has run on them with limits on attempts (#272, #276). |
+| `aesGcmCipher` | value | The cipher of the `encrypted` keys of an entity, from keys you give it. | An application has rotated its keys on it, and a cipher over a key service was written, without a change to `Cipher`. |
+| `Cipher`, `CipherUse`, `AesGcmCipherOptions` | type | What `aesGcmCipher` gives and takes, and the `cipher` of the runtime. | With `aesGcmCipher`. |
+| `EncryptionKeyRequired`, `InvalidEncryptionKeys`, `InvalidEncryptedKey`, `ValueNotEncrypted`, `EncryptedValueUnreadable`, `CipherFailed` | value | What an encrypted key, or its cipher, fails with. | With `aesGcmCipher`, and the options `encrypted` and `acceptPlain` of `entityOf`. |
 | `apiKeysOf` | value | Reads the keys of `apiKeyCreate` in a sink with no `auth.apiKey`. | With `apiKeyCreate`, once an application has run on them for one minor release without a change. |
 | `ApiKeys`, `ApiKeysOptions` | type | What `apiKeysOf` gives and takes. | With `apiKeysOf`. |
 | `StdApiKeyOptions` | type | The options of `apiKeyCreate`. | With `apiKeysOf`. |

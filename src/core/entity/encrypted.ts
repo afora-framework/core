@@ -3,10 +3,10 @@ import type {
 	BlueprintField,
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
+import { InvalidEncryptedKey } from "../encryption/exceptions";
 import { derivedKeysOf } from "../record/derived-keys";
 import { EntitySettings, EntityUniqueKeys } from "./abstract-entity";
 import { EntityClassBrand } from "./event";
-import { InvalidEncryptedKey } from "./exceptions";
 import type { EntityStorageSettings } from "./types/entity.interface";
 
 /** The encryption options of an entity, as `entityOf` was given them. */

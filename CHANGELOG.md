@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Encrypted keys,** experimental: `encrypted: ["document"]` of `entityOf`, and of an entity in `afora.json`, stores those values encrypted, whatever the provider, and gives them back to your code. They are `sensitive` too, and refused where the store would have to read them: unique, indexes, `where`, `orderBy`, `text`, `aggregate`, `increment`. Each value is bound to its entity and key. `acceptPlain` moves a table that has them in clear, and `app.migrate` encrypts the rows again after a new key. See [Encrypted keys](docs/entities.md#encrypted-keys) (#197).
+- **`cipher` in `configure`, in `withRuntime` and in the `runtime` of an application,** experimental: AES-256-GCM of Web Crypto by default, with the keys of `AFORA_ENCRYPTION_KEYS`; `aesGcmCipher` of `@afora/core/experimental` takes them from anywhere else. `app.start()` fails when an entity has encrypted keys and there is no key (#197).
+- The secrets of a second factor are stored encrypted when the entity of the factors has `encrypted: ["secret", "pending"]` (#197).
+- `providerContract` has the cases of encrypted keys; `encryption: false` leaves them out (#197).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 The fifth beta of 27.2. A behavior is one declaration: an entity that lists a formula, such as `publishable` or `ownable`, gets its keys, and the resource that serves it gets the use cases and the routes; a formula of your own can bring events too. `afora add --dry` shows what a formula gives before anything is written, and `afora eject` writes it out as declarations that are yours. Queries take ranges, `or` and `not`, and text without regard to case or accents; a repository counts and adds up by group, and writes many rows at once under a limit you must give. For applications with accounts, there are the forgotten password, the verified email, the sessions of a caller and a second factor with TOTP. An event can declare its payload and go out as a signed webhook, a new project comes with what it needs to run in a container, and `afora diff` tells whether a change to a spec opens an operation that was closed. The guarantees are now checked with calls at once and processes that stop, in memory and on SQLite, Postgres and DynamoDB Local, and a page lists the [known limits](docs/limits.md).

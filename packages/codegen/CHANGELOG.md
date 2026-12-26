@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `encrypted` and `acceptPlain` of an entity, experimental: checked (`invalid_encrypted`), generated and extracted back. `afora-codegen env` lists `AFORA_ENCRYPTION_KEYS` for a spec that has them, and `diff` ranks a key that stops being encrypted as `weaker` (#197).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 - **Behavior change:** a key of type `json` or a file in the `where` or the `filter` of the standard `list` is `invalid_generic_option`, as the use case refuses it when it is declared.

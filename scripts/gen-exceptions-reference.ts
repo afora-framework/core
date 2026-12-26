@@ -95,6 +95,16 @@ const HANDLING: Record<string, string> = {
 		"The first call with the key still runs: send the same request again in a moment.",
 	IdempotencyKeyReused:
 		"The key was sent before with another input: make a new key for each new request, and keep it only for its retries.",
+	EncryptionKeyRequired:
+		"Set `AFORA_ENCRYPTION_KEYS`, or give the runtime a `cipher`, before the application starts. See [The cipher](../runtime.md#the-cipher).",
+	InvalidEncryptionKeys:
+		"Fix `AFORA_ENCRYPTION_KEYS`, or what `aesGcmCipher` is given: the message says which part, and never a key.",
+	InvalidEncryptedKey: DECLARATION,
+	ValueNotEncrypted: `${BUG} Nothing was stored: give the key a value that is JSON, or fix the cipher.`,
+	EncryptedValueUnreadable:
+		"The cause of an `InvalidRepositoryData`. Give the cipher back the key the row was encrypted with, or, for a table with values in clear, list the key in `acceptPlain`. See [Encrypted keys](../entities.md#encrypted-keys).",
+	CipherFailed:
+		"The cipher threw, as when a key service does not answer: the stored value may be good. Look at the service, then try again.",
 	InvalidEntitySchemaVersion: DECLARATION,
 	InvalidEnvironment:
 		"Set or fix the variable named in the message; validate environments at start (`app.start()`) so it fails before serving.",

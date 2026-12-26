@@ -88,11 +88,13 @@ export type {
 // promote when: an application has rotated its keys on `aesGcmCipher`, and a
 // cipher over a key service was written, without a change to `Cipher`.
 export { aesGcmCipher } from "./core/encryption/cipher";
-// promote when: with `aesGcmCipher`, what an encrypted key fails with.
+// promote when: with `aesGcmCipher`, what the `encrypted` of an entity, and a
+// value it lists, fail with.
 export {
 	CipherFailed,
 	EncryptedValueUnreadable,
 	EncryptionKeyRequired,
+	InvalidEncryptedKey,
 	InvalidEncryptionKeys,
 	ValueNotEncrypted,
 } from "./core/encryption/exceptions";
@@ -102,9 +104,6 @@ export type {
 	Cipher,
 	CipherUse,
 } from "./core/encryption/types/cipher.interface";
-// promote when: with `aesGcmCipher`, the `encrypted` and `acceptPlain` of an
-// entity.
-export { InvalidEncryptedKey } from "./core/entity/exceptions";
 // promote when: it gives `{ kind: "opaque" }` for a handler written by hand,
 // as `stageDescriptionOf` and `providerDescriptionOf` do, and a package or a
 // reader of `describe()` outside the core needs it.

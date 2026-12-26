@@ -197,6 +197,23 @@ They are generated as `.with({ fill, renamedFrom })` and the options of `entityO
 
 **The default of an enum.** `{ "enum": ["draft", "published"], "default": "draft" }`, on a field or in `properties`, makes the key optional in the input of the standard `create` and `register`, and the entity gets `"draft"` when the input leaves it out. An enum without `default` is required. `update`, and the `input` and `context` of a use case written in the spec, do not use it. An enum inside a nested blueprint or a list is not filled, and a key that is a parameter of the route's path stays required. `with.default`, of any type, is only the demo value.
 
+## Encrypted keys
+
+`encrypted` of an entity lists the keys that are stored encrypted, and `acceptPlain` those of them that may still be in clear while a table is moved (experimental, see [Encrypted keys](entities.md#encrypted-keys)). The encryption keys are never in the spec: they come from `AFORA_ENCRYPTION_KEYS`, which `afora env` lists for a spec that has one, or from a [cipher](runtime.md#the-cipher) of your own.
+
+```json
+{
+	"entities": {
+		"Patient": {
+			"fields": { "name": "text", "document": "text", "notes": "text?" },
+			"encrypted": ["document", "notes"]
+		}
+	}
+}
+```
+
+They are generated as options of `entityOf`, given by `describe()` and extracted back. An encrypted key is sensitive, so it is not repeated in `sensitive`; where it is, normalization leaves it only in `encrypted`. `check` refuses with `invalid_encrypted` a key the store has to read: unique, assigned by afora, the date of `expires`, one that holds an entity, in an index, in `scope` or `parents`, in `findManyBy<Key>`, and in the `where` or the `orderBy` of a step; and with `unknown_field` one that the entity does not have. In every other check it counts as sensitive.
+
 ## Variant fields
 
 A field that holds one of several objects, told apart by the value of one key ([`variantOf`](blueprints.md#one-of-several-blueprints)), is `{ "variant": { "key", "of" } }`, next to the `type`, `enum` and `fields` forms. `of` maps the value of the key to each variant: the name of a declared blueprint, record or entity, or a blueprint declared in place (`{ "fields": {...} }`). `optional` and `list` apply as to the other forms; `with`, `fill` and `renamedFrom` do not.

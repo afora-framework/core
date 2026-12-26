@@ -54,3 +54,15 @@ export const CipherFailed = exceptionOf({
 	}) =>
 		`The cipher failed to ${operation} (${error}). Its message is left out, as it may hold what it was given.`,
 });
+
+/**
+ * An entity cannot encrypt a key of its option `encrypted`: it has no such
+ * key, or the key is one a store has to read (unique, assigned by afora, an
+ * entity). `source` is the entity name.
+ */
+export const InvalidEncryptedKey = exceptionOf({
+	layer: ExceptionLayers.Entity,
+	name: "InvalidEncryptedKey",
+	message: ({ reason }: { readonly reason: string }, source) =>
+		`Invalid encrypted keys of "${source}": ${reason}`,
+});

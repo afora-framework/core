@@ -1,6 +1,6 @@
 # Runtime
 
-afora runs on Bun (1.4.4 or later) and Node.js (22 or later), and loads in browsers and in Workers. The code you write is the same everywhere: what changes from one runtime to another is two services, password hashing and id generation, which `configure` replaces (with the clock and the counter of limits), and the server that feeds requests to an output.
+afora runs on Bun (1.4.4 or later) and Node.js (22 or later), and loads in browsers and in Workers. The code you write is the same everywhere: what changes from one runtime to another is two services, password hashing and id generation, which `configure` replaces (with the clock, the counter of limits and the cipher), and the server that feeds requests to an output.
 
 ## What runs where
 
@@ -11,6 +11,7 @@ afora runs on Bun (1.4.4 or later) and Node.js (22 or later), and loads in brows
 | `Id.generate()` (UUID v7)                  | yes            | yes                  | yes                     | yes                                                             |
 | `Password.hash` and `verify` (argon2id)    | `Bun.password` | native `node:crypto` | `configure({ hasher })` | `configure({ hasher })`                                         |
 | `password.verifySync`                      | yes            | yes                  | with a hasher that can  | with a hasher that can                                          |
+| `encrypted` keys of an entity              | yes            | yes                  | yes                     | yes, with the keys given to a cipher where `process.env` has none |
 | `withRuntime` and `runtime` across `await` | yes            | yes                  | yes                     | Workers with `nodejs_compat`; browsers: up to the first `await` |
 
 afora imports no `node:crypto`, no `Buffer` and no Bun API when it loads, so importing it never fails on a runtime that lacks them. What a runtime may lack is looked up on first use: the native argon2 of Node through `process.getBuiltinModule` (Node 22.3 and later), `Bun.password` on Bun. Ids use only `crypto.getRandomValues`, which every runtime has.
@@ -110,9 +111,45 @@ The logger's `at` keeps the real time: logs are about when things happened. The 
 
 **Experimental.** The [`limits`](auth.md#limiting-calls) of a use case and the option [`attempts`](auth.md#limiting-attempts) count in a `LimitCounter`: an object with `add(key, windowMs)`, `undo(key, resetsAt)` and `reset(key)`. By default each application has one in memory, `memoryCounter()`, and a use case that runs in no application uses one of the process. Several instances need one that they share: `configure({ counter })`. Applications of different names count apart in a shared counter: the name is in every key. Two of the same name, and outputs served without `applicationOf`, are one to it, so a sign-in in one would forgive the attempts at the other: give each a prefix of its own in the counter. [Limiting attempts](auth.md#limiting-attempts) has an example over Redis, and what happens when the store fails.
 
+## The cipher
+
+**Experimental.** The [`encrypted`](entities.md#encrypted-keys) keys of an entity are encrypted by a `Cipher`. The default is AES-256-GCM of Web Crypto, on Bun, Node, Workers and browsers alike, with a random nonce for each value. It takes its keys from the variable `AFORA_ENCRYPTION_KEYS`, read the first time one is needed: a list of `id:key`, each key 32 random bytes in base64.
+
+```bash
+openssl rand -base64 32
+# AFORA_ENCRYPTION_KEYS="2027a:<the key>"
+# to change it, the new one first: "2027b:<the new key>,2027a:<the key>"
+```
+
+The first key encrypts, and all of them decrypt. The id is stored in clear with each value, so it says nothing secret: 1 to 64 letters, digits, `_` or `-`. A key that is lost takes with it every value it encrypted: keep it where you keep your other secrets, and apart from the backups of the database.
+
+Where the keys are not in `process.env`, as in a Worker or with a secret manager, make the cipher from them:
+
+```ts
+import { configure } from "@afora/core";
+import { aesGcmCipher } from "@afora/core/experimental";
+
+declare const env: { readonly KEY_2027A: string; readonly KEY_2027B: string };
+
+configure({
+	cipher: aesGcmCipher({
+		keys: { "2027b": env.KEY_2027B, "2027a": env.KEY_2027A },
+		current: "2027b",
+	}),
+});
+```
+
+`cipher` also goes in the `runtime` of an application and in `withRuntime`. A key service (KMS) is a `Cipher` of your own: `currentKeyId()`, `encrypt(plain, { keyId, aad })` and `decrypt(data, { keyId, aad })`, over bytes. Three things are asked of it:
+
+- **It authenticates.** `aad` says what the value is bound to, and the same bytes must be given to open it. `decrypt` answers `undefined` for data that was changed, that has another `aad` or whose key it does not have.
+- **It gives other bytes each time** for the same value.
+- **It throws only when it could not tell,** as when the service does not answer. The error is then `CipherFailed`, with the class of what was thrown and not its message, which may hold the value.
+
+It is called once for each encrypted value read or written, so a page of 50 rows with two encrypted keys is 100 calls: a service on the network should give a data key that the cipher keeps in memory. `app.start()` encrypts and opens one value for each repository that has encrypted keys, and fails if it cannot. `configure` with no `cipher` leaves the one in force, and `resetRuntime()` puts the default back, which reads the variable again.
+
 ## `configure` and `resetRuntime`
 
-`configure({ hasher, idGenerator, random, clock, counter })` replaces any of the services; a service it is not given stays as it is. The services are global to the process (or the isolate), so call `configure` once, at start, before the first password or id is made, and not per request.
+`configure({ hasher, idGenerator, random, clock, counter, cipher })` replaces any of the services; a service it is not given stays as it is. The services are global to the process (or the isolate), so call `configure` once, at start, before the first password or id is made, and not per request.
 
 `resetRuntime()` puts the services back to their defaults (the clock and the random source included, and the counter, which starts empty), chooses the hasher again on its next use, discards the random bytes read ahead, and restarts the clock of the id generator. A test that needs its own services is better served by the `runtime` of its application or by `withRuntime` (below), which leave nothing to reset; `resetRuntime` is for a test that called `configure`, so that one test's hasher does not leak into the next.
 
