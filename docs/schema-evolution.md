@@ -138,7 +138,7 @@ report.entities.Entry;
 
 ### While the application writes
 
-A key in the [`text`](repositories.md#text) of a repository keeps its folded text beside it. An instance of the version before `text`, still running during a deploy, changes the value and not its folded text, and a search then goes by the old one. Run `app.migrate({ mode: "apply" })` again once the last of those instances stops.
+A key in the [`text`](repositories.md#text) of a repository keeps its folded text beside it, and one of a [full-text search](repositories.md#full-text-search) its words. An instance of the version before them, still running during a deploy, changes the value and not what is beside it, and a search then goes by the old one. Run `app.migrate({ mode: "apply" })` again once the last of those instances stops.
 
 `apply` writes a row only while it is still the row it read. One that changed in between (an `increment`, an `update`, a soft delete) is read again, brought up and tried again, and one deleted for good is skipped, so neither is undone. A row that changes 100 times in a row before it can be written ends the run with `InvalidSchemaMigration`, which names it; run it again. A row already in shape takes no query of its own, and one to rewrite on Postgres takes a transaction, so a backfill there takes a little over twice as long as one that only writes, and more while other calls keep the database busy: 2 to 6 times as long in our measurements, with 4 to 7 of them writing without a pause. Run a large one in a quiet hour.
 

@@ -13,6 +13,7 @@ test.each([
 	["patchMany", "capabilities.many", 664],
 	["incrementMany", "capabilities.many", 664],
 	["deleteMany", "capabilities.many", 664],
+	["search", "capabilities.search", 662],
 ] as const)(
 	"%s is refused when the repository is declared, before a request (%s, #%i)",
 	(action, capability) => {
@@ -29,7 +30,7 @@ test.each([
 		});
 		const provider = dynamoDbProvider({ client, table: "t" });
 		class Order extends entityOf(
-			blueprintOf((ctx) => ({ total: ctx.integer })),
+			blueprintOf((ctx) => ({ total: ctx.integer, note: ctx.string })),
 			{ change: ["total"] },
 		) {}
 		const declare = () =>
@@ -37,6 +38,9 @@ test.each([
 				entity: Order,
 				actions: ["create", action],
 				provider,
+				...(action === "search" && {
+					indexes: { words: { where: [], search: ["note"] } },
+				}),
 			});
 		expect(declare).toThrow(InvalidRepositoryDeclaration);
 		expect(declare).toThrow(capability);

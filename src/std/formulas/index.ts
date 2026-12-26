@@ -8,6 +8,7 @@ import { archivable } from "./archivable";
 import { authenticatable } from "./authenticatable";
 import { ownable } from "./ownable";
 import { publishable } from "./publishable";
+import { searchable } from "./searchable";
 import { softDeletable } from "./soft-deletable";
 import { taggable } from "./taggable";
 
@@ -24,7 +25,12 @@ export interface StdFormulasByName {
 	readonly ownable: typeof ownable;
 	readonly authenticatable: typeof authenticatable;
 	readonly softDeletable: typeof softDeletable;
-	/** Take it out for a formula with an option that names keys: every entity then pays for the check. */
+	readonly searchable: typeof searchable;
+	/**
+	 * The keys `searchable` names are texts to the types, and checked when the
+	 * entity is declared. Without this mark an editor checks them too, and
+	 * every entity pays for it.
+	 */
 	readonly [NamesNoKeys]?: never;
 }
 
@@ -44,4 +50,5 @@ export const StdFormulas: IFormulaCatalog<StdFormulasByName> = formulaCatalogOf(
 	ownable,
 	authenticatable,
 	softDeletable,
+	searchable,
 );

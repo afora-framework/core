@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The formula `searchable`, an index with `search` and `language`, and a `find` step of the action `search` are validated, generated and extracted back; the generated tables of `@afora/drizzle` get the index (#662).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 - **Behavior change:** a key of type `json` or a file in the `where` or the `filter` of the standard `list` is `invalid_generic_option`, as the use case refuses it when it is declared.

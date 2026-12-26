@@ -46,6 +46,7 @@ import type {
 	RepositoryQuery,
 } from "./query.interface";
 import type { MigrationJournal, SchemaPlan } from "./schema.interface";
+import type { RepositorySearch } from "./search.interface";
 
 /** Any class made by `entityOf`, or extending one, that a repository holds. */
 export type AnyRepositoryEntity = AnyRecordClass &
@@ -354,6 +355,7 @@ export type RepositoryMethods<
 		: unknown) &
 	("deleteMany" extends Actions ? RepositoryDeleteMany<Entity> : unknown) &
 	("aggregate" extends Actions ? RepositoryAggregate<Entity> : unknown) &
+	("search" extends Actions ? RepositorySearch<Entity> : unknown) &
 	("findMany" extends Actions ? RepositoryFindMany<Entity> : unknown) &
 	("exists" extends Actions ? RepositoryExists<Entity> : unknown) &
 	("findPage" extends Actions ? RepositoryFindPage<Entity> : unknown) &
@@ -376,6 +378,7 @@ export type RepositoryAction<Entity> =
 	| "deleteMany"
 	| "count"
 	| "aggregate"
+	| "search"
 	| "findMany"
 	| "exists"
 	| "findPage"

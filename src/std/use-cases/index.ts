@@ -17,6 +17,7 @@ import {
 	passwordResetSend,
 	passwordResetStart,
 } from "./password-reset";
+import { search } from "./search";
 import {
 	loginVerify,
 	totpConfirm,
@@ -43,7 +44,8 @@ import {
 /**
  * The standard use cases, by name, for the `useCases` of `commandOf` to
  * pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
- * `list`, `update`, `delete` and `restore` for any entity; `publish`,
+ * `list`, `update`, `delete` and `restore` for any entity; `search` for one
+ * whose repository has an index with `search`; `publish`,
  * `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
  * with those record plugins; `register`, `login` and `changePassword`
  * for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
@@ -66,6 +68,7 @@ export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
 	update,
 	delete_,
 	restore,
+	search,
 	publish,
 	unpublish,
 	archive,

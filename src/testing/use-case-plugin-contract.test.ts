@@ -109,6 +109,13 @@ const posts = () =>
 		deletion: "soft",
 		provider: inMemoryProvider(),
 	}) as unknown as AnyRepository;
+const searched = () =>
+	repositoryOf({
+		entity: Post,
+		actions: ["search"],
+		indexes: { words: { where: [], search: ["title"] } },
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
 const members = () =>
 	repositoryOf({
 		entity: Member,
@@ -266,6 +273,7 @@ const settings: Record<
 	create: { target: posts, options: [{}, { name: "AddPost" }] },
 	get: { target: posts, options: [{}, { name: "ReadPost" }] },
 	list: { target: posts },
+	search: { target: searched, options: [{ excerpts: true }] },
 	update: { target: posts },
 	delete: { target: posts },
 	restore: { target: posts },

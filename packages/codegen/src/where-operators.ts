@@ -3,6 +3,7 @@ import { type Field, parseFields } from "./model";
 import { everyStepOf } from "./nested-steps";
 import { scopeOfRepository } from "./repository-scope";
 import type { Decl, Scope } from "./scope";
+import { queryAt } from "./search";
 import { isIdentifier, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
 import {
@@ -412,8 +413,10 @@ export function optionalBoundsOf(scope: Scope): SpecIssue[] {
 		for (const { step, path } of everyStepOf(useCase.spec.implementation)) {
 			if (step.ensure === "exists") present.add(step.value);
 			if (path.length > 2 || step.when !== undefined) continue;
-			const first = Array.isArray(step.args) ? step.args[0] : undefined;
-			if (typeof step.find !== "string" || !isObject(first)) continue;
+			if (typeof step.find !== "string") continue;
+			const argument = queryAt(step.find.split(".")[1] ?? "");
+			const first = Array.isArray(step.args) ? step.args[argument] : undefined;
+			if (!isObject(first)) continue;
 			if (!isObject(first.where)) continue;
 			const conditions = conditionsIn(first.where, []).flatMap(
 				({ conditions, path }) =>
@@ -441,7 +444,7 @@ export function optionalBoundsOf(scope: Scope): SpecIssue[] {
 							"implementation",
 							...path,
 							"args",
-							0,
+							argument,
 							"where",
 							...at,
 							key,

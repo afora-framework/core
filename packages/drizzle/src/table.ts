@@ -32,7 +32,8 @@ import { foldedNameOf, unfilledOf } from "./folded";
 import { snakeCaseOf } from "./migrate";
 import { uniqueNameOf } from "./names";
 import { entityNameOf } from "./provider";
-import { scopeOfTable, textOfTable } from "./scope-registry";
+import { scopeOfTable, searchOfTable, textOfTable } from "./scope-registry";
+import { searchNameOf, vectorOf, wordsNameOf } from "./words";
 
 /** The SQL dialects `drizzleTableOf` builds a table for. */
 export type DrizzleDialect = "sqlite" | "postgres";
@@ -45,6 +46,17 @@ export interface DrizzleTableIndex {
 	readonly orderBy?: string;
 	/** A key of the option `text`: the index is on its folded text. @experimental */
 	readonly startsWith?: string;
+	/**
+	 * The keys `search` looks for words in. Each has a nullable text column
+	 * more, `<column>_words`, where the provider keeps them, with a full-text
+	 * index over all: a GIN one on Postgres and, on SQLite, an FTS5 table that
+	 * `createTables` and `app.migrate` make.
+	 *
+	 * @experimental
+	 */
+	readonly search?: readonly string[];
+	/** The language of the keys of `search`, for Postgres. @experimental */
+	readonly language?: string;
 }
 
 /**
@@ -426,7 +438,54 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 	for (const name of folded.values())
 		columns[name] = builderOf(dialect, "text", name);
 
-	const indexes = Object.entries(options.indexes ?? {});
+	const declaredAll = Object.entries(options.indexes ?? {});
+	const isSearch = ([, index]: (typeof declaredAll)[number]) =>
+		isObject(index) && index.search !== undefined;
+	const [searching, another] = declaredAll.filter(isSearch);
+	if (another !== undefined)
+		invalid(
+			`The indexes "${searching?.[0]}" and "${another[0]}" both have search, and a repository has one at most.`,
+		);
+	/** The key of the column of the words of each key searched. */
+	const words = new Map<string, string>();
+	const { search: asked = [], language } = searching?.[1] ?? {};
+	for (const key of asked) {
+		if (!Object.hasOwn(properties, key))
+			invalid(
+				`The index "${searching?.[0]}" searches "${String(key)}", not a key of ${entityName}.`,
+			);
+		if (orderKindOf(entity as never, key) !== "text")
+			invalid(
+				`The index "${searching?.[0]}" searches "${key}", which does not hold a text.`,
+			);
+		if (
+			(
+				entity as unknown as { options: { sensitive: readonly string[] } }
+			).options.sensitive.includes(key)
+		)
+			invalid(
+				`The index "${searching?.[0]}" searches "${key}", which is sensitive.`,
+			);
+		const name = wordsNameOf(sqlNameOf(columns[key]) || key);
+		if (
+			name in columns ||
+			Object.values(columns).some((column) => sqlNameOf(column) === name)
+		)
+			invalid(
+				`"${key}" of ${entityName} keeps its words in the column "${name}", which another key has: rename that key, or give one of the two columns another name in overrides.`,
+			);
+		words.set(key, name);
+	}
+	for (const name of words.values())
+		columns[name] = builderOf(dialect, "text", name);
+	const searchName = searchNameOf(
+		tableName,
+		[...words.values()],
+		dialect === "postgres",
+		language,
+	);
+
+	const indexes = declaredAll.filter((each) => !isSearch(each));
 	for (const [name, declared] of indexes) {
 		const keys = isObject(declared)
 			? [
@@ -496,12 +555,15 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 						]),
 					).on(...([first, second] as [never, never]));
 				});
-	const pendingName = (key: string) =>
-		`${tableName}_${snakeCaseOf(key)}_folded_pending`;
+	const pendingName = (key: string, kept = "folded") =>
+		`${tableName}_${snakeCaseOf(key)}_${kept}_pending`;
 	/** The rows still to be filled, so that looking for one costs nothing. */
 	const pendingIndexes = (table: Record<string, unknown>) =>
-		[...folded].map(([key, name]) =>
-			(dialect === "postgres" ? pgIndex : sqliteIndex)(pendingName(key))
+		[
+			...[...folded].map(([key, name]) => [key, name, "folded"] as const),
+			...[...words].map(([key, name]) => [key, name, "words"] as const),
+		].map(([key, name, kept]) =>
+			(dialect === "postgres" ? pgIndex : sqliteIndex)(pendingName(key, kept))
 				.on(table.id as never)
 				.where(
 					and(
@@ -512,6 +574,18 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 	const extra = (table: Record<string, unknown>) => [
 		...declaredIndexes(table),
 		...pendingIndexes(table),
+		// On SQLite it is no index of the table: `searchStatementsOf` makes it.
+		...(dialect === "postgres" && words.size > 0
+			? [
+					pgIndex(searchName).using(
+						"gin",
+						vectorOf(
+							[...words.values()].map((name) => table[name]),
+							language,
+						) as never,
+					),
+				]
+			: []),
 		...scopedUnique(table),
 	];
 	const table =
@@ -519,11 +593,19 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			? pgTable(tableName, columns, extra as never)
 			: sqliteTable(tableName, columns, extra as never);
 	if (scope !== undefined) scopeOfTable.set(table, scope);
-	if (folded.size > 0)
+	if (words.size > 0)
+		searchOfTable.set(table, {
+			columns: words,
+			name: searchName,
+			...(language === undefined ? {} : { language }),
+		});
+	if (folded.size > 0 || words.size > 0)
 		textOfTable.set(table, {
 			columns: folded,
 			indexes: new Set([
-				...[...folded.keys()].map(pendingName),
+				...[...folded.keys()].map((key) => pendingName(key)),
+				...[...words.keys()].map((key) => pendingName(key, "words")),
+				...(dialect === "postgres" && words.size > 0 ? [searchName] : []),
 				...indexes
 					.filter(([, { startsWith }]) => startsWith !== undefined)
 					.map(([name]) => `${tableName}_${snakeCaseOf(name)}`),

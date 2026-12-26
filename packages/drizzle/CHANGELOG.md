@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Full-text search, experimental: `capabilities.search` is `true`. `drizzleTableOf` takes an index with `search`, with the words of each key in `<column>_words`, a GIN index on Postgres and an FTS5 table with triggers on SQLite. `createTables` and `app.migrate` make them, and `app.migrate` fills the rows stored before. A table with no such index is as it was. See [Full-text search](README.md#full-text-search) (#662).
 - Postgres: an order by the `id`, which every cursor ends with, is sent without `NULLS FIRST` or `NULLS LAST`, so an index with an `orderBy`, or the primary key of a `Serial` id, serves a cursor with no sort ascending, and descending when the `id` is descending too. The rows and their order are the same (#500).
 - Postgres: the index `drizzleTableOf` declares for an `orderBy` that is the `id` has no `NULLS FIRST`. `drizzle-kit generate` writes the change for an existing table, and `app.migrate` leaves the index as it is: see [An index with an `orderBy` on Postgres](README.md#an-index-with-an-orderby-on-postgres), which now says what such an index serves (#500).
 

@@ -201,6 +201,27 @@ const Users = repositoryOf({ entity: User, provider, text, indexes, actions: ["f
 - **SQL of your own**, and an instance of a version without `text` still running during a deploy, change a value and not its folded text. A search then goes by the old value and nothing tells. Write both (`foldText` of `@afora/core/adapters`), or run `app.migrate({ mode: "apply" })` after it, which compares every row and repairs those that differ. Do the same when `text` comes back to a table that had it before.
 - **In SQL** `startsWith` is a range of the column and `contains` is `strpos` on Postgres and `instr` on SQLite. No pattern is written, so no character of a search has a meaning of its own.
 
+### Full-text search
+
+An index with [`search`](../../docs/repositories.md#full-text-search) (experimental, `capabilities.search`), or the one of the formula `searchable`, is given to `drizzleTableOf` as the others are:
+
+<!-- docs:code skip: the options of a table and a repository declared above -->
+```ts
+const indexes = {
+	words: { where: [], search: ["title", "body"], language: "english" },
+} as const;
+
+const posts = drizzleTableOf(Post, { dialect: "postgres", indexes });
+const Posts = repositoryOf({ entity: Post, provider, indexes, actions: ["search"] });
+```
+
+- **The columns.** Each key has its words in `<column>_words`, a `text` that may be null, which the provider writes with every value and never gives back. A row takes up to about 160,000 characters of words, shared evenly by the keys. A small partial index, `<table>_<column>_words_pending`, finds the rows that lack them. A table written by hand cannot have the search: use `drizzleTableOf`.
+- **On Postgres** a GIN index, `<table>_search_<digest>`, is over the `tsvector` of the columns, with the configuration of the `language`, or `simple` without one. The words go to it without accents, so a stem that depends on an accent may differ from that of the word as it is written.
+- **On SQLite** an FTS5 table of that name follows the table by three triggers, with a table of row numbers, `<name>_ids`. The database needs FTS5, which Bun, Node and libsql have. `createTables` and `app.migrate` make them. drizzle-kit does not know them: with `drizzle-kit push`, leave them out with `tablesFilter: ["!*_search_*"]`, and make them with `app.migrate`.
+- **Existing tables** are filled as for [`text`](#text): `app.migrate({ mode: "apply" })` adds the columns and the index, then the words, and until then a search throws `InvalidRepositoryQuery`. Building the GIN index blocks the writes of the table: for a big one, use `{ file }` and build it `CONCURRENTLY`.
+- **Other keys or another language** make another index, with another digest. `app.migrate` creates it and drops the old one.
+- **SQL of your own** changes a value and not its words, as with `text`. Run `app.migrate({ mode: "apply" })` after it.
+
 ### An index with an `orderBy` on Postgres
 
 On Postgres, `drizzleTableOf` declares an index with an `orderBy` as the provider orders: `("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C")`, the `where` keys first, then the `orderBy` key ascending with missing values first, then the `id` that breaks ties. `COLLATE "C"` is on `text`, `varchar` and `char` columns only; a number or a date has no collation (`"rank" NULLS FIRST`). The `id` is never missing, so it says nothing about missing values, and an index whose `orderBy` is the `id` is `("team", "id" COLLATE "C")`. SQLite is unchanged (its default collation is already bytewise and it reads `rowid`), and MySQL is not a dialect of this package.

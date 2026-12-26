@@ -167,7 +167,9 @@ describe("catalog", () => {
 				"update",
 				"delete",
 				"restore",
+				"search",
 			],
+			indexes: { words: { where: [], search: ["title"] } },
 		});
 		class Key extends entityOf(
 			blueprintOf((ctx) => ({ title: ctx.string })),

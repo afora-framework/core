@@ -49,6 +49,7 @@ Blog.useCases.publish.route; // { method: "post", path: "/posts/{id}/publish" }
 | `ownable`         | `Ownable`                                          | None of its own: the owner in every standard use case that changes the entity                                                                   |
 | `authenticatable` | `Authenticatable`                                  | `register` (`POST`), `login` (`POST /login`), `refresh` (`POST /refresh`), `logout` (`POST /logout`), `changePassword` (`POST /{id}/password`) |
 | `softDeletable`   | None: it requires `deletion: "soft"` of the repository | `restore` (`POST /{id}/restore`)                                                                                                            |
+| `searchable`      | None: it gives the repository an index                 | `search` (`GET /search?q=`)                                                                                                                 |
 
 What each plugin adds to the entity is in [Standard properties](std-properties.md). The formulas combine in any order. The plugins and the use cases stay as they are: an entity that lists `plugins: (ctx) => [ctx.publishable]`, with `ctx.publish(Posts)` in a command, keeps working. `describe()` gives the same for both, but for the name of the formula.
 
@@ -446,6 +447,96 @@ The formula `softDeletable` gives `restore` with its route, and needs `"deletion
 							"scopes": [
 								"posts:edit"
 							]
+						}
+					}
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
+### `searchable`
+
+[Full-text search](repositories.md#full-text-search) over keys of the entity. It gives every repository of the entity the index `words`, and `search` its route, `GET /search?q=` under the path of the resource:
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	repositoryOf,
+	resourceOf,
+} from "@afora/core";
+
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, body: ctx.optional.string })),
+	{
+		name: "Post",
+		formulas: (ctx) => [
+			ctx.searchable({ keys: ["title", "body"], language: "english" }),
+		],
+	},
+) {}
+const Posts = repositoryOf({
+	entity: Post,
+	actions: ["create", "findById", "search"],
+});
+const Blog = commandOf({
+	name: "Blog",
+	useCases: resourceOf(Posts, {
+		path: "/posts",
+		actions: ["create", "get"],
+		access: { public: true },
+	}),
+});
+Blog.useCases.search.route; // { method: "get", path: "/posts/search" }
+```
+
+| Option     | What it is                                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------------------------- |
+| `keys`     | 1 to 8 keys of the entity that hold a text, none of them sensitive                                          |
+| `language` | The language of the texts, for Postgres: a word is found by its stem. Without it, words are compared whole   |
+| `excerpts` | `true` adds `excerpts` to the answer: the part of each text around the words, as text with positions        |
+| `owner`    | `{ key?, context }`: finds only what the caller owns. It needs an access that identifies the caller          |
+
+Without `owner`, a search gives what a `list` without `owner` gives: every entity the repository reads, whoever owns it. When a list is kept to its owner, keep the search to them too.
+
+A stored row is searched once [`app.migrate`](schema-evolution.md#appmigrate) has filled the index. Until then a search is refused, so run it before the version with the formula takes requests.
+
+<!-- card: searchable | keywords: formula, full-text search, searchable formula, search, q, excerpts, words, formulas | names: Post=entity, Posts=repository, Blog=command -->
+The formula `searchable` gives `search`, `GET /posts/search?q=`, over the words of its `keys`.
+
+```json afora:partial
+{
+	"entities": {
+		"Post": {
+			"fields": { "title": "text", "body": "string?" },
+			"formulas": [
+				{ "use": "searchable", "keys": ["title", "body"], "language": "english" }
+			]
+		}
+	},
+	"repositories": {
+		"Posts": {
+			"entity": "Post"
+		}
+	},
+	"commands": {
+		"Blog": {
+			"resources": {
+				"Posts": {
+					"path": "/posts",
+					"actions": [
+						"get"
+					],
+					"access": {
+						"get": {
+							"public": true
+						},
+						"search": {
+							"public": true
 						}
 					}
 				}

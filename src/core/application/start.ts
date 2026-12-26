@@ -462,6 +462,7 @@ const MANY = "does not write many rows in one atomic write";
 const CAPABLE = [
 	["findCursor", "keyset", "does not read by cursor"],
 	["aggregate", "aggregates", "does not add up its rows"],
+	["search", "search", "does not search the words of its rows"],
 	["patchMany", "many", MANY],
 	["incrementMany", "many", MANY],
 	["deleteMany", "many", MANY],
@@ -471,7 +472,7 @@ const CAPABLE = [
  * Throws `InvalidApplicationDeclaration` when `provider` lacks what an action
  * of some of `repositories` needs: `findCursor` reads by cursor
  * (`capabilities.keyset`), `aggregate` adds up (`capabilities.aggregates`),
- * and the writes over many rows are one (`capabilities.many`).
+ * `search` looks for words (`capabilities.search`), and the writes over many rows are one (`capabilities.many`).
  * @internal
  */
 export function checkCapabilities(

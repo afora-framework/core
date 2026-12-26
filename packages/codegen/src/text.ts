@@ -32,7 +32,7 @@ const stringsOf = (value: unknown): readonly string[] =>
 		: [];
 
 /** Why `key` of `entity` cannot be searched, when the spec tells. */
-function notSearchable(
+export function notSearchable(
 	entity: Decl,
 	key: string,
 	scope: Scope,

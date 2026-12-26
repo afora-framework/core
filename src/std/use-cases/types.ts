@@ -850,6 +850,56 @@ export type ListMaker = <
 	OwnerContext<Repository, Options>
 >;
 
+/** The options of `search`. @experimental */
+export interface StdSearchOptions<Repository>
+	extends StdUseCaseOptions,
+		StdOwnerOption<Repository> {
+	/** The largest `limit` the input takes. Defaults to 100. */
+	readonly maxLimit?: number;
+	/** Gives `excerpts`: the part of each text that holds a word, with where it is. Defaults to `false`. */
+	readonly excerpts?: boolean;
+}
+
+interface SearchInputFields extends IBlueprintCollection {
+	readonly q: typeof StringProperty;
+	readonly limit: OptionalProperty<typeof Integer>;
+	readonly offset: OptionalProperty<typeof Integer>;
+}
+
+interface ExcerptFields<Repository> extends IBlueprintCollection {
+	readonly id: IdField<Repository>;
+	readonly key: typeof StringProperty;
+	readonly text: typeof StringProperty;
+	readonly marks: IBlueprintList<
+		IBlueprint<{ readonly start: typeof Integer; readonly end: typeof Integer }>
+	>;
+}
+
+type SearchResponse<Repository, Options> = {
+	readonly items: IBlueprintList<EntityOf<Repository>>;
+	readonly total: typeof Integer;
+	readonly limit: typeof Integer;
+	readonly offset: typeof Integer;
+} & (Options extends { readonly excerpts: true }
+	? {
+			readonly excerpts: IBlueprintList<IBlueprint<ExcerptFields<Repository>>>;
+		}
+	: unknown);
+
+/** `search`: for a repository with `search`. @experimental */
+export type SearchMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdSearchOptions<Repository> & StdNoHookOptions = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "search">,
+	options?: Options,
+) => StepsUseCaseConstructor<
+	SearchInputFields,
+	SearchResponse<Repository, Options>,
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
 /** `update`: for a repository with `findById` and `update`. */
 export type UpdateMaker = <
 	Repository extends AnyRepository,
@@ -2337,6 +2387,8 @@ export interface StdUseCaseContext {
 	readonly update: UpdateMaker;
 	readonly delete: DeleteMaker;
 	readonly restore: RestoreMaker;
+	/** @experimental */
+	readonly search: SearchMaker;
 	readonly publish: PublishMaker;
 	readonly unpublish: PublishMaker;
 	readonly archive: ArchiveMaker;
@@ -2441,6 +2493,18 @@ interface FormulaPluginUseCases<Repository extends AnyRepository> {
 		Repository,
 		FormulaAdded<Repository, "restore">,
 		Expected<Repository, ById<Repository>>
+	>;
+	// Whether the formula asks for `excerpts`, and for an owner, is not in its types.
+	readonly search: StepsUseCaseConstructor<
+		SearchInputFields,
+		SearchResponse<Repository, None> & {
+			readonly excerpts: OptionalBlueprintList<
+				IBlueprintList<IBlueprint<ExcerptFields<Repository>>>
+			>;
+		},
+		{ readonly repository: Repository },
+		// biome-ignore lint/suspicious/noExplicitAny: loose on purpose
+		any
 	>;
 	// What `values` of the formula fills is not in its types.
 	readonly register: StepsUseCaseConstructor<

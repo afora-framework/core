@@ -3370,7 +3370,8 @@ The plugins of `StdUseCases`, by name.
 
 The standard use cases, by name, for the `useCases` of `commandOf` to
 pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
-`list`, `update`, `delete` and `restore` for any entity; `publish`,
+`list`, `update`, `delete` and `restore` for any entity; `search` for one
+whose repository has an index with `search`; `publish`,
 `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
@@ -6214,7 +6215,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 141 exports.
+Tier: adapters. 144 exports.
 
 ### ApplicationDescription
 
@@ -6619,6 +6620,15 @@ How `describe` names a provider of `providersOf`: by its key.
 
 What `remove` of a provider gets after the id.
 
+### ProviderSearch
+
+*interface* · tier: adapters · `import type { ProviderSearch } from "@afora/core/adapters"`
+
+What a provider with `capabilities.search` is asked for in `findMany` and
+`count`: the rows that hold every one of `words` in some of `keys`, those
+that answer best first and ties by id. The words are folded and hold letters
+and digits alone.
+
 ### ProviderUpdateOptions
 
 *interface* · tier: adapters · `import type { ProviderUpdateOptions } from "@afora/core/adapters"`
@@ -6700,6 +6710,12 @@ The routes of an output, compiled once (see `compileRoutes`).
 
 The key of each stored row holding its schema version, for entities
 declared with `schemaVersion`; it is never a key of the entity.
+
+### SEARCH_LANGUAGES
+
+*const* · tier: adapters · `import { SEARCH_LANGUAGES } from "@afora/core/adapters"`
+
+The languages an index can declare: those Postgres has a configuration for.
 
 ### SchemaChange
 
@@ -7212,8 +7228,8 @@ Why the {@link RouteOptions} (`basePath`, `route`, `responses`,
 *function* · tier: adapters · `import { rowMatcherOf } from "@afora/core/adapters"`
 
 Whether a row is one of `query`, as `matchesQuery` says it, with the
-operators of `capabilities.operators` too. The query is read once, for any
-number of rows.
+operators of `capabilities.operators` and `search` too. The query is read
+once, for any number of rows.
 
 ### sameValue
 
@@ -7240,6 +7256,15 @@ and the keys of record plugins are left out.
 Why the code cannot run over the stores `lock` describes: an entity of
 the lock that no entity is named, or lists in its `previousNames`, or an
 entity whose `schemaVersion` is lower than the lock's. Empty when it can.
+
+### searchWordsOf
+
+*function* · tier: adapters · `import { searchWordsOf } from "@afora/core/adapters"`
+
+The words of `value` a provider keeps to search it, separated by one space:
+its runs of letters and digits, lower case and without accents. `keys` is how
+many keys the index has, which share the room of a row. A value that is no
+text has none.
 
 ### selectRows
 
@@ -7370,7 +7395,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 190 exports.
+Tier: experimental (may change in any release). 196 exports.
 
 ### AccountEmailNotSent
 
@@ -8029,6 +8054,13 @@ softly, for a repository with `deletion: "soft"`.
 
 **Throws** {
 
+### RepositoryExcerpt
+
+*interface* · tier: experimental · `import type { RepositoryExcerpt } from "@afora/core/experimental"`
+
+The part of a text around the first word searched for, as it is stored: plain
+text, which a page still has to escape, never HTML.
+
 ### RepositoryExists
 
 *interface* · tier: experimental · `import type { RepositoryExists } from "@afora/core/experimental"`
@@ -8141,6 +8173,30 @@ gives it, alive; only for a repository with `deletion: "soft"`. With
 `version`, for a versioned entity, only the one stored at that version:
 any other is a `RepositoryConcurrencyConflict`.
 
+### RepositorySearch
+
+*interface* · tier: experimental · `import type { RepositorySearch } from "@afora/core/experimental"`
+
+`search`: the entities that hold every word of a text in the keys of the
+index with `search`, those that answer it best first. It reads what
+`findPage` would: `where`, the tenant, soft deletion and expiry apply. Any
+text up to 200 characters is one to search for; one without a letter or a
+digit finds nothing.
+
+**Throws** {
+
+### RepositorySearchPage
+
+*interface* · tier: experimental · `import type { RepositorySearchPage } from "@afora/core/experimental"`
+
+A page of the entities a search finds, those that answer it best first.
+
+### RepositorySearchQuery
+
+*interface* · tier: experimental · `import type { RepositorySearchQuery } from "@afora/core/experimental"`
+
+The query of `search`: that of `findPage`, but for the order, which is how well each entity answers.
+
 ### RepositoryUpdate
 
 *interface* · tier: experimental · `import type { RepositoryUpdate } from "@afora/core/experimental"`
@@ -8181,6 +8237,15 @@ A schedule of `applicationOf({ schedules })`: a job, and when it is enqueued.
 
 When a schedule enqueues its job: `every` so often, counted from
 1970-01-01T00:00:00Z, or at the minutes of a `cron` expression, in UTC.
+
+### SearchLanguage
+
+*type* · tier: experimental · `import type { SearchLanguage } from "@afora/core/experimental"`
+
+The language of the texts an index searches, for a store that knows its
+words: Postgres finds a word by its stem, and leaves out those too common to
+tell texts apart. SQLite and the memory compare the words as they are
+written, whatever it says.
 
 ### SliceMask
 
@@ -8235,6 +8300,12 @@ The standard formulas, which `formulas` of `entityOf` picks from, as
 
 The standard formulas, by name: a written interface, so that one costs a
 type check only when it is used.
+
+### StdSearchOptions
+
+*interface* · tier: experimental · `import type { StdSearchOptions } from "@afora/core/experimental"`
+
+The options of `search`.
 
 ### StdSessionDevice
 
