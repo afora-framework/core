@@ -153,7 +153,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   Options: `as` (the response key, "item" by default), `owner` (`{ "key"?, "context" }`: the caller, whose id is in that context key,
   owns the entity; `"key": "id"` when the entity is the caller, as a user changing itself, not for create and register; restore with
   `owner` needs the action `exists`), `errors` (`{ "notFound" | "conflict" | "invalid" | "owner": an exception name }`), and `omit`,
-  `values`, `relations` (create, register: `{ "<key>": { "shared": true } }` lets the input name an entity of another owner),
+  `values`, `relations` (create, register, update: `{ "<key>": { "shared": true } }` lets the input name an entity of another owner),
   `computed` (create: keys the input does not take, which `before`, required with it, gives back; may be required keys of the entity), `set` (publish, archive...), `where` (list: keys of the entity that become required input keys, matched by equality), `orderBy` and `maxLimit` (list: the largest `limit`, 100 by default). `description`, `tags` and `deprecated` go beside `generic`.
   Name the owner key by the domain: a field `"organizerId": "id"` on the entity and `"owner": { "key": "organizerId", "context": "userId" }`,
   which create, get, update, delete, list and the rest enforce. Leaving `key` out means `ownerId`, the key of the `ownable` plugin:

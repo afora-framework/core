@@ -1,5 +1,10 @@
 # Changelog
 
+## 27.1.0-rc.4 — 2026-12-26
+
+- **Change of behavior:** an `orderBy` of a standard `list`, of a `find` step or of its `find` options on a sensitive key is refused by `validateSpec`, as the core refuses it (SEC-124).
+- `relations` is an option of the standard `update` too, and may name a key that holds an entity inside an object or a list (SEC-120).
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 See the [root CHANGELOG](../../CHANGELOG.md) for what changed in `@afora/core`.

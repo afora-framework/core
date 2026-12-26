@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.1.0-rc.4 — 2026-12-26
+
+A candidate of 27.1.0, with no changes since 27.1.0-rc.3. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.3 — 2026-12-23
 
 - `verifyWebhook` of the Stripe adapter gives no event for one of the other mode than the secret key (SEC-74). See the [root CHANGELOG](../../CHANGELOG.md).
