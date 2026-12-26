@@ -95,21 +95,21 @@ The colors follow the terminal: true color with `COLORTERM=truecolor` or `24bit`
 ## Commands
 
 ```text
-afora check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
-afora generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
-afora dev [afora.json] [--out dir] [--run "<command>"] [--trace] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
-afora extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
+afora check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
+afora generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
+afora dev [afora.json] [--out dir] [--run "<command>"] [--trace] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
+afora extract <file.ts>#App [--output-dir dir] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
 afora schema check <file.ts>#App [--lock afora.lock.json]
-afora validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
-afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
-afora add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
-afora eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
-afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
-afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+afora validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
+afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
+afora add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+afora eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
 afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
-afora new package <name> --kind provider|sink|service|property [--dir path] [--license]
-afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora new package <name> --kind provider|sink|service|property|formula [--dir path] [--license]
+afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
 afora --version
 afora --help
 ```
@@ -140,7 +140,7 @@ A spec names a provider, a stage, an event policy or a service that is not built
 }
 ```
 
-The field holds `providers`, `stages`, `policies` and `services`, each an array of the entries of the table below. `module` defaults to the package itself, and a relative `module` is a path inside the package (`"./sinks.js"` in `@acme/x` is `@acme/x/sinks.js`). `@afora/drizzle`, `@afora/dynamodb`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws` and `@afora/mcp` have it, equal to the `providers` or `stages` they export. A command reads, as JSON and without importing anything (`discoverCatalog(root)` of `@afora/codegen`):
+The field holds `providers`, `stages`, `policies`, `services` and `formulas`, each an array of the entries of the table below. `module` defaults to the package itself, and a relative `module` is a path inside the package (`"./sinks.js"` in `@acme/x` is `@acme/x/sinks.js`). `@afora/drizzle`, `@afora/dynamodb`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws` and `@afora/mcp` have it, equal to the `providers` or `stages` they export. A command reads, as JSON and without importing anything (`discoverCatalog(root)` of `@afora/codegen`):
 
 - the `"afora"` field of each package the project (the current directory; `--project` for `mcp`) lists in `dependencies` or `devDependencies` of its `package.json`, and of that `package.json` itself (a policy of the project, whose relative `module` stays relative to the output directory, as in a flag module);
 - only from `<project>/node_modules`, and only a package that is really inside the project: a dependency of a dependency, a package linked from outside the project (`bun link`, a `file:` path out of it), one in the `node_modules` of a parent directory, a global install or a cache is not read;
@@ -148,7 +148,7 @@ The field holds `providers`, `stages`, `policies` and `services`, each an array 
 
 Since nothing is imported, installing a package cannot make `check` run its code; `generate` writes an import of `module`, as it does for a flag. A field that is not an object is an `invalid_afora_field` issue, and an entry that is not `{ name, module?, export }`, or whose `module` (or `tables.module`) could leave its package or is not a package (a `..`, `.` or empty segment as in `"../../x.js"` or `"pkg/../../x.js"`, a `%`, `?`, `#`, backslash or control character, an absolute path, a URL or a scheme such as `file:`, `data:` or `node:`, a module built into the runtime such as `fs`), is an `invalid_provider_catalog`, `invalid_stage_catalog`, `invalid_policy_catalog` or `invalid_service_catalog` issue naming the package; the entry is left out. Two packages that give one name for one kind are one issue naming both, and neither is kept: give the one to use with a flag. Issues are printed and fail the command as the issues of the spec do.
 
-**Catalog flags.** `--providers`, `--stages`, `--policies` and `--services` add to what was found. An entry of a flag replaces a found entry of the same name, and the command prints `--stages: "hono" replaces the one of @afora/hono.` to standard error. `--no-discover` reads only the flags. Each flag takes the path of a module (relative to the current directory) that exports `providers`, `stages`, `policies` or `services`, or a default export, as an array:
+**Catalog flags.** `--providers`, `--stages`, `--policies`, `--services` and `--formulas` add to what was found. An entry of a flag replaces a found entry of the same name, and the command prints `--stages: "hono" replaces the one of @afora/hono.` to standard error. `--no-discover` reads only the flags. Each flag takes the path of a module (relative to the current directory) that exports `providers`, `stages`, `policies` or `services`, or a default export, as an array:
 
 | Flag          | Exports                                                          | Built in            |
 | ------------- | ---------------------------------------------------------------- | ------------------- |
@@ -156,6 +156,7 @@ Since nothing is imported, installing a package cannot make `check` run its code
 | `--stages`    | `stages`: `{ name, module, export, kind? }[]`                    | `select`, `openapi` |
 | `--policies`  | `policies`: `{ name, module, export }[]`                         | `publishEvents`, `outboxEvents` |
 | `--services`  | `services`: `{ name, module, export, description?, options?, methods? }[]` | None                |
+| `--formulas`  | `formulas`: what `formulaEntriesOf(catalog, { module, export })` gives, experimental | The [standard formulas](formulas.md#standard-formulas) |
 
 `module` is a package or a path relative to the output directory, and `export` is the factory (for a service, the builder that gives the factory). The `options` of a service entry is the JSON Schema its options are checked against. A provider with `tables` (`{ export, module?, dialect }`, as `drizzleCatalogOf` of `@afora/drizzle` gives) also has its tables generated from the entities stored through it, in `schema.ts` (one dialect) or `schema.<dialect>.ts` (several; `postgres` is `schema.pg.ts`). A module that does not export an array fails with `<path> must export <key> (or a default export): an array of { name, module, export }.` See [afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services).
 
@@ -221,6 +222,7 @@ Prints the `afora.json` of an application written in TypeScript.
 - **Argument.** `<file.ts>#ExportName`: the file and the name of an exported application (an object with `describe()`). Without `#` it exits `2`; a file that does not export one prints `<path> does not export an application named <Name>.` and exits `1`.
 - **`--output-dir dir`.** Sets `output.dir` in the printed spec.
 - **`--import key=./file.ts#name`.** Repeatable. Maps something a spec cannot describe to the export it is imported from: a provider made without `providerOf` (`provider`, `repositories.<Name>.provider`, `providers.<key>`), a hand-written use case (`useCases.<Name>`), the `run` function of a steps use case (`useCases.<Name>.run.<name>`), a command handler (`commands.<Name>.events`, `commands.<Name>.onEventError`), a publisher (`publishers.<key>`), a service factory made without `serviceFactoryOf` (`services.<name>`), a stage written by hand (`outputs.<Name>.pipe.<index>`) or an upgrade step (`entities.<Name>.upgrade.<n>`). A value that is not `key=value` is an error.
+- **`--formulas module`, `--no-discover`.** The formulas of packages the spec may name, as in `check` ([Catalogs](#catalogs)). An entity with a formula that is neither one of them nor a standard one stops the command.
 - **Output.** The spec as JSON on standard output (tab indented), so redirect it: `> afora.json`.
 - **Runtime.** It imports your file: run it with Bun, or Node >= 22.18 (type stripping on by default) for TypeScript files. `bunx` alone runs the command on Node, hence `bunx --bun`; Node also asks for the extension in each relative import, which the generated code does not write.
 
@@ -323,7 +325,7 @@ See [Refuse weaker access in CI](recipes/api-diff.md).
 
 ### afora add
 
-Experimental. Shows what a [standard formula](formulas.md#standard-formulas) would give an entity, then writes it in `afora.json` once you confirm.
+Experimental. Shows what a [formula](formulas.md), a standard one or one of an installed package ([Catalogs](#catalogs)), would give an entity, then writes it in `afora.json` once you confirm.
 
 - **Arguments.** `<formula> --to <Entity>`, and the spec (`afora.json` by default).
 - **What it shows.** First, each operation that anyone may call (`OPEN`), that needs an access (`NEEDS AN ACCESS`), or that no command of this spec serves (`NOT SERVED`; a spec that extends it may, so run `afora check` on each). Then the keys, the use cases with their route and who may call them, the standard operations it changes, indexes, events, jobs, subscriptions and views, each with the option it comes from when there is one; what [rows already stored](formulas.md#standard-formulas) lack; what else changes in the API, as `afora diff` tells it; and the lines that change in the file.
@@ -430,7 +432,7 @@ bunx afora init --agent claude --app src/domain/application.ts#App
 
 ### afora new package
 
-Writes a package for afora: a repository provider, an HTTP sink, a service or a property. The package builds with `tsc`, passes the contract test of its kind with `bun test`, and, for the kinds a spec names, is found by `afora check` once a project installs it, all before you write any logic. It is a starting point that follows the rules of [Writing a package](writing-a-package.md).
+Writes a package for afora: a repository provider, an HTTP sink, a service, a property or a formula. The package builds with `tsc`, passes the contract test of its kind with `bun test`, and, for the kinds a spec names, is found by `afora check` once a project installs it, all before you write any logic. It is a starting point that follows the rules of [Writing a package](writing-a-package.md).
 
 ```bash
 bunx afora new package afora-provider-audit --kind provider
@@ -440,7 +442,7 @@ bunx afora new package @acme/afora-koa --kind sink --dir packages/koa --license
 | Flag        | What it does                                                                           |
 | ----------- | -------------------------------------------------------------------------------------- |
 | `<name>`    | the npm name of the package, `afora-<kind>-<name>` or `@<scope>/afora-<name>`          |
-| `--kind`    | `provider`, `sink`, `service` or `property`; without it, a terminal asks with a select |
+| `--kind`    | `provider`, `sink`, `service`, `property` or `formula`; without it, a terminal asks with a select |
 | `--dir`     | where to write it, under the current directory; the last part of the name by default   |
 | `--license` | adds `LICENSE` (MIT) and `"license": "MIT"`                                            |
 
@@ -452,6 +454,7 @@ bunx afora new package @acme/afora-koa --kind sink --dir packages/koa --license
 | `sink`     | a sink made with `sinkOf` that serves HTTP through `compileRoutes`, with a standard `fetch(request)`                        | `httpProviderContract`            | `stages: [{ name, export: "<name>Sink", kind: "sink" }]` |
 | `service`  | an interface, an implementation in memory, the declaration `serviceOf`, and a builder made with `serviceFactoryOf`          | `serviceContract`, with two cases | `services: [{ name, export: "<name>Service" }]`          |
 | `property` | a property made with `propertyOf`, and a `blueprintPluginOf` that adds it to `ctx`                                          | `propertyContract`                | none: a property is code the application imports         |
+| `formula`  | a catalog made with `formulaCatalogOf`: a formula with a record plugin and a use case plugin of its own, and `scripts/catalog.ts`, which writes the field | `formulaContract` | `formulas: [...]`, each formula whole, as data |
 
 `src/` follows the rule of the core: no `node:` import, `Buffer` or Bun API, so the package loads on Node, Bun and Workers; its `tsconfig.json` gives it no Node or Bun types.
 
@@ -471,6 +474,7 @@ An [MCP](https://modelcontextprotocol.io) server on standard input and output, r
 | `--stages`      | The same for the stages of an output's `pipe`: `{ name, module, export, kind? }[]`; `select` and `openapi` are built in.                                                   | None                  |
 | `--policies`    | The same for the event policies of a command: `{ name, module, export }[]`; `publishEvents` and `outboxEvents` are built in.                                                                   | None                  |
 | `--services`    | The same for the service builders of the top-level `services`: `{ name, module, export, description?, options?, methods? }[]`; none is built in. `methods` gives how many arguments each method takes (`{ "send": 1, "put": [2, 3] }`), which the `service` steps are checked against. `afora_catalog` lists them.         | None                  |
+| `--formulas`    | The same for the formulas of packages an entity may list: what `formulaEntriesOf` gives, each with its `module`; the standard ones are built in. | None                  |
 | `--no-discover` | Reads the catalogs only from the flags.                                                                                                                                    | Found and flags       |
 | `--probe`       | Adds the tool `afora_probe`, which runs the application of `afora.json` in memory. Needs Bun on the `PATH`.                                                                | Off                   |
 | `-h`, `--help`  | Prints the usage and exits `0`.                                                                                                                                            |                       |

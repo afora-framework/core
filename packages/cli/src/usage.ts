@@ -2,47 +2,47 @@
 export const USAGE = `afora: the afora command line
 
 Usage:
-  afora check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     validate the spec, and the pin of its remotes
                                                     against their files (no network)
-  afora generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     write the code (to output.dir, or --out) and
                                                     read and pin the contracts of the remotes; with
                                                     --check, write nothing and fail when it would
-  afora dev [afora.json] [--out dir] [--run "<command>"] [--trace] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora dev [afora.json] [--out dir] [--run "<command>"] [--trace] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     watch the spec, what it extends and its
                                                     catalogs: check and generate on each change,
                                                     and restart --run when a file changed;
                                                     with --trace, print each request it handles
-  afora extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
+  afora extract <file.ts>#App [--output-dir dir] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     print the afora.json of an application
   afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
                                                     write the schema lock of the application
   afora schema check <file.ts>#App [--lock afora.lock.json]
                                                     fail when the lock is stale or a change
                                                     is not declared
-  afora validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     write validators for a client, which parse
                                                     as the blueprints do without @afora/core
-  afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     write a typed client of the use cases of a
                                                     spec, or of the contracts a server serves
   afora diff <old> <new> [--fail-on weaker|any] [--format text|json]
                                                     compare the API of two specs or two describe() outputs
-  afora add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
-                                                    show what a standard formula gives an entity
+  afora add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+                                                    show what a formula gives an entity
                                                     (keys, use cases, who may call them, stored
                                                     rows), then write it once confirmed, or with
                                                     --yes; with --dry, only show it
-  afora eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+  afora eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     write what a formula gives an entity as
                                                     declarations of its own, and generate
-  afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+  afora explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     list each part of an entity and where it
                                                     comes from
-  afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+  afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
-  afora env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     list the environment variables the spec
                                                     declares, never their values
   afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
@@ -51,11 +51,11 @@ Usage:
                                                     (without --agent, each client whose files
                                                     are there), then install the packages of
                                                     afora it lacks, unless --no-install
-  afora new package <name> --kind provider|sink|service|property [--dir path] [--license]
+  afora new package <name> --kind provider|sink|service|property|formula [--dir path] [--license]
                                                     write a package for afora that builds, passes
                                                     the contract test of its kind and is found by
                                                     afora check (no network, nothing overwritten)
-  afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--probe]
+  afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--probe]
                                                     run the MCP server of the project on stdio
                                                     (needs @afora/mcp)
   afora --version                                   the versions of the afora packages

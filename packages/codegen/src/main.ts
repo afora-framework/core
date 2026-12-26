@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { FormulaCatalogEntry } from "@afora/core/experimental";
 import { loadCatalog } from "./catalog-module";
 import { checkSpec, extendedIssues } from "./check";
 import { DEFAULT_CLIENT_DIR, generateClient } from "./client";
@@ -89,44 +90,44 @@ export const USAGE = `afora-codegen: generate @afora/core code from an afora.jso
 (the same commands are \`afora <command>\` with @afora/cli: afora check, afora generate...)
 
 Usage:
-  afora-codegen check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora-codegen check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     validate the spec, and the pin of its remotes
                                                     against their files (no network)
-  afora-codegen generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora-codegen generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     write the code (to output.dir, or --out) and
                                                     read and pin the contracts of the remotes; with
                                                     --check, write nothing and fail when it would
-  afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
+  afora-codegen extract <file.ts>#App [--output-dir dir] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     print the afora.json of an application
   afora-codegen schema lock <file.ts>#App [--out afora.lock.json] [--force]
                                                     write the schema lock of the application
   afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
                                                     fail when the lock is stale or a change
                                                     is not declared
-  afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--services module] [--no-discover]
+  afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--services module] [--formulas module] [--no-discover]
                                                     write validators for a client, which parse
                                                     as the blueprints do without @afora/core
                                                     (to <output.dir>/validators, or --out)
-  afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     write a typed client (contractOf + clientOf) of
                                                     the use cases of a spec, or of the contracts a
                                                     server serves (to src/client, or --out)
   afora-codegen diff <old> <new> [--fail-on weaker|any] [--format text|json]
                                                     compare the API of two specs or two describe() outputs
-  afora-codegen add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
-                                                    show what a standard formula gives an entity
+  afora-codegen add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+                                                    show what a formula gives an entity
                                                     (keys, use cases, who may call them, stored
                                                     rows), then write it once confirmed, or with
                                                     --yes; with --dry, only show it
-  afora-codegen eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+  afora-codegen eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     write what a formula gives an entity as
                                                     declarations of its own, and generate
-  afora-codegen explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+  afora-codegen explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     list each part of an entity and where it
                                                     comes from
-  afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+  afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
-  afora-codegen env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora-codegen env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     list the environment variables the spec
                                                     declares, never their values
   afora-codegen init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force]
@@ -149,6 +150,9 @@ are built in).
 --services is the same for the service builders "services.<name>.use" may name: a module exporting
 \`services\` (or a default export), an array of { name, module, export, description?, options? }
 entries, options being the JSON Schema of the builder's options (none is built in).
+--formulas is the same for the formulas of packages an entity may list: a module exporting
+\`formulas\` (or a default export), an array of the entries formulaEntriesOf gives, each with
+its module (those of StdFormulas are built in).
 --import maps what cannot be described to the export it is imported from: a provider
 created without providerOf ("provider", "repositories.<Name>.provider" or
 "providers.<key>"), a use case
@@ -159,7 +163,7 @@ or a sink given hooks ("outputs.<Name>.pipe.<index>") or an upgrade step of an e
 validators writes one module per property, blueprint, record and entity (the JSON of a
 record or entity, as <Name>Json) and a runtime.ts they share; a declaration it cannot write
 (an opaque property, a field holding a record) is reported and fails the command, unless
---allow-skipped. --providers, --stages, --policies and --services are read as for generate.
+--allow-skipped. --providers, --stages, --policies, --services and --formulas are read as for generate.
 generate reads the contracts of each of "remotes" (an https: URL, or http: to the machine
 itself, or a JSON file of the project) as JSON only, at most --max-bytes (1000000 by default)
 within --timeout (30000 ms), following a redirect only to the same origin; it refuses a
@@ -613,8 +617,8 @@ interface Catalogs {
 /**
  * The catalogs of the command: those the packages of the project declare in
  * their `"afora"` field (`discoverCatalog` of the current directory), unless
- * `--no-discover`, with those `--providers`, `--stages`, `--policies` and
- * `--services` name added (taken out of `args`). An entry given by flag wins
+ * `--no-discover`, with those `--providers`, `--stages`, `--policies`,
+ * `--services` and `--formulas` name added (taken out of `args`). An entry given by flag wins
  * over a discovered one of the same name, and a line says so.
  */
 async function catalogOptions(args: string[]): Promise<Catalogs> {
@@ -636,7 +640,12 @@ async function catalogOptions(args: string[]): Promise<Catalogs> {
 		flag(args, "--services"),
 		"services",
 	);
+	const formulas = await loadCatalog<FormulaCatalogEntry>(
+		flag(args, "--formulas"),
+		"formulas",
+	);
 	const given: CodegenOptions = {
+		...(formulas ? { formulas } : {}),
 		...(providers ? { providers } : {}),
 		...(stages ? { stages } : {}),
 		...(policies ? { policies } : {}),
@@ -737,7 +746,7 @@ async function diagram(args: string[]): Promise<number> {
 	}
 	const out = flag(args, "--out");
 	const catalogs = await catalogOptions(args);
-	const { services } = catalogs.options;
+	const { services, formulas } = catalogs.options;
 	const imports = importFlags(args);
 	const target = args[0] ?? "afora.json";
 	let text: string;
@@ -747,8 +756,13 @@ async function diagram(args: string[]): Promise<number> {
 		const spec = extractSpec(app, {
 			...(Object.keys(imports).length > 0 ? { imports } : {}),
 			...(services ? { services } : {}),
+			...(formulas ? { formulas } : {}),
 		});
-		text = diagramOf(spec, { view, format });
+		text = diagramOf(spec, {
+			view,
+			format,
+			...(formulas ? { formulas } : {}),
+		});
 	} else {
 		const loaded = await loadSpec(resolve(target), catalogs.options);
 		const { spec, extended, ...checked } = checkSpec(
@@ -1279,6 +1293,7 @@ export async function main(
 		if (command === "extract") {
 			const outputDir = flag(args, "--output-dir");
 			const imports = importFlags(args);
+			const { formulas } = (await catalogOptions(args)).options;
 			const target = args[0];
 			if (!target?.includes("#")) {
 				warn("extract needs <file.ts>#ExportName.\n");
@@ -1301,6 +1316,7 @@ export async function main(
 			const spec = extractSpec(app as Parameters<typeof extractSpec>[0], {
 				...(outputDir ? { outputDir } : {}),
 				...(Object.keys(imports).length > 0 ? { imports } : {}),
+				...(formulas ? { formulas } : {}),
 			});
 			const { delivery, repositories, entities } = (
 				app as Parameters<typeof extractSpec>[0]

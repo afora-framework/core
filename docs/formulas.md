@@ -597,6 +597,37 @@ formulasOf(Note); // [{ name: "pinnable", version: "1.0.0" }]
 - **Events and views** are functions of the class of the entity, since they name it.
 - **Names.** Each part has a name of its own in the formula, whatever its kind, so that `without` can tell it. `keeps` lists those `without` may not drop, each a part the formula gives every entity it is applied to.
 
+### From a package
+
+A package exports its formulas in a catalog, and an entity picks one from its `context`, beside the standard ones:
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+import { formulaCatalogOf, formulaOf, formulaOption } from "@afora/core/experimental";
+
+// What a package such as "afora-formula-ranked" exports.
+const RankedFormulas = formulaCatalogOf(
+	formulaOf("ranked", {
+		options: { by: { type: "key", kinds: ["text"] } },
+		indexes: { byRank: { where: [formulaOption("by")] } },
+	}),
+);
+
+class Album extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text })),
+	{
+		formulas: (ctx) => [
+			ctx.archivable,
+			RankedFormulas.context.ranked({ by: "title" }),
+		],
+	},
+) {}
+```
+
+`formulaOption("by")` is the value of an option inside a part, for a formula that has no need of `give`. An `afora.json` names a formula of an installed package as it names a standard one, `"formulas": [{ "use": "ranked", "by": "title" }]`, and `afora add`, `explain` and `eject` work on it. The catalog also has its record plugins and use case plugins by name, `RankedFormulas.recordPlugins` and `RankedFormulas.useCasePlugins`: that is what the code of an ejected formula uses.
+
+To write one, see [A package of formulas](writing-a-package.md#a-package-of-formulas).
+
 ### Options
 
 A formula with `options` is called with them, and each is checked by its field when the entity is declared. `give` makes parts out of them, and out of the entity: its `model` has the kind and the flags of each key, never a value.
@@ -707,7 +738,7 @@ Without the entry, the formula is refused with `FormulaSensitiveKey`. The check 
 
 ## Seeing what a formula gives
 
-**Before.** [`afora add`](cli.md#afora-add) shows what a standard formula would give an entity, and writes it only when you confirm. What anyone may call, and what still needs an access, comes first:
+**Before.** [`afora add`](cli.md#afora-add) shows what a formula, a standard one or one of an installed package, would give an entity, and writes it only when you confirm. What anyone may call, and what still needs an access, comes first:
 
 ```bash
 bunx afora add publishable --to Post --dry

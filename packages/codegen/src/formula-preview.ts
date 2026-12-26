@@ -4,7 +4,11 @@
  * complete spec, the one the code is generated from, so that what is shown is
  * what `describe()` says once it is applied.
  */
-import { catalog, requiredPluginKeys } from "./catalog";
+import {
+	knownRecordPlugins,
+	recordPlugin,
+	requiredPluginKeys,
+} from "./catalog";
 import { type CheckedSpec, checkSpec } from "./check";
 import { type ApiChange, diffApi } from "./diff";
 import {
@@ -159,7 +163,7 @@ function rowsOf(
 	before: CheckedSpec,
 	after: CheckedSpec,
 ): readonly string[] {
-	const infos = catalog().recordPlugins.filter((plugin) =>
+	const infos = knownRecordPlugins().filter((plugin) =>
 		added.includes(plugin.name),
 	);
 	const keys = infos.flatMap((plugin) => plugin.keys);
@@ -417,7 +421,7 @@ export function explainEntity(
 			(key): ExplainedPart => ({ kind: "key", name: key, from: here }),
 		),
 		...[...plugins].flatMap((plugin) =>
-			(catalog().recordPlugins.find((each) => each.name === plugin)?.keys ?? [])
+			(recordPlugin(plugin)?.keys ?? [])
 				.filter((key) => !keys.some((part) => part.name === key))
 				.map(
 					(key): ExplainedPart => ({

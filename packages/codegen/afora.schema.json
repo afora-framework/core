@@ -964,7 +964,7 @@
 							"items": {
 								"type": "string"
 							},
-							"description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, verifiable (emailVerifiedAt), session, emailLink, accountLink, secondFactor, apiKey, teamMember, teamInvitation."
+							"description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, verifiable (emailVerifiedAt), session, emailLink, accountLink, secondFactor, apiKey, teamMember, teamInvitation; or one a formula of a package brings."
 						},
 						"formulas": {
 							"type": "array",
@@ -995,7 +995,7 @@
 									}
 								]
 							},
-							"description": "Entities only: behaviors, each a record plugin with its use cases, routes and indexes: [\"publishable\"]. The \"resources\" of a command serve them. Experimental."
+							"description": "Entities only: behaviors, each a record plugin with its use cases, routes and indexes: [\"publishable\"]. The \"resources\" of a command serve them. Standard ones, or those of a package. Experimental."
 						},
 						"events": {
 							"type": "object",
@@ -1236,7 +1236,7 @@
 							"items": {
 								"type": "string"
 							},
-							"description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, verifiable (emailVerifiedAt), session, emailLink, accountLink, secondFactor, apiKey, teamMember, teamInvitation."
+							"description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, verifiable (emailVerifiedAt), session, emailLink, accountLink, secondFactor, apiKey, teamMember, teamInvitation; or one a formula of a package brings."
 						},
 						"formulas": {
 							"type": "array",
@@ -1267,7 +1267,7 @@
 									}
 								]
 							},
-							"description": "Entities only: behaviors, each a record plugin with its use cases, routes and indexes: [\"publishable\"]. The \"resources\" of a command serve them. Experimental."
+							"description": "Entities only: behaviors, each a record plugin with its use cases, routes and indexes: [\"publishable\"]. The \"resources\" of a command serve them. Standard ones, or those of a package. Experimental."
 						},
 						"events": {
 							"type": "object",
@@ -2354,7 +2354,7 @@
 							"properties": {
 								"generic": {
 									"type": "string",
-									"description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, loginVerify, totpStart, totpConfirm, totpStop, totpRecovery, emailLinkStart, emailLinkSend, emailLinkFinish, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove; health or ready (GET /health, /ready)."
+									"description": "A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, loginVerify, totpStart, totpConfirm, totpStop, totpRecovery, emailLinkStart, emailLinkSend, emailLinkFinish, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove; health or ready (GET /health, /ready); or one a formula of a package brings."
 								},
 								"repository": {
 									"type": "string",

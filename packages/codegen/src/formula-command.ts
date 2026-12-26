@@ -1,12 +1,15 @@
 /** `add` and `explain` (#687): a formula seen before it is written, and what an entity has after; and `eject` (#688), which writes it out. */
+
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { catalog } from "./catalog";
+import { knownFormulas } from "./catalog";
 import { checkSpec } from "./check";
 import { diffApi } from "./diff";
 import { extractSpec } from "./extract";
 import { type Ejected, ejectFormula } from "./formula-eject";
 import { extendersOf } from "./formula-extenders";
+import { installedFormulas } from "./formula-installed";
+import { installFormulas } from "./formula-packages";
 import { entityOfRepository } from "./formula-parts";
 import {
 	explainEntity,
@@ -102,9 +105,9 @@ function formulaEdits(
 	spec: Json,
 	{ formula, entity, options = {}, without = [], access = {} }: FormulaRequest,
 ): readonly SpecEdit[] | string {
-	const known = catalog().formulas.map(({ name }) => name);
+	const known = knownFormulas().map(({ name }) => name);
 	if (!known.includes(formula)) {
-		return `"${formula}" is not a standard formula: ${known.join(", ")}.`;
+		return `"${formula}" is not a standard formula, nor one of a package of the project: ${known.join(", ")}.`;
 	}
 	if (Object.hasOwn(options, "use")) {
 		return `"use" is not an option of "${formula}": it says which formula an entry is, and the command has it already.`;
@@ -221,27 +224,45 @@ function withResources(
 	return same ? next : spec;
 }
 
+/** The formula an entry of `formulas` names. */
+const nameOf = (entry: unknown): string =>
+	String(typeof entry === "string" ? entry : plain(entry).use);
+
 /** What to write by hand in an application in TypeScript. */
 function editsInTypeScript(edits: readonly SpecEdit[], entity: string): string {
 	const lines: string[] = [];
 	const [formulas, ...accesses] = edits;
-	const entries = ((formulas?.value ?? []) as readonly unknown[]).map(
-		(entry) => {
-			if (typeof entry === "string") return `ctx.${entry}`;
-			const { use, without, ...options } = plain(entry);
-			const made =
-				Object.keys(options).length === 0
-					? `ctx.${String(use)}`
-					: `ctx.${String(use)}(${JSON.stringify(options)})`;
-			return without === undefined
-				? made
-				: `{ use: ${made}, without: ${JSON.stringify(without)} }`;
-		},
-	);
+	const { exports } = installedFormulas();
+	const contextOf = (name: string): string => {
+		const from = exports.get(name);
+		return from === undefined
+			? `ctx.${name}`
+			: `${from.export}.context.${name}`;
+	};
+	const listed = (formulas?.value ?? []) as readonly unknown[];
+	for (const { module, export: exported } of new Map(
+		listed
+			.flatMap((entry) => exports.get(nameOf(entry)) ?? [])
+			.map((from) => [`${from.module}#${from.export}`, from]),
+	).values()) {
+		lines.push(`import { ${exported} } from ${JSON.stringify(module)};`, "");
+	}
+	const standard = listed.some((entry) => !exports.has(nameOf(entry)));
+	const entries = listed.map((entry) => {
+		if (typeof entry === "string") return contextOf(entry);
+		const { use, without, ...options } = plain(entry);
+		const made =
+			Object.keys(options).length === 0
+				? contextOf(String(use))
+				: `${contextOf(String(use))}(${JSON.stringify(options)})`;
+		return without === undefined
+			? made
+			: `{ use: ${made}, without: ${JSON.stringify(without)} }`;
+	});
 	lines.push(
 		`In the options of the entity "${entity}":`,
 		"",
-		`\tformulas: (ctx) => [${entries.join(", ")}],`,
+		`\tformulas: ${standard ? "(ctx) => " : ""}[${entries.join(", ")}],`,
 	);
 	const places = new Map<string, Json>();
 	for (const { path, value } of accesses) {
@@ -299,11 +320,12 @@ async function specOf(
 	if (!target.includes("#")) return loadSpec(resolve(target), options);
 	const app = await tools.application(target, command);
 	if (app === undefined) return undefined;
-	const { services } = options;
+	const { services, formulas } = options;
 	return {
 		spec: extractSpec(app, {
 			...(Object.keys(imports).length > 0 ? { imports } : {}),
 			...(services ? { services } : {}),
+			...(formulas ? { formulas } : {}),
 		}),
 		extended: {},
 	};
@@ -353,6 +375,7 @@ export async function addCommand(
 	const before = target.includes("#")
 		? withResources(read, entity, catalogs.options)
 		: read;
+	installFormulas(undefined, catalogs.options.formulas ?? []);
 	const edits = formulaEdits(before, {
 		formula,
 		entity,

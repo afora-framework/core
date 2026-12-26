@@ -91,7 +91,7 @@ export async function currentSpec(
 	if (!file.isRoot) throw new ToolError(`${file.path} cannot be read.`);
 	if (project.app) {
 		return {
-			spec: await extractFromApp(project.root, project.app),
+			spec: await extractFromApp(project, project.app),
 			source: "app",
 		};
 	}

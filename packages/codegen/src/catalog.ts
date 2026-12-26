@@ -1,5 +1,5 @@
 import * as core from "@afora/core";
-import { Std, StdRecordPlugins } from "@afora/core";
+import { type AnyRecordPlugin, Std, StdRecordPlugins } from "@afora/core";
 import {
 	ENTITY_IDENTITY_KEYS,
 	RESERVED_ENTITY_KEYS,
@@ -7,10 +7,12 @@ import {
 	stageKindOf,
 } from "@afora/core/adapters";
 import {
+	type AnyFormula,
 	type FormulaRequirements,
 	StdFormulas,
 } from "@afora/core/experimental";
 import { ENSURE_KINDS, type EnsureKindInfo } from "./ensure-kinds";
+import { installedFormulas } from "./formula-installed";
 
 /** The key a versioned entity adds to its identity. */
 const VERSION_KEY = "version";
@@ -94,6 +96,8 @@ export interface RecordPluginInfo {
 	readonly unique: readonly string[];
 	readonly change: readonly string[];
 	readonly members: readonly string[];
+	/** The package that brings it with a formula; a standard one has none. @experimental */
+	readonly package?: string;
 }
 
 /** A formula: what it gives an entity. @experimental */
@@ -109,6 +113,8 @@ export interface FormulaInfo {
 	readonly requires?: FormulaRequirements;
 	/** Why it uses each sensitive key it does; present only when it uses some. */
 	readonly sensitive?: Readonly<Record<string, string>>;
+	/** The package that exports it; a standard one has none. */
+	readonly package?: string;
 }
 
 /** A standard use case: what its repository and its entity must have. */
@@ -133,6 +139,8 @@ export interface GenericUseCaseInfo {
 		readonly input: readonly string[];
 		readonly response: readonly string[];
 	};
+	/** The package that brings it with a formula, whose options are not known here; a standard one has none. @experimental */
+	readonly package?: string;
 }
 
 export interface FactoryInfo {
@@ -250,6 +258,32 @@ function optionsOf(kind: SchemaKind): readonly string[] {
 	return [...METADATA_OPTIONS];
 }
 
+function recordPluginInfo(plugin: AnyRecordPlugin): RecordPluginInfo {
+	const { description, ...rest } = plugin.toJSON();
+	return {
+		name: rest.name,
+		version: rest.version,
+		...(description === undefined ? {} : { description }),
+		keys: rest.keys,
+		sensitive: rest.sensitive,
+		unique: rest.unique,
+		change: rest.change,
+		members: rest.members,
+	};
+}
+
+const formulaInfo = (formula: AnyFormula): FormulaInfo => ({
+	name: formula.name,
+	version: formula.version,
+	...(formula.description === undefined
+		? {}
+		: { description: formula.description }),
+	plugins: formula.plugins.map((plugin) => plugin.name),
+	options: Object.keys(formula.options),
+	...(formula.requires === undefined ? {} : { requires: formula.requires }),
+	...(formula.sensitive === undefined ? {} : { sensitive: formula.sensitive }),
+});
+
 function build(): Catalog {
 	const exportsOf: [string, unknown][] = Object.entries(
 		core as Record<string, unknown>,
@@ -290,32 +324,8 @@ function build(): Catalog {
 									? '{ "sequence": { "per": "projectId" } }, only in an entity: a number create assigns, from 1 for each value of "per"'
 									: name,
 		})),
-		recordPlugins: StdRecordPlugins.list.map((plugin) => {
-			const { description, ...rest } = plugin.toJSON();
-			return {
-				name: rest.name,
-				version: rest.version,
-				...(description === undefined ? {} : { description }),
-				keys: rest.keys,
-				sensitive: rest.sensitive,
-				unique: rest.unique,
-				change: rest.change,
-				members: rest.members,
-			};
-		}),
-		formulas: StdFormulas.list.map((formula) => ({
-			name: formula.name,
-			version: formula.version,
-			...(formula.description === undefined
-				? {}
-				: { description: formula.description }),
-			plugins: formula.plugins.map((plugin) => plugin.name),
-			options: Object.keys(formula.options),
-			...(formula.requires === undefined ? {} : { requires: formula.requires }),
-			...(formula.sensitive === undefined
-				? {}
-				: { sensitive: formula.sensitive }),
-		})),
+		recordPlugins: StdRecordPlugins.list.map(recordPluginInfo),
+		formulas: StdFormulas.list.map(formulaInfo),
 		reservedRecordKeys: [...RESERVED_RECORD_KEYS],
 		reservedEntityKeys: [...RESERVED_ENTITY_KEYS],
 		identityKeys: [...ENTITY_IDENTITY_KEYS],
@@ -691,15 +701,67 @@ export function stdProperty(name: string): StdPropertyInfo | undefined {
 	return catalog().properties.find((property) => property.name === name);
 }
 
-/** The info of a standard use case by name. */
-export function genericUseCase(name: string): GenericUseCaseInfo | undefined {
-	return catalog().useCases.find((useCase) => useCase.name === name);
+/** The formulas the spec being read can list: the standard ones, then those of packages. */
+export function knownFormulas(): readonly FormulaInfo[] {
+	const { exports, formulas } = installedFormulas();
+	return [
+		...catalog().formulas,
+		...[...exports].map(([name, { module }]) => ({
+			...formulaInfo(formulas[name] as AnyFormula),
+			package: module,
+		})),
+	];
 }
 
-/** The info of a Std record plugin by name. */
-export function recordPlugin(name: string): RecordPluginInfo | undefined {
-	return catalog().recordPlugins.find((plugin) => plugin.name === name);
+/** The record plugins the spec being read can list: the standard ones, then those the formulas of packages bring. */
+export function knownRecordPlugins(): readonly RecordPluginInfo[] {
+	const { recordPlugins } = installedFormulas();
+	return [
+		...catalog().recordPlugins,
+		...[...recordPlugins.values()].map(({ plugin, module }) => ({
+			...recordPluginInfo(plugin),
+			package: module,
+		})),
+	];
 }
+
+/** The use cases `generic` can name in the spec being read: the standard ones, then those the formulas of packages bring. */
+export function knownUseCases(): readonly GenericUseCaseInfo[] {
+	const { useCasePlugins } = installedFormulas();
+	return [
+		...catalog().useCases,
+		...[...useCasePlugins].map(
+			([name, { version, description, actions, plugins, module }]) => ({
+				name,
+				version,
+				...(description === undefined ? {} : { description }),
+				actions,
+				plugins,
+				options: [],
+				package: module,
+			}),
+		),
+	];
+}
+
+/** The info of a standard use case, or of one a formula of a package brings, by name. */
+export function genericUseCase(name: string): GenericUseCaseInfo | undefined {
+	return knownUseCases().find((useCase) => useCase.name === name);
+}
+
+/** The info of a Std record plugin, or of one a formula of a package brings, by name. */
+export function recordPlugin(name: string): RecordPluginInfo | undefined {
+	return (
+		catalog().recordPlugins.find((plugin) => plugin.name === name) ??
+		knownRecordPlugins().find((plugin) => plugin.name === name)
+	);
+}
+
+/** The record plugin `name` itself, a Std one or one of a package. */
+const pluginNamed = (name: string): AnyRecordPlugin | undefined =>
+	(StdRecordPlugins.list as readonly AnyRecordPlugin[]).find(
+		(plugin) => plugin.name === name,
+	) ?? installedFormulas().recordPlugins.get(name)?.plugin;
 
 /**
  * The change keys of the Std record plugin `name` that hold a number (the
@@ -709,7 +771,7 @@ export function recordPlugin(name: string): RecordPluginInfo | undefined {
 export function numericPluginChangeKeys(
 	name: string,
 ): readonly { readonly key: string; readonly integer: boolean }[] {
-	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	const plugin = pluginNamed(name);
 	if (!plugin) return [];
 	const properties = (
 		plugin.record as unknown as {
@@ -728,7 +790,7 @@ export function numericPluginChangeKeys(
 
 /** The keys the Std record plugin `name` adds that every row must have. */
 export function requiredPluginKeys(name: string): readonly string[] {
-	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	const plugin = pluginNamed(name);
 	if (!plugin) return [];
 	const { blueprint } = plugin.record as unknown as {
 		readonly blueprint: {
@@ -749,7 +811,7 @@ export function requiredPluginKeys(name: string): readonly string[] {
  * number (the `ownerId` of `ownable`), which can scope a repository.
  */
 export function scalarPluginKeys(name: string): readonly string[] {
-	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	const plugin = pluginNamed(name);
 	if (!plugin) return [];
 	const { properties } = (
 		plugin.record as unknown as {
@@ -782,11 +844,19 @@ const DERIVED: Readonly<Record<string, readonly string[]>> = {
 
 /** The keys the Std record plugin `name` derives (the `membership` of `teamMember`), which an input may leave out. */
 export const derivedPluginKeys = (name: string): readonly string[] =>
-	Object.hasOwn(DERIVED, name) ? (DERIVED[name] ?? []) : [];
+	Object.hasOwn(DERIVED, name)
+		? (DERIVED[name] ?? [])
+		: Object.keys(
+				(
+					installedFormulas().recordPlugins.get(name)?.plugin.record as
+						| { readonly derive?: object }
+						| undefined
+				)?.derive ?? {},
+			);
 
 /** The keys the Std record plugin `name` adds that a value may lack (the `publishedAt` of `publishable`). */
 export function optionalPluginKeys(name: string): readonly string[] {
-	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	const plugin = pluginNamed(name);
 	if (!plugin) return [];
 	const { properties } = (
 		plugin.record as unknown as {
@@ -809,7 +879,7 @@ export function optionalPluginKeys(name: string): readonly string[] {
 export function pluginKeyTypesOf(
 	name: string,
 ): Readonly<Record<string, string>> {
-	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	const plugin = pluginNamed(name);
 	if (!plugin) return {};
 	const properties = (
 		plugin.record as unknown as {

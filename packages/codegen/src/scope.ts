@@ -1,4 +1,5 @@
 import { catalog } from "./catalog";
+import { resumeFormulasOf } from "./formula-installed";
 import { type JobDecl, jobsInScope } from "./jobs";
 import type { Field } from "./model";
 import { repositoryRenameFix } from "./repair";
@@ -208,6 +209,7 @@ export function scopeOf(
 	extended: Readonly<Record<string, ResolvedSpec>>,
 	issues: SpecIssue[],
 ): Scope {
+	resumeFormulasOf(spec);
 	const decls = new Map<string, Decl>();
 	const byObject = new Map<object, Decl>();
 	const extendedRefs = new Map<string, ResolvedSpec>();

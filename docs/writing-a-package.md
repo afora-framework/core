@@ -1,8 +1,8 @@
 # Writing a package for afora
 
-A package for afora is code someone else installs and gives to an application: a repository provider, an HTTP sink, a stage, an event policy, a plugin, a property or a service. This page says which kind you are writing, which builder makes it, which entry to import from, which kit checks it, how an `afora.json` names it and what to call it. It links to the pages that explain each builder instead of repeating them. The rules a package keeps are in [VERSIONING.md](../VERSIONING.md#packages-built-on-afora).
+A package for afora is code someone else installs and gives to an application: a repository provider, an HTTP sink, a stage, an event policy, a plugin, a property, a service or a formula. This page says which kind you are writing, which builder makes it, which entry to import from, which kit checks it, how an `afora.json` names it and what to call it. It links to the pages that explain each builder instead of repeating them. The rules a package keeps are in [VERSIONING.md](../VERSIONING.md#packages-built-on-afora).
 
-To start one, `afora new package <name> --kind provider|sink|service|property` writes a package that follows this page: the peers and their range, the keywords, the `"afora"` field, a `tsconfig.json` that builds with `tsc`, and a test that runs the kit of its kind and passes before you write any logic ([Command line](cli.md#afora-new-package)).
+To start one, `afora new package <name> --kind provider|sink|service|property|formula` writes a package that follows this page: the peers and their range, the keywords, the `"afora"` field, a `tsconfig.json` that builds with `tsc`, and a test that runs the kit of its kind and passes before you write any logic ([Command line](cli.md#afora-new-package)).
 
 ## The kinds
 
@@ -17,11 +17,12 @@ To start one, `afora new package <name> --kind provider|sink|service|property` w
 | Blueprint plugin | Fields of the `ctx` of `blueprintOf` ([Blueprints](blueprints.md)) | `blueprintPluginOf` | `@afora/core` | none | none |
 | Property | A value with its own rules ([recipe](recipes/custom-property.md)) | `propertyOf` | `@afora/core` | `propertyContract` | none |
 | Service | A client of a system outside the application ([Services](use-cases.md#services)) | `serviceOf`, `remoteServiceOf` | `@afora/core` | `serviceContract` | `services` |
+| Formula, experimental | Keys, methods, use cases and routes an entity gets by naming it ([Formulas](formulas.md)) | `formulaOf`, `formulaCatalogOf` | `@afora/core/experimental` | `formulaContract` | `formulas` |
 
 - **Kits** are exported by `@afora/core/testing`. They take the functions of your test runner (`{ describe, it, expect }`), so `bun:test`, vitest and jest fit ([Testing](testing.md)). All but one take them first: `httpProviderContract(name, settings, runner)` takes them last.
 - **A kit gains cases in a minor release**, listed in the CHANGELOG, so run it in CI and not only once.
-- **No catalog key** means the package is code only: the application imports it. A spec reaches `providers`, `stages`, `policies` and `services` by name, through the catalog ([afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services)).
-- **The tiers** are in [API tiers](api-tiers.md#deciding-a-tier): what a package imports is stable, adapters or testing, all inside the contract.
+- **No catalog key** means the package is code only: the application imports it. A spec reaches `providers`, `stages`, `policies`, `services` and `formulas` by name, through the catalog ([afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services)).
+- **The tiers** are in [API tiers](api-tiers.md#deciding-a-tier): what a package imports is stable, adapters or testing, all inside the contract, except for a formula: `/experimental` may change in any release, so its package accepts one minor of the core.
 
 `bun run test:packages` checks that every builder and kit named in this table is exported from the entry it says.
 
@@ -135,6 +136,78 @@ The `package.json` of the package has the peers, a range, the keywords and the `
 
 A project that lists the package in its `dependencies` can then write `"provider": { "use": "audit" }` in its `afora.json`: `afora check` reads the field as JSON, and `generate` writes an import of `afora-provider-audit`. See [Catalogs](cli.md#catalogs).
 
+## A package of formulas
+
+A package exports its formulas in one catalog, made by `formulaCatalogOf`, and an application picks them from its `context`. `afora new package afora-formula-review --kind formula` writes one that works:
+
+```ts
+import { formulaCatalogOf, formulaOf, formulaOption } from "@afora/core/experimental";
+
+export const ReviewFormulas = formulaCatalogOf(
+	formulaOf("ranked", {
+		version: "1.0.0",
+		description: "An index by a text of the entity.",
+		options: { by: { type: "key", kinds: ["text"] } },
+		indexes: { byRank: { where: [formulaOption("by")] } },
+	}),
+);
+```
+
+**What the package says of itself.** Codegen and the MCP server never run a package, so its `package.json` holds each formula whole, as data: its version, options and requirements, the fields of its record plugins, and the use cases, routes and indexes it gives. You do not write it. `formulaEntriesOf` makes it from the code, and the `catalog` script of a scaffolded package puts it in the `"afora"` field:
+
+```json
+{
+	"afora": {
+		"formulas": [
+			{
+				"name": "ranked",
+				"export": "ReviewFormulas",
+				"version": "1.0.0",
+				"description": "An index by a text of the entity.",
+				"options": { "by": { "type": "key", "kinds": ["text"] } },
+				"gives": {
+					"indexes": { "byRank": { "where": [{ "$option": "by" }] } }
+				}
+			}
+		]
+	}
+}
+```
+
+`export` is the name of the catalog. Run the script after each change to a formula; the kit fails when the two differ, and says where.
+
+**What the package exports.** Besides the catalog, export the class of each record plugin and each plugin, as the scaffolded package does. The declaration files of the package name them, and `tsc` refuses a class with no name.
+
+**What must be data.** `formulaEntriesOf` throws `InvalidFormula` for what an `afora.json` could not hold:
+
+- `give`, since it is code. `formulaOption("by")` puts the value of an option in a part instead: alone, for one key, or in a list, where an option of type `"keys"` gives all of them. A part, or a key of it, whose option was left out is left out too.
+- An option of a use case or an operation that is not JSON, such as a `before` function.
+- A field of a record plugin that holds a record, an entity or a variant.
+- A formula, a record plugin or a use case plugin with the name of a standard one.
+
+The methods of a record plugin, its `derive` functions, the events, the views and the code of the use case plugins stay code. The data only names them.
+
+**The kit** takes the catalog, the `formulas` of the `package.json`, and an entity that fits each formula:
+
+<!-- docs:code skip: the call alone; the scaffolded package has it whole, with its imports -->
+```ts
+formulaContract({ describe, it, expect }, ReviewFormulas, {
+	entries: manifest.afora.formulas,
+	cases: {
+		ranked: {
+			entity: (formulas) =>
+				entityOf(
+					blueprintOf((ctx) => ({ title: ctx.text })),
+					{ name: "Post", formulas },
+				),
+			options: { by: "title" },
+		},
+	},
+});
+```
+
+It checks that the `package.json` says what the code says; that each formula applies to its entity, and is refused by one without what it requires and beside a formula that gives the same; that `resourceOf` serves its use cases with the name, the route and the access they are given; and that its options survive JSON. What a use case does with real input stays a test of yours. A formula that requires `tenant` needs the `repository` of its case, one with a `scope`.
+
 ## The rules
 
 [Packages built on afora](../VERSIONING.md#packages-built-on-afora) has them in full. In short:
@@ -162,8 +235,9 @@ Give the package the keyword `afora` and one keyword of its kind:
 | `afora-stage` | A transform of operations |
 | `afora-plugin` | A record, use case or blueprint plugin, a property or an event policy |
 | `afora-service` | A service |
+| `afora-formula` | A catalog of formulas |
 
-The keyword `afora-tool` is reserved for the tools of this repository that use afora without extending it (`@afora/cli`, `@afora/codegen`, `@afora/mvc`, `@afora/otel`); a community package takes one of the five above.
+The keyword `afora-tool` is reserved for the tools of this repository that use afora without extending it (`@afora/cli`, `@afora/codegen`, `@afora/mvc`, `@afora/otel`); a community package takes one of the six above.
 
 A search for `keywords:afora-provider` on npm then lists providers. The packages of this repository carry the keyword `afora` and their kind too, so the search shows them beside community ones. `bun run test:packages` checks it for each package under `packages/`. The keyword is the whole mechanism for now: there is no registry and no listing on the site.
 

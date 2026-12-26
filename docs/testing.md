@@ -701,5 +701,6 @@ Neither kit imports the Std catalog, and both use only Web APIs, so they run on 
 | `serviceContract`                  | Writing a service: the cases of its kind and the checks every service shares (see [Services](#services)).                                                    |
 | `propertyContract`                 | Writing a property: what records, stores and schema tools rely on (see [Properties and use case plugins](#properties-and-use-case-plugins)).                  |
 | `useCasePluginContract`            | Writing a use case plugin: what every plugin promises (see [Properties and use case plugins](#properties-and-use-case-plugins)).                             |
+| `formulaContract` | Writing a package of formulas, experimental: its `package.json` says what its code says, and each formula applies, refuses and is served as it tells (see [A package of formulas](writing-a-package.md#a-package-of-formulas)). |
 
 The last five are tools for authors of packages. `providerContract({ describe, it, expect }, () => myProvider())` takes the functions of your test runner and a factory of fresh providers, and checks inserts, queries, unique keys, soft deletion, transactions, cursors and more; the [custom provider recipe](recipes/custom-provider.md) runs it. An application does not need them.

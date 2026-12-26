@@ -15,6 +15,7 @@ import {
 	partNamesOf,
 	runsOf,
 } from "./formula";
+import { withOptionValues } from "./option";
 import {
 	checkedKeyOptions,
 	checkRequirements,
@@ -242,7 +243,9 @@ function givenPartsOf(
 			details: { reason: `on "${model.name}", ${reason}` },
 		});
 	};
-	const { parts, give } = internalsOf(formula);
+	const { parts: written, give } = internalsOf(formula);
+	const placed = withOptionValues(written, options);
+	const parts = placed === written ? written : checkedParts(placed, invalid);
 	if (give === undefined) return parts;
 	const given: unknown = give(
 		readableModel(model, formula.name),

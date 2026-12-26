@@ -1,4 +1,11 @@
-import { catalog, findNode, replacedLine, sliceOf } from "@afora/codegen";
+import {
+	catalog,
+	catalogOf,
+	type FormulaInfo,
+	findNode,
+	replacedLine,
+	sliceOf,
+} from "@afora/codegen";
 import { docsLibrary } from "../docs";
 import { ToolError } from "../extract";
 import {
@@ -20,13 +27,31 @@ const BESIDE: Readonly<Record<string, string>> = {
 	recordPlugins: "keys",
 };
 
+/** A formula in a line: its name, with what the entity must have for it. */
+function formulaLine({ name, requires }: FormulaInfo): string {
+	if (requires === undefined) return name;
+	const needs = [
+		...Object.entries(requires.keys ?? {}).map(
+			([key, kind]) => `${key}: ${[kind].flat().join("|")}`,
+		),
+		...(requires.unique ?? []).map((key) => `unique ${key}`),
+		...(requires.plugins ?? []).map((plugin) => `plugin ${plugin}`),
+		...(requires.tenant ? ["a repository with scope"] : []),
+		...(requires.deletion ? [`deletion ${requires.deletion}`] : []),
+	].join(", ");
+	return `${name} (needs ${needs})`;
+}
+
 /** The names of each section, and the length of the lists too long to give. */
 function namesOf(full: Json, sections: readonly string[]): Json {
 	const names: Json = {};
 	const long: Record<string, number> = {};
 	for (const section of sections) {
 		const entries = full[section] as unknown[];
-		const listed = entries.map(entryName).filter((name) => name !== undefined);
+		const listed =
+			section === "formulas"
+				? (entries as FormulaInfo[]).map(formulaLine)
+				: entries.map(entryName).filter((name) => name !== undefined);
 		const beside = BESIDE[section];
 		if (JSON.stringify(listed).length > LONG) long[section] = entries.length;
 		else if (beside === undefined) names[section] = listed;
@@ -64,7 +89,7 @@ function catalogPart(
 	if (section === undefined && name === undefined) {
 		return {
 			...namesOf(full, sections),
-			note: 'useCases have their options beside them, recordPlugins the keys they add, and `long` counts the lists left out. What a name is: afora_catalog({ about }). The rules of a section: afora_catalog({ section }). Everything: section: "all".',
+			note: 'useCases have their options beside them, recordPlugins their keys; `long` counts the lists left out. What a name is: afora_catalog({ about }). The rules of a section: { section }. Everything: section: "all".',
 			...notes,
 		};
 	}
@@ -218,7 +243,7 @@ export const aforaCatalogTool: ToolDefinition = {
 		// Read again on each call: a package installed since the last one is listed.
 		const { options, issues, replaced } = await catalogsOf(project);
 		const full: Json = {
-			...catalog(),
+			...catalogOf(options),
 			providers: [
 				{
 					name: "inMemory",

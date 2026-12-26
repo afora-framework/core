@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The formulas of packages, experimental: the option and the flag `formulas`, read from the `"afora"` field of the packages of the project, for every command, `extract` included. A bad entry is `invalid_formula_catalog`. `catalogOf(options)` gives the catalog with them, and `diagramOf` takes `formulas` (#654).
+- `plugins` of an entity and `generic` of a use case name the plugins a formula of an installed package brings, which is what `eject` writes (#654).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 - **Behavior change:** a key of type `json` or a file in the `where` or the `filter` of the standard `list` is `invalid_generic_option`, as the use case refuses it when it is declared.

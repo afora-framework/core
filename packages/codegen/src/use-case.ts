@@ -4,6 +4,7 @@ import {
 	catalog,
 	genericUseCase,
 	identityKeysOf,
+	knownUseCases,
 	recordPlugin,
 	stdProperty,
 } from "./catalog";
@@ -621,7 +622,7 @@ function checkGenericUseCase(
 	const sensitive = sensitiveInputOf(spec, scope);
 	checkIdempotent(spec, path, scope, [], issues, [...sensitive.values()][0]);
 	checkLimits(spec, path, scope, { sensitive }, issues);
-	const names = catalog().useCases.map((useCase) => useCase.name);
+	const names = knownUseCases().map((useCase) => useCase.name);
 	const info =
 		typeof spec.generic === "string" ? genericUseCase(spec.generic) : undefined;
 	if (!info) {
@@ -758,6 +759,21 @@ function checkGenericUseCase(
 		invalid(key, message);
 	}
 	for (const [key, value] of Object.entries(options)) {
+		// The options of a use case of a package are known by its code alone.
+		if (info?.package !== undefined && !allowed.includes(key)) {
+			if (key === "name") {
+				invalid(
+					key,
+					'"name" is not an option here: it is the key of the declaration.',
+				);
+			} else if (["before", "after", "dependencies", "throws"].includes(key)) {
+				invalid(
+					key,
+					`"${key}" is for the standard use cases; "${info.name}", of ${info.package}, takes only options that are JSON.`,
+				);
+			}
+			continue;
+		}
 		if (info && !known.includes(key)) {
 			invalid(
 				key,

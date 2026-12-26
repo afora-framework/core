@@ -3,6 +3,7 @@ import type { AnyRecordPlugin } from "../record/types/plugin.interface";
 import { Kind } from "../symbols/kind";
 import { isPlain } from "../use-case/steps/references";
 import { InvalidFormula } from "./exceptions";
+import { optionsIn } from "./option";
 import {
 	checkedReasons,
 	checkedRequirements,
@@ -309,6 +310,10 @@ export function formulaOf<
 		}
 	}
 	const parts = checkedParts(settings, invalid);
+	const unread = optionsIn(parts).find((name) => !Object.hasOwn(options, name));
+	if (unread !== undefined) {
+		invalid(`a part takes the option "${unread}", which it does not have`);
+	}
 	const { keeps = [] } = settings;
 	if (
 		!Array.isArray(keeps) ||
@@ -372,6 +377,16 @@ export function partNamesOf(parts: FormulaParts): readonly string[] {
 	];
 }
 
+/** `plugins` by name; the first of a name is the one kept. */
+const byNameOf = <Plugin extends { readonly name: string }>(
+	plugins: readonly Plugin[],
+): Readonly<Record<string, Plugin>> =>
+	Object.freeze(
+		Object.fromEntries(
+			[...plugins].reverse().map((plugin) => [plugin.name, plugin]),
+		),
+	);
+
 /**
  * A catalog of `formulas`, by name: what an entity builder gives `formulas` to
  * pick from, as `(ctx) => [ctx.publishable]`. A formula that takes options is
@@ -407,6 +422,14 @@ export function formulaCatalogOf<const Formulas extends readonly AnyFormula[]>(
 		formulas: Object.freeze(byName),
 		list: Object.freeze([...formulas]),
 		context: Object.freeze(context),
+		recordPlugins: byNameOf(formulas.flatMap(({ plugins }) => plugins)),
+		useCasePlugins: byNameOf(
+			formulas.flatMap((formula) =>
+				Object.values(internalsOf(formula).parts.useCases ?? {}).flatMap(
+					({ plugin }) => (typeof plugin === "string" ? [] : [plugin]),
+				),
+			),
+		),
 	}) as unknown as IFormulaCatalog<FormulasByName<Formulas>>;
 }
 

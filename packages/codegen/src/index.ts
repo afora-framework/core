@@ -58,6 +58,7 @@ export {
 } from "./discover";
 export { type EnvironmentVariable, environmentVariablesOf } from "./env";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
+export { catalogOf } from "./formula-packages";
 export {
 	type ExplainedPart,
 	explainEntity,

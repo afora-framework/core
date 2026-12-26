@@ -16,6 +16,8 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StdRecordPlugins } from "@afora/core";
+import { StdFormulas } from "@afora/core/experimental";
 import { type Io, run } from "../src";
 import {
 	corePeerRangeOf,
@@ -76,6 +78,12 @@ const CATALOG = {
 	sink: { stages: [{ name: "audit", export: "auditSink", kind: "sink" }] },
 	service: { services: [{ name: "audit", export: "auditService" }] },
 	property: undefined,
+	// Told whole, as data: compared with the code below.
+	formula: {
+		formulas: [
+			expect.objectContaining({ name: "audit", export: "AuditFormulas" }),
+		],
+	},
 } as const;
 
 const KEYWORD = {
@@ -83,6 +91,7 @@ const KEYWORD = {
 	sink: "afora-sink",
 	service: "afora-service",
 	property: "afora-plugin",
+	formula: "afora-formula",
 } as const;
 
 describe("afora new package (#324)", () => {
@@ -102,6 +111,7 @@ describe("afora new package (#324)", () => {
 				".gitignore",
 				"README.md",
 				"package.json",
+				...(kind === "formula" ? ["scripts/catalog.ts"] : []),
 				"src/index.ts",
 				"tests/contract.test.ts",
 				"tsconfig.json",
@@ -131,6 +141,7 @@ describe("afora new package (#324)", () => {
 				sink: "httpProviderContract",
 				service: "serviceContract",
 				property: "propertyContract",
+				formula: "formulaContract",
 			}[kind];
 			expect(
 				await readFile(join(dir, "tests/contract.test.ts"), "utf8"),
@@ -298,7 +309,7 @@ describe("afora new package (#324)", () => {
 		expect(await readdir(outside)).toEqual([]);
 	});
 
-	test("--kind is required outside a terminal, and takes the four kinds: exit 2 (#324)", async () => {
+	test("--kind is required outside a terminal, and takes the five kinds: exit 2 (#324)", async () => {
 		const cwd = await temp();
 		const none = memoryIo(cwd);
 		expect(await run(["new", "package", "afora-x"], none)).toBe(2);
@@ -308,7 +319,7 @@ describe("afora new package (#324)", () => {
 			await run(["new", "package", "afora-x", "--kind", "plugin"], wrong),
 		).toBe(2);
 		expect(wrong.stderr).toMatch(
-			/--kind takes provider, sink, service, property/,
+			/--kind takes provider, sink, service, property, formula/,
 		);
 		const sub = memoryIo(cwd);
 		expect(await run(["new", "app", "x", "--kind", "provider"], sub)).toBe(2);
@@ -370,6 +381,9 @@ describe("the names and ranges of a new package (#324)", () => {
 		});
 		expect(namesOf("@acme/afora-koa", "sink").export).toBe("koaSink");
 		expect(namesOf("afora-plugin-sku", "property").pascal).toBe("Sku");
+		expect(namesOf("afora-formula-audit", "formula").export).toBe(
+			"AuditFormulas",
+		);
 		expect(namesOf("mailer", "service").export).toBe("mailerService");
 	});
 
@@ -390,6 +404,22 @@ describe("the names and ranges of a new package (#324)", () => {
 	test("the peer range follows VERSIONING.md: ^x.y.z for a release, bounded for a prerelease (#324)", () => {
 		expect(corePeerRangeOf("27.1.0")).toBe("^27.1.0");
 		expect(corePeerRangeOf("27.1.0-beta.3")).toBe(">=27.1.0-beta.3 <28");
+		expect(corePeerRangeOf("27.2.0", true)).toBe("~27.2.0");
+		expect(corePeerRangeOf("27.2.0-beta.6", true)).toBe(
+			">=27.2.0-beta.6 <27.3",
+		);
+	});
+
+	test("a formula package takes no name of a standard formula or record plugin (#654)", () => {
+		for (const name of [
+			...Object.keys(StdFormulas.formulas),
+			...Object.keys(StdRecordPlugins.plugins),
+		]) {
+			const dashed = name.replace(/[A-Z]/g, (letter) => `-${letter}`);
+			expect(() =>
+				namesOf(`afora-formula-${dashed.toLowerCase()}`, "formula"),
+			).toThrow("built in");
+		}
 	});
 
 	test("the templates have no node: import, Buffer or Bun API in src/ (#324)", async () => {

@@ -189,7 +189,7 @@ export const aforaSpecReadTool: ToolDefinition = {
 		}
 		if (!file.isRoot) throw new ToolError(`${file.path} cannot be read.`);
 		if (project.app) {
-			const extracted = await extractFromApp(project.root, project.app);
+			const extracted = await extractFromApp(project, project.app);
 			if (about !== undefined) {
 				return { source: "app", ...aboutNode(extracted, {}, [], about) };
 			}

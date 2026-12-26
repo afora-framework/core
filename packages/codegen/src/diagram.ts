@@ -5,7 +5,12 @@ import { type Field, parseFields } from "./model";
 import { normalizeComplete } from "./normalize";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
-import type { ResolvedSpec, Spec, SpecIssue } from "./spec/types";
+import type {
+	CodegenOptions,
+	ResolvedSpec,
+	Spec,
+	SpecIssue,
+} from "./spec/types";
 
 /** The text formats `diagramOf` writes. */
 export const DIAGRAM_FORMATS = ["mermaid", "plantuml"] as const;
@@ -23,6 +28,8 @@ export interface DiagramOptions {
 	readonly view?: DiagramView;
 	/** The specs `spec` extends, by reference, as `loadSpec` gives them. */
 	readonly extended?: Readonly<Record<string, ResolvedSpec>>;
+	/** The formulas of packages `spec` may list; one that is complete was read with them. @experimental */
+	readonly formulas?: CodegenOptions["formulas"];
 }
 
 type Shape =
@@ -660,7 +667,11 @@ export function diagramOf(spec: Spec, options: DiagramOptions = {}): string {
 			`Unknown diagram view "${String(view)}": use ${DIAGRAM_VIEWS.join(", ")}.`,
 		);
 	}
-	const { spec: complete, extended } = completeSpec(spec, options.extended);
+	const { spec: complete, extended } = completeSpec(
+		spec,
+		options.extended,
+		options.formulas === undefined ? {} : { formulas: options.formulas },
+	);
 	const normalized = normalizeComplete(
 		complete as Spec,
 		extended,

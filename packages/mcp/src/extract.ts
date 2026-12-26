@@ -2,8 +2,9 @@ import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { confinePath, type Spec } from "@afora/codegen";
+import { type CodegenOptions, confinePath, type Spec } from "@afora/codegen";
 import { run } from "./process";
+import { codegenOptionsOf, type Project } from "./spec-file";
 
 const START = "\n<<<AFORA_SPEC>>>\n";
 const END = "\n<<<END_AFORA_SPEC>>>\n";
@@ -94,12 +95,20 @@ export function applicationOf(
  * module, so it needs Bun; nothing is written.
  */
 export async function extractFromApp(
-	root: string,
+	project: Project,
 	reference: string,
 	outputDir?: string,
 	imports?: Readonly<Record<string, string>>,
 ): Promise<Spec> {
-	return (await importApp(root, reference, outputDir, imports)) as Spec;
+	// A formula of a package has a name in a spec only when the project lists the package.
+	const { formulas } = await codegenOptionsOf(project);
+	return (await importApp(
+		project.root,
+		reference,
+		outputDir,
+		imports,
+		formulas,
+	)) as Spec;
 }
 
 /**
@@ -116,6 +125,7 @@ async function importApp(
 	reference: string,
 	outputDir?: string,
 	imports?: Readonly<Record<string, string>>,
+	formulas: CodegenOptions["formulas"] = [],
 ): Promise<unknown> {
 	const { file, name } = parseAppReference(reference);
 	if (!APP_EXTENSIONS.has(extname(file).toLowerCase())) {
@@ -140,7 +150,10 @@ async function importApp(
 			real,
 			name,
 			outputDir ?? "",
-			...(imports ? [JSON.stringify(imports)] : []),
+			...(imports || formulas.length > 0
+				? [JSON.stringify(imports ?? {})]
+				: []),
+			...(formulas.length > 0 ? [JSON.stringify(formulas)] : []),
 		],
 		{ cwd: root, timeoutMs: 60_000 },
 	);

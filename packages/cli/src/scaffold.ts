@@ -26,6 +26,7 @@ export const PACKAGE_KINDS = [
 	"sink",
 	"service",
 	"property",
+	"formula",
 ] as const;
 
 /** A kind of package. */
@@ -47,6 +48,7 @@ const KEYWORDS: Readonly<Record<PackageKind, readonly string[]>> = {
 	sink: ["afora-sink", "http", "server"],
 	service: ["afora-service", "service"],
 	property: ["afora-plugin", "property", "blueprint"],
+	formula: ["afora-formula", "formula", "entity"],
 };
 
 /** The catalog key of each kind that codegen names; a property has none. */
@@ -55,10 +57,13 @@ const CATALOG: Readonly<Record<PackageKind, string | undefined>> = {
 	sink: "stages",
 	service: "services",
 	property: undefined,
+	formula: "formulas",
 };
 
 /** The export the catalog names, from the camel-case name. */
 const EXPORT: Readonly<Record<PackageKind, (camel: string) => string>> = {
+	formula: (camel) =>
+		`${(camel[0] as string).toUpperCase()}${camel.slice(1)}Formulas`,
 	provider: (camel) => `${camel}Provider`,
 	sink: (camel) => `${camel}Sink`,
 	service: (camel) => `${camel}Service`,
@@ -71,13 +76,32 @@ const DESCRIPTION: Readonly<Record<PackageKind, string>> = {
 	sink: "A sink for afora that serves the operations of an output over HTTP.",
 	service: "A service for afora: a client of a system outside the application.",
 	property: "A property for afora, and a blueprint plugin that adds it to ctx.",
+	formula:
+		"A formula for afora: the keys, use cases and routes an entity gets by naming it.",
 };
 
-/** The catalog names afora has built in, which a package must not take. */
+/** The catalog names afora has built in, which a package must not take; a formula has the name of its record plugin too. */
 const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
 	providers: ["inMemory"],
 	stages: ["select", "openapi"],
 	services: [],
+	formulas: [
+		"publishable",
+		"archivable",
+		"taggable",
+		"ownable",
+		"authenticatable",
+		"softDeletable",
+		"verifiable",
+		"session",
+		"sessionDevice",
+		"emailLink",
+		"accountLink",
+		"secondFactor",
+		"apiKey",
+		"teamMember",
+		"teamInvitation",
+	],
 };
 
 /** The keys of a blueprint context that are not fields (`RESERVED_KEYS` of the core): no plugin may add them. */
@@ -196,15 +220,20 @@ export function namesOf(name: string, kind: PackageKind): PackageNames {
  * (VERSIONING.md, "Packages built on afora"): `^27.1.0` for a release, and
  * `>=27.1.0-beta.3 <28` for a prerelease, which admits the prereleases of
  * that version from this one on and every release of the major, but not a
- * prerelease of a later minor nor the next major.
+ * prerelease of a later minor nor the next major. A package that imports
+ * `@afora/core/experimental`, as a formula does, is held to one `minor`:
+ * `~27.2.0`, or `>=27.2.0-beta.6 <27.3`.
  */
-export function corePeerRangeOf(version: string): string {
+export function corePeerRangeOf(version: string, minorOnly = false): string {
 	const match = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?/.exec(version);
 	if (!match) return "^27.1.0";
 	const [, major, minor, patch, pre] = match;
+	const next = minorOnly
+		? `${major}.${Number(minor) + 1}`
+		: `${Number(major) + 1}`;
 	return pre
-		? `>=${major}.${minor}.${patch}${pre} <${Number(major) + 1}`
-		: `^${major}.${minor}.${patch}`;
+		? `>=${major}.${minor}.${patch}${pre} <${next}`
+		: `${minorOnly ? "~" : "^"}${major}.${minor}.${patch}`;
 }
 
 /** The package.json of a new package. */
@@ -212,7 +241,11 @@ function manifestOf(
 	kind: PackageKind,
 	names: PackageNames,
 	version: string,
-	options: { readonly license?: boolean } = {},
+	options: {
+		readonly license?: boolean;
+		/** The `"afora"` field, when the template of the kind gives it whole. */
+		readonly afora?: unknown;
+	} = {},
 ): Record<string, unknown> {
 	const key = CATALOG[kind];
 	return {
@@ -233,29 +266,32 @@ function manifestOf(
 			build: "tsc",
 			typecheck: "tsc --noEmit",
 			test: "bun test",
+			...(kind === "formula" ? { catalog: "bun scripts/catalog.ts" } : {}),
 			prepublishOnly: "tsc",
 		},
 		peerDependencies: {
-			"@afora/core": corePeerRangeOf(version),
+			"@afora/core": corePeerRangeOf(version, kind === "formula"),
 			typebox: "^1",
 		},
 		devDependencies: {
 			"@afora/core": version,
 			...DEV_TOOLS,
 		},
-		...(key
-			? {
-					afora: {
-						[key]: [
-							{
-								name: names.camel,
-								export: names.export,
-								...(kind === "sink" ? { kind: "sink" } : {}),
-							},
-						],
-					},
-				}
-			: {}),
+		...(options.afora !== undefined
+			? { afora: options.afora }
+			: key
+				? {
+						afora: {
+							[key]: [
+								{
+									name: names.camel,
+									export: names.export,
+									...(kind === "sink" ? { kind: "sink" } : {}),
+								},
+							],
+						},
+					}
+				: {}),
 	};
 }
 
@@ -339,6 +375,9 @@ function assertNoCollision(
 	}
 }
 
+/** The file of a template that is the `"afora"` field of its package.json, where a name is not all there is to say. */
+const AFORA_FIELD = "_catalog.json";
+
 /** Template files whose name changes in the package (npm drops a .gitignore from a tarball). */
 const RENAMED: Readonly<Record<string, string>> = { _gitignore: ".gitignore" };
 
@@ -366,12 +405,8 @@ export async function packageFiles(
 	},
 ): Promise<{ readonly path: string; readonly text: string }[]> {
 	const root = options.templatesDir ?? PACKAGE_TEMPLATES_DIR;
-	const files: { path: string; text: string }[] = [
-		{
-			path: "package.json",
-			text: `${JSON.stringify(manifestOf(kind, names, options.version, options), null, "\t")}\n`,
-		},
-	];
+	const files: { path: string; text: string }[] = [];
+	let afora: unknown;
 	const code: string[] = [];
 	for (const dir of ["_shared", kind]) {
 		for (const path of await filesOf(join(root, dir))) {
@@ -380,6 +415,10 @@ export async function packageFiles(
 				? join(dirname(path), RENAMED[name]).split(sep).join("/")
 				: path;
 			const text = await readFile(join(root, dir, path), "utf8");
+			if (path === AFORA_FIELD) {
+				afora = JSON.parse(render(text, names));
+				continue;
+			}
 			if (path.endsWith(".ts")) code.push(text);
 			files.push({
 				path: target.startsWith("./") ? target.slice(2) : target,
@@ -388,6 +427,14 @@ export async function packageFiles(
 		}
 	}
 	assertNoCollision(code, names);
+	const manifest = manifestOf(kind, names, options.version, {
+		...options,
+		afora,
+	});
+	files.push({
+		path: "package.json",
+		text: `${JSON.stringify(manifest, null, "\t")}\n`,
+	});
 	if (options.license) {
 		files.push({
 			path: "LICENSE",

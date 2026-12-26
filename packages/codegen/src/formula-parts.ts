@@ -4,7 +4,7 @@
  * It reads the plan and the places `deriveSpec` computed, never its own.
  */
 import type { FormulaOrigin, FormulaPart } from "@afora/core/experimental";
-import { catalog } from "./catalog";
+import { recordPlugin } from "./catalog";
 import { expansionOf, type ServedOperation } from "./formulas";
 import { isObject } from "./spec/field";
 
@@ -39,7 +39,7 @@ export interface GivenPart {
 }
 
 const keysOfPlugin = (name: string): readonly string[] =>
-	catalog().recordPlugins.find((plugin) => plugin.name === name)?.keys ?? [];
+	recordPlugin(name)?.keys ?? [];
 
 const plain = (value: unknown): Json => (isObject(value) ? value : {});
 

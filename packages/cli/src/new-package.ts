@@ -1,5 +1,5 @@
 /**
- * `afora new package <name> --kind provider|sink|service|property`: writes a
+ * `afora new package <name> --kind provider|sink|service|property|formula`: writes a
  * package for afora that builds with `tsc`, passes the contract test of its
  * kind with `bun test`, and is found by `afora check` through the `"afora"`
  * field of its package.json. It never runs an install, `git` or anything
