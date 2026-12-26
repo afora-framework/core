@@ -203,9 +203,21 @@ const Users = repositoryOf({ entity: User, provider, text, indexes, actions: ["f
 
 ### An index with an `orderBy` on Postgres
 
-On Postgres, `drizzleTableOf` declares an index with an `orderBy` as the provider orders: `("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C")`, the `where` keys first, then the `orderBy` key ascending with missing values first, then the `id` that breaks ties. `COLLATE "C"` is on `text`, `varchar` and `char` columns only; a number or a date has no collation (`"rank" NULLS FIRST`). Ascending reads the index forwards; descending reads it backwards (`NULLS LAST`) and puts the ties by `id` in order one group at a time, so a query sorts only the rows tied on the key. This holds when the query holds equality on every `where` key of the index. SQLite is unchanged (its default collation is already bytewise and it reads `rowid`), and MySQL is not a dialect of this package.
+On Postgres, `drizzleTableOf` declares an index with an `orderBy` as the provider orders: `("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C")`, the `where` keys first, then the `orderBy` key ascending with missing values first, then the `id` that breaks ties. `COLLATE "C"` is on `text`, `varchar` and `char` columns only; a number or a date has no collation (`"rank" NULLS FIRST`). The `id` is never missing, so it says nothing about missing values, and an index whose `orderBy` is the `id` is `("team", "id" COLLATE "C")`. SQLite is unchanged (its default collation is already bytewise and it reads `rowid`), and MySQL is not a dialect of this package.
 
-Indexes created before 27.2 were `("team", "name")`, which Postgres cannot use for that order when the database collation is not `C`, nor for `NULLS FIRST`. `migrate` creates, compares and drops only the indexes of unique keys and, when they are missing, creates those over [folded text](#text), so an existing database keeps the old one and nothing reports drift or locks it: to move to the new one, let `drizzle-kit generate` write the change (it shows the old index dropped and the new one created) or write it yourself. `CREATE INDEX CONCURRENTLY` does not block writes while it builds, and the old one can be dropped after. If you use `drizzle-kit generate`, put these statements in the generated migration in place of its `CREATE INDEX` and `DROP INDEX`, and run it outside a transaction: `CONCURRENTLY` cannot run inside one, so the runner of that migration must not wrap it.
+What such an index serves, for a query with equality on every `where` key of it:
+
+| Query | What Postgres does |
+|---|---|
+| `orderBy` ascending, in `findMany`, `findPage` or `findCursor` | Reads the index forwards, with no sort |
+| `orderBy` descending | Reads it backwards, and sorts only the rows tied on the key, one group at a time, since the `id` of a tie is ascending |
+| `orderBy` descending, then `{ key: "id", direction: "desc" }` | Reads it backwards, with no sort: prefer it when many rows share a value or have none |
+| A range or an `exact` start of the key | Reads that part of the index alone |
+| A cursor far from the start | Sorts nothing, but reads and leaves out the rows before the position, so a later page costs more than an earlier one. A range of the key, beside the cursor, bounds what is read |
+
+It does not serve the order of a query with `in` on a `where` key, nor one whose second order is a key other than the `id`: Postgres then sorts what it read, whole or by group. An order by a text `id` alone uses the primary key only in a database whose collation is `C`; for walks over a big table in another one, declare `{ where: [], orderBy: "id" }`. A `Serial` id is served by the primary key.
+
+Indexes created by 27.1 or earlier were `("team", "name")`, which Postgres cannot use for that order when the database collation is not `C`, nor for `NULLS FIRST`. `migrate` creates, compares and drops only the indexes of unique keys and, when they are missing, creates those over [folded text](#text), so an existing database keeps the old one, and the rows it gives are the same: only the sort stays. To move to the new one, let `drizzle-kit generate` write the change (it shows the old index dropped and the new one created under the same name) or write it yourself. `CREATE INDEX CONCURRENTLY` does not block writes while it builds, and the old one can be dropped after. If you use `drizzle-kit generate`, put these statements in the generated migration in place of its `CREATE INDEX` and `DROP INDEX`, and run it outside a transaction: `CONCURRENTLY` cannot run inside one, so the runner of that migration must not wrap it. `drizzle-kit push` drops and creates the index at once, which blocks writes meanwhile, and does not see a change of collation alone, as in an index whose `orderBy` is the `id`. A build that fails leaves an invalid index with the new name: drop it and start again.
 
 <!-- docs:code skip: SQL for a Postgres database that already has the table -->
 ```sql
@@ -214,7 +226,18 @@ DROP INDEX CONCURRENTLY "users_by_team";
 ALTER INDEX "users_by_team_new" RENAME TO "users_by_team";
 ```
 
-A table written by hand declares the same index with `sql` for the collated columns.
+A table written by hand declares the same index with `.op()` for the collated columns, which `drizzle-kit push` reads back as the same index; one written with `sql` is dropped and created again on each push:
+
+<!-- docs:code skip: the index of a table written by hand -->
+```ts
+(table) => [
+	index("users_by_team").on(
+		table.team,
+		table.name.asc().nullsFirst().op('COLLATE "C" ASC NULLS FIRST'),
+		table.id.op('COLLATE "C"'),
+	),
+],
+```
 
 ## Unique keys
 
