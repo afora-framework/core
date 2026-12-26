@@ -1,5 +1,6 @@
 import {
 	isScopeToken,
+	issuedAtOf,
 	jwtOf,
 	jwtOptionsIssue,
 	REGISTERED,
@@ -24,7 +25,7 @@ import {
 	UseCaseEntityNotFound,
 	UseCaseInvalidCredentials,
 } from "../../core/use-case/exceptions";
-import { useCasePluginOf } from "../../core/use-case/plugin";
+import { keepWrites, useCasePluginOf } from "../../core/use-case/plugin";
 import { isPlain } from "../../core/use-case/steps/references";
 import type {
 	UseCaseFieldPlan,
@@ -318,10 +319,18 @@ interface SessionsRepository {
 	delete(id: unknown): Promise<unknown>;
 }
 
+/** The claim of a refresh token that says when its account was created, in ms: an id alone does not tell it from a later account. */
+const SINCE_CLAIM = "since";
+const createdOf = (account: Readonly<Record<string, unknown>>): number =>
+	new Date(account.createdAt as string).getTime();
 /** What a verified refresh token says: its subject and its claims. */
 interface RefreshCaller {
 	readonly subject: unknown;
 	readonly claims?: Readonly<Record<string, unknown>>;
+}
+/** The same, with when it was issued, in seconds. */
+interface IssuedCaller extends RefreshCaller {
+	readonly issuedAt: number;
 }
 
 /**
@@ -698,22 +707,19 @@ function tokensOf(
 						refreshToken: await jwt.sign(
 							{
 								subject: subject.subject,
-								...(version || session
-									? {
-											claims: {
-												...(version
-													? { [VERSION_CLAIM]: entity[version.key] as number }
-													: {}),
-												...(session
-													? {
-															[SESSION_CLAIM]: session.id as JsonValue,
-															[GENERATION_CLAIM]: session.generation as number,
-															[TOKEN_ID_CLAIM]: uuidv7(),
-														}
-													: {}),
-											},
-										}
-									: {}),
+								claims: {
+									[SINCE_CLAIM]: createdOf(entity),
+									...(version
+										? { [VERSION_CLAIM]: entity[version.key] as number }
+										: {}),
+									...(session
+										? {
+												[SESSION_CLAIM]: session.id as JsonValue,
+												[GENERATION_CLAIM]: session.generation as number,
+												[TOKEN_ID_CLAIM]: uuidv7(),
+											}
+										: {}),
+								},
 							},
 							{ expiresIn: refresh.expiresIn, use: refreshUse },
 						),
@@ -735,6 +741,7 @@ function tokensOf(
 		}
 		return {
 			...caller,
+			issuedAt: issuedAtOf(token),
 			subject: coerceTextValues(target.entity.blueprint, {
 				id: caller.subject,
 			}).id,
@@ -1100,6 +1107,43 @@ function versionSteps(
 	];
 }
 
+/**
+ * How long after a refresh token was issued its account may seem created, in
+ * seconds. The time in a token has no fraction, which is up to one, and the
+ * clock of another process, or a store that rounds, may add a little. No
+ * more, since an account made in that time with the id of a deleted one
+ * passes. What it refuses in error is a token of an account just registered,
+ * whose owner logs in again.
+ */
+const ISSUED_BEFORE = 2;
+
+/** Whether two times are one, as stores keep it: in ms, or in steps of 10 ms, 100 ms or a second. */
+function isSameTime(one: number, other: number): boolean {
+	const step =
+		[1000, 100].find((ms) => one % ms === 0 || other % ms === 0) ?? 10;
+	return Math.abs(one - other) < step;
+}
+
+/**
+ * `found`, when it is live and the account `caller` was given its refresh
+ * token for, not a later one with the same id. A token issued before it said
+ * so is of no account created after it.
+ */
+const liveCallerOf = (
+	found: Readonly<Record<string, unknown>> | undefined,
+	{ claims, issuedAt }: IssuedCaller,
+) => {
+	const live = liveOf(found);
+	if (!live) return undefined;
+	const created = createdOf(live);
+	const since = claims?.[SINCE_CLAIM];
+	const theirs =
+		typeof since === "number"
+			? isSameTime(created, since)
+			: created < (issuedAt + ISSUED_BEFORE) * 1000;
+	return theirs ? live : undefined;
+};
+
 /** Exchanges a refresh token for new tokens. */
 export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 	description:
@@ -1127,7 +1171,7 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 			UseCaseInvalidCredentials,
 		);
 		recordVerifier(sessions, target, tokens.verifyRefresh);
-		return {
+		const compilation = {
 			...metaOf(target, options, "Refresh"),
 			blueprint: fields(() => ({ refreshToken: StringProperty })),
 			response: fields(() => ({
@@ -1151,7 +1195,12 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 					args: ["$caller.subject"],
 					as: "found",
 				},
-				{ run: "liveAccount", fn: liveOf, args: ["$found"], as: "item" },
+				{
+					run: "liveAccount",
+					fn: liveCallerOf,
+					args: ["$found", "$caller"],
+					as: "item",
+				},
 				...(sessions
 					? [
 							{
@@ -1193,6 +1242,9 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 				},
 			],
 		};
+		// The end of a session whose refresh token was used again stands, though
+		// the refresh is refused.
+		return sessions ? keepWrites(compilation) : compilation;
 	},
 });
 

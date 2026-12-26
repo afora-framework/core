@@ -3,6 +3,8 @@ import type { AnyBlueprint } from "../../blueprint/types/blueprint.interface";
 import type { Issue } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
+import { invalidValue } from "../use-case";
+import { orderPathOf, sensitiveOrder } from "./order";
 import { followPath, type ParsedReference, resolveValue } from "./references";
 
 type Step = Readonly<Record<string, unknown>>;
@@ -14,6 +16,7 @@ interface Host {
 	readonly context: unknown;
 	readonly constructor: {
 		readonly useCaseName: string;
+		readonly dependencies?: Readonly<Record<string, unknown>>;
 		readonly steps?: readonly Step[];
 	};
 }
@@ -164,7 +167,27 @@ export async function executeSteps(
 				string,
 			];
 			const methods = dependencies[repository] as Record<string, Method>;
-			bind(await (methods[action] as Method).call(methods, ...list(step.args)));
+			const args = list(step.args);
+			const ordered = sensitiveOrder(
+				this.constructor.dependencies?.[repository],
+				args[0],
+				action,
+			);
+			if (ordered !== undefined) {
+				invalidValue(
+					[
+						{
+							code: "invalid_type",
+							path: orderPathOf(step.args, ordered.index),
+							message: "cannot order by a sensitive key",
+							source: "orderBy",
+						},
+					],
+					useCaseName,
+					"input",
+				);
+			}
+			bind(await (methods[action] as Method).call(methods, ...args));
 		} else if (Object.hasOwn(step, "ensure")) {
 			const subject = value(step.value);
 			let passed: boolean;

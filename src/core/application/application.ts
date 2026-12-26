@@ -109,7 +109,7 @@ import {
 	checkTracer,
 	type ITracer,
 } from "../tracing/tracing";
-import { useCaseOriginOf } from "../use-case/plugin";
+import { keepsWrites, keepWrites, useCaseOriginOf } from "../use-case/plugin";
 import { responsePropertiesOf } from "../use-case/response";
 import {
 	type ApplicationReplacements,
@@ -2204,6 +2204,7 @@ export function applicationOf<
 		boundUseCases.set(UseCase, Bound as unknown as AnyUseCaseClass);
 		// A `replace` names the declared use case: it replaces the bound one too.
 		markBoundUseCase(Bound as unknown as AnyUseCaseClass, UseCase);
+		if (keepsWrites(UseCase)) keepWrites(Bound);
 		const dependencies = Object.fromEntries(
 			Object.entries(UseCase.dependencies).map(([key, dependency]) => [
 				key,
