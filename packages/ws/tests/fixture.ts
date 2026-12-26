@@ -14,7 +14,12 @@ import {
 	repositoryOf,
 	useCaseOf,
 } from "@afora/core";
-import { type WebSocketOptions, websocket, wsHub } from "../src/index";
+import {
+	type WebSocketOptions,
+	type WsHub,
+	websocket,
+	wsHub,
+} from "../src/index";
 
 const Forbidden = exceptionOf({
 	layer: ExceptionLayers.UseCase,
@@ -28,7 +33,11 @@ export const Upstream = exceptionOf({
 });
 
 /** Posts that raise `published` on create, with a sensitive key, served over WebSocket; events go to `topic`. */
-export function realtime(options: WebSocketOptions = {}, topic = "feed") {
+export function realtime(
+	options: WebSocketOptions = {},
+	topic = "feed",
+	hub: WsHub = wsHub(),
+) {
 	class Post extends entityOf(
 		blueprintOf((ctx) => ({
 			title: ctx.text,
@@ -81,7 +90,6 @@ export function realtime(options: WebSocketOptions = {}, topic = "feed") {
 		useCases: { create: Create, count: Count },
 		events: publishEvents({ publisher: "realtime", topic }),
 	});
-	const hub = wsHub();
 	const Live = outputOf({
 		name: "Live",
 		commands: [PostsCommand],
