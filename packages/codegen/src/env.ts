@@ -3,6 +3,7 @@
  * and each `{ "env": "NAME" }` it reads a credential from. Names only, never
  * a value, neither of the process nor a default of the spec.
  */
+import { ENCRYPTION_KEYS, encryptedKeysOf } from "./encrypted";
 import type { ResolvedSpec, Spec } from "./spec/types";
 
 /** A variable an application declares. */
@@ -94,6 +95,12 @@ export function environmentVariablesOf(
 					`environments.${name}`,
 				);
 			}
+		}
+		for (const [name, entity] of Object.entries(
+			isObject(each.entities) ? each.entities : {},
+		)) {
+			if (isObject(entity) && encryptedKeysOf(entity).length > 0)
+				add(ENCRYPTION_KEYS, true, `entities.${name}`);
 		}
 		for (const key of READERS) walk(each[key], key);
 	}

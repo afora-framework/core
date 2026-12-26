@@ -165,6 +165,9 @@ export function keysWith(
 	properties: Json,
 ): string[] {
 	const keys = new Set(strings(declaration[flag]));
+	// An encrypted key is masked as a sensitive one is.
+	if (flag === "sensitive")
+		for (const key of strings(declaration.encrypted)) keys.add(key);
 	const visit = (fields: unknown, prefix: string) => {
 		if (!isObject(fields)) return;
 		for (const [key, field] of Object.entries(fields)) {

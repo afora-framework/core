@@ -1,5 +1,6 @@
 import * as core from "@afora/core";
 import { completeSpec } from "./complete";
+import { maskedKeysOf } from "./encrypted";
 import {
 	BANNER,
 	call,
@@ -519,9 +520,7 @@ class ClientWriter {
 				message: `The keys the plugins of "${decl.name}" add are not written: the client rejects a response that holds them.`,
 			});
 		}
-		const sensitive = new Set(
-			Array.isArray(spec.sensitive) ? (spec.sensitive as string[]) : [],
-		);
+		const sensitive = new Set(maskedKeysOf(spec));
 		const props: [string, Doc][] = [];
 		if (decl.kind === "entity") {
 			const id =

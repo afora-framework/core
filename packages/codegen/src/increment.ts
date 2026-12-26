@@ -1,4 +1,5 @@
 import { numericPluginChangeKeys } from "./catalog";
+import { encryptedKeysOf } from "./encrypted";
 import { fieldsOfDecl, rootOf } from "./graph";
 import type { Field } from "./model";
 import type { Decl, issue, Scope } from "./scope";
@@ -64,6 +65,8 @@ function numberKeysOf(decl: Decl, scope: Scope): Map<string, NumberKey> {
 			found.set(key, { integer, multiples: [] });
 		}
 	}
+	// The store adds to a number, and cannot read an encrypted one.
+	for (const key of encryptedKeysOf(decl.spec)) found.delete(key);
 	return found;
 }
 

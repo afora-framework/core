@@ -4,6 +4,7 @@ import { catalog, stdProperty } from "../catalog";
 import { completeSpec } from "../complete";
 import { DELIVERIES, DELIVERY, DELIVERY_INDEXES } from "../delivery";
 import { isServiceOption } from "../email-link";
+import { canonicalEncrypted } from "../encrypted";
 import {
 	EVENT_KEYS,
 	eventEntriesOf,
@@ -598,6 +599,11 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 		const list = decl.spec[key];
 		if (Array.isArray(list) && list.length > 0) {
 			options.push([key, literal([...list].sort())]);
+		}
+	}
+	if (entity) {
+		for (const [key, list] of Object.entries(canonicalEncrypted(decl.spec))) {
+			options.push([key, literal(list)]);
 		}
 	}
 	const { derive } = canonicalDerive(decl.spec);

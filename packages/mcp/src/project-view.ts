@@ -7,6 +7,7 @@ import {
 	useCaseIdsOf,
 } from "@afora/codegen";
 import { deriveViewOf } from "./derive-view";
+import { encryptedViewOf } from "./encrypted-view";
 import { payloadsViewOf } from "./payloads-view";
 import { sequencesViewOf } from "./sequence-view";
 
@@ -139,6 +140,9 @@ export interface ProjectView {
 		readonly fields: readonly string[];
 		/** The numbers `create` assigns, by key, with the key each is counted by (`null` for none). */
 		readonly sequences?: Readonly<Record<string, string | null>>;
+		/** The keys stored encrypted, which are masked too, and those that may still be stored in clear. */
+		readonly encrypted?: readonly string[];
+		readonly acceptPlain?: readonly string[];
 		/** The keys filled when a new entity leaves them out, with the key each is copied from (`null` for a function). */
 		readonly derive?: Readonly<Record<string, string | null>>;
 		/** The events that carry a payload in place of the entity: its blueprint by name, or its keys. */
@@ -547,6 +551,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 			name,
 			fields: Object.keys(isObject(entity.fields) ? entity.fields : {}),
 			...sequencesViewOf(entity.fields),
+			...encryptedViewOf(entity),
 			...deriveViewOf(entity.derive),
 			...payloadsViewOf(entity.events),
 			plugins: (Array.isArray(entity.plugins) ? entity.plugins : []).map(
@@ -953,6 +958,8 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			formulas: value.formulas,
 			id: describedStrategyOf(value),
 			versioned: value.versioned,
+			encrypted: value.encrypted,
+			acceptPlain: value.acceptPlain,
 			derive: value.derive,
 			events: value.events,
 		};

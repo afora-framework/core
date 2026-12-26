@@ -1,5 +1,6 @@
 import { catalog, pluginKeyTypesOf, recordPlugin } from "./catalog";
 import { completeSpec } from "./complete";
+import { maskedKeysOf } from "./encrypted";
 import { flagOf, parentRepositoriesOf, typesIn, useCaseNamesOf } from "./graph";
 import { type Field, parseFields } from "./model";
 import { normalizeComplete } from "./normalize";
@@ -118,7 +119,7 @@ function entitiesGraph(scope: Scope): Graph {
 		const { spec } = decl;
 		const fields = fieldsOf(decl);
 		const unique = new Set(stringsOf(spec.unique));
-		const sensitive = new Set(stringsOf(spec.sensitive));
+		const sensitive = new Set(maskedKeysOf(spec));
 		const attributes: Attribute[] = [];
 		if (decl.kind === "entity") {
 			const id = typeof spec.id === "string" ? spec.id : "uuid7";

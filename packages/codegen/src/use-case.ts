@@ -9,6 +9,7 @@ import {
 } from "./catalog";
 import { changeShapeOf, changeSourceOf, checkChangeStep } from "./change-step";
 import { checkEmailLink, checkVerifiedInput } from "./email-link";
+import { maskedKeysOf } from "./encrypted";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { checkExpression } from "./expression";
 import { checkRefreshToken } from "./generic-token";
@@ -504,13 +505,7 @@ function entityHoldingKeysOf(decl: Decl, scope: Scope): Set<string> {
 
 /** The sensitive keys of an entity declaration: its option, its properties and its plugins'. */
 export function sensitiveKeysOf(decl: Decl, scope: Scope): Set<string> {
-	const sensitive = new Set<string>(
-		Array.isArray(decl.spec.sensitive)
-			? decl.spec.sensitive.filter(
-					(key): key is string => typeof key === "string",
-				)
-			: [],
-	);
+	const sensitive = new Set<string>(maskedKeysOf(decl.spec));
 	for (const [key, field] of Object.entries(fieldsOfDecl(decl) ?? {})) {
 		if (flagOf(field, "sensitive", scope)) sensitive.add(key);
 	}

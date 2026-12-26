@@ -1,6 +1,7 @@
 import { catalog, identityKeysOf, recordPlugin } from "./catalog";
 import { completeSpec } from "./complete";
 import { canonicalDelivery } from "./delivery";
+import { canonicalEncrypted, encryptedKeysOf } from "./encrypted";
 import { eventListsOf } from "./entity-events";
 import { canonicalExpires } from "./entity-expires";
 import { canonicalEntitySchema } from "./entity-schema";
@@ -223,6 +224,7 @@ function canonicalRecord(
 		const parsed = parse(fields[key]);
 		return parsed ? flagOf(parsed, flag, scope) : false;
 	};
+	const stored = encryptedKeysOf(value);
 	const option = (
 		key: "sensitive" | "unique" | "change",
 	): string[] | undefined => {
@@ -230,7 +232,9 @@ function canonicalRecord(
 			(item) =>
 				!pluginKeys.has(item) &&
 				(key === "change" || !identity.has(item)) &&
-				(key === "change" || !implied(item, key)),
+				(key === "change" || !implied(item, key)) &&
+				// An encrypted key is sensitive.
+				!(key === "sensitive" && entity && stored.includes(item)),
 		);
 		return list && list.length > 0 ? list.sort() : undefined;
 	};
@@ -240,6 +244,7 @@ function canonicalRecord(
 		option("change"),
 	];
 	void name;
+	const { encrypted, acceptPlain } = entity ? canonicalEncrypted(value) : {};
 	const expires = entity ? canonicalExpires(value.expires) : undefined;
 	// Events: a list per cycle and for `emits`, each a name or { name, handler }.
 	const events = Object.fromEntries(
@@ -266,6 +271,8 @@ function canonicalRecord(
 	return {
 		fields: fieldsOf(value.fields),
 		...(sensitive ? { sensitive } : {}),
+		...(encrypted ? { encrypted } : {}),
+		...(acceptPlain ? { acceptPlain } : {}),
 		...(unique ? { unique } : {}),
 		...(change ? { change } : {}),
 		...canonicalDerive(value),

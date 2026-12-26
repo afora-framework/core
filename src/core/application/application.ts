@@ -1522,6 +1522,7 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 					EntitySettings
 				]
 			: undefined;
+	const encryption = settings?.encryption;
 	const expires = settings?.expires;
 	const upgrade = Object.keys(settings?.upgrade ?? {})
 		.map(Number)
@@ -1566,6 +1567,13 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 			unique: own(Record.options.unique, "unique"),
 			change: own(Record.options.change),
 		},
+		// Those of its plugins too, which do not say that they are.
+		...(encryption === undefined
+			? {}
+			: { encrypted: [...encryption.keys].sort() }),
+		...(encryption === undefined || encryption.acceptPlain.size === 0
+			? {}
+			: { acceptPlain: [...encryption.acceptPlain].sort() }),
 		plugins,
 		...deriveDescriptionOf(Record),
 		...(Object.keys(events).length > 0 ? { events } : {}),

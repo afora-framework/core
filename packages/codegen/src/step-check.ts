@@ -1,4 +1,5 @@
 import { checkAggregate, typeOfAggregate } from "./aggregate";
+import { checkEncryptedOrder, checkEncryptedWhere } from "./encrypted";
 import { fieldsOfDecl } from "./graph";
 import { numericChangeKeysOf } from "./increment";
 import { isDeclaredJson } from "./json-where";
@@ -482,6 +483,7 @@ function checkWhere(
 ): void {
 	checkWholeWhere(where, at, context);
 	if (!isObject(where) || isLiteralEscape(where)) return;
+	checkEncryptedWhere(where, entity, at, context.fail);
 	const known = Object.keys(instanceFieldsOf(entity));
 	for (const { conditions, path } of conditionsIn(where, known)) {
 		const here = [...at, ...path];
@@ -554,6 +556,12 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 					checkFit(value, maybe(type), [...at, option], context);
 				}
 			}
+			checkEncryptedOrder(
+				first.orderBy,
+				entity,
+				[...at, "orderBy"],
+				context.fail,
+			);
 			checkWhere(
 				first.where,
 				entity,
@@ -573,7 +581,19 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 		const child = entityOf(name, context);
 		if (child === undefined || !isObject(options)) continue;
 		checkWholeWhere(options.where, ["include", name, "where"], context);
+		checkEncryptedOrder(
+			options.orderBy,
+			child,
+			["include", name, "orderBy"],
+			context.fail,
+		);
 		if (!isObject(options.where) || isLiteralEscape(options.where)) continue;
+		checkEncryptedWhere(
+			options.where,
+			child,
+			["include", name, "where"],
+			context.fail,
+		);
 		const known = Object.keys(instanceFieldsOf(child));
 		for (const { conditions, path } of conditionsIn(options.where, known)) {
 			const here = ["include", name, "where", ...path];
