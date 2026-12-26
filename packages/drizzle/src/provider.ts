@@ -919,12 +919,21 @@ function collate(mapping: Mapping, column: Column): SQL {
  * code point (`COLLATE "C"` on Postgres, the binary collation of SQLite) and
  * ties keep insertion order (`rowid` on SQLite; on Postgres, which has no
  * stable physical order, by id, which is insertion order for UUID v7 ids).
+ *
+ * On Postgres the id, which no row lacks, is ordered without saying where
+ * missing values go: Postgres takes `NULLS FIRST` for another order than that
+ * of an index (`orderedColumns` in table.ts, or the primary key), and sorts.
  */
 function orderOf(mapping: Mapping, query: RepositoryQuery): SQL[] {
 	const order: SQL[] = [];
 	for (const { key, direction = "asc" } of query.orderBy ?? []) {
 		const column = columnOf(mapping, key);
 		const collated = collate(mapping, column);
+		if (mapping.postgres && key === "id") {
+			order.push(direction === "desc" ? sql`${collated} DESC` : collated);
+			// No two rows share an id, so nothing after it changes the order.
+			return order;
+		}
 		order.push(
 			direction === "desc"
 				? sql`${collated} DESC NULLS LAST`

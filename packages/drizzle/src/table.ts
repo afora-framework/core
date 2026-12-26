@@ -542,9 +542,15 @@ const isPgText = (column: unknown): boolean =>
  * first (read backwards it is descending with them last), then the id. Text
  * is bytewise, `COLLATE "C"`, as in the query; other types carry no
  * collation. A collated key is an expression, whose order drizzle-kit writes
- * as it is given.
+ * as it is given. The id is never missing, so it is ordered without saying
+ * where missing values go, in the query too.
  */
 function orderedColumns(key: unknown, id: unknown): unknown[] {
+	const last = isPgText(id)
+		? (id as { op(value: string): unknown }).op('COLLATE "C"')
+		: id;
+	// The key can be the id itself (the same column object): once is enough.
+	if (key === id) return [last];
 	const ordered = (column: unknown) =>
 		(column as { asc(): { nullsFirst(): unknown } }).asc().nullsFirst();
 	// `.op()` writes the collation as the operator class of the column, which
@@ -555,12 +561,5 @@ function orderedColumns(key: unknown, id: unknown): unknown[] {
 				'COLLATE "C" ASC NULLS FIRST',
 			)
 		: ordered(key);
-	// The key can be the id itself (the same column object): once is enough.
-	if (key === id) return [head];
-	return [
-		head,
-		isPgText(id)
-			? (id as { op(value: string): unknown }).op('COLLATE "C"')
-			: id,
-	];
+	return [head, last];
 }
