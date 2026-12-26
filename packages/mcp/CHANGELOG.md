@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_project` shows the streams of an output (#674).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

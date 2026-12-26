@@ -20,6 +20,7 @@ import {
 import type { AnyCommand } from "../command/types/command.interface";
 import { isCurrentDeliveryDeclaration } from "../delivery/current";
 import { ApplicationJobsKey, isJobReference } from "../delivery/job";
+import { storedEventsOf } from "../delivery/replay";
 import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import {
 	EntityIdStrategy,
@@ -3009,7 +3010,18 @@ export function applicationOf<
 		// A sink that names a repository (auth.check, auth.apiKey, auth.team) reads the one this
 		// application registers under that name, bound as its use cases are.
 		const served = readsRepositories(declared)
-			? servedOutputOf(rebuilt as AnyOutput, shownRepositories)
+			? servedOutputOf(rebuilt as AnyOutput, {
+					repositories: Object.freeze({ ...shownRepositories }),
+					publishers,
+					...(delivery === undefined
+						? {}
+						: {
+								storedEvents: storedEventsOf(
+									boundByState.get(delivery.state) as DeliveryRepository,
+									delivery.retentionMs,
+								),
+							}),
+				})
 			: rebuilt;
 		boundOutputOf.set(entry.value, served);
 		outputs[entry.name] = served;

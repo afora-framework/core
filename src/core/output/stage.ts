@@ -55,23 +55,53 @@ function checkName(source: string, name: unknown): void {
 	}
 }
 
-/** A factory of transform stages: `select({ tags: ["public"] })`. */
-export function transformOf<Options extends object = StageOptions>(
-	settings: TransformSettings<Options>,
-): TransformFactory<Options> {
+/** Whether `hooks`, given to the stage `name`, hold something. */
+function givesHooks(name: string, hooks: unknown): boolean {
+	if (
+		hooks !== undefined &&
+		(typeof hooks !== "object" || hooks === null || Array.isArray(hooks))
+	) {
+		invalid(name, "Stage hooks must be an object.");
+	}
+	return (
+		hooks !== undefined &&
+		Object.values(hooks as object).some((hook) => hook !== undefined)
+	);
+}
+
+/**
+ * A factory of transform stages: `select({ tags: ["public"] })`. One with a
+ * `stream` adds a route to the sink that serves the output over HTTP, and
+ * takes the `hooks` that route needs as a second argument.
+ */
+export function transformOf<
+	Options extends object = StageOptions,
+	Hooks = never,
+>(
+	settings: TransformSettings<Options, Hooks>,
+): TransformFactory<Options, Hooks> {
 	checkName("transformOf", settings?.name);
 	if (typeof settings.apply !== "function") {
 		invalid(settings.name, "Expected apply to be a function.");
 	}
-	const { name, apply, validate } = settings;
-	const factory = (given?: Options): TransformStage<Options> => {
+	const { name, apply, validate, stream } = settings;
+	if (stream !== undefined && typeof stream !== "function") {
+		invalid(name, "Expected stream to be a function.");
+	}
+	const factory = (given?: Options, hooks?: Hooks): TransformStage<Options> => {
 		const options = optionsOf(name, given, validate);
+		const hooked = stream !== undefined && givesHooks(name, hooks);
 		const stage: TransformStage<Options> = Object.freeze({
 			kind: "transform" as const,
 			name,
 			options,
 			apply: (operation: OperationDescriptor, context: StageContext) =>
 				apply(operation, options, context),
+			...(stream === undefined
+				? {}
+				: {
+						stream: (context: StageContext) => stream(options, context, hooks),
+					}),
 		});
 		descriptions.set(
 			stage,
@@ -79,6 +109,7 @@ export function transformOf<Options extends object = StageOptions>(
 				kind: "transform" as const,
 				name,
 				options: options as StageOptions,
+				...(hooked ? { hooks: true as const } : {}),
 			}),
 		);
 		return stage;
@@ -111,12 +142,7 @@ export function sinkOf<
 		hooks?: Hooks,
 	): SinkStage<Result, Options> => {
 		const options = optionsOf(name, given, validate);
-		if (
-			hooks !== undefined &&
-			(typeof hooks !== "object" || hooks === null || Array.isArray(hooks))
-		) {
-			invalid(name, "Stage hooks must be an object.");
-		}
+		const hooked = givesHooks(name, hooks);
 		const stage: SinkStage<Result, Options> = Object.freeze({
 			kind: "sink" as const,
 			name,
@@ -126,9 +152,6 @@ export function sinkOf<
 				context: StageContext,
 			) => build(operations, options, context, hooks),
 		});
-		const hooked =
-			hooks !== undefined &&
-			Object.values(hooks as object).some((hook) => hook !== undefined);
 		descriptions.set(
 			stage,
 			Object.freeze({

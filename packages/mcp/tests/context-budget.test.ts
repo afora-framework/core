@@ -374,7 +374,7 @@ const SAMPLE_BUDGET = {
 		// Raised with the use cases of a second factor, its plugin and their card (#668).
 		// Raised with the action `aggregate` (#663).
 		// Raised with the writes over many rows (#664).
-		'afora_catalog {"section":"all"}': 10_310,
+		'afora_catalog {"section":"all"}': 10_330, // Raised from 10_310 with the stage `sse` (#674).
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -421,7 +421,7 @@ const SAMPLE_BUDGET = {
 	// Raised with afora_diff (#273).
 	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
 	// Raised with the writes over many rows (#664).
-	leanCallWithCatalog: 6_600,
+	leanCallWithCatalog: 6_610, // Raised from 6_600 with the stage `sse` (#674).
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

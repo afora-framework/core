@@ -3576,7 +3576,7 @@ How a span ended.
 
 *type* · tier: stable · `import type { TransformFactory } from "@afora/core"`
 
-Makes a stage from JSON options.
+Makes a stage from JSON `options` and, for a stage with a `stream`, `hooks` (see `SinkFactory`).
 
 ### TransformSettings
 
@@ -5440,7 +5440,9 @@ another model holds it, as `{ $ref: "#/components/schemas/User" }`.
 
 *function* · tier: stable · `import { transformOf } from "@afora/core"`
 
-A factory of transform stages: `select({ tags: ["public"] })`.
+A factory of transform stages: `select({ tags: ["public"] })`. One with a
+`stream` adds a route to the sink that serves the output over HTTP, and
+takes the `hooks` that route needs as a second argument.
 
 ### useApplication
 
@@ -6799,7 +6801,7 @@ The last stage: builds something concrete out of the operations.
 *type* · tier: adapters · `import type { StageDescription } from "@afora/core/adapters"`
 
 What a stage is, out of band: a name and JSON options, or opaque. `hooks`
-is `true` on a sink given hooks (code, which the description leaves out).
+is `true` on a stage given hooks (code, which the description leaves out).
 
 ### TextCondition
 
@@ -7370,7 +7372,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 190 exports.
+Tier: experimental (may change in any release). 199 exports.
 
 ### AccountEmailNotSent
 
@@ -7564,6 +7566,12 @@ What `stop` takes.
 
 Stores deliveries, in the transaction of the call when it was made for one.
 
+### EVENT_STREAM_MEDIA_TYPE
+
+*const* · tier: experimental · `import { EVENT_STREAM_MEDIA_TYPE } from "@afora/core/experimental"`
+
+The media type of a stream of server-sent events.
+
 ### EmailLinkMailer
 
 *interface* · tier: experimental · `import type { EmailLinkMailer } from "@afora/core/experimental"`
@@ -7592,6 +7600,12 @@ with `verified`, or a `login` with it. A 403.
 *interface* · tier: experimental · `import type { EntityStorageSettings } from "@afora/core/experimental"`
 
 What `entityOf` stores under `EntitySettings`.
+
+### EventStreamFrame
+
+*interface* · tier: experimental · `import type { EventStreamFrame } from "@afora/core/experimental"`
+
+One event of a `text/event-stream`.
 
 ### FormulaConflict
 
@@ -8202,6 +8216,13 @@ The blueprint of `Properties` that keeps only the keys of `Mask`.
 `Value` with only the keys of `Mask`, in objects, records (by `toJSON`, with
 the keys their blueprint requires) and lists.
 
+### StageStream
+
+*interface* · tier: experimental · `import type { StageStream } from "@afora/core/experimental"`
+
+A route that answers with a stream, which a stage of an output adds to the
+sink that serves it over HTTP: `GET {path}`.
+
 ### StdApiKeyOptions
 
 *interface* · tier: experimental · `import type { StdApiKeyOptions } from "@afora/core/experimental"`
@@ -8299,6 +8320,30 @@ does a string that starts with `$`.
 When a step that failed runs again: up to `times` more (1 to 10), `delay`
 milliseconds apart (0 to 10,000; none by default), for the exceptions named
 in `when` only.
+
+### StoredEvent
+
+*interface* · tier: experimental · `import type { StoredEvent } from "@afora/core/experimental"`
+
+An event an outbox still keeps, with the id its publisher got.
+
+### StoredEvents
+
+*interface* · tier: experimental · `import type { StoredEvents } from "@afora/core/experimental"`
+
+Reads again what an outbox gave a publisher.
+
+### StreamCaller
+
+*interface* · tier: experimental · `import type { StreamCaller } from "@afora/core/experimental"`
+
+Who asked for a stream, as the sink authenticated them.
+
+### StreamRequest
+
+*interface* · tier: experimental · `import type { StreamRequest } from "@afora/core/experimental"`
+
+A request for a stream, already let in by the `access` of its operation.
 
 ### SubscriptionDescription
 
@@ -8513,6 +8558,21 @@ which store the entity `Delivery`. Time is a `manualClock`: nothing waits.
 
 The name and options of a policy made by `eventPolicyOf`; `undefined` for
 any other value, such as a handler written by hand.
+
+### eventStreamComment
+
+*const* · tier: experimental · `import { eventStreamComment } from "@afora/core/experimental"`
+
+A comment, which a client ignores: what keeps a quiet stream open.
+
+### eventStreamFrame
+
+*function* · tier: experimental · `import { eventStreamFrame } from "@afora/core/experimental"`
+
+An event as `text/event-stream` writes it. `data` is given back whole, each
+of its lines in a field of its own (`\r` and `\r\n` arrive as `\n`), so no
+value can end the event and start another; `id` and `event` lose their line
+breaks. For anything that writes such a stream.
 
 ### formulaCatalogOf
 

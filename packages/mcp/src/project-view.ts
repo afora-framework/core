@@ -9,6 +9,7 @@ import {
 import { deriveViewOf } from "./derive-view";
 import { payloadsViewOf } from "./payloads-view";
 import { sequencesViewOf } from "./sequence-view";
+import { type StreamView, streamsViewOf } from "./streams-view";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
@@ -196,6 +197,7 @@ export interface ProjectView {
 		readonly docs?: string;
 		/** `auth.jwt`, `auth.apiKey` or both, when the sink options hold them; hooks are code, which this view cannot see into. */
 		readonly authentication: string;
+		readonly streams?: readonly StreamView[];
 		/** The sink was given hooks in code (an authenticator, middlewares): read from an application only. */
 		readonly hooks?: true;
 		readonly routes: readonly RouteView[];
@@ -527,6 +529,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 					? "not in the sink options; the sink is given hooks in code, which may hold an authenticator"
 					: "not in the sink options (an authenticator hook is code)",
 			...(sink?.hooks ? { hooks: true as const } : {}),
+			...streamsViewOf(output.stages),
 			routes: http ? routes : routes.map((route) => ({ ...route })),
 		};
 	});

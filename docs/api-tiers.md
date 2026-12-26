@@ -257,6 +257,15 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `Delivery` | value | experimental | `@afora/core/experimental` | What an application has to deliver: an entity, one row per destination. |
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
+| `EVENT_STREAM_MEDIA_TYPE` | value | experimental | `@afora/core/experimental` | `text/event-stream`. |
+| `eventStreamFrame` | value | experimental | `@afora/core/experimental` | Writes one server-sent event. |
+| `eventStreamComment` | value | experimental | `@afora/core/experimental` | Writes a comment of a stream. |
+| `EventStreamFrame` | type | experimental | `@afora/core/experimental` | What `eventStreamFrame` takes. |
+| `StageStream` | type | experimental | `@afora/core/experimental` | What the `stream` of a transform gives. |
+| `StreamCaller` | type | experimental | `@afora/core/experimental` | Who asked for a stream. |
+| `StreamRequest` | type | experimental | `@afora/core/experimental` | What a stream is opened with. |
+| `StoredEvent` | type | experimental | `@afora/core/experimental` | An event an outbox still keeps. |
+| `StoredEvents` | type | experimental | `@afora/core/experimental` | Reads again what an outbox gave a publisher. |
 | `webhookPublisher` | value | experimental | `@afora/core/experimental` | Publisher that sends events as signed webhooks ([Webhooks](commands.md#webhooks)). |
 | `webhookEndpointsOf` | value | experimental | `@afora/core/experimental` | Gives `webhookPublisher` the endpoints kept in a repository. |
 | `webhookEndpointOf` | value | experimental | `@afora/core/experimental` | `WebhookEndpoint` with a `tenant`, or for development. |
@@ -837,6 +846,15 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `Delivery` | value | What an application has to deliver: an entity, one row per destination. | The outbox, jobs and schedules run on it, and two instances against a Postgres server have run in CI for a minor release without a change to the stored shape. |
 | `DeliveryIndexes` | value | The index the engine reads `Delivery` by, for `drizzleTableOf`. | With `Delivery`. |
 | `deliveriesOf` | value | The repository of `Delivery`. | With `Delivery`. |
+| `EVENT_STREAM_MEDIA_TYPE` | value | `text/event-stream`. | With `eventStreamFrame`. |
+| `eventStreamFrame` | value | Writes one server-sent event. | `sse` of `@afora/ws` and the use cases that answer in parts (#675) have written streams with it for one minor release without a change. |
+| `eventStreamComment` | value | Writes a comment of a stream. | With `eventStreamFrame`. |
+| `EventStreamFrame` | type | What `eventStreamFrame` takes. | With `eventStreamFrame`. |
+| `StageStream` | type | What the `stream` of a transform gives. | With `sse` of `@afora/ws`. |
+| `StreamCaller` | type | Who asked for a stream. | With `sse` of `@afora/ws`. |
+| `StreamRequest` | type | What a stream is opened with. | With `sse` of `@afora/ws`. |
+| `StoredEvent` | type | An event an outbox still keeps. | With `sse` of `@afora/ws`. |
+| `StoredEvents` | type | Reads again what an outbox gave a publisher. | With `sse` of `@afora/ws`. |
 | `webhookPublisher` | value | Publisher that sends events as signed webhooks ([Webhooks](commands.md#webhooks)). | With `outboxEvents`, once an application has sent webhooks through it for one minor release without a change of shape. |
 | `webhookEndpointsOf` | value | Gives `webhookPublisher` the endpoints kept in a repository. | With `webhookPublisher`. |
 | `webhookEndpointOf` | value | `WebhookEndpoint` with a `tenant`, or for development. | With `webhookPublisher`. |

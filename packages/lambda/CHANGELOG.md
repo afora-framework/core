@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A response of `text/event-stream` is answered with a 501 problem, `StreamNotSupported`, in place of holding the invocation until it times out (#674).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.4. See the [root CHANGELOG](../../CHANGELOG.md).
