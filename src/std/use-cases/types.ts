@@ -1508,6 +1508,163 @@ export type EmailLinkFinishMaker = <
 	DeviceContext<OwnerContext<Repository, None>, Options>
 >;
 
+/**
+ * The identity provider of a sign-in, as data: secrets are named by their
+ * environment variable. With OpenID Connect its addresses and its keys come
+ * from the configuration of the `issuer`; without it (GitHub) they are
+ * given, and the id of the account is the `subject` of its user info.
+ * Experimental.
+ */
+export type StdOAuthProvider = {
+	/** The id of the client, or the variable that holds it. */
+	readonly clientId: string | { readonly env: string };
+	/** Left out for a public client. */
+	readonly clientSecret?: { readonly env: string };
+	/** The page the provider sends the browser back to, which posts the code and the state: an absolute https URL, http for localhost only. */
+	readonly redirectUri: string | { readonly env: string };
+	/** `["openid", "email"]` by default with OpenID Connect, and none without. */
+	readonly scopes?: readonly string[];
+	/** Takes http addresses of this machine too: for a test. */
+	readonly allowLoopback?: boolean;
+} & (
+	| {
+			/** As its tokens say it, e.g. `"https://accounts.google.com"`. */
+			readonly issuer: string;
+			/** The hosts besides that of the issuer that may hold its addresses, e.g. `["oauth2.googleapis.com"]`. */
+			readonly hosts?: readonly string[];
+	  }
+	| {
+			readonly authorizationUrl: string;
+			readonly tokenUrl: string;
+			readonly userInfoUrl: string;
+			/** The key of the user info with the id of the account, which never changes: `"id"` for GitHub. */
+			readonly subject: string;
+	  }
+);
+
+/** The options every use case of an identity provider takes. */
+interface OAuthOptions extends StdUseCaseOptions {
+	readonly provider: StdOAuthProvider;
+	/** The `token` of `login`, whose secret signs the cookie of the flow too. */
+	readonly token: StdTokenOptions;
+}
+
+/** The options of what links the account of a provider to that of the caller. */
+type OAuthLinkOptions = OAuthOptions & {
+	/** The context key that holds the id of the caller, whose account alone it links. */
+	readonly owner: { readonly key: "id"; readonly context: string };
+} & StdNoHookOptions;
+
+type OAuthStartResponse = {
+	/** Where the browser goes. */
+	readonly url: typeof StringProperty;
+	/** What the cookie of the browser holds. */
+	readonly flow: typeof StringProperty;
+};
+type OAuthAnswer = {
+	readonly code: OptionalProperty<typeof StringProperty>;
+	readonly state: OptionalProperty<typeof StringProperty>;
+	/** The issuer, for a provider that says it (RFC 9207). */
+	readonly iss: OptionalProperty<typeof StringProperty>;
+	readonly flow: OptionalProperty<typeof StringProperty>;
+};
+/** Always empty, which removes the cookie. */
+type OAuthEnd = { readonly flow: typeof StringProperty };
+
+/**
+ * `oauthStart`: gives the address where to sign in with a provider, by the
+ * code flow with PKCE, and sets the cookie of the browser. Experimental.
+ */
+export type OAuthStartMaker = <Repository extends AnyRepository>(
+	repository: Repository,
+	options: OAuthOptions & StdNoHookOptions,
+) => StepsUseCaseConstructor<Record<never, never>, OAuthStartResponse, None>;
+
+/**
+ * `oauthCallback`: takes the code and the state of the provider, with the
+ * cookie of the browser that asked, and answers as `login`. Experimental.
+ */
+export type OAuthCallbackMaker = <
+	Repository extends AnyRepository,
+	const Options extends OAuthOptions & {
+		readonly as?: string;
+		/** A repository of an entity with the `identity` record plugin, with `findByIdentity` and `create`. */
+		readonly identities: AnyRepository;
+		/** The `sessions` of `login`. */
+		readonly sessions?: AnyRepository;
+		/** The `device` of `login`. */
+		readonly device?: StdSessionDevice;
+		/** The `factors` of `login`: a provider is one factor. */
+		readonly factors?: AnyRepository;
+		/** The `verified` of `login`. */
+		readonly verified?: true;
+		/**
+		 * Makes the entity of an account of the provider that has none, with
+		 * these values and the email, when the provider says it is verified.
+		 * Never joins one that exists. Not for an entity that keeps a password.
+		 */
+		readonly create?:
+			| boolean
+			| {
+					readonly values?: {
+						readonly [Key in KeyOf<Repository>]?: unknown;
+					};
+			  };
+	} & StdNoHookOptions,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	OAuthAnswer,
+	SignedIn<
+		Options,
+		EntityResponse<Repository, Options> & TokenResponse<Options>
+	> &
+		OAuthEnd,
+	{ readonly repository: Repository },
+	DeviceContext<OwnerContext<Repository, None>, Options>
+>;
+
+/**
+ * `oauthLinkStart`: gives the caller the address of a provider whose account
+ * `oauthLink` links to its own, given the password when it has one.
+ * Experimental.
+ */
+export type OAuthLinkStartMaker = <
+	Repository extends AnyRepository,
+	const Options extends OAuthLinkOptions & {
+		/** Refuses with a 429 the wrong passwords of an account past `max` in `window`: for an `authenticatable` entity, which needs it. */
+		readonly attempts?: Pick<StdAttemptOptions, "max" | "window">;
+	},
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	Options extends { readonly attempts: object }
+		? { readonly currentPassword: typeof StringProperty }
+		: Record<never, never>,
+	OAuthStartResponse,
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
+/** `oauthLink`: links the account of a provider to that of the caller, who asked for it in the same browser. Experimental. */
+export type OAuthLinkMaker = <
+	Repository extends AnyRepository,
+	const Options extends OAuthLinkOptions & {
+		/** The `identities` of `oauthCallback`. */
+		readonly identities: AnyRepository;
+	},
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	OAuthAnswer,
+	{ readonly done: typeof BooleanProperty } & OAuthEnd,
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
 /** The options every use case of a second factor takes. */
 interface SecondFactorOptions extends StdUseCaseOptions {
 	/** The `factors` of `login`; `totpStart` needs `create` too, and `loginVerify` `findByChallenge` in place of `findBySubject`. */
@@ -2359,6 +2516,10 @@ export interface StdUseCaseContext {
 	readonly emailLinkStart: EmailLinkStartMaker;
 	readonly emailLinkSend: EmailLinkSendMaker;
 	readonly emailLinkFinish: EmailLinkFinishMaker;
+	readonly oauthStart: OAuthStartMaker;
+	readonly oauthCallback: OAuthCallbackMaker;
+	readonly oauthLinkStart: OAuthLinkStartMaker;
+	readonly oauthLink: OAuthLinkMaker;
 	readonly passwordResetStart: PasswordResetStartMaker;
 	readonly passwordResetSend: PasswordResetSendMaker;
 	readonly passwordResetFinish: PasswordResetFinishMaker;

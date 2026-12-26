@@ -85,7 +85,7 @@ import type {
 } from "./types";
 import { checkVerifiable, verifyStepsOf } from "./verify-email";
 
-const TOKEN_KEYS = [
+export const TOKEN_KEYS = [
 	"refresh",
 	"scopes",
 	"scopesFrom",
@@ -182,6 +182,16 @@ function noTokenKeyInInput(
 		own.set(entity, recorded);
 	}
 	for (const key of keys) if (!recorded.has(key)) recorded.set(key, by);
+}
+
+/** Throws `UseCaseUnavailable` when a token is made from one of `keys`, which who calls `by` chooses, or its version is. */
+export function notInTokens(
+	target: UseCaseTargetInfo,
+	keys: readonly string[],
+	by: string,
+): void {
+	noVersionInInput(target, "input", keys, by);
+	noTokenKeyInInput(target, "input", keys, by);
 }
 
 /** The token version of an entity, as `token.versionFrom` and `token.rotate` give it. */
@@ -998,7 +1008,7 @@ export function challengedOf(
 }
 
 /** The option `verified` of login, checked: whether it refuses an account whose email is not proven. */
-function verifiedLoginOf(
+export function verifiedLoginOf(
 	target: UseCaseTargetInfo,
 	{ verified }: Options,
 ): boolean {
