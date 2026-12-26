@@ -115,7 +115,7 @@ A cold start loads the bundle, starts the application and handles the first requ
 
 ## Not covered
 
-Streaming responses, the WebSocket API of API Gateway, and events that are not HTTP requests (queues, schedules), which a handler of their own serves.
+Streaming responses (one of `text/event-stream`, such as that of [`sse`](../real-time.md#7-without-a-websocket-server-sent-events), is answered with a 501 `StreamNotSupported` problem), the WebSocket API of API Gateway, and events that are not HTTP requests (queues, schedules), which a handler of their own serves.
 
 `@afora/lambda` is experimental. It becomes stable once CI checks the handler against events recorded from each of the four sources and this recipe has been deployed by a maintainer. The tests of the package replay events recorded from a real deploy of the template on the four sources; an ALB without multi-value headers was not recorded and is covered by synthetic events.
 

@@ -226,7 +226,7 @@ events.addEventListener("reset", () => readAgain());
 
 - `Bun.serve` closes a connection after 10 seconds of silence: give it a larger `idleTimeout`, or a `keepAliveSeconds` under that.
 - A proxy that buffers or compresses responses holds the events back. The answer asks it not to (`x-accel-buffering: no`, `no-transform`).
-- `@afora/lambda` gives a response only when it is complete, so a stream does not work there: serve this output from a server.
+- `@afora/lambda` gives a response only when it is complete, so it answers a stream with a 501. Serve this output from a server.
 
 The options are in the [package README](../packages/ws/README.md#server-sent-events).
 
