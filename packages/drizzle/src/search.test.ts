@@ -13,7 +13,7 @@ import {
 	repositoryOf,
 	useCaseOf,
 } from "@afora/core";
-import type { RepositoryContext } from "@afora/core/adapters";
+import { type RepositoryContext, schemaLockOf } from "@afora/core/adapters";
 import { PGlite } from "@electric-sql/pglite";
 import { SQL } from "bun";
 import { drizzle as server } from "drizzle-orm/bun-sql";
@@ -555,6 +555,59 @@ for (const [name, open] of Object.entries(stores)) {
 			expect(now.some((each) => each.startsWith(old as string))).toBe(false);
 			await second.migrate({ mode: "apply" });
 			expect(await names()).toEqual(now);
+		});
+
+		it("a searched key that gets another name is searched by it (#662)", async () => {
+			const store = await open();
+			const appWith = (entity: typeof Post, key: string) => {
+				const given = { words: { where: [], search: [key] } } as never;
+				const provider = drizzleProvider({
+					db: store.db,
+					tables: {
+						Note: drizzleTableOf(entity, {
+							dialect: store.dialect,
+							indexes: given,
+						}),
+					},
+					...APPLY,
+				});
+				const Notes = repositoryOf({
+					entity,
+					provider,
+					actions: ["create", "search"],
+					indexes: given,
+				} as never) as unknown as {
+					create(input: object): Promise<unknown>;
+					search(text: string): Promise<{ total: number }>;
+				};
+				const app = applicationOf({
+					name: "notes",
+					entities: { Note: entity },
+					repositories: { Notes: Notes as never },
+				});
+				return { app, Notes };
+			};
+			class Old extends entityOf(
+				blueprintOf((ctx) => ({ title: ctx.string })),
+				{ name: "Note" },
+			) {}
+			class New extends entityOf(
+				blueprintOf((ctx) => ({
+					heading: ctx.string.with({ renamedFrom: "title" }),
+				})),
+				{ name: "Note" },
+			) {}
+			const old = appWith(Old as never, "title");
+			await old.app.migrate({ mode: "apply" });
+			await old.Notes.create({ title: "Pão" });
+			const now = appWith(New as never, "heading");
+			await now.app.migrate({
+				mode: "apply",
+				lock: schemaLockOf(old.app.describe()),
+				destructive: true,
+			});
+			await now.Notes.create({ heading: "outro pao" });
+			expect((await now.Notes.search("pao")).total).toBe(2);
 		});
 
 		it("a file of migrations makes the same search (#662)", async () => {

@@ -412,8 +412,9 @@ function keysOf(useCase: Json): Set<string> {
 	const options = (useCase.options ?? {}) as Json;
 	if (typeof options.as === "string") keys.add(options.as);
 	if (useCase.generic === "login") keys.add("token");
-	if (useCase.generic === "list") {
-		for (const key of ["items", "total", "limit", "offset"]) keys.add(key);
+	if (useCase.generic === "list" || useCase.generic === "search") {
+		for (const key of ["items", "total", "limit", "offset", "excerpts"])
+			keys.add(key);
 	}
 	return keys;
 }

@@ -878,14 +878,18 @@ export function extractSpec(
 					indexes: Object.fromEntries(
 						Object.entries(value.indexes)
 							.filter(([, { origin }]) => origin === undefined)
-							.map(([index, { where, orderBy, startsWith }]) => [
-								index,
-								{
-									where: [...where],
-									...(orderBy === undefined ? {} : { orderBy }),
-									...(startsWith === undefined ? {} : { startsWith }),
-								},
-							]),
+							.map(
+								([index, { where, orderBy, startsWith, search, language }]) => [
+									index,
+									{
+										where: [...where],
+										...(orderBy === undefined ? {} : { orderBy }),
+										...(startsWith === undefined ? {} : { startsWith }),
+										...(search === undefined ? {} : { search: [...search] }),
+										...(language === undefined ? {} : { language }),
+									},
+								],
+							),
 					),
 				}
 			: {}),

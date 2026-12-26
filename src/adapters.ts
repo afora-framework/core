@@ -139,7 +139,7 @@ export {
 } from "./core/repository/query";
 // For providers that search words (`capabilities.search`), which keep and look
 // for those `searchWordsOf` gives.
-export { searchWordsOf } from "./core/repository/search";
+export { SEARCH_LANGUAGES, searchWordsOf } from "./core/repository/search";
 export {
 	type SequenceCounter,
 	sequenceCounterOf,

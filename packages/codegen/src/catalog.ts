@@ -416,6 +416,10 @@ const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 		rule: 'Counts and adds up by group: aggregate({ where?, by?: ["status", { key: "paidAt", every: "day", zone? }, { currency: "total" }], give: { n: "count", revenue: { sum: "total" } } }) gives a row per group (also avg, min, max, countDistinct). Not on dynamodb.',
 	},
 	{
+		action: "search",
+		rule: 'Finds by words, best first: search(text, { where?, limit?, offset?, excerpts? }) gives { items, total, limit, offset, excerpts }. Needs an index { where: [], search: [keys], language? }, as "searchable" gives. Not on dynamodb.',
+	},
+	{
 		action: "findMany",
 		rule: "Queries with { where?, orderBy?, limit?, offset? }. Needs no key.",
 	},
@@ -530,6 +534,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	],
 	get: ["as", "owner"],
 	list: ["owner", "where", "filter", "search", "orderBy", "maxLimit"],
+	search: ["owner", "maxLimit", "excerpts"],
 	update: ["as", "owner", ...GENERIC_HOOKS],
 	delete: ["as", "owner", ...GENERIC_HOOKS],
 	restore: ["as", "owner", ...GENERIC_HOOKS],

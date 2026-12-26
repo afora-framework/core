@@ -1,6 +1,6 @@
 import type { IdValue } from "../../entity/types/id.interface";
 import type { RepositoryQuery } from "./query.interface";
-import type { EntityInstanceOf } from "./repository.interface";
+import type { EntityIdOf, EntityInstanceOf } from "./repository.interface";
 
 /**
  * The language of the texts an index searches, for a store that knows its
@@ -67,14 +67,14 @@ export interface RepositorySearchQuery<Entity = unknown>
  *
  * @experimental
  */
-export interface RepositoryExcerpt {
+export interface RepositoryExcerpt<Id = IdValue> {
 	/** The id of the entity. */
-	readonly id: IdValue;
+	readonly id: Id;
 	/** The key that holds the text. */
 	readonly key: string;
 	readonly text: string;
 	/** Where the words found are in `text`: from `start` up to `end`, as `text.slice(start, end)` takes them. */
-	readonly marks: readonly {
+	readonly marks: {
 		readonly start: number;
 		readonly end: number;
 	}[];
@@ -82,12 +82,12 @@ export interface RepositoryExcerpt {
 
 /** A page of the entities a search finds, those that answer it best first. @experimental */
 export interface RepositorySearchPage<Entity> {
-	readonly items: readonly EntityInstanceOf<Entity>[];
+	readonly items: EntityInstanceOf<Entity>[];
 	readonly total: number;
 	readonly limit: number;
 	readonly offset: number;
 	/** With `excerpts: true`, one for each key of an entity of the page that holds a word searched for as it is written. */
-	readonly excerpts: readonly RepositoryExcerpt[];
+	readonly excerpts: RepositoryExcerpt<EntityIdOf<Entity>>[];
 }
 
 /**

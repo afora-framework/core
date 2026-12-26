@@ -857,6 +857,50 @@ await Cities.findMany({ where: { name: { startsWith: "São", exact: true } } });
 - **Cost.** An index with `startsWith` serves the start of a text (see [Indexes](#indexes)). Nothing serves `contains`, nor `exact` without an index ordered by the key: they read every entity the other conditions leave, so give one that an index serves, such as the tenant.
 - **Providers** list `"startsWith"` and `"contains"` in `capabilities.operators`. `inMemoryProvider` and `@afora/drizzle` serve both. `@afora/dynamodb` serves `startsWith` through an index declared for it, or beside `id` or a unique key, and never `contains`.
 
+## Full-text search
+
+`search` (experimental) finds the entities that hold every word of a text, in any of the keys an index names, those that answer it best first. The formula [`searchable`](formulas.md#searchable) gives the index and a use case with its route; this is what they stand on:
+
+```ts
+import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+
+class Article extends entityOf(
+	blueprintOf((ctx) => ({
+		section: ctx.string,
+		title: ctx.string,
+		body: ctx.optional.string,
+	})),
+) {}
+
+const Articles = repositoryOf({
+	entity: Article,
+	actions: ["create", "search"],
+	indexes: {
+		words: { where: [], search: ["title", "body"], language: "portuguese" },
+	},
+});
+
+const page = await Articles.search("pao de queijo", {
+	where: { section: "food" },
+	limit: 10,
+	excerpts: true,
+});
+page.items; // those with the three words, "Pão de queijo" among them
+page.excerpts; // [{ id, key: "title", text: "Pão de queijo", marks: [{ start: 0, end: 3 }, ...] }]
+```
+
+- **What it reads** is what `findPage` would: `where` with its operators, `limit`, `offset`, `withDeleted` and `withExpired` hold, and so do the [tenant](#tenants), soft deletion and expiry. There is no `orderBy`, no cursor and no `include`.
+- **What a word is.** A run of letters and digits, compared without case and accents, as [`text`](#text) does. Punctuation and symbols only separate words, so nothing in the text is an operator: `"a AND b*"` looks for the words `a`, `and` and `b`. A text may have up to 200 characters; a longer one throws `InvalidRepositoryQuery`, and one without a letter or a digit finds nothing.
+- **What holds on every provider.** An entity that holds every word as written is found, one that lacks a word is not, equal answers come in the order of their ids, and the pages do not overlap while nothing is written. How well an entity answers is the measure of each engine, so the order may differ from one to another.
+- **`language`** is for Postgres: a word is also found by its stem (`runs` finds `running`), and the words too common in the language are left out. SQLite and the memory compare whole words, whatever it says. The languages are those of the type `SearchLanguage`.
+- **Excerpts** are plain text, a part of the value as it is stored, with the positions of the words found, for `text.slice(start, end)`. They are not HTML: escape the text before you put it in a page. They mark words as they were typed, so one found only by its stem has no mark, and gives no excerpt when it is the only one.
+- **What can be searched.** One index with `search` in a repository, with an empty `where` and 1 to 8 keys that hold a text. A sensitive key is refused.
+- **Every write keeps it,** in its own transaction: a change that is rolled back leaves the search as it was.
+- **Rows stored before the index** are not in it. A search that would miss them throws `InvalidRepositoryQuery` until `app.migrate({ mode: "apply" })` has filled them.
+- **Providers** say `capabilities.search`. `inMemoryProvider` reads every row. `@afora/drizzle` has an [index on Postgres and on SQLite](../packages/drizzle/README.md#full-text-search). Another one, as `@afora/dynamodb`, is refused when the repository is declared or, when it is only made as the application starts, by `start`.
+
+In a use case it is a [step](use-cases.md#full-text-search-in-a-step), or the standard [`search`](std-use-cases.md#full-text-search).
+
 ## Aggregate
 
 `aggregate` (experimental) counts and adds up the entities that match, by group, without reading them into the application:

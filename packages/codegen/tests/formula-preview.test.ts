@@ -39,19 +39,22 @@ const ACCESS: Readonly<Record<string, readonly string[]>> = {
 	ownable: [],
 	authenticatable: ["register", "login", "refresh", "logout"],
 	softDeletable: ["restore"],
+	searchable: ["search"],
 };
 const NAMES = Object.keys(StdFormulas.formulas);
 
 const entryOf = (name: string) =>
-	name === "authenticatable"
-		? {
-				use: name,
-				token: {
-					secret: { env: "JWT_SECRET" },
-					refresh: { expiresIn: 3600 },
-				},
-			}
-		: name;
+	name === "searchable"
+		? { use: name, keys: ["title"] }
+		: name === "authenticatable"
+			? {
+					use: name,
+					token: {
+						secret: { env: "JWT_SECRET" },
+						refresh: { expiresIn: 3600 },
+					},
+				}
+			: name;
 
 /** An entity served by a resource, with `formulas`, and `access` for what they give. */
 function specWith(formulas: readonly Any[], access: Any = {}): Any {

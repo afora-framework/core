@@ -41,6 +41,7 @@ import {
 import { CALLING_STEPS, checkCatch, checkRetry } from "./retry";
 import { checkAccess, checkRoute } from "./route";
 import { type Decl, issue, type Scope } from "./scope";
+import { queryAt, searchArgsProblem } from "./search";
 import { checkSecondFactor, countsCodes } from "./second-factor";
 import { sequencesGivenBy } from "./sequence";
 import { checkServiceStep } from "./service-step";
@@ -136,7 +137,7 @@ const COMPARE_KINDS = new Set(
 	ENSURE_KINDS.filter((info) => info.other).map((info) => info.kind),
 );
 const READ_ACTION =
-	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count|aggregate)$/;
+	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count|aggregate|search)$/;
 const QUERY_OPTIONS = [
 	"where",
 	"orderBy",
@@ -160,6 +161,14 @@ const QUERY_ACTION_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	],
 	aggregate: ["where", "withDeleted", "withExpired", "by", "give", "maxGroups"],
 	explain: ["where", "orderBy", "limit", "offset", "withDeleted", "after"],
+	search: [
+		"where",
+		"limit",
+		"offset",
+		"withDeleted",
+		"withExpired",
+		"excerpts",
+	],
 };
 /** Whether what `value` gives is known only when the step runs. */
 const isRef = (value: unknown): boolean =>
@@ -859,6 +868,9 @@ function checkGenericUseCase(
 					}
 				}
 			}
+		}
+		if (key === "excerpts" && typeof value !== "boolean") {
+			invalid(key, '"excerpts" must be true or false.');
 		}
 		if (key === "maxLimit") {
 			if (!Number.isInteger(value) || (value as number) < 1) {
@@ -2002,6 +2014,10 @@ function checkList(
 					fail("unknown_action", `"${action}" is not a read action.`, "find");
 				} else repository(repo, action, "find");
 				checkArgs(step.args);
+				if (action === "search") {
+					const wrong = searchArgsProblem(step.args);
+					if (wrong) fail("invalid_args", wrong, "args");
+				}
 				if (step.include !== undefined) {
 					checkInclude(step, {
 						dependencies: ctx.dependencies,
@@ -2046,7 +2062,8 @@ function checkList(
 							: undefined;
 					const entityKeys =
 						entity?.kind === "entity" ? entityKeysOf(entity) : undefined;
-					if (step.args.length > 1) {
+					const at = queryAt(action);
+					if (step.args.length > at + 1) {
 						issues.push(
 							issue(
 								[...here, "args"],
@@ -2054,20 +2071,20 @@ function checkList(
 								`"${action}" takes at most one query argument, got ${step.args.length}.`,
 							),
 						);
-					} else if (step.args.length === 1) {
-						const query = step.args[0];
+					} else if (step.args.length === at + 1) {
+						const query = step.args[at];
 						if (!isRef(query)) {
 							if (!isObject(query)) {
 								issues.push(
 									issue(
-										[...here, "args", 0],
+										[...here, "args", at],
 										"invalid_args",
 										`"${action}" expects a query object (options: ${queryOptions.join(", ")}).`,
 									),
 								);
 							} else {
 								for (const [key, val] of Object.entries(query)) {
-									const optionPath = [...here, "args", 0, key];
+									const optionPath = [...here, "args", at, key];
 									if (!queryOptions.includes(key)) {
 										if (entityKeys?.includes(key)) {
 											// Direct object: Levenshtein distance in `issue()` would not match a field name to "where".
@@ -2140,7 +2157,11 @@ function checkList(
 												),
 											);
 										}
-									} else if (key === "withDeleted" || key === "withExpired") {
+									} else if (
+										key === "withDeleted" ||
+										key === "withExpired" ||
+										key === "excerpts"
+									) {
 										if (typeof val !== "boolean") {
 											issues.push(
 												issue(

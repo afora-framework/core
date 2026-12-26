@@ -318,7 +318,8 @@ describe("afora_docs: a section, a search, a need (#465)", () => {
 			.entries.map(({ item }) => item.id);
 		expect(lines.map((line) => line.slice(2).split(":")[0])).toEqual(ids);
 		for (const line of lines) expect(line.length).toBeLessThan(80);
-		expect(Math.ceil(cardList().length / 4)).toBeLessThan(400);
+		// Raised from 400 with the card of `searchable` (#662).
+		expect(Math.ceil(cardList().length / 4)).toBeLessThan(410);
 		expect(cardList(libraryAt(join(tmpdir(), "nowhere", "dist")))).toBe("");
 	});
 
