@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `afora_project` shows the streams of an output (#674).
+- `afora_project` shows the streams of an output (#674) and the topics of a live query (#369).
 - `afora_catalog` has the action `search`, the standard use case of that name and the formula `searchable`, and `afora_docs` the card `searchable` (#662).
 
 ## 27.2.0-beta.5 — 2026-12-25

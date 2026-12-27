@@ -1,5 +1,9 @@
 import type { IEventPublisher, PublishedEvent } from "@afora/core";
 import type { PublishedDelivery } from "@afora/core/experimental";
+import { after } from "./timer";
+
+/** How long what follows a hub waits for it to hear the other processes. */
+const READY_MS = 2000;
 
 /**
  * What a hub sends the events of a topic to, as text: a WebSocket of any
@@ -83,4 +87,22 @@ export function wsHub(): WsHub {
 			}
 		},
 	});
+}
+
+/**
+ * Whether `hub` hears the other processes, waiting a little for one that says
+ * so (`redisHub`): what they publish before that is only in the outbox.
+ */
+export async function hears(hub: WsHub): Promise<boolean> {
+	const { ready } = hub as { readonly ready?: () => Promise<void> };
+	if (typeof ready !== "function") return true;
+	let stop = () => {};
+	const late = new Promise<false>((resolve) => {
+		stop = after(READY_MS, () => resolve(false));
+	});
+	const heard = ready.call(hub).then(
+		() => true,
+		() => false,
+	);
+	return Promise.race([heard, late]).finally(stop);
 }

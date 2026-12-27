@@ -14,12 +14,14 @@ import { parametersOfPath } from "../use-case/route";
 import type { RouteDeclaration } from "../use-case/types/route.interface";
 import type { AnyExceptionClass } from "../use-case/use-case";
 import { ContractCallFailed, InvalidClientDeclaration } from "./exceptions";
+import { answersOf } from "./live";
 import type {
 	ClientOf,
 	ContractProblem,
 	Transport,
 	TransportRequest,
 } from "./types/client.interface";
+import type { LiveLink } from "./types/live.interface";
 
 const ACCEPT = "application/json, application/problem+json";
 
@@ -89,7 +91,16 @@ export function clientOf<
 	>,
 >(
 	contracts: Contracts,
-	options: { readonly transport: Transport },
+	options: {
+		readonly transport: Transport;
+		/**
+		 * How the client hears that an answer changed, for contracts with
+		 * `live`: `eventStreamLink` or `webSocketLink` of `@afora/ws/client`.
+		 *
+		 * @experimental
+		 */
+		readonly live?: LiveLink;
+	},
 ): ClientOf<Contracts> {
 	const invalid = (reason: string): never => {
 		throw new InvalidClientDeclaration({
@@ -111,6 +122,12 @@ export function clientOf<
 			"Expected options.transport to be a transport, such as fetchTransport({ baseUrl }).",
 		);
 	}
+	const link = options.live;
+	if (link !== undefined && typeof link?.follow !== "function") {
+		invalid(
+			"Expected options.live to be a link, such as eventStreamLink({ path }) of @afora/ws/client.",
+		);
+	}
 	const client: Record<
 		string,
 		(input?: unknown, options?: CallOptions) => Promise<unknown>
@@ -125,9 +142,71 @@ export function clientOf<
 				`The contract ${contract.name} has no route path: a client calls a use case at the path its route declares.`,
 			);
 		}
-		client[key] = callOf(contract, transport as Transport);
+		const call = callOf(contract, transport as Transport);
+		client[key] =
+			(contract as AnyContract).live === undefined
+				? call
+				: Object.assign(call, {
+						live: liveCallOf(contract, call, transport as Transport, link),
+					});
 	}
 	return Object.freeze(client) as ClientOf<Contracts>;
+}
+
+/** The answers of `contract`, read with `call` each time `link` says so. */
+function liveCallOf(
+	contract: AnyContract,
+	call: ReturnType<typeof callOf>,
+	transport: Transport,
+	link: LiveLink | undefined,
+) {
+	return (input: unknown = {}, options: CallOptions = {}) => {
+		if (link === undefined) {
+			throw new InvalidClientDeclaration({
+				source: contract.name,
+				details: {
+					reason: `${contract.name} is followed over a link: give clientOf the option live, such as eventStreamLink({ path }) of @afora/ws/client.`,
+				},
+			});
+		}
+		(contract.blueprint as AnyBlueprint).parse(input);
+		return answersOf({
+			link,
+			transport,
+			contract: contract.name,
+			input,
+			signal: options?.signal,
+			read: (signal) => call(input, { signal }),
+			refusedBy: (problem) =>
+				errorOf(contract, problem as ContractProblem, undefined),
+			failedBy: (cause) =>
+				new ContractCallFailed({ source: contract.name, details: {}, cause }),
+			mayPass: (error) => {
+				if (!(error instanceof ContractCallFailed)) return false;
+				const { status } = error.details as { readonly status?: number };
+				return status === undefined || status >= 500 || status === 429;
+			},
+		});
+	};
+}
+
+/** What a call raises for the `problem` a server answered with. */
+function errorOf(
+	contract: AnyContract,
+	problem: ContractProblem | undefined,
+	status: number | undefined = problem?.status,
+): Exception {
+	const declared = declaredErrorOf(contract, problem);
+	if (declared !== undefined && problem !== undefined) {
+		return raisedOf(declared, contract.name, problem);
+	}
+	return new ContractCallFailed({
+		source: contract.name,
+		details: {
+			...(status === undefined ? {} : { status }),
+			...(problem === undefined ? {} : { problem }),
+		},
+	});
 }
 
 /** The function that calls `contract` through `transport`. */
@@ -251,17 +330,7 @@ function callOf(
 			return expected.parse(value);
 		}
 		const problem = await problemOf(response);
-		const declared = declaredErrorOf(contract, problem);
-		if (declared !== undefined && problem !== undefined) {
-			throw raisedOf(declared, contract.name, problem);
-		}
-		throw new ContractCallFailed({
-			source: contract.name,
-			details:
-				problem === undefined
-					? { status: answered }
-					: { status: answered, problem },
-		});
+		throw errorOf(contract, problem, answered);
 	};
 }
 

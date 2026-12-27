@@ -61,6 +61,12 @@ export type {
 	SliceMask,
 	ValueMask,
 } from "./core/blueprint/types/slice.interface";
+// promote when: an application has followed live queries in production, over
+// both links of `@afora/ws/client` (#369).
+export type {
+	LiveLink,
+	LiveLinkRequest,
+} from "./core/client/types/live.interface";
 // promote when: with `outboxEvents`, what the `inTransaction` of a policy
 // made by `eventPolicyOf` gets.
 export type { CommandTransactionInfo } from "./core/command/types/command.interface";
@@ -193,6 +199,7 @@ export {
 export type {
 	StageStream,
 	StreamCaller,
+	StreamOperation,
 	StreamRequest,
 } from "./core/output/types/stream.interface";
 // promote when: the use cases of a team are promoted, once a second application
@@ -218,6 +225,8 @@ export {
 	EmailLinkNotSent,
 	EmailNotVerified,
 } from "./core/use-case/exceptions";
+// promote when: with `LiveLink`.
+export { liveTopicsOf } from "./core/use-case/live";
 // promote when: a package (codegen, mcp) reads the origin of a use case class
 // instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";
@@ -244,6 +253,8 @@ export type {
 	UseCaseLimit,
 	UseCaseLimitKey,
 } from "./core/use-case/types/limits.interface";
+// promote when: with `LiveLink`.
+export type { LiveDeclaration } from "./core/use-case/types/live.interface";
 // promote when: with `useCaseOriginOf`, the type of what it gives.
 export type { UseCaseOriginInfo } from "./core/use-case/types/plugin.interface";
 // promote when: the use cases of the email link are promoted, with the option

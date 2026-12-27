@@ -9,7 +9,12 @@ import {
 import { deriveViewOf } from "./derive-view";
 import { payloadsViewOf } from "./payloads-view";
 import { sequencesViewOf } from "./sequence-view";
-import { type StreamView, streamsViewOf } from "./streams-view";
+import {
+	type LiveView,
+	liveViewOf,
+	type StreamView,
+	streamsViewOf,
+} from "./streams-view";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
@@ -24,6 +29,7 @@ interface UseCaseFacts {
 	readonly access?: Json;
 	readonly idempotent?: true;
 	readonly limits?: readonly unknown[];
+	readonly live?: LiveView;
 	readonly input?: readonly string[];
 	readonly ids?: UseCaseIds;
 	/** Hand-written, depends on no repository, use case or service, and on an environment. */
@@ -189,6 +195,7 @@ export interface ProjectView {
 		readonly access?: Json;
 		readonly idempotent?: true;
 		readonly limits?: readonly unknown[];
+		readonly live?: LiveView;
 	}[];
 	readonly outputs: readonly {
 		readonly name: string;
@@ -440,6 +447,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				...(known?.access ? { access: known.access } : {}),
 				...(known?.idempotent ? { idempotent: true as const } : {}),
 				...(known?.limits ? { limits: known.limits } : {}),
+				...liveViewOf(known),
 			});
 		}
 	}
@@ -659,6 +667,7 @@ export function projectViewOfSpec(
 			...(isObject(value.access) ? { access: value.access } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
+			...liveViewOf(value),
 			...(fields ? { input: fields } : {}),
 			ids: useCaseIdsOf(spec, name),
 		};
@@ -686,6 +695,7 @@ export function projectViewOfSpec(
 						...(Array.isArray(useCase.limits)
 							? { limits: useCase.limits }
 							: {}),
+						...liveViewOf(useCase),
 						ids: useCaseIdsOf(spec, useCase),
 					};
 				}
@@ -911,6 +921,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...(isObject(value.access) ? { access: value.access } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
+			...liveViewOf(value),
 			...(isObject(value.input) ? { input: Object.keys(value.input) } : {}),
 			ids: describedUseCaseIdsOf(source, value),
 		};
@@ -1127,7 +1138,10 @@ export function projectDifferences(
 			"access",
 			"idempotent",
 			"limits",
+			"live",
 		] as const) {
+			// Topics an application derives are not in its file.
+			if (key === "live" && inApp.live?.derived) continue;
 			if (canonical(inApp[key]) !== canonical(inFile[key])) {
 				differences.push(
 					`The ${key} of "${inApp.id}" is ${shown(inApp[key])} in the application and ${shown(inFile[key])} in afora.json.`,

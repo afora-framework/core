@@ -729,6 +729,7 @@ const REPEATED_OPTIONS = [
 	"tags",
 	"deprecated",
 	"idempotent",
+	"live",
 ];
 /** Those that restrict while they are there. */
 const RESTRICTIONS = ["owner", "verified", "attempts", "sessions", "team"];
@@ -869,10 +870,11 @@ const COMPARED = [
 	"responseList",
 ];
 /**
- * Keys that cannot open anything: what describes, and the errors it may throw.
+ * Keys that cannot open anything: what describes, the errors it may throw,
+ * and the topics after which a caller asks again.
  * `response` is compared by what it shows.
  */
-const PLAIN = ["description", "tags", "deprecated", "errors"];
+const PLAIN = ["description", "tags", "deprecated", "errors", "live"];
 
 /** Whether `after` is `before` with keys removed, at any depth. */
 const onlyRemoved = (before: unknown, after: unknown): boolean =>

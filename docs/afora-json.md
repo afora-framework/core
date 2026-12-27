@@ -60,19 +60,26 @@ What the declarations already say does not have to be written again. `check`, `g
 		}
 	},
 	"outputs": {
-		"Api": { "pipe": [{ "sink": "openapi", "options": { "info": { "title": "Blog", "version": "1.0.0" } } }] }
+		"Api": {
+			"pipe": [
+				{
+					"sink": "openapi",
+					"options": { "info": { "title": "Blog", "version": "1.0.0" } }
+				}
+			]
+		}
 	}
 }
 ```
 
-| Left out | Derived from | In the example |
-| --- | --- | --- |
-| `relations` of a repository | The entities its entity holds, when each has exactly one repository | `Posts`: `["Authors"]` |
-| `actions` of a repository | The standard use cases and the steps that use it, the repositories that name it in `relations` or `parents`, and the `auth.check` and `auth.apiKey` of a sink | `Authors`: `["findById", "create"]`; `Posts`: `["findById"]` |
-| A dependency on a service | The `service` steps that name it, when `dependencies` has no such name | None |
-| `commands` of an output | The use cases of the spec that no command holds, grouped by entity | `AuthorCommands.addAuthor`, `PostCommands.getPost` |
-| `transaction` of a command derived this way | A use case that checks a value it read and then writes, itself or through a `call`, on one provider known to isolate | None needed |
-| An exception in the `statuses` of an output | The `status` (400 to 599) of the exception | `PostNotFound`: 404 |
+| Left out                                    | Derived from                                                                                                                                                  | In the example                                               |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `relations` of a repository                 | The entities its entity holds, when each has exactly one repository                                                                                           | `Posts`: `["Authors"]`                                       |
+| `actions` of a repository                   | The standard use cases and the steps that use it, the repositories that name it in `relations` or `parents`, and the `auth.check` and `auth.apiKey` of a sink | `Authors`: `["findById", "create"]`; `Posts`: `["findById"]` |
+| A dependency on a service                   | The `service` steps that name it, when `dependencies` has no such name                                                                                        | None                                                         |
+| `commands` of an output                     | The use cases of the spec that no command holds, grouped by entity                                                                                            | `AuthorCommands.addAuthor`, `PostCommands.getPost`           |
+| `transaction` of a command derived this way | A use case that checks a value it read and then writes, itself or through a `call`, on one provider known to isolate                                          | None needed                                                  |
+| An exception in the `statuses` of an output | The `status` (400 to 599) of the exception                                                                                                                    | `PostNotFound`: 404                                          |
 
 - **What you write wins.** A value in the file is never changed or completed: a repository with `actions` has those and no others. Only a dependency on a service is added to the `dependencies` you write. A spec that was valid in 27.1 derives nothing and generates the same code.
 - **An output with no `commands` serves every use case of the spec that no command holds,** except one that others call, or that a job runs by its name, and that has no `route`. It serves nothing else: not a command the spec declares, and not a use case of a spec it extends. To choose what is served, list `commands`: such an output serves only those, and nothing is derived for it, so every use case to serve goes in a command it lists (`use_case_not_served` notes one that is in none). So removing a declared command may publish the use cases it held.
@@ -426,7 +433,11 @@ A use case of the same spec can name `Deliveries` in its `dependencies`, for its
 			"queue": "emails",
 			"maxAttempts": 5,
 			"lease": { "minutes": 2 },
-			"backoff": { "first": { "seconds": 30 }, "factor": 2, "max": { "hours": 1 } },
+			"backoff": {
+				"first": { "seconds": 30 },
+				"factor": 2,
+				"max": { "hours": 1 }
+			},
 			"context": { "actor": "system" }
 		}
 	}
@@ -438,7 +449,12 @@ A use case of the same spec can name `Deliveries` in its `dependencies`, for its
 A step stores a job by its name, with a `delay` or a date (`at`) and a `key` that keeps it from being stored twice. `as` binds `{ id, stored }`:
 
 ```json
-{ "enqueue": "sendReceipt", "input": { "orderId": "$input.orderId" }, "delay": { "minutes": 5 }, "key": "$input.orderId" }
+{
+	"enqueue": "sendReceipt",
+	"input": { "orderId": "$input.orderId" },
+	"delay": { "minutes": 5 },
+	"key": "$input.orderId"
+}
 ```
 
 In a command with `"transaction": true` the job is stored in the transaction of the call, so the repositories of the command need the provider of `delivery` (`invalid_delivery`).
@@ -454,7 +470,11 @@ When an output leaves `commands` out, a use case that a job runs by its name is 
 ```json
 {
 	"schedules": {
-		"nightly": { "job": "cleanup", "cron": "0 3 * * *", "input": { "days": 30 } },
+		"nightly": {
+			"job": "cleanup",
+			"cron": "0 3 * * *",
+			"input": { "days": 30 }
+		},
 		"poll": { "job": "sync", "every": { "minutes": 5 } }
 	}
 }
@@ -474,7 +494,10 @@ When an output leaves `commands` out, a use case that a job runs by its name is 
 			"members": "Members",
 			"accounts": "Users",
 			"context": "workspaceId",
-			"roles": { "owner": ["entries:read", "members:manage"], "reader": ["entries:read"] },
+			"roles": {
+				"owner": ["entries:read", "members:manage"],
+				"reader": ["entries:read"]
+			},
 			"owner": "owner",
 			"manage": "members:manage",
 			"keys": "WorkspaceKeys"
@@ -579,10 +602,10 @@ The dependency does not have to be written: a step that names `search`, in a use
 
 What `check` can verify depends on what the spec knows of the service:
 
-| The service | `check` verifies |
-| --- | --- |
-| Any | That it is one, and that the method has a valid name |
-| `{ "use": ... }`, and its catalog entry has `methods` | Also that the method exists (`unknown_method`) and takes that many `args` (`invalid_args`) |
+| The service                                                                                   | `check` verifies                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Any                                                                                           | That it is one, and that the method has a valid name                                                                                                                  |
+| `{ "use": ... }`, and its catalog entry has `methods`                                         | Also that the method exists (`unknown_method`) and takes that many `args` (`invalid_args`)                                                                            |
 | `{ "import": ... }`, a remote, an entry without `methods`, or one inherited through `extends` | No more: a spec does not read code. The TypeScript compiler checks the method, its `args` and their types in the generated file, where the use case has `strictSteps` |
 
 What a transaction does not cover, and when to call a service, is in [A call to a service](use-cases.md#a-call-to-a-service).
@@ -652,14 +675,14 @@ The generated files and the pin are committed and reviewed like any generated co
 
 **Not done, by decision.** Nothing is downloaded as TypeScript or JavaScript, nothing is passed to `import()`, `eval` or `new Function`, and nothing of the document is compiled: it is JSON validated against [`afora.schema.json`](../packages/codegen/afora.schema.json). A remote has no `import`. A remote document is refused with `remote_code`, and nothing is written, when it has `import`, `run`, `fn`, `use`, `handler`, `steps`, `implementation` or `extends` where the spec gives it that meaning (a key of a declaration, of a service, of a step...), never as a name the author chose: the key of a field, the tag of a variant (`of`), a dependency, an exception of `statuses`, and never inside data (`default`, `options`, `with`, a `route`). A variant tagged `run` or a field named `import` is data; the options of a standard use case are data too, but for its hooks `before` and `after`, which name code and are refused. A test reads the source of the fetch path to keep it free of `import(`, `eval` and `new Function`.
 
-| Issue                | When                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Issue                | When                                                                                                                                               |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `invalid_remote_url` | `spec` or `baseUrl` is not `https:` (or `http:` to the machine itself), holds credentials, or is a file that leaves the project or is not `.json`. |
-| `remote_credential`  | A header given as text instead of `{ "env": "NAME" }`.                                                                               |
-| `remote_code`        | The document holds or names code (`import`, `run`, `steps`...), or the remote has an `import`.                                       |
-| `remote_unpinned`    | `check`, `generate --check` or `afora_generate` finds no pin, or none for this remote.                                               |
-| `remote_pin`         | The pin is of another `spec`, its hash does not match its document, or it pins a remote the spec no longer names.                    |
-| `invalid_remote`     | A remote, its `baseUrl`, `headers` or a header is not of the shapes above.                                                           |
+| `remote_credential`  | A header given as text instead of `{ "env": "NAME" }`.                                                                                             |
+| `remote_code`        | The document holds or names code (`import`, `run`, `steps`...), or the remote has an `import`.                                                     |
+| `remote_unpinned`    | `check`, `generate --check` or `afora_generate` finds no pin, or none for this remote.                                                             |
+| `remote_pin`         | The pin is of another `spec`, its hash does not match its document, or it pins a remote the spec no longer names.                                  |
+| `invalid_remote`     | A remote, its `baseUrl`, `headers` or a header is not of the shapes above.                                                                         |
 
 A fetch that fails, an answer over `--max-bytes`, one that comes compressed though it was asked for without encoding, one past `--timeout`, not a 2xx, or a redirect to another origin (another host, `http:` from `https:`, `file:`) exits `1` and writes nothing: no file and no pin.
 
@@ -901,9 +924,7 @@ In steps an owner check is `ensure equals` of the stored owner and `$context.use
 			"dependencies": {
 				"events": "Events"
 			},
-			"errors": [
-				"EventNotFound"
-			],
+			"errors": ["EventNotFound"],
 			"access": {
 				"context": {
 					"userId": "subject"
@@ -913,9 +934,7 @@ In steps an owner check is `ensure equals` of the stored owner and `$context.use
 				"steps": [
 					{
 						"find": "events.findById",
-						"args": [
-							"$input.id"
-						],
+						"args": ["$input.id"],
 						"as": "event"
 					},
 					{
@@ -964,7 +983,13 @@ A `find` step takes `include`, experimental: the children to load with each enti
 		},
 		"as": "project"
 	},
-	{ "return": { "name": "$project.entity.name", "languages": "$project.languages", "versions": "$project.versions" } }
+	{
+		"return": {
+			"name": "$project.entity.name",
+			"languages": "$project.languages",
+			"versions": "$project.versions"
+		}
+	}
 ]
 ```
 
@@ -977,7 +1002,10 @@ A `find` step takes `include`, experimental: the children to load with each enti
 ```json afora:partial
 {
 	"views": {
-		"AuthorView": { "of": "Author", "fields": { "id": "$.id", "name": "$.name" } },
+		"AuthorView": {
+			"of": "Author",
+			"fields": { "id": "$.id", "name": "$.name" }
+		},
 		"PostView": {
 			"of": "Post",
 			"fields": {
@@ -1079,7 +1107,15 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 `ensure` also takes an expression (experimental), for a condition made of several, a list or a default:
 
 ```json
-{ "ensure": { "or": [{ "eq": ["$post.ownerId", "$context.userId"] }, { "in": ["$context.role", ["admin", "editor"]] }] }, "error": "NotAllowed" }
+{
+	"ensure": {
+		"or": [
+			{ "eq": ["$post.ownerId", "$context.userId"] },
+			{ "in": ["$context.role", ["admin", "editor"]] }
+		]
+	},
+	"error": "NotAllowed"
+}
 ```
 
 The operators and what they give are in [Expressions](use-cases.md#expressions). `check` reports a wrong operator (`invalid_expression`) and a reference to what is not there at their place in the tree (`useCases.Edit.implementation.steps.2.ensure.or.0.eq.1`).
@@ -1089,7 +1125,13 @@ A value takes an expression inside `expr`, and `$now` is the time of the call (e
 ```json
 [
 	{ "change": "$key", "key": "revokedAt", "value": "$now", "as": "revoked" },
-	{ "find": "members.findById", "args": [{ "expr": { "concat": ["$context.workspaceId", ":", "$context.userId"] } }], "as": "member" }
+	{
+		"find": "members.findById",
+		"args": [
+			{ "expr": { "concat": ["$context.workspaceId", ":", "$context.userId"] } }
+		],
+		"as": "member"
+	}
 ]
 ```
 
@@ -1099,8 +1141,19 @@ A value takes an expression inside `expr`, and `$now` is the time of the call (e
 
 ```json
 [
-	{ "increment": "counters", "id": "$input.counterId", "by": { "used": 1 }, "create": { "metric": "$input.metric" }, "as": "counter" },
-	{ "ensure": "atMost", "value": "$counter.used", "other": "$plan.limit", "error": "QuotaSpent" }
+	{
+		"increment": "counters",
+		"id": "$input.counterId",
+		"by": { "used": 1 },
+		"create": { "metric": "$input.metric" },
+		"as": "counter"
+	},
+	{
+		"ensure": "atMost",
+		"value": "$counter.used",
+		"other": "$plan.limit",
+		"error": "QuotaSpent"
+	}
 ]
 ```
 
@@ -1110,7 +1163,10 @@ A step can also have a condition, and a list can be chosen by a value (experimen
 
 ```json
 [
-	{ "when": { "eq": ["$post.status", "published"] }, "return": { "post": "$post" } },
+	{
+		"when": { "eq": ["$post.status", "published"] },
+		"return": { "post": "$post" }
+	},
 	{
 		"cases": "$input.title",
 		"present": [{ "change": "$post", "key": "title", "value": "$input.title" }]
@@ -1169,14 +1225,19 @@ A step that calls something takes `catch` and `retry` (experimental):
 
 ```json
 {
-	"try": [{ "call": "charge", "input": { "order": "$input.id" }, "as": "charged" }],
+	"try": [
+		{ "call": "charge", "input": { "order": "$input.id" }, "as": "charged" }
+	],
 	"catch": [
 		{ "on": ["CardRefused"], "steps": [{ "return": { "status": "refused" } }] },
 		{
 			"when": { "gte": ["$delivery.attempt", 5] },
 			"as": "error",
 			"steps": [
-				{ "call": "fail", "input": { "id": "$input.id", "reason": "$error.name" } },
+				{
+					"call": "fail",
+					"input": { "id": "$input.id", "reason": "$error.name" }
+				},
 				{ "return": { "status": "failed" } }
 			]
 		}
@@ -1210,17 +1271,12 @@ A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transact
 				"events": "Events",
 				"tickets": "Tickets"
 			},
-			"errors": [
-				"EventNotFound",
-				"EventSoldOut"
-			],
+			"errors": ["EventNotFound", "EventSoldOut"],
 			"implementation": {
 				"steps": [
 					{
 						"find": "events.findById",
-						"args": [
-							"$input.eventId"
-						],
+						"args": ["$input.eventId"],
 						"as": "event"
 					},
 					{
@@ -1275,15 +1331,15 @@ A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transact
 
 `check` knows the type of what each step binds, from the same declarations the code is generated from, so a wrong value is told in the spec and not by the type check of the generated code:
 
-| Step                              | What its `as` holds                                                                                                  |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `find`                            | what the action gives: the entity or nothing for `findById` and `findBy<Key>`, a list for `findMany`, a page for `findPage`, a number for `count`, a list of rows for `aggregate`; with `include`, the entity and its children |
-| `build`, `change`                 | the record or entity                                                                                                 |
-| `create`, `update`, `patch`, ...  | the entity, as stored; for `patch`, or nothing                                                                       |
-| `patchMany`, `incrementMany`, `deleteMany` | `{ count }`: how many rows it wrote                                                                                  |
-| `call`                            | the response of the use case it calls, when that is written in the spec and not standard                             |
-| `run`                             | its `returns`                                                                                                        |
-| `each`                            | the list of what `collect` references                                                                                |
+| Step                                       | What its `as` holds                                                                                                                                                                                                            |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `find`                                     | what the action gives: the entity or nothing for `findById` and `findBy<Key>`, a list for `findMany`, a page for `findPage`, a number for `count`, a list of rows for `aggregate`; with `include`, the entity and its children |
+| `build`, `change`                          | the record or entity                                                                                                                                                                                                           |
+| `create`, `update`, `patch`, ...           | the entity, as stored; for `patch`, or nothing                                                                                                                                                                                 |
+| `patchMany`, `incrementMany`, `deleteMany` | `{ count }`: how many rows it wrote                                                                                                                                                                                            |
+| `call`                                     | the response of the use case it calls, when that is written in the spec and not standard                                                                                                                                       |
+| `run`                                      | its `returns`                                                                                                                                                                                                                  |
+| `each`                                     | the list of what `collect` references                                                                                                                                                                                          |
 
 It then reports, with the place in the step:
 
@@ -1421,7 +1477,7 @@ The generated `use-cases.ts` imports `Reserve` from `../handlers/reserve` for it
 
 A class usually extends the generated `<Name>Base`, and then it declares what the spec does. A class that does not, such as one a plugin of a package makes (`plugin.make(...)`), repeats the declaration by hand. The generated `application.ts` compares the two as it loads, before `applicationOf`, so an application whose code serves another thing than its spec says does not start:
 
-- **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent` and `limits`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
+- **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent`, `limits` and `live`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
 - **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
 - **Any other class is compared by what it means.** The order of keys, scopes, errors and limits, the unit of a window, a default that is written out, the name of a property and its documentation make no difference. The constraints and the options of a property do (`"hosts": "public"`), and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
 - **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
@@ -1573,8 +1629,12 @@ The validator checks that the use case exists (`unknown_generic`), that the repo
 		"Health": { "generic": "health" },
 		"Ready": { "generic": "ready", "options": { "timeoutMs": 1000 } }
 	},
-	"commands": { "Probes": { "useCases": { "health": "Health", "ready": "Ready" } } },
-	"outputs": { "ProbeApi": { "commands": ["Probes"], "pipe": [{ "sink": "hono" }] } }
+	"commands": {
+		"Probes": { "useCases": { "health": "Health", "ready": "Ready" } }
+	},
+	"outputs": {
+		"ProbeApi": { "commands": ["Probes"], "pipe": [{ "sink": "hono" }] }
+	}
 }
 ```
 
@@ -1810,6 +1870,29 @@ A use case that reads with `get`, sets cookies, takes a sensitive value or gives
 ```
 
 For a use case written in the spec, the keys of `per` are checked against its input and the context of the commands that have it, or its own; for a standard one, the shape is, and that no key is sensitive, and the generated code checks the rest when it loads (`invalid_limits`). Where the counts live is not in the file: it is `configure({ counter })`.
+
+### Live queries
+
+`"live"` beside `access` names the topics after whose events a client that follows a query reads it again (experimental, see [Live queries](real-time.md#8-live-queries)):
+
+```json afora:partial
+{
+	"useCases": {
+		"TasksOfProject": {
+			"generic": "list",
+			"repository": "Tasks",
+			"options": { "where": ["projectId"] },
+			"route": { "method": "get", "path": "/projects/{projectId}/tasks" },
+			"access": {},
+			"live": { "topics": ["projects/{input.projectId}"] }
+		}
+	}
+}
+```
+
+- **A `list` or a `get` needs none** when the commands publish the events of its entity: an output with `"live": true` on its `sse` or `websocket` stage works the topics out. They are not in the file, and extraction does not write them.
+- **`invalid_live`** is a topic that no command publishes to with `publishEvents` or `outboxEvents`, a `{input.<key>}` that is not a required scalar key of the input, and a use case that cannot be followed: a route other than `get`, a sensitive input, or `idempotent`. A command whose events go through code may publish to any topic, so the first is then not checked.
+- **`afora client`** gives the generated `client` the option `live` when a contract has it.
 
 ## Catalogs: providers, stages, event policies and services
 

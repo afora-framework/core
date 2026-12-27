@@ -240,7 +240,64 @@ What is sent again is the event as the outbox stored it, not what the hub made o
 
 The options are in the [package README](../packages/ws/README.md#server-sent-events).
 
-## 8. Testing it
+## 8. Live queries
+
+A topic says that something happened. A page that shows a list wants the list. A live query (experimental) is a `list`, a `get` or a use case of your own that a client follows: it gets the answer, and the answer again each time it changes. Ask for it on a stage, `live: true`:
+
+<!-- docs:code skip: a fragment of a pipe; the cases of packages/ws/tests/live.test.ts run it -->
+```ts
+pipe: [
+	sse({ path: "/events", topics: [], publisher: "realtime", live: true }),
+	hono({ auth: { jwt: { secret: { env: "JWT_SECRET" } } } }),
+],
+// or, over a socket: websocket({ live: true })
+```
+
+**Which topics.** A standard `list` or `get` follows the topics that the commands publish the events of its entity to, with `publishEvents` or `outboxEvents`. A `list` cannot follow a topic with `{id}`, since it does not know the ids to come: publish to `tasks` too, or instead. Nothing is added to an application no output of which has `live`, or whose commands publish nothing. Any other use case that reads declares its own, and so does a `list` or `get` that needs others:
+
+<!-- docs:code skip: a setting of useCaseOf -->
+```ts
+live: { topics: ["tasks", "projects/{input.projectId}"] },
+```
+
+`{input.<key>}` is a required, scalar key of the input. The use case has a `get` route, or none, and its input holds nothing sensitive, as a stream has it in its URL. In an [`afora.json`](afora-json.md#live-queries), a topic that no command publishes to is an issue. `app.describe()`, the [contracts](outputs.md#serving-the-contracts) a server serves and `extractSpec` have the topics; `describe()` marks those it worked out with `derived: true`.
+
+**The client.** A contract with `live` has a second function, `live`, once `clientOf` is given a link:
+
+<!-- docs:code skip: client code, with the contracts of an application -->
+```ts
+import { clientOf, fetchTransport } from "@afora/core/client";
+import { eventStreamLink } from "@afora/ws/client";
+
+const api = clientOf(contracts, {
+	transport: fetchTransport({ baseUrl: "https://api.example.com" }),
+	live: eventStreamLink({ path: "/events" }),
+});
+
+const stop = new AbortController();
+for await (const { items } of api.ListTasks.live({}, { signal: stop.signal })) {
+	show(items); // at once, and after each change
+}
+```
+
+Each answer is read by the normal call, so it is always one the caller could have asked for. After a lost connection the client connects and reads again, so nothing has to be sent twice. Abort the `signal` to stop while it waits for a change; `break` stops it between two answers. A query the server refuses rejects as its call does. `webSocketLink({ connect: () => new WebSocket(url) })` follows over a socket instead. Each query followed with `eventStreamLink` is a stream, and counts in `maxStreamsPerCaller`.
+
+**What a client may learn.** A signal carries no row and no event. After an event, the server calls the query as that client, with its `access`, `owner`, tenant, `where` and team, and sends the signal only when the answer is another one. So:
+
+- a change to a row the caller may not read sends nothing;
+- a row that stops matching is one signal, as it leaves the answer, and none after;
+- a caller who loses access gets no more signals, and the query ends;
+- a query is followed even when its topic is not in `topics`, as the caller never sees the topic's events.
+
+One case skips that read: when the caller may follow every topic of the query themselves (`topics`, then `authorize`) and the query has no context. They could see each event anyway, so the signal goes at once, even if the answer is the same. A query with a context, such as a tenant or an owner, is always read.
+
+An answer that differs at each call, such as one with the current time, sends a signal at each event. Leave that out of a live query.
+
+**What it costs.** One read for each client that follows, after an event, and no more than one each second for each query: the events that come meanwhile share the next read (`live: { everyMs: 1000 }`). At most 10 are read at once in each process, and the others wait (`maxReads: 10`). Between two events, each is read once a minute (`checkSeconds` of `sse`) to notice access that was lost. An event of one tenant makes the server read the queries of the others on the same topic too, though they are sent nothing. For many tenants or very busy topics, give the query a narrower topic. A read counts in the [`limits`](auth.md#limiting-calls) of the use case.
+
+**With several processes,** use `redisHub` and `outboxEvents`: the signal follows the commit, in every process. An event that is lost is found by the read of each minute.
+
+## 9. Testing it
 
 `endpoint.handle(message, { values })` answers one message with no connection, so a test calls operations without a socket. Subscriptions need a session: give `endpoint.session` an object with a `send` method and read what it received.
 

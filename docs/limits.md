@@ -55,6 +55,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **`wsHub()` reaches the sockets of one process.** For several, use `redisHub` of `@afora/ws/redis` (experimental). See [More than one process](real-time.md#6-more-than-one-process).
 - **What a process misses while Redis is away is not sent to it later,** and events of two processes have no order between them. Send what must arrive through the [outbox](recipes/outbox.md). See [More than one process](real-time.md#6-more-than-one-process).
 - **A stream of `sse` resumes only from an outbox,** and may repeat an event; without one, it starts with `reset` and the client reads the state again. It counts its limits in each process, opens no span, is not in the document of `contracts`, and does not run on `@afora/lambda`. See [Server-sent events](real-time.md#7-without-a-websocket-server-sent-events).
+- **A live query is read again for each client that follows it,** at most once a second each and 10 at once in a process, and the client then reads the answer whole: no part of it is sent. A `list` does not follow a topic with `{id}`. See [Live queries](real-time.md#8-live-queries).
 
 ## Access and accounts
 

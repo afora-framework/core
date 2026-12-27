@@ -607,6 +607,9 @@ export function contractsDocumentFrom(
 			...(operation.deprecated ? { deprecated: true } : {}),
 			...(operation.idempotent ? { idempotent: true } : {}),
 			...(operation.versioned ? { versioned: true } : {}),
+			...(operation.live === undefined
+				? {}
+				: { live: { topics: [...operation.live.topics] } }),
 			route: routeOf(route),
 			input: {
 				fields: writer.fields(

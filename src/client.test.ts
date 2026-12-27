@@ -35,6 +35,8 @@ const LEAVES: Record<string, string> = {
 		"the check of the route of a contract, which reads the input and the response",
 	"core/use-case/idempotent.ts":
 		"the check of the `idempotent` of a contract, which reads its route",
+	"core/use-case/live.ts":
+		"the check of the `live` of a contract, which reads its input and its route",
 	"core/record/json-blueprint.ts":
 		"recordJsonOf, which reads a record class and builds a blueprint",
 	"core/record/exceptions.ts": "the exception of recordJsonOf",

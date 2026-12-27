@@ -419,7 +419,7 @@ function canonicalGenericOptions(options: Json): Json {
 }
 
 /**
- * The `route`, `access`, `idempotent` and `limits` of a use case as `useCaseOf` keeps them: the
+ * The `route`, `access`, `idempotent`, `limits` and `live` of a use case as `useCaseOf` keeps them: the
  * method and the header names in lower case, the keys in one order, and no
  * `public: false` nor `idempotent: false`.
  */
@@ -470,6 +470,7 @@ function canonicalRouting(value: Json): Json {
 		out.idempotent = value.idempotent;
 	}
 	if (value.limits !== undefined) out.limits = canonicalLimits(value.limits);
+	if (value.live !== undefined) out.live = value.live;
 	if (value.versioned !== undefined && value.versioned !== false) {
 		out.versioned = value.versioned;
 	}

@@ -1,6 +1,7 @@
 import {
 	blueprintOf,
 	InvalidOutputStage,
+	type OutputStatuses,
 	type Principal,
 	transformOf,
 } from "@afora/core";
@@ -18,8 +19,16 @@ import {
 	SseStreamsFull,
 	WsTopicForbidden,
 } from "./exceptions";
-import type { WsHub, WsSocket } from "./hub";
+import { hears, type WsHub, type WsSocket } from "./hub";
+import {
+	isTold,
+	type LiveOptions,
+	liveProblem,
+	liveQueriesOf,
+	topicsFor,
+} from "./live";
 import type { WsValues } from "./sink";
+import { after, MAX_TIMER_MS } from "./timer";
 import {
 	areTopicPatterns,
 	isLongTopic,
@@ -53,6 +62,14 @@ export interface SseOptions {
 	 * was missed is not known, the stream starts with an event `reset`.
 	 */
 	readonly resume?: boolean | { readonly queue: string };
+	/**
+	 * Also follows live queries, `GET {path}?live=ListOrders:{"status":"open"}`:
+	 * an event `live` says that the answer of the caller changed. `topics` may
+	 * then be empty.
+	 *
+	 * @default false
+	 */
+	readonly live?: boolean | LiveOptions;
 	/** @default 15 */
 	readonly keepAliveSeconds?: number;
 	/**
@@ -62,7 +79,7 @@ export interface SseOptions {
 	 * @default 60
 	 */
 	readonly checkSeconds?: number;
-	/** The most topics of one stream. @default 50 */
+	/** The most topics and live queries of one stream. @default 50 */
 	readonly maxTopics?: number;
 	/** The most streams one caller has open, in each process. @default 10 */
 	readonly maxStreamsPerCaller?: number;
@@ -84,6 +101,8 @@ export type SseEndReason =
 	| "expired"
 	/** They no longer hold, or the caller may no longer follow one of the topics. */
 	| "forbidden"
+	/** A live query could not be read, several times in a row. */
+	| "failed"
 	/** The reader takes the events slower than they come. */
 	| "slow";
 
@@ -103,12 +122,9 @@ const KEYS = [
 	"access",
 	"headers",
 	"resume",
+	"live",
 	...Object.keys(LIMITS),
 ];
-/** How long a stream that resumes waits for its hub to hear the other processes. */
-const READY_MS = 2000;
-/** The longest wait a timer takes. */
-const MAX_TIMER_MS = 2 ** 31 - 1;
 /** An id a client is given and sends back: visible ASCII. */
 const EVENT_ID = /^[\x21-\x7e]{1,200}$/;
 const PATH = /^(?:\/[A-Za-z0-9._~-]+)+$/;
@@ -139,11 +155,13 @@ function validate(options: SseOptions): string | undefined {
 	const given = options as unknown as Obj;
 	const unknown = Object.keys(given).find((key) => !KEYS.includes(key));
 	if (unknown !== undefined) return `sse has no option "${unknown}".`;
-	const { path, topics, publisher, access, headers, resume } = given;
+	const { path, topics, publisher, access, headers, resume, live } = given;
 	if (typeof path !== "string" || !PATH.test(path)) {
 		return 'Expected sse.path to be a path with no parameters, such as "/events".';
 	}
-	if (!areTopicPatterns(topics) || topics.length === 0) {
+	const liveIssue = liveProblem(live, "sse");
+	if (liveIssue !== undefined) return liveIssue;
+	if (!areTopicPatterns(topics) || (topics.length === 0 && !live)) {
 		return 'Expected sse.topics to be a list such as ["posts/*"], with no empty segment.';
 	}
 	if (typeof publisher !== "string" || publisher === "") {
@@ -225,31 +243,6 @@ const isHub = (publisher: unknown): publisher is WsHub =>
 	["subscribe", "unsubscribe", "publish"].every(
 		(name) => typeof (publisher as Obj)[name] === "function",
 	);
-
-/** A timer that does not keep the process running, and what stops it. */
-function after(ms: number, run: () => void): () => void {
-	const timer = setTimeout(run, ms);
-	(timer as { unref?: () => void }).unref?.();
-	return () => clearTimeout(timer);
-}
-
-/**
- * Whether `hub` hears the other processes, waiting a little for one that says
- * so (`redisHub`): what they publish before that is only in the outbox.
- */
-async function hears(hub: WsHub): Promise<boolean> {
-	const { ready } = hub as { readonly ready?: () => Promise<void> };
-	if (typeof ready !== "function") return true;
-	let stop = () => {};
-	const late = new Promise<false>((resolve) => {
-		stop = after(READY_MS, () => resolve(false));
-	});
-	const heard = ready.call(hub).then(
-		() => true,
-		() => false,
-	);
-	return Promise.race([heard, late]).finally(stop);
-}
 
 interface QueueSettings {
 	readonly maxBytes: number;
@@ -353,19 +346,57 @@ const operationNameOf = (path: string): string =>
 		.map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
 		.join("")}`;
 
-/** The topics `request` asks for, each once. */
-function topicsOf(request: StreamRequest, maxTopics: number): string[] {
+const invalidRequest = (reason: string) =>
+	new InvalidSseRequest({ source: "sse", details: { reason } });
+
+/** A live query as a stream is asked for it: `ListOrders`, or `ListOrders:{"status":"open"}`. */
+interface AskedQuery {
+	readonly text: string;
+	readonly name: string;
+	readonly input: Obj;
+}
+
+/** The live queries `request` asks for, each once. */
+function queriesOf(request: StreamRequest, served: boolean): AskedQuery[] {
+	const texts = [...new Set(request.query("live"))];
+	if (texts.length > 0 && !served) {
+		throw invalidRequest("This stream follows no live query.");
+	}
+	return texts.map((text) => {
+		const at = text.indexOf(":");
+		const name = at < 0 ? text : text.slice(0, at);
+		let input: unknown = {};
+		try {
+			if (at >= 0) input = JSON.parse(text.slice(at + 1));
+		} catch {
+			input = undefined;
+		}
+		if (name === "" || !isObject(input)) {
+			throw invalidRequest(
+				'A live query is "?live=Name", or "?live=Name:{…}" with its input as JSON.',
+			);
+		}
+		return { text, name, input };
+	});
+}
+
+/** The topics `request` asks for, each once, beside `queries` live queries. */
+function topicsOf(
+	request: StreamRequest,
+	maxTopics: number,
+	queries: number,
+): string[] {
 	const topics = [...new Set(request.query("topic"))];
 	const reason =
-		topics.length === 0 || topics.includes("")
+		(topics.length === 0 && queries === 0) || topics.includes("")
 			? 'Name what to follow: "?topic=…", once for each topic.'
-			: topics.length > maxTopics
+			: topics.length + queries > maxTopics
 				? `A stream follows at most ${maxTopics} topics.`
 				: topics.some(isLongTopic)
 					? `A topic has at most ${MAX_TOPIC_BYTES} bytes.`
 					: undefined;
 	if (reason === undefined) return topics;
-	throw new InvalidSseRequest({ source: "sse", details: { reason } });
+	throw invalidRequest(reason);
 }
 
 function streamOf(
@@ -373,12 +404,19 @@ function streamOf(
 	hub: WsHub,
 	stored: StoredEvents | undefined,
 	authorize: TopicAuthorizer | undefined,
+	statuses: OutputStatuses,
 ): StageStream {
 	const { path, publisher, access = {}, headers = [] } = options;
 	const limits = { ...LIMITS, ...options };
 	const mayFollow = topicGateOf(options.topics, authorize);
 	const queue =
 		typeof options.resume === "object" ? options.resume.queue : undefined;
+	const followQuery = options.live
+		? liveQueriesOf(options.live, {
+				checkMs: limits.checkSeconds * 1000,
+				statuses,
+			})
+		: undefined;
 	const byCaller = new Map<string, number>();
 	let open = 0;
 	let last: Written | undefined;
@@ -424,6 +462,7 @@ function streamOf(
 		request: StreamRequest,
 		uncount: () => void,
 		topics: readonly string[],
+		queries: readonly AskedQuery[],
 	): Promise<ReadableStream<Uint8Array>> => {
 		const { caller } = request;
 		const values: WsValues = Object.fromEntries(
@@ -442,6 +481,7 @@ function streamOf(
 
 		let stopExpiry = () => {};
 		let stopChecks = () => {};
+		const followed: Awaited<ReturnType<NonNullable<typeof followQuery>>>[] = [];
 		const body = queueOf({
 			maxBytes: limits.maxQueueBytes,
 			keepAliveMs: limits.keepAliveSeconds * 1000,
@@ -449,6 +489,7 @@ function streamOf(
 				stopExpiry();
 				stopChecks();
 				for (const topic of topics) hub.unsubscribe(topic, socket);
+				for (const query of followed) query.stop();
 				uncount();
 			},
 		});
@@ -512,11 +553,47 @@ function streamOf(
 			expireIn(caller.expiresIn);
 			checkLater();
 			for (const topic of topics) hub.subscribe(topic, socket);
+			const changed = (text: string) =>
+				body.push(
+					encoder.encode(
+						eventStreamFrame({
+							event: "live",
+							data: JSON.stringify({ live: text }),
+						}),
+					),
+				);
+			const follow = async ({ text, name, input }: AskedQuery) => {
+				const asked = request.operation(name);
+				if (asked?.operation.live === undefined || !followQuery) {
+					throw invalidRequest(`"${name}" is not a live query.`);
+				}
+				const { operation } = asked;
+				const read = () => asked.read(input);
+				const of = await topicsFor(operation, input, read);
+				const query = await followQuery(hub, {
+					operation,
+					topics: of,
+					read,
+					told: async () => {
+						const now = await request.again();
+						return isTold(operation, of, (topic) =>
+							mayFollow(topic, values, now.principal),
+						);
+					},
+					changed: () => changed(text),
+					ended: (reason) => body.end(reason),
+				});
+				followed.push(query);
+				if (body.over) query.stop();
+			};
+			// Together: each may wait for the hub, and for its turn to be read.
+			await Promise.all(queries.map(follow));
 
 			const from = request.header("last-event-id");
 			const found =
 				stored === undefined ||
 				from === undefined ||
+				topics.length === 0 ||
 				!EVENT_ID.test(from) ||
 				!(await hears(hub))
 					? undefined
@@ -555,6 +632,9 @@ function streamOf(
 				if (!replayed.has(event.id)) body.push(event.frame);
 			}
 			held = undefined;
+			// Who comes back reads again: nobody knows what they missed.
+			if (from) for (const { text } of queries) changed(text);
+			for (const query of followed) query.start();
 			return body.stream;
 		} catch (error) {
 			body.release();
@@ -596,14 +676,23 @@ function streamOf(
 		query: {
 			topic: {
 				description: "A topic to follow, once for each.",
-				required: true,
+				required: followQuery === undefined,
 			},
+			...(followQuery === undefined
+				? {}
+				: {
+						live: {
+							description:
+								'A live query to follow, once for each: its use case and its input as JSON, `ListOrders:{"status":"open"}`.',
+						},
+					}),
 		},
 		async open(request) {
-			const topics = topicsOf(request, limits.maxTopics);
+			const queries = queriesOf(request, followQuery !== undefined);
+			const topics = topicsOf(request, limits.maxTopics, queries.length);
 			const uncount = reserve(request.caller.principal);
 			try {
-				return await start(request, uncount, topics);
+				return await start(request, uncount, topics, queries);
 			} catch (error) {
 				uncount();
 				throw error;
@@ -629,6 +718,10 @@ function streamOf(
  * - An event `end` says why the server ended the stream (`SseEndReason`): the
  *   token expired, the caller may no longer follow a topic (asked again every
  *   `checkSeconds`), or the reader is too slow.
+ * - With `live`, `?live=ListOrders:{"status":"open"}` follows a query with
+ *   `live`: the server calls it as this caller does, reads it again after an
+ *   event of its topics, and sends an event `live` only when the answer is
+ *   another one. The client then reads it by the normal call.
  *
  * Experimental.
  */
@@ -636,7 +729,7 @@ export const sse = transformOf<SseOptions, SseHooks>({
 	name: "sse",
 	validate,
 	apply: (operation) => operation,
-	stream: (options, { publishers, storedEvents }, hooks) => {
+	stream: (options, { publishers, storedEvents, output }, hooks) => {
 		const invalid = (reason: string) =>
 			new InvalidOutputStage({ source: "sse", details: { reason } });
 		const { publisher, resume = false } = options;
@@ -659,6 +752,7 @@ export const sse = transformOf<SseOptions, SseHooks>({
 			hub,
 			resume === false ? undefined : storedEvents,
 			hooks?.authorize,
+			output.statuses,
 		);
 	},
 });

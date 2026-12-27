@@ -678,6 +678,11 @@ export function compileRoutes(
 		return { principal, expiresAt };
 	};
 
+	/** Each operation as a stream calls it: the call of its route, with an input of its own. */
+	const readers = new Map<
+		string,
+		(request: HttpRequest, input: unknown) => Promise<unknown>
+	>();
 	const compiled: CompiledRoute[] = operations.map((operation) => {
 		const route = routes.get(operation.id) as OperationRoute;
 		const { method, path, parameters, status, statuses, body } = route;
@@ -736,6 +741,54 @@ export function compileRoutes(
 		)
 			? webhooks[operation.id]
 			: undefined;
+
+		/** What `invoke` takes for a request of `principal`. */
+		const callFor = (
+			request: HttpRequest,
+			principal: Principal | null | undefined,
+		): OperationCallOptions | undefined => {
+			let call: OperationCallOptions | undefined;
+			if (hasContext) {
+				const raw: Record<string, string | undefined> = {};
+				for (const [key, name] of contextHeaderKeys) {
+					raw[key as string] = request.header(name as string);
+				}
+				const values = coerceTextValues(
+					operation.context as NonNullable<typeof operation.context>,
+					raw,
+				);
+				for (const [key, name] of contextVariableKeys) {
+					const value = request.variable?.(name as string);
+					if (value !== undefined) values[key as string] = value;
+				}
+				call = guarded
+					? { context: values, principal: principal ?? null }
+					: { context: values };
+			} else if (guarded) call = { principal: principal ?? null };
+			// The native request, for the factories of services.
+			if (request.native !== undefined) {
+				call = { ...call, native: request.native };
+			}
+			if (teamAuth && guarded) {
+				call = { ...call, [TenantScopesKey]: teamAuth.read } as typeof call;
+			}
+			return call;
+		};
+		if (added.length > 0) {
+			readers.set(operation.id, async (request, input) => {
+				const cookies = cookiesOf(request.header("cookie"));
+				const known = authenticates
+					? await callerOf(request, operation, (name) => cookies.get(name))
+					: undefined;
+				const { body } = takeStatus(
+					respondedWith(
+						operation.response,
+						await operation.invoke(input, callFor(request, known?.principal)),
+					),
+				);
+				return JSON.parse(JSON.stringify(responseJsonOf(body)) ?? "null");
+			});
+		}
 
 		const respond = async (
 			request: HttpRequest,
@@ -946,37 +999,13 @@ export function compileRoutes(
 					if (version !== undefined) input = { ...input, version };
 				}
 
-				let call: OperationCallOptions | undefined;
-				if (hasContext) {
-					const raw: Record<string, string | undefined> = {};
-					for (const [key, name] of contextHeaderKeys) {
-						raw[key as string] = request.header(name as string);
-					}
-					const values = coerceTextValues(
-						operation.context as NonNullable<typeof operation.context>,
-						raw,
-					);
-					for (const [key, name] of contextVariableKeys) {
-						const value = request.variable?.(name as string);
-						if (value !== undefined) values[key as string] = value;
-					}
-					call = guarded
-						? { context: values, principal: principal ?? null }
-						: { context: values };
-				} else if (guarded) call = { principal: principal ?? null };
-				// The native request, for the factories of services.
-				if (request.native !== undefined) {
-					call = { ...call, native: request.native };
-				}
+				let call = callFor(request, principal);
 
 				if (operation.idempotent) {
 					const idempotencyKey = request.header(IDEMPOTENCY_HEADER);
 					if (idempotencyKey !== undefined) call = { ...call, idempotencyKey };
 				}
 
-				if (teamAuth && guarded) {
-					call = { ...call, [TenantScopesKey]: teamAuth.read } as typeof call;
-				}
 				if (tracing) {
 					call = { ...call, [CallerSpanKey]: tracing.span } as typeof call;
 				}
@@ -1168,6 +1197,13 @@ export function compileRoutes(
 		},
 		fail,
 		headersOf,
+		operationOf: (name) => {
+			const operation =
+				operations.find(({ id }) => id === name) ??
+				operations.find(({ useCase }) => useCase === name);
+			const read = operation && readers.get(operation.id);
+			return operation && read ? { operation, read } : undefined;
+		},
 		taken: (path) => {
 			const route = compiled.find(
 				(route) => route.method === "get" && patternMatches(route.path, path),

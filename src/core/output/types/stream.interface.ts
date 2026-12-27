@@ -25,6 +25,23 @@ export interface StreamRequest {
 	 * the `access` again. Rejects when they no longer hold.
 	 */
 	again(): Promise<StreamCaller>;
+	/**
+	 * The operation of the output with this id, or whose use case has this
+	 * name, as the caller of the stream would call it; `undefined` for none.
+	 */
+	operation(name: string): StreamOperation | undefined;
+}
+
+/** An operation of the output, called for the caller of a stream. */
+export interface StreamOperation {
+	readonly operation: OperationDescriptor;
+	/**
+	 * What a call with `input` answers, as JSON with sensitive values masked:
+	 * the caller is authenticated again, the `access` of the operation is
+	 * asked, and its context is read from the request of the stream. A
+	 * rejection of `open` with what it rejects with is the problem of the call.
+	 */
+	read(input: unknown): Promise<unknown>;
 }
 
 /**

@@ -3,6 +3,7 @@ import type {
 	ContractInput,
 	ContractResponse,
 } from "../../contract/types/contract.interface";
+import type { LiveDeclaration } from "../../use-case/types/live.interface";
 
 /**
  * A request `clientOf` hands to its transport: the HTTP `method` in upper
@@ -163,6 +164,32 @@ export type ClientCall<Contract extends AnyContract> =
 			) => Promise<ClientResult<Contract>>;
 
 /**
+ * What the function of a contract with `live` also has: the answers of the
+ * query, the first at once and another each time it changes, until `signal`
+ * is aborted or the reader stops. It needs the option `live` of `clientOf`.
+ * @internal
+ */
+export type LiveCallOf<Contract extends AnyContract> = Contract extends {
+	readonly live: LiveDeclaration;
+}
+	? {
+			readonly live: (
+				...call: Parameters<ClientCall<Contract>> extends [
+					(infer Input)?,
+					unknown?,
+				]
+					? object extends ContractInput<Contract>
+						? [input?: Input, options?: LiveCallOptions]
+						: [input: Input, options?: LiveCallOptions]
+					: never
+			) => AsyncIterableIterator<ClientResult<Contract>>;
+		}
+	: unknown;
+
+/** @internal */
+export type LiveCallOptions = Pick<ClientCallOptions, "signal">;
+
+/**
  * What `clientOf(contracts, options)` gives: one function per key of
  * `Contracts`, each a contract with a `route` and its `path`.
  */
@@ -171,5 +198,6 @@ export type ClientOf<
 		Record<string, AnyContract & { readonly route: { readonly path: string } }>
 	>,
 > = {
-	readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]>;
+	readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]> &
+		LiveCallOf<Contracts[Key]>;
 };

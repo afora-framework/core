@@ -289,6 +289,7 @@ export function bunRedis(url: string): RedisHubClient & { close(): void } {
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `client`          | The two functions above.                                                                                                                                     |
 | `channel`         | The channel the processes share, `"afora:hub"` by default. Applications, or environments, on one Redis need one each.                                        |
+| `live`            | `true`, or `{ "everyMs"?, "maxReads"? }`: also follows [live queries](#live-queries). Needs a session with a hub.                                     |
 | `maxMessageBytes` | The largest message sent to or read from the channel, in bytes. 1 MiB by default.                                                                            |
 | `checkMs`         | How often the hub checks that it hears the channel, by a message to itself. 5000 by default.                                                                 |
 | `onError`         | Told of each `HubSubscriptionLost` and `InvalidHubMessage`, which no caller sees. Give it your log: a client written wrong shows here as a subscription lost. |
@@ -412,6 +413,7 @@ hubContract(
 | `access`              | `{ scopes?, verified? }` or `{ "public": true }`. Any authenticated caller by default.                                                    |
 | `headers`             | The request headers `authorize` reads in `values`.                                                                                        |
 | `resume`              | `true`, or `{ "queue": … }`: after a reconnection, sends what was missed from the outbox, as it was stored. Needs the `delivery` of the application.         |
+| `live`                | `true`, or `{ "everyMs"?, "maxReads"? }`: also follows [live queries](#live-queries). `topics` may then be empty.                          |
 | `keepAliveSeconds`    | How often a quiet stream sends a comment. 15 by default.                                                                                  |
 | `checkSeconds`        | How often an open stream asks again who calls and what they may follow. 60 by default.                                                    |
 | `maxTopics`           | The most topics of a stream: past it, a 400 `InvalidSseRequest`. 50 by default.                                                           |
@@ -420,6 +422,22 @@ hubContract(
 | `maxQueueBytes`       | The most bytes that wait for a slow reader: past it, the stream ends. 1 MiB by default.                                                   |
 
 `hooks.authorize(topic, values, principal)` is the function a session takes. An event is `id` and `data: {"topic", "event"}`, with no type, so `onmessage` reads it. `reset` says that something may be missing, and `end` why the server ended the stream.
+
+### Live queries
+
+`live` of `sse` and of `websocket` (experimental) lets a client follow the answer of a query: the server says when it changed, and only then, and the client reads it again. The guide is in [Real time](../../docs/real-time.md#8-live-queries).
+
+| Option     | Meaning                                                                               |
+| ---------- | ------------------------------------------------------------------------------------- |
+| `everyMs`  | The least time between two reads of one followed query. 1000 by default.              |
+| `maxReads` | The most queries read at once in each process; the others wait. 10 by default.        |
+
+`@afora/ws/client` has the two links for the option `live` of `clientOf`, and imports nothing a browser lacks:
+
+- **`eventStreamLink({ path, idleMs?, retryMs? })`** follows each query over a stream of its own, asked for with the transport of the client, headers included. A stream that says nothing for `idleMs` (45,000) is taken for lost: keep it above `keepAliveSeconds`.
+- **`webSocketLink({ connect, retryMs? })`** follows each query over a socket that `connect()` opens, a `WebSocket` or anything with its `send`, `close` and `addEventListener`.
+
+Without them, `GET {path}?live=ListTasks:{"status":"open"}` (encoded) follows a query over a stream, once for each `live`. An event `live`, with `data: {"live": …}` as it was asked, says that its answer changed, and one comes for each query after a reconnection. The stream ends with the reason `failed` when a query cannot be read several times in a row. Over a socket, see the [protocol](#protocol): a session follows at most 100.
 
 ## Options
 
@@ -442,12 +460,14 @@ Invalid options throw `InvalidOutputStage` when the stage is made.
 | `{ id?, op, input? }`           | `{ id, value }` or `{ id, problem }`                                        |
 | `{ id?, subscribe: topic }`     | `{ id, subscribed: topic }` or `{ id, problem }`                            |
 | `{ id?, unsubscribe: topic }`   | `{ id, unsubscribed: topic }`                                               |
+| `{ id?, live, input? }`         | `{ id, live: key }`, then `{ live: key }` each time the answer changes, or `{ live: key, end }` |
+| `{ id?, unfollow: key }`        | `{ id, unfollowed: key }`                                                   |
 | (an event published to a topic) | `{ topic, event: { name, command, operation, entity }, eventId? }` to its subscribers |
 
 - **Calls.** `op` is an operation id. The input is validated by the operation (a 400 problem with `issues`), the response goes through `outputValueOf` (sensitive values masked), and an error is `problemOf` with the status of `statusOf` and the output `statuses`; a 5xx says `"Internal error."` unless `debug` is on or the output declares the exception. An unknown `op` is a 404 `NotFound` problem.
 - **`id`** is a non-empty string or a number, echoed in the reply; `null` when the request had none.
 - **`eventId`** is the id of the stored delivery of an event that comes from `outboxEvents`, the same when it is sent again; absent for the others.
-- **Invalid messages.** Text that is not UTF-8 or JSON, a frame that is not an object, an unknown key, not exactly one of `op`, `subscribe` and `unsubscribe`, `input` or `idempotencyKey` without `op`, an `idempotencyKey` that is not a text or is sent to an operation that is not `idempotent`, a `subscribe` or `unsubscribe` topic over 512 bytes (UTF-8), or a message over `maxMessageBytes`: a 400 problem `InvalidWsMessage`, whose `detail` says why.
+- **Invalid messages.** Text that is not UTF-8 or JSON, a frame that is not an object, an unknown key, not exactly one of `op`, `subscribe`, `unsubscribe`, `live` and `unfollow`, `input` without `op` or `live`, `idempotencyKey` without `op`, an `idempotencyKey` that is not a text or is sent to an operation that is not `idempotent`, a `subscribe` or `unsubscribe` topic over 512 bytes (UTF-8), or a message over `maxMessageBytes`: a 400 problem `InvalidWsMessage`, whose `detail` says why.
 - **Subscriptions.** A topic must match `subscriptions.topics`, then `authorize(topic, values, principal)` of the session, if given (ownership, roles): otherwise a 403 `WsTopicForbidden`. A session holds at most 1000 topics, since a pattern such as `posts/*` matches endless ones: past that, a new topic is a 403 `WsTopicForbidden` too, until the session unsubscribes from one. Subscribing again to a topic it holds answers `subscribed` and does not count twice. A topic is at most 512 bytes (UTF-8): a longer one is a 400 `InvalidWsMessage`, before `subscriptions.topics` and `authorize` are asked, so a session holds at most 1000 × 512 bytes of topics. Publishing is done by the server (`publishEvents`, `hub.publish`), never by a client; an event published to a longer topic reaches no one. A session without a hub, or `handle`, answers a 501 `WsSubscriptionsUnavailable`. The output `statuses` can change these three statuses.
 - **Never throws.** `session.message` catches everything and answers a problem; a socket whose `send` throws is dropped by the hub.
 
