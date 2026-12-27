@@ -30,6 +30,7 @@ async function sideOf(project: Project, path?: string) {
 		project,
 		value,
 		file,
+		{ lock: false },
 	);
 	if (issues.length > 0) return { issues };
 	// One it extends is told by the references that lead to it.

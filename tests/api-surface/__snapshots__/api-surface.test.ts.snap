@@ -8108,7 +8108,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface FormulaUseCasePluginData { readonly name: string; readonly version: string; readonly description?: string; readonly actions?: readonly string[]; readonly plugins?: readonly string[]; readonly reads?: UseCaseStoredKeys; readonly copies?: UseCaseStoredKeys; }",
   ],
   "FormulaVersionChange": [
-    "export interface FormulaVersionChange { readonly kind: "key" | "useCase" | "operation" | "index" | "job" | "subscription" | "view" | "event" | "member" | "option" | "requirement" | "plugin" | "other"; readonly name: string; readonly change: "added" | "removed" | "renamed" | "changed"; readonly breaking: boolean; readonly detail: string; readonly unreadable?: string; }",
+    "export interface FormulaVersionChange { readonly kind: "key" | "useCase" | "operation" | "index" | "job" | "subscription" | "view" | "event" | "member" | "option" | "requirement" | "plugin" | "other"; readonly name: string; readonly change: "added" | "removed" | "renamed" | "changed"; readonly breaking: boolean; readonly detail: string; readonly unreadable?: string; readonly untold?: true; }",
   ],
   "FormulasByName": [
     "export type FormulasByName<Formulas extends readonly AnyFormula[]> = { readonly [Formula in Formulas[number] as Formula["name"]]: Formula; };",
@@ -8719,6 +8719,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "scheduleProblemOf": [
     "export declare function scheduleProblemOf(timing: { readonly every?: unknown; readonly cron?: unknown; }): string | undefined;",
+  ],
+  "sensitivePathOf": [
+    "export declare function sensitivePathOf(blueprint: AnyBlueprint, only?: readonly string[]): string | undefined;",
   ],
   "sliceOf": [
     "sliceOf: { <const Blueprint extends AnyBlueprint, const Selector>(blueprint: Blueprint, selector: ExactMask<Selector, SliceMask<PropertiesOf<Blueprint>>>): NoInfer<SlicedBlueprint<PropertiesOf<Blueprint>, Selector>>; <const Blueprint extends AnyBlueprint, const Selector extends AnyBlueprint | AnyRecordClass>(blueprint: Blueprint, selector: MaskOf<Selector> extends SliceMask<PropertiesOf<Blueprint>> ? Selector : never): NoInfer<SlicedBlueprint<PropertiesOf<Blueprint>, MaskOf<Selector>>>; }",

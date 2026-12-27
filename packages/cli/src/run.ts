@@ -16,6 +16,7 @@ import {
 import { type Io, processIo } from "./io";
 import { parse } from "./parse";
 import { type Session, sessionOf } from "./ui/session";
+import { withoutHidden } from "./ui/theme";
 import { USAGE, usageOf } from "./usage";
 import { ownManifest, versionReport } from "./version";
 
@@ -178,10 +179,16 @@ function installSpecOf(name: string): string {
  */
 export async function run(
 	argv: readonly string[],
-	io: Io = processIo(),
+	given: Io = processIo(),
 	load: LoadCli = loadCli,
 	spawn: Spawn = spawnPackageManager,
 ): Promise<number> {
+	// Whatever a package or a spec has in its texts, no command prints it raw.
+	const io: Io = {
+		...given,
+		out: (text) => given.out(withoutHidden(text)),
+		err: (text) => given.err(withoutHidden(text)),
+	};
 	const parsed = parse(argv);
 	const s = sessionOf(io, {
 		...parsed.globals,
@@ -330,7 +337,7 @@ function redirectStdout(s: Session): {
 		console[name] = (...args: unknown[]) => toErr(`${format(...args)}\n`);
 	}
 	return {
-		write: (text) => void write.call(stdout, text),
+		write: (text) => void write.call(stdout, withoutHidden(text)),
 		restore: () => {
 			stdout.write = write;
 			for (const [name, method] of saved) console[name] = method;

@@ -112,6 +112,18 @@ function propertyData(given: BlueprintField): Json | undefined {
 	return factory === undefined ? undefined : { [factory]: args, ...mark };
 }
 
+/**
+ * The default a class gives a key that is left out, which its schema does not
+ * have. An enum with none says so: data with no word of it is of a version of
+ * afora that did not tell it.
+ */
+const defaultData = (given: unknown, schema: Json): Json =>
+	given !== undefined
+		? { default: given }
+		: Object.hasOwn(schema, "enum")
+			? { noDefault: true }
+			: {};
+
 /** `field` as an `afora.json` writes it, with `{ schema }` for a property of the package. */
 function fieldData(
 	field: BlueprintField,
@@ -124,9 +136,11 @@ function fieldData(
 	}
 	if (isProperty(field)) {
 		const { type } = field;
+		const schema = () => JSON.parse(JSON.stringify(type.schema.type.Type()));
 		const data = propertyData(field) ?? {
 			name: type.name,
-			schema: JSON.parse(JSON.stringify(type.schema.type.Type())),
+			schema: schema(),
+			...defaultData(type.inputDefault, schema()),
 			...(type.sensitive === true ? { sensitive: true } : {}),
 			...(type.unique === true ? { unique: true } : {}),
 			...(type.optional === true ? { optional: true } : {}),

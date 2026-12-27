@@ -144,13 +144,16 @@ export interface ChangedFormula {
 	readonly before: FormulaCatalogEntry;
 	readonly after: FormulaCatalogEntry;
 	readonly changes: readonly FormulaVersionChange[];
+	/** Whether the lock only says less than the package does now, so that nothing is known to differ. */
+	readonly untold?: true;
 }
 
 /**
  * How the installed `after` differs from `before`, the one accepted;
  * `undefined` when it does not. A standard formula is told by its version
  * alone, which rises when what it gives does; one of a package that changed
- * under the same version is told too.
+ * under the same version is told too. A lock written before afora told
+ * something is told as `untold`, which is no reason to refuse it.
  */
 export function changedFormula(
 	before: FormulaCatalogEntry,
@@ -159,9 +162,17 @@ export function changedFormula(
 ): ChangedFormula | undefined {
 	const changes = formulaChangesOf(before, after);
 	const ofPackage = options.formulas?.includes(after) === true;
-	return before.version === after.version && !(ofPackage && changes.length > 0)
-		? undefined
-		: { before, after, changes };
+	if (before.version !== after.version) return { before, after, changes };
+	return ofPackage && changes.length > 0
+		? {
+				before,
+				after,
+				changes,
+				...(changes.every(({ untold }) => untold === true)
+					? { untold: true }
+					: {}),
+			}
+		: undefined;
 }
 
 /** `"key scoredAt: was "ratedAt""`. */
@@ -212,6 +223,18 @@ export function checkFormulaLock(
 		const changed = changedFormula(before, after, options);
 		if (changed === undefined) continue;
 		const list = changed.changes.map(versionChangeLine).join("; ");
+		if (changed.untold) {
+			warnings.push(
+				issue(
+					path,
+					"formula_not_recorded",
+					visible(
+						`${shown} does not say all that the formula "${name}" gives, so a change of it could go unseen: ${list}. Run ${bin} upgrade-formula ${name} to record it.`,
+					),
+				),
+			);
+			continue;
+		}
 		const around = aroundFormula(spec, extended, name);
 		issues.push(
 			issue(

@@ -1,3 +1,5 @@
+import { printed } from "@afora/codegen";
+
 /** Marks a tool result as a text; not enumerable, so the result is otherwise the object it was. */
 const TEXT = Symbol("afora.mcp.text");
 
@@ -29,10 +31,11 @@ const scalar = (value: string) =>
 /**
  * What a tool answers, as the text the client receives: a `textResult` as
  * front matter (a line per field) and then its text, unchanged; anything
- * else as JSON with no indentation.
+ * else as JSON with no indentation, where a character that shows nothing, or
+ * turns the text around, is its escape.
  */
 export function renderResult(result: unknown): string {
-	if (!isText(result)) return JSON.stringify(result);
+	if (!isText(result)) return printed(JSON.stringify(result));
 	const { text, ...fields } = result;
 	const lines = Object.entries(fields).map(
 		([key, value]) => `${key}: ${scalar(value)}\n`,

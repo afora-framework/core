@@ -7422,7 +7422,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 315 exports.
+Tier: experimental (may change in any release). 316 exports.
 
 ### AbstractProperty
 
@@ -9698,6 +9698,15 @@ const App = applicationOf({ name: "blog", trace: tracer });
 Why a schedule cannot tick by this `every` or `cron`; `undefined` when it
 can. What `applicationOf` checks, for a tool that checks a declaration
 without one.
+
+### sensitivePathOf
+
+*function* · tier: experimental · `import { sensitivePathOf } from "@afora/core/experimental"`
+
+The path of the first sensitive key of `blueprint`, at any depth of
+blueprints, lists, variants and records; `undefined` when it has none.
+Sensitive is what a record or a response of it would mask, and what the
+input of a standard use case takes as a secret. With `only`, looks below those keys of `blueprint` alone.
 
 ### sliceOf
 
