@@ -96,7 +96,17 @@ export function checkEntryNames(
 		}
 	}
 	keys(sensitive, "sensitive");
-	list(keeps, "keeps");
+	if (isObject(keeps)) {
+		keys(keeps, "keeps");
+		for (const said of Object.values(keeps as Data)) {
+			const { reason, omittable = true } = isObject(said)
+				? said
+				: { reason: said };
+			if (typeof reason !== "string" || omittable !== true) {
+				refuse('"keeps" must say why each part cannot be replaced, in a text');
+			}
+		}
+	} else list(keeps, "keeps");
 	list(entry.drops, "drops");
 	/** The plugins `value` lists, a list of objects, or of names too. */
 	const plugins = (value: unknown, at: string, names = false): Data[] => {

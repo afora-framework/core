@@ -414,13 +414,7 @@ export const COMPARED: readonly (readonly [
 		(a, b) =>
 			a.route === b.route || routeTextOf(a.route) === routeTextOf(b.route),
 	],
-	[
-		"access",
-		"access",
-		(a, b) =>
-			a.access === b.access ||
-			accessTextOf(a.access) === accessTextOf(b.access),
-	],
+	["access", "access", (a, b) => sameAccess(a.access, b.access)],
 	["input", "blueprint", (a, b) => sameField(a.blueprint, b.blueprint)],
 	["response", "response", (a, b) => sameField(a.response, b.response)],
 	["context", "context", (a, b) => sameField(a.context, b.context)],
@@ -463,6 +457,21 @@ export const NOT_COMPARED: readonly string[] = [
 	"strictSteps",
 ];
 
+/** The names of `COMPARED` that the class `UseCase` and `declaration` do not agree on. @internal */
+export const differencesOf = (
+	UseCase: Declared,
+	declaration: Declared,
+): readonly string[] =>
+	COMPARED.filter(([, , same]) => !same(UseCase, declaration)).map(
+		([name]) => name,
+	);
+
+/** Whether two accesses let the same callers through, however they are written. @internal */
+export const sameAccess = (
+	left: AccessDeclaration | undefined,
+	right: AccessDeclaration | undefined,
+): boolean => left === right || accessTextOf(left) === accessTextOf(right);
+
 /**
  * `UseCase`, a class written by hand, once it is known to declare what
  * `declaration` does: the same `route`, `access`, `input`, `response`,
@@ -486,9 +495,7 @@ export function checkedUseCase<UseCase extends Declared>(
 ): UseCase {
 	// Not a use case at all: `applicationOf` says so.
 	if (!isUseCaseClass(UseCase)) return UseCase;
-	const differ = COMPARED.filter(
-		([, , same]) => !same(UseCase, declaration),
-	).map(([name]) => name);
+	const differ = differencesOf(UseCase, declaration);
 	if (differ.length === 0) return UseCase;
 	const keys =
 		differ.length === 1

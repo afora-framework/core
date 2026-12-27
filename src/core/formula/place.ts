@@ -6,6 +6,7 @@ import type {
 	FormulaOperation,
 	FormulaOrigin,
 	FormulaPart,
+	FormulaPartAround,
 	FormulaPlan,
 	FormulaUseCase,
 } from "./types/formula.interface";
@@ -34,6 +35,10 @@ export interface PlacedUseCase {
 	/** That of the resource, or of the formula: one of them says it. */
 	readonly access: AccessDeclaration;
 	readonly origin: FormulaOrigin;
+	/** What takes its place, or runs around it; present only when something does. */
+	readonly around?: FormulaPartAround;
+	/** The options formulas add to what it does, the owner above all: what a use case in its place has to keep. */
+	readonly guards: Readonly<Record<string, unknown>>;
 }
 
 /** What the formulas add to a standard operation of a resource. @experimental */
@@ -239,6 +244,28 @@ function useCaseOptionsOf(
 	return joinedOptions(added, own);
 }
 
+/** The options of `options` that a formula adds to the operation the use case `part` is made as, and its owner; not what its input and its access already show. */
+function guardsOf(
+	part: Extract<FormulaPart, { readonly kind: "useCase" }>,
+	plan: FormulaPlan,
+	options: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+	const names = new Set<string>(["owner"]);
+	for (const { kind, name, value } of plan.parts) {
+		if (kind !== "operation" || name !== pluginNameOf(part.value)) continue;
+		for (const option of Object.keys(value)) names.add(option);
+	}
+	return Object.fromEntries(
+		Object.entries(options).filter(
+			([option, value]) =>
+				names.has(option) &&
+				value !== undefined &&
+				option !== "access" &&
+				option !== "omit",
+		),
+	);
+}
+
 /** An access a formula gives to an operation. */
 interface GivenAccess {
 	readonly access: AccessDeclaration;
@@ -405,7 +432,8 @@ export function placeFormulas(
 	}
 
 	return {
-		useCases: useCases.map(({ name, origin, value }) => {
+		useCases: useCases.map((part) => {
+			const { name, origin, value, around } = part;
 			const { plugin, route } = value;
 			const options = optionsOf.get(name) ?? {};
 			return {
@@ -417,6 +445,8 @@ export function placeFormulas(
 					: { route: { ...route, path: `${path}${route.path ?? ""}` } }),
 				access: checkedAccessOf(name) as AccessDeclaration,
 				origin,
+				...(around === undefined ? {} : { around }),
+				guards: guardsOf(part, plan, options),
 			};
 		}),
 		operations,
