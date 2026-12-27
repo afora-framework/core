@@ -263,10 +263,10 @@ describe("the queues of an application", () => {
 	test("a message that no attempt can run is dead at once, and its body is not logged (#488)", async () => {
 		const backend = memoryQueue();
 		const { App, log } = office(backend);
-		await backend.send({ id: "a", body: "card 4111" });
+		await backend.send({ id: "a", body: "card of Ana" });
 		expect((await App.queues.drain()).rejected).toBe(1);
 		expect(backend.dead.map(({ id }) => id)).toEqual(["a"]);
-		expect(JSON.stringify(log.entries)).not.toContain("4111");
+		expect(JSON.stringify(log.entries)).not.toContain("card of Ana");
 	});
 
 	test("no text the sender chose is in the log or in a span (#488)", async () => {

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.6 — 2026-12-27
 
 - Serves the streams of the stages before it, such as `sse` of `@afora/ws` (#674).
 
