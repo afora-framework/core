@@ -3380,7 +3380,8 @@ for the authenticatable ones, and `refresh` and `logout` for the tokens of `logi
 `sessionList`, `sessionRevoke` and `sessionRevokeAll` for the sessions of the caller;
 `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery` for a second factor;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
-email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
+email; `oauthStart`, `oauthCallback`, `oauthLinkStart` and `oauthLink` for an
+identity provider; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
 for a password that was forgotten; `emailVerifyStart`, `emailVerifySend`,
 `emailVerifyFinish` and `changeEmail` for an email that is proven; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
 `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
@@ -7367,7 +7368,7 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -7400,7 +7401,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 259 exports.
+Tier: experimental (may change in any release). 261 exports.
 
 ### AbstractProperty
 
@@ -7955,6 +7956,15 @@ An idempotency key was sent before with another input or context. A 422.
 *interface* · tier: experimental · `import type { IdempotencySettings } from "@afora/core/experimental"`
 
 The `idempotency` of an application.
+
+### IdentityProviderFailed
+
+*const* · tier: experimental · `import { IdentityProviderFailed } from "@afora/core/experimental"`
+
+An identity provider could not be asked, or answered what cannot be used
+(`oauthStart`, `oauthCallback`, `oauthLinkStart`, `oauthLink`). A 502.
+`details` has its host and why, in words of afora: what the provider said,
+the code, the tokens and the secret are left out, and so is the cause.
 
 ### InvalidDeliveryRequest
 
@@ -8579,6 +8589,16 @@ The standard formulas, which `formulas` of `entityOf` picks from, as
 
 The standard formulas, by name: a written interface, so that one costs a
 type check only when it is used.
+
+### StdOAuthProvider
+
+*type* · tier: experimental · `import type { StdOAuthProvider } from "@afora/core/experimental"`
+
+The identity provider of a sign-in, as data: secrets are named by their
+environment variable. With OpenID Connect its addresses and its keys come
+from the configuration of the `issuer`; without it (GitHub) they are
+given, and the id of the account is the `subject` of its user info.
+Experimental.
 
 ### StdSearchOptions
 

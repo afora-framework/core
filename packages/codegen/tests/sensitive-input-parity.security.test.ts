@@ -86,6 +86,12 @@ const ofCaller = {
 	owner: { key: "id", context: "userId" },
 };
 
+const provider = {
+	issuer: "https://login.example",
+	clientId: "parity",
+	redirectUri: "https://app.example/back",
+};
+
 /** The options of each use case, as a spec gives them; names stand for declarations. */
 const OPTIONS: Record<string, Any> = {
 	create: { omit: ["emailVerifiedAt"] },
@@ -115,6 +121,20 @@ const OPTIONS: Record<string, Any> = {
 		verified: "verifiedEmail",
 	},
 	emailLinkFinish: { links: "Links", token, verified: "verifiedEmail" },
+	oauthStart: { provider, token },
+	oauthCallback: { provider, identities: "Identities", token },
+	oauthLinkStart: {
+		provider,
+		token,
+		attempts: tries,
+		owner: ofCaller.owner,
+	},
+	oauthLink: {
+		provider,
+		identities: "Identities",
+		token,
+		owner: ofCaller.owner,
+	},
 	passwordResetStart: { job: "work", attempts },
 	passwordResetSend: {
 		links: "AccountLinks",
@@ -163,6 +183,10 @@ const OPTIONS: Record<string, Any> = {
 const ROUTES: Record<string, object> = {
 	emailLinkStart: { method: "post", path: "/link" },
 	emailLinkFinish: { method: "post", path: "/enter" },
+	oauthStart: { method: "post", path: "/oauth" },
+	oauthCallback: { method: "post", path: "/oauth/back" },
+	oauthLinkStart: { method: "post", path: "/oauth/link" },
+	oauthLink: { method: "post", path: "/oauth/linked" },
 	passwordResetStart: { method: "post", path: "/reset" },
 	passwordResetFinish: { method: "post", path: "/reset/finish" },
 	emailVerifyStart: { method: "post", path: "/verify" },
@@ -180,6 +204,8 @@ const OWN: Record<string, readonly string[]> = {
 	search: ["q", "limit", "offset"],
 	sessionList: ["limit", "offset"],
 	emailLinkSend: ["email", "browser", "requestedAt"],
+	oauthCallback: ["iss"],
+	oauthLink: ["iss"],
 	passwordResetSend: ["email", "requestedAt"],
 	emailVerifySend: ["email", "account", "requestedAt", "expiresAt", "noticeAt"],
 	teamInvite: ["email", "role"],
@@ -272,6 +298,10 @@ function inCore(
 		entity: entity("AccountLink", ["accountLink"]),
 		actions: ["findBySlot", "findByDigest", "create", "update"],
 	});
+	const Identities = (repositoryOf as Any)({
+		entity: entity("Identity", ["identity"]),
+		actions: ["findByIdentity", "create", "delete"],
+	});
 	const Factors = (repositoryOf as Any)({
 		entity: entity("Factor", ["secondFactor"]),
 		actions: ["findBySubject", "findByChallenge", "create", "update"],
@@ -298,6 +328,7 @@ function inCore(
 		Links,
 		AccountLinks,
 		Factors,
+		Identities,
 		mail,
 	};
 	if (name.startsWith("team")) {
