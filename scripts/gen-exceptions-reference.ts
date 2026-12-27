@@ -93,6 +93,10 @@ const HANDLING: Record<string, string> = {
 	InvalidFormulaOption: `${DECLARATION} The message says which option, and what it takes.`,
 	InvalidIdStrategy: DECLARATION,
 	InvalidSequence: DECLARATION,
+	AuditLogAppendOnly:
+		"The entries of an audit log are only added, by the writes they tell of: take the write out. See [Audit log](../audit.md).",
+	AuditLogRequired:
+		"Write through the repository the application gives, `app.repositories.<key>` or a dependency: a repository with `audit: true` has no log before that. See [Audit log](../audit.md#declaring-it).",
 	IdempotencyKeyInUse:
 		"The first call with the key still runs: send the same request again in a moment.",
 	IdempotencyKeyReused:

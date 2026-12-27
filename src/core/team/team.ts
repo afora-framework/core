@@ -1,20 +1,18 @@
 import { isScopeToken } from "../auth/jwt";
-import { fieldOf } from "../blueprint/callable";
 import {
 	EntitySettings,
 	generatesIds,
 	isVersionedEntityClass,
 } from "../entity/abstract-entity";
-import { isProperty } from "../property/is-property";
 import { derivedSourcesOf } from "../record/derived-keys";
 import { hasPlugin } from "../record/plugin";
+import { typeOfKey } from "../repository/key-type";
 import { isRepository } from "../repository/repository";
 import { inspectRepository } from "../repository/state";
 import type {
 	AnyRepository,
 	AnyRepositoryEntity,
 } from "../repository/types/repository.interface";
-import { rawTypeOf } from "../schema/schema";
 import { Kind } from "../symbols/kind";
 import { isPlain } from "../use-case/steps/references";
 import { useCaseTargetOf } from "../use-case/target";
@@ -286,19 +284,6 @@ const entityOf = (repository: unknown): AnyRepositoryEntity =>
 			ReturnType<typeof inspectRepository>
 		>
 	).entity;
-
-/** Whether `key` holds a text or a number; `undefined` when it may hold both. */
-function typeOfKey(
-	entity: AnyRepositoryEntity,
-	key: string,
-): "text" | "number" | undefined {
-	const field = fieldOf(entity.blueprint.properties[key]);
-	const { type } = isProperty(field)
-		? (rawTypeOf(field.type.schema) as { readonly type?: unknown })
-		: {};
-	if (type === "string") return "text";
-	return type === "integer" || type === "number" ? "number" : undefined;
-}
 
 /** The entity of the API keys that end with who made them, checked. */
 function keysOf(

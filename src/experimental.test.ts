@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(84);
+		expect(exports.length).toBe(89);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -82,6 +82,10 @@ describe("@afora/core/experimental", () => {
 	test("it holds the slicing, the introspection, the deliveries and the types cut before 27.0 (#305)", () => {
 		expect(Object.keys(experimental).sort()).toEqual([
 			"AccountEmailNotSent",
+			"AuditEntry",
+			"AuditIndexes",
+			"AuditLogAppendOnly",
+			"AuditLogRequired",
 			"CipherFailed",
 			"CurrentDelivery",
 			"Delivery",
@@ -114,6 +118,7 @@ describe("@afora/core/experimental", () => {
 			"TeamInviteNotSent",
 			"TeamNeedsOwner",
 			"TeamSeatsTaken",
+			"TenantAuditIndexes",
 			"TracedDelivery",
 			"ValueNotEncrypted",
 			"WebhookDeliveryFailed",
@@ -121,6 +126,10 @@ describe("@afora/core/experimental", () => {
 			"accessChangesOf",
 			"aesGcmCipher",
 			"apiKeysOf",
+			"auditContract",
+			"auditContractEntities",
+			"auditEntriesOf",
+			"auditedAs",
 			"checkRepositoryRequirements",
 			"checkedUseCase",
 			"deliveriesOf",

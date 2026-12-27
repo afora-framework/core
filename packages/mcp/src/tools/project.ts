@@ -118,8 +118,16 @@ export const aforaProjectTool: ToolDefinition = {
 					fromApp,
 					fromFile,
 					inherits,
-					// What the top-level `delivery` of the file generates.
-					spec?.delivery === undefined ? [] : ["Deliveries", "Delivery"],
+					// What these top-level settings of the file generate.
+					[
+						...(spec?.delivery === undefined ? [] : ["Deliveries", "Delivery"]),
+						...(spec?.idempotency === undefined
+							? []
+							: ["IdempotencyKeys", "IdempotencyKey"]),
+						...(spec?.audit === undefined
+							? []
+							: ["AuditEntries", "AuditEntry"]),
+					],
 				);
 				return {
 					drift: {
