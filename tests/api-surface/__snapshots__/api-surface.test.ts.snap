@@ -1265,7 +1265,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : unknown;",
   ],
   "(internal) QueueBackend": [
-    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly capabilities: QueueCapabilities; }",
+    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly address?: string; readonly capabilities: QueueCapabilities; }",
   ],
   "(internal) QueueBatchResult": [
     "export interface QueueBatchResult { readonly failed: readonly string[]; }",
@@ -5367,7 +5367,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
   ],
   "(internal) QueueBackend": [
-    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly capabilities: QueueCapabilities; }",
+    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly address?: string; readonly capabilities: QueueCapabilities; }",
   ],
   "(internal) QueueCapabilities": [
     "export interface QueueCapabilities { readonly maxDelay: number; readonly uniqueKeys: boolean; readonly ordering: boolean; readonly maxBytes: number; }",
@@ -7852,10 +7852,10 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface PublishedDelivery { readonly id: string; readonly attempt: number; }",
   ],
   "QueueBackend": [
-    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly capabilities: QueueCapabilities; }",
+    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly address?: string; readonly capabilities: QueueCapabilities; }",
   ],
   "QueueBackendSettings": [
-    "export interface QueueBackendSettings extends QueueTransport { readonly name: string; readonly options?: object; readonly opaque?: boolean; readonly capabilities: QueueCapabilities; }",
+    "export interface QueueBackendSettings extends QueueTransport { readonly name: string; readonly options?: object; readonly opaque?: boolean; readonly address?: string; readonly capabilities: QueueCapabilities; }",
   ],
   "QueueBatchResult": [
     "export interface QueueBatchResult { readonly failed: readonly string[]; }",
@@ -9760,7 +9760,7 @@ exports[`testing entry (contract) 1`] = `
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
   ],
   "(internal) QueueBackend": [
-    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly capabilities: QueueCapabilities; }",
+    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly address?: string; readonly capabilities: QueueCapabilities; }",
   ],
   "(internal) QueueBatchResult": [
     "export interface QueueBatchResult { readonly failed: readonly string[]; }",
