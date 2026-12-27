@@ -1,6 +1,6 @@
 # Cache
 
-`@afora/cache` is the contract of a cache. A use case reads and writes it through one interface, `CacheService`, and what is behind it (memory in tests and in one process, Redis for several) can change without touching the use case. The package is **experimental**: its options and behavior may change in any release.
+`@afora/cache` keeps an answer that is slow to get, for a time you say, so that the next calls read it instead of asking again. A use case reads and writes it through one interface, `CacheService`, and what is behind it (memory in tests and in one process, Redis for several) can change without touching the use case. The package is **experimental**: its options and behavior may change in any release.
 
 ```bash
 bun add @afora/core @afora/cache

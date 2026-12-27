@@ -1,6 +1,6 @@
 # @afora/cache
 
-A cache for [afora](https://github.com/afora-framework/core#readme): one contract, `CacheService`, with a memory version, Redis over `fetch` or over the client you already have, and a contract test kit. Values are JSON and every entry expires. **Experimental.**
+A cache for [afora](https://github.com/afora-framework/core#readme), to keep an answer that is slow to get and read it again: one contract, `CacheService`, with a memory version, Redis over `fetch` or over the client you already have, and a contract test kit. Values are JSON and every entry expires. **Experimental.**
 
 ```bash
 bun add @afora/core @afora/cache

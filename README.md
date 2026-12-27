@@ -356,7 +356,7 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 | [`@afora/fastify`](packages/fastify/README.md)             | The same on Fastify.                                              |
 | [`@afora/express`](packages/express/README.md)             | The same on Express 5.                                            |
 | [`@afora/elysia`](packages/elysia/README.md)               | The same on Elysia.                                               |
-| [`@afora/ws`](packages/ws/README.md)                       | Operations and domain events over WebSocket.                      |
+| [`@afora/ws`](packages/ws/README.md)                       | Operations over WebSocket, and events, live queries and rooms.    |
 | [`@afora/drizzle`](packages/drizzle/README.md)             | Repositories on Drizzle ORM (SQLite and Postgres).                |
 | [`@afora/dynamodb`](packages/dynamodb/README.md)           | Repositories on one DynamoDB table.                               |
 | [`@afora/otel`](packages/otel/README.md)                   | OpenTelemetry spans per command, use case and repository call.    |
