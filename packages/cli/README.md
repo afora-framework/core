@@ -42,7 +42,7 @@ In a terminal, `afora` draws its interface in afora's colors: the symbol rising 
 
 ## Catalogs
 
-`check`, `generate`, `validators`, `client`, `diagram` and `mcp` find the providers, stages, event policies and services a spec may name in the packages of the project: the `"afora"` field of the `package.json` of each package the project lists in `dependencies` or `devDependencies`. With `@afora/drizzle` and `@afora/hono` installed, `{ "use": "drizzle" }` and `{ "sink": "hono" }` validate with no flag. `--providers`, `--stages`, `--policies` and `--services` add to what was found, and `--no-discover` turns it off. See [Catalogs](../../docs/cli.md#catalogs).
+`check`, `generate`, `validators`, `client`, `diagram` and `mcp` find the providers, stages, event policies, services and formulas a spec may name in the packages of the project: the `"afora"` field of the `package.json` of each package the project lists in `dependencies` or `devDependencies`. With `@afora/drizzle` and `@afora/hono` installed, `{ "use": "drizzle" }` and `{ "sink": "hono" }` validate with no flag. `--providers`, `--stages`, `--policies`, `--services` and `--formulas` add to what was found, and `--no-discover` turns it off. See [Catalogs](../../docs/cli.md#catalogs).
 
 ## What it does not do
 
