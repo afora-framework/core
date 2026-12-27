@@ -421,7 +421,8 @@ const SAMPLE_BUDGET = {
 	// Raised with afora_diff (#273).
 	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
 	// Raised with the writes over many rows (#664).
-	leanCallWithCatalog: 6_600,
+	// Raised from 6_600 with `relations` of the standard update (27.1.0-rc.4).
+	leanCallWithCatalog: 6_603,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {
