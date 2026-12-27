@@ -2,8 +2,11 @@ import { isAppendOnly } from "../../core/audit/append-only";
 import { listOf } from "../../core/blueprint/list";
 import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
+import { previousNamesOf } from "../../core/entity/abstract-entity";
 import { isEntityClass } from "../../core/entity/entity";
 import { recordNameOf } from "../../core/record/name";
+import { findState } from "../../core/repository/state";
+import { boundViewOf } from "../../core/use-case/bound-view";
 import { useCasePluginOf } from "../../core/use-case/plugin";
 import type {
 	UseCaseCompilation,
@@ -14,6 +17,10 @@ import type { AuditLogMaker, AuditOfMaker } from "./audit.types";
 import { listFiltersOf, matchedOf } from "./list-filter";
 import { checkOptions, fields, metaOf, type Options } from "./shared";
 
+/** What a function of a step gets after its arguments. */
+interface RunOptions {
+	readonly dependencies: Readonly<Record<string, unknown>>;
+}
 type Input = Readonly<Record<string, unknown>>;
 
 const MAX_LIMIT = 100;
@@ -32,7 +39,7 @@ function pageOf(
 	options: Options,
 	name: string,
 	input: Readonly<Record<string, BlueprintField>>,
-	whereOf: (input: Input) => object,
+	whereOf: (input: Input, run: RunOptions) => object,
 ): UseCaseCompilation {
 	const { maxLimit = MAX_LIMIT } = options;
 	if (!isAppendOnly(target.entity)) {
@@ -101,10 +108,28 @@ export const auditOf = useCasePluginOf<"auditOf", AuditOfMaker>("auditOf", {
 		}
 		const told = recordNameOf(entity);
 		const name = String(options.name ?? `AuditOf${told}`);
-		return pageOf(target, options, name, { id: StringProperty }, (input) => ({
-			entity: told,
-			entityId: matchedOf(name, input, "id"),
-		}));
+		const previous = previousNamesOf(entity);
+		/** The names the entries of the entity have: not one that is another's by now. */
+		const namesIn = (repository: object): readonly string[] => [
+			told,
+			...previous.filter((older) => {
+				const owner = findState(boundViewOf(repository))?.audited?.get(older);
+				return owner === undefined || recordNameOf(owner) === told;
+			}),
+		];
+		return pageOf(
+			target,
+			options,
+			name,
+			{ id: StringProperty },
+			(input, { dependencies }) => {
+				const names = namesIn(dependencies.repository as object);
+				return {
+					entity: names.length === 1 ? told : { in: names },
+					entityId: matchedOf(name, input, "id"),
+				};
+			},
+		);
 	},
 });
 

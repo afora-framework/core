@@ -7,7 +7,7 @@ import type {
 } from "../blueprint/types/blueprint.interface";
 import { isBlueprintVariant, variantOfValue } from "../blueprint/variant";
 import { identityKeysOf } from "../entity/abstract-entity";
-import { isEncryptedKey } from "../entity/encrypted";
+import { isEncryptedKey, olderKeyOf } from "../entity/encrypted";
 import type { JsonValue } from "../json";
 import { MAX_VALUE_DEPTH } from "../parse/depth";
 import { isMarked } from "../record/marks";
@@ -240,8 +240,9 @@ export function changesOf(
 
 /**
  * `change`, as an entry holds it, without what `entity` declares sensitive or
- * encrypted today, which it may not have when the entry was stored. A key the
- * entity no longer has is given as it was told.
+ * encrypted today, which it may not have when the entry was stored: a key that
+ * was renamed is as the one it became. A key the entity no longer has is given
+ * as it was told.
  */
 export function retold(
 	entity: AnyRepositoryEntity,
@@ -249,12 +250,17 @@ export function retold(
 ): AuditChange {
 	const { key, before, after, hidden = [], tooLarge } = change;
 	const properties = entity.blueprint.properties as IBlueprintCollection;
-	if (!Object.hasOwn(properties, key)) return change;
-	if (isHiddenKey(entity, key)) return { key, hidden: [key] };
+	const current = Object.hasOwn(properties, key)
+		? key
+		: Object.keys(properties).find(
+				(name) => olderKeyOf(properties[name] as BlueprintField) === key,
+			);
+	if (current === undefined) return change;
+	if (isHiddenKey(entity, current)) return { key, hidden: [key] };
 	if (tooLarge) return change;
 	const secret = new Hidden(true);
-	const was = told(properties[key], before, key, secret);
-	const is = told(properties[key], after, key, secret);
+	const was = told(properties[current], before, key, secret);
+	const is = told(properties[current], after, key, secret);
 	if (secret.size === 0) return change;
 	const { before: _before, after: _after, ...rest } = change;
 	const shown = !same(was, is);
