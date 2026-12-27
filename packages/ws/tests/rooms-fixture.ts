@@ -16,6 +16,7 @@ import {
 	type RoomDeclaration,
 	type RoomsSettings,
 	roomsOf,
+	type WebSocketHooks,
 	type WsHub,
 	websocket,
 	wsHub,
@@ -64,12 +65,14 @@ export function office({
 	provider = inMemoryProvider(),
 	doc = {},
 	settings = {},
+	hooks = {},
 }: {
 	hub?: WsHub;
 	provider?: ReturnType<typeof inMemoryProvider>;
 	/** Over the declaration of `docs/{id}`. */
 	doc?: Partial<RoomDeclaration>;
 	settings?: Partial<RoomsSettings>;
+	hooks?: WebSocketHooks;
 } = {}) {
 	const Docs = repositoryOf({
 		entity: Doc,
@@ -149,7 +152,7 @@ export function office({
 	const Live = outputOf({
 		name: "Live",
 		commands: [Desk],
-		pipe: [websocket({}, { rooms })],
+		pipe: [websocket({}, { ...hooks, rooms })],
 	});
 	const App = applicationOf({
 		name: "office",

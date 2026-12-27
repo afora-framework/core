@@ -100,6 +100,37 @@ describe("joining a room", () => {
 		expect(client.sent).toEqual([]);
 	});
 
+	test("a caller whose credentials end leaves, and access that cannot be asked ends too (#672)", async () => {
+		let caller: typeof ana | null = ana;
+		let broken = false;
+		const app = office({
+			settings: { checkSeconds: 1 },
+			hooks: { authenticator: () => caller },
+		});
+		const room = `docs/${await app.doc("ana")}`;
+		const client = app.connect(undefined);
+		const other = app.connect(ana, {
+			authorize: () => {
+				if (broken) throw new Error("the store is down");
+				return true;
+			},
+		});
+		for (const one of [client, other]) {
+			expect(await one.ask({ join: room, state: { cursor: 1 } })).toMatchObject(
+				{ joined: room, you: expect.any(String) },
+			);
+		}
+		caller = null;
+		broken = true;
+		await until(() => client.pushes(room).some(({ end }) => end));
+		expect(client.pushes(room).at(-1).end).toBe("forbidden");
+		// One failure is not lost access; five in a row are.
+		expect(await app.rooms.count(room)).toBe(1);
+		await until(() => other.pushes(room).some(({ end }) => end), 9000);
+		expect(other.pushes(room).at(-1).end).toBe("failed");
+		expect(await app.rooms.count(room)).toBe(0);
+	}, 15_000);
+
 	test("rooms of the same name in two tenants are two rooms (#672)", async () => {
 		const app = office();
 		await app.doc("ana", "north", "plan");

@@ -280,14 +280,16 @@ export function roomSessionsOf(
 				ANSWER_MS,
 				roomMemberOf(kind, { principal, values }),
 			);
+			const stays = () => {
+				if (!place.left) return;
+				throw new NotInRoom({ source: "websocket", details: { room: name } });
+			};
+			stays();
 			const room = host.open(kind, name, tenant);
 			const release = room.hold(false);
 			try {
 				await room.ready;
-				if (signal.aborted) return;
-				if (place.left) {
-					throw new NotInRoom({ source: "websocket", details: { room: name } });
-				}
+				stays();
 				const seat: Seat = {
 					send,
 					seen: () => seen,
