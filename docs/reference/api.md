@@ -7400,7 +7400,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 240 exports.
+Tier: experimental (may change in any release). 259 exports.
 
 ### AbstractProperty
 
@@ -8109,6 +8109,18 @@ What `clientOf` asks of a {@link LiveLink}: to follow one live query.
 
 What {@link memoryCounter} takes.
 
+### MemoryQueue
+
+*interface* · tier: experimental · `import type { MemoryQueue } from "@afora/core/experimental"`
+
+A queue in the memory of the process, with what a test looks at.
+
+### MemoryQueueOptions
+
+*interface* · tier: experimental · `import type { MemoryQueueOptions } from "@afora/core/experimental"`
+
+What {@link memoryQueue} takes.
+
 ### OpaqueFormulaKey
 
 *const* · tier: experimental · `import { OpaqueFormulaKey } from "@afora/core/experimental"`
@@ -8122,6 +8134,12 @@ has. `source` is the entity.
 *interface* · tier: experimental · `import type { OutboxEventsOptions } from "@afora/core/experimental"`
 
 The options of the `outboxEvents` policy.
+
+### OutgoingQueueMessage
+
+*interface* · tier: experimental · `import type { OutgoingQueueMessage } from "@afora/core/experimental"`
+
+A message to send.
 
 ### PlacedFormulas
 
@@ -8147,17 +8165,100 @@ A use case of a formula, as a resource serves it.
 
 The stored delivery an event is published from.
 
+### QueueBackend
+
+*interface* · tier: experimental · `import type { QueueBackend } from "@afora/core/experimental"`
+
+A queue outside the database, made by `queueBackendOf`: the `backend` of one of `queues`.
+
+### QueueBackendSettings
+
+*interface* · tier: experimental · `import type { QueueBackendSettings } from "@afora/core/experimental"`
+
+What `queueBackendOf` takes.
+
+### QueueBatchResult
+
+*interface* · tier: experimental · `import type { QueueBatchResult } from "@afora/core/experimental"`
+
+What became of the messages of an event of a platform.
+
+### QueueCapabilities
+
+*interface* · tier: experimental · `import type { QueueCapabilities } from "@afora/core/experimental"`
+
+What a queue backend can do. What it cannot is refused, never ignored: when
+the application is declared, or when the job is enqueued if it is only known
+then.
+
+### QueueConsumer
+
+*interface* · tier: experimental · `import type { QueueConsumer } from "@afora/core/experimental"`
+
+Runs the messages of the queues that have a `backend`: `app.queues`.
+
+### QueueContractOptions
+
+*interface* · tier: experimental · `import type { QueueContractOptions } from "@afora/core/experimental"`
+
+What {@link queueContract} takes.
+
+### QueueDeliverOptions
+
+*interface* · tier: experimental · `import type { QueueDeliverOptions } from "@afora/core/experimental"`
+
+What `app.queues.deliver` takes.
+
 ### QueueDescription
 
 *interface* · tier: experimental · `import type { QueueDescription } from "@afora/core/experimental"`
 
 How `describe` gives a queue of the top level `queues`.
 
+### QueueDrainOptions
+
+*interface* · tier: experimental · `import type { QueueDrainOptions } from "@afora/core/experimental"`
+
+What `app.queues.drain` takes.
+
+### QueueMessage
+
+*interface* · tier: experimental · `import type { QueueMessage } from "@afora/core/experimental"`
+
+A message a backend received, held for whoever received it.
+
+### QueueReceiveOptions
+
+*interface* · tier: experimental · `import type { QueueReceiveOptions } from "@afora/core/experimental"`
+
+What `receive` takes.
+
+### QueueReport
+
+*interface* · tier: experimental · `import type { QueueReport } from "@afora/core/experimental"`
+
+What a pass over the queues did.
+
 ### QueueSettings
 
 *interface* · tier: experimental · `import type { QueueSettings } from "@afora/core/experimental"`
 
-A queue: how many of its deliveries run at once in each process.
+A queue: how many of its deliveries run at once in each process, and where they wait.
+
+### QueueStartOptions
+
+*interface* · tier: experimental · `import type { QueueStartOptions } from "@afora/core/experimental"`
+
+What `app.queues.start` takes.
+
+### QueueTransport
+
+*interface* · tier: experimental · `import type { QueueTransport } from "@afora/core/experimental"`
+
+How messages travel through a queue outside the database. It carries text
+and knows nothing of jobs. It owns the attempts: a message that is neither
+`done` nor `reject`ed comes back when it is no longer held, and goes to the
+dead messages of the backend once it came back too often.
 
 ### RecentRequest
 
@@ -9063,6 +9164,14 @@ each count on their own, so give them a shared counter instead.
 
 **Throws** {TypeError} when `maxKeys` is not a whole number above 0.
 
+### memoryQueue
+
+*function* · tier: experimental · `import { memoryQueue } from "@afora/core/experimental"`
+
+A queue backend in memory, for tests: it holds, gives again and buries
+messages as a broker does, by the clock of the application. Nothing of it
+survives the process.
+
 ### opaqueFormulaKey
 
 *function* · tier: experimental · `import { opaqueFormulaKey } from "@afora/core/experimental"`
@@ -9109,6 +9218,24 @@ over the one its formula gives the operation it is made as. One declaration
 for all of them that differs from that of a formula is refused, and so are
 two formulas that differ, over an operation or a use case made as it, since
 either could let in who the other does not.
+
+### queueBackendOf
+
+*function* · tier: experimental · `import { queueBackendOf } from "@afora/core/experimental"`
+
+A backend for the `queues` of an application, over the functions that send
+and receive. A package exports a function that calls it, and lists it in the
+`queues` of its `"afora"` field under the same `name`. `queueContract`
+checks one.
+
+### queueContract
+
+*function* · tier: experimental · `import { queueContract } from "@afora/core/experimental"`
+
+Registers the behavior the jobs of an application have over any queue: the
+same job, enqueued the same way, over the database or over a `backend`.
+Pass the `describe`, `it` and `expect` of your runner. The cases run in real
+time, a few seconds each at most.
 
 ### recentTracer
 

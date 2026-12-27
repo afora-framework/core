@@ -84,6 +84,15 @@ export {
 	type JobReference,
 	jobOf,
 } from "./core/delivery/job";
+// promote when: with `queueBackendOf`, the queue a test reads.
+export {
+	type MemoryQueue,
+	type MemoryQueueOptions,
+	memoryQueue,
+} from "./core/delivery/memory-queue";
+// promote when: a second backend is built on it, and an application has sent
+// its jobs through one for one minor release without a change of shape.
+export { queueBackendOf } from "./core/delivery/queue";
 // promote when: with `sse` of `@afora/ws`, what a stage with a stream reads
 // the outbox with.
 export type { StoredEvent, StoredEvents } from "./core/delivery/replay";
@@ -329,6 +338,23 @@ export type {
 	DeliveryStartOptions,
 	DeliveryStopOptions,
 } from "./core/delivery/types/engine.interface";
+// promote when: with `queueBackendOf`, what it takes and the types of
+// `app.queues`.
+export type {
+	OutgoingQueueMessage,
+	QueueBackend,
+	QueueBackendSettings,
+	QueueBatchResult,
+	QueueCapabilities,
+	QueueConsumer,
+	QueueDeliverOptions,
+	QueueDrainOptions,
+	QueueMessage,
+	QueueReceiveOptions,
+	QueueReport,
+	QueueStartOptions,
+	QueueTransport,
+} from "./core/delivery/types/queue.interface";
 // What `entityOf` keeps under `EntitySettings`, with bookkeeping that may
 // still change; `app.describe()` is the stable read of `versioned` and `expires`.
 // promote when: a stable signature needs to name it.
@@ -469,3 +495,8 @@ export {
 	type LimitCounterContractOptions,
 	limitCounterContract,
 } from "./testing/limit-counter-contract";
+// promote when: with `queueBackendOf`, to `@afora/core/testing`.
+export {
+	type QueueContractOptions,
+	queueContract,
+} from "./testing/queue-contract";

@@ -5,6 +5,7 @@ import type {
 } from "../../blueprint/types/blueprint.interface";
 import type { AnyCommand } from "../../command/types/command.interface";
 import type { DeliveryEngine } from "../../delivery/types/engine.interface";
+import type { QueueConsumer } from "../../delivery/types/queue.interface";
 import type {
 	EntityDuration,
 	EntityExpires,
@@ -588,6 +589,14 @@ export interface IApplication<
 	 */
 	readonly deliveries: DeliveryEngine;
 	/**
+	 * Runs the jobs of its `queues` that have a `backend`, which `deliveries`
+	 * only sends to: `start()` for a process that stays up, `drain()` for one
+	 * pass, `deliver(event)` for a platform that receives the messages itself.
+	 *
+	 * @experimental
+	 */
+	readonly queues: QueueConsumer;
+	/**
 	 * Its jobs by name, inherited ones included:
 	 * `app.jobs.sendReceipt.enqueue(input, { delay, at, key })` checks the
 	 * input and stores the job on its own. A use case depends on `jobOf`
@@ -605,7 +614,7 @@ export interface IApplication<
 	 */
 	readonly schedules: Schedules;
 	/**
-	 * Stops the worker of its `deliveries`, waiting for what it runs, then
+	 * Stops the workers of its `deliveries` and `queues`, waiting for what they run, then
 	 * closes its provider (`close`, if it has one); a provider of
 	 * `providerFrom` is made again by the next `start()`. It stops being the
 	 * started application of the process.

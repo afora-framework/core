@@ -290,7 +290,10 @@ export function checkQueues(
 	path: readonly string[],
 	code: string,
 	issues: SpecIssue[],
+	/** The keys checked elsewhere: `backend`, which only the top level `queues` have. */
+	others: readonly string[] = [],
 ): void {
+	const valid = ["concurrency", ...others];
 	const invalid = (at: readonly string[], message: string) =>
 		issues.push(issue([...path, ...at], code, message));
 	if (!isObject(queues)) {
@@ -304,16 +307,19 @@ export function checkQueues(
 		if (name === "") {
 			invalid([name], "A queue needs a name.");
 		} else if (!isObject(settings)) {
-			invalid([name], 'Expected the settings of a queue: { "concurrency"? }.');
+			invalid(
+				[name],
+				`Expected the settings of a queue: { ${valid.map((key) => `"${key}"?`).join(", ")} }.`,
+			);
 		} else {
 			for (const key of Object.keys(settings)) {
-				if (key === "concurrency") continue;
+				if (valid.includes(key)) continue;
 				issues.push(
 					issue(
 						[...path, name, key],
 						"unknown_key",
-						`"${key}" is not valid here. Valid keys: concurrency.`,
-						{ name: key, among: ["concurrency"] },
+						`"${key}" is not valid here. Valid keys: ${valid.join(", ")}.`,
+						{ name: key, among: valid },
 					),
 				);
 			}
@@ -349,7 +355,24 @@ export function canonicalQueues(
 	return Object.fromEntries(
 		Object.keys(queues)
 			.sort()
-			.map((name) => [name, { ...(queues[name] as object) }]),
+			.map((name) => {
+				const { backend, ...queue } = queues[name] as {
+					readonly backend?: unknown;
+				};
+				if (backend === undefined) return [name, queue];
+				const { options, ...named } = backend as { readonly options?: object };
+				const kept = options !== undefined && Object.keys(options).length > 0;
+				return [
+					name,
+					{
+						...queue,
+						backend: {
+							...named,
+							...(kept ? { options: structuredClone(options) } : {}),
+						},
+					},
+				];
+			}),
 	);
 }
 

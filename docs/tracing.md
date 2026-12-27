@@ -104,7 +104,7 @@ export const App = applicationOf({
 - **To deploy:** on SQL, add the column, then deploy. Elsewhere, deploy `TracedDelivery` with no `trace` in the application, and turn the `trace` on once no process is on `Delivery`: with no trace, the rows are stored without the key. If the `trace` is on already, the old processes leave the new rows to the new ones.
 - **To go back to `Delivery`:** on SQL, deploy it, and drop the column, if you want to, once no process is on `TracedDelivery`. Elsewhere, first deploy `TracedDelivery` with no `trace`, wait until no row with the key is left, those that are done (kept for the `retention`) and dead included, then deploy `Delivery`.
 
-The identifier says nothing of the request: with `@afora/otel` it is the W3C `traceparent` of the span, and the span of the delivery has a link to it. Each attempt links to the same span.
+The identifier says nothing of the request: with `@afora/otel` it is the W3C `traceparent` of the span, and the span of the delivery has a link to it. Each attempt links to the same span. In the message of [a queue outside the database](jobs.md#a-queue-outside-the-database) it is read only when it is hexadecimal digits and dashes, as a `traceparent` is.
 
 ## No value in any span
 

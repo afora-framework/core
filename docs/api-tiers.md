@@ -346,6 +346,25 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `JobDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a job. |
 | `QueueSettings` | type | experimental | `@afora/core/experimental` | One queue of `applicationOf`. |
 | `QueueDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a queue. |
+| `queueBackendOf` | value | experimental | `@afora/core/experimental` | Makes the backend of a queue from the functions that send and receive. |
+| `QueueBackend` | type | experimental | `@afora/core/experimental` | What `queueBackendOf` gives: the `backend` of a queue. |
+| `QueueBackendSettings` | type | experimental | `@afora/core/experimental` | What `queueBackendOf` takes. |
+| `QueueTransport` | type | experimental | `@afora/core/experimental` | The functions of a backend. |
+| `QueueCapabilities` | type | experimental | `@afora/core/experimental` | What a backend can do. |
+| `OutgoingQueueMessage` | type | experimental | `@afora/core/experimental` | A message a backend sends. |
+| `QueueMessage` | type | experimental | `@afora/core/experimental` | A message a backend received. |
+| `QueueReceiveOptions` | type | experimental | `@afora/core/experimental` | Options of `receive` of a backend. |
+| `QueueConsumer` | type | experimental | `@afora/core/experimental` | The type of `app.queues`. |
+| `QueueStartOptions` | type | experimental | `@afora/core/experimental` | Options of `app.queues.start`. |
+| `QueueDrainOptions` | type | experimental | `@afora/core/experimental` | Options of `app.queues.drain`. |
+| `QueueDeliverOptions` | type | experimental | `@afora/core/experimental` | Options of `app.queues.deliver`. |
+| `QueueReport` | type | experimental | `@afora/core/experimental` | What `app.queues.drain` gives. |
+| `QueueBatchResult` | type | experimental | `@afora/core/experimental` | What `app.queues.deliver` gives. |
+| `memoryQueue` | value | experimental | `@afora/core/experimental` | A backend in memory, for tests. |
+| `MemoryQueue` | type | experimental | `@afora/core/experimental` | What `memoryQueue` gives. |
+| `MemoryQueueOptions` | type | experimental | `@afora/core/experimental` | Options of `memoryQueue`. |
+| `queueContract` | value | experimental | `@afora/core/experimental` | Contract kit of the jobs over the database or a backend. |
+| `QueueContractOptions` | type | experimental | `@afora/core/experimental` | Options of `queueContract`. |
 | `scheduleProblemOf` | value | experimental | `@afora/core/experimental` | Says why an `every` or a `cron` cannot tick, for a tool that checks a declaration. |
 | `ScheduleCollection` | type | experimental | `@afora/core/experimental` | The `schedules` of `applicationOf`. |
 | `ScheduleSettings` | type | experimental | `@afora/core/experimental` | One schedule of `applicationOf`. |
@@ -922,6 +941,25 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `JobDescription` | type | How `app.describe()` gives a job. | With `jobOf`. |
 | `QueueSettings` | type | One queue of `applicationOf`. | With `jobOf`. |
 | `QueueDescription` | type | How `app.describe()` gives a queue. | With `jobOf`. |
+| `queueBackendOf` | value | Makes the backend of a queue from the functions that send and receive. | A second backend is built on it, and an application has sent its jobs through one for one minor release without a change of shape. |
+| `QueueBackend` | type | What `queueBackendOf` gives: the `backend` of a queue. | With `queueBackendOf`. |
+| `QueueBackendSettings` | type | What `queueBackendOf` takes. | With `queueBackendOf`. |
+| `QueueTransport` | type | The functions of a backend. | With `queueBackendOf`. |
+| `QueueCapabilities` | type | What a backend can do. | With `queueBackendOf`. |
+| `OutgoingQueueMessage` | type | A message a backend sends. | With `queueBackendOf`. |
+| `QueueMessage` | type | A message a backend received. | With `queueBackendOf`. |
+| `QueueReceiveOptions` | type | Options of `receive` of a backend. | With `queueBackendOf`. |
+| `QueueConsumer` | type | The type of `app.queues`. | With `queueBackendOf`. |
+| `QueueStartOptions` | type | Options of `app.queues.start`. | With `queueBackendOf`. |
+| `QueueDrainOptions` | type | Options of `app.queues.drain`. | With `queueBackendOf`. |
+| `QueueDeliverOptions` | type | Options of `app.queues.deliver`. | With `queueBackendOf`. |
+| `QueueReport` | type | What `app.queues.drain` gives. | With `queueBackendOf`. |
+| `QueueBatchResult` | type | What `app.queues.deliver` gives. | With `queueBackendOf`. |
+| `memoryQueue` | value | A backend in memory, for tests. | With `queueBackendOf`. |
+| `MemoryQueue` | type | What `memoryQueue` gives. | With `queueBackendOf`. |
+| `MemoryQueueOptions` | type | Options of `memoryQueue`. | With `queueBackendOf`. |
+| `queueContract` | value | Contract kit of the jobs over the database or a backend. | With `queueBackendOf`, to `@afora/core/testing`. |
+| `QueueContractOptions` | type | Options of `queueContract`. | With `queueContract`. |
 | `scheduleProblemOf` | value | Says why an `every` or a `cron` cannot tick, for a tool that checks a declaration. | With `jobOf`. |
 | `ScheduleCollection` | type | The `schedules` of `applicationOf`. | With `jobOf`. |
 | `ScheduleSettings` | type | One schedule of `applicationOf`. | With `jobOf`. |
