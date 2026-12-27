@@ -9,6 +9,7 @@
 			"@afora/core/testing": ["../../src/testing/index.ts"],
 			"@afora/payments": ["../payments/src/index.ts"],
 			"@afora/payments/testing": ["../payments/src/testing.ts"],
+			"@afora/payments/std": ["../payments/src/std.ts"],
 			"@afora/drizzle": ["../drizzle/src/index.ts"],
 			"@afora/store": ["./src/index.ts"]
 		}

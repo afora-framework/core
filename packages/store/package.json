@@ -331,7 +331,7 @@
 							"plugin": "cartGet",
 							"route": {
 								"method": "get",
-								"path": "/"
+								"path": ""
 							},
 							"access": {
 								"context": {
@@ -664,7 +664,7 @@
 							},
 							"route": {
 								"method": "post",
-								"path": "/",
+								"path": "",
 								"status": 201
 							},
 							"access": {

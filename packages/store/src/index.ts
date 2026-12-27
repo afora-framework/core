@@ -118,7 +118,7 @@ export const cart = formulaOf("cart", {
 	useCases: {
 		cartGet: {
 			plugin: cartGet,
-			route: { method: "get", path: "/" },
+			route: { method: "get", path: "" },
 			access: CALLER,
 		},
 		cartPut: {
@@ -180,7 +180,7 @@ export const orderable = formulaOf("orderable", {
 		orderPlace: {
 			plugin: orderPlace,
 			options: { expiresIn: formulaOption("expiresIn") },
-			route: { ...post("/"), status: 201 },
+			route: { ...post(""), status: 201 },
 			access: CALLER,
 		},
 		orderMine: {
