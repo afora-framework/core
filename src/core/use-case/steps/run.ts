@@ -10,6 +10,7 @@ interface Host {
 	readonly context: unknown;
 	readonly constructor: {
 		readonly useCaseName: string;
+		readonly dependencies?: Readonly<Record<string, unknown>>;
 		readonly steps?: readonly Step[];
 		readonly [StepsEngineKey]?: CompiledSteps;
 	};
@@ -49,6 +50,7 @@ export async function executeSteps(
 			useCaseName,
 			context: this.context,
 			dependencies,
+			declared: this.constructor.dependencies,
 			value: (raw) => resolveValue(raw, lookup),
 			enqueue: host?.enqueue,
 			holds: (scope) => callerHolds(this, scope),
