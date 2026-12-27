@@ -2,13 +2,16 @@ import {
 	applicationOf,
 	blueprintOf,
 	commandOf,
+	ExceptionLayers,
 	entityOf,
+	exceptionOf,
 	inMemoryProvider,
 	outputOf,
+	type Principal,
 	repositoryOf,
 	StdUseCases,
+	useCaseOf,
 } from "@afora/core";
-import type { Principal } from "@afora/core/adapters";
 import {
 	type RoomDeclaration,
 	type RoomsSettings,
@@ -17,6 +20,12 @@ import {
 	websocket,
 	wsHub,
 } from "../src/index";
+
+const NoDoc = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "NoDoc",
+	message: "There is no such document.",
+});
 
 // Shared by the applications of a test, which have one store.
 class Doc extends entityOf(
@@ -68,11 +77,34 @@ export function office({
 	});
 	const ShopDocs = repositoryOf({
 		entity: Doc,
-		actions: ["findById", "findOne"],
+		actions: ["findById", "findMany"],
 		scope: { key: "shopId", context: "shopId" },
 		scans: "allow",
 	});
 	const std = StdUseCases.context;
+	class FindShopDoc extends useCaseOf({
+		name: "FindShopDoc",
+		blueprint: blueprintOf((ctx) => ({ slug: ctx.string })),
+		response: blueprintOf((ctx) => ({ slug: ctx.string })),
+		context: blueprintOf((ctx) => ({ shopId: ctx.string })),
+		dependencies: { ShopDocs },
+		errors: [NoDoc],
+		route: { method: "get", path: "/shop/by/{slug}" },
+		access: {
+			scopes: ["docs:read"],
+			tenant: { context: "shopId" },
+			context: { shopId: "claims.shopId" },
+		},
+	}) {
+		override async execute() {
+			const { slug } = this.input;
+			const [doc] = await this.dependencies.ShopDocs.findMany({
+				where: { slug },
+			});
+			if (!doc) throw new NoDoc({ source: "FindShopDoc" });
+			return { slug: doc.slug };
+		}
+	}
 	const useCases = {
 		GetDoc: std.get(Docs, {
 			name: "GetDoc",
@@ -89,16 +121,7 @@ export function office({
 				context: { shopId: "claims.shopId" },
 			},
 		}),
-		FindShopDoc: std.find(ShopDocs, {
-			name: "FindShopDoc",
-			where: ["slug"],
-			route: { method: "get", path: "/shop/by/{slug}" },
-			access: {
-				scopes: ["docs:read"],
-				tenant: { context: "shopId" },
-				context: { shopId: "claims.shopId" },
-			},
-		}),
+		FindShopDoc,
 	};
 	const Desk = commandOf({
 		name: "Desk",
@@ -140,6 +163,7 @@ export function office({
 	const endpoint = App.outputs.Live.build();
 	return {
 		App,
+		Desk,
 		hub,
 		rooms,
 		provider,

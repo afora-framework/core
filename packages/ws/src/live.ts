@@ -87,7 +87,7 @@ const isGone = () => new Error("Whoever followed the query is gone.");
  * `signal` hold half of the places, and leave when it is aborted. One that
  * takes longer than `ms` rejects, and keeps its place until it settles.
  */
-function gateOf(max: number, ms: number) {
+export function gateOf(max: number, ms: number) {
 	const most = Math.max(1, Math.floor(max / 2));
 	const waiting = new Set<Waiter>();
 	const held = new Map<AbortSignal, number>();

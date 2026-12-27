@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { blueprintOf, inMemoryProvider } from "@afora/core";
-import { roomsOf, wsHub } from "../src/index";
+import { blueprintOf, inMemoryProvider, outputOf } from "@afora/core";
+import { roomsOf, websocket, wsHub } from "../src/index";
 import { redisHub } from "../src/redis";
 import { memoryBroker } from "./broker";
 import { Cursor, office, person, until } from "./rooms-fixture";
@@ -128,11 +128,9 @@ describe("joining a room", () => {
 		const app = office();
 		const client = app.connect(ana);
 		await client.ask({ join: "lobby" });
-		const { websocket } = await import("../src/index");
-		const { outputOf, commandOf } = await import("@afora/core");
 		const open = outputOf({
 			name: "Open",
-			commands: [commandOf({ name: "None", useCases: {} })],
+			commands: [app.Desk],
 			pipe: [websocket({ subscriptions: { topics: ["*", "*/*", "*/*/*"] } })],
 		}).build();
 		const sent: { problem?: { status: number } }[] = [];
