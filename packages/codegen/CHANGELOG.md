@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The formula `searchable`, an index with `search` and `language`, and a `find` step of the action `search` are validated, generated and extracted back; the generated tables of `@afora/drizzle` get the index (#662).
 - The `backend` of a queue is validated, generated and extracted back, experimental: `{ "use", "options" }` of a package that lists it in the `queues` of its `"afora"` field, or `{ "import" }`. New issues `unknown_queue_backend`, `invalid_queue_options`, `queue_backend_limit` and `invalid_queue_catalog`, the option `queues` of `validateSpec` and `generate`, and `queues` in what `discoverCatalog` gives (#488).
 
 ## 27.2.0-beta.5 — 2026-12-25

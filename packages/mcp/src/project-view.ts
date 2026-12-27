@@ -351,6 +351,7 @@ const isListing = (action: string) =>
 	action === "findMany" ||
 	action === "findPage" ||
 	action === "findCursor" ||
+	action === "search" ||
 	action.startsWith("findManyBy");
 
 /**

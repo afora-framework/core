@@ -312,6 +312,33 @@ describe("providerFrom", () => {
 		expect(app.started).toBe(false);
 	});
 
+	test("start fails when the provider does not search and a repository declares search (#662)", async () => {
+		const Counted = repositoryOf({
+			entity: Note,
+			actions: ["search"],
+			indexes: { words: { where: [], search: ["name"] } },
+		});
+		const given = inMemoryProvider();
+		const app = applicationOf({
+			name: "counted",
+			entities: { Note },
+			environments: { Database },
+			repositories: { Counted },
+			provider: providerFrom(
+				Database,
+				() =>
+					({
+						...given,
+						capabilities: { ...given.capabilities, search: false },
+					}) as IRepositoryProvider,
+			),
+		});
+		await expect(app.start()).rejects.toThrow(
+			"The provider made on start does not search the words of its rows (capabilities.search), which the search of Counted needs.",
+		);
+		expect(app.started).toBe(false);
+	});
+
 	test("start fails when the provider does not read by cursor and a repository declares findCursor", async () => {
 		const Paged = repositoryOf({
 			entity: Note,

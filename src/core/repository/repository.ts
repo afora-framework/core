@@ -106,6 +106,12 @@ import {
 	resolveReferences,
 } from "./references";
 import {
+	askedWordsOf,
+	checkSearchIndex,
+	excerptsOf,
+	searchIndexOf,
+} from "./search";
+import {
 	actionGetters,
 	assertScopes,
 	assertUnbound,
@@ -2017,6 +2023,75 @@ const aggregate = action(async (self, options: unknown) => {
 	);
 });
 
+/** Throws `InvalidRepositoryDeclaration` when the provider does not search words, which may only be known once an application starts. */
+function assertSearching(name: string, provider: IRepositoryProvider): void {
+	if (provider.capabilities?.search === true) return;
+	invalid(
+		name,
+		'An index with "search" needs a provider that searches words (capabilities.search): Postgres, SQLite and the memory have it, and DynamoDB does not.',
+	);
+}
+
+/** The options of the query of `search`. */
+const SEARCH_OPTIONS = [
+	"where",
+	"limit",
+	"offset",
+	"withDeleted",
+	"withExpired",
+];
+
+const search = action(async (self, text: unknown, given: unknown = {}) => {
+	const { provider, context } = self;
+	const { name } = context;
+	assertSearching(name, provider);
+	const words = askedWordsOf(name, text);
+	const { excerpts = false, ...query } = (
+		isPlainObject(given) ? given : { excerpts: given }
+	) as { readonly excerpts?: unknown };
+	if (typeof excerpts !== "boolean") {
+		throw new InvalidRepositoryQuery({
+			source: name,
+			details: {
+				reason: isPlainObject(given)
+					? "Expected excerpts to be boolean."
+					: "Expected a query object.",
+			},
+		});
+	}
+	// Its order is its own: `queryOf` takes the options `findPage` does.
+	const other = Object.keys(query).find((key) => !SEARCH_OPTIONS.includes(key));
+	if (other !== undefined) {
+		throw new InvalidRepositoryQuery({
+			source: name,
+			details: { reason: `Unknown query option "${other}" of a search.` },
+		});
+	}
+	const { limit = 20, offset = 0, ...prepared } = queryOf(self, query);
+	const where = parseWhere(context.entity, prepared.where);
+	assertOperators(name, provider, where);
+	assertSearchable(name, stateOf(self).text, where);
+	if (words.length === 0 || matchesNothing(where)) {
+		return { items: [], total: 0, limit, offset, excerpts: [] };
+	}
+	const { index, ...searched } = searchIndexOf(context.indexes) as NonNullable<
+		ReturnType<typeof searchIndexOf>
+	>;
+	const asked = { ...prepared, index, search: { ...searched, words } };
+	const [rows, total] = await Promise.all([
+		provider.findMany(context, { ...asked, limit, offset }),
+		provider.count(context, asked),
+	]);
+	const items = await self.hydrateMany(rows);
+	return {
+		items,
+		total,
+		limit,
+		offset,
+		excerpts: excerpts ? excerptsOf(items, asked.search) : [],
+	};
+});
+
 /** The provider methods each action calls. */
 const NEEDS: Readonly<Record<string, readonly (keyof IRepositoryProvider)[]>> =
 	{
@@ -2028,6 +2103,7 @@ const NEEDS: Readonly<Record<string, readonly (keyof IRepositoryProvider)[]>> =
 		restore: ["findOne", "update"],
 		count: ["count"],
 		aggregate: ["aggregate"],
+		search: ["findMany", "count"],
 		findMany: ["findMany"],
 		exists: ["findOne"],
 		findPage: ["findMany", "count"],
@@ -2147,18 +2223,40 @@ function indexesOf(
 			value === null ||
 			Array.isArray(value) ||
 			Object.keys(value).some(
-				(key) => key !== "where" && key !== "orderBy" && key !== "startsWith",
+				(key) =>
+					!["where", "orderBy", "startsWith", "search", "language"].includes(
+						key,
+					),
 			) ||
 			!Array.isArray(value.where) ||
 			(value.where.length === 0 &&
 				value.orderBy === undefined &&
-				value.startsWith === undefined) ||
+				value.startsWith === undefined &&
+				value.search === undefined) ||
+			(value.language !== undefined && value.search === undefined) ||
 			(value.orderBy !== undefined && value.startsWith !== undefined)
 		) {
 			invalid(
 				name,
-				`Expected the index "${index}" to be { where: [keys], orderBy?: key } or { where: [keys], startsWith: key }.`,
+				`Expected the index "${index}" to be { where: [keys], orderBy?: key } or { where: [keys], startsWith: key }, or { where: [], search: [keys], language? }.`,
 			);
+		}
+		const searched =
+			value.search === undefined
+				? undefined
+				: checkSearchIndex(entity, value, (reason) =>
+						invalid(name, `The index "${index}" ${reason}.`),
+					);
+		if (searched !== undefined) {
+			const other = searchIndexOf(indexes)?.index;
+			if (other !== undefined) {
+				invalid(
+					name,
+					`The indexes "${other}" and "${index}" both have search, and a repository has one at most: put their keys in one.`,
+				);
+			}
+			indexes[index] = Object.freeze({ where: Object.freeze([]), ...searched });
+			continue;
 		}
 		const where = (value.where as unknown[]).map((key) => keyOf(index, key));
 		if (new Set(where).size !== where.length) {
@@ -2530,6 +2628,13 @@ export function repositoryOf<
 			);
 		}
 	}
+	const isBound =
+		settings.provider !== undefined &&
+		(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot";
+	const searched = searchIndexOf(indexes);
+	if (searched !== undefined && isBound) {
+		assertSearching(name, provider);
+	}
 	const scope = scopeOf(name, entity, settings.scope);
 	checkRepositoryRequirements(
 		name,
@@ -2567,6 +2672,7 @@ export function repositoryOf<
 	methods.set("restore", ["restore", restore]);
 	methods.set("count", ["count", count]);
 	methods.set("aggregate", ["aggregate", aggregate]);
+	methods.set("search", ["search", search]);
 	methods.set("findMany", ["findMany", findMany]);
 	methods.set("exists", ["exists", exists]);
 	methods.set("findPage", ["findPage", findPage]);
@@ -2621,6 +2727,12 @@ export function repositoryOf<
 			(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
 		) {
 			assertAggregating(name, provider);
+		}
+		if (kind === "search" && searched === undefined) {
+			invalid(
+				name,
+				'"search" needs an index with search: { where: [], search: [keys] }, which the formula searchable gives.',
+			);
 		}
 		if (isManyAction(kind)) {
 			const refusal = manyRefusalOf(entity, kind);

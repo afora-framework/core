@@ -304,6 +304,7 @@ describe("the repository actions come from the catalog", () => {
 					entity: "User",
 					deletion: "soft",
 					actions: [...KEYLESS_REPOSITORY_ACTIONS, "nope"],
+					indexes: { words: { where: [], search: ["name"] } },
 				},
 			},
 		} as unknown as Spec);
