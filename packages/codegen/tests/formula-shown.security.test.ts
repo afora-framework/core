@@ -163,3 +163,75 @@ describe("the options of the use cases of a formula", () => {
 		);
 	});
 });
+
+/** What a terminal, a log or a reader may take for something else than text. */
+const HIDDEN =
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is looked for
+	/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+
+describe("the text of a package, where it is printed", () => {
+	const raw = "a\u009b2J\u202eb\u200bc\u001b[2Jd";
+	const formula = structuredClone(FORMULA);
+	formula.gives.useCases.find.access = { scopes: [raw] };
+	formula.gives.useCases.join.options.values.roles = [raw];
+	const accepted = structuredClone(formula);
+	accepted.version = "0.9.0";
+	accepted.gives.useCases.find.access = { scopes: [`${raw}before`] };
+	const lock = {
+		lockVersion: 1,
+		entities: {},
+		formulas: { signable: accepted },
+	};
+	const applied = specWith(["signable"]);
+
+	test.each([
+		["add", ADD, specWith()],
+		["add as JSON", [...ADD, "--format", "json"], specWith()],
+		["explain", ["explain", "User"], applied],
+		["explain as JSON", ["explain", "User", "--format", "json"], applied],
+		["eject", ["eject", "signable", "--from", "User", "--dry"], applied],
+		["remove", ["remove", "signable", "--from", "User", "--dry"], applied],
+		["check", ["check"], applied],
+		["upgrade-formula", ["upgrade-formula", "signable", "--dry"], applied],
+		[
+			"upgrade-formula as JSON",
+			["upgrade-formula", "signable", "--dry", "--format", "json"],
+			applied,
+		],
+		["an error", ["explain", raw], applied],
+	])("SEC-139: %s shows none of it raw", async (name, command, spec) => {
+		const { text, events } = await run(command, spec, { formula, lock });
+		expect(text).not.toBe("");
+		expect(text).not.toMatch(HIDDEN);
+		for (const event of events) {
+			if (event.kind === "issues") {
+				expect(event.issues.map(({ message }) => message).join()).not.toMatch(
+					HIDDEN,
+				);
+			}
+		}
+		// Where the text is a value, its characters are still told.
+		if (["add as JSON", "eject", "an error"].includes(name)) {
+			expect(text).toContain("a\\u009b2J\\u202eb\\u200bc\\u001b[2Jd");
+		}
+	});
+
+	test("SEC-139: what is printed as JSON keeps its value, and what is written is as it was given", async () => {
+		const spec = specWith();
+		spec.commands.Desk.description = raw;
+		const { text } = await run([...ADD, "--format", "json"], spec, {
+			formula,
+		});
+		expect(JSON.stringify(JSON.parse(text))).toContain(
+			JSON.stringify(raw).slice(1, -1),
+		);
+		const added = await run(
+			["add", "signable", "--to", "User", "--yes"],
+			spec,
+			{ formula },
+		);
+		expect(added.code).toBe(0);
+		expect(added.text).not.toMatch(HIDDEN);
+		expect(added.written().commands.Desk.description).toBe(raw);
+	});
+});

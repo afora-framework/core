@@ -219,6 +219,16 @@ export function safeText(text: string, keep = ""): string {
 	return out;
 }
 
+/** What shows nothing or turns the text around, and is in no line `afora` makes: DEL, C1, zero-width, separators and direction. */
+const HIDDEN = /[\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+
+/** `text` with each hidden character as its `\uXXXX`, the same value in JSON. */
+export const withoutHidden = (text: string): string =>
+	text.replace(
+		HIDDEN,
+		(char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+	);
+
 /** Code points that take no column: combining marks, joiners, variation selectors. */
 const ZERO: readonly (readonly [number, number])[] = [
 	[0x0300, 0x036f],

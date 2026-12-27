@@ -393,7 +393,7 @@ function shownInSpec(
 	if (flagOf(field, "sensitive", scope)) return undefined;
 	const lists = holding + (field.list ? 1 : 0);
 	const inside = (fields: Readonly<Record<string, Field>>, name?: string) =>
-		visible(
+		nodesOf(
 			Object.entries(fields),
 			name === undefined ? undefined : maskedKeys(model, name),
 			(item) => shownInSpec(model, item, lists),
@@ -461,7 +461,7 @@ function shownInDescription(
 					// One that has fields of its own is not all of the declaration.
 					...(ref === undefined || isData(field.fields) ? {} : { type: ref }),
 					fields: () =>
-						visible(
+						nodesOf(
 							Object.entries(fields),
 							ref === undefined ? undefined : maskedKeys(model, ref),
 							(item) => shownInDescription(model, data(item), lists),
@@ -472,7 +472,7 @@ function shownInDescription(
 }
 
 /** The nodes of `fields`, without the keys in `masked` and those `node` gives none for. */
-function visible<Item>(
+function nodesOf<Item>(
 	fields: readonly (readonly [string, Item])[],
 	masked: ReadonlySet<string> | undefined,
 	node: (item: Item) => ShownNode | undefined,
@@ -501,7 +501,7 @@ function shownBy(model: Model, useCase: Data): ShownNode | undefined {
 		return written(
 			() =>
 				new Map([
-					...visible(fields, undefined, (field) =>
+					...nodesOf(fields, undefined, (field) =>
 						shownInDescription(model, data(field)),
 					),
 					...(items ? [["", items] as const] : []),
@@ -520,7 +520,7 @@ function shownBy(model: Model, useCase: Data): ShownNode | undefined {
 		: undefined;
 	if (fields) {
 		return written(() =>
-			visible(Object.entries(fields), undefined, (field) =>
+			nodesOf(Object.entries(fields), undefined, (field) =>
 				shownInSpec(model, field),
 			),
 		);
