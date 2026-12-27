@@ -6,6 +6,7 @@ import type { ManyKind } from "./many-kinds";
 import type { Field } from "./model";
 import { scopeOfRepository } from "./repository-scope";
 import type { Decl, issue, Scope } from "./scope";
+import { queryAt, typeOfSearch } from "./search";
 import { isObject } from "./spec/field";
 import type { StepNames } from "./step-scope";
 import {
@@ -526,8 +527,10 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 	const { scope } = context;
 	const [repository = "", action = ""] = String(step.find).split(".");
 	const entity = entityOf(repository, context);
-	const first = Array.isArray(step.args) ? step.args[0] : undefined;
-	const at = ["args", 0];
+	const first = Array.isArray(step.args)
+		? step.args[queryAt(action)]
+		: undefined;
+	const at = ["args", queryAt(action)];
 	if (entity !== undefined) checkWholeWhere(step.args, ["args"], context);
 	if (entity !== undefined && first !== undefined) {
 		const key = keyOfRead(action, entity);
@@ -563,6 +566,9 @@ function checkRead(step: Json, context: StepTypesContext): StepType {
 				context,
 			);
 		}
+	}
+	if (action === "search" && Array.isArray(step.args)) {
+		checkFit(step.args[0], { types: [string] }, ["args", 0], context);
 	}
 	if (action === "aggregate" && entity !== undefined) {
 		checkAggregate(first, { entity, scope, at, fail: context.fail });
@@ -629,6 +635,9 @@ function typeOfRead(
 				),
 			})
 		: read;
+	if (action === "search") {
+		return typeOfSearch(read, entity ? fieldOf(entity, "id") : UNKNOWN);
+	}
 	const items = listOfType(item);
 	if (action.startsWith("findBy")) return maybeType(item);
 	if (action === "findPage") {

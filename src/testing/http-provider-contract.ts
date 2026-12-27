@@ -317,6 +317,32 @@ const authenticator: Authenticator = (request) => {
 	return null;
 };
 
+/** Fixed paths declared after a path with a parameter that matches them, with another access. */
+const hiddenOperations = () => {
+	const closed = { scopes: ["items:read"] };
+	const from = (name: string, path: string, access: object) =>
+		class extends useCaseOf({
+			name,
+			blueprint: blueprintOf((ctx) => ({ id: ctx.optional.string })),
+			response: blueprintOf((ctx) => ({ from: ctx.string })),
+			route: { method: "get", path },
+			access: access as { public: true },
+		}) {
+			override async execute() {
+				return { from: this.input.id ?? path.split("/").at(-1) ?? "" };
+			}
+		};
+	return commandOf({
+		name: "ContractHidden",
+		useCases: {
+			file: from("ContractFile", "/files/{id}", closed),
+			export: from("ContractExport", "/files/export", { public: true }),
+			note: from("ContractNote", "/notes/{id}", { public: true }),
+			private: from("ContractPrivate", "/notes/private", closed),
+		},
+	}) as unknown as ReturnType<typeof operations>;
+};
+
 /**
  * The cases every sink that serves HTTP must pass, whatever its server: the
  * routes use cases declare, where each input key is read from, the context,
@@ -635,6 +661,26 @@ export function httpProviderContract<Server>(
 					expect(closed.status).toBe(401);
 				},
 				{},
+			);
+		});
+
+		it("serves a fixed path with its own access, declared after one with a parameter that matches it (#662)", async () => {
+			await withServer(
+				{},
+				async (send) => {
+					const reader = { headers: { authorization: "Bearer reader" } };
+					const exported = await send("GET", "/files/export");
+					expect(exported.status).toBe(200);
+					expect(exported.json).toEqual({ from: "export" });
+					expect((await send("GET", "/files/a")).status).toBe(401);
+					const file = await send("GET", "/files/a", reader);
+					expect(file.json).toEqual({ from: "a" });
+					// The other way around: the fixed path is the closed one.
+					expect((await send("GET", "/notes/private")).status).toBe(401);
+					expect((await send("GET", "/notes/a")).status).toBe(200);
+				},
+				{ authenticator },
+				[hiddenOperations()],
 			);
 		});
 

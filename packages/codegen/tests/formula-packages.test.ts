@@ -333,7 +333,7 @@ describe("the formulas of installed packages", () => {
 		expect(text).toMatch(/requires.*"title"/);
 		expect(spec.text()).toBe(before);
 		const unknown = await run(["add", "nope", "--to", "Item", spec.file]);
-		expect(unknown.text).toContain("softDeletable, reviewable");
+		expect(unknown.text).toContain("reviewable.");
 	});
 
 	test("afora add says what to write in an application in TypeScript, and extract reads it (#654)", async () => {

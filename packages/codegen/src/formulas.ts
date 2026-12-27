@@ -172,7 +172,7 @@ export interface FormulaDraft {
 }
 
 /** Which packages were not read, for a formula nobody has. */
-function unreadText(): string {
+export function unreadText(): string {
 	const { unread = [] } = installedFormulas();
 	if (unread.length === 0) return "";
 	const more = unread.length - 5;

@@ -294,6 +294,24 @@ describe("the package that gives a formula", () => {
 			"linked from outside the project: reviews.",
 		);
 		expect(unknown?.message).toContain("--formulas");
+
+		// The same from the command, which reads the project it runs in.
+		const spec = reviewed({});
+		delete spec.entities.Item.formulas;
+		writeFileSync(join(dir, "afora.json"), JSON.stringify(spec));
+		const main = join(import.meta.dir, "../src/main.ts");
+		const ran = Bun.spawnSync(
+			[
+				process.execPath,
+				"-e",
+				`const { main } = await import(${JSON.stringify(main)}); process.exit(await main(["add", "reviewable", "--to", "Item", "--dry"]))`,
+			],
+			{ cwd: dir },
+		);
+		expect(ran.exitCode).toBe(1);
+		expect(`${ran.stdout}${ran.stderr}`).toContain(
+			"linked from outside the project: reviews.",
+		);
 	});
 });
 

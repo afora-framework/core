@@ -767,6 +767,22 @@ A `where` also searches a [text without case and accents](repositories.md#text),
 
 A key of `text` that is sensitive, holds no text or is there twice is `invalid_option`, and an index on the start of a key that is not in `text` is `invalid_index`. In a `where`, a search of a key that is not in `text`, of a sensitive one or in a `patch`, and a written text that is empty, has only accents or has more than 200 characters are `invalid_where`. The same from a reference is invalid input (a 400) when the step runs, and a reference that may be left out is told as `optional_bound`.
 
+[Full-text search](repositories.md#full-text-search) (experimental) is the formula [`searchable`](formulas.md#searchable), or an index of the repository with `"search"`, an empty `"where"` and, for Postgres, a `"language"`:
+
+```json afora:partial
+"repositories": {
+	"Articles": {
+		"entity": "Article",
+		"actions": ["create", "search"],
+		"indexes": {
+			"words": { "where": [], "search": ["title", "body"], "language": "english" }
+		}
+	}
+}
+```
+
+The action `search` is read by a `find` step whose `args` are the text and the query, `["$input.q", { "limit": 10 }]`, and gives `items`, `total`, `limit`, `offset` and `excerpts`. A key that is sensitive or holds no text, a language that is not known and a second index with `search` are `invalid_index`.
+
 For filters a caller may leave out, use the option [`filter`](std-use-cases.md#filters) of the standard `list`:
 
 ```json afora:partial

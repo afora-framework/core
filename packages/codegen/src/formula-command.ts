@@ -18,6 +18,7 @@ import {
 	previewFormulas,
 	previewText,
 } from "./formula-preview";
+import { unreadText } from "./formulas";
 import { type GeneratedFile, generate } from "./generate";
 import { JsonRefusal, withJsonValue } from "./json-edit";
 import { loadSpec } from "./load";
@@ -107,7 +108,7 @@ function formulaEdits(
 ): readonly SpecEdit[] | string {
 	const known = knownFormulas().map(({ name }) => name);
 	if (!known.includes(formula)) {
-		return `"${formula}" is not a standard formula, nor one of a package of the project: ${known.join(", ")}.`;
+		return `"${formula}" is not a standard formula, nor one of a package of the project: ${known.join(", ")}.${unreadText()}`;
 	}
 	if (Object.hasOwn(options, "use")) {
 		return `"use" is not an option of "${formula}": it says which formula an entry is, and the command has it already.`;

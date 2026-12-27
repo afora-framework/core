@@ -11,6 +11,7 @@ import type {
 	IRepositoryProvider,
 	QueryValueOf,
 } from "./repository.interface";
+import type { ProviderSearch, SearchLanguage } from "./search.interface";
 
 type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;
 type QueryValue<Entity, Key extends string> = unknown extends Entity
@@ -187,6 +188,14 @@ export interface ProviderQuery extends RepositoryQuery {
 	 * `capabilities.locks`.
 	 */
 	readonly lock?: true;
+	/**
+	 * The words a search looks for: only the rows that hold them, in the order
+	 * of how well they answer in the place of `orderBy`. Only given to
+	 * `findMany` and `count`, of a provider with `capabilities.search`.
+	 *
+	 * @experimental
+	 */
+	readonly search?: ProviderSearch;
 }
 
 /**
@@ -210,6 +219,17 @@ export interface RepositoryIndex<Key extends string = string> {
 	 * @experimental
 	 */
 	readonly startsWith?: Key;
+	/**
+	 * The keys `search` of the repository looks for words in, all of them
+	 * texts: the index is then a full-text one, with an empty `where`, no
+	 * `orderBy` and no `startsWith`, and no other query reads through it. A
+	 * repository has one at most.
+	 *
+	 * @experimental
+	 */
+	readonly search?: readonly Key[];
+	/** The language of the keys of `search`. Without it words are compared as they are written. @experimental */
+	readonly language?: SearchLanguage;
 }
 
 /**
@@ -407,6 +427,8 @@ export interface ProviderCapabilities {
 	readonly patch?: boolean;
 	/** Whether the provider has `aggregate`, which adds up its rows by group (#663). */
 	readonly aggregates?: boolean;
+	/** Whether `findMany` and `count` honor `search` (`ProviderQuery`), over the index that declares it (#662). */
+	readonly search?: boolean;
 	/** Whether the provider has `writeMany`, one atomic write of every row that matches (#664). */
 	readonly many?: boolean;
 	/** Whether reads leave out expired records (entities with `expires`, #35). */

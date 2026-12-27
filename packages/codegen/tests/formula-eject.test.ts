@@ -37,6 +37,7 @@ const GIVES: Readonly<Record<string, readonly string[]>> = {
 	ownable: [],
 	authenticatable: ["register", "login", "refresh", "logout"],
 	softDeletable: ["restore"],
+	searchable: ["search"],
 };
 
 const specWith = (formulas: readonly string[]): Any => ({
@@ -48,15 +49,17 @@ const specWith = (formulas: readonly string[]): Any => ({
 			fields: { title: "text" },
 			change: ["title"],
 			formulas: formulas.map((name) =>
-				name === "authenticatable"
-					? {
-							use: name,
-							token: {
-								secret: { env: "JWT_SECRET" },
-								refresh: { expiresIn: 3600 },
-							},
-						}
-					: name,
+				name === "searchable"
+					? { use: name, keys: ["title"] }
+					: name === "authenticatable"
+						? {
+								use: name,
+								token: {
+									secret: { env: "JWT_SECRET" },
+									refresh: { expiresIn: 3600 },
+								},
+							}
+						: name,
 			),
 		},
 	},
