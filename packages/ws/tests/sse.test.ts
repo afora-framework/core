@@ -5,6 +5,7 @@ import {
 	type SseOptions,
 	sse,
 	type TopicAuthorizer,
+	type WsHub,
 	wsHub,
 } from "../src/index";
 import { fakeSocket, realtime } from "./fixture";
@@ -86,5 +87,51 @@ describe("the sse stage", () => {
 			{ topic: "notes", event },
 			{ topic: "notes", event, eventId: "d1" },
 		]);
+	});
+});
+
+describe("a resume on a hub that is not connected yet (#674)", () => {
+	/** A hub whose connection takes `ms`, or never comes. */
+	const slow = (ms: number | undefined): WsHub =>
+		({
+			...wsHub(),
+			ready: () =>
+				ms === undefined ? new Promise<void>(() => {}) : Bun.sleep(ms),
+		}) as WsHub;
+	const resumed = async (hub: WsHub, meanwhile: "early" | "late") => {
+		const app = live(hono(AUTH), {}, { hub });
+		const { headers } = await app.member();
+		await app.add("one");
+		const [stored] = await app.App.repositories.Deliveries.findMany({
+			where: { queue: "events", status: "done" },
+		});
+		const { fetch } = app.build() as {
+			fetch(request: Request): Promise<Response>;
+		};
+		const opening = fetch(
+			new Request("http://localhost/events?topic=notes", {
+				headers: { ...headers, "last-event-id": stored?.id as string },
+			}),
+		);
+		if (meanwhile === "early") {
+			// Published by another process: in the outbox, and not on this hub.
+			await Bun.sleep(50);
+			await live(hono(AUTH), {}, { provider: app.provider }).add("two");
+		}
+		const reader = (await opening).body?.getReader();
+		let text = "";
+		while (!text.includes("data:")) {
+			text += new TextDecoder().decode((await reader?.read())?.value);
+		}
+		await reader?.cancel();
+		return text;
+	};
+
+	test("what is published before it hears the others is read from the outbox (#674)", async () => {
+		expect(await resumed(slow(300), "early")).toContain('"title":"two"');
+	});
+
+	test("one that does not connect in time resets (#674)", async () => {
+		expect(await resumed(slow(undefined), "late")).toContain("event: reset");
 	});
 });

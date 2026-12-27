@@ -160,6 +160,16 @@ class ElysiaHttpRequest implements HttpRequest {
 
 const requestOf = (call: Call): HttpRequest => new ElysiaHttpRequest(call);
 
+/** `result` of a stream, whose client may have left while it was made: nothing would end it. */
+async function sendStream(
+	result: HttpResult,
+	{ signal }: Request,
+): Promise<Response> {
+	if (!signal.aborted) return send(result);
+	await result.stream?.cancel();
+	return new Response(null, { status: 204 });
+}
+
 /** The response of a result of the route table, as is. */
 function send(result: HttpResult): Response {
 	const body = result.stream ?? result.body;
@@ -239,7 +249,9 @@ export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({
 		// The streams of the stages before this one, such as `sse`.
 		for (const stream of table.streams ?? []) {
 			app = app.route("GET", stream.path, TEXT_BODY, (call) =>
-				stream.handle(requestOf(call)).then(send),
+				stream
+					.handle(requestOf(call))
+					.then((result) => sendStream(result, call.request)),
 			);
 		}
 		return app as unknown as AnyElysia;

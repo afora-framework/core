@@ -190,6 +190,13 @@ function validate(options: WebSocketOptions): string | undefined {
  */
 const MAX_SESSION_TOPICS = 1000;
 
+/** A subscribe that waits for `authorize`; `left` once an unsubscribe came after it. */
+interface Pending {
+	left: boolean;
+	/** Settles once its reply was sent. */
+	replied?: Promise<unknown>;
+}
+
 /**
  * Serves the operations over WebSocket messages, on any runtime: the sink
  * builds an endpoint, and a few lines of the runtime's WebSocket feed it
@@ -382,6 +389,8 @@ export const websocket = sinkOf<
 			const values = sessionOptions.values ?? {};
 			const mayFollow = topicGateOf(patterns, authorize);
 			const topics = new Set<string>();
+			/** The subscribes `authorize` has not answered, by topic. */
+			const pending = new Map<string, Set<Pending>>();
 			let closed = false;
 			const send = (reply: WsReply) => {
 				try {
@@ -396,11 +405,22 @@ export const websocket = sinkOf<
 				id: WsRequestId | null,
 			): Promise<WsReply> => {
 				if (!hub) return unavailable(id);
-				const allowed = await mayFollow(
-					topic,
-					values,
-					sessionOptions.principal,
-				);
+				const answer = mayFollow(topic, values, sessionOptions.principal);
+				let allowed: boolean;
+				let left = false;
+				if (typeof answer === "boolean") allowed = answer;
+				else {
+					const asked: Pending = { left: false };
+					const waiting = pending.get(topic) ?? new Set();
+					pending.set(topic, waiting.add(asked));
+					try {
+						allowed = await answer;
+					} finally {
+						waiting.delete(asked);
+						if (waiting.size === 0) pending.delete(topic);
+					}
+					left = asked.left;
+				}
 				// Checked after `authorize`, so subscriptions awaiting it at once
 				// cannot pass the limit together; a held topic does not count twice.
 				const full = !topics.has(topic) && topics.size >= MAX_SESSION_TOPICS;
@@ -413,7 +433,7 @@ export const websocket = sinkOf<
 						),
 					};
 				}
-				if (closed) return { id, subscribed: topic };
+				if (closed || left) return { id, subscribed: topic };
 				hub.subscribe(topic, socket);
 				topics.add(topic);
 				return { id, subscribed: topic };
@@ -432,12 +452,21 @@ export const websocket = sinkOf<
 							);
 						}
 						if ("subscribe" in request) {
-							return send(await subscribe(request.subscribe, id));
+							const replied = subscribe(request.subscribe, id).then(send);
+							for (const asked of pending.get(request.subscribe) ?? []) {
+								asked.replied ??= replied;
+							}
+							return await replied;
 						}
 						if (!hub) return send(unavailable(id));
-						hub.unsubscribe(request.unsubscribe, socket);
-						topics.delete(request.unsubscribe);
-						return send({ id, unsubscribed: request.unsubscribe });
+						const topic = request.unsubscribe;
+						hub.unsubscribe(topic, socket);
+						topics.delete(topic);
+						const waiting = [...(pending.get(topic) ?? [])];
+						for (const asked of waiting) asked.left = true;
+						// The replies keep the order of the requests.
+						await Promise.allSettled(waiting.map(({ replied }) => replied));
+						return send({ id, unsubscribed: topic });
 					} catch (error) {
 						send({
 							id: null,

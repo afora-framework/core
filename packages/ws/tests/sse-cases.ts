@@ -197,6 +197,60 @@ export function sseCases(name: string, { sink, serve }: SseProvider): void {
 			expect(await again.title()).toBe("four");
 		});
 
+		test("a resume ends on the last event the client saw, not on an older one (#674)", async () => {
+			const { follow, member, add } = await start();
+			const { headers } = await member();
+			const stream = await follow("?topic=notes", headers);
+			await add("v1", "v2", "v3");
+			for (const title of ["v1", "v2", "v3"]) {
+				expect(await stream.title()).toBe(title);
+			}
+			stream.close();
+			const again = await follow("?topic=notes", {
+				...headers,
+				"last-event-id": stream.lastId,
+			});
+			await add("v4");
+			const titles: unknown[] = [];
+			while (titles.at(-1) !== "v4") titles.push(await again.title());
+			// Alone, or with those before it and in order.
+			expect(["v4", "v1,v2,v3,v4"]).toContain(titles.join());
+		});
+
+		test("a client that leaves while authorize runs frees its place at once (#674)", async () => {
+			let answer = () => {};
+			let asked = 0;
+			const { url, follow, member, hub } = await start(
+				{ maxStreamsPerCaller: 1 },
+				{
+					hooks: {
+						authorize: async () => {
+							asked += 1;
+							if (asked > 1) return true;
+							await new Promise<void>((resolve) => {
+								answer = resolve;
+							});
+							return true;
+						},
+					},
+				},
+			);
+			const { headers } = await member();
+			const abort = new AbortController();
+			const left = fetch(`${url}/events?topic=notes`, {
+				headers,
+				signal: abort.signal,
+			}).catch(() => {});
+			await until(() => asked === 1);
+			abort.abort();
+			await left;
+			await Bun.sleep(100);
+			answer();
+			await Bun.sleep(100);
+			expect(hub.size("notes")).toBe(0);
+			expect((await follow("?topic=notes", headers)).status).toBe(200);
+		});
+
 		test("an id that is unknown, forged or of a topic not asked for only resets (#674)", async () => {
 			const { follow, member, add, App } = await start();
 			const { headers } = await member();

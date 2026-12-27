@@ -411,7 +411,7 @@ hubContract(
 | `publisher`           | The key of the hub in the `publishers` of the application.                                                                                |
 | `access`              | `{ scopes?, verified? }` or `{ "public": true }`. Any authenticated caller by default.                                                    |
 | `headers`             | The request headers `authorize` reads in `values`.                                                                                        |
-| `resume`              | `true`, or `{ "queue": … }`: after a reconnection, sends what was missed from the outbox. Needs the `delivery` of the application.         |
+| `resume`              | `true`, or `{ "queue": … }`: after a reconnection, sends what was missed from the outbox, as it was stored. Needs the `delivery` of the application.         |
 | `keepAliveSeconds`    | How often a quiet stream sends a comment. 15 by default.                                                                                  |
 | `checkSeconds`        | How often an open stream asks again who calls and what they may follow. 60 by default.                                                    |
 | `maxTopics`           | The most topics of a stream: past it, a 400 `InvalidSseRequest`. 50 by default.                                                           |

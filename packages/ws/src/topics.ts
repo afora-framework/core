@@ -53,14 +53,16 @@ function matches(pattern: string, topic: string): boolean {
 
 /**
  * Whether someone may follow a topic: one of the `patterns`, then
- * `authorize`. The one answer for a WebSocket session and for a stream.
+ * `authorize`. The one answer for a WebSocket session and for a stream. It is
+ * a promise only when `authorize` gives one: a session that needs none
+ * subscribes at once.
  */
 export const topicGateOf =
 	(patterns: readonly string[], authorize?: TopicAuthorizer) =>
-	async (
+	(
 		topic: string,
 		values: WsValues,
 		principal?: Principal | null,
-	): Promise<boolean> =>
+	): boolean | Promise<boolean> =>
 		patterns.some((pattern) => matches(pattern, topic)) &&
-		(authorize ? await authorize(topic, values, principal) : true);
+		(authorize ? authorize(topic, values, principal) : true);

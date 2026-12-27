@@ -369,7 +369,17 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 		// The streams of the stages before this one, such as `sse`.
 		for (const stream of table.streams ?? []) {
 			app.get(stream.path, ...middlewares, async (request, response) => {
-				send(response, await stream.handle(requestOf(request, response)));
+				let left = false;
+				response.once("close", () => {
+					left = true;
+				});
+				const result = await stream.handle(requestOf(request, response));
+				// A client that left while it was made: nothing would end it.
+				if (left || response.destroyed) {
+					await result.stream?.cancel();
+					return;
+				}
+				send(response, result);
 			});
 		}
 		if (!hooks?.app) {

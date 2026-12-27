@@ -216,15 +216,25 @@ events.addEventListener("reset", () => readAgain());
 
 **Who may listen.** The sink authenticates the request as it does a call, with its `auth` or its `authenticator`, and each topic passes `topics` and then `authorize`, the function a WebSocket session takes. One topic refused is a 403 and no stream. An `EventSource` cannot send headers, so give it the session in a cookie (`auth.jwt.cookie`, `HttpOnly` and `Secure`), or read the stream with `fetch`, which sends `authorization`. Do not put a token in the URL: addresses are kept in logs and histories.
 
+In an application with tenants, the `access.scopes` of a stream count only the scopes held everywhere, not those held in one tenant. With `auth.team`, `authorize` gets a token's principal with no `tenants`, since a stream names none: read the membership of the topic's tenant from the store. A tenant's API key keeps its `tenants`.
+
 **When it ends.** The server ends a stream with an event `end` whose data is `{ "reason": … }`: `expired` at the date of the token or the API key, `forbidden` when the caller no longer holds (`auth.check`, a revoked key) or may no longer follow one of the topics, which is asked again every `checkSeconds` (60), and `slow` when what waits for the reader passes `maxQueueBytes` (1 MiB) or nothing is read for two `keepAliveSeconds` (15). An `EventSource` then connects again by itself, and stops at a 401 or a 403. An authenticator written by hand gives no date: its streams end by the check.
 
-**What was missed.** Each event has an id, which the browser sends back when it reconnects. With `resume: true` and [`outboxEvents`](recipes/outbox.md) in the command, the stream first sends what the outbox kept since then, of the topics it asks for and may follow. It can repeat an event, with the same id. In every other case (no outbox, an id it does not know, a delivery no longer kept, more than about a thousand events or half of `maxQueueBytes`) the stream starts with an event `reset`: something may be missing, so read the state again. It never says which case it was.
+**What was missed.** Each event has an id, which the browser sends back when it reconnects. With `resume: true` and [`outboxEvents`](recipes/outbox.md) in the command, the stream first sends what the outbox kept since then, of the topics it asks for and may follow. It can go over the events of the last seconds again, in order and with the same ids, and then ends on the last one the client had or a newer one. In every other case the stream starts with an event `reset`: something may be missing, so read the state again. It never says which case it was:
+
+- there is no outbox, the id is unknown, or its delivery is no longer kept;
+- a delivery of those topics was given up on since then;
+- there is too much to read: a thousand deliveries of the queue, of any topic, counting those still waiting and those of the 5 seconds before the last event, or half of `maxQueueBytes`. A queue that ends about 200 deliveries a second always resets;
+- `redisHub` did not hear the other processes within 2 seconds. Await `hub.ready()` before the server takes requests, and a client that moves to a new process does not wait.
+
+What is sent again is the event as the outbox stored it, not what the hub made of it. A hub only carries events: to leave one out, or a part of it, use the event policy, a payload, the topic or `authorize`.
 
 **Limits, in each process:** 10 streams for each caller (`maxStreamsPerCaller`, a 429), 10,000 in all (`maxStreams`, a 503) and 50 topics for each stream (`maxTopics`, a 400). A browser opens at most six connections to a host over HTTP/1.1, so follow several topics in one stream, or serve HTTP/2.
 
-**Where it runs.** On any server that keeps a response open. Three settings to look at:
+**Where it runs.** On any server that keeps a response open. Four things to look at:
 
-- `Bun.serve` closes a connection after 10 seconds of silence: give it a larger `idleTimeout`, or a `keepAliveSeconds` under that.
+- `Bun.serve` closes a connection after 10 seconds of silence: give it an `idleTimeout` of 30 or more, or set `keepAliveSeconds` to 5. Closer figures can still be cut.
+- An open stream holds the shutdown of a server, and `app.stop()` does not end it. After a short wait, call `server.closeAllConnections()` on Node or `server.stop(true)` on Bun: the clients connect again, to another process.
 - A proxy that buffers or compresses responses holds the events back. The answer asks it not to (`x-accel-buffering: no`, `no-transform`).
 - `@afora/lambda` gives a response only when it is complete, so it answers a stream with a 501. Serve this output from a server.
 

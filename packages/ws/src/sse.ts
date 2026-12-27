@@ -105,6 +105,8 @@ const KEYS = [
 	"resume",
 	...Object.keys(LIMITS),
 ];
+/** How long a stream that resumes waits for its hub to hear the other processes. */
+const READY_MS = 2000;
 /** The longest wait a timer takes. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 /** An id a client is given and sends back: visible ASCII. */
@@ -229,6 +231,24 @@ function after(ms: number, run: () => void): () => void {
 	const timer = setTimeout(run, ms);
 	(timer as { unref?: () => void }).unref?.();
 	return () => clearTimeout(timer);
+}
+
+/**
+ * Whether `hub` hears the other processes, waiting a little for one that says
+ * so (`redisHub`): what they publish before that is only in the outbox.
+ */
+async function hears(hub: WsHub): Promise<boolean> {
+	const { ready } = hub as { readonly ready?: () => Promise<void> };
+	if (typeof ready !== "function") return true;
+	let stop = () => {};
+	const late = new Promise<false>((resolve) => {
+		stop = after(READY_MS, () => resolve(false));
+	});
+	const heard = ready.call(hub).then(
+		() => true,
+		() => false,
+	);
+	return Promise.race([heard, late]).finally(stop);
 }
 
 interface QueueSettings {
@@ -495,9 +515,12 @@ function streamOf(
 
 			const from = request.header("last-event-id");
 			const found =
-				from === undefined || !EVENT_ID.test(from)
+				stored === undefined ||
+				from === undefined ||
+				!EVENT_ID.test(from) ||
+				!(await hears(hub))
 					? undefined
-					: await stored?.after({
+					: await stored.after({
 							id: from,
 							publisher,
 							...(queue === undefined ? {} : { queue }),

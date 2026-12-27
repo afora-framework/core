@@ -28,7 +28,10 @@ function store() {
 		add: async (
 			title: string,
 			ms: number,
-			given: Partial<DeliveryRowInput> & { claimedBy?: string } = {},
+			given: Partial<DeliveryRowInput> & {
+				claimedBy?: string;
+				lastError?: string;
+			} = {},
 			topic = "notes",
 		) =>
 			(
@@ -71,6 +74,58 @@ describe("storedEventsOf", () => {
 		// Not given yet: the publisher will send it.
 		await add("waiting", 0, { status: "pending", dueAt: at(5), attempts: 0 });
 		expect(await after(first)).toEqual(["second", "third", "running"]);
+	});
+
+	test("events from just before are repeated with the last one in its place (#674)", async () => {
+		const { add, after } = store();
+		await add("v1", 0);
+		await add("v2", 10);
+		const last = await add("v3", 20);
+		// It ends on what the client had, never on an older state.
+		expect(await after(last)).toEqual(["v1", "v2", "v3"]);
+		await add("v4", 30);
+		expect(await after(last)).toEqual(["v1", "v2", "v3", "v4"]);
+	});
+
+	test("an event whose publish failed is given, claimed or not (#674)", async () => {
+		const { add, after } = store();
+		const first = await add("first", 0);
+		const pending = { status: "pending" } as const;
+		await add("to retry", 0, { ...pending, dueAt: at(10_000) });
+		await add("left by a worker", 0, {
+			...pending,
+			dueAt: at(-10_000),
+			claimedBy: "gone",
+		});
+		await add("put back by hand", 0, {
+			...pending,
+			dueAt: at(0),
+			attempts: 0,
+			lastError: "the broker is away.",
+		});
+		expect((await after(first))?.sort()).toEqual([
+			"left by a worker",
+			"put back by hand",
+			"to retry",
+		]);
+	});
+
+	test("an event given up on since then is said to be missing (#674)", async () => {
+		const { add, after } = store();
+		await add("given up long ago", 0, { status: "dead", dueAt: at(-HOUR) });
+		const first = await add("first", 0);
+		await add("of another topic", 0, { status: "dead", dueAt: at(10) }, "x");
+		expect(await after(first)).toEqual([]);
+		await add("given up", 0, { status: "dead", dueAt: at(10) });
+		expect(await after(first)).toBeUndefined();
+	});
+
+	test("one that still owes the next of its chain comes after older ones (#674)", async () => {
+		const { add, after } = store();
+		const seen = await add("seen", 0);
+		await add("older", 10);
+		await add("newest", 20, { dueAt: new Date(0).toISOString() });
+		expect(await after(seen)).toEqual(["older", "newest"]);
 	});
 
 	test("cannot say, without saying why, for an id it should not answer (#674)", async () => {
