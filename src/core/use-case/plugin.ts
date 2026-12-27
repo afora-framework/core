@@ -5,6 +5,7 @@ import { inspectRepository } from "../repository/state";
 import type { AnyRepository } from "../repository/types/repository.interface";
 import { Kind } from "../symbols/kind";
 import { InvalidUseCasePlugin, UseCaseUnavailable } from "./exceptions";
+import { UseCaseOrigin, useCaseOriginOf } from "./origin";
 import { isPlain } from "./steps/references";
 import { interpretedStepsOf } from "./steps/run";
 import { useCaseTargetOf } from "./target";
@@ -15,14 +16,10 @@ import type {
 	IUseCasePlugin,
 	UseCaseCompilation,
 	UseCaseMaker,
-	UseCaseOriginInfo,
 	UseCasePluginSettings,
 	UseCaseTargetInfo,
 } from "./types/plugin.interface";
 import { type AnyUseCaseClass, useCaseOf } from "./use-case";
-
-/** Where the origin of a use case class made by a plugin is kept; inherited by the classes extending it. */
-const UseCaseOrigin = Symbol("useCaseOrigin");
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -97,21 +94,6 @@ export function isUseCasePlugin(value: unknown): value is AnyUseCasePlugin {
 		value !== null &&
 		(value as { [Kind]?: unknown })[Kind] === "use-case-plugin"
 	);
-}
-
-/**
- * The plugin, the repository and the options a use case class was made
- * from, by a plugin's `make`; `undefined` for a class declared by hand. A
- * class extending one keeps its origin.
- */
-export function useCaseOriginOf(
-	UseCase: unknown,
-): UseCaseOriginInfo | undefined {
-	return typeof UseCase === "function"
-		? (UseCase as { readonly [UseCaseOrigin]?: UseCaseOriginInfo })[
-				UseCaseOrigin
-			]
-		: undefined;
 }
 
 /** Whether `UseCase` still runs what the plugin that made it, or a class it extends, compiled. @internal */
@@ -349,3 +331,5 @@ export function useCasePluginOf<
 	});
 	return plugin;
 }
+
+export { useCaseOriginOf };

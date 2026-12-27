@@ -571,6 +571,20 @@ function blueprintDoc(
 
 // ---------------------------------------------------------------- declarations
 
+/** `presented(Name, {...});` after a declaration that takes no `presentation` option. */
+function presentedDoc(decl: Decl, e: Emitter, providers: Providers): Doc[] {
+	const { presentation } = decl.spec;
+	if (presentation === undefined) return [];
+	return [
+		hardline,
+		call(e.bind(EXPERIMENTAL, "presented", providers.taken), [
+			decl.name,
+			literal(presentation as Json),
+		]),
+		";",
+	];
+}
+
 function propertyDoc(decl: Decl, e: Emitter): Doc {
 	const { spec } = decl;
 	let expression: Doc;
@@ -696,6 +710,9 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 		if (previousNames !== undefined) {
 			options.push(["previousNames", literal(previousNames)]);
 		}
+	}
+	if (entity && decl.spec.presentation !== undefined) {
+		options.push(["presentation", literal(decl.spec.presentation as Json)]);
 	}
 	for (const cycle of EVENT_KEYS) {
 		const list = cycles[cycle];
@@ -1581,6 +1598,9 @@ function useCaseDoc(
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
 	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
 	if (spec.live !== undefined) props.push(["live", literal(spec.live)]);
+	if (spec.presentation !== undefined) {
+		props.push(["presentation", literal(spec.presentation)]);
+	}
 	const implementation = spec.implementation as {
 		steps?: Record<string, unknown>[];
 	};
@@ -2310,6 +2330,7 @@ export function generate(
 					" = ",
 					blueprintDoc(fields, e, false),
 					";",
+					...presentedDoc(decl, e, providers),
 				]);
 				break;
 			}
@@ -2327,7 +2348,13 @@ export function generate(
 				body.push(exceptionDoc(decl, e));
 				break;
 			case "useCase":
-				body.push(useCaseDoc(decl, e, scope, providers));
+				body.push([
+					useCaseDoc(decl, e, scope, providers),
+					// The class `useCaseOf` makes takes it as an option.
+					...(isGeneric(decl.spec) || decl.spec.implementation === undefined
+						? presentedDoc(decl, e, providers)
+						: []),
+				]);
 				break;
 			case "command":
 				body.push(commandDoc(decl, e, scope, providers));

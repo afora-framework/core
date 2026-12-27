@@ -208,3 +208,13 @@ export const ServiceOutsideExecution = exceptionOf({
 	message: ({ service }: { readonly service: string }) =>
 		`The service "${service}" is available only while execute runs: read it inside execute.`,
 });
+
+/**
+ * A use case, or a decorator of one, is declared with what it cannot use;
+ * `reason` says what.
+ */
+export const InvalidUseCaseDeclaration = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "InvalidUseCaseDeclaration",
+	message: ({ reason }: { reason: string }) => reason,
+});

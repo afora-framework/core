@@ -7,6 +7,8 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **A record is not spreadable.** `{ ...user }` is `{}` and `Object.keys(user)` is `[]`. Use `toJSON()` or read the keys. See [Records](records.md).
 - **A record plugin's class cannot use private (`#`) members.** Its constructor does not run for the record either. See [Records](records.md#plugins).
 
+- **`presentation` is data, not access,** and its default labels and plurals are English. A standard use case takes its `label` alone in `afora.json`, records take none, and a filter is checked one key at a time. See [Presentation](presentation.md).
+
 ## Queries and repositories
 
 - **`where` has no condition for "has no value".** A missing value matches nothing, under `not` too. Filter for it in your code. See [Or and not](repositories.md#or-and-not).

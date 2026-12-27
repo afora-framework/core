@@ -12,6 +12,7 @@
 - `afora_project` shows the `backend` of a queue, and `afora_catalog` the queue backends of the packages of the project, in the section `queues` (#488).
 - `afora_project` tells which repositories are audited, and compares it with the application; a repository that stops being audited is a guarantee lost. What the top-level `idempotency` and `audit` generate is no longer told as a difference between the application and `afora.json` (#367).
 - `afora_project` shows the queue an output of messages reads, what each message runs and who it runs as (#489).
+- `afora_project` gives the `presentation` of each entity that declares one (#368).
 - The tools that validate, write or generate hold a spec to the formulas `afora.lock.json` accepted: `formula_version_changed` and `invalid_lock` are issues, and `formula_not_recorded` a warning (#689).
 - `formulas` in the answer of a write has the options of each use case, and what to read first of them (#687).
 - An answer has control characters, and those that show nothing or change the direction of a line, as `\uXXXX`.
