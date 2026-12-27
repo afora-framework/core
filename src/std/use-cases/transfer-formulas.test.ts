@@ -45,7 +45,6 @@ function takenBy(Entity: Loose, actions: readonly string[], more = {}) {
 			try {
 				(StdUseCases.context.import as Loose)(repository, {
 					columns: [column],
-					...(owned ? { owner: { context: "actorId" } } : {}),
 				});
 				return true;
 			} catch {

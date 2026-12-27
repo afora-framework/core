@@ -211,7 +211,7 @@ describe("files (#665)", () => {
 		).toThrow("encrypted");
 	});
 
-	test("over an entity of the formula ownable, an import needs the owner (#665)", () => {
+	test("over an entity of the formula ownable, no file says the owner (#665)", () => {
 		class Note extends entityOf(
 			blueprintOf((ctx) => ({ title: ctx.string })),
 			{ name: "Owned", formulas: (ctx) => [ctx.ownable] },
@@ -220,12 +220,20 @@ describe("files (#665)", () => {
 		expect(() =>
 			StdUseCases.context.import(Notes, { columns: ["title", "ownerId"] }),
 		).toThrow("ownable");
+		// The formula gives the owner, as it does to the create of a resource.
+		const Import = StdUseCases.context.import(Notes, { columns: ["title"] });
+		expect(
+			Object.keys(
+				(Import as { context?: { properties: object } }).context?.properties ??
+					{},
+			),
+		).toContain("userId");
 		expect(() =>
 			StdUseCases.context.import(Notes, {
 				columns: ["title"],
-				owner: { context: "userId" },
+				owner: { context: "actorId" },
 			}),
-		).not.toThrow();
+		).toThrow("given otherwise");
 	});
 
 	test("no import goes around the use cases of a team (#665)", () => {

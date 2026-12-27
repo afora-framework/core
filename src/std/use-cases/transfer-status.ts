@@ -66,6 +66,8 @@ export const transferStatus = useCasePluginOf<
 				state.entity !== target.entityName ||
 				state.requester === undefined ||
 				state.requester !== known[requester.context] ||
+				// With both, both have to be who asked.
+				(owner && state.owner !== known[owner.context]) ||
 				(target.scope && state.tenant !== known[target.scope.context])
 			) {
 				throw new notFound({ source: String(meta.name) });

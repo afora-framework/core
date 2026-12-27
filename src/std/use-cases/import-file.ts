@@ -3,6 +3,7 @@
 import type { AnyBlueprint } from "../../core/blueprint/types/blueprint.interface";
 import { toOpenAPI } from "../../core/openapi/openapi";
 import { coerceTextValues } from "../../core/output/coerce";
+import { MAX_VALUE_DEPTH, TOO_DEEP_MESSAGE } from "../../core/parse/depth";
 import { isPlain } from "../../core/use-case/steps/references";
 import { CsvRefused, decodeCell, readCsv } from "./csv";
 import type { TransferFormat } from "./transfer";
@@ -38,6 +39,28 @@ export function jsonColumnsOf(
 				.some((type) => type === "object" || type === "array"),
 		),
 	);
+}
+
+/**
+ * Whether `value`, as parsed, is nested past `MAX_VALUE_DEPTH`: told without
+ * recursion, before anything walks it.
+ */
+function isTooDeep(value: unknown): boolean {
+	const held: [unknown, number][] = [[value, 0]];
+	for (let next = held.pop(); next !== undefined; next = held.pop()) {
+		const [item, depth] = next;
+		if (typeof item !== "object" || item === null) continue;
+		if (depth > MAX_VALUE_DEPTH) return true;
+		for (const child of Object.values(item)) held.push([child, depth + 1]);
+	}
+	return false;
+}
+
+/** Refuses the file for a value that is nested too deeply, at its row. */
+function refuseDeep(row: number, value: unknown): void {
+	if (isTooDeep(value)) {
+		throw new CsvRefused(row, `a value ${TOO_DEEP_MESSAGE}`);
+	}
 }
 
 const bad = (row: number, message: string): FileRow => ({
@@ -112,6 +135,7 @@ function* csvRows(
 			} catch {
 				// Left as text, which the blueprint refuses.
 			}
+			refuseDeep(row, values[name]);
 		}
 		yield { row, values };
 	}
@@ -152,6 +176,7 @@ function* jsonRows(
 			yield bad(row, "the line is not a JSON object");
 			continue;
 		}
+		refuseDeep(row, given);
 		const entries = Object.entries(given);
 		const unknown = entries.findIndex(([name]) => !columns.has(name));
 		if (unknown >= 0) {

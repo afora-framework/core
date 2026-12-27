@@ -211,6 +211,24 @@ describe("files in afora.json, held as the core holds them (#665)", () => {
 		);
 	});
 
+	test("refuses a requester that names no context key (#665)", () => {
+		const found = draft((c) => {
+			useCase(c, "ImportNotes").requester = { context: "user id" };
+		});
+		expect(issuesOf(found)).toContain(
+			"invalid_generic_option@useCases.ImportNotes.options.requester",
+		);
+	});
+
+	test("refuses a key named importedId, as the core does (#665)", () => {
+		const found = draft((c) => {
+			c.entities.Note.fields.importedId = "text?";
+		});
+		expect(issuesOf(found)).toContain(
+			"invalid_generic_option@useCases.ImportNotes.options",
+		);
+	});
+
 	test("takes a run that says a default the other leaves out (#665)", () => {
 		expect(
 			issuesOf(
@@ -390,15 +408,29 @@ describe("a key a formula leaves out of create (#665)", () => {
 });
 
 describe("an entity of the formula ownable (#665)", () => {
-	test("is imported only with the owner (#665)", () => {
-		const bare = draft((c) => {
+	const owned = (columns: string[], owner?: object) =>
+		draft((c) => {
 			c.entities.Note.plugins = [];
 			c.entities.Note.formulas = ["ownable"];
-			delete c.useCases.ImportNotes.options.owner;
-			c.useCases.ImportNotes.options.requester = { context: "userId" };
+			for (const name of ["ImportNotes", "RunImport"]) {
+				const options = useCase(c, name);
+				options.columns = columns;
+				options.owner = owner;
+			}
 		});
-		expect(issuesOf(bare)).toContain(
-			"invalid_generic_option@useCases.ImportNotes.options.owner",
+
+	test("is imported with the owner the formula gives (#665)", () => {
+		expect(issuesOf(owned(["title"]))).not.toContain(
+			"invalid_generic_option@useCases.ImportNotes.options.columns",
+		);
+		expect(issuesOf(owned(["title", "ownerId"]))).toContain(
+			"invalid_generic_option@useCases.ImportNotes.options.columns",
+		);
+	});
+
+	test("takes no other owner than that of the formula (#665)", () => {
+		expect(issuesOf(owned(["title"], { context: "actorId" }))).toContain(
+			"invalid_generic_option@useCases.ImportNotes.options",
 		);
 	});
 });

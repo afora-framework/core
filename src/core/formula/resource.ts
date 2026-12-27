@@ -1,4 +1,5 @@
 import type { AnyRepository } from "../repository/types/repository.interface";
+import { sameOption } from "../use-case/job-pair";
 import { useCaseOriginOf } from "../use-case/plugin";
 import { isPlain } from "../use-case/steps/references";
 import type { AccessDeclaration } from "../use-case/types/access.interface";
@@ -165,6 +166,119 @@ export function keepsFormulaOptions(
 					: Object.hasOwn(given, option) &&
 						meaningOf(option, given[option]) === meaningOf(option, value))),
 	);
+}
+
+/** An owner with the key it has when it says none. */
+const withKey = (option: string, value: unknown): unknown =>
+	option === "owner" && isPlain(value)
+		? { key: "ownerId", ...definedOf(value) }
+		: value;
+
+/** The options the standard use cases of a file take from the formulas of their entity. @internal */
+export const TRANSFER_TAKES: Readonly<
+	Record<"import" | "export", readonly string[]>
+> = {
+	import: [
+		"owner",
+		"omit",
+		"values",
+		"relations",
+		"computed",
+		"before",
+		"dependencies",
+		"throws",
+		"errors",
+		"description",
+		"tags",
+		"deprecated",
+		"idempotent",
+	],
+	export: [
+		"owner",
+		"where",
+		"filter",
+		"search",
+		"orderBy",
+		"errors",
+		"description",
+		"tags",
+		"deprecated",
+		"idempotent",
+	],
+};
+
+/**
+ * The options `given` to a standard use case, with those the formulas of its
+ * entity add to `operation`, joined as `resourceOf` joins them: what each
+ * leaves out of the input is left out, `values` are joined by key, and an
+ * `access` given holds over that of a formula. `problem` says which option of
+ * a formula is not among `takes`, or differs from the same one given
+ * otherwise: none is left out in silence. @internal
+ */
+export function joinedFormulaOptions(
+	parts: readonly {
+		readonly kind: string;
+		readonly name: string;
+		readonly value: unknown;
+		readonly origin: { readonly formula: string };
+	}[],
+	operation: "create" | "list",
+	given: Readonly<Record<string, unknown>>,
+	takes: readonly string[],
+): {
+	readonly options: Readonly<Record<string, unknown>>;
+	readonly problem?: string;
+} {
+	const options: Record<string, unknown> = { ...given };
+	for (const { kind, name, value, origin } of parts) {
+		if (kind !== "operation" || name !== operation) continue;
+		const refused = (reason: string) => ({
+			options,
+			problem: `the formula "${origin.formula}" ${reason} (or leave the options out of the entity with { use: "${origin.formula}", without: ["${operation}"] })`,
+		});
+		const differs = (option: string) =>
+			refused(
+				`adds "${option}" to ${operation}, and it is given otherwise: give it as the formula does, or not at all`,
+			);
+		for (const [option, added] of Object.entries(
+			value as Readonly<Record<string, unknown>>,
+		)) {
+			if (added === undefined) continue;
+			if (option === "access" && given.access !== undefined) continue;
+			if (option !== "access" && !takes.includes(option)) {
+				return refused(
+					`adds "${option}" to ${operation}, which no use case of a file takes`,
+				);
+			}
+			const held = options[option];
+			if (option === "omit") {
+				// What is not a list is refused by whoever reads the option.
+				if (held === undefined || Array.isArray(held)) {
+					options.omit = [
+						...new Set([...((held ?? []) as unknown[]), ...[added].flat()]),
+					];
+				}
+			} else if (option === "values" && isPlain(added)) {
+				if (held !== undefined && !isPlain(held)) continue;
+				const values: Record<string, unknown> = { ...(held as object) };
+				for (const [key, constant] of Object.entries(added)) {
+					if (
+						Object.hasOwn(values, key) &&
+						!sameOption(values[key], constant)
+					) {
+						return differs(`values.${key}`);
+					}
+					values[key] = constant;
+				}
+				options.values = values;
+			} else if (held === undefined) {
+				options[option] = added;
+			} else if (!sameOption(withKey(option, held), withKey(option, added))) {
+				return differs(option);
+			}
+		}
+	}
+	return { options };
 }
 
 /**

@@ -16,6 +16,7 @@ import {
 } from "../tracing/tracing";
 import { isPrincipal, isPublicAccess, isTenantValue } from "../use-case/access";
 import { UseCaseLimitReached } from "../use-case/exceptions";
+import { jobPairOf } from "../use-case/job-pair";
 import { useCaseLimitsOf } from "../use-case/limits";
 import { useCaseLiveOf } from "../use-case/live";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
@@ -277,7 +278,11 @@ function operationsOfCommand(
 	command: AnyCommand,
 	output: string,
 ): OperationDescriptor[] {
-	return (command.operations as readonly string[]).map((name) => {
+	// The run of a job is called by the job alone: no output serves it.
+	const served = (command.operations as readonly string[]).filter(
+		(name) => jobPairOf(command.useCases[name])?.side !== "run",
+	);
+	return served.map((name) => {
 		const UseCase = command.useCases[name] as AnyUseCaseClass;
 		const context = command.context ?? UseCase.context;
 		const description = UseCase.description ?? command.description;

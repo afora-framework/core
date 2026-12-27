@@ -7424,7 +7424,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 320 exports.
+Tier: experimental (may change in any release). 322 exports.
 
 ### AbstractProperty
 
@@ -8997,6 +8997,12 @@ How `describe` gives one of the `subscriptions` of an application.
 
 One of the `subscriptions` of an application.
 
+### TRANSFER_TAKES
+
+*const* · tier: experimental · `import { TRANSFER_TAKES } from "@afora/core/experimental"`
+
+The options the standard use cases of a file take from the formulas of their entity.
+
 ### Team
 
 *interface* · tier: experimental · `import type { Team } from "@afora/core/experimental"`
@@ -9507,6 +9513,17 @@ A dependency on the job `name` of the application, which runs `useCase`:
 `receipts.enqueue(input, { delay, at, key })` store the job, in the
 transaction of the call when it has one. `applicationOf` refuses a name
 that is not in its `jobs`, or a job that runs another use case.
+
+### joinedFormulaOptions
+
+*function* · tier: experimental · `import { joinedFormulaOptions } from "@afora/core/experimental"`
+
+The options `given` to a standard use case, with those the formulas of its
+entity add to `operation`, joined as `resourceOf` joins them: what each
+leaves out of the input is left out, `values` are joined by key, and an
+`access` given holds over that of a formula. `problem` says which option of
+a formula is not among `takes`, or differs from the same one given
+otherwise: none is left out in silence.
 
 ### joinedPresentedKeys
 
