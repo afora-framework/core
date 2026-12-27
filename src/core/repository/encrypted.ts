@@ -4,7 +4,13 @@ import type {
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
 import { currentCipher, isKeyId } from "../encryption/cipher";
-import { boundTo, isSealed, openedOf, sealedOf } from "../encryption/envelope";
+import {
+	boundTo,
+	isSealed,
+	isWholeEnvelope,
+	openedOf,
+	sealedOf,
+} from "../encryption/envelope";
 import {
 	CipherFailed,
 	EncryptedValueUnreadable,
@@ -177,6 +183,10 @@ type Closed = string;
 const NOT_OPENED =
 	"the cipher does not have the key it was encrypted with, or it was changed, or it was written for another key or entity.";
 
+/** Added while the key may be in clear. */
+const OR_A_TEXT =
+	"Or it is a text somebody wrote in that form before the key was encrypted: if so, store the value again.";
+
 /** What `stored` holds, bound to one of `names` and of `keys`, or why it does not open. */
 async function openedValue(
 	cipher: Cipher,
@@ -323,15 +333,17 @@ async function openedRow(
 			if (sealing.declares(key) || !isSealed(stored)) return;
 			return openDropped(key, stored);
 		}
+		const inClear = (): void => {
+			values[key] = plainValue(sealing.fieldOf(current), stored);
+			stale = true;
+		};
 		if (!isSealed(stored)) {
 			if (!acceptPlain.has(current)) {
 				unreadable(
 					'it is stored in clear. To encrypt the rows of a table that has it so, list it in "acceptPlain" and run app.migrate({ mode: "apply" }).',
 				);
 			}
-			values[key] = plainValue(sealing.fieldOf(current), stored);
-			stale = true;
-			return;
+			return inClear();
 		}
 		const older = renamedFrom.get(key);
 		const found = await openedValue(
@@ -341,9 +353,15 @@ async function openedRow(
 			stored,
 		);
 		if (typeof found === "string") {
+			// While the key may be in clear, whoever wrote there before could keep
+			// the row, and each page with it, from being read. One with all an
+			// encrypted value has is still refused: it may be a damaged one, and
+			// to take it for a text would hide that.
+			const mayBeClear = acceptPlain.has(current);
+			if (mayBeClear && !isWholeEnvelope(stored)) return inClear();
 			// Left beside the one that took its place, which is read instead.
 			if (current === key || row[current] === undefined) {
-				return unreadable(found);
+				return unreadable(mayBeClear ? `${found} ${OR_A_TEXT}` : found);
 			}
 			note.closed.set(key, stored);
 			stuck(key, current, found);

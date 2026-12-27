@@ -53,12 +53,12 @@ test("a scope that only the row of a team gives is never one of an API key (SEC-
 		actions: ["findById"],
 		provider,
 	});
-	const commandWith = (name: string) =>
+	const commandWith = (name: string, ...scopes: string[]) =>
 		commandOf({
 			name,
 			useCases: {
 				make: StdUseCases.context.apiKeyCreate(Keys, {
-					scopes: ["tier:export", "posts:read"],
+					scopes: ["posts:read", ...scopes],
 					access: {
 						scopes: ["keys:manage"],
 						tenant: { context: "workspaceId" },
@@ -68,7 +68,7 @@ test("a scope that only the row of a team gives is never one of an API key (SEC-
 		});
 	const [operation] = outputOf({
 		name: "Api",
-		commands: [commandWith("Before")],
+		commands: [commandWith("Before", "tier:export")],
 	}).operations;
 	const make = (scopes: readonly string[]) =>
 		operation?.invoke(
@@ -120,5 +120,7 @@ test("a scope that only the row of a team gives is never one of an API key (SEC-
 	expect(await scopesOf((await make(["posts:read"])).key)).toEqual([
 		"posts:read",
 	]);
-	expect(() => commandWith("After")).toThrow("only the row of a team gives");
+	expect(() => commandWith("After", "tier:reports")).toThrow(
+		"only the row of a team gives",
+	);
 });
