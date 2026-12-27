@@ -1,8 +1,9 @@
 import { format } from "node:util";
 import type { CodegenEvent, Reporter } from "@afora/codegen/cli";
 import type { Owner } from "./commands";
+import { askAgent, installFor, takeInstall } from "./init";
+import { type Spawn, spawnPackageManager } from "./install";
 import {
-	chooseAgent,
 	jsonOf,
 	type LinesOf,
 	showCheck,
@@ -14,7 +15,7 @@ import {
 } from "./interface";
 import { type Io, processIo } from "./io";
 import { parse } from "./parse";
-import { print, type Session, sessionOf } from "./ui/session";
+import { type Session, sessionOf } from "./ui/session";
 import { USAGE, usageOf } from "./usage";
 import { ownManifest, versionReport } from "./version";
 
@@ -28,6 +29,10 @@ export interface PackageCli {
 	readonly linesOf?: LinesOf;
 	/** The clients `init --agent` sets up (`@afora/codegen`). */
 	readonly AGENTS?: readonly string[];
+	/** The clients the files of a directory tell (`@afora/codegen`). */
+	readonly detectAgents?: (root: string) => Promise<readonly string[]>;
+	/** Whether `init` starts, or started, the project of a directory (`@afora/codegen`). */
+	readonly isStartedByInit?: (root: string) => Promise<boolean>;
 }
 
 /** How `afora` loads the package that runs a command; a test replaces it. */
@@ -163,13 +168,15 @@ function installSpecOf(name: string): string {
  * code: `0` success, `1` failure, `2` a command used wrongly. `afora` parses
  * the arguments and hands each command to the package that owns it, as
  * `main(argv)` of its `./cli` entry: `@afora/codegen` for every command but
- * `mcp`, and `@afora/mcp` (an optional peer) for `mcp`. It never installs a
- * package, runs `npx` or `bunx`, or looks for a command on the `PATH`.
+ * `mcp`, and `@afora/mcp` (an optional peer) for `mcp`. Only `init` installs
+ * packages, with `spawn` (not with `--no-install` or `--dry-run`); nothing
+ * runs `npx` or `bunx`, or looks for a command of afora on the `PATH`.
  */
 export async function run(
 	argv: readonly string[],
 	io: Io = processIo(),
 	load: LoadCli = loadCli,
+	spawn: Spawn = spawnPackageManager,
 ): Promise<number> {
 	const parsed = parse(argv);
 	const s = sessionOf(io, {
@@ -265,7 +272,10 @@ export async function run(
 		return 1;
 	}
 	if (parsed.command.owner !== "codegen") return cli.main([...parsed.forward]);
-	return runCodegen(s, parsed.command.name, [...parsed.forward], cli);
+	const forward = [...parsed.forward];
+	return parsed.command.name === "init"
+		? runInit(s, forward, cli, spawn)
+		: runCodegen(s, parsed.command.name, forward, cli);
 }
 
 /** Runs a command `afora` owns itself: `new package` and `dev`. */
@@ -325,20 +335,69 @@ function redirectStdout(s: Session): {
 }
 
 /**
+ * Runs `init`: asks for the agent in a terminal when the project does not
+ * tell it, has `@afora/codegen` write the files, then installs the packages
+ * the project lacks. Files that are refused install nothing.
+ */
+async function runInit(
+	s: Session,
+	forward: string[],
+	cli: PackageCli,
+	spawn: Spawn,
+): Promise<number> {
+	const { mode } = s.display;
+	const install = takeInstall(forward);
+	if (mode === "rich" && !(await askAgent(s, forward, cli))) return 2;
+	const options = {
+		dryRun: forward.includes("--dry-run"),
+		quiet: mode === "json",
+		// Asked before the files are written.
+		started: (await cli.isStartedByInit?.(s.io.cwd)) === true,
+		specOf: installSpecOf,
+		spawn,
+		tell: (line: string) => {
+			if (mode !== "json") s.io.out(`${line}\n`);
+		},
+	};
+	if (!install) return runCodegen(s, "init", forward, cli);
+	return runCodegen(s, "init", forward, cli, async () => {
+		const report = await installFor(s, options);
+		if (report.error !== undefined && mode !== "json") {
+			s.io.err(`${report.error}\n`);
+		}
+		return {
+			code: report.status === "failed" ? 1 : 0,
+			fields: { install: report },
+		};
+	});
+}
+
+/** What runs after a command that succeeded: its exit code, and what `--json` tells of it. */
+type After = () => Promise<{
+	readonly code: number;
+	readonly fields: Record<string, unknown>;
+}>;
+
+/**
  * Runs a command of `@afora/codegen` in the mode of the session: plain
  * leaves the printing to the package, as `afora-codegen` does; json
  * collects what it reports into one document; color and rich show `check`
- * and `generate` as screens, ask for the agent of `init` in a terminal, and
- * color the status lines of the others.
+ * and `generate` as screens, and color the status lines of the others.
+ * `after` runs when the command succeeds, and its exit code is then the one
+ * given.
  */
 async function runCodegen(
 	s: Session,
 	command: string,
 	forward: string[],
 	cli: PackageCli,
+	after?: After,
 ): Promise<number> {
 	const mode = s.display.mode;
-	if (mode === "plain") return cli.main(forward, { bin: "afora" });
+	const finish = async (code: number) =>
+		code === 0 && after ? (await after()).code : code;
+	if (mode === "plain")
+		return finish(await cli.main(forward, { bin: "afora" }));
 	const events: CodegenEvent[] = [];
 	const collect: Reporter = (event) => void events.push(event);
 	if (mode === "json") {
@@ -349,13 +408,15 @@ async function runCodegen(
 		const redirect = redirectStdout(s);
 		const own = s.io.terminal?.stdout === process.stdout;
 		let code: number;
+		let fields: Record<string, unknown> = {};
 		try {
 			code = await cli.main(forward, { bin: "afora", reporter: collect });
+			if (code === 0 && after) ({ code, fields } = await after());
 		} catch (error) {
 			redirect.restore();
 			throw error;
 		}
-		const document = `${JSON.stringify(jsonOf(command, code, events, cli.linesOf), null, 2)}\n`;
+		const document = `${JSON.stringify({ ...jsonOf(command, code, events, cli.linesOf), ...fields }, null, 2)}\n`;
 		if (own) redirect.write(document);
 		else {
 			redirect.restore();
@@ -371,21 +432,10 @@ async function runCodegen(
 		else await showGenerate(s, events, ms);
 		return code;
 	}
-	if (
-		command === "init" &&
-		mode === "rich" &&
-		!forward.includes("--agent") &&
-		cli.AGENTS !== undefined
-	) {
-		const agent = await chooseAgent(s, cli.AGENTS);
-		if (agent === undefined) {
-			print(s, [`  ${s.errPaint.role("muted", s.m.cancelled)}`, ""], "err");
-			return 2;
-		}
-		forward.push("--agent", agent);
-	}
-	return cli.main(forward, {
-		bin: "afora",
-		reporter: statusReporter(s, cli.linesOf),
-	});
+	return finish(
+		await cli.main(forward, {
+			bin: "afora",
+			reporter: statusReporter(s, cli.linesOf),
+		}),
+	);
 }

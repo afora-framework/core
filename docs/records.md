@@ -70,6 +70,26 @@ Keys are resolved in the order of the blueprint.
 
 **Spread caveat.** The value of a record lives in a `WeakMap`, and each key is a getter on the record's prototype, not an own property. So `Object.keys(user)` is `[]` and `{ ...user }` is `{}` (unless a subclass adds own properties). Metadata is available through `user[Meta].blueprint` and `user[Meta].options` (`Meta` is exported by `@afora/core`), or the class statics `User.blueprint` and `User.options`. The string keys `blueprint` and `options` are available for domain data. For plain data use `user.toJSON()` (frozen, sensitive values masked), or `blueprint.safeParse(value)` to handle plain input into a plain object (a copy of your own, not frozen). A record freezes every object and array it keeps, at any depth, so `user.tags.push(x)` throws: values change only through `set` and `change`. The value of a property that is an object or an array, such as `ctx.json` or `jsonOf`, is copied before it is frozen, so the record never shares it with the caller: changing the object passed in leaves the record as it was. Other objects a property holds, such as a `File`, are kept as they are. An object or an array nested more than 1000 levels below the key (`[[[[...]]]]`, in a property whose schema takes any value) is not kept: `safeParse` gives an `invalid_value` issue at the key (`is nested too deeply`), and the constructor, `set` and `change` throw it, so every value a record keeps can be output by `toJSON` and `JSON.stringify` on every runtime. A key declared `sensitive` is masked whatever it holds; past that depth, inside an object of a class, the rest is one mask. To build a record from another one, pass a plain object of its keys, rather than relying on enumeration of the record itself.
 
+<!-- card: sensitive-keys | keywords: sensitive, secret, mask, masked, hide, never in a response, password, token, hash, toJSON, ********, private field, leak | names: Device=entity -->
+A `sensitive` key is masked as `********` by `toJSON` at any depth, so a response never shows its value. A `password` always is, and `update` never takes a sensitive key.
+
+```json afora:partial
+{
+	"entities": {
+		"Device": {
+			"fields": {
+				"label": "text",
+				"apiToken": "text"
+			},
+			"sensitive": [
+				"apiToken"
+			]
+		}
+	}
+}
+```
+<!-- /card -->
+
 ## The blueprint of toJSON
 
 `recordJsonOf(Record)` is the blueprint of what `toJSON` of a record gives, an entity's identity (`id`, `createdAt`, `updatedAt`, `deletedAt`, and `version` or `expiresAt` when it has them) included, so the JSON a use case sends is described without a second declaration:

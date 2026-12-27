@@ -83,6 +83,7 @@ export async function buildBaselineRun(
 		...options,
 		startedAt,
 		finishedAt: new Date().toISOString(),
+		unparsedInputs: result.unparsedInputs,
 		stop: wrote ? result.stop : `${result.stop}, no app.ts`,
 	});
 	return { ...result, wrote };

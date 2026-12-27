@@ -1,5 +1,15 @@
 # Changelog
 
+## 27.2.0-beta.1 — 2026-12-19
+
+### Added
+
+- Repositories with a `scope` (#352): `capabilities.scopes` is `true`. A unique key is unique within the tenant (`drizzleTableOf({ scope })` and `migrate` declare a composite unique index; the id stays global). `update`, `remove` and `increment` check the tenant in their own statement and throw `TenantMismatch`, and a tenant of another type than its column matches nothing. Without a `scope`, indexes and SQL are unchanged. See [Scoped repositories](README.md#scoped-repositories).
+
+### Fixed
+
+- On Postgres, the index that `drizzleTableOf` declares for an `indexes` entry with `orderBy` matches the order the provider asks for: `COLLATE "C"` on text columns, `ASC NULLS FIRST`, then `id`. A `findMany` it serves sorts only the rows tied on the key when descending, and nothing when ascending. SQLite is unchanged. An existing database keeps its index until you recreate it: see [An index with an `orderBy` on Postgres](README.md#an-index-with-an-orderby-on-postgres).
+
 ## 27.1.0-rc.4 — 2026-12-26
 
 - Postgres: calls of `increment` with `create` that make the same row at once are all counted when the entity has another unique key too. A row that is there takes one statement, as before; for a new one, an insert is tried before the upsert. A table with a `DEFERRABLE` unique constraint takes no new row this way.

@@ -3,6 +3,8 @@
  *
  * - entity: `pk = E#<context.name>`,       `sk = <id>`
  * - marker: `pk = U#<context.name>#<key>`, `sk = markerOf(value)`
+ * - marker of a scoped repository: `pk = T#<JSON of [context.name, key, scope.key, tenant]>`,
+ *   `sk = markerOf(value)`
  */
 
 import type { AttributeValue } from "@aws-sdk/client-dynamodb";
@@ -14,6 +16,24 @@ export const entityPk = (name: string): string => `E#${name}`;
 /** The partition of the markers of one unique key of a repository. */
 export const uniquePk = (name: string, key: string): string =>
 	`U#${name}#${key}`;
+
+/** The tenant of a row: the key of the scope, and the value the row holds there. */
+export interface MarkerTenant {
+	readonly key: string;
+	readonly tenant: unknown;
+}
+
+/**
+ * The partition of the markers of one unique key inside one tenant of a
+ * scoped repository. The JSON keeps the parts and their types apart whatever
+ * they hold (`1` is not `"1"`), and no partition of another kind starts with
+ * `T#`. A row without a tenant has `null`.
+ */
+export const scopedUniquePk = (
+	name: string,
+	key: string,
+	scope: MarkerTenant,
+): string => `T#${markerOf([name, key, scope.key, scope.tenant ?? null])}`;
 
 /**
  * The partition of the markers of `key` in a legacy layout whose entities
@@ -71,6 +91,32 @@ export function markersOf(
 		if (isPresent(data[key])) markers[key] = markerOf(data[key]);
 	}
 	return JSON.stringify(markers);
+}
+
+/** What `m` starts with in a scoped repository; that of any other starts with `{`. */
+export const SCOPED_MARKERS = "[";
+
+/**
+ * `markersOf` for a scoped repository: `[scope key, tenant, markers]`, so a
+ * write also conditions on the tenant its markers were written for.
+ */
+export const scopedMarkersOf = (
+	data: Readonly<Record<string, unknown>>,
+	keys: readonly string[],
+	scope: MarkerTenant,
+): string =>
+	`${SCOPED_MARKERS}${JSON.stringify(scope.key)},${markerOf(scope.tenant ?? null)},${markersOf(data, keys)}]`;
+
+/**
+ * The tenant the markers `m` of an item were written for, or `undefined`
+ * when they are those of a repository without a scope.
+ */
+export function tenantOfMarkers(
+	m: string | undefined,
+): MarkerTenant | undefined {
+	if (m === undefined || !m.startsWith(SCOPED_MARKERS)) return undefined;
+	const [key, tenant] = JSON.parse(m) as readonly [string, unknown];
+	return { key, tenant };
 }
 
 /**

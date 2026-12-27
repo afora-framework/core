@@ -9,6 +9,7 @@ import {
 import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadCatalog } from "./catalog-module";
+import { checkSpec } from "./check";
 import { DEFAULT_CLIENT_DIR, generateClient } from "./client";
 import {
 	DIAGRAM_FORMATS,
@@ -20,7 +21,15 @@ import {
 import { discoverCatalog, mergeCatalogs, replacedLine } from "./discover";
 import { extractSpec } from "./extract";
 import { generate, InvalidSpecError } from "./generate";
-import { AGENTS, type Agent, APP_REFERENCE, applyPlan, initPlan } from "./init";
+import {
+	AGENT_FILES,
+	AGENTS,
+	type Agent,
+	APP_REFERENCE,
+	applyPlan,
+	detectAgents,
+	initPlan,
+} from "./init";
 import { loadSpec, SpecLoadError } from "./load";
 import {
 	DEFAULT_MAX_BYTES,
@@ -56,8 +65,6 @@ import type {
 	SpecIssue,
 	StageCatalogEntry,
 } from "./spec/types";
-import { specWarnings } from "./spec-warnings";
-import { validateSpec } from "./validate";
 import {
 	generateValidators,
 	type ValidatorsOptions,
@@ -95,9 +102,11 @@ Usage:
                                                     server serves (to src/client, or --out)
   afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
-  afora-codegen init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
+  afora-codegen init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force]
                                                     set up an agent for the project: its MCP
                                                     entry, its instructions and a check script
+                                                    (without --agent, each client whose files
+                                                    are there)
 
 The catalogs are first read from the "afora" field of the package.json of each package the
 project (the current directory) lists in dependencies or devDependencies, and of its own; the
@@ -183,7 +192,7 @@ export type CodegenEvent =
 	  }
 	/** The problems of a spec: nothing is written. */
 	| { readonly kind: "issues"; readonly issues: readonly SpecIssue[] }
-	/** What `specWarnings` found in a spec: advice, which never fails the command. */
+	/** The `warnings` and `notes` of `checkSpec`: advice, which never fails the command. */
 	| { readonly kind: "warnings"; readonly warnings: readonly SpecIssue[] }
 	/** `check` found the spec valid. */
 	| { readonly kind: "valid"; readonly file: string }
@@ -418,16 +427,14 @@ async function validators(args: string[]): Promise<number> {
 		root = process.cwd();
 	} else {
 		const file = resolve(target ?? "afora.json");
-		const { spec, extended } = await loadSpec(file);
-		const issues = [
-			...catalogs.issues,
-			...validateSpec(spec, extended, options),
-		];
+		const loaded = await loadSpec(file, options);
+		const checked = checkSpec(loaded.spec, loaded.extended, options);
+		const issues = [...catalogs.issues, ...checked.issues];
 		if (issues.length > 0) {
 			report(issues);
 			return 1;
 		}
-		result = generateValidators(spec, extended, options);
+		result = generateValidators(checked.spec, checked.extended, options);
 		root = dirname(file);
 	}
 	const written = await writeGenerated(root, result.files);
@@ -534,17 +541,18 @@ async function client(args: string[]): Promise<number> {
 			return 1;
 		}
 	} else {
-		const loaded = await loadSpec(resolve(from));
+		const loaded = await loadSpec(resolve(from), options);
 		spec = loaded.spec;
 		extended = loaded.extended;
 	}
-	const issues = [...catalogs.issues, ...validateSpec(spec, extended, options)];
+	const checked = checkSpec(spec, extended, options);
+	const issues = [...catalogs.issues, ...checked.issues];
 	if (issues.length > 0) {
 		report(issues);
 		warn("Nothing was written.");
 		return 1;
 	}
-	const result = generateClient(spec as Spec, extended, {
+	const result = generateClient(checked.spec, checked.extended, {
 		...options,
 		dir: out,
 	});
@@ -645,11 +653,13 @@ async function diagram(args: string[]): Promise<number> {
 		});
 		text = diagramOf(spec, { view, format });
 	} else {
-		const { spec, extended } = await loadSpec(resolve(target));
-		const issues = [
-			...catalogs.issues,
-			...validateSpec(spec, extended, catalogs.options),
-		];
+		const loaded = await loadSpec(resolve(target), catalogs.options);
+		const { spec, extended, ...checked } = checkSpec(
+			loaded.spec,
+			loaded.extended,
+			catalogs.options,
+		);
+		const issues = [...catalogs.issues, ...checked.issues];
 		if (issues.length > 0) {
 			report(issues);
 			return 1;
@@ -663,16 +673,17 @@ async function diagram(args: string[]): Promise<number> {
 	return 0;
 }
 
-/** `init --agent`: writes the files that set up an agent, inside the current directory; gives the exit code. */
+/** `init`: writes the files that set up an agent (`--agent`, or those detected), inside the current directory; gives the exit code. */
 async function init(args: string[]): Promise<number> {
+	const named = args.includes("--agent");
 	const agent = flag(args, "--agent") as Agent | undefined;
 	const app = flag(args, "--app");
 	const dryRun = args.includes("--dry-run");
 	const force = args.includes("--force");
 	const rest = args.filter((arg) => arg !== "--dry-run" && arg !== "--force");
-	if (!agent || !AGENTS.includes(agent) || rest.length > 0) {
+	if (rest.length > 0 || (named && (!agent || !AGENTS.includes(agent)))) {
 		warn(
-			`init needs --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}.\n\n${usage()}`,
+			`init takes --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}.\n\n${usage()}`,
 		);
 		return 2;
 	}
@@ -683,8 +694,21 @@ async function init(args: string[]): Promise<number> {
 		return 2;
 	}
 	const root = process.cwd();
+	const agents = agent ? [agent] : await detectAgents(root);
+	if (agents.length === 0) {
+		const files = Object.values(AGENT_FILES);
+		warn(
+			`init found no ${files.slice(0, -1).join(", ")} or ${files.at(-1)}: give --agent ${AGENTS.join("|")}.\n\n${usage()}`,
+		);
+		return 2;
+	}
+	if (!agent) {
+		say(
+			`found ${agents.map((name) => AGENT_FILES[name]).join(", ")}: setting up ${agents.join(", ")}`,
+		);
+	}
 	const plan = await initPlan(root, {
-		agent,
+		agents,
 		force,
 		command: bin,
 		...(app ? { app } : {}),
@@ -696,20 +720,21 @@ async function init(args: string[]): Promise<number> {
 		warn("Nothing was written.");
 		return 1;
 	}
-	for (const change of plan.changes) {
-		if (dryRun) {
+	if (dryRun) {
+		for (const change of plan.changes) {
 			say(
 				change.action === "unchanged"
 					? `unchanged ${change.path}`
-					: `would ${change.action} ${change.path}:\n${change.contents}`,
-			);
-		} else {
-			say(
-				`${change.action === "unchanged" ? "unchanged" : change.action === "create" ? "created" : "updated"} ${change.path}`,
+					: `would ${change.action} ${change.path}${change.action === "update" ? ", setting" : ""}:\n${change.sets}`,
 			);
 		}
+		return 0;
 	}
-	if (!dryRun) await applyPlan(root, plan);
+	await applyPlan(root, plan, ({ action, path }) =>
+		say(
+			`${action === "unchanged" ? "unchanged" : action === "create" ? "created" : "updated"} ${path}`,
+		),
+	);
 	return 0;
 }
 
@@ -941,8 +966,8 @@ export interface MainOptions {
 	readonly reporter?: Reporter;
 }
 
-/** The clients `init --agent` sets up, for a prompt that picks one. */
-export { AGENTS } from "./init";
+/** The clients `init` sets up, and those a directory tells, for a prompt that picks one. */
+export { AGENTS, detectAgents, isStartedByInit } from "./init";
 
 /** Runs the CLI; returns the exit code. */
 export async function main(
@@ -970,14 +995,17 @@ export async function main(
 			const catalogs = await catalogOptions(args);
 			const options = catalogs.options;
 			const file = resolve(args[0] ?? "afora.json");
-			const { spec, extended } = await loadSpec(file);
-			reporter({ kind: "loaded", command, file, spec });
-			const issues = [
-				...catalogs.issues,
-				...validateSpec(spec, extended, options),
-			];
-			// Told before the problems, and never a reason to fail.
-			const warnings = specWarnings(spec, extended, options);
+			const loaded = await loadSpec(file, options);
+			reporter({ kind: "loaded", command, file, spec: loaded.spec });
+			const { spec, extended, ...checked } = checkSpec(
+				loaded.spec,
+				loaded.extended,
+				options,
+			);
+			const issues = [...catalogs.issues, ...checked.issues];
+			// Told before the problems, and never a reason to fail. What was
+			// derived and served is told with them, so that none of it is silent.
+			const warnings = [...checked.warnings, ...checked.notes];
 			if (warnings.length > 0) reporter({ kind: "warnings", warnings });
 			if (issues.length > 0) {
 				report(issues);

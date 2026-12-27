@@ -63,6 +63,33 @@ export interface Connected {
 }
 
 /** A client connected in memory to a server for `project`. */
+/**
+ * What a text the server answered holds: the JSON, the fields of the front
+ * matter and the text after it (as `text`), or the text of an error.
+ */
+export function dataOf(text: string): unknown {
+	if (text.startsWith("---\n")) {
+		const end = text.indexOf("\n---\n", 3);
+		const fields = text
+			.slice(4, end)
+			.split("\n")
+			.map((line) => {
+				const at = line.indexOf(": ");
+				const value = line.slice(at + 2);
+				return [
+					line.slice(0, at),
+					value.startsWith('"') ? JSON.parse(value) : value,
+				];
+			});
+		return { ...Object.fromEntries(fields), text: text.slice(end + 5) };
+	}
+	try {
+		return JSON.parse(text);
+	} catch {
+		return text;
+	}
+}
+
 export async function connect(options: ServerOptions): Promise<Connected> {
 	const server = await createServer(options);
 	const [clientTransport, serverTransport] =
@@ -78,11 +105,7 @@ export async function connect(options: ServerOptions): Promise<Connected> {
 			const result = await client.callTool({ name, arguments: args });
 			const text =
 				(result.content as { type: string; text: string }[])[0]?.text ?? "";
-			let data: unknown = text;
-			try {
-				data = JSON.parse(text);
-			} catch {}
-			return { isError: result.isError === true, data };
+			return { isError: result.isError === true, data: dataOf(text) };
 		},
 		close: async () => {
 			await client.close();

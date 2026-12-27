@@ -135,7 +135,8 @@ await users.findPage({
 A key is `NOT NULL` unless it is optional, and a unique key is `.unique()`. Each column is named as its key; the table is named after the entity in snake_case (`BlogPost`: `blog_post`) unless `name` says otherwise.
 
 - `dialect`: `"sqlite"` or `"postgres"`. The same entity gives both, for an application that runs SQLite in development and Postgres in production.
-- `indexes`: the `indexes` of the repository, each one an index named `<table>_<name in snake_case>` on its `where` keys, then its `orderBy` key (see [Indexes](#indexes)).
+- `scope`: the `scope` key of the repository, for unique keys unique within the tenant (see [Scoped repositories](#scoped-repositories)).
+- `indexes`: the `indexes` of the repository, each one an index named `<table>_<name in snake_case>` on its `where` keys, then its `orderBy` key (see [Indexes](#indexes)). On Postgres an index with an `orderBy` ends as the query reads it, so that it serves the order without a sort: see [An index with an `orderBy` on Postgres](#an-index-with-an-orderby-on-postgres).
 - `overrides`: by key, `{ name }` for the SQL name of the derived column, or a Drizzle column of your own, for an existing database (`createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull()`). The keys of the table stay those of the entity.
 - `schemaVersionColumn`: the SQL name of the schema version column, as given to `drizzleProvider`.
 
@@ -174,9 +175,47 @@ export const users = sqliteTable(
 
 With soft deletion, a partial index (``.where(sql`"deletedAt" IS NULL`)``) keeps the deleted rows out of it. `capabilities.indexes` stays unset: the provider does not serve indexes itself, and `providerContract` checks with `{ indexes: true }` that an indexed query answers as the scan does.
 
+### An index with an `orderBy` on Postgres
+
+On Postgres, `drizzleTableOf` declares an index with an `orderBy` as the provider orders: `("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C")`, the `where` keys first, then the `orderBy` key ascending with missing values first, then the `id` that breaks ties. `COLLATE "C"` is on `text`, `varchar` and `char` columns only; a number or a date has no collation (`"rank" NULLS FIRST`). Ascending reads the index forwards; descending reads it backwards (`NULLS LAST`) and puts the ties by `id` in order one group at a time, so a query sorts only the rows tied on the key. This holds when the query holds equality on every `where` key of the index. SQLite is unchanged (its default collation is already bytewise and it reads `rowid`), and MySQL is not a dialect of this package.
+
+Indexes created before 27.2 were `("team", "name")`, which Postgres cannot use for that order when the database collation is not `C`, nor for `NULLS FIRST`. `migrate` never creates, compares or drops indexes that are not for a unique key, so an existing database keeps the old one and nothing reports drift or locks it: to move to the new one, let `drizzle-kit generate` write the change (it shows the old index dropped and the new one created) or write it yourself. `CREATE INDEX CONCURRENTLY` does not block writes while it builds, and the old one can be dropped after. If you use `drizzle-kit generate`, put these statements in the generated migration in place of its `CREATE INDEX` and `DROP INDEX`, and run it outside a transaction: `CONCURRENTLY` cannot run inside one, so the runner of that migration must not wrap it.
+
+<!-- docs:code skip: SQL for a Postgres database that already has the table -->
+```sql
+CREATE INDEX CONCURRENTLY "users_by_team_new" ON "users" ("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C");
+DROP INDEX CONCURRENTLY "users_by_team";
+ALTER INDEX "users_by_team_new" RENAME TO "users_by_team";
+```
+
+A table written by hand declares the same index with `sql` for the collated columns.
+
 ## Unique keys
 
 `context.unique` (`id` and the entity's `unique` keys) is checked before every `insert` and `update` with a query, so a violation is reported as `RepositoryUniqueViolation` with `details.key` even without a unique index, and soft-deleted rows keep occupying their values. The check does not close the race between concurrent writers: also declare unique indexes. The provider translates the database's unique errors (SQLite `UNIQUE constraint failed`, Postgres `23505`, including a driver error's `cause`) into the same exception, naming the key from the column. `update` and `remove` of an unknown id throw `RepositoryEntityNotFound`.
+
+## Scoped repositories
+
+A repository declared with `scope` keeps the tenants apart (see [Tenants](../../docs/repositories.md#tenants)); this provider advertises `capabilities.scopes`. Over SQL:
+
+- **Unique keys are unique within the tenant.** `drizzleTableOf(Entity, { dialect, scope: "tenantId" })` declares each unique key other than the id and the scope key as a unique index on `(tenantId, key)` (`<table>_<tenant column>_<column>_unique`), instead of `.unique()` on the column. The id stays unique in the whole table. A table written by hand declares the same index with `uniqueIndex(...).on(table.tenantId, table.email)` and no `.unique()` on the key. A clash raises `RepositoryUniqueViolation` with `details.key` the plain key (`email`), whatever the driver reports for the composite index. `migrate` adds the composite index for a new unique key of a scoped repository, and needs the scope column to exist.
+- **The tenant is checked in the write.** `update`, `remove` and `increment` carry the tenant of the call in the `WHERE` of their statement (also in the `DO UPDATE` of an `increment` with `create`), so a change made meanwhile cannot slip between a read and the write. A row of another tenant throws `TenantMismatch` and nothing is written; a missing id stays `RepositoryEntityNotFound`; the tenant is checked before the expected version, and also for soft-deleted and expired rows.
+- **A tenant is compared as the value it is.** A SQL engine may coerce `"1"` to `1`; a tenant of another type than its column matches nothing, in a write or in a read.
+- **The tenant column must compare exactly.** Use `text`, `varchar` or an integer. A column that compares more loosely than `===` (`COLLATE NOCASE`, `citext`) would let one tenant reach the row of another: `citext` is refused when the repository is used, and a `NOCASE` column is caught by the read that precedes each write, but its reads would match both. `char(n)` (padded), `uuid` (case) and `bigint` in `bigint` mode return values that differ from the one of the call, so they refuse the tenant's own rows on `update`: do not use them as a tenant.
+- **A table with a unique key of its own is refused.** A scoped repository over a table where a key of its `unique` (other than the id and the scope key) is unique alone (`.unique()`, a unique index or constraint on that column) throws `InvalidRepositoryDeclaration`: the key would hold across tenants. A table made by `drizzleTableOf` for one scope is refused by a repository of another scope that has unique keys, and a `.unique()` override of a scoped key is refused; an unscoped repository over a scoped table stays allowed.
+- **Reads** are narrowed by their `where`, as the repository builds it.
+
+A repository without `scope` has the same indexes and the same SQL as before.
+
+### Moving an existing table to a scoped repository
+
+1. Add the tenant column, nullable at first: `ALTER TABLE notes ADD COLUMN "tenantId" text`.
+2. Fill it for every row (`UPDATE notes SET "tenantId" = ...`), then make it `NOT NULL` if the entity requires it.
+3. Create the composite index: `CREATE UNIQUE INDEX CONCURRENTLY "notes_tenantId_email_unique" ON notes ("tenantId", email)` (without `CONCURRENTLY` on SQLite; on Postgres it cannot run inside a transaction).
+4. Drop the old index or constraint on the key alone (`ALTER TABLE notes DROP CONSTRAINT notes_email_unique` or `DROP INDEX`), once the composite one exists: until then, a value taken in another tenant is still refused. On SQLite a `UNIQUE` written inside `CREATE TABLE` cannot be dropped: rebuild the table (create the new one, copy the rows, drop the old, rename).
+5. Declare the repository with `scope`, and `scope: "tenantId"` in `drizzleTableOf`.
+
+`migrate` does not do this for you: a change of scope is not a change of the entity schema.
 
 ## Driver errors
 

@@ -1,4 +1,8 @@
-export { DynamoDbLimitExceeded, DynamoDbRetriesExhausted } from "./exceptions";
+export {
+	DynamoDbDuplicateInTenant,
+	DynamoDbLimitExceeded,
+	DynamoDbRetriesExhausted,
+} from "./exceptions";
 export type {
 	MigrateTableEntry,
 	MigrateTableOptions,

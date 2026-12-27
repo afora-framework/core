@@ -1,4 +1,5 @@
 import { catalog } from "./catalog";
+import { repositoryRenameFix } from "./repair";
 import { isDeclarationName, isObject } from "./spec/field";
 import {
 	COLLECTIONS,
@@ -48,6 +49,8 @@ export interface Scope {
 	 * `undefined` for an inherited one.
 	 */
 	readonly serviceNames: ReadonlyMap<string, unknown>;
+	/** Whether the spec has a `delivery` of its own, which generates the repository `Deliveries`. */
+	readonly delivery: boolean;
 }
 
 /** Every name of `services` that `resolved` declares or inherits. */
@@ -241,6 +244,33 @@ export function scopeOf(
 		}
 	}
 
+	const serviceNames = new Map<string, unknown>();
+	const serviceSeen = new Set<ResolvedSpec>();
+	for (const resolved of extendedRefs.values()) {
+		serviceNamesOf(resolved, serviceSeen, serviceNames);
+	}
+	if (isObject(spec.services)) {
+		for (const [key, value] of Object.entries(spec.services)) {
+			serviceNames.set(key, value);
+		}
+	}
+	if (isObject(spec.remotes)) {
+		for (const [key, value] of Object.entries(spec.remotes)) {
+			if (!serviceNames.has(key)) serviceNames.set(key, { remote: value });
+		}
+	}
+	/** Whether a declaration cannot be given the name: it is one already, reserved, or a service a dependency names. */
+	const isTaken = (name: string): boolean =>
+		reserved.has(name) ||
+		decls.has(name) ||
+		serviceNames.has(name) ||
+		COLLECTIONS.some((collection) => {
+			const declared = spec[collection];
+			return isObject(declared) && Object.hasOwn(declared, name);
+		});
+
+	/** The names a fix already frees: only the collision it resolves carries it, once. */
+	const freed = new Set<string>();
 	for (const collection of COLLECTIONS) {
 		const declared = spec[collection];
 		if (declared === undefined) continue;
@@ -284,15 +314,31 @@ export function scopeOf(
 			}
 			const same = decls.get(name);
 			if (same) {
-				issues.push(
-					issue(
-						path,
-						"name_collision",
+				// Renaming the repository resolves this collision only when one of
+				// the two is it: the one here, or the one that took the name.
+				const resolves =
+					collection === "repositories" ||
+					(same.via === undefined && same.kind === "repository");
+				const rename =
+					resolves && !freed.has(name)
+						? repositoryRenameFix(
+								spec,
+								name,
+								same.via === undefined ? undefined : same.kind,
+								isTaken,
+							)
+						: undefined;
+				if (rename) freed.add(name);
+				const found = issue(
+					path,
+					"name_collision",
+					`${
 						same.via === undefined
 							? `"${name}" is already declared as a ${same.kind}; names are shared by every kind of declaration.`
-							: `"${name}" is already declared by "${same.origin}" (extended); rename it.`,
-					),
+							: `"${name}" is already declared by "${same.origin}" (extended); rename it.`
+					}${rename ? ` Rename the repository to "${rename.name}".` : ""}`,
 				);
+				issues.push(rename ? { ...found, fix: rename.fix } : found);
 				continue;
 			}
 			const decl: Decl = {
@@ -349,27 +395,13 @@ export function scopeOf(
 	if (isObject(spec.publishers)) {
 		for (const key of Object.keys(spec.publishers)) publisherKeys.add(key);
 	}
-	const serviceNames = new Map<string, unknown>();
-	const serviceSeen = new Set<ResolvedSpec>();
-	for (const resolved of extendedRefs.values()) {
-		serviceNamesOf(resolved, serviceSeen, serviceNames);
-	}
-	if (isObject(spec.services)) {
-		for (const [key, value] of Object.entries(spec.services)) {
-			serviceNames.set(key, value);
-		}
-	}
-	if (isObject(spec.remotes)) {
-		for (const [key, value] of Object.entries(spec.remotes)) {
-			if (!serviceNames.has(key)) serviceNames.set(key, { remote: value });
-		}
-	}
 	return {
 		decls,
 		providerKeys,
 		extended: extendedRefs,
 		publisherKeys,
 		serviceNames,
+		delivery: spec.delivery !== undefined,
 	};
 }
 

@@ -1,5 +1,7 @@
 import { isBlueprint } from "../blueprint/is-blueprint";
 import type { IBlueprintCollection } from "../blueprint/types/blueprint.interface";
+import { boundDeliveries, deliveriesIn } from "../delivery/bound";
+import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import type { EntityEvent } from "../entity/event";
 import {
 	type AnyEnvironment,
@@ -7,6 +9,7 @@ import {
 	isEnvironment,
 	loadEnvironments,
 } from "../environment/environment";
+import { eventPolicyTransactionOf } from "../event-policy/event-policy";
 import { resolvePublisher } from "../event-policy/publishers";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
@@ -72,6 +75,7 @@ import type {
 	CommandExecution,
 	CommandOf,
 	CommandSettings,
+	CommandTransactionInfo,
 	CommandUseCases,
 } from "./types/command.interface";
 
@@ -102,13 +106,14 @@ export function commandTransactionProvider(
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /**
- * The providers of every repository the use cases reach, with the names of
- * the repositories. With `declared`, only the providers the repositories
+ * The providers of every repository the use cases reach, and of `deliveries`,
+ * with the names of the repositories. With `declared`, only the providers the repositories
  * declared: the others are bound later by an application.
  */
 function repositoryProvidersOf(
 	useCases: CommandUseCases,
 	declared: boolean,
+	deliveries: object | undefined,
 ): Map<IRepositoryProvider, string[]> {
 	const providers = new Map<IRepositoryProvider, string[]>();
 	const seen = new Set<unknown>();
@@ -144,6 +149,8 @@ function repositoryProvidersOf(
 		}
 	};
 	for (const UseCase of Object.values(useCases)) visit(UseCase);
+	const stored = findState(deliveries);
+	if (stored) add(stored);
 	return providers;
 }
 
@@ -156,8 +163,9 @@ function transactionProviderOf(
 	name: string,
 	useCases: CommandUseCases,
 	declared = false,
+	deliveries?: object,
 ): IRepositoryProvider | undefined {
-	const providers = repositoryProvidersOf(useCases, declared);
+	const providers = repositoryProvidersOf(useCases, declared, deliveries);
 	const invalid = (reason: string, repositories: readonly string[]): never => {
 		throw new InvalidCommandDeclaration({
 			source: name,
@@ -389,6 +397,13 @@ function declareCommand<
 	) {
 		invalid('Expected events to be "after-commit", "manual" or a function.');
 	}
+	// What the policy stores in the transaction of a call, if it does.
+	const inTransaction = eventPolicyTransactionOf(events);
+	if (inTransaction !== undefined && !transaction) {
+		invalid(
+			`The event policy ${(events as { readonly name: string }).name} stores the events in the transaction of the call: it needs transaction: true.`,
+		);
+	}
 	if (onEventError !== undefined) {
 		if (typeof onEventError !== "function") {
 			invalid("Expected onEventError to be a function.");
@@ -404,7 +419,18 @@ function declareCommand<
 	let resolved: { provider: IRepositoryProvider | undefined } | undefined;
 	const providerOfCall = (): IRepositoryProvider | undefined => {
 		if (!transaction) return undefined;
-		resolved ??= { provider: transactionProviderOf(source, useCases) };
+		if (resolved === undefined) {
+			const deliveries =
+				inTransaction === undefined ? undefined : boundDeliveries(command);
+			if (inTransaction !== undefined && deliveries === undefined) {
+				invalid(
+					`The event policy ${(events as { readonly name: string }).name} stores deliveries: run the command of an application that declares delivery (applicationOf({ delivery })).`,
+				);
+			}
+			resolved = {
+				provider: transactionProviderOf(source, useCases, false, deliveries),
+			};
+		}
 		return resolved.provider;
 	};
 	const operations = Object.freeze(Object.keys(useCases));
@@ -414,7 +440,8 @@ function declareCommand<
 	 * Steps 1 to 5: validates, runs (in a transaction if declared) and drains
 	 * the events. With a tracer, the span of the call starts before the
 	 * validation; `keepSpan` leaves it open on success for `run`, which ends it
-	 * after the policy.
+	 * after the policy. With `applies`, what the policy stores in the
+	 * transaction is written before the commit: `execute` applies no policy.
 	 */
 	const perform = async (
 		op: string,
@@ -428,6 +455,7 @@ function declareCommand<
 			  }
 			| undefined,
 		keepSpan: boolean,
+		applies: boolean,
 	): Promise<{
 		value: unknown;
 		status: number | undefined;
@@ -529,15 +557,38 @@ function declareCommand<
 					: {}),
 			};
 		};
+		const env = () =>
+			overrides?.merged ??
+			loadEnvironments(
+				environments,
+				applicationReplacementsOf(UseCase)?.environments,
+			);
 		const run = async (declared: ExecutionScope | undefined) => {
 			const scope = withEnvironments(declared);
 			const useCase = new UseCase(input, { context: given, [ScopeKey]: scope });
 			const value = await useCase.execute();
-			return {
-				value,
-				status: executionStatusOf(useCase),
-				events: useCase.pullEvents(),
-			};
+			const events = useCase.pullEvents();
+			if (applies && inTransaction !== undefined) {
+				// Its failure rolls the call back and is passed up as it is.
+				const deliveries = deliveriesIn(
+					boundDeliveries(command) as DeliveryRepository,
+					scope,
+				);
+				const info = eventInfoOf(command as unknown as AnyCommand, {
+					operation: op,
+					context: callContext,
+					env,
+					logger: logger ?? silentLogger,
+				});
+				await inTransaction(
+					events,
+					Object.defineProperty(info, "deliveries", {
+						value: deliveries,
+						enumerable: true,
+					}) as CommandTransactionInfo,
+				);
+			}
+			return { value, status: executionStatusOf(useCase), events };
 		};
 		// Asked for whatever the use case, since it checks the command too.
 		const shared = providerOfCall();
@@ -580,12 +631,7 @@ function declareCommand<
 		return {
 			...outcome,
 			context: callContext,
-			env: () =>
-				overrides?.merged ??
-				loadEnvironments(
-					environments,
-					applicationReplacementsOf(UseCase)?.environments,
-				),
+			env,
 			logger: logger ?? silentLogger,
 			tracer,
 			span,
@@ -617,7 +663,7 @@ function declareCommand<
 			input: unknown,
 			options?: { context?: unknown; env?: unknown; replace?: unknown },
 		) {
-			const { value, events } = await perform(op, input, options, false);
+			const { value, events } = await perform(op, input, options, false, false);
 			return { value, events } satisfies CommandExecution<unknown>;
 		},
 		async run(
@@ -634,7 +680,7 @@ function declareCommand<
 				logger,
 				tracer,
 				span,
-			} = await perform(op, input, options, true);
+			} = await perform(op, input, options, true, true);
 			// The status the use case chose, for the output that asked for it.
 			if (status !== undefined) {
 				(options as { [StatusKey]?: (status: number) => void } | undefined)?.[
@@ -717,6 +763,34 @@ export function commandBuilderOf<
 export const commandOf: CommandBuilder<Record<never, never>> =
 	commandBuilderOf();
 
+/** What a policy gets next to the events of a call. */
+function eventInfoOf(
+	command: AnyCommand,
+	call: {
+		readonly operation: string;
+		readonly context: unknown;
+		readonly env: () => Readonly<Record<string, unknown>>;
+		readonly logger: ILogger;
+	},
+): CommandEventInfo {
+	return {
+		command,
+		operation: call.operation,
+		context: call.context,
+		// The variables are read only when a handler reads them.
+		get env() {
+			return call.env();
+		},
+		logger: call.logger,
+		publisher: (name) =>
+			resolvePublisher(
+				command,
+				name,
+				`${command.commandName}.${call.operation}`,
+			),
+	};
+}
+
 /** Step 6: what the command does with the events of a call that succeeded. */
 async function applyPolicy(
 	command: AnyCommand,
@@ -733,17 +807,7 @@ async function applyPolicy(
 	const { operation, raised } = call;
 	const source = `${command.commandName}.${operation}`;
 	if (policy === "manual") return;
-	// The variables are read only when a handler reads them.
-	const info: CommandEventInfo = {
-		command,
-		operation,
-		context: call.context,
-		get env() {
-			return call.env();
-		},
-		logger: call.logger,
-		publisher: (name) => resolvePublisher(command, name, source),
-	};
+	const info = eventInfoOf(command, call);
 	if (typeof policy === "function") {
 		try {
 			await policy(raised, info);

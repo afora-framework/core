@@ -93,6 +93,8 @@ interface MigrationInput {
 	/** The SQL names of the columns the table has in the database. */
 	readonly existing: readonly string[];
 	readonly plan: MigrationPlan;
+	/** The key of the scope of the repository, whose column makes each unique key unique within a tenant. */
+	readonly scope?: string;
 	/** Whether the DDL goes to a file (notes) rather than the database (errors). */
 	readonly file: boolean;
 	/** The key of the Drizzle table holding the schema version, when `context.schema` is set. */
@@ -203,19 +205,49 @@ function definitionOf(
 		: `${type} DEFAULT ${fill}`;
 }
 
+/** The unique index of a key: the columns it is on, and the names it may have. */
+interface UniqueIndex {
+	readonly columns: readonly string[];
+	readonly names: readonly string[];
+}
+
 /**
- * The names the unique index of `column` may have: the usual one, one of its
- * own for when another index has that, and, to drop it, that of its `key`.
+ * The unique indexes `key` may have, the one it is declared with first: on its
+ * column or, in a scoped repository, on (scope column, column), the id staying
+ * unique in the whole table. Each has the usual name, one of its own for when
+ * another index has that, and, to drop it, that of the keys.
  */
-const uniqueNamesOf = (
+function uniqueIndexesOf(
 	table: string,
-	column: string,
-	key: string = column,
-): string[] => [
-	uniqueNameOf(table, [column]),
-	distinctUniqueNameOf(table, [column]),
-	...(key === column ? [] : [uniqueNameOf(table, [key])]),
-];
+	key: string,
+	scope: string | undefined,
+	nameOf: (key: string) => string,
+): readonly [UniqueIndex, ...UniqueIndex[]] {
+	const on = (keys: readonly string[]): UniqueIndex => {
+		const columns = keys.map(nameOf);
+		return {
+			columns,
+			names: [
+				...new Set([
+					uniqueNameOf(table, columns),
+					distinctUniqueNameOf(table, columns),
+					uniqueNameOf(table, keys),
+				]),
+			],
+		};
+	};
+	return scope === undefined || key === scope || key === "id"
+		? [on([key])]
+		: [on([scope, key]), on([key])];
+}
+
+/** The SQL name of the column of a key, or the key when the table has no column for it. */
+const namerOf =
+	(columns: Readonly<Record<string, Column>>, dialect: Dialect) =>
+	(key: string): string => {
+		const column = columns[key];
+		return column ? columnNameOf(column, dialect) : key;
+	};
 
 /**
  * The DDL of the structural changes of `plan` on one table, against the
@@ -244,17 +276,16 @@ function migrationOf(input: MigrationInput): Migration {
 	);
 	const inUse = new Set(names.map(fold));
 	const statements: string[] = [];
+	/** Statements that need the columns the other changes add. */
+	const afterwards: (() => string)[] = [];
 	const notes: string[] = [];
 	const skip = (change: string) =>
 		notes.push(
 			`${change} is left to the upgrade on read and the backfill, or a migration of your own.`,
 		);
-	const nameOf = (key: string) => {
-		const column = columns[key];
-		return column ? columnNameOf(column, dialect) : key;
-	};
-	/** Whether the index `name` is on `column` of this table, or none has the name. */
-	const isOwn = (name: string, column: string): boolean => {
+	const nameOf = namerOf(columns, dialect);
+	/** Whether the index `name` is on `on` of this table, or none has the name. */
+	const isOwn = (name: string, on: readonly string[]): boolean => {
 		const index = input.indexes.get(fold(name));
 		if (index === undefined) return true;
 		return (
@@ -262,8 +293,25 @@ function migrationOf(input: MigrationInput): Migration {
 			fold(index.table) === fold(input.table) &&
 			// It has no columns when it is on an expression.
 			(index.columns.length === 0 ||
-				index.columns.some((each) => fold(each) === fold(column)))
+				on.every((column) =>
+					index.columns.some((each) => fold(each) === fold(column)),
+				))
 		);
+	};
+	/** The statement for the unique index of `key`. */
+	const addUnique = (key: string, { columns: on, names }: UniqueIndex) => {
+		// SQLite reads an unknown column as a text: one row would fill the index.
+		if (!input.file && !columns[key] && !existing.has(fold(nameOf(key))))
+			invalid(
+				`"${key}" is a unique key of ${plan.entity}, but its table has no column for it: add the column first.`,
+			);
+		const index = names.slice(0, 2).find((each) => isOwn(each, on));
+		if (index === undefined)
+			return invalid(
+				`The unique index of "${key}" of ${plan.entity} needs a name, and another one has "${names[0]}": create the index with a migration of your own.`,
+			);
+		input.indexes.set(fold(index), { table: input.table, columns: on });
+		return `CREATE UNIQUE INDEX IF NOT EXISTS ${quote(index)} ON ${table} (${on.map(quote).join(", ")});`;
 	};
 	const add = (key: string) => {
 		const column = columns[key];
@@ -338,43 +386,45 @@ function migrationOf(input: MigrationInput): Migration {
 				break;
 			}
 			case "unique-added": {
-				const name = nameOf(key);
-				// SQLite reads an unknown column as a text: one row would fill the index.
-				if (!input.file && !columns[key] && !existing.has(fold(name)))
-					invalid(
-						`"${key}" is a unique key of ${plan.entity}, but its table has no column for it: add the column first.`,
-					);
-				const index = uniqueNamesOf(input.table, name).find((each) =>
-					isOwn(each, name),
-				);
-				if (index === undefined)
-					return invalid(
-						`The unique index of "${key}" of ${plan.entity} needs a name, and another one has "${uniqueNameOf(input.table, [name])}": create the index with a migration of your own.`,
-					);
-				input.indexes.set(fold(index), { table: input.table, columns: [name] });
-				statements.push(
-					`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(index)} ON ${table} (${quote(name)});`,
-				);
+				const scope = input.scope;
+				const [index] = uniqueIndexesOf(input.table, key, scope, nameOf);
+				if (scope === undefined || index.columns.length === 1) {
+					statements.push(addUnique(key, index));
+					break;
+				}
+				// After the other changes, which may add the column of the scope.
+				afterwards.push(() => {
+					const tenant = nameOf(scope);
+					if (!columns[scope] || !existing.has(fold(tenant))) {
+						invalid(
+							`${plan.entity} is scoped by "${scope}", but its table has no column "${tenant}": add it (and fill it) before the unique index of "${key}", see the README.`,
+						);
+					}
+					return addUnique(key, index);
+				});
 				break;
 			}
 			case "unique-removed": {
-				const name = nameOf(key);
-				const [usual, ...others] = uniqueNamesOf(input.table, name, key);
-				const own = [
-					...(isOwn(usual as string, name) ? [usual as string] : []),
-					...others.filter(
-						(each) => input.indexes.has(fold(each)) && isOwn(each, name),
-					),
-				];
-				for (const each of own) {
-					const index = quote(each);
-					input.indexes.delete(fold(each));
-					// drizzle-kit declares `.unique()` as a constraint on Postgres.
-					if (postgres)
-						statements.push(
-							`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${index};`,
-						);
-					statements.push(`DROP INDEX IF EXISTS ${index};`);
+				// Alone too: the repository may have been scoped since.
+				const indexes = uniqueIndexesOf(input.table, key, input.scope, nameOf);
+				for (const { columns: on, names } of [...indexes].reverse()) {
+					const [usual, ...others] = names;
+					const own = [
+						...(isOwn(usual as string, on) ? [usual as string] : []),
+						...others.filter(
+							(each) => input.indexes.has(fold(each)) && isOwn(each, on),
+						),
+					];
+					for (const each of own) {
+						const index = quote(each);
+						input.indexes.delete(fold(each));
+						// drizzle-kit declares `.unique()` as a constraint on Postgres.
+						if (postgres)
+							statements.push(
+								`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${index};`,
+							);
+						statements.push(`DROP INDEX IF EXISTS ${index};`);
+					}
 				}
 				break;
 			}
@@ -386,6 +436,7 @@ function migrationOf(input: MigrationInput): Migration {
 				skip(`${change.change} of "${key}"`);
 		}
 	}
+	for (const later of afterwards) statements.push(later());
 	const version = input.schemaVersion;
 	if (version !== undefined) {
 		if (version.column === undefined) {
@@ -673,12 +724,12 @@ export function migrateOf(
 		for (const { key, change } of plan.changes) {
 			if (change !== "unique-added" && change !== "unique-removed") continue;
 			if (key === undefined || key.includes(".")) continue;
-			const column = columns[key];
-			for (const each of uniqueNamesOf(
+			for (const each of uniqueIndexesOf(
 				name,
-				column ? columnNameOf(column, dialect) : key,
 				key,
-			)) {
+				context.scope?.key,
+				namerOf(columns, dialect),
+			).flatMap(({ names }) => names)) {
 				if (indexes.has(foldOf(each, postgres))) continue;
 				const index = await shielded(context.name, "migrate", () =>
 					indexNamed(db, each, postgres),
@@ -695,6 +746,7 @@ export function migrateOf(
 			columns,
 			existing,
 			plan,
+			...(context.scope === undefined ? {} : { scope: context.scope.key }),
 			...(schema === undefined
 				? {}
 				: {

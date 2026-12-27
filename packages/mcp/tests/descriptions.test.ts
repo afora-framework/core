@@ -118,7 +118,7 @@ const MOVED = {
 		"`{ opaque, import }`",
 		"`events?: { onCreate?, onUpdate?, onDelete?, emits? }`",
 		"deletion?: hard | soft",
-		"`{ layer, message? }`",
+		"`{ layer, message?, status? }`",
 		'`"Logger"`',
 		"`log` (`{ level?, providers:",
 	],

@@ -12,11 +12,14 @@ export {
 	type StdPropertyInfo,
 } from "./catalog";
 export { type CatalogKey, loadCatalog } from "./catalog-module";
+export { type CheckedSpec, checkSpec } from "./check";
 export {
 	type GenerateClientOptions,
 	type GeneratedClient,
 	generateClient,
 } from "./client";
+export { specWarnings } from "./complete";
+export { deriveSpec } from "./derive";
 export {
 	DIAGRAM_FORMATS,
 	DIAGRAM_VIEWS,
@@ -41,6 +44,7 @@ export {
 	generate,
 	InvalidSpecError,
 } from "./generate";
+export { AGENT_INSTRUCTIONS, AGENT_STEPS } from "./instructions";
 export {
 	type LoadedSpec,
 	loadSpec,
@@ -59,6 +63,7 @@ export {
 	remotePinPath,
 	remoteSkippedIssues,
 } from "./remotes";
+export { repairSpec } from "./repair";
 export { declarationSchemas, fieldDefinition, specSchema } from "./spec/schema";
 export type {
 	AccessSpec,
@@ -67,6 +72,9 @@ export type {
 	CodegenOptions,
 	CommandSpec,
 	CoreExceptionRef,
+	DeliverySpec,
+	DerivedSpec,
+	DerivedValue,
 	EntityEventSpec,
 	EntityEventsSpec,
 	EntityExpiresSpec,
@@ -103,6 +111,7 @@ export type {
 	RemoteSpec,
 	RepositoryIndexSpec,
 	RepositoryParentSpec,
+	RepositoryScopeSpec,
 	RepositorySpec,
 	ResolvedSpec,
 	RouteSpec,
@@ -110,7 +119,9 @@ export type {
 	ServiceSpec,
 	ServiceUseSpec,
 	Spec,
+	SpecFix,
 	SpecIssue,
+	SpecPatchOperation,
 	StageCatalogEntry,
 	StepSpec,
 	StepValueSpec,
@@ -122,7 +133,6 @@ export type {
 	WithOptions,
 } from "./spec/types";
 export { COLLECTIONS as COLLECTION_KEYS } from "./spec/types";
-export { specWarnings } from "./spec-warnings";
 export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export { validateSpec } from "./validate";
 export {

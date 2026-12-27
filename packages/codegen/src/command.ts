@@ -176,7 +176,7 @@ export function checkCommand(
 				issue(
 					[...path, "events"],
 					"invalid_events",
-					'"events" is "after-commit" (default), "manual", a policy ({ "policy": "publishEvents", "options": {...} }) or { "import": "./events.ts#dispatch" }.',
+					'"events" is "after-commit" (default), "manual", a policy ({ "policy": "publishEvents", "options": {...} }, or "outboxEvents") or { "import": "./events.ts#dispatch" }.',
 				),
 			);
 		}

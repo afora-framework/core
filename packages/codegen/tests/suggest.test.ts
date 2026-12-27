@@ -313,3 +313,28 @@ describe("the repository actions come from the catalog", () => {
 		);
 	});
 });
+
+describe("editDistance with a limit (#465)", () => {
+	test("is the distance up to the limit, and above it past the limit (#465)", () => {
+		const words = ["", "a", "ab", "post", "posts", "pots", "stop", "title"];
+		for (const a of words) {
+			for (const b of words) {
+				const whole = editDistance(a, b);
+				for (const limit of [0, 1, 2, 3]) {
+					const found = editDistance(a, b, limit);
+					if (whole <= limit) expect(found).toBe(whole);
+					else expect(found).toBeGreaterThan(limit);
+				}
+			}
+		}
+	});
+
+	test("a long name is compared along the diagonal only (#465)", () => {
+		// Whole, these are 10,000,000,000 comparisons: more than the test may take.
+		const long = "a".repeat(100_000);
+		expect(suggestionOf(`${long}b`, [`${long}c`])).toBe(`${long}c`);
+		expect(suggestionOf(`P${long}`, [`P${"b".repeat(100_000)}`])).toBe(
+			undefined,
+		);
+	});
+});

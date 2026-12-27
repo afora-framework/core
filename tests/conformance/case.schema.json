@@ -1,0 +1,128 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://afora.dev/schemas/conformance-case.schema.json",
+	"title": "afora conformance case file",
+	"description": "A file of conformance cases: each says what a spec gives for an input. See docs/conformance.md.",
+	"type": "object",
+	"required": ["format", "group", "cases"],
+	"additionalProperties": false,
+	"properties": {
+		"$schema": { "type": "string" },
+		"format": {
+			"description": "The version of this format.",
+			"const": 1
+		},
+		"group": {
+			"description": "What the cases of the file are about.",
+			"enum": ["std-properties", "blueprints", "records"]
+		},
+		"description": { "type": "string" },
+		"cases": {
+			"type": "array",
+			"minItems": 1,
+			"items": { "$ref": "#/$defs/case" }
+		}
+	},
+	"$defs": {
+		"case": {
+			"type": "object",
+			"required": ["id", "operation", "target", "expect"],
+			"additionalProperties": false,
+			"oneOf": [{ "required": ["spec"] }, { "required": ["specFile"] }],
+			"properties": {
+				"id": {
+					"description": "Unique in the suite: names the case in a report.",
+					"type": "string",
+					"pattern": "^[A-Za-z0-9][A-Za-z0-9./-]*$"
+				},
+				"description": { "type": "string" },
+				"spec": {
+					"description": "The afora.json, in place.",
+					"type": "object",
+					"required": ["version"]
+				},
+				"specFile": {
+					"description": "The afora.json, in a file shared by cases: a path relative to the directory of this schema.",
+					"type": "string",
+					"pattern": "^specs/[A-Za-z0-9._-]+\\.afora\\.json$"
+				},
+				"operation": {
+					"description": "parse: the target's safeParse of the input.",
+					"enum": ["parse"]
+				},
+				"target": {
+					"description": "The name of a blueprint or a record declared in the spec.",
+					"type": "string",
+					"minLength": 1
+				},
+				"input": {
+					"description": "Any JSON value. Omit it for an input that is undefined."
+				},
+				"expect": {
+					"oneOf": [
+						{
+							"type": "object",
+							"required": ["value"],
+							"additionalProperties": false,
+							"properties": {
+								"value": {
+									"description": "The JSON of the parsed value. An object with only the key $match is a matcher.",
+									"$ref": "#/$defs/value"
+								}
+							}
+						},
+						{
+							"type": "object",
+							"required": ["issues"],
+							"additionalProperties": false,
+							"properties": {
+								"issues": {
+									"type": "array",
+									"minItems": 1,
+									"items": { "$ref": "#/$defs/issue" }
+								}
+							}
+						}
+					]
+				}
+			}
+		},
+		"issue": {
+			"type": "object",
+			"required": ["code", "path"],
+			"additionalProperties": false,
+			"properties": {
+				"code": {
+					"type": "string",
+					"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+				},
+				"path": {
+					"description": "Where: the keys and list indexes from the input; [] for the input itself.",
+					"type": "array",
+					"items": { "type": ["string", "integer"] }
+				}
+			}
+		},
+		"value": {
+			"description": "Any JSON value, in which an object with the key $match is one of the matchers.",
+			"if": { "type": "object", "required": ["$match"] },
+			"then": { "$ref": "#/$defs/matcher" },
+			"else": {
+				"if": { "type": "array" },
+				"then": { "items": { "$ref": "#/$defs/value" } },
+				"else": {
+					"if": { "type": "object" },
+					"then": { "additionalProperties": { "$ref": "#/$defs/value" } }
+				}
+			}
+		},
+		"matcher": {
+			"type": "object",
+			"required": ["$match"],
+			"additionalProperties": false,
+			"properties": {
+				"$match": { "enum": ["any", "string", "uuid", "isoDateTime"] }
+			}
+		}
+	}
+}

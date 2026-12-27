@@ -110,7 +110,13 @@ export const COMMANDS: readonly Command[] = [
 	{
 		name: "init",
 		owner: "codegen",
-		flags: { agent: string, app: string, "dry-run": boolean, force: boolean },
+		flags: {
+			agent: string,
+			app: string,
+			"dry-run": boolean,
+			force: boolean,
+			"no-install": boolean,
+		},
 		args: [0, 0],
 	},
 	{

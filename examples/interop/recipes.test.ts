@@ -1,5 +1,9 @@
 import { describe, expect, it, test } from "bun:test";
-import { RepositoryUniqueViolation } from "@afora/core";
+import {
+	RepositoryScopeRequired,
+	RepositoryUniqueViolation,
+	UseCaseEntityNotFound,
+} from "@afora/core";
 import { propertyContract, providerContract } from "@afora/core/testing";
 import { memoryStorage } from "@afora/storage/testing";
 import { allTitles, Entries } from "./recipes/cursor-pagination.ts";
@@ -8,6 +12,7 @@ import { countingProvider } from "./recipes/custom-provider.ts";
 import { Listed } from "./recipes/custom-sink-or-stage.ts";
 import { appWith } from "./recipes/domain-events.ts";
 import { appWith as uploadsWith } from "./recipes/file-upload.ts";
+import { appWith as outboxWith } from "./recipes/outbox.ts";
 import {
 	EmailTaken,
 	fakeMembers,
@@ -15,7 +20,7 @@ import {
 	Member,
 } from "./recipes/override-repository-method.ts";
 import { archiveAndBring } from "./recipes/soft-delete.ts";
-import { createPage, Pages } from "./recipes/tenant-uniqueness.ts";
+import { as, Pages, Site } from "./recipes/tenant-uniqueness.ts";
 
 const read = (path: string) => Bun.file(new URL(path, import.meta.url)).text();
 
@@ -25,6 +30,7 @@ test("recipes: each page shows the code of its file", async () => {
 		"cursor-pagination",
 		"tenant-uniqueness",
 		"domain-events",
+		"outbox",
 		"custom-property",
 		"custom-provider",
 		"custom-sink-or-stage",
@@ -67,15 +73,25 @@ test("cursor pagination: every page, none repeated, the last has no next", async
 	expect(first.next).toBeString();
 });
 
-test("tenant uniqueness: the same slug in two tenants, not twice in one", async () => {
-	await createPage("t1", "home");
-	await createPage("t2", "home");
+test("tenant uniqueness: the same slug in two tenants, not twice in one (#352)", async () => {
+	const home = { slug: "home", title: "Home" };
+	const { item } = await Site.run("create", home, as("t1"));
+	await Site.run("create", home, as("t2"));
 
-	const duplicate = await createPage("t1", "home").catch((error) => error);
+	const duplicate = await Site.run("create", home, as("t1")).catch(
+		(error) => error,
+	);
 	expect(duplicate).toBeInstanceOf(RepositoryUniqueViolation);
-	expect(duplicate.details.key).toBe("slugKey");
-	expect(await Pages.findManyByTenantId("t1")).toHaveLength(1);
-	expect((await Pages.findBySlugKey("t2:home"))?.tenantId).toBe("t2");
+	expect(duplicate.details.key).toBe("slug");
+	expect(item.tenantId).toBe("t1");
+	expect((await Site.run("list", {}, as("t1"))).total).toBe(1);
+	const foreign = await Site.run("get", { id: item.id }, as("t2")).catch(
+		(error) => error,
+	);
+	expect(foreign).toBeInstanceOf(UseCaseEntityNotFound);
+	// Outside a call there is no tenant, so nothing is read.
+	const outside = await Pages.findById(item.id).catch((error) => error);
+	expect(outside).toBeInstanceOf(RepositoryScopeRequired);
 });
 
 test("domain events: the event reaches the publisher after the call", async () => {
@@ -215,4 +231,36 @@ describe("file upload to a storage service", () => {
 		expect((await disguised.json()).title).toBe("InvalidFileContent");
 		expect(storage.keys().length).toBe(before);
 	});
+});
+
+test("outbox: the event is stored with the order, and not published by the call (#334)", async () => {
+	const published: string[] = [];
+	const app = outboxWith({
+		publish: (topic) => {
+			published.push(topic);
+		},
+	});
+	const { item: order } = await app.commands.Shop.run("place", {
+		item: "pen",
+	});
+	const stored = await app.repositories.Deliveries.findMany({
+		where: { queue: "events", status: "pending" },
+		orderBy: [{ key: "dueAt" }],
+	});
+
+	expect(stored.map((row) => [row.target, row.payload])).toEqual([
+		[
+			"broker",
+			{
+				topic: `orders/${order.id}`,
+				event: {
+					name: "order.placed",
+					command: "Shop",
+					operation: "place",
+					entity: JSON.parse(JSON.stringify(order)),
+				},
+			},
+		],
+	]);
+	expect(published).toEqual([]);
 });

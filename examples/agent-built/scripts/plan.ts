@@ -28,7 +28,7 @@ export interface Plan {
 	readonly dbs: readonly Db[];
 	readonly sides: readonly Side[];
 	readonly effort: ModelOptions["effort"];
-	/** What the system prompt of an afora run carries besides the instructions: `full` (guide and catalog), `lean` (guide), or `code` (guide, in code mode). */
+	/** What an afora run is given: `full` (guide and catalog in the system prompt), `lean` (guide), `code` (guide, in code mode), or `cold` (only the server's instructions, and the brief with one line). */
 	readonly context: Context;
 	readonly maxTurns: number;
 	/** How many runs are made at the same time. */
@@ -64,7 +64,7 @@ function positive(name: string, value: string): number {
 	return number;
 }
 
-export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--context full|lean|code] [--max-turns 60] [--parallel 4] [--dry-run] [--no-eval]`;
+export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--context full|lean|code|cold] [--max-turns 60] [--parallel 4] [--dry-run] [--no-eval]`;
 
 /**
  * The plan of `args` (the arguments after the script). Defaults: 20 runs,
@@ -122,7 +122,7 @@ export function planOf(
 	}
 	if (!isContext(values.context)) {
 		throw new Error(
-			`--context takes full, lean or code, not "${values.context}".`,
+			`--context takes full, lean, code or cold, not "${values.context}".`,
 		);
 	}
 	if (models.length === 0 || briefs.length === 0 || dbs.length === 0) {
@@ -259,6 +259,7 @@ const CONTEXT_TEXT: Readonly<Record<Context, string>> = {
 	full: "the guide and the catalog in the system prompt",
 	lean: "the guide in the system prompt",
 	code: "the guide in the system prompt, and execute_code as the one tool",
+	cold: "only the instructions of the MCP server in the system prompt, and one line with the brief",
 };
 
 /** The reference runs the shape of a run is measured on. */
@@ -282,7 +283,11 @@ export interface PlanRow {
 }
 
 /** The text --dry-run prints: what would be run, and roughly what it costs in tokens. */
-export function planText(plan: Plan, rows: readonly PlanRow[]): string {
+export function planText(
+	plan: Plan,
+	rows: readonly PlanRow[],
+	build?: string,
+): string {
 	const jobs = jobsOf(plan).length;
 	const sum = (pick: (row: PlanRow) => number) =>
 		rows.reduce((total, row) => total + pick(row) * row.runs, 0);
@@ -338,6 +343,7 @@ export function planText(plan: Plan, rows: readonly PlanRow[]): string {
 		`  db       ${plan.dbs.join(", ")}`,
 		`  sides    ${plan.sides.join(", ")}`,
 		`  effort   ${plan.effort}, at most ${plan.maxTurns} turns per afora run, ${plan.parallel} runs at a time`,
+		...(build ? [`  build    ${build}`] : []),
 		`  context  ${plan.context} (afora runs: ${CONTEXT_TEXT[plan.context]})`,
 		"",
 		"By side, brief and database, over every model:",

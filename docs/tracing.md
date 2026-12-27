@@ -38,6 +38,8 @@ A command span is a child of the span active when it runs, such as the server sp
 | `use-case <UseCase>`            | A use case executes, from the check of its dependencies.                             | `afora.use_case`                                      |
 | `repository <Entity>.<method>`  | A repository method is called by a use case, or by another method through `this`.    | `afora.repository`, `afora.method`, `afora.use_case`  |
 
+The [deliveries](deliveries.md) of an application make one span per attempt, `delivery <kind> <target>`, with `afora.delivery.kind`, `afora.delivery.target`, `afora.delivery.queue` and `afora.delivery.attempt`. It has no parent: it runs after the call that stored it.
+
 Each span ends with `afora.outcome`, `"ok"` or `"error"`. A failed span also has:
 
 | Attribute                    | Value                                                                                                   |

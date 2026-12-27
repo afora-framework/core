@@ -1,0 +1,120 @@
+{
+	"$schema": "../case.schema.json",
+	"format": 1,
+	"group": "records",
+	"description": "Records: toJSON masks sensitive keys, at any depth, and keys the record does not declare are rejected.",
+	"cases": [
+		{
+			"id": "record/masks-sensitive-keys",
+			"description": "toJSON replaces the value of a sensitive key with eight asterisks.",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Billing",
+			"input": {
+				"holder": "Ana",
+				"taxId": "123.456"
+			},
+			"expect": {
+				"value": {
+					"holder": "Ana",
+					"taxId": "********"
+				}
+			}
+		},
+		{
+			"id": "record/unknown-key",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Billing",
+			"input": {
+				"holder": "Ana",
+				"taxId": "1",
+				"nickname": "x"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "undeclared_key",
+						"path": ["nickname"]
+					}
+				]
+			}
+		},
+		{
+			"id": "record/missing-key",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Billing",
+			"input": {
+				"holder": "Ana"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "required",
+						"path": ["taxId"]
+					}
+				]
+			}
+		},
+		{
+			"id": "record/invalid-field",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Billing",
+			"input": {
+				"holder": "",
+				"taxId": "1"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["holder"]
+					}
+				]
+			}
+		},
+		{
+			"id": "record/masked-inside-a-blueprint",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Order",
+			"input": {
+				"billing": {
+					"holder": "Ana",
+					"taxId": "9"
+				}
+			},
+			"expect": {
+				"value": {
+					"billing": {
+						"holder": "Ana",
+						"taxId": "********"
+					}
+				}
+			}
+		},
+		{
+			"id": "record/unknown-key-inside-a-blueprint",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Order",
+			"input": {
+				"billing": {
+					"holder": "Ana",
+					"taxId": "9",
+					"extra": 1
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "undeclared_key",
+						"path": ["billing", "extra"]
+					}
+				]
+			}
+		}
+	]
+}

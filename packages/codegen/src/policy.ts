@@ -9,6 +9,11 @@ import type {
 	SpecIssue,
 } from "./spec/types";
 
+/** Where the generated code imports a built-in policy from, when it is not `@afora/core`. */
+export const POLICY_MODULES: ReadonlyMap<string, string> = new Map([
+	["outboxEvents", "@afora/core/experimental"],
+]);
+
 /** An event policy of the catalog: built in, or supplied to codegen. */
 export interface PolicyEntry {
 	readonly name: string;

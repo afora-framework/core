@@ -1,4 +1,7 @@
-import type { CommandEventHandler } from "../command/types/command.interface";
+import type {
+	CommandEventHandler,
+	CommandTransactionInfo,
+} from "../command/types/command.interface";
 import { frozenJson } from "../json";
 import { Kind } from "../symbols/kind";
 import { InvalidEventPolicy } from "./exceptions";
@@ -10,11 +13,18 @@ import type {
 	IEventPolicyCatalog,
 } from "./types/event-policy.interface";
 
+/** What a policy stores in the transaction of a call, with its options applied. @internal */
+export type EventPolicyTransaction = (
+	events: Parameters<CommandEventHandler>[0],
+	info: CommandTransactionInfo,
+) => void | Promise<void>;
+
 const described = new WeakMap<
 	object,
 	{
 		readonly description: EventPolicyDescription;
 		readonly publishers: readonly string[];
+		readonly inTransaction: EventPolicyTransaction | undefined;
 	}
 >();
 const factories = new WeakMap<object, string>();
@@ -51,7 +61,9 @@ function optionsOf<Options extends object>(
  * `InvalidEventPolicy` otherwise), so the policy can be written in an
  * `afora.json` and an application describes it by name and options instead
  * of `{ kind: "opaque" }`. `handle` gets the events of a call that succeeded,
- * what a handler policy gets, and the options.
+ * what a handler policy gets, and the options. `inTransaction`
+ * (experimental) runs before it, inside the transaction of the command, to
+ * store what must commit with the call.
  */
 export function eventPolicyOf<Options extends object = EventPolicyOptions>(
 	settings: EventPolicySettings<Options>,
@@ -69,11 +81,25 @@ export function eventPolicyOf<Options extends object = EventPolicyOptions>(
 	) {
 		invalid(name, "Expected publishers to be a function.");
 	}
-	const { handle, validate, publishers } = settings;
+	if (
+		settings.inTransaction !== undefined &&
+		typeof settings.inTransaction !== "function"
+	) {
+		invalid(name, "Expected inTransaction to be a function.");
+	}
+	const { handle, validate, publishers, inTransaction } = settings;
 	const factory = (given?: Options): CommandEventHandler => {
 		const options = optionsOf(name, given, validate);
-		const handler: CommandEventHandler = (events, info) =>
-			handle(events, info, options);
+		const handler: CommandEventHandler = (events, info) => {
+			// Called by a handler, only this part would run: nothing is stored.
+			if (inTransaction !== undefined && info.command.events !== handler) {
+				invalid(
+					name,
+					`The event policy ${name} stores the events in the transaction of the call, and a handler that calls it runs after the commit, so these events were not stored: give it directly as \`events\` of the command.`,
+				);
+			}
+			return handle(events, info, options);
+		};
 		Object.defineProperty(handler, "name", { value: name });
 		described.set(handler, {
 			description: Object.freeze({
@@ -82,6 +108,9 @@ export function eventPolicyOf<Options extends object = EventPolicyOptions>(
 				options: options as EventPolicyOptions,
 			}),
 			publishers: Object.freeze([...(publishers?.(options) ?? [])]),
+			inTransaction:
+				inTransaction &&
+				((events, info) => inTransaction(events, info, options)),
 		});
 		return handler;
 	};
@@ -106,6 +135,15 @@ export function eventPolicyPublishersOf(handler: unknown): readonly string[] {
 	return typeof handler === "function"
 		? (described.get(handler)?.publishers ?? [])
 		: [];
+}
+
+/** What a policy stores in the transaction of a call; `undefined` for one that stores nothing. @internal */
+export function eventPolicyTransactionOf(
+	handler: unknown,
+): EventPolicyTransaction | undefined {
+	return typeof handler === "function"
+		? described.get(handler)?.inTransaction
+		: undefined;
 }
 
 /**

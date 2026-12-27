@@ -4,7 +4,11 @@ import type {
 	IBlueprint,
 } from "../../blueprint/types/blueprint.interface";
 import type { AnyCommand } from "../../command/types/command.interface";
-import type { EntityExpires } from "../../entity/types/entity.interface";
+import type { DeliveryEngine } from "../../delivery/types/engine.interface";
+import type {
+	EntityDuration,
+	EntityExpires,
+} from "../../entity/types/entity.interface";
 import type {
 	AnyEnvironment,
 	EnvironmentValue,
@@ -28,6 +32,7 @@ import type {
 import type {
 	AnyRepository,
 	IRepositoryProvider,
+	RepositoryScope,
 } from "../../repository/types/repository.interface";
 import type {
 	SchemaLock,
@@ -186,6 +191,14 @@ export interface ApplicationSettings<
 	 */
 	readonly publishers?: Readonly<Record<string, IEventPublisher>>;
 	/**
+	 * Where deliveries are stored: what the event policies that write in the
+	 * transaction of a command (`outboxEvents`) need. An application that
+	 * extends it inherits it, unless it declares its own.
+	 *
+	 * @experimental
+	 */
+	readonly delivery?: DeliverySettings;
+	/**
 	 * What gives the services of its use cases (see `serviceOf`), by service
 	 * name: a function of the `ServiceScope` of a call (its context, who
 	 * calls, its logger, its environments, the native request of the sink)
@@ -197,6 +210,43 @@ export interface ApplicationSettings<
 	 * `ServiceOf<typeof App, "cache">` is the value of `cache`.
 	 */
 	readonly services?: Services & ServiceFactories;
+}
+
+/** The `delivery` of an application. @experimental */
+export interface DeliverySettings {
+	/**
+	 * The repository of the deliveries, registered in `repositories` too. A
+	 * command whose policy writes in its transaction needs it on the provider
+	 * of its other repositories.
+	 */
+	readonly repository: AnyRepository;
+	/**
+	 * How long a delivery that is done is kept, from one day to 100 years.
+	 *
+	 * @default { days: 7 }
+	 */
+	readonly retention?: EntityDuration;
+	/**
+	 * The settings of its queues, by name. `concurrency` is how many
+	 * deliveries of the queue run at once in each process, 5 by default. A
+	 * queue an event policy names needs no entry here; one that was renamed
+	 * does, while it holds deliveries.
+	 */
+	readonly queues?: {
+		readonly [name: string]: { readonly concurrency?: number };
+	};
+}
+
+/** How `describe` gives the `delivery` of an application. @experimental */
+export interface DeliveryDescription {
+	/** The application that declared it. */
+	readonly from: string;
+	/** The name of its repository. */
+	readonly repository: string;
+	/** Present only when declared. */
+	readonly retention?: EntityDuration;
+	/** Present only when declared. */
+	readonly queues?: DeliverySettings["queues"];
 }
 
 /**
@@ -397,7 +447,17 @@ export interface IApplication<
 		options?: ApplicationStartOptions,
 	): Promise<IApplication<Name, Collections, Services>>;
 	/**
-	 * Closes its provider (`close`, if it has one); a provider of
+	 * Runs what is stored in its `delivery`, such as the events of
+	 * `outboxEvents`: `drain()` for one pass, `start()` for a process that
+	 * stays up. Nothing runs until one is called. Without a `delivery` they
+	 * throw `InvalidDeliveryRequest`.
+	 *
+	 * @experimental
+	 */
+	readonly deliveries: DeliveryEngine;
+	/**
+	 * Stops the worker of its `deliveries`, waiting for what it runs, then
+	 * closes its provider (`close`, if it has one); a provider of
 	 * `providerFrom` is made again by the next `start()`. It stops being the
 	 * started application of the process.
 	 */
@@ -804,6 +864,8 @@ export interface ApplicationDescription {
 	};
 	/** Its publishers (inherited ones included), by key, with the application that declared each; present only when it has some. */
 	readonly publishers?: Readonly<Record<string, { readonly from: string }>>;
+	/** Its `delivery` (or the one of the last extended application), present only when it has one. */
+	readonly delivery?: DeliveryDescription;
 	/**
 	 * Its services (inherited ones included), by name, with the application
 	 * that declared each; present only when it has some. One made by
@@ -867,6 +929,11 @@ export interface ApplicationDescription {
 						}
 					>
 				>;
+				/**
+				 * Its scope, present only when it declares one: the key of its
+				 * entity holding the tenant and the context key giving it.
+				 */
+				readonly scope?: RepositoryScope;
 				/** The names of its `environmentDependencies`. */
 				readonly environments: readonly string[];
 				/** Its own provider, present only when it declared one; a provider of `providersOf` by its key. */

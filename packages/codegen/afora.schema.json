@@ -301,6 +301,44 @@
 			},
 			"description": "Where event policies publish, by key (applicationOf({ publishers })): a publisher written by hand, { \"import\": \"./realtime.ts#hub\" }."
 		},
+		"delivery": {
+			"type": "object",
+			"properties": {
+				"provider": {
+					"type": "string"
+				},
+				"retention": {
+					"type": "object",
+					"patternProperties": {
+						"^(days|hours|minutes|seconds)$": {
+							"type": "number",
+							"exclusiveMinimum": 0
+						}
+					},
+					"additionalProperties": false,
+					"minProperties": 1,
+					"description": "1 day to 100 years; default 7."
+				},
+				"queues": {
+					"type": "object",
+					"patternProperties": {
+						"^.+$": {
+							"type": "object",
+							"properties": {
+								"concurrency": {
+									"type": "integer",
+									"minimum": 1
+								}
+							},
+							"additionalProperties": false
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"additionalProperties": false,
+			"description": "Where outboxEvents stores events; provider is a key of providers."
+		},
 		"services": {
 			"type": "object",
 			"patternProperties": {
@@ -1559,7 +1597,7 @@
 			"patternProperties": {
 				"^[A-Z][A-Za-z0-9]*$": {
 					"type": "object",
-					"required": ["entity", "actions"],
+					"required": ["entity"],
 					"properties": {
 						"entity": {
 							"type": "string",
@@ -1584,7 +1622,7 @@
 							"items": {
 								"type": "string"
 							},
-							"description": "findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count."
+							"description": "Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count."
 						},
 						"provider": {
 							"anyOf": [
@@ -1673,7 +1711,7 @@
 							"items": {
 								"type": "string"
 							},
-							"description": "Repositories of every entity the entity holds, at any depth."
+							"description": "Repositories of every entity the entity holds, at any depth. Omitted: the one of each."
 						},
 						"environments": {
 							"type": "array",
@@ -1755,6 +1793,22 @@
 								}
 							},
 							"description": "The parents of its entities, by the key of the entity holding the id of the parent (a single value, not an entity). The delete of a parent repository walks them, at any depth, once the application registers them; they cannot form a cycle."
+						},
+						"scope": {
+							"type": "object",
+							"required": ["key", "context"],
+							"properties": {
+								"key": {
+									"type": "string",
+									"description": "A required text or number."
+								},
+								"context": {
+									"type": "string",
+									"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+								}
+							},
+							"additionalProperties": false,
+							"description": "Keeps tenants apart: reads, writes and unique keys stay in the tenant the context gives. A use case depending on it declares the context key."
 						}
 					},
 					"additionalProperties": false
@@ -1777,6 +1831,12 @@
 						"message": {
 							"type": "string",
 							"description": "The message. \"<Name>.\" when omitted."
+						},
+						"status": {
+							"type": "integer",
+							"minimum": 400,
+							"maximum": 599,
+							"description": "Its status in every output whose statuses omit it."
 						}
 					},
 					"additionalProperties": false
@@ -2920,14 +2980,14 @@
 									"properties": {
 										"policy": {
 											"type": "string",
-											"description": "The name of an event policy of the catalog: \"publishEvents\" is built in; others come from the policies given to codegen (--policies)."
+											"description": "\"publishEvents\", \"outboxEvents\" or one of --policies."
 										},
 										"options": {
 											"type": "object",
 											"patternProperties": {
 												"^.*$": {}
 											},
-											"description": "JSON options of the policy. publishEvents: { \"publisher\": \"<key of publishers>\", \"topic\": \"posts/{id}\", \"events\"?: [names], \"handle\"?: true, \"onPublishError\"?: \"log\" | \"throw\" }."
+											"description": "Its JSON options. publishEvents: { \"publisher\": \"<key of publishers>\", \"topic\": \"posts/{id}\", \"events\"?: [names], \"handle\"?: true, \"onPublishError\"?: \"log\" | \"throw\" }. outboxEvents (needs transaction and delivery): \"queue\"? and no onPublishError."
 										}
 									},
 									"additionalProperties": false
@@ -2972,7 +3032,7 @@
 			"patternProperties": {
 				"^[A-Z][A-Za-z0-9]*$": {
 					"type": "object",
-					"required": ["commands", "pipe"],
+					"required": ["pipe"],
 					"properties": {
 						"commands": {
 							"type": "array",
@@ -2982,7 +3042,7 @@
 							},
 							"minItems": 1,
 							"uniqueItems": true,
-							"description": "Names of declared commands."
+							"description": "Names of declared commands. Omitted: one derived per entity, over the use cases in no command."
 						},
 						"statuses": {
 							"type": "object",

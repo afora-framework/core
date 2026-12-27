@@ -143,7 +143,7 @@ A project that lists the package in its `dependencies` can then write `"provider
 - Import only `@afora/core`, `/client`, `/adapters` and `/testing`; `/experimental` only with a range held to one minor; nothing under `dist/`.
 - Handle what a minor can add: a new optional method, a new issue `code`, a new exception class or layer. Keep a fallback.
 - Declare exceptions with `exceptionOf` in an existing layer (`ExceptionLayers.Service` for a client of an outside system), never a layer of your own.
-- Do not use a key of `RESERVED_RECORD_KEYS` or `RESERVED_ENTITY_KEYS`, nor a built-in catalog name (`inMemory`, `select`, `openapi`, `publishEvents`).
+- Do not use a key of `RESERVED_RECORD_KEYS` or `RESERVED_ENTITY_KEYS`, nor a built-in catalog name (`inMemory`, `select`, `openapi`, `publishEvents`, `outboxEvents`).
 - Do not import a Node or Bun API at load if the package says it runs on Workers or in a browser.
 - Run the kit of your kind against the lowest core you accept and against `@afora/core@next`.
 

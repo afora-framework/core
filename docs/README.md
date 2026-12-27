@@ -80,6 +80,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [Mail](mail.md)                                     | Sending mail through one contract, in memory or over SMTP, with `@afora/mail`.     |
 | [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.       |
 | [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database.   |
+| [Conformance suite](conformance.md)                 | Cases, as data, for what a spec gives: values and issues, readable by any runner.  |
 
 ## Concepts
 
@@ -103,6 +104,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Applications](applications.md)                      | The manifest of declarations, composition, bound providers, `describe()`.                                  |
 | [Environments](environments.md)                      | Validated environment variables.                                                                           |
 | [Exceptions](exceptions.md)                          | Layers, `trace`, `guard`.                                                                                  |
+| [Deliveries](deliveries.md)                          | `app.deliveries`: running what is stored, retries, the lease, at least once, stopping. Experimental.       |
 | [Logging](logging.md)                                | `log` and log providers, the `Logger` dependency, `logFrom`; what afora logs.                              |
 | [Tracing](tracing.md)                                | `trace` and `@afora/otel`: the spans afora makes, their attributes, no value in any span.                  |
 | [Standard Schema](standard-schema.md)                | Hono, tRPC, TanStack Form, `safeParse`, `stripUndeclared`.                                                 |
@@ -116,6 +118,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 - [Pagination with a cursor](recipes/cursor-pagination.md)
 - [Uniqueness across tenants](recipes/tenant-uniqueness.md)
 - [Publishing domain events](recipes/domain-events.md)
+- [Events that survive a crash](recipes/outbox.md)
 - [A custom property](recipes/custom-property.md)
 - [A custom provider](recipes/custom-provider.md)
 - [A custom stage and sink](recipes/custom-sink-or-stage.md)

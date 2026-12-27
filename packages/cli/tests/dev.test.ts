@@ -174,6 +174,82 @@ describe("afora dev (#328)", () => {
 		await stop();
 	}, 30_000);
 
+	test("the warnings and notes are told when they change, not on every save (#466)", async () => {
+		const open = (more: object = {}, access?: object) =>
+			`${JSON.stringify({
+				version: 1,
+				name: "demo",
+				output: { dir: "src/domain" },
+				provider: "inMemory",
+				entities: { Note: { fields: { title: "text" } } },
+				repositories: { Notes: { entity: "Note" } },
+				useCases: {
+					Wipe: { generic: "delete", repository: "Notes", ...access },
+				},
+				outputs: { Api: { pipe: [] } },
+				...more,
+			})}\n`;
+		const dir = await temp();
+		const file = join(dir, "afora.json");
+		await writeFile(file, open());
+		const { io, stop } = await start(dir);
+		const line = "warning outputs.Api: [served_without_access]";
+		expect(count(io.stderr, line)).toBe(1);
+		// Saved with another change: what was told still holds, and is not repeated.
+		await writeFile(
+			file,
+			open({ exceptions: { Gone: { layer: "use-case" } } }),
+		);
+		await until(() => count(io.stdout, "changed afora.json") === 1);
+		await until(() => io.stdout.includes("wrote src/domain/exceptions.ts"));
+		expect(count(io.stderr, line)).toBe(1);
+		await writeFile(file, open({}, { access: { public: true } }));
+		await until(() => count(io.stdout, "changed afora.json") === 2);
+		await until(() => io.stdout.includes("removed src/domain/exceptions.ts"));
+		// It comes back with the change that brings it back.
+		await writeFile(file, open());
+		await until(() => count(io.stderr, line) === 2);
+		await stop();
+	}, 30_000);
+
+	test("a warning is an event of --json (#466)", async () => {
+		const dir = await temp();
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				entities: { Note: { fields: { title: "text" } } },
+				repositories: { Notes: { entity: "Note" } },
+				useCases: { Wipe: { generic: "delete", repository: "Notes" } },
+				outputs: { Api: { pipe: [] } },
+			}),
+		);
+		const io = memoryIo(dir);
+		const controller = new AbortController();
+		const session = sessionOf(io);
+		const done = dev(
+			{ ...session, display: { ...session.display, mode: "json" } },
+			["dev"],
+			{ signal: controller.signal, handleSignals: false },
+		);
+		await until(() => io.stdout.includes('"watching"'));
+		controller.abort();
+		expect(await done).toBe(0);
+		const events = io.stdout
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		expect(events.filter(({ event }) => event === "warning")).toEqual([
+			{
+				event: "warning",
+				issue: expect.objectContaining({
+					code: "served_without_access",
+					path: ["outputs", "Api"],
+				}),
+			},
+		]);
+	}, 30_000);
+
 	test("a burst of writes inside the debounce window, and a temporary file renamed over the spec, give one generate (#328)", async () => {
 		const dir = await temp();
 		await writeFile(join(dir, "afora.json"), spec({ title: "text" }));

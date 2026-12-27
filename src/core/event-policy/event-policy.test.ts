@@ -176,7 +176,10 @@ describe("eventPolicyOf", () => {
 		expect(() => eventPolicyCatalogOf((() => {}) as never)).toThrow(
 			"factories made by `eventPolicyOf`",
 		);
-		expect(Object.keys(StdEventPolicies.policies)).toEqual(["publishEvents"]);
+		expect(Object.keys(StdEventPolicies.policies)).toEqual([
+			"publishEvents",
+			"outboxEvents",
+		]);
 	});
 });
 

@@ -277,6 +277,7 @@ describe("afora runs the commands of afora-codegen (#319)", () => {
 				"init",
 				"--agent",
 				"claude",
+				...(bin === AFORA ? ["--no-install"] : []),
 			);
 			expect(result.code).toBe(0);
 			const pkg = JSON.parse(
@@ -287,7 +288,7 @@ describe("afora runs the commands of afora-codegen (#319)", () => {
 				"afora check && afora generate --check",
 			);
 			const claude = await Bun.file(join(listed, "CLAUDE.md")).text();
-			expect(claude).toContain("`afora check`");
+			expect(claude).toContain("`afora:check`");
 			expect(claude).not.toContain("afora-codegen check");
 		}
 
@@ -308,6 +309,7 @@ describe("afora runs the commands of afora-codegen (#319)", () => {
 			"agents",
 			"--app",
 			"src/app.ts#App",
+			"--no-install",
 		);
 		expect(
 			JSON.parse(await Bun.file(join(viaAfora, "package.json")).text()).scripts[

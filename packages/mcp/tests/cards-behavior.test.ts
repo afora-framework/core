@@ -1,0 +1,580 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { generate, specWarnings } from "@afora/codegen";
+import { jwtOf } from "@afora/core/adapters";
+import {
+	BASE,
+	CATALOG,
+	issuesOf,
+	merge,
+	pagesWithCards,
+	ROOT,
+} from "./cards-support";
+
+/**
+ * What an agent does with a card: copy it, and read nothing else. Each card
+ * is merged over the base spec, generated, served through the `hono` sink
+ * with a token for the caller, and the behavior its rule claims is checked,
+ * the anonymous caller included.
+ */
+const cards = Object.fromEntries(
+	pagesWithCards().map(({ card }) => [card.id, card.fragment]),
+);
+const frag = (...ids: string[]) =>
+	ids.map((id) => {
+		const fragment = cards[id];
+		if (!fragment) throw new Error(`No card ${id}.`);
+		return fragment;
+	});
+
+const SECRET = "s".repeat(40);
+const U1 = "01890a5d-ac96-774b-bcce-b302099a8057";
+const U2 = "01890a5d-ac96-774b-bcce-b302099a8058";
+const T1 = "01890a5d-ac96-774b-bcce-b302099a9001";
+const T2 = "01890a5d-ac96-774b-bcce-b302099a9002";
+const jwt = jwtOf({ secret: SECRET } as never);
+const token = (subject: string, extra: Record<string, unknown> = {}) =>
+	jwt.sign({ subject, scopes: [], ...extra } as never);
+
+const dir = mkdtempSync(join(tmpdir(), "afora-cards-"));
+process.env.JWT_SECRET = SECRET;
+beforeAll(() => {
+	const paths = (map: Record<string, string>) =>
+		Object.fromEntries(
+			Object.entries(map).map(([k, v]) => [k, [join(ROOT, v)]]),
+		);
+	writeFileSync(
+		join(dir, "tsconfig.json"),
+		JSON.stringify({
+			compilerOptions: {
+				module: "Preserve",
+				moduleResolution: "bundler",
+				allowImportingTsExtensions: true,
+				paths: paths({
+					"@afora/core": "src/index.ts",
+					"@afora/core/adapters": "src/adapters.ts",
+					"@afora/core/client": "src/client.ts",
+					"@afora/hono": "packages/hono/src/index.ts",
+					"@afora/drizzle": "packages/drizzle/src/index.ts",
+				}),
+			},
+		}),
+	);
+});
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+type Call = (
+	method: string,
+	path: string,
+	body?: unknown,
+	as?: string,
+) => Promise<{ status: number; body: Record<string, any> }>;
+
+const sinkOf = (commands: string[], statuses: Record<string, number> = {}) => ({
+	outputs: {
+		Api: {
+			commands,
+			statuses,
+			pipe: [
+				{
+					sink: "hono",
+					options: { auth: { jwt: { secret: { env: "JWT_SECRET" } } } },
+				},
+			],
+		},
+	},
+});
+const commandOf = (useCases: Record<string, string>) => ({
+	commands: { C: { useCases } },
+});
+let scenarios = 0;
+/** Generates the spec made of `over` on the base into its own directory and serves it. */
+async function serve(
+	over: unknown[],
+	files: Record<string, string> = {},
+): Promise<Call> {
+	const name = `s${scenarios++}`;
+	const spec = over.reduce(merge, BASE) as never;
+	expect(issuesOf({}, spec)).toEqual([]);
+	const root = join(dir, name);
+	for (const file of generate(spec, {}, CATALOG)) {
+		mkdirSync(dirname(join(root, file.path)), { recursive: true });
+		writeFileSync(join(root, file.path), file.contents);
+	}
+	for (const [path, contents] of Object.entries(files)) {
+		mkdirSync(dirname(join(root, path)), { recursive: true });
+		writeFileSync(join(root, path), contents);
+	}
+	const { App } = await import(join(root, "src/domain/application.ts"));
+	const handler = App.outputs.Api.build();
+	return async (method, path, body, as) => {
+		const response = await handler.request(path, {
+			method,
+			headers: {
+				...(body === undefined ? {} : { "content-type": "application/json" }),
+				...(as ? { authorization: `Bearer ${as}` } : {}),
+			},
+			body: body === undefined ? undefined : JSON.stringify(body),
+		});
+		const text = await response.text();
+		let parsed: Record<string, any> = {};
+		try {
+			parsed = JSON.parse(text);
+		} catch {}
+		return { status: response.status, body: parsed };
+	};
+}
+
+const specOf = (...over: unknown[]) => over.reduce(merge, BASE) as never;
+
+describe("a card, copied and served, does what its rule says (#465)", () => {
+	test("owner-check: the caller owns what they create; another's is a 404; anonymous is a 401 (#465)", async () => {
+		const call = await serve([
+			...frag("owner-check"),
+			sinkOf(["EventCommands"]),
+		]);
+		const t1 = await token(U1);
+		const t2 = await token(U2);
+		const made = await call(
+			"POST",
+			"/event-commands/create",
+			{ title: "x", capacity: 3 },
+			t1,
+		);
+		expect(made.status).toBe(200);
+		expect(made.body.event.organizerId).toBe(U1);
+		const id = made.body.event.id;
+		expect(
+			(
+				await call("POST", "/event-commands/create", {
+					title: "x",
+					capacity: 3,
+				})
+			).status,
+		).toBe(401);
+		expect((await call("POST", "/event-commands/get", { id }, t1)).status).toBe(
+			200,
+		);
+		expect((await call("POST", "/event-commands/get", { id }, t2)).status).toBe(
+			404,
+		);
+		expect((await call("POST", "/event-commands/get", { id })).status).toBe(
+			401,
+		);
+	});
+
+	test("create-fixed-values: the status is the card's, not the caller's; anonymous is a 401 (#465)", async () => {
+		const call = await serve([
+			...frag("create-fixed-values"),
+			commandOf({ create: "CreatePost" }),
+			sinkOf(["C"]),
+		]);
+		const t1 = await token(U1);
+		const body = { title: "x", slug: "s" };
+		expect((await call("POST", "/c/create", body)).status).toBe(401);
+		const made = await call(
+			"POST",
+			"/c/create",
+			{ ...body, status: "published" },
+			t1,
+		);
+		if (made.status === 200) expect(made.body.post.status).toBe("draft");
+		else expect(made.status).toBe(400);
+		const plain = await call("POST", "/c/create", { ...body, slug: "t" }, t1);
+		expect(plain.status).toBe(200);
+		expect(plain.body.post).toMatchObject({ status: "draft", authorId: U1 });
+	});
+
+	test("owner-check-in-steps: another caller's is the 404 the card maps; anonymous is a 401 (#465)", async () => {
+		const call = await serve([
+			...frag("owner-check", "owner-check-in-steps"),
+			{ commands: { EventCommands: { useCases: { own: "GetOwnedEvent" } } } },
+			{ outputs: { Api: { commands: ["EventCommands"] } } },
+		]);
+		const t1 = await token(U1);
+		const t2 = await token(U2);
+		const made = await call(
+			"POST",
+			"/event-commands/create",
+			{ title: "x", capacity: 3 },
+			t1,
+		);
+		const id = made.body.event.id;
+		expect((await call("POST", "/event-commands/own", { id }, t1)).status).toBe(
+			200,
+		);
+		expect((await call("POST", "/event-commands/own", { id }, t2)).status).toBe(
+			404,
+		);
+		expect((await call("POST", "/event-commands/own", { id })).status).toBe(
+			401,
+		);
+		expect(
+			(await call("POST", "/event-commands/own", { id: U1 }, t1)).status,
+		).toBe(404);
+	});
+
+	test("count-guard: four buyers of two seats get two, at once; the rest is the mapped error (#465)", async () => {
+		const buy = async (map: Record<string, number>) => {
+			const call = await serve([
+				...frag("owner-check", "count-guard"),
+				sinkOf(["EventCommands", "TicketCommands"], map),
+			]);
+			const t1 = await token(U1);
+			const event = await call(
+				"POST",
+				"/event-commands/create",
+				{ title: "x", capacity: 2 },
+				t1,
+			);
+			const results = await Promise.all(
+				[1, 2, 3, 4].map((n) =>
+					call("POST", "/ticket-commands/buy", {
+						eventId: event.body.event.id,
+						holder: `h${n}`,
+					}),
+				),
+			);
+			return results.map((result) => result.status).sort();
+		};
+		expect(await buy({ EventNotFound: 404, EventSoldOut: 409 })).toEqual([
+			200, 200, 409, 409,
+		]);
+		// not mapped, a declared error is a 422
+		expect(await buy({})).toEqual([200, 200, 422, 422]);
+	});
+
+	test("count-guard: the card needs no warning about a read then a write (#465)", () => {
+		const warnings = specWarnings(specOf(...frag("count-guard")));
+		expect(warnings.map((warning) => warning.code)).not.toContain(
+			"read_then_write_without_transaction",
+		);
+	});
+
+	test("access-levels: public is open, scopes ask for the token's (#465)", async () => {
+		const call = await serve([
+			...frag("access-levels"),
+			commandOf({ list: "ListPosts", del: "DeletePost" }),
+			sinkOf(["C"]),
+		]);
+		const plain = await token(U1);
+		const scoped = await token(U1, { scopes: ["posts:write"] });
+		expect((await call("POST", "/c/list", {})).status).toBe(200);
+		expect((await call("POST", "/c/del", { id: U1 })).status).toBe(401);
+		expect((await call("POST", "/c/del", { id: U1 }, plain)).status).toBe(403);
+		expect((await call("POST", "/c/del", { id: U1 }, scoped)).status).toBe(404);
+	});
+
+	test("jwt-auth-on-sink: a route with an access refuses no token and a bad one (#465)", async () => {
+		const call = await serve([
+			...frag("jwt-auth-on-sink"),
+			{ useCases: { ListPosts: { access: {} } } },
+			{ outputs: { Api: { commands: ["Blog"] } } },
+		]);
+		const t1 = await token(U1);
+		expect((await call("POST", "/api/blog/list", {})).status).toBe(401);
+		expect((await call("POST", "/api/blog/list", {}, "nope")).status).toBe(401);
+		expect((await call("POST", "/api/blog/list", {}, t1)).status).toBe(200);
+	});
+
+	test("register-login-token and change-password: weak is a 400, taken a 409, wrong a 401, only the owner changes it (#465)", async () => {
+		const call = await serve([
+			...frag("register-login-token", "change-password"),
+			commandOf({
+				register: "Register",
+				login: "Login",
+				change: "ChangePassword",
+			}),
+			sinkOf(["C"]),
+		]);
+		const person = { name: "a", email: "a@a.co", password: "Secret@123" };
+		expect(
+			(await call("POST", "/users", { ...person, password: "weak" })).status,
+		).toBe(400);
+		const made = await call("POST", "/users", person);
+		expect(made.status).toBe(201);
+		expect(JSON.stringify(made.body)).not.toContain("argon2");
+		expect((await call("POST", "/users", person)).status).toBe(409);
+		expect(
+			(
+				await call("POST", "/sessions", {
+					email: "a@a.co",
+					password: "Wrong@123",
+				})
+			).status,
+		).toBe(401);
+		const login = await call("POST", "/sessions", {
+			email: "a@a.co",
+			password: "Secret@123",
+		});
+		expect(login.status).toBe(200);
+		const id = made.body.user.id;
+		const path = `/users/${id}/password`;
+		const change = { currentPassword: "Secret@123", password: "Secret@124" };
+		expect((await call("POST", path, change)).status).toBe(401);
+		expect((await call("POST", path, change, await token(U2))).status).toBe(
+			404,
+		);
+		expect(
+			(
+				await call(
+					"POST",
+					path,
+					{ ...change, currentPassword: "Bad@1234" },
+					login.body.token,
+				)
+			).status,
+		).toBe(401);
+		expect((await call("POST", path, change, login.body.token)).status).toBe(
+			200,
+		);
+	});
+
+	test("declare-business-error: the error answers its status, and a 422 without one (#465, #466)", async () => {
+		const [card] = frag("declare-business-error") as [
+			{ exceptions: { PostNotFound: { status?: number } } },
+		];
+		const mapped = await serve([
+			card,
+			commandOf({ get: "GetPost" }),
+			sinkOf(["C"]),
+		]);
+		const t1 = await token(U1);
+		expect((await mapped("POST", "/c/get", { id: U1 }, t1)).status).toBe(404);
+		const bare = structuredClone(card);
+		delete bare.exceptions.PostNotFound.status;
+		const unmapped = await serve([
+			bare,
+			{
+				useCases: {
+					GetPost: { options: { errors: { notFound: "PostNotFound" } } },
+				},
+			},
+			commandOf({ get: "GetPost" }),
+			sinkOf(["C"]),
+		]);
+		expect((await unmapped("POST", "/c/get", { id: U1 }, t1)).status).toBe(422);
+	});
+
+	test("route-path-status, update-change-keys and soft-delete: each write is the caller's own (#465)", async () => {
+		const call = await serve([
+			...frag("route-path-status", "update-change-keys", "soft-delete"),
+			{
+				repositories: {
+					Posts: {
+						actions: [
+							"findById",
+							"findPage",
+							"create",
+							"update",
+							"delete",
+							"restore",
+							"exists",
+						],
+					},
+				},
+			},
+			commandOf({
+				create: "CreatePost",
+				get: "GetPost",
+				del: "DeletePost",
+				update: "UpdatePost",
+				restore: "RestorePost",
+			}),
+			sinkOf(["C"]),
+		]);
+		const t1 = await token(U1);
+		const t2 = await token(U2);
+		const body = { title: "x", slug: "s" };
+		expect((await call("POST", "/posts", body)).status).toBe(401);
+		const made = await call("POST", "/posts", body, t1);
+		expect(made.status).toBe(201);
+		const path = `/posts/${made.body.item.id}`;
+		expect((await call("GET", path)).status).toBe(401);
+		expect((await call("GET", path, undefined, t2)).status).toBe(404);
+		expect((await call("PATCH", path, { title: "y" })).status).toBe(401);
+		expect((await call("PATCH", path, { title: "y" }, t2)).status).toBe(404);
+		expect((await call("PATCH", path, { title: "y" }, t1)).status).toBe(200);
+		expect((await call("DELETE", path, undefined, t2)).status).toBe(404);
+		expect((await call("DELETE", path)).status).toBe(401);
+		expect((await call("DELETE", path, undefined, t1)).status).toBe(204);
+		expect((await call("GET", path, undefined, t1)).status).toBe(404);
+		expect((await call("POST", `${path}/restore`)).status).toBe(401);
+		expect((await call("POST", `${path}/restore`, undefined, t2)).status).toBe(
+			404,
+		);
+		expect((await call("GET", path, undefined, t1)).status).toBe(404);
+		expect((await call("POST", `${path}/restore`, undefined, t1)).status).toBe(
+			200,
+		);
+		expect((await call("GET", path, undefined, t1)).status).toBe(200);
+	});
+
+	test("list-by-key: a limit above maxLimit is a 400 (#465)", async () => {
+		const call = await serve([
+			...frag("list-by-key"),
+			commandOf({ list: "ListAuthorPosts" }),
+			sinkOf(["C"]),
+		]);
+		expect((await call("GET", `/authors/${U1}/posts?limit=51`)).status).toBe(
+			400,
+		);
+		const page = await call("GET", `/authors/${U1}/posts?limit=50`);
+		expect(page.status).toBe(200);
+		expect(page.body).toMatchObject({ items: [], total: 0, limit: 50 });
+	});
+
+	test("sensitive-keys and password-field: masked as ********, a weak password is a 400 (#465)", async () => {
+		const call = await serve([
+			...frag("sensitive-keys", "password-field"),
+			{
+				repositories: {
+					Devices: { entity: "Device", actions: ["create"] },
+					Clients: { entity: "ApiClient", actions: ["create"] },
+				},
+				useCases: {
+					MkDevice: { generic: "create", repository: "Devices" },
+					MkClient: { generic: "create", repository: "Clients" },
+				},
+			},
+			commandOf({ device: "MkDevice", client: "MkClient" }),
+			sinkOf(["C"]),
+		]);
+		const device = await call("POST", "/c/device", {
+			label: "a",
+			apiToken: "tok",
+		});
+		expect(device.body.item.apiToken).toBe("********");
+		expect(JSON.stringify(device.body)).not.toContain('tok"');
+		expect(
+			(await call("POST", "/c/client", { label: "a", secret: "weak" })).status,
+		).toBe(400);
+		const client = await call("POST", "/c/client", {
+			label: "a",
+			secret: "Secret@123",
+		});
+		expect(client.status).toBe(200);
+		expect(client.body.item.secret).toBe("********");
+	});
+
+	test("unique-keys, relations, enum-field and bounded-property refuse what they say (#465)", async () => {
+		const call = await serve([
+			...frag("unique-keys", "relations", "enum-field", "bounded-property"),
+			{
+				repositories: {
+					Posts: { actions: ["findById", "findPage", "create"] },
+				},
+				useCases: {
+					MkAuthor: { generic: "create", repository: "Authors" },
+					MkPost: {
+						generic: "create",
+						repository: "Posts",
+						options: { values: { authorId: U1 } },
+					},
+					MkComment: { generic: "create", repository: "Comments" },
+					MkEvent: {
+						generic: "create",
+						repository: "Events",
+						options: { values: { organizerId: U1 } },
+					},
+				},
+			},
+			commandOf({
+				author: "MkAuthor",
+				post: "MkPost",
+				comment: "MkComment",
+				event: "MkEvent",
+			}),
+			sinkOf(["C"]),
+		]);
+		expect((await call("POST", "/c/author", { handle: "a" })).status).toBe(200);
+		expect((await call("POST", "/c/author", { handle: "a" })).status).toBe(409);
+		const post = await call("POST", "/c/post", {
+			title: "x",
+			slug: "s",
+			status: "draft",
+		});
+		expect(post.status).toBe(200);
+		expect(
+			(await call("POST", "/c/post", { title: "x", slug: "t", status: "nope" }))
+				.status,
+		).toBe(400);
+		expect(
+			(
+				await call("POST", "/c/comment", {
+					body: "b",
+					postId: post.body.item.id,
+				})
+			).status,
+		).toBe(200);
+		expect(
+			(await call("POST", "/c/comment", { body: "b", postId: U2 })).status,
+		).toBe(404);
+		expect(
+			(await call("POST", "/c/event", { title: "x", capacity: 0 })).status,
+		).toBe(400);
+		expect(
+			(await call("POST", "/c/event", { title: "x", capacity: 1 })).status,
+		).toBe(200);
+	});
+
+	test("hono-sink-options: the route of the card, the document outside basePath (#465)", async () => {
+		const call = await serve([...frag("hono-sink-options")]);
+		expect((await call("GET", "/api/posts")).status).toBe(200);
+		expect((await call("GET", "/openapi.json")).status).toBe(200);
+		expect((await call("POST", "/api/blog/list", {})).status).toBe(404);
+	});
+
+	test("domain-events: a create publishes one event, and an anonymous create none (#465)", async () => {
+		const published: string[] = [];
+		(globalThis as { __cardBus?: string[] }).__cardBus = published;
+		const call = await serve([...frag("domain-events"), sinkOf(["Blog"])], {
+			"src/bus.ts":
+				"export const bus = { publish(topic: string) { (globalThis as { __cardBus?: string[] }).__cardBus?.push(topic); } };",
+		});
+		expect(
+			(await call("POST", "/blog/create", { title: "x", slug: "s" })).status,
+		).toBe(401);
+		expect(published).toEqual([]);
+		const made = await call(
+			"POST",
+			"/blog/create",
+			{ title: "x", slug: "s" },
+			await token(U1),
+		);
+		expect(made.status).toBe(200);
+		expect(published).toHaveLength(1);
+		expect(published[0]).toContain("Blog");
+	});
+
+	test("tenant-uniqueness: a slug is unique per tenant, and a tenant never reaches the pages of another (#465) (#352)", async () => {
+		const call = await serve([
+			...frag("tenant-uniqueness"),
+			commandOf({ create: "CreatePage", get: "GetPage" }),
+			sinkOf(["C"]),
+		]);
+		const a = await token(U1, { claims: { tenantId: T1 } });
+		const b = await token(U2, { claims: { tenantId: T2 } });
+		const page = { slug: "home" };
+		expect((await call("POST", "/c/create", page)).status).toBe(401);
+		const made = await call("POST", "/c/create", page, a);
+		expect(made.status).toBe(200);
+		expect((await call("POST", "/c/create", page, a)).status).toBe(409);
+		expect((await call("POST", "/c/create", page, b)).status).toBe(200);
+		const forged = await call(
+			"POST",
+			"/c/create",
+			{ slug: "other", tenantId: T2 },
+			a,
+		);
+		expect(forged.status).toBe(400);
+		const { id } = made.body.item;
+		expect((await call("POST", "/c/get", { id }, a)).status).toBe(200);
+		expect((await call("POST", "/c/get", { id }, b)).status).toBe(404);
+		// A token that says no tenant reads nothing.
+		const none = await call("POST", "/c/get", { id }, await token(U1));
+		expect(none.status).toBe(400);
+	});
+});

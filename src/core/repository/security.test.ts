@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import type { IRepositoryProvider } from "../../adapters";
 import {
+	applicationOf,
 	blueprintOf,
+	Exception,
 	ExceptionLayers,
 	entityOf,
 	exceptionOf,
+	InvalidApplicationDeclaration,
 	InvalidRepositoryQuery,
+	InvalidUseCaseDependencies,
+	inMemoryProvider,
+	RepositoryScopeRequired,
 	repositoryOf,
 	useCaseOf,
 } from "../../index";
@@ -429,5 +435,182 @@ describe("SEC-46: a query with a missing value in where", () => {
 		});
 		expect(await run(WhoseCode, {})).toBe("NotFound");
 		expect(await run(Known, {})).toEqual({ known: false });
+	});
+});
+
+/** Whether `promise` fails with an exception of `kind`, or one caused by it. */
+async function failsWith(
+	promise: Promise<unknown>,
+	kind: Parameters<Exception["is"]>[0],
+): Promise<boolean> {
+	let error = await promise.then(
+		() => undefined,
+		(thrown: unknown) => thrown,
+	);
+	while (error instanceof Exception && !error.is(kind)) error = error.cause;
+	return error instanceof Exception;
+}
+
+describe("SEC-67: a repository given in place of a scoped one keeps every scope", () => {
+	const scope = { key: "projectId", context: "projectId" } as const;
+	class Secret extends entityOf(
+		blueprintOf((ctx) => ({ projectId: ctx.string })),
+		{ name: "Secret" },
+	) {}
+	class Left extends entityOf(
+		blueprintOf(() => ({ secret: Secret })),
+		{ name: "Left" },
+	) {}
+	class Right extends entityOf(
+		blueprintOf(() => ({ secret: Secret })),
+		{ name: "Right" },
+	) {}
+	class Root extends entityOf(
+		blueprintOf(() => ({ left: Left, right: Right })),
+		{ name: "Root" },
+	) {}
+	const provider = inMemoryProvider();
+	const secrets = (scoped: boolean) =>
+		repositoryOf({
+			entity: Secret,
+			actions: ["create"],
+			provider,
+			...(scoped ? { scope } : {}),
+		} as never);
+	/** A repository of Root that reaches Secret by two paths. */
+	const rootsOf = (left: object, right: object) => {
+		const Lefts = repositoryOf({
+			entity: Left,
+			actions: ["create"],
+			provider,
+			relations: [left as never],
+		});
+		const Rights = repositoryOf({
+			entity: Right,
+			actions: ["create"],
+			provider,
+			relations: [right as never],
+		});
+		return {
+			Lefts,
+			Rights,
+			Roots: repositoryOf({
+				entity: Root,
+				actions: ["count"],
+				provider,
+				relations: [Lefts, Rights],
+			}),
+		};
+	};
+	const Secrets = secrets(true);
+	const declared = rootsOf(Secrets, Secrets);
+	class Count extends useCaseOf({
+		name: "Count",
+		blueprint: blueprintOf(() => ({})),
+		response: blueprintOf((ctx) => ({ total: ctx.integer })),
+		context: blueprintOf((ctx) => ({ projectId: ctx.string })),
+		dependencies: { roots: declared.Roots },
+	}) {
+		override async execute({ roots } = this.dependencies) {
+			return { total: await roots.count() };
+		}
+	}
+	const app = applicationOf({
+		name: "scopes",
+		entities: { Root, Left, Right, Secret },
+		repositories: { ...declared, Secrets },
+		useCases: { Count },
+	} as never) as unknown as {
+		with(given: object): {
+			run(UseCase: unknown, input: object, options: object): Promise<unknown>;
+		};
+	};
+	const context = { projectId: "a" };
+	const run = (options: object) =>
+		Count.run({}, { context, ...options } as never);
+
+	for (const [name, left, right] of [
+		["first", false, true],
+		["second", true, false],
+		["both", false, false],
+	] as const) {
+		test(`SEC-67: refused when the ${name} of its paths loses it`, async () => {
+			const { Roots } = rootsOf(secrets(left), secrets(right));
+			const calls = [
+				run({ dependencies: { roots: Roots } }),
+				run({ replace: [[declared.Roots, Roots]] }),
+			];
+			for (const call of calls) {
+				expect(await failsWith(call, InvalidUseCaseDependencies)).toBe(true);
+			}
+			const replaced = (async () =>
+				app.with({ repositories: { Roots } }).run(Count, {}, { context }))();
+			expect(await failsWith(replaced, InvalidApplicationDeclaration)).toBe(
+				true,
+			);
+		});
+	}
+
+	test("SEC-67: taken when every path keeps it", async () => {
+		const { Roots } = rootsOf(secrets(true), secrets(true));
+		expect(await run({ dependencies: { roots: Roots } })).toEqual({
+			total: 0,
+		} as never);
+	});
+});
+
+describe("SEC-68: a tenant is a text every database stores as it is", () => {
+	class Note extends entityOf(
+		blueprintOf((ctx) => ({ projectId: ctx.string, text: ctx.string })),
+		{ name: "Note" },
+	) {}
+	const Notes = repositoryOf({
+		entity: Note,
+		actions: ["create", "count", "delete", "restore"],
+		deletion: "soft",
+		scope: { key: "projectId", context: "projectId" },
+	});
+	const within = async (
+		projectId: string,
+		work: (notes: typeof Notes) => Promise<unknown>,
+	): Promise<unknown> => {
+		let value: unknown;
+		class Work extends useCaseOf({
+			name: "Work",
+			blueprint: blueprintOf(() => ({})),
+			response: blueprintOf(() => ({})),
+			context: blueprintOf((ctx) => ({ projectId: ctx.string })),
+			dependencies: { notes: Notes },
+		}) {
+			override async execute() {
+				value = await work(this.dependencies.notes);
+				return {};
+			}
+		}
+		await Work.run({}, { context: { projectId } });
+		return value;
+	};
+
+	test("SEC-68: one that is not well-formed is refused in every call", async () => {
+		for (const tenant of ["a\ud800", "\udc00a", "\udc00\ud800", "a\0", "\0"]) {
+			for (const work of [
+				(notes) => notes.count(),
+				(notes) => notes.create({ text: "x" }),
+				(notes) => notes.create({ text: "x", projectId: tenant }),
+				(notes) => notes.delete("id"),
+				(notes) => notes.restore("id"),
+			] as ((notes: typeof Notes) => Promise<unknown>)[]) {
+				expect(
+					await failsWith(within(tenant, work), RepositoryScopeRequired),
+				).toBe(true);
+			}
+		}
+	});
+
+	test("SEC-68: any other text is a tenant", async () => {
+		for (const tenant of ["a", "é", "\ud83d\ude00", "\ufffd", "a b\n"]) {
+			await within(tenant, (notes) => notes.create({ text: "x" }));
+			expect(await within(tenant, (notes) => notes.count())).toBe(1);
+		}
 	});
 });

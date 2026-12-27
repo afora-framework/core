@@ -15,13 +15,14 @@ import { isEntityClass } from "../entity/entity";
 import { isIdValue } from "../entity/id";
 import type { IdValue } from "../entity/types/id.interface";
 import { recordNameOf } from "../record/name";
-import { type ExecutionScope, scopedProvider } from "../use-case/scope";
+import type { ExecutionScope } from "../use-case/scope";
 import {
 	InvalidRepositoryData,
 	InvalidRepositoryDeclaration,
 	RepositoryEntityNotFound,
 } from "./exceptions";
-import { contextOf, findState, type RepositoryState } from "./state";
+import { findState, type RepositoryState } from "./state";
+import { callContextOf, callProviderOf } from "./tenant";
 import type {
 	AnyRepositoryEntity,
 	RepositoryData,
@@ -217,7 +218,8 @@ export type ReferenceSession = Map<RepositoryState, Map<IdValue, object>>;
 /**
  * The stored values of `ids`, in one `findMany`. A soft-deleted or expired
  * entity is still loaded: a reference to it is data (an order keeps its
- * deleted product), not a missing id.
+ * deleted product), not a missing id. One of another tenant, for a scoped
+ * repository, is missing.
  */
 function loadByIds(
 	state: RepositoryState,
@@ -225,7 +227,7 @@ function loadByIds(
 	scope: ExecutionScope | undefined,
 	gone = true,
 ): Promise<readonly RepositoryData[]> {
-	return scopedProvider(scope, state.provider).findMany(contextOf(state), {
+	return callProviderOf(state, scope).findMany(callContextOf(state, scope), {
 		where: { id: { in: ids } },
 		withDeleted: gone,
 		withExpired: gone,

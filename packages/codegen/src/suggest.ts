@@ -1,19 +1,36 @@
-/** The number of single-character edits (insert, delete, replace) between two strings. */
-export function editDistance(a: string, b: string): number {
+/**
+ * The number of single-character edits (insert, delete, replace) between two
+ * strings. Past `limit` it is only some number above it: what is further from
+ * the diagonal than the limit is not looked at, so long names cost no more
+ * than their length.
+ */
+export function editDistance(
+	a: string,
+	b: string,
+	limit = Number.POSITIVE_INFINITY,
+): number {
 	if (a === b) return 0;
+	const over = limit + 1;
+	if (Math.abs(a.length - b.length) > limit) return over;
 	let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
 	for (let i = 1; i <= a.length; i++) {
 		const current = [i];
-		for (let j = 1; j <= b.length; j++) {
-			current[j] = Math.min(
-				(previous[j] as number) + 1,
-				(current[j - 1] as number) + 1,
-				(previous[j - 1] as number) + (a[i - 1] === b[j - 1] ? 0 : 1),
+		const from = Math.max(1, i - limit);
+		const to = Math.min(b.length, i + limit);
+		let least = from === 1 ? i : over;
+		for (let j = from; j <= to; j++) {
+			const edits = Math.min(
+				(previous[j] ?? over) + 1,
+				(current[j - 1] ?? over) + 1,
+				(previous[j - 1] ?? over) + (a[i - 1] === b[j - 1] ? 0 : 1),
 			);
+			current[j] = edits;
+			least = Math.min(least, edits);
 		}
+		if (least > limit) return over;
 		previous = current;
 	}
-	return previous[b.length] as number;
+	return previous[b.length] ?? over;
 }
 
 /** A name shorter than this is matched only by case. */
@@ -46,7 +63,7 @@ export function suggestionOf(
 	let bestDistance = Number.POSITIVE_INFINITY;
 	let ties = 0;
 	for (const candidate of candidates) {
-		const distance = editDistance(lower, candidate.toLowerCase());
+		const distance = editDistance(lower, candidate.toLowerCase(), limit);
 		if (distance > limit) continue;
 		if (distance < bestDistance) {
 			best = candidate;

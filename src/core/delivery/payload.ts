@@ -1,0 +1,65 @@
+import type {
+	PublishedEvent,
+	PublishPayload,
+} from "../event-policy/types/event-policy.interface";
+import type { JsonValue } from "../json";
+import { MAX_VALUE_DEPTH } from "../parse/depth";
+
+/** In JSON, an escaped backslash or half of a surrogate pair, which `JSON.stringify` escapes. */
+const LONE_SURROGATE = /\\(?:\\|ud[89a-f][0-9a-f]{2})/g;
+
+/** Whether `value` has objects and lists nested deeper than `levels`. */
+function isDeeper(value: JsonValue, levels: number): boolean {
+	if (typeof value !== "object" || value === null) return false;
+	if (levels === 0) return true;
+	return Object.values(value).some((item) => isDeeper(item, levels - 1));
+}
+
+/**
+ * The payload of the delivery of an event, `{ topic, event }`, which a store
+ * takes whenever it took the entity. Half of a surrogate pair, which is not
+ * text and the JSON of Postgres refuses, becomes U+FFFD, as a text column
+ * keeps it. An entity nested so deep that the payload around it would pass
+ * the limit of a value is kept as text, in `entity`. @internal
+ */
+export function storedEventOf({ topic, event }: PublishPayload): JsonValue {
+	const payload = JSON.parse(
+		JSON.stringify({ topic, event }).replace(LONE_SURROGATE, (found) =>
+			found === "\\\\" ? found : "\ufffd",
+		),
+	) as { topic: string; event: { entity: JsonValue } };
+	if (!isDeeper(payload as unknown as JsonValue, MAX_VALUE_DEPTH)) {
+		return payload as unknown as JsonValue;
+	}
+	const { entity, ...rest } = payload.event;
+	return {
+		topic: payload.topic,
+		event: rest,
+		entity: JSON.stringify(entity),
+	} as unknown as JsonValue;
+}
+
+/** The event `storedEventOf` stored, or `undefined` when `payload` is something else. @internal */
+export function eventFromStored(
+	payload: JsonValue,
+): { readonly topic: string; readonly event: PublishedEvent } | undefined {
+	const { topic, event, entity } = (payload ?? {}) as Readonly<
+		Record<string, unknown>
+	>;
+	if (
+		typeof topic !== "string" ||
+		typeof event !== "object" ||
+		event === null
+	) {
+		return undefined;
+	}
+	if (typeof entity !== "string") {
+		return { topic, event: event as PublishedEvent };
+	}
+	try {
+		const whole = { ...event, entity: JSON.parse(entity) as JsonValue };
+		return { topic, event: whole as PublishedEvent };
+	} catch {
+		return undefined;
+	}
+}

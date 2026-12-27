@@ -1,4 +1,5 @@
 import * as core from "@afora/core";
+import { completeSpec } from "./complete";
 import {
 	BANNER,
 	call,
@@ -25,7 +26,7 @@ import type {
 	Spec,
 	SpecIssue,
 } from "./spec/types";
-import { validateSpec } from "./validate";
+import { issuesOfComplete } from "./validate";
 
 /** What `generateClient` takes besides the spec: the catalogs it is validated with, and where it writes. */
 export interface GenerateClientOptions extends CodegenOptions {
@@ -100,15 +101,16 @@ const withoutTrailingSlashes = (dir: string): string => {
 
 export function generateClient(
 	spec: Spec,
-	extended: Readonly<Record<string, ResolvedSpec>> = {},
+	given: Readonly<Record<string, ResolvedSpec>> = {},
 	options: GenerateClientOptions = {},
 ): GeneratedClient {
 	const { dir: _dir, ...catalogs } = options;
-	const invalidities = validateSpec(spec, extended, catalogs);
+	const complete = completeSpec(spec, given, catalogs);
+	const invalidities = issuesOfComplete(complete, catalogs);
 	if (invalidities.length > 0) throw new InvalidSpecError(invalidities);
 	const dir = withoutTrailingSlashes(options.dir ?? DEFAULT_CLIENT_DIR);
 	const writer = new ClientWriter(
-		scopeOf(spec as unknown as Json, extended, []),
+		scopeOf(complete.spec as Json, complete.extended, []),
 	);
 	const useCases = Object.entries(spec.useCases ?? {}) as unknown as [
 		string,

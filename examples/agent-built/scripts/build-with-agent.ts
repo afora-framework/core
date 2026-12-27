@@ -9,14 +9,18 @@
  *   run.json           the brief, model, effort, database and context of the run, and when it started and finished
  *   afora.json, src/domain/   the spec and the generated code
  *
- *   bun scripts/build-with-agent.ts [--runs 5] [--brief 2] [--db memory|sqlite] [--context full|lean|code] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
+ *   bun scripts/build-with-agent.ts [--runs 5] [--brief 2] [--db memory|sqlite] [--context full|lean|code|cold] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
  *
  * --context is what the system prompt carries besides the instructions: `full`
  * (the default, as every run before it) the guide and the whole catalog, `lean`
  * the guide alone, the agent reading the catalog by section through the tools.
  * `code` is `lean` in code mode: the agent gets one tool, execute_code, whose
  * code calls the tools as functions in a sandbox (scripts/code-mode.ts), and
- * tool-calls.json holds the calls the code made.
+ * tool-calls.json holds the calls the code made. `cold` is what a real session
+ * gets: the system prompt is the server's own instructions, the first message
+ * the brief and one line saying the project has afora set up, and the agent
+ * reaches the guide and the catalog only through the tools (#462). Its run.json
+ * records the entry tool (the first of the tool list).
  *
  * scripts/eval.ts runs it for N runs per model, brief and database.
  */
@@ -55,14 +59,16 @@ const ROOT = resolve(import.meta.dir, "..");
  * What the system prompt carries besides the instructions: the guide and the
  * catalog, or the guide alone; `code` is the guide alone, in code mode.
  */
-export type Context = "full" | "lean" | "code";
-export const CONTEXTS: readonly Context[] = ["full", "lean", "code"];
+export type Context = "full" | "lean" | "code" | "cold";
+export const CONTEXTS: readonly Context[] = ["full", "lean", "code", "cold"];
 export const isContext = (value: unknown): value is Context =>
 	CONTEXTS.includes(value as Context);
 
 /**
  * The system prompt: the instructions, then the guide and, with `full` (the
- * default), the catalog of the server.
+ * default), the catalog of the server. With `cold` it is only what the server
+ * says of itself, as a client passes it to the model: the instructions the
+ * MCP server gives when it is connected, not a copy of them.
  */
 export async function systemPrompt(
 	mcp: McpSession,
@@ -70,6 +76,15 @@ export async function systemPrompt(
 	brief: BriefVersion = CURRENT_BRIEF,
 	context: Context = "full",
 ): Promise<string> {
+	if (context === "cold") {
+		const instructions = mcp.client.getInstructions();
+		if (!instructions) {
+			throw new Error(
+				"The MCP server gave no instructions: a cold run needs them.",
+			);
+		}
+		return instructions;
+	}
 	const guide = await mcp.readResource("afora://spec/guide");
 	const instructions = agentInstructions(db, brief, {
 		code: context === "code",
@@ -79,6 +94,17 @@ export async function systemPrompt(
 	const catalog = await mcp.readResource("afora://catalog");
 	return `${prompt}\n\n<resource uri="afora://catalog">\n${catalog}\n</resource>`;
 }
+
+/** The one line a cold run is told besides the brief. */
+export const COLD_LINE = "This project already has afora set up.";
+
+/**
+ * The first message of a run: the brief, or with `cold` the line that says the
+ * project has afora set up and the brief, and nothing else. Everything else a
+ * cold run learns is what the server's instructions and tools say.
+ */
+export const userPrompt = (brief: string, context: Context = "full"): string =>
+	context === "cold" ? `${COLD_LINE}\n\n${brief}` : brief;
 
 export async function toolsOf(
 	mcp: McpSession,
@@ -236,7 +262,7 @@ export async function buildAgentRun(
 		join(dir, "tsconfig.json"),
 		`${JSON.stringify({ extends: "../../tsconfig.json", include: ["src"] }, null, "\t")}\n`,
 	);
-	const brief = await briefText(version, db);
+	const brief = userPrompt(await briefText(version, db), context);
 	const startedAt = new Date().toISOString();
 	await writeRunJson(dir, {
 		brief: version,
@@ -252,6 +278,19 @@ export async function buildAgentRun(
 		const system = await systemPrompt(mcp, db, version, context);
 		toolset =
 			context === "code" ? await codeTools(mcp, start) : await directTools(mcp);
+		// a cold run is to find the cheap path by the first tool of the list
+		const entryTool = context === "cold" ? toolset.tools[0]?.name : undefined;
+		if (context === "cold" && !entryTool) {
+			throw new Error("The MCP server lists no tool: a cold run needs one.");
+		}
+		await writeRunJson(dir, {
+			brief: version,
+			db,
+			...options,
+			context,
+			...(entryTool ? { entryTool } : {}),
+			startedAt,
+		});
 		await writeFile(
 			join(dir, "prompts.md"),
 			`# Prompts\n\nModel \`${options.model}\`, effort \`${options.effort}\`, context \`${context}\`, run by \`scripts/build-with-agent.ts\`.\n\n## System\n\n${system}\n\n## User\n\n${brief}\n${toolset.note}`,
@@ -265,6 +304,7 @@ export async function buildAgentRun(
 			maxTurns,
 			dir,
 			call: toolset.call,
+			...(entryTool ? { entryTool } : {}),
 		});
 		const { codeMode, error } = await toolset.finish();
 		await writeRunJson(dir, {
@@ -272,6 +312,11 @@ export async function buildAgentRun(
 			db,
 			...options,
 			context,
+			...(entryTool ? { entryTool } : {}),
+			...(result.cheapPath !== undefined
+				? { cheapPath: result.cheapPath }
+				: {}),
+			unparsedInputs: result.unparsedInputs,
 			startedAt,
 			finishedAt: new Date().toISOString(),
 			stop: result.stop,
@@ -309,7 +354,7 @@ if (import.meta.main) {
 	if (!isDb(values.db)) throw new Error("--db must be memory or sqlite.");
 	const db = values.db;
 	if (!isContext(values.context))
-		throw new Error("--context must be full, lean or code.");
+		throw new Error("--context must be full, lean, code or cold.");
 	const context = values.context;
 
 	for (const name of runNames(count)) {

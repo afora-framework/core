@@ -1,0 +1,19 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`a spec with everything written examples/agent-built/afora.json derives nothing and generates the code it did (#466) 1`] = `"c2fa0892f156d3fc43fa5eec1eb92737969cac61f3446df3f6b6c38796ebb51b"`;
+
+exports[`a spec with everything written examples/blog/afora.json derives nothing and generates the code it did (#466) 1`] = `"8d442f7206e5b1cb29950676e391af61af9a080cdcb912cc3fa619aa759d383e"`;
+
+exports[`a spec with everything written examples/interop/quickstart.afora.json derives nothing and generates the code it did (#466) 1`] = `"5bfbc169f2d9dbabbce1e30e20b27bad5338c4284f943a1c9af83632efa390ad"`;
+
+exports[`a spec with everything written tests/conformance/specs/shapes.afora.json derives nothing and generates the code it did (#466) 1`] = `"9b28a40a1670b556c19b959e32755f6c91b9f7dfcc244a8a6a5ba89dd3d381bb"`;
+
+exports[`a spec with everything written tests/conformance/specs/std.afora.json derives nothing and generates the code it did (#466) 1`] = `"6e078c4416891cf5547599b37da9e585370a2f5ae8d290cef7ba956d9a38a04e"`;
+
+exports[`a spec with everything written bench/aot/realistic/afora.json derives nothing and generates the code it did (#466) 1`] = `"7dbbe628650cd1e9c034d04eb9d91e60d0682a28f5c7407550c6ec429f8ac96c"`;
+
+exports[`a spec with everything written examples/agent-built/runs/2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-13/afora.json derives nothing and generates the code it did (#466) 1`] = `"3bc1b9256958cd63709b92a8c98d7903472694839ac3e409861282382ba400a4"`;
+
+exports[`a spec with everything written examples/agent-built/runs/2026-12-15T03-30-32-claude-sonnet-5-5-b3-memory-13/afora.json derives nothing and generates the code it did (#466) 1`] = `"0c7b4e669362a4713aaddda58405b192d9124a6ba7f36817f4838285a9bede49"`;
+
+exports[`a spec with everything written examples/agent-built/runs/2026-12-15T18-49-22-claude-sonnet-5-5-b3-memory-6/afora.json derives nothing and generates the code it did (#466) 1`] = `"e775d938bd1c71c008a37430b8e4cc64b978fb3f38565e7014eacaf9bba1adf0"`;

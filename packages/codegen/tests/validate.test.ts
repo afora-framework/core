@@ -376,7 +376,7 @@ describe("variant fields", () => {
 				},
 				repositories: {
 					...blogSpec.repositories,
-					Things: { entity: "Thing", actions: ["create"] },
+					Things: { entity: "Thing", actions: ["create"], relations: [] },
 				},
 			}),
 			"missing_relation",
@@ -819,7 +819,7 @@ describe("repositories", () => {
 			blog({
 				repositories: {
 					Users: blogSpec.repositories?.Users as never,
-					Posts: { entity: "Post", actions: ["findById"] },
+					Posts: { entity: "Post", actions: ["findById"], relations: [] },
 				},
 			}),
 			"missing_relation",
@@ -837,7 +837,7 @@ describe("repositories", () => {
 			},
 			repositories: {
 				...blogSpec.repositories,
-				Holders: { entity: "Holder", actions: ["findById"] },
+				Holders: { entity: "Holder", actions: ["findById"], relations: [] },
 			},
 		});
 		expectIssue(deep, "missing_relation", "repositories.Holders.relations");

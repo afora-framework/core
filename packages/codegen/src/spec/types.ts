@@ -273,6 +273,12 @@ export interface ProviderCatalogEntry {
 	 * Without it, the tables are written by hand.
 	 */
 	readonly tables?: ProviderTablesEntry;
+	/**
+	 * `true` when its transactions never interleave, so that what a use case
+	 * read still holds when it writes, whatever options it is given.
+	 * `deriveSpec` asks for a transaction only then (and for `inMemory`).
+	 */
+	readonly isolatesTransactions?: boolean;
 }
 
 /**
@@ -344,7 +350,7 @@ export interface CodegenOptions {
 	readonly providers?: readonly ProviderCatalogEntry[];
 	/** External stages a pipe may name; `StdStages` (`select`, `openapi`) are built in. */
 	readonly stages?: readonly StageCatalogEntry[];
-	/** External event policies a command may name; `StdEventPolicies` (`publishEvents`) are built in. */
+	/** External event policies a command may name; `StdEventPolicies` (`publishEvents`, `outboxEvents`) are built in. */
 	readonly policies?: readonly EventPolicyCatalogEntry[];
 	/** The service builders `services.<name>.use` may name; none is built in. */
 	readonly services?: readonly ServiceCatalogEntry[];
@@ -358,12 +364,13 @@ export interface CodegenOptions {
 
 export interface RepositorySpec {
 	readonly entity: string;
-	readonly actions: readonly string[];
+	/** The methods it has; when omitted, what the standard use cases, the steps and the repositories related to it use. */
+	readonly actions?: readonly string[];
 	/** Its own provider, or a key of `providers`; it uses the application's when omitted. */
 	readonly provider?: ProviderSpec | ProviderKeySpec;
 	/** Physical removal (default), or retained rows hidden by deletedAt. */
 	readonly deletion?: "hard" | "soft";
-	/** The repositories of the entities the entity holds. */
+	/** The repositories of the entities the entity holds; when omitted, the one repository of each. */
 	readonly relations?: readonly string[];
 	/** The environments it depends on. */
 	readonly environments?: readonly string[];
@@ -377,6 +384,17 @@ export interface RepositorySpec {
 	 * e.g. `{ "moduleId": { "repository": "Modules", "onDelete": "cascade" } }`.
 	 */
 	readonly parents?: Readonly<Record<string, RepositoryParentSpec>>;
+	/**
+	 * The key that scopes its rows (a tenant) and the context value that fills
+	 * it, e.g. `{ "key": "projectId", "context": "projectId" }`.
+	 */
+	readonly scope?: RepositoryScopeSpec;
+}
+
+/** What scopes the rows of a repository: a key of the entity, filled from a key of the context. */
+export interface RepositoryScopeSpec {
+	readonly key: string;
+	readonly context: string;
 }
 
 /** A parent of the entities of a repository: its repository, and what its delete does to them. */
@@ -397,6 +415,8 @@ export interface ExceptionSpec {
 	readonly layer: string;
 	/** `"<Name>."` when omitted. */
 	readonly message?: string;
+	/** Its status (400 to 599) in every output whose `statuses` does not name it. */
+	readonly status?: number;
 }
 
 /** A blueprint by name, or declared in place. */
@@ -571,6 +591,26 @@ export interface GenericUseCaseSpec {
 	readonly implementation?: undefined;
 }
 
+/**
+ * Where the application stores its deliveries: generates the repository
+ * `Deliveries`, over the entity `Delivery` of the core.
+ */
+export interface DeliverySpec {
+	/** A key of `providers`: the one of the repositories whose commands store deliveries. That of the application by default. */
+	readonly provider?: string;
+	/** How long a delivery that is done is kept: one day at least, 7 days by default. */
+	readonly retention?: {
+		readonly days?: number;
+		readonly hours?: number;
+		readonly minutes?: number;
+		readonly seconds?: number;
+	};
+	/** The settings of its queues, by name: `concurrency` is how many deliveries run at once in each process, 5 by default. */
+	readonly queues?: {
+		readonly [name: string]: { readonly concurrency?: number };
+	};
+}
+
 /** An event policy of the catalog with its JSON options: `{ "policy": "publishEvents", "options": {...} }`. */
 export interface EventPolicySpec {
 	readonly policy: string;
@@ -588,7 +628,7 @@ export interface CommandSpec {
 	readonly transaction?: boolean;
 	/** The environments it depends on, given to its use cases and event handlers. */
 	readonly environments?: readonly string[];
-	/** `"after-commit"` by default; a policy of the catalog (`publishEvents`) or a handler written by hand. */
+	/** `"after-commit"` by default; a policy of the catalog (`publishEvents`, `outboxEvents`) or a handler written by hand. */
 	readonly events?: "after-commit" | "manual" | EventPolicySpec | ImportRef;
 	readonly onEventError?: ImportRef;
 }
@@ -607,7 +647,8 @@ export type PipeEntrySpec =
 
 /** An output (`outputOf`). */
 export interface OutputSpec {
-	readonly commands: readonly string[];
+	/** The commands it serves; when omitted, only those derived from the use cases no command holds. */
+	readonly commands?: readonly string[];
 	/** Status (400 to 599) by exception name. */
 	readonly statuses?: Readonly<Record<string, number>>;
 	readonly pipe: readonly PipeEntrySpec[];
@@ -665,6 +706,8 @@ export interface Spec {
 	readonly trace?: ImportRef;
 	/** Where event policies publish (`applicationOf({ publishers })`), by camelCase key: a publisher written by hand. */
 	readonly publishers?: Readonly<Record<string, ImportRef>>;
+	/** Where deliveries are stored (`applicationOf({ delivery })`): what `outboxEvents` needs. */
+	readonly delivery?: DeliverySpec;
 	/**
 	 * The services of the use cases (`applicationOf({ services })`), by name:
 	 * the factory of each, written by hand, that makes its value per call, or
@@ -712,6 +755,52 @@ export interface SpecIssue {
 	 * to be (`"email"` for `"emial"`). Absent when no single name is close.
 	 */
 	readonly suggestion?: string;
+	/** A change to the spec that fixes the issue, when one is known. */
+	readonly fix?: SpecFix;
+}
+
+/** One operation of a JSON Patch (RFC 6902) on the spec. */
+export type SpecPatchOperation =
+	| {
+			readonly op: "add" | "replace" | "test";
+			readonly path: string;
+			readonly value: unknown;
+	  }
+	| { readonly op: "remove"; readonly path: string }
+	| {
+			readonly op: "move" | "copy";
+			readonly from: string;
+			readonly path: string;
+	  };
+
+/** A change that fixes an issue. */
+export interface SpecFix {
+	/**
+	 * `"safe"`: the only candidate, and it changes no meaning, so a tool may
+	 * apply it on its own; `"review"`: someone has to decide.
+	 */
+	readonly safety: "safe" | "review";
+	readonly ops: readonly SpecPatchOperation[];
+}
+
+/** A value `deriveSpec` filled in because the spec leaves it out. */
+export interface DerivedValue {
+	/** Where, in the JSON: `["repositories", "Posts", "actions"]`. */
+	readonly path: readonly (string | number)[];
+	readonly value: unknown;
+	/** The paths of the declarations it was derived from. */
+	readonly from: readonly (readonly (string | number)[])[];
+}
+
+/** A spec with what it leaves out filled in, and what was filled in. */
+export interface DerivedSpec {
+	readonly spec: Spec;
+	readonly derived: readonly DerivedValue[];
+	/**
+	 * What the author should know of the commands derived, in the shape of the
+	 * issues: what is left out of them, and what they serve with no `access`.
+	 */
+	readonly notes: readonly SpecIssue[];
 }
 
 export const COLLECTIONS = [

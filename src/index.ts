@@ -408,9 +408,11 @@ export {
 	RepositoryDeleteRestricted,
 	RepositoryEntityNotFound,
 	RepositoryIsFrozen,
+	RepositoryScopeRequired,
 	RepositoryUniqueViolation,
 	RepositoryUsedOutsideApplication,
 	RepositoryWrittenOutsideApplication,
+	TenantMismatch,
 	UnstoredEntity,
 	UnsupportedIdentity,
 } from "./core/repository/exceptions";
@@ -459,6 +461,8 @@ export type {
 	RepositoryIncrementDeltas,
 	RepositoryIncrementOptions,
 	RepositoryParent,
+	RepositoryScope,
+	ScopedRepositoryCreateInput,
 } from "./core/repository/types/repository.interface";
 export type {
 	EntityMigrationReport,

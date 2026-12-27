@@ -1,4 +1,6 @@
 import { catalog, identityKeysOf, recordPlugin } from "./catalog";
+import { completeSpec } from "./complete";
+import { canonicalDelivery } from "./delivery";
 import { eventListsOf } from "./entity-events";
 import { canonicalExpires } from "./entity-expires";
 import { canonicalEntitySchema } from "./entity-schema";
@@ -8,6 +10,7 @@ import { type Scope, scopeOf } from "./scope";
 import { isListResponseSpec, isObject } from "./spec/field";
 import {
 	COLLECTIONS,
+	type CodegenOptions,
 	DEFAULT_OUTPUT_DIR,
 	type FieldSpec,
 	type ResolvedSpec,
@@ -173,6 +176,12 @@ function canonicalParents(parents: unknown): { parents?: unknown } {
 			return [key, { repository, onDelete }];
 		});
 	return entries.length > 0 ? { parents: Object.fromEntries(entries) } : {};
+}
+
+/** The scope of a repository: its key and the context key, in that order. */
+function canonicalScope(scope: unknown): { scope?: unknown } {
+	if (!isObject(scope)) return {};
+	return { scope: { key: scope.key, context: scope.context } };
 }
 
 function canonicalRecord(
@@ -515,11 +524,23 @@ const providerOf = (value: unknown): Json =>
  * The spec in a canonical form, where equivalent specs are equal: every field
  * in object form, defaults left out, `unique`/`sensitive` without what a
  * property or plugin already implies, and `output.dir` filled in. Two specs
- * that generate the same code have the same normalized form.
+ * that generate the same code have the same normalized form, so what `input`
+ * leaves out is derived (with the catalogs of `options`), and the `status` of
+ * an exception is in the `statuses` of the outputs.
  */
 export function normalizeSpec(
 	input: Spec,
 	extended: Readonly<Record<string, ResolvedSpec>> = {},
+	options: CodegenOptions = {},
+): Spec {
+	const complete = completeSpec(input, extended, options);
+	return normalizeComplete(complete.spec as Spec, complete.extended);
+}
+
+/** The canonical form of a spec already complete. */
+export function normalizeComplete(
+	input: Spec,
+	extended: Readonly<Record<string, ResolvedSpec>>,
 ): Spec {
 	const spec = input as unknown as Json;
 	const sink: SpecIssue[] = [];
@@ -564,6 +585,8 @@ export function normalizeSpec(
 				.map((key) => [key, cloneJson((spec.publishers as Json)[key])]),
 		);
 	}
+	const delivery = canonicalDelivery(spec.delivery);
+	if (delivery !== undefined) out.delivery = delivery;
 	// Services by name in order; a service of the catalog without empty options.
 	if (isObject(spec.services) && Object.keys(spec.services).length > 0) {
 		out.services = Object.fromEntries(
@@ -637,6 +660,7 @@ export function normalizeSpec(
 									? { scans: value.scans }
 									: {}),
 								...canonicalParents(value.parents),
+								...canonicalScope(value.scope),
 							},
 						];
 					}
