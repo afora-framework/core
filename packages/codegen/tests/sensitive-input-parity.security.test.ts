@@ -74,7 +74,9 @@ const ACTIONS = [
 	"delete",
 	"restore",
 	"increment",
+	"search",
 ] as const;
+const INDEXES = { words: { where: [], search: ["note"] } } as const;
 
 const mine = { key: "subject", context: "userId" };
 const { by: _by, ...tries } = attempts;
@@ -92,6 +94,7 @@ const OPTIONS: Record<string, Any> = {
 	update: {},
 	delete: {},
 	restore: {},
+	search: {},
 	publish: {},
 	unpublish: {},
 	archive: {},
@@ -174,6 +177,7 @@ const ROUTES: Record<string, object> = {
 /** The keys of an input that are not the entity's, and hold no secret. */
 const OWN: Record<string, readonly string[]> = {
 	list: ["limit", "offset"],
+	search: ["q", "limit", "offset"],
 	sessionList: ["limit", "offset"],
 	emailLinkSend: ["email", "browser", "requestedAt"],
 	passwordResetSend: ["email", "requestedAt"],
@@ -248,7 +252,11 @@ function inCore(
 	const repository = (of: Any, without: readonly string[]): Any =>
 		(repositoryOf as Any)({
 			entity: of,
-			actions: ACTIONS.filter((action) => !without.includes(action)),
+			actions: ACTIONS.filter(
+				(action) =>
+					!without.includes(action) && (of === Thing || action !== "search"),
+			),
+			...(of === Thing && { indexes: INDEXES }),
 			deletion: "soft",
 		});
 	const Things = repository(
@@ -343,7 +351,9 @@ function inSpec(name: string, key: string): string[] {
 				...expiresOf(name),
 			},
 		},
-		repositories: { Things: { entity: "Thing", actions: ACTIONS } },
+		repositories: {
+			Things: { entity: "Thing", actions: ACTIONS, indexes: INDEXES },
+		},
 		useCases: {
 			Work: {
 				generic: name,

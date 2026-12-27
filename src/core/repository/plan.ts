@@ -106,6 +106,7 @@ function planAll(
 	for (const [name, { where, orderBy, startsWith }] of Object.entries(
 		repository.indexes ?? {},
 	)) {
+		// One with `search` has none of the three: only `search` reads it.
 		const inOrder =
 			(orderBy !== undefined && ranged.has(orderBy)) ||
 			(startsWith !== undefined && started.has(startsWith));

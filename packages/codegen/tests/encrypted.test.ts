@@ -300,6 +300,18 @@ describe("encrypted in a spec", () => {
 		expect(generic("get", { owner })).toEqual([]);
 	});
 
+	test("refuses an index that searches one (#197)", () => {
+		expect(
+			codes(
+				edit((copy) => {
+					copy.repositories.Patients.indexes = {
+						words: { where: [], search: ["document"] },
+					};
+				}),
+			),
+		).not.toEqual([]);
+	});
+
 	test("refuses two keys that take the value of one previous key (#197)", () => {
 		const two = (encrypted: string[]) =>
 			codes(
