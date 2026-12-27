@@ -171,6 +171,10 @@ export interface HttpRequest {
 	param(name: string): string | undefined;
 	/** The query string, the first value of each name. */
 	query(): Readonly<Record<string, string | undefined>>;
+	/** Every value of `name` in the query string, in order: a stream reads a repeated name. */
+	queryAll?(name: string): readonly string[];
+	/** The method the request was sent with, for a stream, which a `HEAD` does not start. */
+	readonly method?: string;
 	/** The value of a header, by its name in lower case. */
 	header(name: string): string | undefined;
 	/** The body, as text. Called at most once, and only by routes with a body. */
@@ -204,6 +208,11 @@ export interface HttpResult {
 	readonly cookies: readonly string[];
 	/** The body, already serialized (sensitive values masked), or `null` for none. */
 	readonly body: string | null;
+	/**
+	 * The body of a route of `RouteTable.streams`, in place of `body`: sent as
+	 * it comes, and cancelled when the client goes away. Experimental.
+	 */
+	readonly stream?: ReadableStream<Uint8Array>;
 }
 
 /** What an authenticator reads of a request. */
@@ -253,6 +262,15 @@ export interface RouteTable {
 		readonly path: string;
 		handle(request?: Pick<HttpRequest, "header">): HttpResult;
 	};
+	/**
+	 * The streams of the stages of the output, each a `GET` of `path`, for a
+	 * sink that gives `streams` to `compileRoutes`. Experimental.
+	 */
+	readonly streams?: readonly {
+		readonly path: string;
+		/** Never rejects: an error is a problem result. */
+		handle(request: HttpRequest): Promise<HttpResult>;
+	}[];
 	/** The 404 problem for a request no route serves. */
 	notFound(request?: Pick<HttpRequest, "header">): HttpResult;
 	/**
@@ -287,6 +305,12 @@ export interface CompileRoutesSettings {
 	 * `InvalidOutputStage` at build.
 	 */
 	readonly bytes?: boolean;
+	/**
+	 * Whether the sink serves `RouteTable.streams` and sends the `stream` of a
+	 * result. Without it, an output with a stage that adds one is refused when
+	 * it is built. Experimental.
+	 */
+	readonly streams?: boolean;
 	/**
 	 * The bindings of a request, where the secrets of the `webhooks` option
 	 * are looked up first (the `env` of a Workers request); then

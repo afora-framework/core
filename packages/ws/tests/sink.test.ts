@@ -447,6 +447,7 @@ describe("websocket sink: options and catalog", () => {
 				export: "websocket",
 				kind: "sink",
 			},
+			{ name: "sse", module: "@afora/ws", export: "sse", kind: "transform" },
 		]);
 		const stage = WsStages.resolve("websocket", { debug: true });
 		expect(stageDescriptionOf(stage)).toEqual({

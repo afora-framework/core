@@ -1,5 +1,6 @@
 import type { PublishedEvent } from "@afora/core";
 import type { Problem } from "@afora/core/adapters";
+import { isLongTopic, MAX_TOPIC_BYTES } from "./topics";
 
 /** The id a client gives a request, echoed in the reply. */
 export type WsRequestId = string | number;
@@ -28,6 +29,11 @@ export type WsReply =
 export interface WsPush {
 	readonly topic: string;
 	readonly event: PublishedEvent;
+	/**
+	 * The id of the stored delivery the event comes from (`outboxEvents`), the
+	 * same when it is sent again; absent for one published without an outbox.
+	 */
+	readonly eventId?: string;
 }
 
 const KEYS = [
@@ -41,13 +47,6 @@ const KEYS = [
 const VERBS = ["op", "subscribe", "unsubscribe"] as const;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const encoder = new TextEncoder();
-
-/**
- * The longest topic, in UTF-8 bytes as the size of a message. A topic names
- * a resource (`users/<uuid>/posts/<uuid>` is under 100 bytes), so 512 leaves
- * room for deep names while a session's 1000 topics stay under 512 KiB.
- */
-const MAX_TOPIC_BYTES = 512;
 
 /** A frame that cannot be read: why, and the id when the frame had a readable one. */
 export interface WsMessageFailure {
@@ -122,10 +121,7 @@ export function parseWsMessage(
 	if (typeof given[verb] !== "string" || given[verb] === "") {
 		return fail(`"${verb}" must be a non-empty string.`, id);
 	}
-	if (
-		verb !== "op" &&
-		encoder.encode(given[verb] as string).byteLength > MAX_TOPIC_BYTES
-	) {
+	if (verb !== "op" && isLongTopic(given[verb] as string)) {
 		return fail(
 			`"${verb}" must be a topic of at most ${MAX_TOPIC_BYTES} bytes.`,
 			id,

@@ -21,3 +21,25 @@ export const WsSubscriptionsUnavailable = exceptionOf({
 	name: "WsSubscriptionsUnavailable",
 	message: "Subscriptions need a session with a hub.",
 });
+
+/** A stream asked for with no topic, too many, or one that is too long (400); `details.reason` says which. */
+export const InvalidSseRequest = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "InvalidSseRequest",
+	message: ({ reason }: { readonly reason: string }) => reason,
+});
+
+/** The caller already has `maxStreamsPerCaller` streams open in this process (429). */
+export const SseStreamLimit = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "SseStreamLimit",
+	message: ({ limit }: { readonly limit: number }) =>
+		`A caller may have ${limit} streams open: close one first.`,
+});
+
+/** This process already serves `maxStreams` streams (503). */
+export const SseStreamsFull = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "SseStreamsFull",
+	message: "The server has no room for another stream now.",
+});

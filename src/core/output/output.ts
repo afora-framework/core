@@ -44,6 +44,7 @@ import type {
 	SinkStage,
 	Stage,
 	StageContext,
+	TransformStage,
 } from "./types/output.interface";
 
 /** Whether `value` is an application (checked by brand: `applicationOf` imports this module). */
@@ -547,6 +548,52 @@ export function tracerOfOperation(
 		: tracerOf(operation);
 }
 
+/** What an application gives the stages of an output it serves. */
+type ServedBy = Pick<
+	StageContext,
+	"repositories" | "publishers" | "storedEvents"
+>;
+
+/**
+ * What `sink` builds, given the streams of the `stages` before it. A sink that
+ * does not take them would leave out a route that was asked for: refused.
+ */
+function builtBy(
+	name: string,
+	sink: SinkStage,
+	stages: readonly Stage[],
+	operations: readonly OperationDescriptor[],
+	context: StageContext,
+): unknown {
+	const streaming = stages.filter(
+		(stage) => stage.kind === "transform" && stage.stream !== undefined,
+	) as TransformStage[];
+	if (streaming.length === 0) return sink.build(operations, context);
+	const streams = Object.freeze(
+		streaming.map((stage) =>
+			(stage.stream as NonNullable<TransformStage["stream"]>)(context),
+		),
+	);
+	let taken = false;
+	const value = sink.build(
+		operations,
+		Object.freeze({
+			...context,
+			get streams() {
+				taken = true;
+				return streams;
+			},
+		}),
+	);
+	if (!taken) {
+		invalid(
+			name || "output",
+			`The stage "${streaming[0]?.name}" adds a stream, which the sink "${sink.name}" does not serve: put it before one that does, such as hono.`,
+		);
+	}
+	return value;
+}
+
 function make(
 	name: string,
 	commands: readonly AnyCommand[],
@@ -555,11 +602,11 @@ function make(
 	statuses: OutputStatuses,
 	access: RequiredAccess,
 	declared: ReadonlySet<string>,
-	repositories?: Readonly<Record<string, unknown>>,
+	served?: ServedBy,
 ): AnyOutput {
 	const context: StageContext = Object.freeze({
 		output: Object.freeze({ name, statuses }),
-		...(repositories === undefined ? {} : { repositories }),
+		...served,
 	});
 	tracers.set(context.output, (operation) => {
 		const command = commands.find(
@@ -582,7 +629,9 @@ function make(
 			if (sink?.kind !== "sink") {
 				invalid(name || "output", "The pipe has no sink to build.");
 			}
-			built = { value: (sink as SinkStage).build(operations, context) };
+			built = {
+				value: builtBy(name, sink as SinkStage, stages, operations, context),
+			};
 			return built.value;
 		},
 		pipe(...more: Stage[]) {
@@ -594,7 +643,7 @@ function make(
 			const ops = transformed(name, operations, next, context);
 			checkAccess(name, ops, access, declared);
 			if (last?.kind === "sink") {
-				return last.build(ops, context);
+				return builtBy(name, last, [...stages, ...next], ops, context);
 			}
 			return make(
 				"",
@@ -604,7 +653,7 @@ function make(
 				statuses,
 				access,
 				declared,
-				repositories,
+				served,
 			);
 		},
 	};
@@ -680,10 +729,11 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 /**
  * Whether a stage of `output` names a repository in its options (the
  * `auth.check`, `auth.apiKey` and `auth.team` of the HTTP sinks), which the application that serves it
- * then gives it.
+ * then gives it, or adds a stream, which reads what the application has.
  */
 export function readsRepositories(output: AnyOutput): boolean {
 	return output.stages.some((stage) => {
+		if (stage.kind === "transform" && stage.stream !== undefined) return true;
 		const auth = (stage.options as { readonly auth?: unknown } | undefined)
 			?.auth;
 		return (
@@ -702,13 +752,11 @@ export function readsRepositories(output: AnyOutput): boolean {
 
 /**
  * `output` as an application serves it: the same operations and stages,
- * with `repositories` (the repositories of the application, by name) in the
- * context of its stages. Built again when called, as the declared output.
+ * with what it gives them (its repositories, by name, its publishers and
+ * where it stores deliveries) in the context of its stages. Built again when
+ * called, as the declared output.
  */
-export function servedOutputOf(
-	output: AnyOutput,
-	repositories: Readonly<Record<string, unknown>>,
-): AnyOutput {
+export function servedOutputOf(output: AnyOutput, served: ServedBy): AnyOutput {
 	return make(
 		output.outputName,
 		output.commands,
@@ -717,7 +765,7 @@ export function servedOutputOf(
 		output.statuses,
 		output.access,
 		declaredAccess.get(output) ?? new Set(),
-		Object.freeze({ ...repositories }),
+		Object.freeze({ ...served }),
 	);
 }
 

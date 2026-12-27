@@ -87,6 +87,9 @@ export {
 // promote when: a second backend is built on it, and an application has sent
 // its jobs through one for one minor release without a change of shape.
 export { queueBackendOf } from "./core/delivery/queue";
+// promote when: with `sse` of `@afora/ws`, what a stage with a stream reads
+// the outbox with.
+export type { StoredEvent, StoredEvents } from "./core/delivery/replay";
 // promote when: with `outboxEvents`, what `info.deliveries` takes and gives.
 export type {
 	DeliveryDraft,
@@ -194,12 +197,27 @@ export type {
 	LimitCount,
 	LimitCounter,
 } from "./core/limits/types/counter.interface";
+// promote when: `sse` of `@afora/ws` and the use cases that answer in parts
+// (#675) have written streams with it for one minor release without a change.
+export {
+	EVENT_STREAM_MEDIA_TYPE,
+	type EventStreamFrame,
+	eventStreamComment,
+	eventStreamFrame,
+} from "./core/output/event-stream";
 // promote when: with `idempotencyKeysOf`, what a call with a key is refused with.
 export {
 	IdempotencyKeyInUse,
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
 } from "./core/output/exceptions";
+// promote when: with `sse` of `@afora/ws`, what the `stream` of a stage takes
+// and gives.
+export type {
+	StageStream,
+	StreamCaller,
+	StreamRequest,
+} from "./core/output/types/stream.interface";
 // promote when: with `formulaCatalogOf`: only the declarations (`.d.ts`) of a
 // package that exports a catalog or a record name them.
 export type { AbstractProperty } from "./core/property/abstract-property";
