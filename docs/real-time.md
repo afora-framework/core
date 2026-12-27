@@ -161,6 +161,8 @@ endpoint.session(ws, {
 });
 ```
 
+With [rooms](#9-rooms-and-presence), `authorize` is given their names too, so let it know them.
+
 A session holds at most 1000 topics: past that, a new subscription is a 403 `WsTopicForbidden` until the client unsubscribes from one. Subscribing again to a topic it holds does not count twice. A topic is at most 512 bytes (UTF-8): a longer `subscribe` or `unsubscribe` is a 400 `InvalidWsMessage`, before `authorize` is asked, so keep the topics `publishEvents` fills (`tasks/{id}`) under that length.
 
 ## 6. More than one process
@@ -299,7 +301,68 @@ An answer that differs at each call, such as one with the current time, sends a 
 
 **With several processes,** use `redisHub` and `outboxEvents`: the signal follows the commit, in every process. An event that is lost is found by the read of each minute.
 
-## 9. Testing it
+## 9. Rooms and presence
+
+A topic does not know who follows it. A room (experimental) does: who is in it, what each one says of itself, such as a cursor, and when they leave. Declare the rooms over the hub of the application, and give them to the sink:
+
+<!-- docs:code skip: a fragment of an application; packages/ws/tests/rooms.test.ts runs one like it -->
+```ts
+import { roomsOf, websocket } from "@afora/ws";
+
+export const rooms = roomsOf({
+	hub,
+	rooms: {
+		"docs/{id}": {
+			access: "Docs.get", // whoever this operation answers may join
+			state: blueprintOf((ctx) => ({ cursor: ctx.integer })),
+			member: {
+				view: blueprintOf((ctx) => ({ name: ctx.string })),
+				of: ({ principal }) => ({ name: String(principal?.claims?.name) }),
+			},
+		},
+	},
+});
+
+pipe: [websocket({}, { rooms })],
+```
+
+```text
+→ { "id": 1, "join": "docs/42", "state": { "cursor": 0 } }
+← { "id": 1, "joined": "docs/42", "you": "m2", "count": 2, "members": [{ "id": "m1", "member": { "name": "Ana" }, "state": { "cursor": 7 } }, ...] }
+→ { "id": 2, "update": "docs/42", "state": { "cursor": 3 } }
+← { "id": 2, "updated": "docs/42" }
+← { "room": "docs/42", "changed": [{ "id": "m1", "state": { "cursor": 9 } }], "count": 2 }
+← { "room": "docs/42", "left": ["m1"], "count": 1 }
+```
+
+A push has what happened in a moment, in `joined`, `changed` and `left`, with the last state of each member. It may tell a client of itself, or of a member it already has, so keep the members by `id`.
+
+**Who may join.** `access` names an operation of the output that only reads. It is called as the caller, with the parameters of the name as its input, so its `access`, owner, tenant and team decide, and its own problem is the answer to one it refuses. Name an operation that fails for whoever may not read the entity, as a `get` does: a `list` answers everyone, with an empty page. Then the `authorize` of the session, if it has one, is asked with the name of the room, as it is for a topic. Reading who is there asks the same. The access of each member is asked again every `checkSeconds` (60), and one who lost it leaves, with `{ room, end: "forbidden" }`. `{ public: true }` lets anyone in.
+
+**Tenants.** Rooms of one name in two tenants are two rooms, by the `tenant` of the access of the operation. An operation with a context that does not declare one makes you say it in the room: `tenant: "shopId"`, the key of the context that holds it, or `tenant: false` when a name is never of two tenants, as with an id. A public room has no tenant.
+
+**What the others see.** A member is an id and what `member.of` gives, which `view` has to allow: never the principal, unless you put it there. Neither a view nor a state may hold a sensitive key. A state that does not fit its blueprint is a 400 with its `issues`, and is sent to nobody.
+
+**Leaving.** A client leaves with `{ leave }` or when its socket closes. A socket that dies says nothing, so a member whose client is silent for `leaveAfterSeconds` (30) is out, with `{ room, end: "silent" }`. Any message counts as a sign of life. With nothing to say, send `{ "stay": "docs/42" }`, or ping from the server and call `session.alive()` when the pong comes:
+
+<!-- docs:code skip: one more handler of the Bun.serve above -->
+```ts
+pong(ws) {
+	ws.data.session?.alive();
+},
+```
+
+Bun pings on its own (`sendPings`), but only a socket that has been idle for most of its `idleTimeout`: keep that time under `leaveAfterSeconds`, or ping on a timer of yours.
+
+**Reading a room.** `await rooms.count("docs/42")` and `await rooms.presence("docs/42")` answer in the process, for a use case that is given `rooms` as a service. A room of a tenant needs it, `{ tenant }`. They ask nothing of the caller: the `access` of the use case does. A client that is not in the room sends `{ presence }` or `{ count }`.
+
+**Limits,** each refused past it with a 429: `maxMembers` (100) of a room, `updatesPerSecond` (20) that a session sends to the rooms of one kind, joins included, and `maxRooms` (20) of a session. A state holds at most `maxStateBytes` (4096), else it is a 400.
+
+**With several processes,** the rooms are those of the hub: with `redisHub`, each process sees the members of the others, and no store is needed. Each says who it has a few times in `leaveAfterSeconds`, so the members of a process that died are gone within that time, and those of one that was cut off come back with it. Two processes that admit a member at the same moment may pass `maxMembers` by a few.
+
+A room holds only what is true now. Text that several people edit together, and anything that must outlive the last member, belong in your entities.
+
+## 10. Testing it
 
 `endpoint.handle(message, { values })` answers one message with no connection, so a test calls operations without a socket. Subscriptions need a session: give `endpoint.session` an object with a `send` method and read what it received.
 
