@@ -1,16 +1,28 @@
-import { describe, expect, it, test } from "bun:test";
+import { afterEach, describe, expect, it, test } from "bun:test";
 import {
 	RepositoryScopeRequired,
 	RepositoryUniqueViolation,
 	UseCaseEntityNotFound,
 } from "@afora/core";
-import { verifyWebhook } from "@afora/core/adapters";
-import { propertyContract, providerContract } from "@afora/core/testing";
+import { jwtOf, verifyWebhook } from "@afora/core/adapters";
+import {
+	manualClock,
+	propertyContract,
+	providerContract,
+	testApplicationOf,
+} from "@afora/core/testing";
+import { s3Storage } from "@afora/storage/std";
 import { memoryStorage } from "@afora/storage/testing";
+import {
+	fakeS3,
+	TEST_CREDENTIALS,
+} from "../../packages/storage/tests/fixtures/s3-server.ts";
 import { allTitles, Entries } from "./recipes/cursor-pagination.ts";
 import { Product, Sku } from "./recipes/custom-property.ts";
 import { countingProvider } from "./recipes/custom-provider.ts";
 import { Listed } from "./recipes/custom-sink-or-stage.ts";
+import { upload as uploadFrom } from "./recipes/direct-upload.browser.ts";
+import { appWith as directWith, Upload } from "./recipes/direct-upload.ts";
 import { appWith } from "./recipes/domain-events.ts";
 import { appWith as uploadsWith } from "./recipes/file-upload.ts";
 import { appWith as outboxWith } from "./recipes/outbox.ts";
@@ -39,11 +51,17 @@ test("recipes: each page shows the code of its file", async () => {
 		"custom-sink-or-stage",
 		"override-repository-method",
 		"file-upload",
+		"direct-upload",
 	];
 	for (const name of names) {
 		const source = (await read(`./recipes/${name}.ts`)).trim();
 
 		expect(await read(`../../docs/recipes/${name}.md`)).toContain(source);
+	}
+	const page = await read("../../docs/recipes/direct-upload.md");
+	for (const file of ["browser.ts", "afora.json"]) {
+		const source = await read(`./recipes/direct-upload.${file}`);
+		expect(page).toContain(source.trim());
 	}
 });
 
@@ -335,4 +353,141 @@ test("SEC-118: outgoing webhooks: the shop of an order is that of who calls", as
 	await app.deliveries.drain();
 
 	expect(new Set(sent)).toEqual(new Set(["https://bia.example.com/hooks"]));
+});
+
+describe("direct upload", () => {
+	const secret = "a-secret-of-at-least-32-characters";
+	const realFetch = globalThis.fetch;
+	const savedSecret = process.env.JWT_SECRET;
+	const png = (text: string) =>
+		new File([text], "me.png", { type: "image/png" });
+
+	/** The application on a fake S3; `fetch` reaches both, as a browser would. */
+	const start = async () => {
+		process.env.JWT_SECRET = secret;
+		const server = fakeS3();
+		const storage = s3Storage({
+			bucket: "uploads",
+			region: "us-east-1",
+			credentials: TEST_CREDENTIALS,
+			fetch: server.fetch,
+		});
+		const clock = manualClock("2027-01-01T00:00:30Z");
+		const app = await testApplicationOf(directWith(storage), {
+			runtime: { clock },
+		});
+		const api = app.outputs.Api.build();
+		const urls: string[] = [];
+		const lose = { answer: false };
+		globalThis.fetch = (async (url: string, init: RequestInit) => {
+			if (url.startsWith("https://api.example")) return api.request(url, init);
+			urls.push(url);
+			expect(new Headers(init.headers).has("authorization")).toBe(false);
+			if (lose.answer) await server.fetch(url, init); // stored, and the client never knew
+			return server.fetch(url, init);
+		}) as typeof fetch;
+		const tokenOf = (subject: string) =>
+			jwtOf({ secret }).sign({ subject }, { expiresIn: 3600 });
+		const post = async (path: string, who: string, body = {}) =>
+			api.request(`https://api.example${path}`, {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${await tokenOf(who)}`,
+					"content-type": "application/json",
+				},
+				body: JSON.stringify(body),
+			});
+		const send = async (file: File, who: string) =>
+			uploadFrom(file, "https://api.example", await tokenOf(who));
+		return { app, server, clock, post, send, urls, lose };
+	};
+	afterEach(() => {
+		globalThis.fetch = realFetch;
+		if (savedSecret === undefined) delete process.env.JWT_SECRET;
+		else process.env.JWT_SECRET = savedSecret;
+	});
+
+	test("the browser sends the file to the storage, and a second upload to its URL changes nothing (#487)", async () => {
+		const { server, post, send, urls } = await start();
+		const id = await send(png("photo"), "ana");
+
+		const [[key, stored] = []] = server.objects;
+		expect(key).toMatch(/^uploads\/[0-9a-f-]{36}\.png$/);
+		const again = await server.fetch(urls[0] as string, {
+			method: "PUT",
+			headers: { "content-type": "image/png", "if-none-match": "*" },
+			body: "other",
+		});
+		expect(again.status).toBe(412);
+		expect(new TextDecoder().decode(stored?.bytes)).toBe("photo");
+		// Confirmed again, at once: the same answer
+		const both = await Promise.all([
+			post(`/uploads/${id}/confirm`, "ana"),
+			post(`/uploads/${id}/confirm`, "ana"),
+		]);
+		expect(both.map(({ status }) => status)).toEqual([200, 200]);
+	});
+
+	test("an answer of the storage that was lost is not a failure (#487)", async () => {
+		const { send, lose, server } = await start();
+		lose.answer = true;
+		await send(png("photo"), "ana");
+		expect(server.objects.size).toBe(1);
+	});
+
+	test("what did not arrive, or is of another user, is not confirmed (#487)", async () => {
+		const { post, server } = await start();
+		const asked = await post("/uploads", "ana", {
+			contentType: "image/png",
+			bytes: 5,
+		});
+		expect(asked.status).toBe(201);
+		const { id, url, headers } = (await asked.json()) as {
+			id: string;
+			url: string;
+			headers: Record<string, string>;
+		};
+		expect((await post(`/uploads/${id}/confirm`, "ana")).status).toBe(409);
+		expect((await post(`/uploads/${id}/confirm`, "bia")).status).toBe(404);
+		await server.fetch(url, {
+			method: "PUT",
+			headers: { ...headers, "content-encoding": "gzip" },
+			body: "photo",
+		});
+		expect((await post(`/uploads/${id}/confirm`, "ana")).status).toBe(409);
+		const html = { contentType: "text/html", bytes: 5 };
+		expect((await post("/uploads", "ana", html)).status).toBe(400);
+	});
+
+	test("the schedule removes the uploads never confirmed, with their objects, and no other (#487)", async () => {
+		const { app, server, clock, post, send } = await start();
+		const kept = await send(png("photo"), "ana");
+		const asked = await post("/uploads", "ana", {
+			contentType: "image/png",
+			bytes: 5,
+		});
+		const left = (await asked.json()) as {
+			id: string;
+			url: string;
+			headers: Record<string, string>;
+		};
+		await server.fetch(left.url, {
+			method: "PUT",
+			headers: left.headers,
+			body: "stale",
+		});
+		expect(server.objects.size).toBe(2);
+
+		clock.set("2027-01-01T23:00:00Z");
+		await app.deliveries.drain();
+		expect(server.objects.size).toBe(2);
+		clock.set("2027-01-02T01:00:00Z");
+		await app.deliveries.drain();
+
+		expect(server.objects.size).toBe(1);
+		// The token was signed by the real clock, so ask the repository
+		const rows = await app.repositories.AllUploads.findMany({});
+		expect(rows.map((row) => [row.id, row.status])).toEqual([[kept, "ready"]]);
+		expect(rows[0]).toBeInstanceOf(Upload);
+	});
 });

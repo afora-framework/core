@@ -80,6 +80,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [A store](store.md)                                 | Products, stock, carts and paid orders as formulas, with `@afora/store`.           |
 | [Mail](mail.md)                                     | Sending mail through one contract, in memory or over SMTP, with `@afora/mail`.     |
 | [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.       |
+| [Cache](cache.md)                                   | Caching JSON values in memory or Redis, with `@afora/cache`.                       |
 | [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database.   |
 | [Conformance suite](conformance.md)                 | Cases, as data, for what a spec gives: values and issues, readable by any runner.  |
 | [Guarantees by provider](guarantees.md)            | What holds on each provider with calls at once, and when a process stops halfway. |
@@ -134,6 +135,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 - [A custom provider](recipes/custom-provider.md)
 - [A custom stage and sink](recipes/custom-sink-or-stage.md)
 - [Uploading a file to a storage](recipes/file-upload.md)
+- [Uploading from the browser straight to the storage](recipes/direct-upload.md)
 - [Running on AWS Lambda](recipes/lambda.md) (its code is type-checked by `bun run docs:code` and the handler tested in `packages/lambda`)
 - [Refuse weaker access in CI](recipes/api-diff.md): `afora diff` against the base branch
 - [Run in a container](recipes/container.md): the images of `create-afora`, `/health` and `/ready`, the termination signal and migrations
