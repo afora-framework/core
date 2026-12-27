@@ -117,7 +117,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **A long transfer can pass the lease of its job** and run twice at once. Lower `maxRows`, or split the file. See [the lease of a job](jobs.md).
 - **A job that waits more than a day in its queue is not run,** and its transfer is `expired`. See [Who reads a transfer](std-use-cases.md#who-reads-a-transfer-and-what-it-holds).
 - **A done import is told as `done` once a row it stored is found.** Rows all deleted before the first read of the status leave it `running` until it expires. See [Import](std-use-cases.md#import).
-- **Composite unique constraints of the database are not checked ahead** by an import without transactions. See [Import](std-use-cases.md#import).
+- **Composite unique constraints of the database are not checked ahead** by an `all` import that has to check its rows first. See [Import](std-use-cases.md#import).
 - **Expired files nobody asks about stay in the storage** until a lifecycle rule removes them. See [Who reads a transfer](std-use-cases.md#who-reads-a-transfer-and-what-it-holds).
 
 ## The store
