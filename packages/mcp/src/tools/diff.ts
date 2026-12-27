@@ -84,7 +84,7 @@ export const aforaDiffTool: ToolDefinition = {
 						: `There is no file ${after}.`,
 				);
 			}
-			next = { side: { value: await extractFromApp(project.root, app) } };
+			next = { side: { value: await extractFromApp(project, app) } };
 		}
 		if (next.issues) {
 			return {

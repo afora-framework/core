@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `afora new package --kind formula` writes a package of formulas that passes `formulaContract`, experimental (#654).
+- `afora add`, `explain` and `eject` work on the formulas of installed packages, and every command that validates a spec takes `--formulas` (#654).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 - `afora add` and `afora explain`, experimental (#687).
