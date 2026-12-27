@@ -154,7 +154,16 @@ async function answerOf(files: TransferStorage, state: TransferState) {
 		contentType: file.contentType,
 		// A storage with no link of its own gives the file itself.
 		...(url === undefined
-			? { content: await (await files.get(fileKeyOf(id)))?.text() }
+			? { content: await contentOf(await files.get(fileKeyOf(id))) }
 			: { url }),
 	};
+}
+
+/** The text of a file, its byte order mark kept, as the export of the call gives it. */
+async function contentOf(file: Blob | undefined): Promise<string | undefined> {
+	return file === undefined
+		? undefined
+		: new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+				await file.arrayBuffer(),
+			);
 }
