@@ -388,6 +388,9 @@ describe("what the store cannot read is refused", () => {
 		).toContain("sensitive");
 		expect(reasonOf({ text: ["document"] })).toContain("sensitive");
 		expect(
+			reasonOf({ indexes: { words: { where: [], search: ["document"] } } }),
+		).toContain("sensitive");
+		expect(
 			reasonOf({ scope: { key: "document", context: "document" } }),
 		).toContain("encrypted");
 		expect(reasonOf({ actions: ["findManyByDocument"] })).toContain(

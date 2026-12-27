@@ -75,6 +75,11 @@ import {
 	usableProviderKeys,
 } from "./scope";
 import {
+	isSearchIndex,
+	searchActionProblem,
+	searchIndexProblems,
+} from "./search";
+import {
 	checkEntitySequences,
 	checkRepositorySequences,
 	checkSharedCounters,
@@ -1077,6 +1082,28 @@ function checkIndexes(
 			);
 			continue;
 		}
+		if (isSearchIndex(index)) {
+			const problems = searchIndexProblems(
+				index,
+				entity,
+				[...(keys ?? [])],
+				scope,
+			);
+			for (const [at, message, code = "invalid_index"] of problems)
+				issues.push(issue([...here, ...at], code, message));
+			const other = seen.get("search");
+			if (other !== undefined) {
+				issues.push(
+					issue(
+						here,
+						"invalid_index",
+						`"${other}" and "${name}" both have "search", and a repository has one at most: put their keys in one.`,
+					),
+				);
+			}
+			seen.set("search", name);
+			continue;
+		}
 		if (
 			!isObject(index) ||
 			Object.keys(index).some(
@@ -1349,6 +1376,11 @@ function checkRepository(
 			}
 			if (action === "patch") {
 				checkPatchAction(decl, target, here, issues);
+				continue;
+			}
+			if (action === "search") {
+				const why = searchActionProblem(spec.indexes);
+				if (why !== undefined) issues.push(issue(here, "invalid_option", why));
 				continue;
 			}
 			if (action !== "increment" && KEYLESS_REPOSITORY_ACTIONS.includes(action))

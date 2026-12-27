@@ -1,3 +1,4 @@
+import { fieldOf } from "../blueprint/callable";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { recordFieldOf } from "../blueprint/record-field";
@@ -7,6 +8,7 @@ import type {
 } from "../blueprint/types/blueprint.interface";
 import { isBlueprintVariant } from "../blueprint/variant";
 import { InvalidEncryptedKey } from "../encryption/exceptions";
+import { isProperty } from "../property/is-property";
 import { derivedKeysOf } from "../record/derived-keys";
 import { EntitySettings, EntityUniqueKeys } from "./abstract-entity";
 import { EntityClassBrand } from "./event";
@@ -132,6 +134,33 @@ function assertCopiesEncrypted(
 	}
 }
 
+/** The key `field` was stored under before (`renamedFrom`), if any. */
+export function olderKeyOf(field: BlueprintField): string | undefined {
+	const property = fieldOf(field);
+	return isProperty(property) ? property.type.renamedFrom : undefined;
+}
+
+/** Throws `InvalidEncryptedKey` when a key of `keys` and another take the value of one previous key: it would be stored in clear, or lost. */
+function assertOneHeir(
+	source: string,
+	properties: IBlueprintCollection,
+	keys: ReadonlySet<string>,
+): void {
+	const heirs = new Map<string, string>();
+	for (const [key, field] of Object.entries(properties)) {
+		const older = olderKeyOf(field as BlueprintField);
+		if (older === undefined) continue;
+		const other = heirs.get(older);
+		if (other !== undefined && (keys.has(key) || keys.has(other))) {
+			invalid(
+				source,
+				`"${other}" and "${key}" both have renamedFrom "${older}", and one of them is encrypted: only one key can take its value.`,
+			);
+		}
+		if (other === undefined || keys.has(key)) heirs.set(older, key);
+	}
+}
+
 /**
  * What the entity `Entity`, declared with `options`, encrypts; `undefined`
  * when nothing. `assigned` are the keys afora gives values to, and stores in
@@ -151,6 +180,7 @@ export function encryptionOf(
 	}
 	assertCopiesEncrypted(source, Entity as Holder, keys);
 	if (keys.size === 0) return undefined;
+	assertOneHeir(source, (Entity as Holder).blueprint.properties, keys);
 	if (options.name === undefined) {
 		invalid(
 			source,

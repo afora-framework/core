@@ -7,6 +7,7 @@ import {
 	orderKindOf,
 	type RepositoryContext,
 	type RepositoryData,
+	searchWordsOf,
 } from "@afora/core/adapters";
 import {
 	and,
@@ -21,7 +22,7 @@ import { columnNameOf, type DdlDialect, schemaOf } from "./create-table";
 import { existingColumns } from "./migrate";
 import { storedNameOf } from "./names";
 import type { Mapping } from "./provider";
-import { textOfTable } from "./scope-registry";
+import { searchOfTable, textOfTable } from "./scope-registry";
 
 /** The column that keeps the folded text of a key. */
 interface FoldedColumn {
@@ -32,6 +33,44 @@ interface FoldedColumn {
 
 /** The folded columns of a table, by the data key whose text they keep. */
 export type FoldedColumns = Readonly<Record<string, FoldedColumn>>;
+
+/** A column the provider writes by the value of a key: its folded text, or its words. */
+export interface KeptColumn extends FoldedColumn {
+	/** The data key whose value it is made from. */
+	readonly key: string;
+	/** What it is called in a message. */
+	readonly what: "folded text" | "text to search";
+	/** What it holds for a value of the key; `null` for a missing one. */
+	of(value: unknown): string | null;
+}
+
+/** The columns a table keeps beside its values: those of `folded`, and those of the words of its search. */
+export function keptColumnsOf(
+	table: object,
+	declared: Readonly<Record<string, Column>>,
+	folded: FoldedColumns,
+): KeptColumn[] {
+	const kept: KeptColumn[] = Object.entries(folded).map(([key, column]) => ({
+		...column,
+		key,
+		what: "folded text" as const,
+		of: foldedOf,
+	}));
+	const words = searchOfTable.get(table)?.columns ?? new Map<string, string>();
+	for (const [key, property] of words) {
+		const column = declared[property];
+		if (column === undefined) continue;
+		kept.push({
+			key,
+			property,
+			column,
+			what: "text to search",
+			of: (value) =>
+				typeof value === "string" ? searchWordsOf(value, words.size) : null,
+		});
+	}
+	return kept;
+}
 
 /** The SQL name of the column with the folded text of the column `name`. */
 export const foldedNameOf = (name: string): string => `${name}_folded`;
@@ -67,7 +106,7 @@ export function declaredTextOf(
 			return wrongText(`text names "${name}", which is not in tables.`);
 		if (!Array.isArray(keys) || keys.some((key) => typeof key !== "string"))
 			return wrongText(`Expected the text of "${name}" to be a list of keys.`);
-		if (textOfTable.has(table))
+		if ((textOfTable.get(table)?.columns.size ?? 0) > 0)
 			wrongText(
 				`The table of "${name}" has the text given to drizzleTableOf: declare its keys there.`,
 			);
@@ -137,17 +176,16 @@ export function foldedColumnsOf(
 	return folded;
 }
 
-/** `changes`, by the key of the Drizzle table, with the folded text of the values of `data` it sets. */
-export function withFolded<Changes extends Record<string, unknown>>(
+/** `changes`, by the key of the Drizzle table, with what is kept beside the values of `data` it sets. */
+export function withKept<Changes extends Record<string, unknown>>(
 	changes: Changes,
-	folded: FoldedColumns,
+	kept: readonly KeptColumn[],
 	data: RepositoryData,
-	keys: Iterable<string> = Object.keys(folded),
+	keys?: readonly string[],
 ): Changes {
-	for (const key of keys) {
-		const column = folded[key];
-		if (column === undefined) continue;
-		(changes as Record<string, unknown>)[column.property] = foldedOf(data[key]);
+	for (const { key, property, of } of kept) {
+		if (keys !== undefined && !keys.includes(key)) continue;
+		(changes as Record<string, unknown>)[property] = of(data[key]);
 	}
 	return changes;
 }
@@ -163,39 +201,40 @@ export const unfilledOf = (column: Column, folded: Column): SQL[] => [
 type Executor = any;
 
 /**
- * Refuses a search of the folded text of `keys` while the table of `context`
- * has a row with a value and none: the search would miss it without a word.
- * Once none is found the key is not looked at again, as every write keeps it;
+ * Refuses a search of the kept columns named by `properties` while the table of
+ * `context` has a row with a value and none: the search would miss it without a word.
+ * Once none is found the column is not looked at again, as every write keeps it;
  * unless it was found in a `transaction`, which may roll back what filled it.
  */
 export async function assertFilled(
 	filled: WeakMap<object, Set<string>>,
 	exec: Executor,
 	context: RepositoryContext,
-	{ table, columns, folded }: Mapping,
-	keys: ReadonlySet<string>,
+	{ table, columns, kept }: Mapping,
+	properties: ReadonlySet<string>,
 	transaction: boolean,
 ): Promise<void> {
-	if (keys.size === 0) return;
+	if (properties.size === 0) return;
 	const known = filled.get(table) ?? new Set();
 	filled.set(table, known);
-	for (const key of keys) {
-		const [own, kept] = [columns[key], folded[key]];
-		if (known.has(key) || own === undefined || kept === undefined) continue;
+	for (const { key, property, column, what } of kept) {
+		const own = columns[key];
+		if (!properties.has(property) || known.has(property) || own === undefined)
+			continue;
 		const [row] = await exec
 			.select({ found: sql`1` })
 			.from(table)
-			.where(and(...unfilledOf(own, kept.column)))
+			.where(and(...unfilledOf(own, column)))
 			.limit(1);
 		if (row !== undefined) {
 			throw new InvalidRepositoryQuery({
 				source: context.name,
 				details: {
-					reason: `Rows of "${context.name}" were stored before the folded text of "${key}" was kept, and a search would miss them: run app.migrate({ mode: "apply" }), which fills it.`,
+					reason: `Rows of "${context.name}" were stored before the ${what} of "${key}" was kept, and a search would miss them: run app.migrate({ mode: "apply" }), which fills it.`,
 				},
 			});
 		}
-		if (!transaction) known.add(key);
+		if (!transaction) known.add(property);
 	}
 }
 
@@ -225,7 +264,7 @@ interface Filling {
 const FILL_ATTEMPTS = 100;
 
 /**
- * Writes the folded text of every row that lacks it or has that of another
+ * Writes the folded text and the words of every row that lacks them or has those of another
  * value, a page of rows at a time by id, deleted and expired ones and those of
  * every tenant included. A row is written only while it still holds the values
  * read, as the application may be writing, and is read again otherwise. Gives
@@ -247,11 +286,11 @@ export async function fillFolded(
 			),
 		),
 	);
-	const keys = Object.entries(mapping.folded).map(([key, kept]) => {
+	const keys = mapping.kept.map((kept) => {
 		const name = columnNameOf(kept.column, dialect);
 		return {
 			...kept,
-			own: mapping.columns[key] as Column,
+			own: mapping.columns[kept.key] as Column,
 			name,
 			/** Whether the database has the column by now. */
 			there: existing.has(storedNameOf(name, postgres)),
@@ -262,7 +301,7 @@ export async function fillFolded(
 		throw new InvalidRepositoryDeclaration({
 			source: context.name,
 			details: {
-				reason: `The table "${getTableName(table)}" has no column "${lacking.name}" for the folded text: add it, a text that may be null, with drizzle-kit or a migration of your own, or give the provider migrations: "apply".`,
+				reason: `The table "${getTableName(table)}" has no column "${lacking.name}" for the ${lacking.what}: add it, a text that may be null, with drizzle-kit or a migration of your own, or give the provider migrations: "apply".`,
 			},
 		});
 	}
@@ -286,8 +325,8 @@ export async function fillFolded(
 	/** The columns of `row` to write, by their key in the Drizzle table. */
 	const changesOf = (row: Record<string, unknown>) =>
 		Object.fromEntries(
-			keys.flatMap(({ property }, at) => {
-				const wanted = foldedOf(row[`own${at}`]);
+			keys.flatMap(({ property, of }, at) => {
+				const wanted = of(row[`own${at}`]);
 				return wanted === (row[`kept${at}`] ?? null)
 					? []
 					: [[property, wanted]];

@@ -505,7 +505,10 @@ Taking a key out of `encrypted` does not decrypt its rows: write them in clear w
 
 - **A key with `renamedFrom` goes in `encrypted` by its new name.** Left out, its rows are refused, and `app.migrate` lists them as `invalid`, instead of storing the value in clear. That is only seen while the entity encrypts some other key: without any, afora does not look for encrypted values, and the text stays as it is.
 - **A key the entity no longer has stays encrypted** in the rows that keep it, until `app.migrate({ mode: "apply", destructive: true })` removes it. A new encryption key encrypts it again as the others.
-- **An `upgrade` step is given its value, opened.** A row where it does not open is refused, as for any encrypted key, so that no step works on the encrypted text.
+- **An `upgrade` step is given its value, opened.** One that does not open, as when its encryption key is gone, is not among the keys the step copies with `...data`, and it throws only if the step reads it. The row keeps it as it was, until a `destructive` run removes it. To go on without the value, catch what the read throws.
+- **A text that only looks encrypted is a text.** Under a key that is not in `encrypted`, a value moves with its key as it is unless it opens, so no text a user writes can keep a row from being read. A value encrypted with a key that is gone moves so too, still encrypted.
+- **An old name left beside the new one** keeps its value encrypted and is not read.
+- **Two keys cannot have the same `renamedFrom`** when one of them is encrypted: it is refused when declared, and by `check`.
 
 ### Copies of an entity
 

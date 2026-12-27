@@ -300,6 +300,40 @@ describe("encrypted in a spec", () => {
 		expect(generic("get", { owner })).toEqual([]);
 	});
 
+	test("refuses an index that searches one (#197)", () => {
+		expect(
+			codes(
+				edit((copy) => {
+					copy.repositories.Patients.indexes = {
+						words: { where: [], search: ["document"] },
+					};
+				}),
+			),
+		).not.toEqual([]);
+	});
+
+	test("refuses two keys that take the value of one previous key (#197)", () => {
+		const two = (encrypted: string[]) =>
+			codes(
+				edit((copy) => {
+					copy.entities.Visit = {
+						fields: {
+							open: { type: "text", renamedFrom: "doc" },
+							document: { type: "text", renamedFrom: "doc" },
+							other: "text",
+						},
+						encrypted,
+					};
+				}),
+			);
+		for (const key of ["open", "document"]) {
+			expect(two([key])).toEqual([
+				"invalid_encrypted@entities.Visit.fields.document.renamedFrom",
+			]);
+		}
+		expect(two(["other"])).toEqual([]);
+	});
+
 	test("refuses a copy of a key of an entity it holds (#197)", () => {
 		const visit = (options: object) =>
 			codes(

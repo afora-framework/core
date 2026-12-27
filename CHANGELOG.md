@@ -5,6 +5,11 @@
 ### What behaves differently from beta 5
 
 - **On Postgres, `drizzle-kit generate` writes a new index for one whose `orderBy` is the `id`,** in a table of `drizzleTableOf` made by 27.2.0-beta.5 or earlier: the old one is dropped and `("team", "id" COLLATE "C")` created under the same name. Until then a read in the order of that index sorts what it matches. Over a table made by 27.1 or earlier it writes one for every index with an `orderBy`, as since beta 1. `app.migrate` leaves them all as they are. To change them without blocking writes, follow [the steps](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres) (#500).
+- **`@afora/hono` and `@afora/express` match a fixed path before one with a parameter that would hide it,** as Elysia and Fastify already did. `GET /files/export`, declared after `GET /files/{id}`, was never reached: now it answers, with its own `access`, which may be public. The route with the parameter no longer gets that value, so an entity whose slug is `export` is not read there. Before you update, look for a fixed path declared after one with a parameter that matches it, and check its `access`. The order of the other routes is the same (#662).
+
+### Formulas
+
+- **Full-text search is one declaration.** `{ "use": "searchable", "keys": ["title", "body"], "language": "portuguese" }` gives an entity `GET /posts/search?q=`: what holds every word of the text, whatever the case and accents, the best answers first, with `excerpts` on request as plain text with positions. Every write keeps the index in its own transaction. Postgres, SQLite and the memory serve it; `@afora/dynamodb` is refused when the repository is declared. A sensitive key is refused. Over stored rows, run `app.migrate({ mode: "apply" })` first. Experimental. See [`searchable`](docs/formulas.md#searchable) (#662).
 
 ### Encrypted keys
 
@@ -15,6 +20,7 @@
 
 ### Repositories
 
+- `repositoryOf` takes the action `search` and an index `{ where: [], search: [keys], language? }`: `search(text, { where, limit, offset, excerpts })` keeps the tenant, soft deletion, expiry and conditions of a listing. Nothing in the text is an operator. A `find` step and the standard use case `search` read it. Experimental. See [Full-text search](docs/repositories.md#full-text-search) (#662).
 - `@afora/drizzle` on Postgres: a `findCursor` or `forEachPage` served by an index with an `orderBy` reads its page from the index. It sorted every row tied on the key, which for a key most rows lack is most of them. A cursor by a `Serial` id reads the primary key, where it sorted the table on each page. The rows and their order are the same (#500).
 
 ### Real time

@@ -569,6 +569,12 @@ describe("the readers of a spec", () => {
 				options: [],
 				requires: { deletion: "soft" },
 			},
+			{
+				...about,
+				name: "searchable",
+				plugins: [],
+				options: ["keys", "language", "excerpts", "owner"],
+			},
 		]);
 		const graph = specGraphOf(blog());
 		expect(graph.get("Post")?.uses).toContain("formulas.publishable");
@@ -586,10 +592,18 @@ describe("the readers of a spec", () => {
 					? context.authenticatable({
 							token: { secret: { env: "S" }, refresh: { expiresIn: 60 } },
 						})
-					: formula;
+					: formula.name === "searchable"
+						? context.searchable({ keys: ["title"] })
+						: formula;
 			const scope = scopeOf(
 				blog({
-					entities: post({ formulas: [formula.name] }),
+					entities: post({
+						formulas: [
+							formula.name === "searchable"
+								? { use: formula.name, keys: ["title"] }
+								: formula.name,
+						],
+					}),
 				}) as unknown as Record<string, unknown>,
 				{},
 				[],

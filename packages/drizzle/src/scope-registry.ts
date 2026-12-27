@@ -9,5 +9,17 @@ interface TextOfTable {
 	readonly indexes: ReadonlySet<string>;
 }
 
-/** The `text` a table was derived with by `drizzleTableOf`, by table. */
+/** What each table of `drizzleTableOf` keeps of its text, if only nothing, by table. */
 export const textOfTable = new WeakMap<object, TextOfTable>();
+
+/** What a table derived with an index with `search` keeps of it. */
+interface SearchOfTable {
+	/** The key of the column of the words of each key. */
+	readonly columns: ReadonlyMap<string, string>;
+	readonly language?: string;
+	/** The name of its index on Postgres, and of its FTS5 table on SQLite. */
+	readonly name: string;
+}
+
+/** The search a table was derived with by `drizzleTableOf`, by table. */
+export const searchOfTable = new WeakMap<object, SearchOfTable>();

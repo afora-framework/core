@@ -61,7 +61,8 @@ export type StepReadAction =
 	| "findPage"
 	| "findCursor"
 	| "count"
-	| "aggregate";
+	| "aggregate"
+	| "search";
 
 type RepositoryKeys<Dependencies> = {
 	[Key in keyof Dependencies & string]: Dependencies[Key] extends AnyRepository
