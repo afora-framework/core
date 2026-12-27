@@ -214,6 +214,10 @@ They are generated as `.with({ fill, renamedFrom })` and the options of `entityO
 
 They are generated as options of `entityOf`, given by `describe()` and extracted back. An encrypted key is sensitive, so it is not repeated in `sensitive`; where it is, normalization leaves it only in `encrypted`. `check` refuses with `invalid_encrypted` a key the store has to read: unique, assigned by afora, the date of `expires`, one that holds an entity, in an index, in `scope` or `parents`, in `findManyBy<Key>`, and in the `where` or the `orderBy` of a step. It refuses too a key that is not encrypted and is derived from one that is, of the entity or of one it holds. The `orderBy` of a generic `list`, and the `owner` of a `list` or a `restore`, are refused with `invalid_generic_option`. It answers with `unknown_field` one that the entity does not have. In every other check it counts as sensitive.
 
+## Presentation
+
+`presentation` of an entity, a blueprint or a use case says how an interface shows it: labels, the title of a row, columns, filters and the order of a form. It is checked against the keys (`unknown_field`, `presentation_sensitive`, `presentation_unfilterable`), generated, given by `describe()` and extracted back, and changes nothing else (experimental, see [Presentation](presentation.md)).
+
 ## Variant fields
 
 A field that holds one of several objects, told apart by the value of one key ([`variantOf`](blueprints.md#one-of-several-blueprints)), is `{ "variant": { "key", "of" } }`, next to the `type`, `enum` and `fields` forms. `of` maps the value of the key to each variant: the name of a declared blueprint, record or entity, or a blueprint declared in place (`{ "fields": {...} }`). `optional` and `list` apply as to the other forms; `with`, `fill` and `renamedFrom` do not.
@@ -1494,7 +1498,7 @@ A class usually extends the generated `<Name>Base`, and then it declares what th
 - **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent`, `limits` and `live`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
 - **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
 - **Any other class is compared by what it means.** The order of keys, scopes, errors and limits, the unit of a window, a default that is written out, the name of a property and its documentation make no difference. The constraints and the options of a property do (`"hosts": "public"`), and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
-- **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
+- **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`, `presentation`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
 
 ## Entities with methods
 

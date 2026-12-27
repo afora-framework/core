@@ -29,6 +29,11 @@ import type {
 	AnyOutput,
 	StageDescription,
 } from "../../output/types/output.interface";
+import type {
+	BlueprintPresentation,
+	EntityPresentation,
+	UseCasePresentation,
+} from "../../presentation/types/presentation.interface";
 import type { RecordPluginDescriptor } from "../../record/types/plugin.interface";
 import type {
 	ProviderDescription,
@@ -898,6 +903,8 @@ export interface RecordDescription {
 		/** The formula of the entity that applies it; present only for one of a formula. @experimental */
 		readonly origin?: FormulaOrigin;
 	})[];
+	/** How an entity is shown, as it declares (`presentation`); present only then. @experimental */
+	readonly presentation?: EntityPresentation;
 	/** The `formulas` of an entity, in order; present only when it has some. @experimental */
 	readonly formulas?: readonly FormulaDescriptor[];
 	/**
@@ -987,6 +994,8 @@ export interface UseCaseDescription {
 	readonly deprecated: boolean;
 	/** Where it is served over HTTP, from the `route` setting or `@Route`. */
 	readonly route?: RouteDeclaration;
+	/** How its input is shown, from the `presentation` setting. @experimental */
+	readonly presentation?: UseCasePresentation;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access?: AccessDeclaration;
 	/** How many times it may be called, from the `limits` setting. */
@@ -1252,6 +1261,8 @@ export interface ApplicationDescription {
 				readonly fields: FieldsDescription;
 				/** What it was declared with, for a view made by `viewOf`. */
 				readonly view?: ViewDescription;
+				/** How it is shown, when `presented` said. @experimental */
+				readonly presentation?: BlueprintPresentation;
 				/** The formula it comes from; present only for one of a formula. @experimental */
 				readonly origin?: FormulaOrigin;
 			}

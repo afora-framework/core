@@ -3,6 +3,7 @@ import type { AnyCommand } from "../../command/types/command.interface";
 import type { StoredEvents } from "../../delivery/replay";
 import type { IEventPublisher } from "../../event-policy/types/event-policy.interface";
 import type { JsonValue } from "../../json";
+import type { UseCasePresentation } from "../../presentation/types/presentation.interface";
 import type { Kind } from "../../symbols/kind";
 import type { AnyUseCaseResponse } from "../../use-case/response";
 import type {
@@ -72,6 +73,8 @@ export interface OperationDescriptor {
 	readonly limits?: readonly UseCaseLimit[];
 	/** The topics that change its answer, as the use case declares (`live`) or, for a standard query, as the application publishes. */
 	readonly live?: LiveDeclaration;
+	/** How its input is shown, as the use case declares (`presentation`), if it does. @experimental */
+	readonly presentation?: UseCasePresentation;
 	/** Present when a call repeated with the same `idempotencyKey` is answered once. */
 	readonly idempotent?: true;
 	/** Present when its optional input `version` is the one the stored entity must have: `If-Match` over HTTP. */

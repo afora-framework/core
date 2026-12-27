@@ -803,7 +803,14 @@ const COMPARED = [
  * and the topics after which a caller asks again.
  * `response` is compared by what it shows.
  */
-const PLAIN = ["description", "tags", "deprecated", "errors", "live"];
+const PLAIN = [
+	"description",
+	"tags",
+	"deprecated",
+	"errors",
+	"live",
+	"presentation",
+];
 
 /** Whether `after` is `before` with keys removed, at any depth. */
 const onlyRemoved = (before: unknown, after: unknown): boolean =>
@@ -1503,7 +1510,13 @@ const INERT = [
 /** A declaration without what only describes it. */
 function bare(declaration: unknown): unknown {
 	if (!isData(declaration)) return declaration;
-	const { description: _, deprecated: __, tags: ___, ...rest } = declaration;
+	const {
+		description: _,
+		deprecated: __,
+		tags: ___,
+		presentation: ____,
+		...rest
+	} = declaration;
 	return rest;
 }
 

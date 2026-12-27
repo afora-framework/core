@@ -3373,9 +3373,7 @@ The plugins of `StdUseCases`, by name.
 The standard use cases, by name, for the `useCases` of `commandOf` to
 pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 `list`, `update`, `delete` and `restore` for any entity; `search` for one
-whose repository has an index with `search`; `export` and `import` for a
-listing as a CSV or JSON Lines file, with `exportRun`, `importRun` and
-`transferStatus` for the large ones that a job runs; `publish`,
+whose repository has an index with `search`; `publish`,
 `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
@@ -7403,7 +7401,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 300 exports.
+Tier: experimental (may change in any release). 315 exports.
 
 ### AbstractProperty
 
@@ -7563,6 +7561,12 @@ write may have come between; `none`, it was not read.
 
 The `audit` of an application.
 
+### BlueprintPresentation
+
+*interface* · tier: experimental · `import type { BlueprintPresentation } from "@afora/core/experimental"`
+
+How a value of a blueprint is shown.
+
 ### Callable
 
 *const* · tier: experimental · `import { Callable } from "@afora/core/experimental"`
@@ -7594,6 +7598,13 @@ What a value is encrypted for.
 *interface* · tier: experimental · `import type { CommandTransactionInfo } from "@afora/core/experimental"`
 
 What the `inTransaction` of an event policy gets next to the events.
+
+### ComputedPresentation
+
+*interface* · tier: experimental · `import type { ComputedPresentation } from "@afora/core/experimental"`
+
+A presentation with its defaults, as `presentationOf` gives it: no
+sensitive key is in it.
 
 ### CurrentDelivery
 
@@ -7759,6 +7770,12 @@ the entity name.
 
 An entity has `encrypted` keys and there is no key to encrypt them with.
 
+### EntityPresentation
+
+*interface* · tier: experimental · `import type { EntityPresentation } from "@afora/core/experimental"`
+
+How an entity is shown.
+
 ### EntityStorageSettings
 
 *interface* · tier: experimental · `import type { EntityStorageSettings } from "@afora/core/experimental"`
@@ -7770,6 +7787,12 @@ What `entityOf` stores under `EntitySettings`.
 *interface* · tier: experimental · `import type { EventStreamFrame } from "@afora/core/experimental"`
 
 One event of a `text/event-stream`.
+
+### FieldPresentation
+
+*interface* · tier: experimental · `import type { FieldPresentation } from "@afora/core/experimental"`
+
+How one key is shown.
 
 ### FormulaCatalogEntry
 
@@ -8341,6 +8364,54 @@ What the formulas add to a standard operation of a resource.
 
 A use case of a formula, as a resource serves it.
 
+### Presentation
+
+*type* · tier: experimental · `import type { Presentation } from "@afora/core/experimental"`
+
+Any of the three.
+
+### PresentationForms
+
+*interface* · tier: experimental · `import type { PresentationForms } from "@afora/core/experimental"`
+
+The name of one and of many.
+
+### PresentationIssue
+
+*interface* · tier: experimental · `import type { PresentationIssue } from "@afora/core/experimental"`
+
+One problem of a presentation. Experimental.
+
+### PresentationName
+
+*type* · tier: experimental · `import type { PresentationName } from "@afora/core/experimental"`
+
+What an entity or a blueprint is called: a text, its forms, or either for each language.
+
+### PresentationText
+
+*type* · tier: experimental · `import type { PresentationText } from "@afora/core/experimental"`
+
+A text, or one for each language: `{ "en": "Name", "pt-BR": "Nome" }`.
+
+### PresentedKey
+
+*interface* · tier: experimental · `import type { PresentedKey } from "@afora/core/experimental"`
+
+What a presentation needs to know of one key. Experimental.
+
+### PresentedKeys
+
+*type* · tier: experimental · `import type { PresentedKeys } from "@afora/core/experimental"`
+
+The keys a presentation may name, by name. Experimental.
+
+### PresentedKind
+
+*type* · tier: experimental · `import type { PresentedKind } from "@afora/core/experimental"`
+
+What is presented. Experimental.
+
 ### PublishedDelivery
 
 *interface* · tier: experimental · `import type { PublishedDelivery } from "@afora/core/experimental"`
@@ -8742,12 +8813,6 @@ The option `attempts` of `login`, `emailLinkStart` and `passwordResetStart`: how
 may make in a window of time, before a 429 (`UseCaseLimitReached`).
 Experimental: it may change in any release.
 
-### StdExportOptions
-
-*interface* · tier: experimental · `import type { StdExportOptions } from "@afora/core/experimental"`
-
-The options of `export`: those of `list` that say what it matches, and the file.
-
 ### StdFormulaContext
 
 *type* · tier: experimental · `import type { StdFormulaContext } from "@afora/core/experimental"`
@@ -8767,13 +8832,6 @@ The standard formulas, which `formulas` of `entityOf` picks from, as
 
 The standard formulas, by name: a written interface, so that one costs a
 type check only when it is used.
-
-### StdImportOptions
-
-*type* · tier: experimental · `import type { StdImportOptions } from "@afora/core/experimental"`
-
-The options of `import` and of `importRun`, which takes the same ones: the
-file, and those of `create` that each row is created by.
 
 ### StdOAuthProvider
 
@@ -8971,18 +9029,6 @@ until then, keep `Delivery`. Register it in the
 place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
 `entities: { Delivery: TracedDelivery }`.
 
-### TransferIssue
-
-*interface* · tier: experimental · `import type { TransferIssue } from "@afora/core/experimental"`
-
-A row of the file that was refused.
-
-### TransferStorage
-
-*interface* · tier: experimental · `import type { TransferStorage } from "@afora/core/experimental"`
-
-What the option `storage` needs of a service, as `Storage` of `@afora/storage` has.
-
 ### UseCaseLimit
 
 *interface* · tier: experimental · `import type { UseCaseLimit } from "@afora/core/experimental"`
@@ -9002,6 +9048,12 @@ claims, a key of the context or a key of the input.
 *interface* · tier: experimental · `import type { UseCaseOriginInfo } from "@afora/core/experimental"`
 
 Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives it.
+
+### UseCasePresentation
+
+*interface* · tier: experimental · `import type { UseCasePresentation } from "@afora/core/experimental"`
+
+How the input of a use case is shown.
 
 ### ValueMask
 
@@ -9180,6 +9232,12 @@ same class.
 
 Throws {@link InvalidApplicationDeclaration }, naming the use case and the
 keys that differ.
+
+### declaredPresentationOf
+
+*function* · tier: experimental · `import { declaredPresentationOf } from "@afora/core/experimental"`
+
+The presentation `target`, or a class it extends, was declared with.
 
 ### deliveriesOf
 
@@ -9402,6 +9460,13 @@ A dependency on the job `name` of the application, which runs `useCase`:
 transaction of the call when it has one. `applicationOf` refuses a name
 that is not in its `jobs`, or a job that runs another use case.
 
+### joinedPresentedKeys
+
+*function* · tier: experimental · `import { joinedPresentedKeys } from "@afora/core/experimental"`
+
+The keys of `first` and `then`, those of two variants: a key of both is
+sensitive when either is, and so is each key below it. Experimental.
+
 ### keepsFormulaOptions
 
 *function* · tier: experimental · `import { keepsFormulaOptions } from "@afora/core/experimental"`
@@ -9516,6 +9581,55 @@ over the one its formula gives the operation it is made as. One declaration
 for all of them that differs from that of a formula is refused, and so are
 two formulas that differ, over an operation or a use case made as it, since
 either could let in who the other does not.
+
+### presentationIssuesOf
+
+*function* · tier: experimental · `import { presentationIssuesOf } from "@afora/core/experimental"`
+
+The problems of `presentation` over `keys`. `filterable` says whether a
+repository can filter by a key; a filter is one value of a key of the
+entity either way. Experimental.
+
+### presentationOf
+
+*function* · tier: experimental · `import { presentationOf } from "@afora/core/experimental"`
+
+How `target` (an entity, a blueprint, a use case or a contract) is shown:
+what it declares over the defaults every interface gets the same way. No
+sensitive key is in it.
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+import { presentationOf } from "@afora/core/experimental";
+
+class Order extends entityOf(
+	blueprintOf((ctx) => ({ number: ctx.integer, note: ctx.string })),
+	{ name: "Order" },
+) {}
+
+presentationOf(Order).label; // { one: "order", many: "orders" }
+presentationOf(Order).columns; // ["number", "note"]
+```
+
+### presented
+
+*function* · tier: experimental · `import { presented } from "@afora/core/experimental"`
+
+Keeps `presentation` as that of `target`, once it names only keys there are.
+For what takes no `presentation` option: a blueprint, a standard use case, a
+contract. A standard use case takes `label` alone, as in `afora.json`: its
+input is what its factory makes. It changes nothing of how `target` parses
+or runs.
+
+**Throws** `InvalidRecordDeclaration`, or `InvalidUseCaseDeclaration` for a use case, naming each problem.
+
+### presentedKeysOf
+
+*function* · tier: experimental · `import { presentedKeysOf } from "@afora/core/experimental"`
+
+The keys of `properties`; those of `sensitive` are masked whatever their property says.
 
 ### queueBackendOf
 
