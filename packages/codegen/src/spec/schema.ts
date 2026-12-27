@@ -922,6 +922,41 @@ const FormulaEntry = Type.Union([
 	),
 ]);
 
+/** `$defs.Presentation`: `validateSpec` checks what is in it. */
+const Text = Type.Unknown();
+const Keys = Type.Array(Type.String());
+const presentationDefinition = Type.Object(
+	{
+		label: Type.Optional(Text),
+		title: Type.Optional(Text),
+		columns: Type.Optional(Keys),
+		search: Type.Optional(Keys),
+		filters: Type.Optional(Keys),
+		order: Type.Optional(Keys),
+		fields: Type.Optional(
+			Type.Record(
+				Type.String(),
+				Type.Object(
+					{ label: Type.Optional(Text), values: Type.Optional(Text) },
+					{ additionalProperties: false },
+				),
+			),
+		),
+	},
+	{
+		additionalProperties: false,
+		description:
+			'For interfaces only, plain text. A text, or one by language; title: "Order #{number}". Experimental.',
+	},
+);
+
+const Presentation = Type.Optional(Type.Ref("#/$defs/Presentation"));
+
+const BlueprintDeclaration = Type.Object(
+	{ fields: FieldsOf, presentation: Presentation },
+	{ additionalProperties: false },
+);
+
 const RecordDeclaration = Type.Object(
 	{
 		fields: Fields,
@@ -1006,6 +1041,7 @@ const RecordDeclaration = Type.Object(
 				"Entities only: the names the entity had before; app.migrate moves their rows and start({ lock }) accepts the rename.",
 			),
 		),
+		presentation: Presentation,
 		implementation: Type.Optional(
 			Type.Object(
 				{ import: ImportRef.properties.import },
@@ -1989,6 +2025,7 @@ const GenericUseCaseDeclaration = Type.Object(
 		idempotent: Type.Optional(UseCaseIdempotent),
 		limits: Type.Optional(UseCaseLimits),
 		live: Type.Optional(UseCaseLive),
+		presentation: Presentation,
 	},
 	{
 		additionalProperties: false,
@@ -2007,6 +2044,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 		idempotent: Type.Optional(UseCaseIdempotent),
 		limits: Type.Optional(UseCaseLimits),
 		live: Type.Optional(UseCaseLive),
+		presentation: Presentation,
 		versioned: Type.Optional(
 			Type.Boolean({
 				default: false,
@@ -2300,10 +2338,7 @@ export const specSchema = Type.Object(
 			Names(Property, "Custom properties, by PascalCase name."),
 		),
 		blueprints: Type.Optional(
-			Names(
-				Type.Object({ fields: Fields }, { additionalProperties: false }),
-				"Object shapes without identity, by name.",
-			),
+			Names(BlueprintDeclaration, "Object shapes without identity, by name."),
 		),
 		records: Type.Optional(
 			Names(RecordDeclaration, "Value objects (records), by name."),
@@ -2350,6 +2385,7 @@ export const specSchema = Type.Object(
 			StepExpression: stepExpressionDefinition,
 			StepCatch: stepCatchDefinition,
 			StepRetry: stepRetryDefinition,
+			Presentation: presentationDefinition,
 		},
 	},
 );
@@ -2357,7 +2393,7 @@ export const specSchema = Type.Object(
 /** The schema of one declaration, by kind (as `afora_spec_upsert` takes it). */
 export const declarationSchemas = {
 	property: Property,
-	blueprint: Type.Object({ fields: Fields }, { additionalProperties: false }),
+	blueprint: BlueprintDeclaration,
 	record: RecordDeclaration,
 	entity: RecordDeclaration,
 	view: View,

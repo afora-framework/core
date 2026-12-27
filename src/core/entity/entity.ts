@@ -19,6 +19,7 @@ import type {
 	FormulaEntity,
 	FormulaEntry,
 } from "../formula/types/formula.interface";
+import { presented } from "../presentation/presentation";
 import { isProperty } from "../property/is-property";
 import { markSensitiveKeys } from "../record/mask";
 import { isRecordName } from "../record/name";
@@ -277,6 +278,9 @@ export function entityBuilderOf<
 			onDelete: options.onDelete,
 			emits: options.emits,
 		});
+		if (options.presentation !== undefined) {
+			presented(DeclaredEntity, options.presentation);
+		}
 		const identityKeys = identityKeysOf(DeclaredEntity);
 		const plan =
 			formulas.length === 0
@@ -452,6 +456,7 @@ function withoutStorage(
 		previousNames: _previousNames,
 		encrypted: _encrypted,
 		acceptPlain: _acceptPlain,
+		presentation: _presentation,
 		...rest
 	} = options;
 	return rest;
