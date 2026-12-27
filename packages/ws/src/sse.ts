@@ -26,6 +26,7 @@ import {
 	liveProblem,
 	liveQueriesOf,
 	topicsFor,
+	within,
 } from "./live";
 import type { WsValues } from "./sink";
 import { after, MAX_TIMER_MS } from "./timer";
@@ -202,6 +203,9 @@ function validate(options: SseOptions): string | undefined {
 	return undefined;
 }
 
+/** An `authorize` that takes longer has failed. */
+const ANSWER_MS = 30_000;
+
 const encoder = new TextEncoder();
 
 /** An event, written once for every stream that is sent it. */
@@ -297,7 +301,6 @@ function queueOf({ maxBytes, keepAliveMs, released }: QueueSettings) {
 		if (waiting.length === 0) push(encoder.encode(eventStreamComment()));
 		stopTicking = after(keepAliveMs, tick);
 	};
-	stopTicking = after(keepAliveMs, tick);
 
 	const stream = new ReadableStream<Uint8Array>(
 		{
@@ -332,6 +335,10 @@ function queueOf({ maxBytes, keepAliveMs, released }: QueueSettings) {
 		push,
 		end,
 		release,
+		/** The stream is given to its reader, who is kept awake and must keep up. */
+		start() {
+			if (!over) stopTicking = after(keepAliveMs, tick);
+		},
 		get over() {
 			return over;
 		},
@@ -452,8 +459,9 @@ function streamOf(
 		values: WsValues,
 		{ principal }: StreamCaller,
 	): Promise<string | undefined> => {
-		const allowed = await Promise.all(
-			topics.map((topic) => mayFollow(topic, values, principal)),
+		const allowed = await within(
+			ANSWER_MS,
+			Promise.all(topics.map((topic) => mayFollow(topic, values, principal))),
 		);
 		return topics.find((_, index) => allowed[index] !== true);
 	};
@@ -479,6 +487,7 @@ function streamOf(
 			});
 		}
 
+		const over = new AbortController();
 		let stopExpiry = () => {};
 		let stopChecks = () => {};
 		const followed: Awaited<ReturnType<NonNullable<typeof followQuery>>>[] = [];
@@ -486,6 +495,7 @@ function streamOf(
 			maxBytes: limits.maxQueueBytes,
 			keepAliveMs: limits.keepAliveSeconds * 1000,
 			released: () => {
+				over.abort();
 				stopExpiry();
 				stopChecks();
 				for (const topic of topics) hub.unsubscribe(topic, socket);
@@ -549,6 +559,8 @@ function streamOf(
 				else held.push(event);
 			},
 		};
+		request.signal?.addEventListener("abort", body.release);
+		if (request.signal?.aborted) body.release();
 		try {
 			expireIn(caller.expiresIn);
 			checkLater();
@@ -574,6 +586,7 @@ function streamOf(
 					operation,
 					topics: of,
 					read,
+					signal: over.signal,
 					told: async () => {
 						const now = await request.again();
 						return isTold(operation, of, (topic) =>
@@ -635,6 +648,7 @@ function streamOf(
 			// Who comes back reads again: nobody knows what they missed.
 			if (from) for (const { text } of queries) changed(text);
 			for (const query of followed) query.start();
+			body.start();
 			return body.stream;
 		} catch (error) {
 			body.release();

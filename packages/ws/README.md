@@ -289,7 +289,6 @@ export function bunRedis(url: string): RedisHubClient & { close(): void } {
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `client`          | The two functions above.                                                                                                                                     |
 | `channel`         | The channel the processes share, `"afora:hub"` by default. Applications, or environments, on one Redis need one each.                                        |
-| `live`            | `true`, or `{ "everyMs"?, "maxReads"? }`: also follows [live queries](#live-queries). Needs a session with a hub.                                     |
 | `maxMessageBytes` | The largest message sent to or read from the channel, in bytes. 1 MiB by default.                                                                            |
 | `checkMs`         | How often the hub checks that it hears the channel, by a message to itself. 5000 by default.                                                                 |
 | `onError`         | Told of each `HubSubscriptionLost` and `InvalidHubMessage`, which no caller sees. Give it your log: a client written wrong shows here as a subscription lost. |
@@ -435,7 +434,7 @@ hubContract(
 `@afora/ws/client` has the two links for the option `live` of `clientOf`, and imports nothing a browser lacks:
 
 - **`eventStreamLink({ path, idleMs?, retryMs? })`** follows each query over a stream of its own, asked for with the transport of the client, headers included. A stream that says nothing for `idleMs` (45,000) is taken for lost: keep it above `keepAliveSeconds`.
-- **`webSocketLink({ connect, retryMs? })`** follows each query over a socket that `connect()` opens, a `WebSocket` or anything with its `send`, `close` and `addEventListener`.
+- **`webSocketLink({ connect, idleMs?, retryMs? })`** follows each query over a socket that `connect()` opens, a `WebSocket` or anything with its `send`, `close` and `addEventListener`. A socket that says nothing for `idleMs` (45,000) is taken for lost; halfway, the link asks the server for a sign of life. A query whose socket never opened rejects.
 
 Without them, `GET {path}?live=ListTasks:{"status":"open"}` (encoded) follows a query over a stream, once for each `live`. An event `live`, with `data: {"live": …}` as it was asked, says that its answer changed, and one comes for each query after a reconnection. The stream ends with the reason `failed` when a query cannot be read several times in a row. Over a socket, see the [protocol](#protocol): a session follows at most 100.
 
@@ -448,6 +447,7 @@ All options are JSON, so the stage can live in an `afora.json` (`{ "sink": "webs
 | `include`         | Operation ids to serve (`"Posts.create"`); every operation when omitted. An id that is not an operation throws `InvalidOutputStage` on build.         |
 | `context`         | `{ [contextKey]: valueName }`: the context of an operation from the `values` of the session (headers of the upgrade, a token).                        |
 | `subscriptions`   | `{ topics: ["posts", "posts/*"] }`: the topics a session may subscribe to; `*` is one segment between `/`. Without it, every subscription is refused. |
+| `live`            | `true`, or `{ "everyMs"?, "maxReads"? }`: also follows [live queries](#live-queries). Needs a session with a hub.                                   |
 | `maxMessageBytes` | The largest message read, in bytes. 1 MiB by default.                                                                                                 |
 | `debug`           | `true` adds the `trace` to problems and the real `detail` to 5xx ones. Off by default.                                                                |
 

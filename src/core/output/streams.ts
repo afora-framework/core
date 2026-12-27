@@ -158,6 +158,7 @@ export function compileStreams(
 						return one === undefined ? [] : [one];
 					},
 					caller: await callerFor(request),
+					signal: given.signal,
 					again: () => callerFor(request),
 					operation: (name) => called(request, name),
 				};

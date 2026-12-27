@@ -16,7 +16,7 @@ export type LiveOptions = {
 };
 
 const DEFAULTS = { everyMs: 1000, maxReads: 10 } as const;
-/** A read that takes longer is a failed one, and lets another start. */
+/** What the application takes longer to answer has failed. A read keeps its place until it settles. */
 const READ_TIMEOUT_MS = 30_000;
 /** The failed reads in a row that end a followed query: the client follows it again. */
 const MAX_FAILURES = 5;
@@ -61,6 +61,8 @@ export interface FollowedQuery {
 	 * at each check.
 	 */
 	readonly told: () => Promise<boolean>;
+	/** Aborted when the session or the stream that follows is gone. Its queries share one, and half of the places. */
+	readonly signal: AbortSignal;
 	readonly changed: () => void;
 	readonly ended: (reason: LiveEndReason) => void;
 }
@@ -73,28 +75,77 @@ async function digestOf(text: string): Promise<string> {
 	return String.fromCharCode(...new Uint8Array(bytes));
 }
 
-/** Runs at most `max` at once, the others in the order they came. */
-function gateOf(max: number) {
-	const waiting: (() => void)[] = [];
+interface Waiter {
+	readonly signal: AbortSignal;
+	readonly start: () => void;
+}
+
+const isGone = () => new Error("Whoever followed the query is gone.");
+
+/**
+ * Runs at most `max` at once, the others in the order they came. Those of one
+ * `signal` hold half of the places, and leave when it is aborted. One that
+ * takes longer than `ms` rejects, and keeps its place until it settles.
+ */
+function gateOf(max: number, ms: number) {
+	const most = Math.max(1, Math.floor(max / 2));
+	const waiting = new Set<Waiter>();
+	const held = new Map<AbortSignal, number>();
 	let running = 0;
-	return async <T>(run: () => Promise<T>): Promise<T> => {
-		if (running >= max) {
-			await new Promise<void>((resolve) => waiting.push(resolve));
-		} else running += 1;
-		try {
-			return await run();
-		} finally {
-			const next = waiting.shift();
-			// The place passes to the next one, with no moment in which it is free.
-			if (next) next();
-			else running -= 1;
+	const fits = (signal: AbortSignal) =>
+		running < max && (held.get(signal) ?? 0) < most;
+	const take = (signal: AbortSignal) => {
+		running += 1;
+		held.set(signal, (held.get(signal) ?? 0) + 1);
+	};
+	const leave = (signal: AbortSignal) => {
+		running -= 1;
+		const left = (held.get(signal) ?? 1) - 1;
+		if (left > 0) held.set(signal, left);
+		else held.delete(signal);
+		for (const waiter of waiting) {
+			if (running >= max) return;
+			if (!fits(waiter.signal)) continue;
+			waiting.delete(waiter);
+			take(waiter.signal);
+			waiter.start();
 		}
+	};
+	return async <T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> => {
+		if (signal.aborted) throw isGone();
+		if (fits(signal)) take(signal);
+		else {
+			await new Promise<void>((resolve, reject) => {
+				const gone = () => {
+					waiting.delete(waiter);
+					reject(isGone());
+				};
+				const waiter: Waiter = {
+					signal,
+					start() {
+						signal.removeEventListener("abort", gone);
+						resolve();
+					},
+				};
+				waiting.add(waiter);
+				signal.addEventListener("abort", gone, { once: true });
+			});
+		}
+		const work = (async () => run())();
+		void work.then(
+			() => leave(signal),
+			() => leave(signal),
+		);
+		return within(ms, work);
 	};
 }
 
-function within<T>(ms: number, work: Promise<T>): Promise<T> {
+/** What `work` gives, or a rejection when it takes longer than `ms`. */
+export function within<T>(ms: number, work: Promise<T>): Promise<T> {
 	return new Promise((resolve, reject) => {
-		const stop = after(ms, () => reject(new Error("The read took too long.")));
+		const stop = after(ms, () =>
+			reject(new Error("The application took too long to answer.")),
+		);
 		work.then(resolve, reject).finally(stop);
 	});
 }
@@ -109,21 +160,31 @@ export function liveQueriesOf(
 	{
 		checkMs,
 		statuses,
+		timeoutMs = READ_TIMEOUT_MS,
 	}: {
 		/** How often each query is read with no event, so that lost access is noticed. */
 		readonly checkMs: number;
 		readonly statuses: Parameters<typeof statusOf>[2];
+		readonly timeoutMs?: number;
 	},
 ) {
 	const { everyMs, maxReads } = {
 		...DEFAULTS,
 		...(live === true ? {} : live),
 	};
-	const gate = gateOf(maxReads);
+	const gate = gateOf(maxReads, timeoutMs);
 
 	return async (
 		hub: WsHub,
-		{ operation, topics, read, told: mayBeTold, changed, ended }: FollowedQuery,
+		{
+			operation,
+			topics,
+			read,
+			told: mayBeTold,
+			signal,
+			changed,
+			ended,
+		}: FollowedQuery,
 	): Promise<{ readonly start: () => void; readonly stop: () => void }> => {
 		let over = false;
 		let started = false;
@@ -141,23 +202,24 @@ export function liveQueriesOf(
 		let stopChecks = () => {};
 
 		/** The digest of the answer: a value, or an error a call answers with. */
-		const answer = () =>
-			gate(async () => {
-				// It may have ended while others were read.
-				if (over) return digest;
-				try {
-					const value = await within(READ_TIMEOUT_MS, read(started));
-					return await digestOf(JSON.stringify(value) ?? "null");
-				} catch (error) {
-					if (isLost(error)) throw error;
-					const status = statusOf(error, operation, statuses);
-					// "Not found" is an answer, once there was one.
-					if (started && status < 500 && ![408, 429].includes(status)) {
-						return `${status} ${(error as { readonly name?: string }).name}`;
-					}
-					throw error;
+		const answer = async () => {
+			try {
+				const text = await gate(signal, async () => {
+					// It may have ended while others were read.
+					if (over) throw isGone();
+					return JSON.stringify(await read(started)) ?? "null";
+				});
+				return await digestOf(text);
+			} catch (error) {
+				if (isLost(error)) throw error;
+				const status = statusOf(error, operation, statuses);
+				// "Not found" is an answer, once there was one.
+				if (started && status < 500 && ![408, 429].includes(status)) {
+					return `${status} ${(error as { readonly name?: string }).name}`;
 				}
-			});
+				throw error;
+			}
+		};
 
 		/** Whether `error` says the caller may not call: by what it is, as the output may give it any status. */
 		const isLost = (error: unknown) =>
@@ -168,6 +230,7 @@ export function liveQueriesOf(
 		const stop = () => {
 			if (over) return;
 			over = true;
+			signal.removeEventListener("abort", stop);
 			stopTimer();
 			stopChecks();
 			for (const topic of topics) hub.unsubscribe(topic, socket);
@@ -188,7 +251,7 @@ export function liveQueriesOf(
 			try {
 				if (event && told) changed();
 				if (reads) {
-					if (checked) told = await mayBeTold();
+					if (checked) told = await within(timeoutMs, mayBeTold());
 					const now = await answer();
 					if (over) return;
 					const differs = now !== digest;
@@ -230,12 +293,14 @@ export function liveQueriesOf(
 				wake();
 			},
 		};
+		if (signal.aborted) throw isGone();
+		signal.addEventListener("abort", stop);
 		// Followed before it is read: an event between the two is not lost.
 		for (const topic of topics) hub.subscribe(topic, socket);
 		try {
 			// What another process publishes before the hub hears it is found by a check.
 			await hears(hub);
-			told = await mayBeTold();
+			told = await within(timeoutMs, mayBeTold());
 			digest = await answer();
 		} catch (error) {
 			stop();
@@ -265,7 +330,7 @@ export async function topicsFor(
 	try {
 		return liveTopicsOf(operation, input);
 	} catch (error) {
-		await read();
+		await within(READ_TIMEOUT_MS, read());
 		throw error;
 	}
 }

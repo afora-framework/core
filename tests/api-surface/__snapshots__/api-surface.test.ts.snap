@@ -1792,7 +1792,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown, options?: { readonly again?: boolean; }): Promise<unknown>; }",
   ],
   "(internal) StreamRequest": [
-    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",
+    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; readonly signal?: AbortSignal | undefined; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",
   ],
   "(internal) SubscriptionDescription": [
     "export interface SubscriptionDescription extends SubscriptionSettings { readonly from: string; readonly origin?: FormulaOrigin; }",
@@ -5649,7 +5649,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown, options?: { readonly again?: boolean; }): Promise<unknown>; }",
   ],
   "(internal) StreamRequest": [
-    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",
+    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; readonly signal?: AbortSignal | undefined; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",
   ],
   "(internal) StringConstraints": [
     "export interface StringConstraints { readonly min?: number; readonly max?: number; readonly pattern?: string | RegExp; }",
@@ -5796,7 +5796,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "HttpRequest": [
-    "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; queryAll?(name: string): readonly string[]; readonly method?: string; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly native?: unknown; }",
+    "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; queryAll?(name: string): readonly string[]; readonly method?: string; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly signal?: AbortSignal | undefined; readonly native?: unknown; }",
   ],
   "HttpResult": [
     "export interface HttpResult { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly cookies: readonly string[]; readonly body: string | null; readonly stream?: ReadableStream<Uint8Array>; }",
@@ -8026,7 +8026,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown, options?: { readonly again?: boolean; }): Promise<unknown>; }",
   ],
   "StreamRequest": [
-    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",
+    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; readonly signal?: AbortSignal | undefined; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",
   ],
   "SubscriptionDescription": [
     "export interface SubscriptionDescription extends SubscriptionSettings { readonly from: string; readonly origin?: FormulaOrigin; }",
@@ -10063,7 +10063,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface StreamOperation { readonly operation: OperationDescriptor; read(input: unknown, options?: { readonly again?: boolean; }): Promise<unknown>; }",
   ],
   "(internal) StreamRequest": [
-    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",
+    "export interface StreamRequest { header(name: string): string | undefined; query(name: string): readonly string[]; readonly caller: StreamCaller; readonly signal?: AbortSignal | undefined; again(): Promise<StreamCaller>; operation(name: string): StreamOperation | undefined; }",
   ],
   "(internal) StringConstraints": [
     "export interface StringConstraints { readonly min?: number; readonly max?: number; readonly pattern?: string | RegExp; }",
