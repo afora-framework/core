@@ -30,6 +30,7 @@ async function sideOf(project: Project, path?: string) {
 		project,
 		value,
 		file,
+		{ lock: false },
 	);
 	if (issues.length > 0) return { issues };
 	// One it extends is told by the references that lead to it.
@@ -84,7 +85,7 @@ export const aforaDiffTool: ToolDefinition = {
 						: `There is no file ${after}.`,
 				);
 			}
-			next = { side: { value: await extractFromApp(project.root, app) } };
+			next = { side: { value: await extractFromApp(project, app) } };
 		}
 		if (next.issues) {
 			return {

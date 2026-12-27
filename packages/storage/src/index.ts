@@ -30,13 +30,18 @@ export {
 	getOrThrow,
 	isMediaType,
 	MAX_EXPIRES_IN,
+	MAX_UPLOAD_EXPIRES_IN,
 	storageOf,
 } from "./storage";
 export type {
+	ObjectStat,
 	PutOptions,
+	SignedUpload,
 	StorageBackend,
 	StorageService,
+	StorageWithUploads,
 	StoredObject,
+	UploadUrlOptions,
 	UrlOptions,
 } from "./types";
 

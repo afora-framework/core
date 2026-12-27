@@ -1,3 +1,4 @@
+import { appendOnlyRefusal, isAppendOnly } from "../audit/append-only";
 import { fieldOf } from "../blueprint/callable";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
@@ -18,6 +19,7 @@ import {
 	queueAwaited,
 	storeEntityVersion,
 } from "../entity/abstract-entity";
+import { isEncryptedKey } from "../entity/encrypted";
 import { isEntityClass } from "../entity/entity";
 import { enqueueLifecycle, moveEntityEvents } from "../entity/event";
 import {
@@ -67,6 +69,7 @@ import {
 } from "./conditions";
 import { assertVersion, ShowsCurrent } from "./current";
 import { decodeCursor, encodeCursor } from "./cursor";
+import { assertNotEncrypted, encrypts } from "./encrypted";
 import {
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryEntity,
@@ -108,6 +111,12 @@ import {
 	relationsOf,
 	resolveReferences,
 } from "./references";
+import {
+	askedWordsOf,
+	checkSearchIndex,
+	excerptsOf,
+	searchIndexOf,
+} from "./search";
 import {
 	actionGetters,
 	assertScopes,
@@ -248,6 +257,16 @@ export interface RepositorySettings<
 	 * `RepositoryScopeRequired`. Needs a provider with `capabilities.scopes`.
 	 */
 	readonly scope?: Scope & { readonly key: EntityKeyOf<Entity> };
+	/**
+	 * Whether each of its writes leaves an entry in the audit log of the
+	 * application (`applicationOf({ audit: { repository } })`): who changed
+	 * what, when, and the values before and after, without those that are
+	 * sensitive. Off by default. Without an application to keep the entries,
+	 * its writes throw `AuditLogRequired`.
+	 *
+	 * @experimental
+	 */
+	readonly audit?: boolean;
 }
 
 /**
@@ -315,9 +334,11 @@ export abstract class AbstractRepository<
 	/** How it reads and writes. */
 	protected get provider(): IRepositoryProvider<Environment> {
 		const state = stateOf(this);
-		// That of a scoped repository only reaches the rows of the call's tenant.
+		// That of a scoped repository only reaches the rows of the call's tenant,
+		// that of encrypted keys seals them over the provider of the call, and an
+		// audited one stores what each write did.
 		return (
-			state.scope === undefined
+			state.scope === undefined && state.audit === undefined && !encrypts(state)
 				? state.provider
 				: callProviderOf(state, executionScopeOf(this))
 		) as IRepositoryProvider<Environment>;
@@ -1370,7 +1391,9 @@ export function incrementSchemaOf(
 	const properties = entity.blueprint.properties as Readonly<
 		Record<string, BlueprintField | undefined>
 	>;
-	return change.includes(key) ? numberSchemaOf(properties[key]) : undefined;
+	return change.includes(key) && !isEncryptedKey(entity, key)
+		? numberSchemaOf(properties[key])
+		: undefined;
 }
 
 /** How `incrementMany` checks what it adds to `key`, a key `increment` takes, or why it cannot take it. */
@@ -1433,6 +1456,13 @@ function deltasOf(
 				code: "undeclared_key",
 				path: [key],
 				message: `"${key}" holds the tenant of ${recordNameOf(context.entity)} and never changes.`,
+				source,
+			});
+		} else if (isEncryptedKey(context.entity, key)) {
+			issues.push({
+				code: "undeclared_key",
+				path: [key],
+				message: `"${key}" is encrypted and cannot be incremented.`,
 				source,
 			});
 		} else if (schema === undefined) {
@@ -1795,7 +1825,7 @@ function viewOf(
 		// That of a scoped repository comes from the scope, with its tenant.
 		if (state.scope === undefined) {
 			Object.defineProperty(view, "provider", {
-				value: scopedProvider(scope, state.provider),
+				value: callProviderOf(state, scope),
 			});
 		}
 	}
@@ -2057,6 +2087,75 @@ const aggregate = action(async (self, options: unknown) => {
 	);
 });
 
+/** Throws `InvalidRepositoryDeclaration` when the provider does not search words, which may only be known once an application starts. */
+function assertSearching(name: string, provider: IRepositoryProvider): void {
+	if (provider.capabilities?.search === true) return;
+	invalid(
+		name,
+		'An index with "search" needs a provider that searches words (capabilities.search): Postgres, SQLite and the memory have it, and DynamoDB does not.',
+	);
+}
+
+/** The options of the query of `search`. */
+const SEARCH_OPTIONS = [
+	"where",
+	"limit",
+	"offset",
+	"withDeleted",
+	"withExpired",
+];
+
+const search = action(async (self, text: unknown, given: unknown = {}) => {
+	const { provider, context } = self;
+	const { name } = context;
+	assertSearching(name, provider);
+	const words = askedWordsOf(name, text);
+	const { excerpts = false, ...query } = (
+		isPlainObject(given) ? given : { excerpts: given }
+	) as { readonly excerpts?: unknown };
+	if (typeof excerpts !== "boolean") {
+		throw new InvalidRepositoryQuery({
+			source: name,
+			details: {
+				reason: isPlainObject(given)
+					? "Expected excerpts to be boolean."
+					: "Expected a query object.",
+			},
+		});
+	}
+	// Its order is its own: `queryOf` takes the options `findPage` does.
+	const other = Object.keys(query).find((key) => !SEARCH_OPTIONS.includes(key));
+	if (other !== undefined) {
+		throw new InvalidRepositoryQuery({
+			source: name,
+			details: { reason: `Unknown query option "${other}" of a search.` },
+		});
+	}
+	const { limit = 20, offset = 0, ...prepared } = queryOf(self, query);
+	const where = parseWhere(context.entity, prepared.where);
+	assertOperators(name, provider, where);
+	assertSearchable(name, stateOf(self).text, where);
+	if (words.length === 0 || matchesNothing(where)) {
+		return { items: [], total: 0, limit, offset, excerpts: [] };
+	}
+	const { index, ...searched } = searchIndexOf(context.indexes) as NonNullable<
+		ReturnType<typeof searchIndexOf>
+	>;
+	const asked = { ...prepared, index, search: { ...searched, words } };
+	const [rows, total] = await Promise.all([
+		provider.findMany(context, { ...asked, limit, offset }),
+		provider.count(context, asked),
+	]);
+	const items = await self.hydrateMany(rows);
+	return {
+		items,
+		total,
+		limit,
+		offset,
+		excerpts: excerpts ? excerptsOf(items, asked.search) : [],
+	};
+});
+
 /** The provider methods each action calls. */
 const NEEDS: Readonly<Record<string, readonly (keyof IRepositoryProvider)[]>> =
 	{
@@ -2068,6 +2167,7 @@ const NEEDS: Readonly<Record<string, readonly (keyof IRepositoryProvider)[]>> =
 		restore: ["findOne", "update"],
 		count: ["count"],
 		aggregate: ["aggregate"],
+		search: ["findMany", "count"],
 		findMany: ["findMany"],
 		exists: ["findOne"],
 		findPage: ["findMany", "count"],
@@ -2187,18 +2287,40 @@ function indexesOf(
 			value === null ||
 			Array.isArray(value) ||
 			Object.keys(value).some(
-				(key) => key !== "where" && key !== "orderBy" && key !== "startsWith",
+				(key) =>
+					!["where", "orderBy", "startsWith", "search", "language"].includes(
+						key,
+					),
 			) ||
 			!Array.isArray(value.where) ||
 			(value.where.length === 0 &&
 				value.orderBy === undefined &&
-				value.startsWith === undefined) ||
+				value.startsWith === undefined &&
+				value.search === undefined) ||
+			(value.language !== undefined && value.search === undefined) ||
 			(value.orderBy !== undefined && value.startsWith !== undefined)
 		) {
 			invalid(
 				name,
-				`Expected the index "${index}" to be { where: [keys], orderBy?: key } or { where: [keys], startsWith: key }.`,
+				`Expected the index "${index}" to be { where: [keys], orderBy?: key } or { where: [keys], startsWith: key }, or { where: [], search: [keys], language? }.`,
 			);
+		}
+		const searched =
+			value.search === undefined
+				? undefined
+				: checkSearchIndex(entity, value, (reason) =>
+						invalid(name, `The index "${index}" ${reason}.`),
+					);
+		if (searched !== undefined) {
+			const other = searchIndexOf(indexes)?.index;
+			if (other !== undefined) {
+				invalid(
+					name,
+					`The indexes "${other}" and "${index}" both have search, and a repository has one at most: put their keys in one.`,
+				);
+			}
+			indexes[index] = Object.freeze({ where: Object.freeze([]), ...searched });
+			continue;
 		}
 		const where = (value.where as unknown[]).map((key) => keyOf(index, key));
 		if (new Set(where).size !== where.length) {
@@ -2570,6 +2692,13 @@ export function repositoryOf<
 			);
 		}
 	}
+	const isBound =
+		settings.provider !== undefined &&
+		(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot";
+	const searched = searchIndexOf(indexes);
+	if (searched !== undefined && isBound) {
+		assertSearching(name, provider);
+	}
 	const scope = scopeOf(name, entity, settings.scope);
 	checkRepositoryRequirements(
 		name,
@@ -2583,6 +2712,26 @@ export function repositoryOf<
 	) {
 		assertScopes(name, provider);
 	}
+	assertNotEncrypted(name, entity, {
+		actions,
+		indexes,
+		text,
+		parents,
+		scope: scope?.key,
+	});
+	const { audit: isAudited = false } = settings;
+	if (typeof isAudited !== "boolean") {
+		invalid(name, "Expected audit to be a boolean.");
+	}
+	const isLog = isAppendOnly(entity);
+	const refusal = isLog
+		? appendOnlyRefusal(recordNameOf(entity), {
+				actions,
+				audit: isAudited,
+				hasParents: Object.keys(parents).length > 0,
+			})
+		: undefined;
+	if (refusal !== undefined) invalid(name, refusal);
 	const unique = entity[EntityUniqueKeys];
 	for (const [key, { per }] of Object.entries(sequencesOf(entity) ?? {})) {
 		if (unique.includes(key) && per !== undefined && per !== scope?.key) {
@@ -2607,6 +2756,7 @@ export function repositoryOf<
 	methods.set("restore", ["restore", restore]);
 	methods.set("count", ["count", count]);
 	methods.set("aggregate", ["aggregate", aggregate]);
+	methods.set("search", ["search", search]);
 	methods.set("findMany", ["findMany", findMany]);
 	methods.set("exists", ["exists", exists]);
 	methods.set("findPage", ["findPage", findPage]);
@@ -2661,6 +2811,12 @@ export function repositoryOf<
 			(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
 		) {
 			assertAggregating(name, provider);
+		}
+		if (kind === "search" && searched === undefined) {
+			invalid(
+				name,
+				'"search" needs an index with search: { where: [], search: [keys] }, which the formula searchable gives.',
+			);
 		}
 		if (isManyAction(kind)) {
 			const refusal = manyRefusalOf(entity, kind);
@@ -2725,6 +2881,7 @@ export function repositoryOf<
 		text,
 		scans,
 		scope,
+		audit: isLog ? "log" : isAudited ? "writes" : undefined,
 	};
 	states.set(DeclaredRepository, state);
 	const repository = frozenRepository(new DeclaredRepository());

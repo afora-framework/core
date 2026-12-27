@@ -356,14 +356,17 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 | [`@afora/fastify`](packages/fastify/README.md)             | The same on Fastify.                                              |
 | [`@afora/express`](packages/express/README.md)             | The same on Express 5.                                            |
 | [`@afora/elysia`](packages/elysia/README.md)               | The same on Elysia.                                               |
-| [`@afora/ws`](packages/ws/README.md)                       | Operations and domain events over WebSocket.                      |
+| [`@afora/ws`](packages/ws/README.md)                       | Operations over WebSocket, and events, live queries and rooms.    |
 | [`@afora/drizzle`](packages/drizzle/README.md)             | Repositories on Drizzle ORM (SQLite and Postgres).                |
 | [`@afora/dynamodb`](packages/dynamodb/README.md)           | Repositories on one DynamoDB table.                               |
 | [`@afora/otel`](packages/otel/README.md)                   | OpenTelemetry spans per command, use case and repository call.    |
 | [`@afora/mvc`](packages/mvc/README.md)                     | Use-case contracts bound to views, with typed call states.        |
 | [`@afora/payments`](packages/payments/README.md)           | Payments over any gateway, card and Pix, with a test kit.         |
+| [`@afora/store`](packages/store/README.md)                 | Stock, carts and paid orders as formulas (experimental).          |
 | [`@afora/mail`](packages/mail/README.md)                   | Sends mail in memory or over SMTP, with a test kit.               |
 | [`@afora/storage`](packages/storage/README.md)             | File storage in memory, on a disk or on S3, with a test kit.      |
+| [`@afora/sqs`](packages/sqs/README.md)                     | Runs jobs on Amazon SQS, with no AWS SDK (experimental).          |
+| [`@afora/cache`](packages/cache/README.md)                 | A cache in memory or on Redis, with a test kit (experimental).    |
 | [`@afora/lambda`](packages/lambda/README.md)               | Runs the application on AWS Lambda (experimental).                |
 
 ## Performance

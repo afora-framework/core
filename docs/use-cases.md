@@ -121,7 +121,7 @@ With a declared `context`, the second constructor argument is required by type a
 
 A child called through a dependency function receives its parent's context narrowed to the keys of its own `context` blueprint and validated by it. A child with no context gets none; a child that declares one under a parent without context fails with `InvalidUseCaseContext`. Overrides passed to `execute` keep the signature `(input) => response`.
 
-The class gets the frozen statics `context`, `description`, `tags`, `deprecated`, `errors`, `route` (see [Routes](#routes)) and `access` (see [Access](auth.md)), beside `useCaseName`, `blueprint`, `response` and `dependencies`. `context` is a non-optional blueprint, `tags` are distinct non-empty strings, and `errors` are distinct classes made by `exceptionOf`; anything else throws `InvalidUseCaseDeclaration`. `errors` documents what to expect and changes nothing at runtime: an exception that is not listed still propagates.
+The class gets the frozen statics `context`, `description`, `tags`, `deprecated`, `errors`, `route` (see [Routes](#routes)) and `access` (see [Access](auth.md)), beside `useCaseName`, `blueprint`, `response` and `dependencies`. `context` is a non-optional blueprint, `tags` are distinct non-empty strings, and `errors` are distinct classes made by `exceptionOf`; anything else throws `InvalidUseCaseDeclaration`. `errors` documents what to expect and changes nothing at runtime: an exception that is not listed still propagates. `live: { topics }`, of a use case that reads, names the topics after whose events a client that follows it reads it again (experimental, see [Live queries](real-time.md#8-live-queries)).
 
 ## A list as the response
 
@@ -416,6 +416,7 @@ const todos = await api.ListTodos();
 - **The version it expects.** A contract with `versioned: true` takes the version of the entity it changes, as its input `version` (which it must have) and, for the server, as `If-Match` ([The version a change expects](std-use-cases.md#the-version-a-change-expects)). It is what the served contracts say of the standard `update`, `delete` and `restore` of a versioned entity; the client sends `version` in the input.
 - **Repeating a call.** A contract with `idempotent: true` sends the header `Idempotency-Key` with each call: a new random key, or the `idempotencyKey` of the second argument, to repeat a call whose answer was lost ([Idempotency](idempotency.md)). Giving one to another contract throws `InvalidClientDeclaration`.
 - **Transports.** `fetchTransport({ baseUrl, fetch?, headers? })` sends each request with `fetch` (the global one unless given), to `baseUrl` joined with the path of the route. `headers` are sent with every request: an object, or a function called for each request, which is the place for a token that changes. Header names are compared in lower case: a header the route sets wins over the transport's, except `cookie`, where the cookies of both are sent. `handlerTransport(handler, { baseUrl?, headers? })` calls `handler.fetch(request)` in the same process, without a socket. The handler can be a Hono app, such as an output built by the `hono` sink, or anything that answers a `Request` with a `Response`. A transport is any object with `send(request)`: the request is a `TransportRequest` (`contract`, `method`, `path` with the query, `headers`, `body`, `signal`), and the answer is a `Response`; anything else is a `ContractCallFailed`.
+- **Live queries.** A contract with `live` has `api.<name>.live(input, { signal })` too, with the option `live` of `clientOf`: the answers as they change (experimental, see [Live queries](real-time.md#8-live-queries)).
 - **What it refuses.** A contract without a `route` or without a `path` cannot be called: the default path of a sink names the command, which a contract does not know. The types refuse it, and at run time `clientOf` throws `InvalidClientDeclaration`. An input that holds a file (`fileOf`) is not sent by `clientOf` yet, since it only sends JSON.
 
 To show the state of each call in a view (`pending`, the response, the error), [`@afora/mvc`](views.md) builds a controller over this client.
@@ -426,7 +427,7 @@ To show the state of each call in a view (`pending`, the response, the error), [
 
 ## Services
 
-What is not a repository, an environment or another use case (a cache, a file storage, a client of another API, the `waitUntil` of a Worker) is a service: a name and the type of its value, made by `serviceOf`. A use case declares it among its `dependencies`, and an application gives its value per call with `services`, by the same name:
+What is not a repository, an environment or another use case (a cache, a file storage, a client of another API, the `waitUntil` of a Worker) is a service: a name and the type of its value, made by `serviceOf`. A use case declares it among its `dependencies`, and an application gives its value per call with `services`, by the same name. (For a cache, [`@afora/cache`](cache.md) has the service `Cache` and its contract; the example below writes one by hand to show how a service is made.)
 
 ```ts
 import {
@@ -709,7 +710,7 @@ class HashOnly extends useCaseOf({
 
 | Step                                                   | Does                                                                                                                                                                               | Result (`as`) |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `{ find: "<repo>.<action>", args?, include?, lock?, as? }`       | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count`, [`aggregate`](#aggregates-in-a-step) (not `forEachPage`); with `lock: true`, on `findBy*` only, it [holds the row](repositories.md#lock-a-row); `include` loads [children](#children-with-a-find) with what it finds (experimental)                                                               | its result    |
+| `{ find: "<repo>.<action>", args?, include?, lock?, as? }`       | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count`, [`search`](#full-text-search-in-a-step), [`aggregate`](#aggregates-in-a-step) (not `forEachPage`); with `lock: true`, on `findBy*` only, it [holds the row](repositories.md#lock-a-row); `include` loads [children](#children-with-a-find) with what it finds (experimental)                                                               | its result    |
 | `{ ensure, value, other?, error, details? }`           | `ensure` is `exists`, `absent`, `true`, `false`, `equals`, `notEquals` (structural equality as in queries), `lessThan`, `atMost`, `atLeast` or `greaterThan` (order; see below), or `holds` (a [scope of the caller](#a-scope-of-the-caller)); the six comparisons require `other`, the rest refuse it; on failure throws `new error({ source, details })` | none          |
 | `{ ensure: <expression>, error, details? }`            | throws the same way unless the [expression](#expressions) is `true` (experimental)                                                                                                 | none          |
 | `{ build: Class, values, as }`                         | `new Class(values)`, a record or entity                                                                                                                                            | the instance  |
@@ -768,6 +769,21 @@ Experimental. `include` loads the children of each entity a `find` gives, or the
 - `as` is `{ entity, languages, versions }`, or a list of those for a read that gives a list (in `items` for `findPage` and `findCursor`). With `strictSteps`, TypeScript knows both.
 - The options are `where`, `orderBy`, `limit` (per entity), `count` and `by`, whose values take references. What each does, and what the provider needs, is in [Include](repositories.md#include).
 - A repository is included once in a step: for its children and their number, use two steps.
+
+#### Full-text search in a step
+
+Experimental. A `find` of [`search`](repositories.md#full-text-search) takes the text, then the query, and binds the page:
+
+<!-- docs:code skip: one step of a steps array, shown alone -->
+```ts
+{
+	find: "articles.search",
+	args: ["$input.q", { where: { section: "$input.section" }, limit: 10 }],
+	as: "page",
+},
+```
+
+Give the text a `max` of 200 in the input, so that a longer one is a 400 of its own.
 
 #### Aggregates in a step
 
@@ -1241,6 +1257,23 @@ const Generics = useCaseCatalogOf(get); // for commandBuilderOf, see Commands
 The `input` of a plan is what an input blueprint takes for the key: the key and its field, `<key>Id` and the `id` field of the related entity for a key that holds an entity, or the property a `PropertyInput` accepts (see [Properties](properties.md)), whose `convert` the plan then carries. `useCaseTargetOf(repository)`, from `@afora/core/experimental`, gives the same target outside a plugin.
 
 `plugin.make(repository, options)` gives one class per repository and options: the same call anywhere gives the same class (options are compared by value, classes among them by identity), which is what lets a command, an application and a test name the same use case. It throws `UseCaseUnavailable` (`UseCase` layer, `details: { repository, reason, missing }`) when the repository lacks an action of `requires.actions` or the entity a record plugin of `requires.plugins`, `InvalidUseCasePlugin` for what is not a repository or options that are not a plain object, and whatever `useCaseOf` throws for the compiled steps. `useCaseOriginOf(UseCase)` gives `{ plugin, repository, options }` for a class a plugin made (and for a class extending it), `undefined` otherwise.
+
+`requires` also says which keys the use case reads in the store, so that one the store cannot read is refused with `UseCaseUnavailable` when the use case is declared, and by `validateSpec` when the plugin is one of afora or of a formula (experimental):
+
+<!-- docs:code skip: one option of a plugin, shown alone -->
+```ts
+requires: {
+	actions: ["findMany"],
+	plugins: [],
+	// Matched, ordered or added to by a call: it cannot be `encrypted`.
+	reads: { repository: ["status", { option: "orderBy", or: "createdAt" }] },
+	// Copied to another key or another entity: nor can it be `sensitive`,
+	// or hold a record, a list or an entity with something that is.
+	copies: { "repository.product": ["price"] },
+},
+```
+
+Each entry is a place and its keys: `repository`, or an option that holds another repository, then the keys that hold an entity. `{ option }` is the key an option names, and `or` the one without the option.
 
 The second type argument is the call signature of `make`. TypeScript cannot derive it from `compile`, which returns data, so a plugin that wants typed inputs and responses states it; without it any repository is accepted and the class is `AnyUseCaseClass`. `UseCaseTarget<Repository, Actions, Members, Plugin>` is the precondition, written as an intersection with the repository argument: it is nothing when the repository declares every action and its entities have the members of the record plugin, and otherwise a type that names what is missing, so the error reads `MissingRepositoryAction<"update">` or `MissingRecordPlugin<"publishable">`. The plugin check is structural (the entity has the members), so an entity that declares the same members by hand passes the type and fails at declaration.
 

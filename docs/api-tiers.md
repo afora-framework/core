@@ -9,7 +9,7 @@ Every export of `@afora/core` belongs to one tier. The tier says where it is imp
 | stable       | `@afora/core`              | yes      | The reader path of the README and these docs: properties, blueprints, records, entities, repositories, use cases, commands, outputs, applications, environments, exceptions, logging, the Std catalog. |
 | stable       | `@afora/core/client`       | yes      | The part of the stable tier a client needs to declare blueprints, parse values and call use cases through their contracts, the same objects; it reaches no module only a server runs.                  |
 | adapters     | `@afora/core/adapters`     | yes      | The plumbing for authors of sinks, providers and code generators: the provider SPI, `sinkOf`, `problemOf`, `statusOf`, the route helpers, the `app.describe()` types, reserved keys.                   |
-| testing      | `@afora/core/testing`      | yes      | The contract kits (`providerContract`, `httpProviderContract`, `propertyContract`, `useCasePluginContract`, `serviceContract`) and `memoryPublisher`, which packages test against, `manualClock`, `testApplicationOf`, test data and assertions on events.                                                                   |
+| testing      | `@afora/core/testing`      | yes      | The contract kits (`providerContract`, `httpProviderContract`, `propertyContract`, `useCasePluginContract`, `serviceContract`, `formulaContract`) and `memoryPublisher`, which packages test against, `manualClock`, `testApplicationOf`, test data and assertions on events.                                                                   |
 | experimental | `@afora/core/experimental` | no       | Features that may change in any release: slicing, use case introspection, types cut before 27.0. Each says what would promote it.                                                                     |
 | experimental | `@afora/core/steps`        | no       | `stepsOf`, which runs the steps of a use case on a step engine. The only entry that loads `@esteira/core`. |
 | internal     | nowhere                    | no       | Machinery of the core: base classes, runtime guards, constants of a rule. No longer exported.                                                                                                          |
@@ -213,16 +213,22 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `EntityProperties`                 | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `EntityStorageOptions`             | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `EmailLinkMailer` | type | What `emailLinkSend` sends with: any service with this `send`, as that of `@afora/mail`. | The use cases of the email link are promoted, once an application has run on them with limits on attempts (#272, #276). |
+| `aesGcmCipher` | value | The cipher of the `encrypted` keys of an entity, from keys you give it. | An application has rotated its keys on it, and a cipher over a key service was written, without a change to `Cipher`. |
+| `Cipher`, `CipherUse`, `AesGcmCipherOptions` | type | What `aesGcmCipher` gives and takes, and the `cipher` of the runtime. | With `aesGcmCipher`. |
+| `EncryptionKeyRequired`, `InvalidEncryptionKeys`, `InvalidEncryptedKey`, `ValueNotEncrypted`, `EncryptedValueUnreadable`, `CipherFailed` | value | What an encrypted key, or its cipher, fails with. | With `aesGcmCipher`, and the options `encrypted` and `acceptPlain` of `entityOf`. |
 | `apiKeysOf` | value | Reads the keys of `apiKeyCreate` in a sink with no `auth.apiKey`. | With `apiKeyCreate`, once an application has run on them for one minor release without a change. |
 | `ApiKeys`, `ApiKeysOptions` | type | What `apiKeysOf` gives and takes. | With `apiKeysOf`. |
 | `StdApiKeyOptions` | type | The options of `apiKeyCreate`. | With `apiKeysOf`. |
 | `StdSessionDevice` | type | The option `device` of `login`: what a session keeps of the request. | With `sessionList`, once an application has shown its users where they are signed in (#669). |
 | `EmailNotVerified` | value | What an `access` or a `login` with `verified` refuses with, a 403. | With `access.verified`. |
 | `EmailLinkNotSent` | value | What the job of `emailLinkSend` fails with. | With `EmailLinkMailer`. |
+| `StdOAuthProvider` | type | The option `provider` of `oauthStart` and the others: an identity provider. | An application has signed in with two providers, one of them without OpenID Connect, without a change to it (#340). |
+| `IdentityProviderFailed` | value | What a sign-in fails with, a 502, when the identity provider does not answer as it should. | With `StdOAuthProvider`. |
 | `AccountEmailNotSent` | value | What the jobs of `passwordResetSend` and `emailVerifySend` fail with. | With `EmailLinkMailer`. |
 | `teamOf` | value | Declares a team for the standard use cases of one ([Teams](teams.md)). | The use cases of a team are promoted, once a second application has run on them (#643). |
 | `Team`, `TeamRoles`, `TeamSettings` | type | What `teamOf` takes and gives. | With `teamOf`. |
 | `TeamNeedsOwner`, `TeamInviteNotSent`, `InvalidTeamDeclaration` | value | What the use cases of a team, and `teamOf`, throw. | With `teamOf`. |
+| `limitsTeam`, `TeamLimits`, `TeamSeatsTaken` | value, type | How many people a team takes, and scopes its members hold, said by a record plugin ([Teams](teams.md#seats-and-scopes-of-the-team), #658). | With `teamOf`. |
 | `EntityStorageSettings`            | type  | experimental | `@afora/core/experimental` | Moved before 27.0: type plumbing nothing names ([why](#moved-before-270)).                                             |
 | `EntityUniqueKey`                  | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
 | `ExpiresAtField`                   | type  | stable       | `@afora/core`              | Type on the reader path: [Entities](entities.md).                                                                      |
@@ -257,6 +263,22 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `Delivery` | value | experimental | `@afora/core/experimental` | What an application has to deliver: an entity, one row per destination. |
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
+| `EVENT_STREAM_MEDIA_TYPE` | value | experimental | `@afora/core/experimental` | `text/event-stream`. |
+| `eventStreamFrame` | value | experimental | `@afora/core/experimental` | Writes one server-sent event. |
+| `uncountedCallOf` | value | experimental | `@afora/core/experimental` | The options of a call that does not count in the `limits` of its use case. |
+| `eventStreamComment` | value | experimental | `@afora/core/experimental` | Writes a comment of a stream. |
+| `EventStreamFrame` | type | experimental | `@afora/core/experimental` | What `eventStreamFrame` takes. |
+| `LiveDeclaration` | type | experimental | `@afora/core/experimental` | The `live` of a use case. |
+| `LiveLink` | type | experimental | `@afora/core/experimental` | How a client follows live queries. |
+| `LiveLinkRequest` | type | experimental | `@afora/core/experimental` | What a `LiveLink` is asked to follow. |
+| `liveTopicsOf` | value | experimental | `@afora/core/experimental` | The topics of a live query for an input. |
+| `sensitivePathOf` | value | experimental | `@afora/core/experimental` | The path of the first sensitive or encrypted key of a blueprint, at any depth. |
+| `StreamOperation` | type | experimental | `@afora/core/experimental` | An operation as the caller of a stream may read it. |
+| `StageStream` | type | experimental | `@afora/core/experimental` | What the `stream` of a transform gives. |
+| `StreamCaller` | type | experimental | `@afora/core/experimental` | Who asked for a stream. |
+| `StreamRequest` | type | experimental | `@afora/core/experimental` | What a stream is opened with. |
+| `StoredEvent` | type | experimental | `@afora/core/experimental` | An event an outbox still keeps. |
+| `StoredEvents` | type | experimental | `@afora/core/experimental` | Reads again what an outbox gave a publisher. |
 | `webhookPublisher` | value | experimental | `@afora/core/experimental` | Publisher that sends events as signed webhooks ([Webhooks](commands.md#webhooks)). |
 | `webhookEndpointsOf` | value | experimental | `@afora/core/experimental` | Gives `webhookPublisher` the endpoints kept in a repository. |
 | `webhookEndpointOf` | value | experimental | `@afora/core/experimental` | `WebhookEndpoint` with a `tenant`, or for development. |
@@ -280,6 +302,13 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `IFormula`, `AnyFormula`, `IFormulaUse`, `IFormulaCatalog`, `FormulaEntry`, `StdFormulasByName`, `StdFormulaContext` | type | What `formulaOf`, a catalog and `formulas` of `entityOf` are typed with. | With `formulaOf`. |
 | `formulaPlanOf`, `placeFormulas`, `withFormulaIndexes` | value | What the formulas of an entity give it, and where a resource and a repository put it, for codegen. | With `formulaOf`, to `@afora/core/adapters`. |
 | `FormulaPlan`, `FormulaPart`, `FormulaPartValues`, `FormulaPlace`, `PlacedFormulas`, `PlacedUseCase`, `PlacedOperation` | type | What those take and give. | With `formulaPlanOf`. |
+| `formulaOption` | value | The value of an option inside a part of a formula, without code (#654). | With `formulaOf`. |
+| `formulaEntriesOf` | value | The formulas of a catalog as a package writes them in its `package.json` (#654). | Two packages of formulas ship on it without a change to its shape. |
+| `FormulaCatalogEntry`, `FormulaFieldData`, `FormulaOptionData`, `FormulaRecordPluginData`, `FormulaUseCasePluginData`, `FormulaUseCaseData`, `FormulaPartsData` | type | What `formulaEntriesOf` gives. | With `formulaEntriesOf`. |
+| `stdFormulaEntriesOf`, `formulaChangesOf` | value | The standard formulas as data, and what changes between two versions of a formula (#689). | With `formulaEntriesOf`. |
+| `FormulaVersionChange` | type | What `formulaChangesOf` gives. | With `formulaChangesOf`. |
+| `FormulaKeeps`, `FormulaHookCall`, `FormulaHookFunction`, `FormulaHook`, `FormulaReplacing`, `FormulaReplacement`, `FormulaReplacementDescriptor`, `FormulaHookDescriptor`, `FormulaReplaced`, `FormulaPartAround` | type | `replace`, `before`, `after` and `keeps` of a formula, and how they are described (#690). | With `formulaOf`. |
+| `FormulasByName`, `AbstractProperty`, `Callable`, `StoredFields` | type | Named by the declaration files of a package that exports a catalog or a record (#654). | With `formulaCatalogOf`. |
 | `FormulaDescriptor`, `FormulaOrigin` | type | How `formulasOf` and `app.describe()` give a formula. | With `formulaOf`. |
 | `checkedUseCase` | value | experimental | `@afora/core/experimental` | Refuses a use case class that differs from its spec; called by the `application.ts` of `@afora/codegen`. |
 | `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
@@ -322,6 +351,31 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `JobDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a job. |
 | `QueueSettings` | type | experimental | `@afora/core/experimental` | One queue of `applicationOf`. |
 | `QueueDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a queue. |
+| `queueBackendOf` | value | experimental | `@afora/core/experimental` | Makes the backend of a queue from the functions that send and receive. |
+| `QueueBackend` | type | experimental | `@afora/core/experimental` | What `queueBackendOf` gives: the `backend` of a queue. |
+| `QueueBackendSettings` | type | experimental | `@afora/core/experimental` | What `queueBackendOf` takes. |
+| `QueueTransport` | type | experimental | `@afora/core/experimental` | The functions of a backend. |
+| `QueueCapabilities` | type | experimental | `@afora/core/experimental` | What a backend can do. |
+| `OutgoingQueueMessage` | type | experimental | `@afora/core/experimental` | A message a backend sends. |
+| `QueueMessage` | type | experimental | `@afora/core/experimental` | A message a backend received. |
+| `QueueReceiveOptions` | type | experimental | `@afora/core/experimental` | Options of `receive` of a backend. |
+| `QueueConsumer` | type | experimental | `@afora/core/experimental` | The type of `app.queues`. |
+| `QueueStartOptions` | type | experimental | `@afora/core/experimental` | Options of `app.queues.start`. |
+| `QueueDrainOptions` | type | experimental | `@afora/core/experimental` | Options of `app.queues.drain`. |
+| `QueueDeliverOptions` | type | experimental | `@afora/core/experimental` | Options of `app.queues.deliver`. |
+| `QueueReport` | type | experimental | `@afora/core/experimental` | What `app.queues.drain` gives. |
+| `QueueBatchResult` | type | experimental | `@afora/core/experimental` | What `app.queues.deliver` gives. |
+| `memoryQueue` | value | experimental | `@afora/core/experimental` | A backend in memory, for tests. |
+| `MemoryQueue` | type | experimental | `@afora/core/experimental` | What `memoryQueue` gives. |
+| `MemoryQueueOptions` | type | experimental | `@afora/core/experimental` | Options of `memoryQueue`. |
+| `messages` | value | experimental | `@afora/core/experimental` | The sink that runs an operation for each message of a queue. |
+| `MessagesOptions` | type | experimental | `@afora/core/experimental` | Options of `messages`. |
+| `MessageMapping` | type | experimental | `@afora/core/experimental` | Input or context keys taken from a message. |
+| `MessagesHooks` | type | experimental | `@afora/core/experimental` | The function `messages` takes to make the input. |
+| `MessageEndpoint` | type | experimental | `@afora/core/experimental` | What the `messages` sink builds. |
+| `MessageToHandle` | type | experimental | `@afora/core/experimental` | A message given to `handle`. |
+| `queueContract` | value | experimental | `@afora/core/experimental` | Contract kit of the jobs over the database or a backend. |
+| `QueueContractOptions` | type | experimental | `@afora/core/experimental` | Options of `queueContract`. |
 | `scheduleProblemOf` | value | experimental | `@afora/core/experimental` | Says why an `every` or a `cron` cannot tick, for a tool that checks a declaration. |
 | `ScheduleCollection` | type | experimental | `@afora/core/experimental` | The `schedules` of `applicationOf`. |
 | `ScheduleSettings` | type | experimental | `@afora/core/experimental` | One schedule of `applicationOf`. |
@@ -756,6 +810,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 
 ## Added after 0.0.9
 
+- **`@afora/core/experimental` and `@afora/core/adapters`** (#662): the types `SearchLanguage`, `RepositorySearch`, `RepositorySearchQuery`, `RepositorySearchPage`, `RepositoryExcerpt` and `StdSearchOptions`, of the action `search` of `repositoryOf` and the standard use case of that name; and for providers `searchWordsOf`, `SEARCH_LANGUAGES` and `ProviderSearch`. `RepositoryIndex` gains the optional `search` and `language`, `ProviderQuery` the optional `search` and `ProviderCapabilities` the optional `search`. Experimental.
 - **`@afora/core`, `@afora/core/experimental` and `@afora/core/adapters`** (#664): the exception `RepositoryLimitExceeded`, and the types `RepositoryPatchMany`, `RepositoryIncrementMany` and `RepositoryDeleteMany`, their options and `RepositoryManyResult`, of the actions of those names of `repositoryOf`; and for providers `ProviderManyWrite`, `ProviderManyResult`, `ProviderNumberBounds` and `keyOutsideOf`. `IRepositoryProvider` gains the optional `writeMany` and `ProviderCapabilities` the optional `many`, and `ProviderCall` the operation `"writeMany"`, so a `switch` over it with a `never` at the end needs its case. Experimental, but for the exception.
 - **`@afora/core/experimental` and `@afora/core/adapters`** (#663): the types `AggregateGroup`, `AggregateOptions`, `AggregatePeriod`, `AggregateRow`, `AggregateValue` and `RepositoryAggregate`, of the action `aggregate` of `repositoryOf`; and for providers `aggregateRows`, `exactSumOf`, `offsetTextOf`, `periodOf` and the types of what they are given. `IRepositoryProvider` gains the optional `aggregate` and `ProviderCapabilities` the optional `aggregates`, and `ProviderCall` the operation `"aggregate"`, so a `switch` over it with a `never` at the end needs its case. Experimental.
 - **`@afora/core` and `@afora/core/adapters`** (#659): `parseWhere`, `rowMatcherOf`, `orderKindOf` and the types `ParsedWhere`, `Condition`, `RangeCondition`, `RangeBound`, `QueryOperator`, `OrderKind` and `WhereReading`, the conditions of a `where` read once for providers. Experimental: they settle with the other operators of a `where`. In `@afora/core`, the types `RepositoryRange` and `RepositoryNot` (#661), stable, the ends and the value left out a key of a `where` takes.
@@ -837,6 +892,33 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `Delivery` | value | What an application has to deliver: an entity, one row per destination. | The outbox, jobs and schedules run on it, and two instances against a Postgres server have run in CI for a minor release without a change to the stored shape. |
 | `DeliveryIndexes` | value | The index the engine reads `Delivery` by, for `drizzleTableOf`. | With `Delivery`. |
 | `deliveriesOf` | value | The repository of `Delivery`. | With `Delivery`. |
+| `EVENT_STREAM_MEDIA_TYPE` | value | `text/event-stream`. | With `eventStreamFrame`. |
+| `AuditEntry` | value | A write of an audited repository, as it is kept: an entity. See [Audit log](audit.md). | An application has kept its log for one minor release without a change to the stored shape. |
+| `auditEntriesOf` | value | The repository of `AuditEntry`, which only reads. | With `AuditEntry`. |
+| `AuditEntriesOptions` | type | What `auditEntriesOf` takes. | With `AuditEntry`. |
+| `AuditIndexes`, `TenantAuditIndexes` | value | The indexes of the log, for a table that declares its own. | With `AuditEntry`. |
+| `auditedAs` | value | Gives a script the name its entries say. | With `AuditEntry`. |
+| `AuditSettings` | type | The `audit` of `applicationOf`. | With `AuditEntry`. |
+| `AuditDescription` | type | How `app.describe()` gives `audit`. | With `AuditEntry`. |
+| `AuditChange`, `AuditAction`, `AuditPrevious` | type | What an entry says of a key, of the write, and of the values before it. | With `AuditEntry`. |
+| `AuditLogRequired`, `AuditLogAppendOnly` | value | What a write without a log, or one of the log itself, is refused with. | With `AuditEntry`. |
+| `auditContract`, `auditContractEntities` | value | Contract kit of the audit log over a provider, and the entities it writes. | With `AuditEntry`, to `@afora/core/testing`. |
+| `AuditContractOptions` | type | Options of `auditContract`. | With `auditContract`. |
+| `eventStreamFrame` | value | Writes one server-sent event. | `sse` of `@afora/ws` and the use cases that answer in parts (#675) have written streams with it for one minor release without a change. |
+| `eventStreamComment` | value | Writes a comment of a stream. | With `eventStreamFrame`. |
+| `EventStreamFrame` | type | What `eventStreamFrame` takes. | With `eventStreamFrame`. |
+| `LiveDeclaration` | type | The `live` of a use case. | With `LiveLink`. |
+| `LiveLink` | type | How a client follows live queries. | An application has followed live queries in production, over both links of `@afora/ws/client`. |
+| `LiveLinkRequest` | type | What a `LiveLink` is asked to follow. | With `LiveLink`. |
+| `liveTopicsOf` | value | The topics of a live query for an input. | With `LiveLink`. |
+| `sensitivePathOf` | value | The path of the first sensitive or encrypted key of a blueprint, at any depth. | With `LiveLink`, for a sink that sends what a blueprint describes. |
+| `uncountedCallOf` | value | The options of a call that does not count in the `limits` of its use case. | With `LiveLink`, for a sink that reads a query again. |
+| `StreamOperation` | type | An operation as the caller of a stream may read it. | With `sse` of `@afora/ws`. |
+| `StageStream` | type | What the `stream` of a transform gives. | With `sse` of `@afora/ws`. |
+| `StreamCaller` | type | Who asked for a stream. | With `sse` of `@afora/ws`. |
+| `StreamRequest` | type | What a stream is opened with. | With `sse` of `@afora/ws`. |
+| `StoredEvent` | type | An event an outbox still keeps. | With `sse` of `@afora/ws`. |
+| `StoredEvents` | type | Reads again what an outbox gave a publisher. | With `sse` of `@afora/ws`. |
 | `webhookPublisher` | value | Publisher that sends events as signed webhooks ([Webhooks](commands.md#webhooks)). | With `outboxEvents`, once an application has sent webhooks through it for one minor release without a change of shape. |
 | `webhookEndpointsOf` | value | Gives `webhookPublisher` the endpoints kept in a repository. | With `webhookPublisher`. |
 | `webhookEndpointOf` | value | `WebhookEndpoint` with a `tenant`, or for development. | With `webhookPublisher`. |
@@ -882,6 +964,31 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `JobDescription` | type | How `app.describe()` gives a job. | With `jobOf`. |
 | `QueueSettings` | type | One queue of `applicationOf`. | With `jobOf`. |
 | `QueueDescription` | type | How `app.describe()` gives a queue. | With `jobOf`. |
+| `queueBackendOf` | value | Makes the backend of a queue from the functions that send and receive. | A second backend is built on it, and an application has sent its jobs through one for one minor release without a change of shape. |
+| `QueueBackend` | type | What `queueBackendOf` gives: the `backend` of a queue. | With `queueBackendOf`. |
+| `QueueBackendSettings` | type | What `queueBackendOf` takes. | With `queueBackendOf`. |
+| `QueueTransport` | type | The functions of a backend. | With `queueBackendOf`. |
+| `QueueCapabilities` | type | What a backend can do. | With `queueBackendOf`. |
+| `OutgoingQueueMessage` | type | A message a backend sends. | With `queueBackendOf`. |
+| `QueueMessage` | type | A message a backend received. | With `queueBackendOf`. |
+| `QueueReceiveOptions` | type | Options of `receive` of a backend. | With `queueBackendOf`. |
+| `QueueConsumer` | type | The type of `app.queues`. | With `queueBackendOf`. |
+| `QueueStartOptions` | type | Options of `app.queues.start`. | With `queueBackendOf`. |
+| `QueueDrainOptions` | type | Options of `app.queues.drain`. | With `queueBackendOf`. |
+| `QueueDeliverOptions` | type | Options of `app.queues.deliver`. | With `queueBackendOf`. |
+| `QueueReport` | type | What `app.queues.drain` gives. | With `queueBackendOf`. |
+| `QueueBatchResult` | type | What `app.queues.deliver` gives. | With `queueBackendOf`. |
+| `memoryQueue` | value | A backend in memory, for tests. | With `queueBackendOf`. |
+| `MemoryQueue` | type | What `memoryQueue` gives. | With `queueBackendOf`. |
+| `MemoryQueueOptions` | type | Options of `memoryQueue`. | With `queueBackendOf`. |
+| `messages` | value | The sink that runs an operation for each message of a queue. | An application has read a queue of another system with it for one minor release without a change to its options. |
+| `MessagesOptions` | type | Options of `messages`. | With `messages`. |
+| `MessageMapping` | type | Input or context keys taken from a message. | With `messages`. |
+| `MessagesHooks` | type | The function `messages` takes to make the input. | With `messages`. |
+| `MessageEndpoint` | type | What the `messages` sink builds. | With `messages`. |
+| `MessageToHandle` | type | A message given to `handle`. | With `messages`. |
+| `queueContract` | value | Contract kit of the jobs over the database or a backend. | With `queueBackendOf`, to `@afora/core/testing`. |
+| `QueueContractOptions` | type | Options of `queueContract`. | With `queueContract`. |
 | `scheduleProblemOf` | value | Says why an `every` or a `cron` cannot tick, for a tool that checks a declaration. | With `jobOf`. |
 | `ScheduleCollection` | type | The `schedules` of `applicationOf`. | With `jobOf`. |
 | `ScheduleSettings` | type | One schedule of `applicationOf`. | With `jobOf`. |
@@ -954,6 +1061,9 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `UseCasePluginContractOptions` | type  | testing | The options of `useCasePluginContract`.                                                         |
 | `ServiceContractCase`          | type  | testing | A case of a kind of service, for `serviceContract`.                                             |
 | `ServiceContractSettings`      | type  | testing | The settings of `serviceContract`.                                                              |
+| `formulaContract`              | value | testing | Experimental: the contract test kit that packages of formulas run against (#654).               |
+| `FormulaContractCase`          | type  | testing | Experimental: an entity a formula is applied to, for `formulaContract`.                         |
+| `FormulaContractOptions`       | type  | testing | Experimental: what `formulaContract` takes.                                                     |
 | `httpProviderContract`         | value | testing | The cases an HTTP sink for a server runs against, as `@afora/hono` does.                        |
 | `HttpProviderContractSettings` | type  | testing | The settings of `httpProviderContract`.                                                         |
 | `guaranteesContract`           | value | testing | Experimental: the guarantees over a provider, as tests of a runner (#691).                      |

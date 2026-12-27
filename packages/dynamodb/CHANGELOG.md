@@ -1,5 +1,10 @@
 # Changelog
 
+## 27.2.0-beta.6 — 2026-12-27
+
+- A repository with an index with `search` is refused when it is declared: DynamoDB finds no word inside a text (#662).
+- `app.migrate`, an `update` and a `remove` delete the marker of a key that was unique and is encrypted by now, and `app.migrate` the keys of an index no longer declared, in the rows of an entity with encrypted keys. It leaves every other attribute of the item, and one that has the name of an index and no key of afora in it.
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 - `capabilities.operators` lists `gt`, `gte`, `lt` and `lte`: a range of the `orderBy` of the index that serves a query is a `BETWEEN` on the sort key of its GSI. Beside `id` or a unique key a range filters what they find. Anywhere else it is refused with `InvalidRepositoryQuery`, since it would read the whole partition (#659).

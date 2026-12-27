@@ -1,9 +1,16 @@
 import { posix } from "node:path";
 import { ExceptionLayers } from "@afora/core";
+import {
+	AUDIT_ENTRIES,
+	AUDIT_ENTRY,
+	AUDIT_INDEXES,
+	TENANT_AUDIT_INDEXES,
+} from "../audit";
 import { catalog, stdProperty } from "../catalog";
 import { completeSpec } from "../complete";
 import { DELIVERIES, DELIVERY, DELIVERY_INDEXES } from "../delivery";
 import { isServiceOption } from "../email-link";
+import { canonicalEncrypted } from "../encrypted";
 import {
 	EVENT_KEYS,
 	eventEntriesOf,
@@ -12,10 +19,15 @@ import {
 } from "../entity-events";
 import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
+import { aroundInCode, aroundInEntry } from "../formula-around";
+import { visible } from "../formula-data";
+import { installedFormulas, type PackageExport } from "../formula-installed";
 import { type FormulaComments, formulaCommentsOf } from "../formula-parts";
+import { expansionOf, resourceInCode } from "../formulas";
 import { fieldsOfDecl, orderOf } from "../graph";
 import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
 import { declaredBy, jobNameOf } from "../jobs";
+import { messagesOptionsOf } from "../messages";
 import { type Field, parseField, parseFields } from "../model";
 import { listsOf } from "../nested-steps";
 import { defaultMessageOf, writtenForm } from "../normalize";
@@ -40,6 +52,8 @@ import {
 	DEFAULT_OUTPUT_DIR,
 	type EventPolicyCatalogEntry,
 	type ProviderCatalogEntry,
+	type QueueCatalogEntry,
+	type QueueSpec,
 	type RepositoryScopeSpec,
 	type ResolvedSpec,
 	type ServiceCatalogEntry,
@@ -48,6 +62,7 @@ import {
 	type StageCatalogEntry,
 	type TeamSpec,
 } from "../spec/types";
+import { isStorageOption } from "../transfer";
 import { contextCallOf } from "../url-options";
 import {
 	errorNameOf,
@@ -162,8 +177,8 @@ export function literal(
 }
 
 /** Comments, each on a line of its own. */
-const commentsDoc = (comments: readonly string[]): Doc[] =>
-	comments.map((comment) => [`// ${comment}`, hardline]);
+export const commentsDoc = (comments: readonly string[]): Doc[] =>
+	comments.map((comment) => [`// ${visible(comment)}`, hardline]);
 
 export function objectDoc(
 	props: readonly (readonly [
@@ -337,6 +352,12 @@ class Emitter {
 
 	ref(name: string): string {
 		const decl = this.scope.decls.get(name) as Decl;
+		if (decl.builtIn === "core") {
+			return this.bind(EXPERIMENTAL, name, this.taken);
+		}
+		if (decl.builtIn === "generated") {
+			return this.generated("repositories.ts", name);
+		}
 		const written = decl.via === undefined ? this.classes.get(name) : undefined;
 		if (written !== undefined) {
 			// The class written by hand, imported under the entity's name when free.
@@ -551,6 +572,20 @@ function blueprintDoc(
 
 // ---------------------------------------------------------------- declarations
 
+/** `presented(Name, {...});` after a declaration that takes no `presentation` option. */
+function presentedDoc(decl: Decl, e: Emitter, providers: Providers): Doc[] {
+	const { presentation } = decl.spec;
+	if (presentation === undefined) return [];
+	return [
+		hardline,
+		call(e.bind(EXPERIMENTAL, "presented", providers.taken), [
+			decl.name,
+			literal(presentation as Json),
+		]),
+		";",
+	];
+}
+
 function propertyDoc(decl: Decl, e: Emitter): Doc {
 	const { spec } = decl;
 	let expression: Doc;
@@ -600,6 +635,11 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 			options.push([key, literal([...list].sort())]);
 		}
 	}
+	if (entity) {
+		for (const [key, list] of Object.entries(canonicalEncrypted(decl.spec))) {
+			options.push([key, literal(list)]);
+		}
+	}
 	const { derive } = canonicalDerive(decl.spec);
 	if (derive) options.push(["derive", literal(derive)]);
 	const plugins = decl.spec.plugins;
@@ -607,14 +647,16 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 		options.push([
 			"plugins",
 			[
-				"(ctx) => ",
+				plugins.some((plugin) => !installedFormulas().recordPlugins.has(plugin))
+					? "(ctx) => "
+					: "",
 				group([
 					"[",
 					indent([
 						softline,
 						join(
 							[",", line],
-							plugins.map((p) => `ctx.${p}`),
+							plugins.map((plugin) => recordPluginDoc(plugin, e, providers)),
 						),
 					]),
 					ifBreak(","),
@@ -625,7 +667,7 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 		]);
 	}
 	if (entity) {
-		for (const [key, value] of formulasDoc(decl.spec.formulas)) {
+		for (const [key, value] of formulasDoc(decl.spec.formulas, e, providers)) {
 			options.push([key, value, providers.comments.entities.get(decl.name)]);
 		}
 	}
@@ -670,6 +712,9 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 			options.push(["previousNames", literal(previousNames)]);
 		}
 	}
+	if (entity && decl.spec.presentation !== undefined) {
+		options.push(["presentation", literal(decl.spec.presentation as Json)]);
+	}
 	for (const cycle of EVENT_KEYS) {
 		const list = cycles[cycle];
 		if (!list || list.length === 0) continue;
@@ -704,22 +749,71 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	];
 }
 
-/** The `formulas` option of an entity: `(ctx) => [ctx.publishable]`. */
-function formulasDoc(formulas: unknown): [string, Doc][] {
+/** The catalog a package exports, imported in the file of `e`. */
+const catalogDoc = (
+	{ module, export: exported }: PackageExport,
+	e: Emitter,
+	providers: Providers,
+): string => e.bind(module, exported, providers.taken);
+
+/** A record plugin of an entity: `ctx.publishable`, or that of the catalog of a package. */
+function recordPluginDoc(name: string, e: Emitter, providers: Providers): Doc {
+	const from = installedFormulas().recordPlugins.get(name);
+	return from === undefined
+		? `ctx.${name}`
+		: `${catalogDoc(from, e, providers)}.recordPlugins.${name}`;
+}
+
+/** `replace`, `before` and `after` of an entry, with what each names by its name. */
+const aroundInCodeOf = (entry: Record<string, unknown>): [string, Json][] =>
+	Object.entries(aroundInEntry(entry, [], () => undefined) ?? {}).map(
+		([key, held]) => [
+			key,
+			Object.fromEntries(
+				Object.entries(held as Record<string, Record<string, Json>>).map(
+					([part, one]) => [
+						part,
+						Object.keys(one).length === 1 ? (one.use as Json) : one,
+					],
+				),
+			) as Json,
+		],
+	);
+
+/** The `formulas` option of an entity: `(ctx) => [ctx.publishable]`, with those of a package taken from its catalog. */
+function formulasDoc(
+	formulas: unknown,
+	e: Emitter,
+	providers: Providers,
+): [string, Doc][] {
 	if (!Array.isArray(formulas) || formulas.length === 0) return [];
+	const { exports } = installedFormulas();
+	const contextOf = (name: string): string => {
+		const from = exports.get(name);
+		return from === undefined
+			? `ctx.${name}`
+			: `${catalogDoc(from, e, providers)}.context.${name}`;
+	};
+	const standard = formulas.some(
+		(entry) => !exports.has(isObject(entry) ? String(entry.use) : entry),
+	);
 	const entries = (formulas as (string | Record<string, unknown>)[]).map(
 		(entry): Doc => {
-			if (typeof entry === "string") return `ctx.${entry}`;
-			const { use, without, ...options } = entry;
+			if (typeof entry === "string") return contextOf(entry);
+			const { use, without, replace, before, after, ...options } = entry;
+			const around = aroundInCodeOf({ replace, before, after });
 			const formula: Doc =
 				Object.keys(options).length === 0
-					? `ctx.${use}`
-					: callWithObject(`ctx.${use}`, literal(options));
-			return without === undefined
+					? contextOf(String(use))
+					: callWithObject(contextOf(String(use)), literal(options));
+			return without === undefined && around.length === 0
 				? formula
 				: objectDoc([
 						["use", formula],
-						["without", literal(without)],
+						...(without === undefined
+							? []
+							: [["without", literal(without)] as [string, Doc]]),
+						...around.map(([key, held]): [string, Doc] => [key, literal(held)]),
 					]);
 		},
 	);
@@ -727,7 +821,7 @@ function formulasDoc(formulas: unknown): [string, Doc][] {
 		[
 			"formulas",
 			[
-				"(ctx) => ",
+				standard ? "(ctx) => " : "",
 				group([
 					"[",
 					indent([softline, join([",", line], entries)]),
@@ -821,6 +915,8 @@ function environmentDoc(decl: Decl, e: Emitter): Doc {
 interface Providers {
 	/** What the formulas give, for the comments of the code. */
 	readonly comments: FormulaComments;
+	/** The complete spec the code is of. */
+	readonly spec: object;
 	readonly catalog: ReadonlyMap<string, ProviderCatalogEntry>;
 	/** The stage factories supplied to codegen, by name. */
 	readonly stages: ReadonlyMap<string, StageCatalogEntry>;
@@ -828,6 +924,8 @@ interface Providers {
 	readonly policies: ReadonlyMap<string, EventPolicyCatalogEntry>;
 	/** The service builders supplied to codegen, by name. */
 	readonly services: ReadonlyMap<string, ServiceCatalogEntry>;
+	/** The queue backends the packages give, by name. */
+	readonly queues: ReadonlyMap<string, QueueCatalogEntry>;
 	readonly taken: ReadonlySet<string>;
 	/** The keys of `providers` in scope, and where an inherited one is imported from. */
 	readonly keys: ReadonlyMap<string, { readonly from?: string }>;
@@ -970,6 +1068,7 @@ function repositoryDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	if (spec.scans === "warn" || spec.scans === "reject") {
 		props.push(["scans", literal(spec.scans)]);
 	}
+	if (spec.audit === true) props.push(["audit", "true"]);
 	const parents = spec.parents;
 	if (
 		typeof parents === "object" &&
@@ -1315,10 +1414,16 @@ function genericUseCaseDoc(
 			? e.ref(name)
 			: e.use(name);
 	};
+	const from = installedFormulas().useCasePlugins.get(String(spec.generic));
 	// The name is given always: the default one follows the entity, not the key.
 	const props: [string, Doc][] = [["name", literal(decl.name)]];
 	for (const [key, value] of Object.entries(options)) {
 		if (key === "name") continue;
+		// What the options of a package mean is known by its code alone.
+		if (from !== undefined) {
+			props.push([key, literal(value)]);
+			continue;
+		}
 		if (key === "before" || key === "after") {
 			props.push([key, importedDoc(value, e, providers)]);
 			continue;
@@ -1327,7 +1432,13 @@ function genericUseCaseDoc(
 			props.push([key, listDoc((value as unknown[]).map(exception))]);
 			continue;
 		}
-		if (key === "sessions" || key === "links" || key === "factors") {
+		if (
+			key === "sessions" ||
+			key === "links" ||
+			(key === "entity" && spec.generic === "auditOf") ||
+			key === "factors" ||
+			key === "identities"
+		) {
 			props.push([key, e.ref(value as string)]);
 			continue;
 		}
@@ -1335,7 +1446,10 @@ function genericUseCaseDoc(
 			props.push([key, e.team(value as string)]);
 			continue;
 		}
-		if (isServiceOption(spec.generic, key)) {
+		if (
+			isServiceOption(spec.generic, key) ||
+			isStorageOption(spec.generic, key)
+		) {
 			props.push([key, dependencyDoc(value as string, e, scope, providers)]);
 			continue;
 		}
@@ -1375,6 +1489,20 @@ function genericUseCaseDoc(
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
 	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
+	if (spec.live !== undefined) props.push(["live", literal(spec.live)]);
+	if (from !== undefined) {
+		return [
+			"export const ",
+			decl.name,
+			" = ",
+			callHuggingLast(
+				`${catalogDoc(from, e, providers)}.useCasePlugins.${spec.generic as string}.make`,
+				[e.ref(spec.repository as string)],
+				props,
+			),
+			";",
+		];
+	}
 	return [
 		"export const ",
 		decl.name,
@@ -1473,6 +1601,10 @@ function useCaseDoc(
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
 	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
+	if (spec.live !== undefined) props.push(["live", literal(spec.live)]);
+	if (spec.presentation !== undefined) {
+		props.push(["presentation", literal(spec.presentation)]);
+	}
 	const implementation = spec.implementation as {
 		steps?: Record<string, unknown>[];
 	};
@@ -1523,6 +1655,7 @@ function contractDoc(decl: Decl, e: Emitter, scope: Scope): Doc {
 	if (spec.deprecated === true) props.push(["deprecated", "true"]);
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
+	if (spec.live !== undefined) props.push(["live", literal(spec.live)]);
 	if (spec.versioned === true) props.push(["versioned", "true"]);
 	return [
 		"export const ",
@@ -1677,6 +1810,30 @@ function serviceFactoryDoc(
 		: `${builder}()`;
 }
 
+/** A queue in the application: its backend imported as it is, or made by the function of the catalog with its options. */
+function queueDoc(
+	{ backend, ...settings }: QueueSpec,
+	e: Emitter,
+	providers: Providers,
+): Doc {
+	if (backend === undefined) return literal(settings as Json);
+	let made: Doc;
+	if ("import" in backend) made = importedDoc(backend, e, providers);
+	else {
+		const { module, export: exported } = providers.queues.get(
+			backend.use,
+		) as QueueCatalogEntry;
+		const builder = e.bind(module, exported, providers.taken);
+		made = callWithObject(builder, literal((backend.options ?? {}) as Json));
+	}
+	return objectDoc([
+		...Object.entries(settings).map(
+			([key, value]) => [key, literal(value as never)] as const,
+		),
+		["backend", made],
+	]);
+}
+
 /**
  * The factories of the services of the directly extended specs, by name (a
  * later spec winning a name, as an application does), with the module seen
@@ -1778,6 +1935,19 @@ function commandDoc(
 	if (spec.context !== undefined) {
 		props.push(["context", blueprintRefDoc(spec.context, e)]);
 	}
+	/** What the entity of `repository` names around the use cases of its formulas. */
+	const useCasesOfResource = (repository: string): [string, Doc][] => {
+		const named = aroundInCode(
+			expansionOf(providers.spec)?.plans.get(
+				String(scope.decls.get(repository)?.spec.entity),
+			),
+			(name, from): Doc =>
+				from === undefined
+					? useCaseRefDoc(name, e, scope, providers)
+					: importedDoc(from, e, providers),
+		);
+		return named.length === 0 ? [] : [["useCases", objectDoc([...named])]];
+	};
 	const resources = Object.entries(
 		(spec.resources ?? {}) as Record<string, Record<string, unknown>>,
 	).map(
@@ -1789,7 +1959,11 @@ function commandDoc(
 			callHuggingLast(
 				e.use("resourceOf"),
 				[e.ref(repository)],
-				Object.entries(resource).map(([key, value]) => [key, literal(value)]),
+				Object.entries(
+					resourceInCode(providers.spec, decl.name, repository, resource),
+				)
+					.map(([key, value]): [string, Doc] => [key, literal(value as Json)])
+					.concat(useCasesOfResource(repository)),
 			),
 			`(${e.use("StdUseCases")}.context)`,
 		],
@@ -1864,9 +2038,21 @@ function stageDoc(
 	const supplied = providers.stages.get(name);
 	const factory = supplied
 		? e.bind(supplied.module, supplied.export, providers.taken)
-		: e.use(name);
-	const options = entry.options as Record<string, unknown> | undefined;
-	return options && Object.keys(options).length > 0
+		: name === "messages"
+			? e.bind("@afora/core/experimental", name, providers.taken)
+			: e.use(name);
+	const { options, convert } = messagesOptionsOf(entry);
+	if (convert !== undefined) {
+		return [
+			factory,
+			"(",
+			literal(options),
+			", { input: ",
+			importedDoc(convert, e, providers),
+			" })",
+		];
+	}
+	return Object.keys(options).length > 0
 		? callWithObject(factory, literal(options))
 		: `${factory}()`;
 }
@@ -2065,6 +2251,7 @@ export function generate(
 
 	const providers: Providers = {
 		comments: formulaCommentsOf(complete.spec as object),
+		spec: complete.spec as object,
 		catalog: new Map(
 			(options.providers ?? []).map((entry) => [entry.name, entry]),
 		),
@@ -2075,11 +2262,13 @@ export function generate(
 		services: new Map(
 			(options.services ?? []).map((entry) => [entry.name, entry]),
 		),
+		queues: new Map((options.queues ?? []).map((entry) => [entry.name, entry])),
 		taken: new Set([
 			...catalog().reservedDeclarationNames,
 			...takenNames,
 			...(spec.delivery === undefined ? [] : [DELIVERIES]),
 			...(spec.idempotency === undefined ? [] : [IDEMPOTENCY_KEYS]),
+			...(spec.audit === undefined ? [] : [AUDIT_ENTRIES]),
 			...own
 				.filter(
 					(decl) =>
@@ -2145,6 +2334,7 @@ export function generate(
 					" = ",
 					blueprintDoc(fields, e, false),
 					";",
+					...presentedDoc(decl, e, providers),
 				]);
 				break;
 			}
@@ -2162,7 +2352,13 @@ export function generate(
 				body.push(exceptionDoc(decl, e));
 				break;
 			case "useCase":
-				body.push(useCaseDoc(decl, e, scope, providers));
+				body.push([
+					useCaseDoc(decl, e, scope, providers),
+					// The class `useCaseOf` makes takes it as an option.
+					...(isGeneric(decl.spec) || decl.spec.implementation === undefined
+						? presentedDoc(decl, e, providers)
+						: []),
+				]);
 				break;
 			case "command":
 				body.push(commandDoc(decl, e, scope, providers));
@@ -2173,27 +2369,38 @@ export function generate(
 		}
 	}
 
-	// The repositories of `delivery` and `idempotency`, beside those the spec declares.
+	// The repositories of `delivery`, `idempotency` and `audit`, beside those the spec declares.
 	for (const [name, factory, setting] of [
 		[DELIVERIES, "deliveriesOf", spec.delivery],
 		[IDEMPOTENCY_KEYS, "idempotencyKeysOf", spec.idempotency],
+		[AUDIT_ENTRIES, "auditEntriesOf", spec.audit],
 	] as const) {
 		if (setting === undefined) continue;
 		const e = emitters.get("repositories.ts") ?? emitterOf("repositories.ts");
 		emitters.set("repositories.ts", e);
 		const { provider } = setting;
-		bodies.set("repositories.ts", [
-			...(bodies.get("repositories.ts") ?? []),
-			[
-				`export const ${name} = `,
-				e.bind(EXPERIMENTAL, factory, providers.taken),
-				"(",
-				provider === undefined
-					? ""
-					: objectDoc([["provider", providerDoc(provider, e, providers)]]),
-				");",
-			],
-		]);
+		const tenant = setting === spec.audit ? spec.audit?.tenant : undefined;
+		const given: (readonly [string, Doc])[] = [
+			...(provider === undefined
+				? []
+				: [["provider", providerDoc(provider, e, providers)] as const]),
+			...(tenant === undefined ? [] : [["tenant", literal(tenant)] as const]),
+		];
+		const others = bodies.get("repositories.ts") ?? [];
+		const repository: Doc = [
+			`export const ${name} = `,
+			e.bind(EXPERIMENTAL, factory, providers.taken),
+			"(",
+			given.length === 0 ? "" : objectDoc(given),
+			");",
+		];
+		// A declared one may name the log, in its relations.
+		bodies.set(
+			"repositories.ts",
+			setting === spec.audit
+				? [repository, ...others]
+				: [...others, repository],
+		);
 	}
 
 	// providers.ts: the storage of the named providers of this spec.
@@ -2239,6 +2446,7 @@ export function generate(
 		...repositoriesDecls.map((decl) => decl.spec.provider),
 		spec.delivery?.provider,
 		spec.idempotency?.provider,
+		spec.audit?.provider,
 	]) {
 		const entry = tablesEntryOf(value);
 		if (entry) tableEntries.add(entry);
@@ -2274,6 +2482,17 @@ export function generate(
 			tablesEntryOf(spec.idempotency.provider ?? spec.provider) === entry
 		) {
 			stored.set(IDEMPOTENCY_KEY, {});
+		}
+		if (
+			spec.audit !== undefined &&
+			tablesEntryOf(spec.audit.provider ?? spec.provider) === entry
+		) {
+			const { tenant } = spec.audit;
+			stored.set(
+				AUDIT_ENTRY,
+				tenant === undefined ? AUDIT_INDEXES : TENANT_AUDIT_INDEXES,
+			);
+			if (tenant !== undefined) scopeKeys.set(AUDIT_ENTRY, "tenant");
 		}
 		const dialects = dialectsOf(tables);
 		for (const dialect of dialects) {
@@ -2501,8 +2720,31 @@ export function generate(
 			]),
 		]);
 	}
+	if (spec.audit !== undefined) {
+		app.generated("repositories.ts", AUDIT_ENTRIES);
+		const { retention } = spec.audit;
+		props.push([
+			"audit",
+			objectDoc([
+				["repository", AUDIT_ENTRIES],
+				...(retention === undefined
+					? []
+					: [["retention", literal(retention)] as const]),
+			]),
+		]);
+	}
 	if (spec.queues !== undefined && Object.keys(spec.queues).length > 0) {
-		props.push(["queues", literal(spec.queues as Json)]);
+		props.push([
+			"queues",
+			Object.values(spec.queues).some(({ backend }) => backend !== undefined)
+				? objectDoc(
+						Object.entries(spec.queues).map(([name, queue]) => [
+							name,
+							queueDoc(queue, app, providers),
+						]),
+					)
+				: literal(spec.queues as Json),
+		]);
 	}
 	if (spec.jobs !== undefined && Object.keys(spec.jobs).length > 0) {
 		props.push([
@@ -2600,6 +2842,7 @@ export function generate(
 		for (const [setting, entity, repository] of [
 			[spec.delivery, DELIVERY, DELIVERIES],
 			[spec.idempotency, IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS],
+			[spec.audit, AUDIT_ENTRY, AUDIT_ENTRIES],
 		] as const) {
 			if (setting === undefined) continue;
 			if (kind === "entity") {
@@ -2630,7 +2873,7 @@ export function generate(
 	}
 	const inheritedByRef = new Map<string, string[]>();
 	for (const decl of scope.decls.values()) {
-		if (decl.via === undefined) continue;
+		if (decl.via === undefined || decl.builtIn !== undefined) continue;
 		inheritedByRef.set(decl.via, [
 			...(inheritedByRef.get(decl.via) ?? []),
 			decl.name,

@@ -32,6 +32,7 @@ import type {
 } from "./spec/types";
 import { closestTo } from "./suggest";
 import { namesTeam } from "./team";
+import { isTransfer } from "./transfer";
 import { collectionOfDecl, viewNamesOf, viewsInReturn } from "./views";
 
 type Json = Readonly<Record<string, unknown>>;
@@ -67,6 +68,7 @@ const SETTINGS = [
 	"provider",
 	"delivery",
 	"idempotency",
+	"audit",
 	"log",
 	"trace",
 ] as const;
@@ -343,6 +345,12 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 					? [
 							...strings(linkJobOf(own)).map(jobDependencyOf),
 							...strings(own.options.mail).map((name) => `services.${name}`),
+						]
+					: []),
+				...(isObject(own.options) && isTransfer(own.generic)
+					? [
+							...strings(own.options.job).map(jobDependencyOf),
+							...strings(own.options.storage).map((name) => `services.${name}`),
 						]
 					: []),
 				...(isObject(own.options) && namesTeam(own.generic)

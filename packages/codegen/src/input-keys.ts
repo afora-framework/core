@@ -3,6 +3,7 @@
  * `register` or `teamCreate` chooses: those its input takes, and those the entity derives
  * from them. The rules are those the core holds at declaration.
  */
+
 import { keysOfApiKey } from "./api-key";
 import { identityKeysOf } from "./catalog";
 import { fieldsOfDecl } from "./graph";
@@ -11,6 +12,7 @@ import type { Field } from "./model";
 import { deriveOf } from "./record-derive";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
+import { transfersSecret } from "./transfer";
 import { changeKeysOf, sensitiveKeysOf } from "./use-case";
 
 type Json = Record<string, unknown>;
@@ -25,9 +27,14 @@ const optionsOf = ({ options }: Json): Json =>
 
 /** Whether the standard use case makes an entity from its input. */
 export const makesEntity = ({ generic }: Json): boolean =>
-	["create", "register", "apiKeyCreate", "teamCreate"].includes(
-		String(generic),
-	);
+	[
+		"create",
+		"register",
+		"apiKeyCreate",
+		"teamCreate",
+		"import",
+		"importRun",
+	].includes(String(generic));
 
 /** The keys the options of a `create` or a `register` keep out of its input. */
 export function keptOut(spec: Json): string[] {
@@ -76,12 +83,46 @@ const isTaken = (field: Field, scope: Scope): boolean =>
 		(field.list !== undefined || field.optional === true)
 	);
 
+/**
+ * Checks that `omit` of a use case that makes an entity leaves out no key the
+ * entity needs and nothing else gives, which the core refuses as it is declared.
+ */
+export function checkOmitted(
+	spec: Json,
+	entity: Decl | undefined,
+	scope: Scope,
+	invalid: (key: string, message: string) => unknown,
+): void {
+	if (entity?.kind !== "entity" || !makesEntity(spec)) return;
+	const { set } = notInInput(spec, entity, scope);
+	const derived = deriveOf(entity.spec);
+	const fields = fieldsOfDecl(entity) ?? {};
+	for (const key of new Set(stringsOf(optionsOf(spec).omit))) {
+		const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
+		if (field === undefined || field.kind === "sequence") continue;
+		if (field.optional === true || set.has(key)) continue;
+		if (Object.hasOwn(derived, key) && !holdsEntity(field, scope)) continue;
+		// A property of its own may be optional by itself.
+		if (
+			field.kind === "type" &&
+			scope.decls.get(field.type)?.kind === "property"
+		)
+			continue;
+		invalid(
+			"omit",
+			`"${key}" is required and cannot be omitted: nothing else gives it. Take it out of "omit", make it optional, or give it in "values".`,
+		);
+	}
+}
+
 /** The secrets the input of a standard use case takes besides keys of the entity. */
 const OWN_SECRETS: Readonly<Record<string, readonly string[]>> = {
 	login: ["password"],
 	changePassword: ["currentPassword", "password"],
 	refresh: ["refreshToken"],
 	emailLinkFinish: ["token", "browser"],
+	oauthCallback: ["code", "state", "flow"],
+	oauthLink: ["code", "state", "flow"],
 	passwordResetFinish: ["token", "password"],
 	changeEmail: ["currentPassword"],
 	loginVerify: ["challenge", "code"],
@@ -138,6 +179,12 @@ export function sensitiveInputOf(
 	const add = (key: string, path = key) => found.set(key, path);
 	const options = optionsOf(spec);
 	for (const key of OWN_SECRETS[generic] ?? []) add(key);
+	// The input of an import is the file, which holds what its columns do, and
+	// that of its run the transfer: none is a key of the entity.
+	if (generic === "import" || generic === "importRun") {
+		if (generic === "import" && transfersSecret(spec, scope)) add("content");
+		return found;
+	}
 	if (generic === "logout" && options.sessions !== undefined) {
 		add("refreshToken");
 	}
@@ -146,6 +193,13 @@ export function sensitiveInputOf(
 	const repository = scope.decls.get(String(spec.repository));
 	const entity = scope.decls.get(String(repository?.spec.entity));
 	if (entity?.kind !== "entity") return found;
+	if (
+		generic === "oauthLinkStart" &&
+		Array.isArray(entity.spec.plugins) &&
+		entity.spec.plugins.includes("authenticatable")
+	) {
+		add("currentPassword");
+	}
 	const sensitive = sensitiveKeysOf(entity, scope);
 	const makes = makesEntity(spec);
 	for (const key of [
@@ -222,13 +276,14 @@ export function derivedFromInput(
 }
 
 /** The keys the tokens of a standard use case are made from, and that of its token version. */
-function tokenKeysOf(spec: Json): { made: string[]; version: string[] } {
+export function tokenKeysOf(spec: Json): { made: string[]; version: string[] } {
 	const { token } = optionsOf(spec);
 	if (!isObject(token)) return { made: [], version: [] };
 	const issues = [
 		"login",
 		"refresh",
 		"emailLinkFinish",
+		"oauthCallback",
 		"loginVerify",
 	].includes(String(spec.generic));
 	return {

@@ -18,6 +18,7 @@ import { isOptional, unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { JobSpec, QueueSpec, ResolvedSpec, SpecIssue } from "./spec/types";
+import { enqueuesTransfer } from "./transfer";
 import {
 	isComputedValue,
 	isContractUseCase,
@@ -176,6 +177,7 @@ export function enqueuesJobs(
 		].filter((value): value is string => typeof value === "string");
 		return (
 			enqueuesLink(decl.spec) ||
+			enqueuesTransfer(decl.spec) ||
 			called.some((value) => jobNameOf(value) !== undefined) ||
 			everyStepOf(implementation).some(({ step }) =>
 				Object.hasOwn(step, "enqueue"),
@@ -272,8 +274,14 @@ export function checkJobs(
 	const beside = isObject(delivery) ? delivery.queues : undefined;
 
 	if (queues !== undefined) {
-		checkQueues(queues, ["queues"], "invalid_queue", issues);
-		needsDelivery("queues");
+		checkQueues(queues, ["queues"], "invalid_queue", issues, ["backend"]);
+		// One with a backend is stored nowhere: an output may only read it.
+		const stores =
+			!isObject(queues) ||
+			!Object.values(queues).every(
+				(queue) => isObject(queue) && queue.backend !== undefined,
+			);
+		if (stores) needsDelivery("queues");
 		for (const [name, queue] of Object.entries(
 			isObject(queues) ? queues : {},
 		)) {
@@ -617,7 +625,7 @@ function checkContext(
 }
 
 /** Whether a reference or an expression gives a value of a step. */
-const isReference = (value: unknown): boolean =>
+export const isReference = (value: unknown): boolean =>
 	(typeof value === "string" && value.startsWith("$")) ||
 	isComputedValue(value);
 
@@ -773,12 +781,20 @@ export function canonicalJobs(spec: Json): {
 export function describedJobs(description: {
 	readonly name: string;
 	readonly queues?: Readonly<Record<string, { readonly from: string }>>;
-	readonly jobs?: Readonly<Record<string, { readonly from: string }>>;
+	readonly jobs?: Readonly<
+		Record<string, { readonly from: string; readonly origin?: unknown }>
+	>;
 }): ReturnType<typeof canonicalJobs> {
-	const own = (declared: Readonly<Record<string, { from: string }>> = {}) =>
+	// Those of a formula are of the formula.
+	const own = (
+		declared: Readonly<Record<string, { from: string; origin?: unknown }>> = {},
+	) =>
 		Object.fromEntries(
 			Object.entries(declared)
-				.filter(([, { from }]) => from === description.name)
+				.filter(
+					([, { from, origin }]) =>
+						from === description.name && origin === undefined,
+				)
 				.map(([name, { from: _, ...settings }]) => [name, settings]),
 		);
 	return canonicalJobs({

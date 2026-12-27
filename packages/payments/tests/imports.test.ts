@@ -24,6 +24,7 @@ describe("the imports of @afora/payments", () => {
 					![
 						"@afora/core",
 						"@afora/core/adapters",
+						"@afora/core/experimental",
 						"@afora/core/testing",
 						"typebox",
 					].includes(specifier)

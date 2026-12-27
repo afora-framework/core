@@ -7,12 +7,23 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **A record is not spreadable.** `{ ...user }` is `{}` and `Object.keys(user)` is `[]`. Use `toJSON()` or read the keys. See [Records](records.md).
 - **A record plugin's class cannot use private (`#`) members.** Its constructor does not run for the record either. See [Records](records.md#plugins).
 
+- **`presentation` is data, not access,** and its default labels and plurals are English. A standard use case takes its `label` alone in `afora.json`, records take none, and a filter is checked one key at a time. See [Presentation](presentation.md).
+
 ## Queries and repositories
 
 - **`where` has no condition for "has no value".** A missing value matches nothing, under `not` too. Filter for it in your code. See [Or and not](repositories.md#or-and-not).
-- **A search by text takes `startsWith` or `contains` only.** Full-text search is not there yet ([#662](https://github.com/afora-framework/core/issues/662)). Nothing serves `contains`, so it reads all that the other conditions leave: narrow it with them. See [Text](repositories.md#text).
-- **Text written outside afora keeps its old folded form.** After SQL of your own, or a deploy where an instance of the previous version still wrote, run `app.migrate` again. See [Text](repositories.md#text).
+- **A `where` searches a text by `startsWith` or `contains` only.** Nothing serves `contains`, so it reads all that the other conditions leave: narrow it with them. See [Text](repositories.md#text).
+- **Full-text search finds whole words.** It takes no typo, synonym, phrase or start of a word, and finds a word by its stem only on Postgres with a `language`. A language written without spaces is not split into words. See [Full-text search](repositories.md#full-text-search).
+- **Full-text search keeps about 160,000 characters of words of each row,** shared evenly by its keys, and the first 64 of a word. What comes after is not found. See [Full-text search](../packages/drizzle/README.md#full-text-search).
+- **A search ranks every row that matches before it gives a page,** so a word most rows hold costs as much as they are. Narrow it with `where`, and limit the calls. See [Full-text search](repositories.md#full-text-search).
+- **Text written outside afora keeps its old folded form,** and its old words. After SQL of your own, or a deploy where an instance of the previous version still wrote, run `app.migrate` again. See [Text](repositories.md#text).
 - **Expired and soft-deleted rows keep their unique values.** Remove the row to free the value. See [Records that expire](repositories.md#records-that-expire).
+- **An encrypted key is not searched, ordered, indexed, added up or unique.** Keep a digest made with a secret beside it to find a row. See [To find a row by an encrypted value](entities.md#to-find-a-row-by-an-encrypted-value).
+- **The keys that a standard use case, a formula or a team finds a row by cannot be encrypted:** the `subject` of a session, the `createdBy` of an API key, the `email` and `teamId` of an invitation, the `stock` of a product. Each refuses it when it is declared, and so does `validateSpec`. See [Encrypted keys](entities.md#encrypted-keys).
+- **A text in the form of an encrypted value, written before its key was encrypted, is refused** until the value is stored again: nothing tells it from a damaged one. See [A table that already has the values in clear](entities.md#a-table-that-already-has-the-values-in-clear).
+- **An encrypted value is not bound to its row,** so who can write to the table can move it to another row of the same column. It shows whether there is a value and about how long it is, and a `patchMany` stores the same text in every row it writes. See [Encrypted keys](entities.md#encrypted-keys).
+- **The schema lock does not record `encrypted`.** A row in clear is refused when it is read, not at `start({ lock })`. See [A table that already has the values in clear](entities.md#a-table-that-already-has-the-values-in-clear).
+- **The types know the keys of the plugins of the `ctx`, not of a plugin class given by itself,** in `encrypted`. See [Encrypted keys](entities.md#encrypted-keys).
 - **A row lock does not hold across processes on SQLite,** nor on libsql. Use a unique key, a counter or Postgres. See [Lock a row](repositories.md#lock-a-row).
 - **`aggregate` reads rows as they are stored,** so a row not yet brought to the current shape has no value for a renamed or filled key. Run `app.migrate` before you rely on the numbers. See [Aggregate](repositories.md#aggregate).
 - **`min`, `max` and plain groups compare a date-time as its stored text,** so two spellings of one instant are two values. Store date-times in UTC, as afora does. See [Aggregate](repositories.md#aggregate).
@@ -26,7 +37,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 
 - **No transactions.** A command with `transaction: true` is refused, and so are the outbox, subscriptions and webhooks sent through them. Use Drizzle for what has to be all or nothing. See [Capabilities](../packages/dynamodb/README.md#capabilities).
 - **No `include`.** Read the children with a query of their own, over an index that starts with the key of the parent. See [Include](repositories.md#include).
-- **No `aggregate` and no writes over many rows.** Keep a number in an entity that `increment` changes, and write rows one by one, which is not atomic as a whole. See [the package](../packages/dynamodb/README.md#capabilities).
+- **No full-text search, no `aggregate` and no writes over many rows.** Search in a service of its own. Keep a number in an entity that `increment` changes, and write rows one by one, which is not atomic as a whole. See [the package](../packages/dynamodb/README.md#capabilities).
 - **No `Serial` ids,** and the numbers of a sequence can have gaps. See [Capabilities](../packages/dynamodb/README.md#capabilities) and [Sequences](../packages/dynamodb/README.md#sequences).
 - **`or`, `not` and `startsWith` need `id`, a unique key or a declared index,** and `contains` is refused. Declare the index the query needs. See [Or and not](repositories.md#or-and-not) and [Text](repositories.md#text).
 - **A `patch` cannot change a unique key.** Give the repository `update` too. See [Capabilities](../packages/dynamodb/README.md#capabilities).
@@ -38,6 +49,7 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **MySQL is not supported** ([#681](https://github.com/afora-framework/core/issues/681)). Use Postgres or SQLite. See [the package](../packages/drizzle/README.md).
 - **`app.migrate` does not add the column of a record plugin,** nor `version` or `expiresAt` of an entity that starts to use them: the schema lock has the keys of the blueprint alone. Add the column with a migration of your own, and fill it, before the version that needs it runs. See [The first run of a project](../packages/drizzle/README.md#the-first-run-of-a-project).
 - **`createTables` leaves a table that exists as it is,** and does not create on it an index added later. Use drizzle-kit or a migration of your own. See [The first run of a project](../packages/drizzle/README.md#the-first-run-of-a-project).
+- **A cursor far into a long list reads the rows before it** on Postgres and leaves them out, though it sorts nothing. Give the query a range of the key it is ordered by. See [what an index serves](../packages/drizzle/README.md#an-index-with-an-orderby-on-postgres).
 - **No writes over many rows on D1 and `neon-http`,** which cannot undo a statement. See [the package](../packages/drizzle/README.md).
 - **A call that waits for its own SQLite transaction is refused after 5 seconds, not at once,** and on `inMemoryProvider` it still waits. In a use case, use `this.dependencies`, not `app.repositories`. See [Transactions](../packages/drizzle/README.md#transactions).
 
@@ -47,8 +59,22 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **On Postgres a transaction runs at read committed,** so two calls can read the same count. Lock the row the limit belongs to, or use a unique key. See [Commands](commands.md).
 - **By default an event is handled after the commit, so a process that stops in between loses it.** Where an event must not be lost, use [`outboxEvents`](recipes/outbox.md) (experimental).
 - **What is delivered later runs at least once,** jobs and subscriptions included. Make it safe to repeat, with the id of the delivery. See [At least once](deliveries.md#at-least-once).
+- **A [queue with a backend](jobs.md#a-queue-outside-the-database) holds jobs only,** and `app.deliveries` has to run too, to send those of a transaction. `sqsQueue` has no `key`, no `delay` beyond 15 minutes, no order and no FIFO queue, and does not look up the role of a machine by itself: give it a `credentials` function.
+- **Access to the audit log is access to the values,** those that are not sensitive: afora does not hide from its reader a key that an operation hides. See [Reading it](audit.md#reading-it).
+- **On `@afora/dynamodb`, and on the drivers of `@afora/drizzle` without transactions (D1 among them), an audit entry is stored after the change,** so a process that stops between the two loses the entry. See [With the change, or not at all](audit.md#with-the-change-or-not-at-all).
+- **The audit log does not see SQL of your own,** nor `app.migrate`, nor rows that expire. See [Which writes leave one](audit.md#which-writes-leave-one).
+- **An audited write reaches 1,000 rows at most,** and one entry does not know the value before an `increment`. See [Audit log](audit.md).
+- **An audit entry holds up to 128 KB of values,** nested up to 24 levels. Past it, a key is told as changed with `tooLarge` and no value. See [Large values](audit.md#large-values).
+- **A key made sensitive later stays in the table of the audit log.** afora hides it when the entries are read, and does not rewrite them. See [What is sensitive](audit.md#what-is-sensitive).
+- **An audited repository keeps tenants apart by a text,** never by a number. See [Declaring it](audit.md#declaring-it).
+- **The audit log is not sealed.** afora has no method that changes an entry, but who can write to the database can. See [Reading it](audit.md#reading-it).
+- **[Messages of another system](queue-messages.md) are JSON,** and a queue of them runs one operation. The same thing sent twice makes two messages with two ids, so tell them by a key of the business. Whoever may write to the queue chooses a `context` taken from the message.
 - **An idempotent call without a transaction can make its change twice,** if the process stops between the change and its answer. Anything outside the database is in the same case: give the other service a key of its own. See [Exactly once, or almost](idempotency.md#exactly-once-or-almost).
-- **`wsHub()` reaches the sockets of one process.** For several instances, implement `WsHub` over a broker. See [More than one process](real-time.md#6-more-than-one-process).
+- **`wsHub()` reaches the sockets of one process.** For several, use `redisHub` of `@afora/ws/redis` (experimental). See [More than one process](real-time.md#6-more-than-one-process).
+- **What a process misses while Redis is away is not sent to it later,** and events of two processes have no order between them. Send what must arrive through the [outbox](recipes/outbox.md). See [More than one process](real-time.md#6-more-than-one-process).
+- **A stream of `sse` resumes only from an outbox,** and may repeat an event; without one, it starts with `reset` and the client reads the state again. It counts its limits in each process, opens no span, is not in the document of `contracts`, and does not run on `@afora/lambda`. See [Server-sent events](real-time.md#7-without-a-websocket-server-sent-events).
+- **A live query is read again for each client that follows it,** at most once a second each and 10 at once in a process, and the client then reads the answer whole: no part of it is sent. A `list` does not follow a topic with `{id}`. See [Live queries](real-time.md#8-live-queries).
+- **A room keeps who is there and their last state, nothing else:** no history, no store and no merge of what two people edit. It is joined over a WebSocket, not over `sse`; it is declared in TypeScript, not in `afora.json`, and `@afora/ws/client` has no function for it yet. Two tabs of one person are two members, and one who lost access is out at the next check, within a minute by default. See [Rooms and presence](real-time.md#9-rooms-and-presence).
 
 ## Access and accounts
 
@@ -56,7 +82,11 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **An access token lives until it expires,** whatever ended its session. Keep it short, or give the sink `auth.check`, which reads the token version on each request and not the sessions. See [Checking the token on each request](auth.md#checking-the-token-on-each-request).
 - **Attempts are counted in the memory of each process** by default. With several instances, give a counter they share. See [Limiting attempts](auth.md#limiting-attempts).
 - **A verified email says who reads the mailbox, not who made the account.** Say in the message what to do about an account the reader did not make. See [A verified email](auth.md#a-verified-email).
-- **The TOTP secret is not encrypted in the database** ([#197](https://github.com/afora-framework/core/issues/197)). Protect that table and its backups as you do other secrets. See [A second factor](auth.md#a-second-factor).
+- **A sign-in with an identity provider never joins an account by its email.** Whoever has an account links the provider while signed in. See [An identity provider](auth.md#an-identity-provider).
+- **No standard use case unlinks an identity provider.** The application deletes the row, and keeps the last way in. See [An identity provider](auth.md#an-identity-provider).
+- **afora keeps no token of an identity provider,** so it calls none of its APIs for the person, and a sign-out there does not end the session here. An ID token has to be signed with RS256 or ES256. See [An identity provider](auth.md#an-identity-provider).
+- **The TOTP secret is encrypted only when you ask for it,** with `encrypted: ["secret", "pending"]` in the entity of the factors. See [A second factor](auth.md#a-second-factor).
+- **The signing secret of a stored webhook endpoint is not encrypted.** `WebhookEndpoint` is an entity of afora and takes no `encrypted` yet. Protect that table and its backups as you do other secrets. See [Outgoing webhooks](recipes/outgoing-webhooks.md).
 - **No `access` asks for a second factor, and there are no passkeys.** The second factor is asked at sign-in. See [A second factor](auth.md#a-second-factor).
 - **`mcpTools` has no `auth.check`, `auth.team` or idempotency key.** Check the token and give the `tenants` in an `authenticator`. See [Checking the token on each request](auth.md#checking-the-token-on-each-request) and [Teams](teams.md).
 
@@ -71,18 +101,70 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **`list` cannot hold back what is not published, nor ask for one tag.** Write a use case of your own for the listing. See [`publishable`, `archivable` and `taggable`](formulas.md#publishable-archivable-and-taggable).
 - **`create` takes `tags`** though not `publishedAt` or `archivedAt`. When tags decide who sees something, write `create` by hand with `omit: ["tags"]`. See [`publishable`, `archivable` and `taggable`](formulas.md#publishable-archivable-and-taggable).
 - **`ownable` guards changes, not reads.** `get` and `list` stay open to whoever may call them: give them an access of their own when reads are private. See [`ownable`](formulas.md#ownable).
+- **A formula of a package is data for an `afora.json`.** One made with `give`, or with an option that is a function, works in TypeScript only. The options of a use case plugin of a package are not checked by `afora check`, only when the application loads. What its use cases do is the word of the package: the access it tells is written in your code, and the rest is code to read. See [A package of formulas](writing-a-package.md#a-package-of-formulas).
+- **Two packages cannot give a formula, or a plugin, of one name** to the same `afora.json`. See [Catalogs](cli.md#catalogs).
+- **What replaces a part of a formula is compared by what it declares.** Route, access, input and answer are held to those of the part; what its code does is yours to review. The types of the operation in TypeScript stay those of the part. `afora check` does not read an imported class: the application refuses it as it loads. See [Replacing a part](formulas.md#replacing-a-part).
+- **An `after` hook undoes nothing without a transaction,** and an exception a hook that is a function throws is not in the `errors` of the use case. See [Replacing a part](formulas.md#replacing-a-part).
+- **A database with columns is not changed by a new version of a formula.** `afora upgrade-formula` says which keys change, and the migration of the columns is yours. See [Versions](formulas.md#versions).
+- **`afora remove --drop-keys` leaves the columns of a database, with their values.** One that is `NOT NULL` refuses new rows until a migration of yours drops it. See [Taking a formula out](formulas.md#taking-a-formula-out).
+- **The lock follows formulas, not the record plugins of a package that an entity lists itself,** as after `afora remove` or `afora eject`: a new version of the package can change their keys, and `check` does not tell. See [Taking a formula out](formulas.md#taking-a-formula-out).
+- **`afora eject` does not write out jobs, subscriptions, events or views.** Leave those parts out with `without` first, and write them by hand; views and events are code. See [afora eject](cli.md#afora-eject).
 - **Ejecting a formula goes one way:** a newer version of it no longer changes what was written out. Keep the spec under version control. See [afora eject](cli.md#afora-eject).
+
+## Files
+
+- **An export answers JSON, not a `text/csv` body:** the client saves `content`, or follows the `url` of a job. See [Export](std-use-cases.md#export).
+- **The file of an export and of an import is held in memory** while it is made or read; `maxBytes` bounds it. Rows are read by cursor. See [Files](std-use-cases.md#files-export-and-import).
+- **A large import without transactions is not atomic** in `mode: "all"`, and one with ids assigned by the database, or taken from the file, may store rows twice or tell them as refused when its job runs again. See [Import](std-use-cases.md#import).
+- **A long transfer can pass the lease of its job** and run twice at once. Lower `maxRows`, or split the file. See [the lease of a job](jobs.md).
+- **A job that waits more than a day in its queue is not run,** and its transfer is `expired`. See [Who reads a transfer](std-use-cases.md#who-reads-a-transfer-and-what-it-holds).
+- **A done import is told as `done` once one of up to ten of its rows, spread from the first to the last, is found.** Where all of those were deleted, or expired, before the first read of the status, it stays `running` until the transfer expires. See [Import](std-use-cases.md#import).
+- **Rows deleted before the first read of the status of their import can come back,** when its job is delivered again because the process stopped before it marked the delivery done. See [Import](std-use-cases.md#import).
+- **Composite unique constraints of the database are not checked ahead** by an `all` import that has to check its rows first. See [Import](std-use-cases.md#import).
+- **Expired files nobody asks about stay in the storage** until a lifecycle rule removes them. See [Who reads a transfer](std-use-cases.md#who-reads-a-transfer-and-what-it-holds).
+
+## The store
+
+Of [`@afora/store`](store.md):
+
+- **It needs a provider with transactions, row locks and writes over many rows:** memory and `@afora/drizzle`, not `@afora/dynamodb`. See [A store](store.md#the-whole-of-it).
+- **A product cannot have `onUpdate` events,** which no write over many rows raises. See [`stocked`](store.md#stocked).
+- **Ordering needs someone signed in.** An anonymous cart is taken over first. See [`cart`](store.md#cart).
+- **A customer pays an order whole, by one method,** and `orderRefund` refunds it whole. A partial refund made at the gateway does not change the order. See [`orderable`](store.md#orderable).
+- **A refund the gateway has yet to complete counts as made.** If it fails later, the order stays `refunded`: follow it at the gateway. See [The status](store.md#the-status).
+- **A late payment is refunded after its webhook arrives,** by a gateway with the capability `refund`. With another one, `paymentIssue` says to refund it by hand. See [The status](store.md#the-status).
+- **Anonymous carts are not removed.** Limit who opens them with [`limits`](auth.md), and purge old ones with a [schedule](schedules.md) of yours.
+- **A product deleted softly gets no stock back.** An order cancelled while its product is deleted leaves that stock as it was: correct it when you restore the product. See [`stocked`](store.md#stocked).
+- **Deleting an order gives no stock back:** cancel it before. See [The status](store.md#the-status).
+- **An update of a product sold at that moment is a 409,** since both change one row. Repeat it. See [`stocked`](store.md#stocked).
+
+## Plans and seats
+
+Of [`@afora/payments/plans`](plans-and-seats.md):
+
+- **It needs a provider with transactions, row locks and writes over many rows:** memory and `@afora/drizzle`, not `@afora/dynamodb`. See [Plans, seats and meters](plans-and-seats.md).
+- **A plan has one price,** and its id is written in the declaration. A yearly price is another plan, and an account of the gateway for tests has its own ids. See [`planned`](plans-and-seats.md#planned).
+- **Plans are checked when they are read or a use case is made, not by `afora check`:** a `free` that is not declared, or one price in two plans. The access and the options of `billable` too. See [`billable`](plans-and-seats.md#billable).
+- **The end of a late renewal is the gateway's.** Set the account to cancel the subscription, or to mark it unpaid, after the retries: one left past due keeps its plan without end. See [What the gateway says](plans-and-seats.md#what-the-gateway-says).
+- **`billingEvent` and `changePlan` hold the row of the tenant and a connection while they ask the gateway,** up to 10 seconds for each question. A gateway that is slow delays the other writes of that tenant, and many such webhooks at once can take every connection of the pool. See [What the gateway says](plans-and-seats.md#what-the-gateway-says).
+- **Deleting a tenant cancels nothing at the gateway.** Cancel its subscription first, and never give its id to another tenant. See [What the gateway says](plans-and-seats.md#what-the-gateway-says).
+- **The gateway does not know the seats.** A subscription is of one unit of its price, whatever the number of members. See [`seated`](plans-and-seats.md#seated).
+- **A meter counts and refuses, and bills nothing.** See [`metered`](plans-and-seats.md#metered).
+- **Rows of past periods stay.** Purge them with a [schedule](schedules.md) of yours.
+- **An event the gateway never delivers changes nothing.** Repeat it there: it is safe to send any event again. See [What the gateway says](plans-and-seats.md#what-the-gateway-says).
 
 ## Running it
 
 - **`/ready` asks the providers of the data only,** not queues, publishers or remote services. See [Health and readiness](recipes/container.md#health-and-readiness).
 - **Stopping cuts what outlasts its time,** streams included, and a handler that is cut can leave some of its writes done. Keep writes that belong together in a transaction. See [Stopping](recipes/container.md#stopping).
 - **`afora env` lists what the spec declares,** not what hand-written code reads from `process.env`. See [Variables](recipes/container.md#variables).
-- **`@afora/lambda` covers HTTP events only,** with no response streaming. See [Not covered](recipes/lambda.md#not-covered).
+- **An upload straight to the storage is one request of at most 5 GiB,** with no parts and no resuming, and nothing checks that the bytes are of the type announced. See [Uploads from the browser](storage.md#uploads-from-the-browser).
+- **`@afora/cache` shares nothing between processes beyond the store.** Each process may call `produce` for the same miss, a `delete` in one does not stop a value another is producing, and there is no invalidation by tag or pattern and no limit on the size of a value it stores. The HTTP form of Redis is not tested against Upstash itself. See [Cache](cache.md).
+- **`@afora/lambda` covers HTTP events and batches of SQS only,** with no response streaming. See [Not covered](recipes/lambda.md#not-covered).
 
 ## Stability
 
 An experimental part may change in any release, outside [the compatibility policy](../VERSIONING.md#what-is-not-the-contract). Pin the version if you depend on one. [API tiers](api-tiers.md) lists the tier of every export.
 
-- **Experimental in the core:** [formulas](formulas.md), [teams](teams.md), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), outgoing webhooks, the newer [accounts features](auth.md) (password reset, verified email, the sessions of a caller, the second factor, API keys), `limits` and `attempts`, views and `include`, and the newer [forms of steps](use-cases.md).
-- **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.
+- **Experimental in the core:** [formulas](formulas.md), [teams](teams.md), [full-text search](repositories.md#full-text-search), [`aggregate`](repositories.md#aggregate), [writes over many rows](repositories.md#writes-over-many-rows), jobs, schedules, deliveries, subscriptions and idempotency ([#670](https://github.com/afora-framework/core/issues/670), [tiers](api-tiers.md)), outgoing webhooks, the newer [accounts features](auth.md) (password reset, verified email, the sessions of a caller, the second factor, API keys, sign-in with an identity provider), [encrypted keys](entities.md#encrypted-keys), the [audit log](audit.md), [export and import](std-use-cases.md#files-export-and-import), [queues with a backend](jobs.md#a-queue-outside-the-database), [messages from another system](queue-messages.md), [presentation](presentation.md), `limits` and `attempts`, views and `include`, and the newer [forms of steps](use-cases.md).
+- **Experimental in the packages:** the Stripe, API Pix and SMTP adapters ([#671](https://github.com/afora-framework/core/issues/671), [payments](payments.md), [mail](mail.md)), `@afora/sqs` ([jobs](jobs.md#a-queue-outside-the-database)), the storage backends ([#485](https://github.com/afora-framework/core/issues/485), [storage](storage.md)), `uploadUrl` and `stat` of a storage, [`@afora/payments/plans`](plans-and-seats.md), [`@afora/store`](store.md), the `redisHub`, `sse`, live queries and rooms of [`@afora/ws`](real-time.md), the whole of [`@afora/cache`](cache.md), [`@afora/lambda`](recipes/lambda.md) and [code mode](building-with-an-agent.md) of the MCP server.

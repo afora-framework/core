@@ -80,6 +80,13 @@ export interface SchemaLockEntity {
 export interface SchemaLock {
 	readonly lockVersion: 1;
 	readonly entities: Readonly<Record<string, SchemaLockEntity>>;
+	/**
+	 * What each formula the application applies gave when its version was
+	 * accepted, by name: written by `afora add` and `afora upgrade-formula`, and
+	 * read by `afora check`. `app.migrate` and `app.start` do not read it.
+	 * @experimental
+	 */
+	readonly formulas?: Readonly<Record<string, unknown>>;
 }
 
 /** What `IRepositoryProvider.migrate` gets: the changes of one entity. */
@@ -134,8 +141,9 @@ export interface EntityMigrationReport {
 	/** Rows rewritten in the current shape (in `check`, that would be). */
 	readonly upgraded: number;
 	/**
-	 * Rows whose only pending change is removing keys, left as they are
-	 * without `destructive`.
+	 * Rows whose only pending change is removing keys, or a text that may be
+	 * a copy in clear of an encrypted value (`notes` names its column), left
+	 * as they are without `destructive`.
 	 */
 	readonly removalPending: number;
 	/** Rows the entity rejects once brought up, left as they are. */
@@ -159,7 +167,8 @@ export interface EntityMigrationReport {
 	readonly alreadyApplied: boolean;
 	/**
 	 * What of the plan the provider left undone, one sentence each (a removed
-	 * key whose column it did not find, for instance), and in `check` why
+	 * key whose column it did not find, for instance), what to do about a
+	 * column that may hold an encrypted value in clear, and in `check` why
 	 * `apply` would refuse. Absent when nothing was.
 	 */
 	readonly notes?: readonly string[];

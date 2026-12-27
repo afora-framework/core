@@ -1,0 +1,543 @@
+[
+	{
+		"name": "publishable",
+		"module": "@afora/core/experimental",
+		"export": "StdFormulas",
+		"version": "1.0.0",
+		"description": "A publication date, and the use cases that publish an entity and make it a draft again.",
+		"recordPlugins": [
+			{
+				"name": "publishable",
+				"version": "1.0.0",
+				"description": "A publication date, with publish, unpublish and isPublished.",
+				"fields": {
+					"publishedAt": {
+						"type": "dateTime",
+						"optional": true
+					}
+				},
+				"members": ["isPublished", "publish", "unpublish"]
+			}
+		],
+		"gives": {
+			"useCases": {
+				"publish": {
+					"plugin": "publish",
+					"route": {
+						"method": "post",
+						"path": "/{id}/publish"
+					}
+				},
+				"unpublish": {
+					"plugin": "unpublish",
+					"route": {
+						"method": "post",
+						"path": "/{id}/unpublish"
+					}
+				}
+			},
+			"operations": {
+				"create": {
+					"omit": ["publishedAt"]
+				},
+				"register": {
+					"omit": ["publishedAt"]
+				},
+				"apiKeyCreate": {
+					"omit": ["publishedAt"]
+				}
+			}
+		}
+	},
+	{
+		"name": "archivable",
+		"module": "@afora/core/experimental",
+		"export": "StdFormulas",
+		"version": "1.0.0",
+		"description": "An archive date, and the use cases that archive an entity and make it active again.",
+		"recordPlugins": [
+			{
+				"name": "archivable",
+				"version": "1.0.0",
+				"description": "An archive date, with archive, restore and isArchived.",
+				"fields": {
+					"archivedAt": {
+						"type": "dateTime",
+						"optional": true
+					}
+				},
+				"members": ["isArchived", "archive", "restore"]
+			}
+		],
+		"gives": {
+			"useCases": {
+				"archive": {
+					"plugin": "archive",
+					"route": {
+						"method": "post",
+						"path": "/{id}/archive"
+					}
+				},
+				"unarchive": {
+					"plugin": "unarchive",
+					"route": {
+						"method": "post",
+						"path": "/{id}/unarchive"
+					}
+				}
+			},
+			"operations": {
+				"create": {
+					"omit": ["archivedAt"]
+				},
+				"register": {
+					"omit": ["archivedAt"]
+				},
+				"apiKeyCreate": {
+					"omit": ["archivedAt"]
+				}
+			}
+		}
+	},
+	{
+		"name": "taggable",
+		"module": "@afora/core/experimental",
+		"export": "StdFormulas",
+		"version": "1.0.0",
+		"description": "A list of tags, and the use cases that add tags to an entity and take them out.",
+		"recordPlugins": [
+			{
+				"name": "taggable",
+				"version": "1.0.0",
+				"description": "A list of tags, with tag, untag and hasTag.",
+				"fields": {
+					"tags": {
+						"type": "string",
+						"list": true,
+						"optional": true
+					}
+				},
+				"members": ["hasTag", "tag", "untag"]
+			}
+		],
+		"gives": {
+			"useCases": {
+				"tag": {
+					"plugin": "tag",
+					"route": {
+						"method": "post",
+						"path": "/{id}/tag"
+					}
+				},
+				"untag": {
+					"plugin": "untag",
+					"route": {
+						"method": "post",
+						"path": "/{id}/untag"
+					}
+				}
+			},
+			"operations": {
+				"register": {
+					"omit": ["tags"]
+				}
+			}
+		}
+	},
+	{
+		"name": "ownable",
+		"module": "@afora/core/experimental",
+		"export": "StdFormulas",
+		"version": "1.0.0",
+		"description": "The owner, filled from the caller by create, and changes only by the owner; the caller is userId of the context.",
+		"recordPlugins": [
+			{
+				"name": "ownable",
+				"version": "1.0.0",
+				"description": "The id of the owner, with isOwnedBy and transferTo.",
+				"fields": {
+					"ownerId": {
+						"name": "ownerId",
+						"schema": {
+							"anyOf": [
+								{
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 256
+								},
+								{
+									"type": "integer",
+									"minimum": 1
+								}
+							]
+						}
+					}
+				},
+				"members": ["isOwnedBy", "transferTo"]
+			}
+		],
+		"gives": {
+			"operations": {
+				"create": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"update": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"delete": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"restore": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"publish": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"unpublish": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"archive": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"unarchive": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"tag": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"untag": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"register": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"apiKeyCreate": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				},
+				"apiKeyRevoke": {
+					"owner": {
+						"context": "userId"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				}
+			}
+		}
+	},
+	{
+		"name": "authenticatable",
+		"module": "@afora/core/experimental",
+		"export": "StdFormulas",
+		"version": "1.0.0",
+		"description": "An email and a password, and the use cases of an account: register, sign in and out, refresh the token, change the password.",
+		"options": {
+			"token": {
+				"type": "value",
+				"field": {
+					"name": "tokens",
+					"schema": {
+						"type": "object",
+						"required": ["secret", "refresh"],
+						"properties": {
+							"secret": {
+								"type": "object",
+								"required": ["env"],
+								"properties": {
+									"env": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"additionalProperties": false
+							},
+							"refresh": {
+								"type": "object",
+								"required": ["expiresIn"],
+								"properties": {
+									"expiresIn": {
+										"type": "integer",
+										"minimum": 1
+									}
+								},
+								"additionalProperties": false
+							},
+							"expiresIn": {
+								"type": "integer",
+								"minimum": 1
+							},
+							"issuer": {
+								"type": "string",
+								"minLength": 1
+							},
+							"audience": {
+								"type": "string",
+								"minLength": 1
+							},
+							"algorithm": {
+								"anyOf": [
+									{
+										"type": "string",
+										"const": "HS256"
+									},
+									{
+										"type": "string",
+										"const": "HS384"
+									},
+									{
+										"type": "string",
+										"const": "HS512"
+									}
+								]
+							},
+							"scopes": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"scopesFrom": {
+								"type": "string",
+								"minLength": 1
+							},
+							"claims": {
+								"type": "object",
+								"patternProperties": {
+									"^.*$": {
+										"type": "string",
+										"minLength": 1
+									}
+								}
+							}
+						},
+						"additionalProperties": false
+					}
+				}
+			},
+			"values": {
+				"type": "value",
+				"field": {
+					"name": "values",
+					"schema": {
+						"type": "object",
+						"patternProperties": {
+							"^.*$": {}
+						}
+					}
+				},
+				"optional": true
+			}
+		},
+		"sensitive": {
+			"password": "Signs an account in, by the hash it keeps."
+		},
+		"keeps": {
+			"register": {
+				"reason": "it hashes the password, and takes nothing else a caller could give itself",
+				"omittable": true
+			},
+			"login": {
+				"reason": "it answers a wrong password and an unknown email alike, in the same time",
+				"omittable": true
+			},
+			"refresh": {
+				"reason": "it takes only a refresh token that this application signed, of an account that still exists",
+				"omittable": true
+			},
+			"changePassword": {
+				"reason": "it asks for the current password, and changes only that of who calls",
+				"omittable": true
+			}
+		},
+		"recordPlugins": [
+			{
+				"name": "authenticatable",
+				"version": "1.0.0",
+				"description": "A unique email and a sensitive password hash, with change.password and verifyPassword.",
+				"fields": {
+					"email": "email",
+					"password": "password"
+				},
+				"sensitive": ["password"],
+				"unique": ["email"],
+				"change": ["password"],
+				"members": ["verifyPassword"]
+			}
+		],
+		"gives": {
+			"useCases": {
+				"register": {
+					"plugin": "register",
+					"options": {
+						"values": {
+							"$option": "values"
+						},
+						"omit": ["emailVerifiedAt"]
+					},
+					"route": {
+						"method": "post",
+						"path": "",
+						"status": 201
+					}
+				},
+				"login": {
+					"plugin": "login",
+					"options": {
+						"token": {
+							"$option": "token"
+						}
+					},
+					"route": {
+						"method": "post",
+						"path": "/login"
+					}
+				},
+				"refresh": {
+					"plugin": "refresh",
+					"options": {
+						"token": {
+							"$option": "token"
+						}
+					},
+					"route": {
+						"method": "post",
+						"path": "/refresh"
+					}
+				},
+				"logout": {
+					"plugin": "logout",
+					"route": {
+						"method": "post",
+						"path": "/logout"
+					}
+				},
+				"changePassword": {
+					"plugin": "changePassword",
+					"options": {
+						"owner": {
+							"key": "id",
+							"context": "userId"
+						}
+					},
+					"route": {
+						"method": "post",
+						"path": "/{id}/password"
+					},
+					"access": {
+						"context": {
+							"userId": "subject"
+						}
+					}
+				}
+			}
+		}
+	},
+	{
+		"name": "softDeletable",
+		"module": "@afora/core/experimental",
+		"export": "StdFormulas",
+		"version": "1.0.0",
+		"description": "The use case that brings back what a repository with soft deletion deleted.",
+		"requires": {
+			"deletion": "soft"
+		},
+		"gives": {
+			"useCases": {
+				"restore": {
+					"plugin": "restore",
+					"route": {
+						"method": "post",
+						"path": "/{id}/restore"
+					}
+				}
+			}
+		}
+	}
+]

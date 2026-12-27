@@ -20,6 +20,7 @@ import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import type { IdStrategy } from "../entity/types/id.interface";
 import { isExportedException } from "../exception/exported";
 import type { JsonValue } from "../json";
+import { declaredPresentationOf } from "../presentation/presentation";
 import { isProperty } from "../property/is-property";
 import { propertyLineageOf } from "../property/lineage";
 import { derivedSourcesOf } from "../record/derived-keys";
@@ -267,6 +268,12 @@ class ContractsWriter {
 		{ readonly kind: Kind; readonly owner: unknown }
 	>();
 	private readonly described = new Set<AnyRecordClass>();
+	/** Those described while writing an operation anyone may call. */
+	private readonly opened = new Set<AnyRecordClass>();
+	/** Whether the operation being written is one anyone may call. */
+	open = true;
+	/** The entities such an operation names, whose presentation is served. */
+	readonly shown = new Map<string, AnyRecordClass>();
 
 	/** Takes `name` for `owner`, noting why it cannot have it. */
 	claim(name: string, kind: Kind, owner: unknown): void {
@@ -307,8 +314,13 @@ class ContractsWriter {
 		const name = recordNameOf(Record);
 		const entity = isEntityClass(Record);
 		this.claim(name, entity ? "entity" : "record", Record);
-		if (this.described.has(Record)) return name;
+		if (entity && this.open) this.shown.set(name, Record);
+		// Walked again when such an operation meets it first: what it holds is named too.
+		if (this.described.has(Record) && (!this.open || this.opened.has(Record))) {
+			return name;
+		}
 		this.described.add(Record);
+		if (this.open) this.opened.add(Record);
 		const identity = new Set(entity ? identityKeysOf(Record) : []);
 		const properties = Record.blueprint.properties as IBlueprintCollection;
 		const declared: readonly string[] =
@@ -593,6 +605,7 @@ export function contractsDocumentFrom(
 			continue;
 		}
 		if (Object.hasOwn(useCases, operation.useCase)) continue;
+		writer.open = !isGuarded(operation);
 		writer.claim(operation.useCase, "use case", operation.useCase);
 		const route = routes.get(operation.id) as OperationRoute;
 		const { response } = operation;
@@ -605,8 +618,14 @@ export function contractsDocumentFrom(
 				: { description: operation.description }),
 			...(operation.tags.length > 0 ? { tags: [...operation.tags] } : {}),
 			...(operation.deprecated ? { deprecated: true } : {}),
+			...(writer.open && operation.presentation !== undefined
+				? { presentation: jsonOf(operation.presentation) }
+				: {}),
 			...(operation.idempotent ? { idempotent: true } : {}),
 			...(operation.versioned ? { versioned: true } : {}),
+			...(operation.live === undefined
+				? {}
+				: { live: { topics: [...operation.live.topics] } }),
 			route: routeOf(route),
 			input: {
 				fields: writer.fields(
@@ -623,6 +642,11 @@ export function contractsDocumentFrom(
 					},
 			...(errors.length > 0 ? { errors } : {}),
 		};
+	}
+	for (const [name, Entity] of writer.shown) {
+		const presentation = declaredPresentationOf(Entity);
+		if (presentation === undefined) continue;
+		(writer.entities[name] as Json).presentation = jsonOf(presentation);
 	}
 	if (writer.problems.size > 0) {
 		throw fail(

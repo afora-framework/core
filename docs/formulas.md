@@ -49,6 +49,7 @@ Blog.useCases.publish.route; // { method: "post", path: "/posts/{id}/publish" }
 | `ownable`         | `Ownable`                                          | None of its own: the owner in every standard use case that changes the entity                                                                   |
 | `authenticatable` | `Authenticatable`                                  | `register` (`POST`), `login` (`POST /login`), `refresh` (`POST /refresh`), `logout` (`POST /logout`), `changePassword` (`POST /{id}/password`) |
 | `softDeletable`   | None: it requires `deletion: "soft"` of the repository | `restore` (`POST /{id}/restore`)                                                                                                            |
+| `searchable`      | None: it gives the repository an index                 | `search` (`GET /search?q=`)                                                                                                                 |
 
 What each plugin adds to the entity is in [Standard properties](std-properties.md). The formulas combine in any order. The plugins and the use cases stay as they are: an entity that lists `plugins: (ctx) => [ctx.publishable]`, with `ctx.publish(Posts)` in a command, keeps working. `describe()` gives the same for both, but for the name of the formula.
 
@@ -201,7 +202,7 @@ The formula `taggable` gives the list `tags`, `tag` and `untag`, with their rout
 
 ### `ownable`
 
-`create` fills `ownerId` from the caller. `update`, `delete`, `restore`, and the use cases of `publishable`, `archivable`, `taggable`, `authenticatable` and the plugin `apiKey`, make or change an entity only for its owner: for anyone else it does not exist, a 404. The caller is `userId` of the context, which the access of these use cases takes from the `subject` of the token, so they need no entry in the resource. An entry of yours replaces that access: give it a `userId` too.
+`create`, `import` and `importRun` fill `ownerId` from the caller. `update`, `delete`, `restore`, and the use cases of `publishable`, `archivable`, `taggable`, `authenticatable` and the plugin `apiKey`, make or change an entity only for its owner: for anyone else it does not exist, a 404. The caller is `userId` of the context, which the access of these use cases takes from the `subject` of the token, so they need no entry in the resource. An entry of yours replaces that access: give it a `userId` too.
 
 What the formula keeps for its owner cannot be public in a resource: nothing in a public call says who the owner is, so the resource is refused. That includes `register`. When your server puts `userId` in the context itself, with `context.variables` or `context.headers` of the output, leave the operation out of the resource and write it by hand with `access: { public: true }` and the same `owner`. A header is what the client says, unless a proxy of yours sets it. An entity that is itself the account is its own owner: do not give it `ownable`. When accounts belong to who makes them, give `register` an access that asks for a caller.
 
@@ -456,6 +457,96 @@ The formula `softDeletable` gives `restore` with its route, and needs `"deletion
 ```
 <!-- /card -->
 
+### `searchable`
+
+[Full-text search](repositories.md#full-text-search) over keys of the entity. It gives every repository of the entity the index `words`, and `search` its route, `GET /search?q=` under the path of the resource:
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	repositoryOf,
+	resourceOf,
+} from "@afora/core";
+
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, body: ctx.optional.string })),
+	{
+		name: "Post",
+		formulas: (ctx) => [
+			ctx.searchable({ keys: ["title", "body"], language: "english" }),
+		],
+	},
+) {}
+const Posts = repositoryOf({
+	entity: Post,
+	actions: ["create", "findById", "search"],
+});
+const Blog = commandOf({
+	name: "Blog",
+	useCases: resourceOf(Posts, {
+		path: "/posts",
+		actions: ["create", "get"],
+		access: { public: true },
+	}),
+});
+Blog.useCases.search.route; // { method: "get", path: "/posts/search" }
+```
+
+| Option     | What it is                                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------------------------- |
+| `keys`     | 1 to 8 keys of the entity that hold a text, none of them sensitive                                          |
+| `language` | The language of the texts, for Postgres: a word is found by its stem. Without it, words are compared whole   |
+| `excerpts` | `true` adds `excerpts` to the answer: the part of each text around the words, as text with positions        |
+| `owner`    | `{ key?, context }`: finds only what the caller owns. It needs an access that identifies the caller          |
+
+Without `owner`, a search gives what a `list` without `owner` gives: every entity the repository reads, whoever owns it. When a list is kept to its owner, keep the search to them too.
+
+A stored row is searched once [`app.migrate`](schema-evolution.md#appmigrate) has filled the index. Until then a search is refused, so run it before the version with the formula takes requests.
+
+<!-- card: searchable | keywords: formula, full-text search, searchable formula, search, q, excerpts, words, formulas | names: Post=entity, Posts=repository, Blog=command -->
+The formula `searchable` gives `search`, `GET /posts/search?q=`, over the words of its `keys`.
+
+```json afora:partial
+{
+	"entities": {
+		"Post": {
+			"fields": { "title": "text", "body": "string?" },
+			"formulas": [
+				{ "use": "searchable", "keys": ["title", "body"], "language": "english" }
+			]
+		}
+	},
+	"repositories": {
+		"Posts": {
+			"entity": "Post"
+		}
+	},
+	"commands": {
+		"Blog": {
+			"resources": {
+				"Posts": {
+					"path": "/posts",
+					"actions": [
+						"get"
+					],
+					"access": {
+						"get": {
+							"public": true
+						},
+						"search": {
+							"public": true
+						}
+					}
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
 ## Where each part goes
 
 | Part                    | Where it goes                                                                                  |
@@ -533,11 +624,141 @@ class Page extends entityOf(
 
 `without` takes the names of use cases, operations, indexes, jobs, subscriptions and views, and `"events"` for the events. It cannot leave out a record plugin, a part the formula says it `keeps`, or a use case that a job or a subscription left in runs. A name that is no part of the formula is refused.
 
+## Replacing a part
+
+An entry can put a use case of yours in the place of one of the formula, or run something around it, and keep the rest.
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+	resourceOf,
+	UseCaseEntityNotFound,
+	useCaseOf,
+} from "@afora/core";
+import type { FormulaHookCall } from "@afora/core/experimental";
+
+const record = ({ input }: FormulaHookCall) => console.log(input);
+
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text })),
+	{
+		name: "Post",
+		formulas: (ctx) => [
+			{
+				use: ctx.publishable,
+				replace: { publish: "MyPublish" },
+				before: { unpublish: record },
+			},
+		],
+	},
+) {}
+const Posts = repositoryOf({ entity: Post, actions: ["findById", "update"] });
+
+class MyPublish extends useCaseOf({
+	name: "MyPublish",
+	blueprint: blueprintOf((ctx) => ({ id: ctx.id })),
+	response: blueprintOf(() => ({ item: Post })),
+	route: { method: "post", path: "/posts/{id}/publish" },
+	access: { scopes: ["editor"] },
+	errors: [UseCaseEntityNotFound],
+	dependencies: { posts: Posts },
+}) {
+	override async execute({ posts = this.dependencies.posts } = {}) {
+		const post = await posts.findById(this.input.id);
+		if (!post) throw new UseCaseEntityNotFound({ source: "MyPublish" });
+		return { item: await posts.update(post.publish()) };
+	}
+}
+
+const Blog = commandOf({
+	name: "Blog",
+	useCases: resourceOf(Posts, {
+		path: "/posts",
+		actions: [],
+		access: { scopes: ["editor"] },
+		useCases: { MyPublish },
+	}),
+});
+
+const App = applicationOf({
+	name: "blog",
+	provider: inMemoryProvider(),
+	entities: { Post },
+	repositories: { Posts },
+	commands: { Blog },
+});
+
+App.describe().useCases.MyPublish?.replaces; // { part: "publish" }
+```
+
+A use case that needs the repository is written after the entity, so the entity names it and `resourceOf` has it by that name in `useCases`. `replace` also takes the class itself, or a function of the use case of the formula that gives a class: `(Part) => class extends Part { ... }`.
+
+**What replaces a part declares the same as the part:** route, access, input, response, context, errors, idempotency and limits. They are compared when the command is declared, and one that differs is refused with `InvalidFormula` unless the entry says so:
+
+- `{ use: MyPublish, access: { public: true } }` says who may call it, and has to be exactly what the class declares.
+- `{ use: MyPublish, differs: ["input", "errors"] }` names the rest: `route`, `input`, `response`, `context`, `errors`, `idempotent`, `limits`.
+- When another formula adds options to the part, as `ownable` adds the `owner`, a class of your own does not have them. It says `differs: ["owner"]`, or `["options"]` for any other.
+- When the repository has a [`scope`](repositories.md#tenants), a class that depends on a repository of the same entity without it, itself or by a use case it calls, reaches every tenant. It says `differs: ["scope"]`.
+
+`describe()` marks the use case with `replaces: { part, differs?, wider? }`. `wider` lists what lets more through than the part would, or may: another access, an owner, a scope or a limit that is not the one of the part, a key of the context it does not take, and another input or answer, with each sensitive key the answer shows. What cannot be compared counts as wider. A class that several commands serve has in `wider` what is so in any of them, and `commands.<name>.resources.<repository>.replaces` tells each command apart. What the class does inside is not compared.
+
+**`before` and `after`** run around the use case of the formula, which keeps its checks. Each is a function or a use case class (or the name of one in `useCases`):
+
+- `before` runs once access and input were checked, and after the first `find` and `ensure` steps, such as the check of the owner. If it throws, the use case stops and nothing is written.
+- `after` runs before the answer is given, in the transaction of the command. If it throws, a command with `transaction: true` undoes what was written; without a transaction, the write stays.
+- A function gets `{ input, context }`, and `result` in `after`, as deep frozen copies. What it returns is ignored, so neither one can change the caller, the input or the answer.
+- A use case takes the keys its input declares: in `after`, those of the answer and of the one record in it, then those of the input. Register it in the application, as any use case another one runs.
+- Sensitive values come masked, and a use case that asks for one is refused, until the entry says why: `{ use: Audit, sensitive: { email: "the audit log names the account" } }`. `describe()` shows the reason. The tokens, keys and codes a standard use case answers are sensitive here, though its caller gets them.
+- A record that `sensitive` names is given to a function as plain data, its values in clear, and not as the instance.
+
+**What cannot be replaced.** A formula names in `keeps` the parts its guarantees rest on, and replacing one is refused with the reason. In `authenticatable` those are `register`, `login`, `refresh` and `changePassword`: leave one out with `without` to write your own. They still take a hook, but for a `refresh` with `sessions`, which keeps what it wrote when it refuses.
+
+`without`, `replace` and a hook exclude each other on one part. [`afora eject`](cli.md#afora-eject) refuses a part with code around it, `afora remove` names the files it leaves, and `afora check` and `afora upgrade-formula` list the parts to compare again when the formula has a new version. In `afora.json`, see [Replacing a part in a spec](afora-json.md#replacing-a-part-in-a-spec).
+
 ## Writing a formula out
 
 When an entity needs something a formula does not offer, [`afora eject publishable --from Post`](cli.md#afora-eject) replaces the formula in `afora.json` by the record plugin, the use cases and the indexes it gave, with their routes, options and access. The application of that spec is the same, and from then on those declarations are yours to change: a newer version of the formula no longer reaches them. The keys of the JSON may come in another order, with what was written out after what was there, and so may the plugins in `describe()`. `--only publish` writes out one use case and keeps the rest of the formula, with `without`. A standard operation the formula added options to, as `update` with `ownable`, is written out with them.
 
 A spec that `extends` this one is another application. What the formula gave the resources that spec has itself, a use case or the `owner` of an `update`, is not written there, and it no longer gets it. The command names what those specs lose before it asks, compares each `afora.json` of the repository or workspace that extends this one, and writes nothing when one would not stay the same: write what it would lose there by hand first, with the same options. For a spec that is elsewhere, run `afora diff` on it, as it was and as it is.
+
+## Versions
+
+A formula has a version, and a new one of it may change an application whose spec did not change. `afora.lock.json`, beside the spec, records what each applied formula gave when you accepted it. `afora add` writes the entry, and [`afora check`](cli.md#afora-check) refuses a version that is not the accepted one, with the list of what changed. [`afora upgrade-formula publishable`](cli.md#afora-upgrade-formula) shows what that means here, with access that widens first, and records it once you confirm. A formula the lock does not have is not refused: `check` asks you to record it with the same command. The tools of `@afora/mcp` hold a spec to the same lock: while a formula is not the accepted one, they write no spec that applies it and generate no code. Commit the file.
+
+A formula of a package is also compared by what it gives, so one that changed and kept its version is refused too: its keys, those of the record plugins it names or requires included, the default an enum gives a key that is left out, its parts and their access, the sensitive keys it uses, the versions of its plugins and the module it comes from. The comparison is strict: what `afora` does not know how to compare counts as a change. Code is not compared, so a version that changes only the body of an `upgrade` or of a use case is told by its number alone.
+
+The data of a package made before afora told the default of an enum declared as a class (`class Role extends enumOf(...) {}`) says nothing of it, and neither does a lock recorded from it. That alone is never refused: `check` warns with `formula_not_recorded` and names the default of now, and `upgrade-formula` records it. From then on another default is a change like any other.
+
+**The version of a standard formula is its own**, not that of `@afora/core`: it rises when what the formula gives does, a major for what breaks an application or its rows, a minor for what only adds. A release of `@afora/core` that changes no formula asks for nothing.
+
+**Stored rows stay readable.** A version says in the formula itself what became of its keys: `renamedFrom` and `fill` on a key ([fill and renamedFrom](schema-evolution.md#fill-and-renamedfrom)), and two settings of `formulaOf`:
+
+- `drops: ["note"]` names the keys an earlier version gave and this one does not. A row that has one is read without it.
+- `upgrade: (row) => row` rewrites a stored row by hand, before it is validated. It is called for every row that is read, so it returns one that is in shape already as it is. An entity with a formula that has one cannot have `patch` nor `patchMany`, which write without reading the row.
+
+A later version keeps them: without the `fill`, the `renamedFrom`, the `drops` or the `upgrade` of the one before, a row nobody rewrote yet can no longer be read, and `upgrade-formula` says so.
+
+`app.migrate` writes the rows in the new shape, as for a change of your own. In a database with columns, the columns change with a migration first.
+
+## Taking a formula out
+
+[`afora remove publishable --from Post`](cli.md#afora-remove) takes the use cases of the formula, their routes, its options, indexes, events and jobs out of the entity. Its keys stay, as the record plugins they come from, and so does their data. `--drop-keys` takes the keys out as well, and gives the entity a `schemaVersion`, so that the rows which still have them are read without them. The data itself stays stored: where rows are documents, `app.migrate({ mode: "apply", destructive: true })` removes it.
+
+**In a database with columns, drop the columns yourself.** With `@afora/drizzle`, no command and no `app.migrate` touches the columns of the keys that went. Until a migration of yours drops them:
+
+- the values stay in the table, a password hash of `authenticatable` too, and are read again if the formula is applied again;
+- a column that is `NOT NULL`, such as the one of `ownerId`, refuses every new row.
+
+So write the migration before you deploy: `ALTER TABLE posts DROP COLUMN owner_id`, or `ALTER COLUMN owner_id DROP NOT NULL` to keep the values, with the names your table has.
+
+**Keys that stay are no longer in the lock.** When the formula was of a package, its record plugin still comes from there, and a later version of the package may change those keys. `afora check` does not tell: read what changed before you update it, or take the keys out with `--drop-keys`. The same holds for what [`afora eject`](cli.md#afora-eject) writes out.
+
+The command says what the operations that stay lose, such as the `owner` of an `update`, before anything else. It names what is code and has no replacement, and refuses a removal that would leave the spec invalid.
 
 ## Conflicts
 
@@ -551,7 +772,7 @@ A formula never replaces what you wrote. What it gives and something else alread
 | A use case, a job, a subscription or a view of the same name                                             | `applicationOf`                                                   |
 | An event of the same name                                                                                | The first time the events are read, `applicationOf` at the latest |
 
-You can still write a standard operation by hand and spread the rest, `{ ...resourceOf(Posts, options)(ctx), create: ctx.create(Posts, { ... }) }`, unless a formula adds options to that operation. They would be lost without a word, so a command with such an operation written by hand is refused, with or without a `resourceOf` beside it, unless it has the same options (of `omit`, at least the same keys). To give it others, leave them out of the entity first, with `{ use, without: ["create"] }`, which `keeps` of the formula can forbid. The same goes for a use case of a formula. A use case you write with `useCaseOf` is yours: a formula does not reach it. One given straight to `applicationOf({ useCases })` is trusted code, which no command checks.
+You can still write a standard operation by hand and spread the rest, `{ ...resourceOf(Posts, options)(ctx), create: ctx.create(Posts, { ... }) }`, unless a formula adds options to that operation. They would be lost without a word, so a command with such an operation written by hand is refused, with or without a `resourceOf` beside it, unless it has the same options (of `omit`, at least the same keys). Data is compared by what it says, and a function or a class, as a `before`, an exception of `errors` or `throws`, or a repository of `dependencies`, has to be the very one the formula gives. To give it others, leave them out of the entity first, with `{ use, without: ["create"] }`, which `keeps` of the formula can forbid. The same goes for a use case of a formula. A use case you write with `useCaseOf` is yours: a formula does not reach it. One given straight to `applicationOf({ useCases })` is trusted code, which no command checks.
 
 ## In afora.json
 
@@ -592,10 +813,41 @@ new Note({ body: "Hi" }).pin().pinned; // true
 formulasOf(Note); // [{ name: "pinnable", version: "1.0.0" }]
 ```
 
-- **Use cases.** Each is `{ plugin, options?, route?, access? }`. `plugin` is one made by `useCasePluginOf`, or the name of one the command has, as `"publish"`: a name brings no use case into a bundle that only has the entity. The `path` of `route` comes after that of the resource. A use case cannot take the name of an operation of `resourceOf`, nor of a key of `access`. One made by the plugin of a standard operation, such as a `listByTitle` made by `"list"`, has the options the formulas of the entity add to that operation, so the owner another formula asks for holds there too. Its own options win over those of its own formula. One that it and another formula both set is `FormulaConflict`. An `access` of its own that differs from the one another formula gives that operation is refused too, until the resource has an entry for the use case.
+- **Use cases.** Each is `{ plugin, options?, route?, access? }`. `plugin` is one made by `useCasePluginOf`, or the name of one the command has, as `"publish"`: a name brings no use case into a bundle that only has the entity. The `path` of `route` comes after that of the resource. A use case cannot take the name of an operation of `resourceOf`, nor of a key of `access`. One made by the plugin of a standard operation, such as a `listByTitle` made by `"list"`, is named after its part, `ListByTitlePost`, unless its options have a `name`, so it goes beside that operation. It has the options the formulas of the entity add to that operation, so the owner another formula asks for holds there too. Its own options win over those of its own formula. One that it and another formula both set is `FormulaConflict`. An `access` of its own that differs from the one another formula gives that operation is refused too, until the resource has an entry for the use case.
 - **Operations.** `operations: { create: { ... } }` adds options to a standard operation. It also takes `publish`, `unpublish`, `archive`, `unarchive`, `tag`, `untag`, `restore` and `register`, for the use cases other formulas make with them: that is how `ownable` guards those of `publishable`. The resource decides its `route` and `name`. The types of the operation follow the options, as for one written by hand; where the type of the formula does not tell them, its input is not checked by TypeScript, only when it runs.
 - **Events and views** are functions of the class of the entity, since they name it.
-- **Names.** Each part has a name of its own in the formula, whatever its kind, so that `without` can tell it. `keeps` lists those `without` may not drop, each a part the formula gives every entity it is applied to.
+- **Names.** Each part has a name of its own in the formula, whatever its kind, so that `without` can tell it. `keeps` lists those that `without` may not drop and `replace` may not take the place of, each a part the formula gives every entity it is applied to. As an object it says why, `keeps: { publish: "it signs the row" }`, and `{ reason, omittable: true }` marks one that may be left out, and not replaced.
+
+### From a package
+
+A package exports its formulas in a catalog, and an entity picks one from its `context`, beside the standard ones:
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+import { formulaCatalogOf, formulaOf, formulaOption } from "@afora/core/experimental";
+
+// What a package such as "afora-formula-ranked" exports.
+const RankedFormulas = formulaCatalogOf(
+	formulaOf("ranked", {
+		options: { by: { type: "key", kinds: ["text"] } },
+		indexes: { byRank: { where: [formulaOption("by")] } },
+	}),
+);
+
+class Album extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text })),
+	{
+		formulas: (ctx) => [
+			ctx.archivable,
+			RankedFormulas.context.ranked({ by: "title" }),
+		],
+	},
+) {}
+```
+
+`formulaOption("by")` is the value of an option inside a part, for a formula that has no need of `give`. An `afora.json` names a formula of an installed package as it names a standard one, `"formulas": [{ "use": "ranked", "by": "title" }]`, and `afora add`, `explain` and `eject` work on it. The catalog also has its record plugins and use case plugins by name, `RankedFormulas.recordPlugins` and `RankedFormulas.useCasePlugins`: that is what the code of an ejected formula uses.
+
+[`@afora/store`](store.md) is one such package. To write one, see [A package of formulas](writing-a-package.md#a-package-of-formulas).
 
 ### Options
 
@@ -707,7 +959,7 @@ Without the entry, the formula is refused with `FormulaSensitiveKey`. The check 
 
 ## Seeing what a formula gives
 
-**Before.** [`afora add`](cli.md#afora-add) shows what a standard formula would give an entity, and writes it only when you confirm. What anyone may call, and what still needs an access, comes first:
+**Before.** [`afora add`](cli.md#afora-add) shows what a formula, a standard one or one of an installed package, would give an entity, and writes it only when you confirm. What anyone may call, what gives a caller rights or writes a value the caller does not choose, and what still needs an access come first, and each use case is listed with its options:
 
 ```bash
 bunx afora add publishable --to Post --dry

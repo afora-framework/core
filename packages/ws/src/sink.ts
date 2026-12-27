@@ -15,18 +15,36 @@ import {
 	stageCatalogOf,
 	statusOf,
 } from "@afora/core/adapters";
+import { uncountedCallOf } from "@afora/core/experimental";
 import {
+	InvalidLiveQuery,
 	InvalidWsMessage,
+	RoomForbidden,
 	WsSubscriptionsUnavailable,
 	WsTopicForbidden,
 } from "./exceptions";
 import type { WsHub, WsSocket } from "./hub";
 import {
+	checkLiveInputs,
+	isTold,
+	type LiveOptions,
+	liveProblem,
+	liveQueriesOf,
+	topicsFor,
+	within,
+} from "./live";
+import {
 	parseWsMessage,
+	type WsLivePush,
 	type WsReply,
 	type WsRequest,
 	type WsRequestId,
+	type WsRoomEnd,
 } from "./protocol";
+import { type RoomRequest, roomSessionsOf } from "./room-session";
+import { type Rooms, roomsHostOf } from "./rooms";
+import { sse } from "./sse";
+import { areTopicPatterns, type TopicAuthorizer, topicGateOf } from "./topics";
 
 /** The options of the `websocket` sink. JSON, so the stage can live in an `afora.json`. */
 export interface WebSocketOptions {
@@ -44,6 +62,13 @@ export interface WebSocketOptions {
 	 * is refused.
 	 */
 	readonly subscriptions?: { readonly topics: readonly string[] };
+	/**
+	 * Lets a session follow live queries, `{ live: "ListOrders", input }`: it is
+	 * sent `{ live }` when the answer of its caller changed.
+	 *
+	 * @default false
+	 */
+	readonly live?: boolean | LiveOptions;
 	/** The largest message read, in bytes. 1 MiB by default. */
 	readonly maxMessageBytes?: number;
 	/** Adds the `trace` to problems and the real `detail` to 5xx ones. Off by default. */
@@ -62,6 +87,11 @@ export interface WebSocketHooks {
 	 * without either, those operations answer a 401 problem.
 	 */
 	readonly authenticator?: Authenticator;
+	/**
+	 * The rooms its sessions may join, of `roomsOf`. Without it, every room is
+	 * refused.
+	 */
+	readonly rooms?: Rooms;
 }
 
 /** What a session is opened with. */
@@ -77,20 +107,24 @@ export interface WsSessionOptions {
 	readonly hub?: WsHub;
 	/**
 	 * A check after the topics of the options, such as ownership: a topic it
-	 * refuses is a 403 problem. All topics the options allow by default.
+	 * refuses is a 403 problem. All topics the options allow by default. It is
+	 * given the `principal` of the session, so one function can also be that of
+	 * `sse`.
 	 */
-	readonly authorize?: (
-		topic: string,
-		values: WsValues,
-	) => boolean | Promise<boolean>;
+	readonly authorize?: TopicAuthorizer;
 }
 
 /** One connection: what to do with each message, and when it closes. */
 export interface WsSession {
 	/** Reads a message and sends the reply to the socket; never throws. */
 	message(data: string | ArrayBuffer | Uint8Array): Promise<void>;
-	/** Leaves every topic; later messages are ignored. */
+	/** Leaves every topic and room; later messages are ignored. */
 	close(): void;
+	/**
+	 * Says that the client is there, as each of its messages does: call it when
+	 * the socket answers a ping. One that says nothing leaves its rooms.
+	 */
+	alive(): void;
 	/** The topics the session is subscribed to. */
 	readonly topics: readonly string[];
 }
@@ -136,6 +170,7 @@ function validate(options: WebSocketOptions): string | undefined {
 				"include",
 				"context",
 				"subscriptions",
+				"live",
 				"maxMessageBytes",
 				"debug",
 			].includes(key)
@@ -164,17 +199,13 @@ function validate(options: WebSocketOptions): string | undefined {
 		if (
 			!isObject(subscriptions) ||
 			Object.keys(subscriptions).some((key) => key !== "topics") ||
-			!Array.isArray(subscriptions.topics) ||
-			subscriptions.topics.some(
-				(topic) =>
-					typeof topic !== "string" ||
-					topic === "" ||
-					topic.split("/").some((segment) => segment === ""),
-			)
+			!areTopicPatterns(subscriptions.topics)
 		) {
 			return 'Expected websocket.subscriptions to be { "topics": ["posts/*", ...] }, with no empty segment.';
 		}
 	}
+	const liveIssue = liveProblem(given.live, "websocket");
+	if (liveIssue !== undefined) return liveIssue;
 	if (
 		maxMessageBytes !== undefined &&
 		(!Number.isInteger(maxMessageBytes) || (maxMessageBytes as number) < 1)
@@ -194,18 +225,30 @@ function validate(options: WebSocketOptions): string | undefined {
  * while keeping a socket's share of the hub bounded.
  */
 const MAX_SESSION_TOPICS = 1000;
+/** The most live queries one session follows: each is read again after its events. */
+const MAX_SESSION_QUERIES = 100;
+/** An `authorize` that takes longer has failed. */
+const AUTHORIZE_MS = 30_000;
+/** How often a followed query is read with no event. */
+const CHECK_MS = 60_000;
 
-/** Whether `topic` matches `pattern`, where `*` is one segment. */
-function matches(pattern: string, topic: string): boolean {
-	const wanted = pattern.split("/");
-	const given = topic.split("/");
-	return (
-		wanted.length === given.length &&
-		wanted.every(
-			(segment, index) =>
-				segment === given[index] || (segment === "*" && given[index] !== ""),
-		)
-	);
+const ROOM_STATUSES: Readonly<Record<string, number>> = {
+	RoomForbidden: 403,
+	NotInRoom: 409,
+	InvalidRoomState: 400,
+	RoomLimitReached: 429,
+};
+const statusOfRoom = (error: unknown): number =>
+	(error instanceof Exception ? ROOM_STATUSES[error.name] : undefined) ?? 500;
+/** The room a request is about: its one key that is neither `id` nor `state`. */
+const roomOf = ({ id: _, ...request }: RoomRequest): string =>
+	String(Object.entries(request).find(([key]) => key !== "state")?.[1] ?? "");
+
+/** A subscribe that waits for `authorize`; `left` once an unsubscribe came after it. */
+interface Pending {
+	left: boolean;
+	/** Settles once its reply was sent. */
+	replied?: Promise<unknown>;
 }
 
 /**
@@ -233,6 +276,14 @@ function matches(pattern: string, topic: string): boolean {
  *   `{ id?, unsubscribe }` leaves the topic. A topic over 512 bytes (UTF-8)
  *   is a 400 `InvalidWsMessage`, before the topics and `authorize`. The hub then sends
  *   `{ topic, event }` for each event published to the topic.
+ * - With the option `live`, `{ id?, live: "ListOrders", input? }` follows a
+ *   query with `live` (`{ id, live: key }`), called as this session calls it.
+ *   `{ live: key }` then says that its answer changed, to read it again;
+ *   `{ live: key, end }` that it is no longer followed, and
+ *   `{ id?, unfollow: key }` leaves it.
+ * - With the hook `rooms`, `{ id?, join: "docs/42", state? }` joins a room its
+ *   caller has access to, `update`, `leave` and `stay` go on from there, and
+ *   `presence` and `count` read one; `roomsOf` says the rest.
  */
 export const websocket = sinkOf<
 	WebSocketEndpoint,
@@ -266,6 +317,14 @@ export const websocket = sinkOf<
 				served.set(operation.id, operation);
 			}
 		}
+
+		if (options.live) checkLiveInputs(served.values(), "websocket");
+		const followQuery = options.live
+			? liveQueriesOf(options.live, {
+					checkMs: CHECK_MS,
+					statuses: output.statuses,
+				})
+			: undefined;
 
 		// The output `statuses` first, as for a call; `fallback` otherwise.
 		const problem = (error: unknown, fallback: number): Problem => {
@@ -305,6 +364,53 @@ export const websocket = sinkOf<
 					),
 				};
 			}
+			try {
+				const value = await run(
+					operation,
+					request.input,
+					values,
+					known,
+					idempotencyKey,
+				);
+				return { id, value };
+			} catch (error) {
+				return { id, problem: problemOfCall(error, operation) };
+			}
+		};
+
+		const problemOfCall = (error: unknown, operation: OperationDescriptor) =>
+			problemOf(error, {
+				status: statusOf(error, operation, output.statuses),
+				debug,
+				statuses: output.statuses,
+				operation,
+			});
+
+		/** Who calls an operation that asks for it. */
+		const callerOf = async (
+			operation: OperationDescriptor,
+			values: WsValues,
+			known: Principal | null | undefined,
+		): Promise<Principal | null> =>
+			known !== undefined
+				? known
+				: authenticator
+					? authenticator({
+							header: (name) => values[name],
+							cookie: () => undefined,
+							operation,
+						})
+					: null;
+
+		/** Calls `operation` as whoever the values and `known` say, or rejects. */
+		const run = async (
+			operation: OperationDescriptor,
+			input: unknown,
+			values: WsValues,
+			known: Principal | null | undefined,
+			idempotencyKey?: string,
+			again = false,
+		): Promise<unknown> => {
 			const options_: {
 				context?: unknown;
 				principal?: Principal | null;
@@ -318,34 +424,43 @@ export const websocket = sinkOf<
 				}
 				options_.context = coerceTextValues(operation.context, raw);
 			}
-			try {
-				if (operation.access && operation.access.public !== true) {
-					options_.principal =
-						known !== undefined
-							? known
-							: authenticator
-								? await authenticator({
-										header: (name) => values[name],
-										cookie: () => undefined,
-										operation,
-									})
-								: null;
-				}
-				const response = await operation.invoke(request.input ?? {}, options_);
-				return { id, value: outputValueOf(response) ?? null };
-			} catch (error) {
-				const status = statusOf(error, operation, output.statuses);
-				return {
-					id,
-					problem: problemOf(error, {
-						status,
-						debug,
-						statuses: output.statuses,
-						operation,
-					}),
-				};
+			if (operation.access && operation.access.public !== true) {
+				options_.principal = await callerOf(operation, values, known);
 			}
+			const response = await operation.invoke(
+				input ?? {},
+				again ? uncountedCallOf(options_) : options_,
+			);
+			return outputValueOf(response) ?? null;
 		};
+
+		const rooms = hooks?.rooms;
+		const host = roomsHostOf(rooms);
+		if (rooms !== undefined && !host) {
+			throw new InvalidOutputStage({
+				source: "websocket",
+				details: { reason: "Expected the hook rooms to be made by roomsOf." },
+			});
+		}
+		const roomSession =
+			host &&
+			roomSessionsOf(host, host.bind(operations), {
+				principalOf: async (operation, values, known) =>
+					operation?.access && operation.access.public !== true
+						? callerOf(operation, values, known)
+						: (known ?? null),
+				run: (operation, input, values, principal, again) =>
+					run(operation, input, values, principal, undefined, again),
+				mapped: (key, values) => {
+					const source = mapping[key];
+					return source === undefined ? undefined : values[source];
+				},
+				problem: (error, operation) =>
+					operation
+						? problemOfCall(error, operation)
+						: problem(error, statusOfRoom(error)),
+				statuses: output.statuses,
+			});
 
 		const read = (
 			data: string | ArrayBuffer | Uint8Array | object,
@@ -398,24 +513,56 @@ export const websocket = sinkOf<
 		) => {
 			const { hub, authorize } = sessionOptions;
 			const values = sessionOptions.values ?? {};
+			const mayFollow = topicGateOf(patterns, authorize);
 			const topics = new Set<string>();
+			/** What stops each followed query, by its key; `undefined` while it opens. */
+			const queries = new Map<string, (() => void) | undefined>();
+			let keys = 0;
+			/** The subscribes `authorize` has not answered, by topic. */
+			const pending = new Map<string, Set<Pending>>();
 			let closed = false;
-			const send = (reply: WsReply) => {
+			/** Says that the session is gone to the queries it opens and follows. */
+			const over = new AbortController();
+			const send = (reply: WsReply | WsLivePush | WsRoomEnd | string) => {
+				if (closed) return;
 				try {
-					socket.send(JSON.stringify(reply));
+					socket.send(
+						typeof reply === "string" ? reply : JSON.stringify(reply),
+					);
 				} catch {
 					// The socket is gone: nothing to answer.
 				}
 			};
+
+			const inRooms = roomSession?.({
+				values,
+				known: sessionOptions.principal,
+				authorize,
+				signal: over.signal,
+				send,
+			});
 
 			const subscribe = async (
 				topic: string,
 				id: WsRequestId | null,
 			): Promise<WsReply> => {
 				if (!hub) return unavailable(id);
-				const allowed =
-					patterns.some((pattern) => matches(pattern, topic)) &&
-					(authorize ? await authorize(topic, values) : true);
+				const answer = mayFollow(topic, values, sessionOptions.principal);
+				let allowed: boolean;
+				let left = false;
+				if (typeof answer === "boolean") allowed = answer;
+				else {
+					const asked: Pending = { left: false };
+					const waiting = pending.get(topic) ?? new Set();
+					pending.set(topic, waiting.add(asked));
+					try {
+						allowed = await within(AUTHORIZE_MS, answer);
+					} finally {
+						waiting.delete(asked);
+						if (waiting.size === 0) pending.delete(topic);
+					}
+					left = asked.left;
+				}
 				// Checked after `authorize`, so subscriptions awaiting it at once
 				// cannot pass the limit together; a held topic does not count twice.
 				const full = !topics.has(topic) && topics.size >= MAX_SESSION_TOPICS;
@@ -428,15 +575,70 @@ export const websocket = sinkOf<
 						),
 					};
 				}
-				if (closed) return { id, subscribed: topic };
+				if (closed || left) return { id, subscribed: topic };
 				hub.subscribe(topic, socket);
 				topics.add(topic);
 				return { id, subscribed: topic };
 			};
 
+			const follow = async (
+				{ live: name, input }: Extract<WsRequest, { live: string }>,
+				id: WsRequestId | null,
+			): Promise<void> => {
+				if (!hub) return send(unavailable(id));
+				const operation =
+					served.get(name) ??
+					[...served.values()].find(({ useCase }) => useCase === name);
+				const reason =
+					operation?.live === undefined || !followQuery
+						? `"${name}" is not a live query.`
+						: queries.size >= MAX_SESSION_QUERIES
+							? `A session follows at most ${MAX_SESSION_QUERIES} live queries.`
+							: undefined;
+				if (!operation || !followQuery || reason !== undefined) {
+					const error = new InvalidLiveQuery({
+						source: "websocket",
+						details: { reason: reason ?? "" },
+					});
+					return send({ id, problem: problem(error, 400) });
+				}
+				const { principal } = sessionOptions;
+				const read = (again: boolean) =>
+					run(operation, input, values, principal, undefined, again);
+				const key = String(++keys);
+				queries.set(key, undefined);
+				try {
+					const of = await topicsFor(operation, input ?? {}, () => read(false));
+					const query = await followQuery(hub, {
+						operation,
+						topics: of,
+						read,
+						signal: over.signal,
+						told: () =>
+							isTold(operation, of, (topic) =>
+								mayFollow(topic, values, principal),
+							),
+						changed: () => send({ live: key }),
+						ended: (end) => {
+							queries.delete(key);
+							send({ live: key, end });
+						},
+					});
+					if (closed) return query.stop();
+					queries.set(key, query.stop);
+					send({ id, live: key });
+					query.start();
+				} catch (error) {
+					queries.delete(key);
+					if (closed) return;
+					send({ id, problem: problemOfCall(error, operation) });
+				}
+			};
+
 			return {
 				async message(data) {
 					if (closed) return;
+					inRooms?.alive();
 					try {
 						const read_ = read(data);
 						if ("reply" in read_) return send(read_.reply);
@@ -446,13 +648,36 @@ export const websocket = sinkOf<
 								await call(request, id, values, sessionOptions.principal),
 							);
 						}
+						if ("live" in request) return await follow(request, id);
+						if ("unfollow" in request) {
+							queries.get(request.unfollow)?.();
+							queries.delete(request.unfollow);
+							return send({ id, unfollowed: request.unfollow });
+						}
 						if ("subscribe" in request) {
-							return send(await subscribe(request.subscribe, id));
+							const replied = subscribe(request.subscribe, id).then(send);
+							for (const asked of pending.get(request.subscribe) ?? []) {
+								asked.replied ??= replied;
+							}
+							return await replied;
+						}
+						if (!("unsubscribe" in request)) {
+							if (inRooms) return await inRooms.handle(request, id);
+							const error = new RoomForbidden({
+								source: "websocket",
+								details: { room: roomOf(request) },
+							});
+							return send({ id, problem: problem(error, 403) });
 						}
 						if (!hub) return send(unavailable(id));
-						hub.unsubscribe(request.unsubscribe, socket);
-						topics.delete(request.unsubscribe);
-						return send({ id, unsubscribed: request.unsubscribe });
+						const topic = request.unsubscribe;
+						hub.unsubscribe(topic, socket);
+						topics.delete(topic);
+						const waiting = [...(pending.get(topic) ?? [])];
+						for (const asked of waiting) asked.left = true;
+						// The replies keep the order of the requests.
+						await Promise.allSettled(waiting.map(({ replied }) => replied));
+						return send({ id, unsubscribed: topic });
 					} catch (error) {
 						send({
 							id: null,
@@ -463,8 +688,15 @@ export const websocket = sinkOf<
 				close() {
 					if (closed) return;
 					closed = true;
+					over.abort();
 					for (const topic of topics) hub?.unsubscribe(topic, socket);
 					topics.clear();
+					for (const stop of queries.values()) stop?.();
+					queries.clear();
+					inRooms?.close();
+				},
+				alive() {
+					inRooms?.alive();
 				},
 				get topics() {
 					return [...topics];
@@ -490,10 +722,11 @@ export const websocket = sinkOf<
 	},
 });
 
-/** The runtime catalog of this package: the stage name `websocket` resolves to the sink. */
-export const WsStages = stageCatalogOf(websocket);
+/** The runtime catalog of this package: the stage names `websocket` and `sse`. */
+export const WsStages = stageCatalogOf(websocket, sse);
 
 /** The catalog entries codegen reads (`--stages @afora/ws`): `{ name, module, export, kind }`. */
 export const stages = [
 	{ name: "websocket", module: "@afora/ws", export: "websocket", kind: "sink" },
+	{ name: "sse", module: "@afora/ws", export: "sse", kind: "transform" },
 ] as const;

@@ -12,8 +12,10 @@ import { renamedFromOf } from "../repository/repository";
 import { inspectRepository, runtimeOfRepository } from "../repository/state";
 import type { AnyRepositoryEntity } from "../repository/types/repository.interface";
 import { withApplicationRuntime } from "../runtime-scope";
+import { isTenantScope } from "../team/limits";
 import { isScalarKey } from "../use-case/route";
 import type { Principal } from "../use-case/types/access.interface";
+import { setExpiry } from "./expiry";
 import { isScopeToken } from "./jwt";
 import { digestOfSecret, newSecret, SECRET_LENGTH } from "./secret";
 import type { ApiKeys, ApiKeysOptions } from "./types/api-key.interface";
@@ -252,6 +254,9 @@ export function apiKeysOf(options: ApiKeysOptions): ApiKeys {
 			createdBy: String(row.createdBy),
 			...(held === undefined ? {} : { tenant: held }),
 		});
+		if ((row.expiresAt ?? undefined) !== undefined) {
+			setExpiry(principal, timeOf(row.expiresAt));
+		}
 		return principal;
 	};
 
@@ -317,7 +322,9 @@ export function apiKeysOf(options: ApiKeysOptions): ApiKeys {
 		) {
 			throw refused();
 		}
-		const scopes = (row.scopes as readonly unknown[]).filter(isScopeToken);
+		const scopes = (row.scopes as readonly unknown[]).filter(
+			(scope): scope is string => isScopeToken(scope) && !isTenantScope(scope),
+		);
 		const subject = `${SUBJECT}${recordNameOf(entity)}:${row.id}`;
 		if (tenant === undefined) return kept({ subject, scopes }, row);
 		const held = row[tenant];

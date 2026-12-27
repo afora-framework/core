@@ -4,6 +4,8 @@ import { exceptionOf } from "../exception/exception";
 import type { JsonValue } from "../json";
 import { Unauthenticated } from "../output/exceptions";
 import type { Principal } from "../use-case/types/access.interface";
+import { expiryOf, setExpiry } from "./expiry";
+import { base64url, bytesOf, jsonOf } from "./jws";
 import type { Jwt, JwtAlgorithm, JwtOptions } from "./types/jwt.interface";
 
 /** `jwtOf` got options it cannot use, its secret is missing, or `sign` got a scope that is not a scope token; `details.reason` says what. */
@@ -85,41 +87,6 @@ function tenantsOf(claim: unknown): Principal["tenants"] | undefined {
 }
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
-function base64url(bytes: Uint8Array): string {
-	let binary = "";
-	for (const byte of bytes) binary += String.fromCharCode(byte);
-	return btoa(binary)
-		.replaceAll("+", "-")
-		.replaceAll("/", "_")
-		.replaceAll("=", "");
-}
-
-function bytesOf(text: string): Uint8Array<ArrayBuffer> | undefined {
-	if (!/^[A-Za-z0-9_-]*$/.test(text)) return undefined;
-	try {
-		const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
-		const bytes = new Uint8Array(binary.length);
-		for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-		return bytes;
-	} catch {
-		return undefined;
-	}
-}
-
-function jsonOf(part: string): Record<string, unknown> | undefined {
-	const bytes = bytesOf(part);
-	if (!bytes) return undefined;
-	try {
-		const value: unknown = JSON.parse(decoder.decode(bytes));
-		return typeof value === "object" && value !== null && !Array.isArray(value)
-			? (value as Record<string, unknown>)
-			: undefined;
-	} catch {
-		return undefined;
-	}
-}
 
 /** When a token that `verify` accepted was issued, in seconds; `NaN` when it does not say. @internal */
 export const issuedAtOf = (token: string): number =>
@@ -336,12 +303,15 @@ export function jwtOf(options: JwtOptions): Jwt {
 			for (const [key, value] of Object.entries(payload)) {
 				if (isClaimName(key)) claims[key] = value as JsonValue;
 			}
-			return {
-				subject: sub,
-				scopes:
-					typeof scope === "string" && scope !== "" ? scope.split(" ") : [],
-				...(Object.keys(claims).length > 0 ? { claims } : {}),
-			} satisfies Principal;
+			return setExpiry(
+				{
+					subject: sub,
+					scopes:
+						typeof scope === "string" && scope !== "" ? scope.split(" ") : [],
+					...(Object.keys(claims).length > 0 ? { claims } : {}),
+				} satisfies Principal,
+				exp * 1000,
+			);
 		},
 		authenticator(reading = {}) {
 			const header = (reading.header ?? "authorization").toLowerCase();
@@ -374,7 +344,9 @@ export function jwtOf(options: JwtOptions): Jwt {
 					return principal;
 				}
 				const held = tenantsOf(claims[tenants]);
-				return held === undefined ? refused() : { ...principal, tenants: held };
+				return held === undefined
+					? refused()
+					: setExpiry({ ...principal, tenants: held }, expiryOf(principal));
 			};
 		},
 	};

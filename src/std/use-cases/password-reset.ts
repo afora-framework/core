@@ -28,6 +28,7 @@ import {
 } from "./account-link";
 import { attemptsContextOf, attemptsOf } from "./attempts";
 import {
+	endAccountSessions,
 	endedByReset,
 	endStoredSteps,
 	liveOf,
@@ -35,6 +36,11 @@ import {
 	refuseIdempotent,
 	versionOptionOf,
 } from "./auth";
+import {
+	closedByReset,
+	endedIdentitiesOf,
+	endIdentities,
+} from "./identity-store";
 import {
 	checkMailable,
 	isConflict,
@@ -55,6 +61,7 @@ import {
 	hooksOf,
 	joinDependencies,
 	metaOf,
+	VERSION_KEY,
 } from "./shared";
 import type {
 	PasswordResetFinishMaker,
@@ -272,11 +279,26 @@ export const passwordResetFinish = useCasePluginOf<
 	PasswordResetFinishMaker
 >("passwordResetFinish", {
 	description:
-		"Uses the link of a password reset once: stores the new password, ends every session of the account and asks the job for the notice. Experimental.",
-	requires: { actions: ["findByEmail"], plugins: ["authenticatable"] },
+		"Uses the link of a password reset once: stores the new password, ends every session of the account, removes the identities of its providers and asks the job for the notice. Experimental.",
+	requires: {
+		actions: ["findByEmail"],
+		plugins: ["authenticatable"],
+		reads: {
+			repository: [VERSION_KEY],
+			sessions: ["subject"],
+			identities: ["userId"],
+		},
+	},
 	compile: (target, options) => {
-		checkOptions(target, options, ["links", "token", "sessions", "job"]);
+		checkOptions(target, options, [
+			"links",
+			"token",
+			"sessions",
+			"identities",
+			"job",
+		]);
 		const sessions = endedSessionsOf(target, options);
+		const identities = endedIdentitiesOf(target, options);
 		refuseIdempotent(
 			target,
 			options,
@@ -299,6 +321,7 @@ export const passwordResetFinish = useCasePluginOf<
 		}
 		const patches = accountWriteOf(target) === "patch";
 		endedByReset(target, "resets", version.key, meta.name as string);
+		closedByReset(target, "resets", identities, meta.name as string);
 		const invalid = errorOf(
 			target,
 			options,
@@ -316,11 +339,18 @@ export const passwordResetFinish = useCasePluginOf<
 		const write = async (
 			link: Row,
 			stored: unknown,
-			accounts: Accounts,
+			run: RunOptions,
 			tries = WRITE_TRIES,
 		): Promise<Row | undefined> => {
+			const accounts = run.dependencies.repository as Accounts;
 			const account = liveOf(await accounts.findByEmail(link.email as string));
 			if (!account || !isSentTo(link, account)) return undefined;
+			// Before the write too: a provider would sign in with the new version
+			// until they are removed after it.
+			if (identities) await endIdentities(account.id, run);
+			// And these, so that none outlives the password when what comes after
+			// the write fails.
+			if (sessions) await endAccountSessions(account.id, run);
 			const held = account[version.key] as number;
 			const set = { password: stored, [version.key]: held + 1 };
 			if (patches) {
@@ -340,7 +370,7 @@ export const passwordResetFinish = useCasePluginOf<
 					if (!isConflict(error)) throw error;
 				}
 			}
-			return tries <= 1 ? undefined : write(link, stored, accounts, tries - 1);
+			return tries <= 1 ? undefined : write(link, stored, run, tries - 1);
 		};
 
 		const reset = async (
@@ -353,11 +383,9 @@ export const passwordResetFinish = useCasePluginOf<
 			const link = await redeemed(purposeOf(target), token, run);
 			if (!link) return undefined;
 			const stored = convert ? await convert(plain) : plain;
-			const saved = await write(
-				link,
-				stored,
-				run.dependencies.repository as Accounts,
-			);
+			const saved = await write(link, stored, run);
+			// Those a link in progress stored since.
+			if (saved && identities) await endIdentities(saved.id, run);
 			return (
 				saved && {
 					account: saved.id,
@@ -384,6 +412,7 @@ export const passwordResetFinish = useCasePluginOf<
 				repository: target.repository,
 				links,
 				...(sessions ? { sessions } : {}),
+				...(identities ? { identities } : {}),
 			},
 			errors: [invalid],
 			steps: [
@@ -394,7 +423,9 @@ export const passwordResetFinish = useCasePluginOf<
 					as: "changed",
 				},
 				{ ensure: "exists", value: "$changed", error: invalid },
-				...(sessions ? endStoredSteps("$changed.account") : []),
+				...(sessions
+					? endStoredSteps("$changed.account", "endNewSessions")
+					: []),
 				{
 					enqueue: job,
 					input: { email: "$changed.email", changedAt: "$changed.changedAt" },

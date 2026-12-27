@@ -67,6 +67,8 @@ const HANDLING: Record<string, string> = {
 	EntityHoldsFile:
 		"Store where the file went (a URL, a storage key) in the entity, and keep the file in the input of the use case.",
 	FormulaConflict: `${DECLARATION} The message names the formula, the part and who has it: rename yours, or leave the part out with \`without\`.`,
+	IdentityProviderFailed:
+		"Nothing: ask the person to try again. `reason` says what the identity provider did, for your log; a wrong `provider`, as an `invalid_client`, is told there too.",
 	ImmutableEntityKey: `${BUG} The identity keys are set by the entity and the repository.`,
 	IncompatibleRecordPlugin:
 		"Install the plugin version the catalog reference asks for, or update the reference.",
@@ -91,10 +93,24 @@ const HANDLING: Record<string, string> = {
 	InvalidFormulaOption: `${DECLARATION} The message says which option, and what it takes.`,
 	InvalidIdStrategy: DECLARATION,
 	InvalidSequence: DECLARATION,
+	AuditLogAppendOnly:
+		"The entries of an audit log are only added, by the writes they tell of: take the write out. See [Audit log](../audit.md).",
+	AuditLogRequired:
+		"Write through the repository the application gives, `app.repositories.<key>` or a dependency: a repository with `audit: true` has no log before that. See [Audit log](../audit.md#declaring-it).",
 	IdempotencyKeyInUse:
 		"The first call with the key still runs: send the same request again in a moment.",
 	IdempotencyKeyReused:
 		"The key was sent before with another input: make a new key for each new request, and keep it only for its retries.",
+	EncryptionKeyRequired:
+		"Set `AFORA_ENCRYPTION_KEYS`, or give the runtime a `cipher`, before the application starts. See [The cipher](../runtime.md#the-cipher).",
+	InvalidEncryptionKeys:
+		"Fix `AFORA_ENCRYPTION_KEYS`, or what `aesGcmCipher` is given: the message says which part, and never a key.",
+	InvalidEncryptedKey: DECLARATION,
+	ValueNotEncrypted: `${BUG} Nothing was stored: give the key a value that is JSON, or fix the cipher.`,
+	EncryptedValueUnreadable:
+		"The cause of an `InvalidRepositoryData`. Give the cipher back the key the row was encrypted with, or, for a table with values in clear, list the key in `acceptPlain`. See [Encrypted keys](../entities.md#encrypted-keys).",
+	CipherFailed:
+		"The cipher threw, as when a key service does not answer: the stored value may be good. Look at the service, then try again.",
 	InvalidEntitySchemaVersion: DECLARATION,
 	InvalidEnvironment:
 		"Set or fix the variable named in the message; validate environments at start (`app.start()`) so it fails before serving.",
@@ -224,6 +240,8 @@ const HANDLING: Record<string, string> = {
 		"The job tries again, as its `retry` says, and each message has a new link. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
 	TeamNeedsOwner:
 		"An output answers 409. Give the role that owns to another member with `teamRole`, then repeat the call.",
+	TeamSeatsTaken:
+		"An output answers 409. Remove a member, revoke an open invitation, or move the team to a plan with more seats. An invitation that expired holds no seat.",
 	UseCaseEntityNotFound:
 		"An output answers 404. Pass your own error in the use case's options to name it in your domain.",
 	UseCaseInvalidCredentials:

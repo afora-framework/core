@@ -8,6 +8,8 @@ import {
 } from "node:fs";
 import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { SchemaLock } from "@afora/core/adapters";
+import type { FormulaCatalogEntry } from "@afora/core/experimental";
 import { loadCatalog } from "./catalog-module";
 import { checkSpec, extendedIssues } from "./check";
 import { DEFAULT_CLIENT_DIR, generateClient } from "./client";
@@ -31,6 +33,10 @@ import { discoverCatalog, mergeCatalogs, replacedLine } from "./discover";
 import { ENV_FORMATS, environmentText, environmentVariablesOf } from "./env";
 import { extractSpec } from "./extract";
 import { addCommand, ejectCommand, explainCommand } from "./formula-command";
+import { printed } from "./formula-data";
+import { checkFormulaLock, lockedFormulas, lockFileOf } from "./formula-lock";
+import { removeCommand } from "./formula-remove";
+import { upgradeCommand } from "./formula-upgrade";
 import { generate, InvalidSpecError } from "./generate";
 import {
 	AGENT_FILES,
@@ -89,44 +95,53 @@ export const USAGE = `afora-codegen: generate @afora/core code from an afora.jso
 (the same commands are \`afora <command>\` with @afora/cli: afora check, afora generate...)
 
 Usage:
-  afora-codegen check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora-codegen check [afora.json] [--out dir] [--lock afora.lock.json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     validate the spec, and the pin of its remotes
                                                     against their files (no network)
-  afora-codegen generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora-codegen generate [afora.json] [--out dir] [--check] [--lock afora.lock.json] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     write the code (to output.dir, or --out) and
                                                     read and pin the contracts of the remotes; with
                                                     --check, write nothing and fail when it would
-  afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
+  afora-codegen extract <file.ts>#App [--output-dir dir] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     print the afora.json of an application
   afora-codegen schema lock <file.ts>#App [--out afora.lock.json] [--force]
                                                     write the schema lock of the application
   afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
                                                     fail when the lock is stale or a change
                                                     is not declared
-  afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--services module] [--no-discover]
+  afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--services module] [--formulas module] [--no-discover]
                                                     write validators for a client, which parse
                                                     as the blueprints do without @afora/core
                                                     (to <output.dir>/validators, or --out)
-  afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     write a typed client (contractOf + clientOf) of
                                                     the use cases of a spec, or of the contracts a
                                                     server serves (to src/client, or --out)
   afora-codegen diff <old> <new> [--fail-on weaker|any] [--format text|json]
                                                     compare the API of two specs or two describe() outputs
-  afora-codegen add <formula> --to <Entity> [afora.json | <file.ts>#App] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
-                                                    show what a standard formula gives an entity
+  afora-codegen add <formula> --to <Entity> [afora.json | <file.ts>#App] [--lock afora.lock.json] [--options json] [--without a,b] [--access json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+                                                    show what a formula gives an entity
                                                     (keys, use cases, who may call them, stored
                                                     rows), then write it once confirmed, or with
                                                     --yes; with --dry, only show it
-  afora-codegen eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+  afora-codegen eject <formula> --from <Entity> [afora.json | <file.ts>#App] [--lock afora.lock.json] [--only part] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     write what a formula gives an entity as
                                                     declarations of its own, and generate
-  afora-codegen explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+  afora-codegen upgrade-formula <formula> [afora.json | <file.ts>#App] [--lock afora.lock.json] [--dry] [--yes] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+                                                    show what the installed version of a formula
+                                                    changes (access that widens first, keys,
+                                                    routes, indexes) since the one accepted in
+                                                    afora.lock.json, and accept it
+  afora-codegen remove <formula> --from <Entity> [afora.json | <file.ts>#App] [--drop-keys] [--lock afora.lock.json] [--dry] [--yes] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
+                                                    take a formula out of an entity: its use cases
+                                                    and routes go, its keys and their data stay
+                                                    unless --drop-keys
+  afora-codegen explain <Entity> [afora.json | <file.ts>#App] [--format text|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     list each part of an entity and where it
                                                     comes from
-  afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+  afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
-  afora-codegen env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora-codegen env [afora.json] [--format list|dotenv|json] [--providers module] [--stages module] [--policies module] [--services module] [--formulas module] [--no-discover]
                                                     list the environment variables the spec
                                                     declares, never their values
   afora-codegen init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force]
@@ -142,24 +157,27 @@ name. --no-discover reads only the flags.
 --providers is a module exporting \`providers\` (or a default export): an array of
 { name, module, export } entries for the providers "use" may name (inMemory is built in).
 --stages is the same for the stages an output pipe may name: a module exporting \`stages\`
-(or a default export), an array of { name, module, export, kind? } entries (select and openapi
+(or a default export), an array of { name, module, export, kind? } entries (select, openapi and messages
 are built in).
 --policies is the same for the event policies a command may name: a module exporting \`policies\`
 (or a default export), an array of { name, module, export } entries (publishEvents is built in).
 --services is the same for the service builders "services.<name>.use" may name: a module exporting
 \`services\` (or a default export), an array of { name, module, export, description?, options? }
 entries, options being the JSON Schema of the builder's options (none is built in).
+--formulas is the same for the formulas of packages an entity may list: a module exporting
+\`formulas\` (or a default export), an array of the entries formulaEntriesOf gives, each with
+its module (those of StdFormulas are built in).
 --import maps what cannot be described to the export it is imported from: a provider
 created without providerOf ("provider", "repositories.<Name>.provider" or
 "providers.<key>"), a use case
 with a hand-written execute ("useCases.<Name>") or a run function of a steps use case
 ("useCases.<Name>.run.<name>"), a command handler ("commands.<Name>.events" or
-"commands.<Name>.onEventError"), a publisher ("publishers.<key>"), a service ("services.<name>"), a stage written by hand
+"commands.<Name>.onEventError"), a publisher ("publishers.<key>"), a service ("services.<name>"), the backend of a queue ("queues.<name>.backend"), a stage written by hand
 or a sink given hooks ("outputs.<Name>.pipe.<index>") or an upgrade step of an entity ("entities.<Name>.upgrade.<n>").
 validators writes one module per property, blueprint, record and entity (the JSON of a
 record or entity, as <Name>Json) and a runtime.ts they share; a declaration it cannot write
 (an opaque property, a field holding a record) is reported and fails the command, unless
---allow-skipped. --providers, --stages, --policies and --services are read as for generate.
+--allow-skipped. --providers, --stages, --policies, --services and --formulas are read as for generate.
 generate reads the contracts of each of "remotes" (an https: URL, or http: to the machine
 itself, or a JSON file of the project) as JSON only, at most --max-bytes (1000000 by default)
 within --timeout (30000 ms), following a redirect only to the same origin; it refuses a
@@ -293,6 +311,39 @@ export const printReporter: Reporter = (event) => {
 	}
 };
 
+/** `event` with what is said in it as it is printed, whatever a package or a spec has in its texts. */
+function printedEvent(event: CodegenEvent): CodegenEvent {
+	const issues = (list: readonly SpecIssue[]): readonly SpecIssue[] =>
+		list.map((issue) => ({
+			...issue,
+			path: issue.path.map((key) =>
+				typeof key === "string" ? printed(key) : key,
+			),
+			message: printed(issue.message),
+			...(issue.suggestion === undefined
+				? {}
+				: { suggestion: printed(issue.suggestion) }),
+		}));
+	switch (event.kind) {
+		case "line":
+			return { ...event, text: printed(event.text) };
+		case "issues":
+			return { ...event, issues: issues(event.issues) };
+		case "warnings":
+			return { ...event, warnings: issues(event.warnings) };
+		case "file":
+			return {
+				...event,
+				path: printed(event.path),
+				...(event.reason === undefined
+					? {}
+					: { reason: printed(event.reason) }),
+			};
+		default:
+			return event;
+	}
+}
+
 /** The reporter of the current call of `main`. */
 let reporter: Reporter = printReporter;
 
@@ -371,10 +422,8 @@ async function schema(args: string[]): Promise<number> {
 		flag(args, sub === "lock" ? "--out" : "--lock") ?? "afora.lock.json",
 	);
 	const force = args.includes("--force");
-	const app = await loadApplication(
-		args.find((arg) => arg !== "--force"),
-		`schema ${sub}`,
-	);
+	const target = args.find((arg) => arg !== "--force");
+	const app = await loadApplication(target, `schema ${sub}`);
 	if (!app) return 1;
 	const current = lockOfApplication(app);
 	const exists = existsSync(file);
@@ -382,9 +431,10 @@ async function schema(args: string[]): Promise<number> {
 		warn(`${file} does not exist: write it with ${bin} schema lock.`);
 		return 1;
 	}
-	const check = exists
-		? schemaCheckOf(JSON.parse(readFileSync(file, "utf8")), current)
+	const previous = exists
+		? (JSON.parse(readFileSync(file, "utf8")) as SchemaLock)
 		: undefined;
+	const check = previous ? schemaCheckOf(previous, current) : undefined;
 	const blocking =
 		check !== undefined &&
 		(check.unsatisfied.length > 0 ||
@@ -416,12 +466,22 @@ async function schema(args: string[]): Promise<number> {
 			warn(`Not written: declare what the changes need, or pass --force.`);
 			return 1;
 		}
-		writeFileSync(file, `${JSON.stringify(current, null, "\t")}\n`);
+		// What `upgrade-formula` accepted stays.
+		const { formulas } = previous ?? {};
+		const next = formulas === undefined ? current : { ...current, formulas };
+		writeFileSync(file, `${JSON.stringify(next, null, "\t")}\n`);
 		say(`wrote ${file}`);
 		return 0;
 	}
 	const changes = check?.changes ?? [];
+	const versions = lockedFormulas(previous, app.describe());
+	for (const { name, version, accepted } of versions) {
+		warn(
+			`The formula "${name}" is ${version}, and ${file} accepted ${accepted}: run ${bin} upgrade-formula ${name} ${target} to see what it changes, and accept it.`,
+		);
+	}
 	if (changes.length === 0 && !blocking) {
+		if (versions.length > 0) return 1;
 		say(`${file} is up to date.`);
 		return 0;
 	}
@@ -613,8 +673,8 @@ interface Catalogs {
 /**
  * The catalogs of the command: those the packages of the project declare in
  * their `"afora"` field (`discoverCatalog` of the current directory), unless
- * `--no-discover`, with those `--providers`, `--stages`, `--policies` and
- * `--services` name added (taken out of `args`). An entry given by flag wins
+ * `--no-discover`, with those `--providers`, `--stages`, `--policies`,
+ * `--services` and `--formulas` name added (taken out of `args`). An entry given by flag wins
  * over a discovered one of the same name, and a line says so.
  */
 async function catalogOptions(args: string[]): Promise<Catalogs> {
@@ -636,7 +696,12 @@ async function catalogOptions(args: string[]): Promise<Catalogs> {
 		flag(args, "--services"),
 		"services",
 	);
+	const formulas = await loadCatalog<FormulaCatalogEntry>(
+		flag(args, "--formulas"),
+		"formulas",
+	);
 	const given: CodegenOptions = {
+		...(formulas ? { formulas } : {}),
 		...(providers ? { providers } : {}),
 		...(stages ? { stages } : {}),
 		...(policies ? { policies } : {}),
@@ -737,7 +802,7 @@ async function diagram(args: string[]): Promise<number> {
 	}
 	const out = flag(args, "--out");
 	const catalogs = await catalogOptions(args);
-	const { services } = catalogs.options;
+	const { services, formulas } = catalogs.options;
 	const imports = importFlags(args);
 	const target = args[0] ?? "afora.json";
 	let text: string;
@@ -747,8 +812,13 @@ async function diagram(args: string[]): Promise<number> {
 		const spec = extractSpec(app, {
 			...(Object.keys(imports).length > 0 ? { imports } : {}),
 			...(services ? { services } : {}),
+			...(formulas ? { formulas } : {}),
 		});
-		text = diagramOf(spec, { view, format });
+		text = diagramOf(spec, {
+			view,
+			format,
+			...(formulas ? { formulas } : {}),
+		});
 	} else {
 		const loaded = await loadSpec(resolve(target), catalogs.options);
 		const { spec, extended, ...checked } = checkSpec(
@@ -1094,13 +1164,22 @@ export interface MainOptions {
 /** The clients `init` sets up, and those a directory tells, for a prompt that picks one. */
 export { AGENTS, detectAgents, isStartedByInit } from "./init";
 
+const FORMULA_COMMANDS = {
+	add: addCommand,
+	eject: ejectCommand,
+	explain: explainCommand,
+	remove: removeCommand,
+	"upgrade-formula": upgradeCommand,
+};
+
 /** Runs the CLI; returns the exit code. */
 export async function main(
 	argv: string[],
 	options: MainOptions = {},
 ): Promise<number> {
 	bin = options.bin ?? DEFAULT_BIN;
-	reporter = options.reporter ?? printReporter;
+	const given = options.reporter ?? printReporter;
+	reporter = (event) => given(printedEvent(event));
 	const args = [...argv];
 	const command = args.shift();
 	try {
@@ -1108,6 +1187,7 @@ export async function main(
 			const out = flag(args, "--out");
 			const maxBytes = flag(args, "--max-bytes");
 			const timeoutFlag = flag(args, "--timeout");
+			const lockFlag = flag(args, "--lock");
 			const checkOnly = command === "generate" && args.includes("--check");
 			if (checkOnly) args.splice(args.indexOf("--check"), 1);
 			const limits = limitsOf(maxBytes, timeoutFlag);
@@ -1127,10 +1207,27 @@ export async function main(
 				loaded.extended,
 				options,
 			);
-			const issues = [...catalogs.issues, ...checked.issues];
+			const locked = checkFormulaLock(
+				lockFileOf(file, lockFlag),
+				loaded.spec,
+				loaded.extended,
+				options,
+				bin,
+			);
+			// `generate` tells a version that is not accepted, and `check` refuses it.
+			const refusing = command === "check";
+			const issues = [
+				...catalogs.issues,
+				...checked.issues,
+				...(refusing ? locked.issues : []),
+			];
 			// Told before the problems, and never a reason to fail. What was
 			// derived and served is told with them, so that none of it is silent.
-			const warnings = [...checked.warnings, ...checked.notes];
+			const warnings = [
+				...checked.warnings,
+				...checked.notes,
+				...(refusing ? locked.warnings : locked.issues),
+			];
 			if (warnings.length > 0) reporter({ kind: "warnings", warnings });
 			if (issues.length > 0) {
 				report(issues);
@@ -1253,12 +1350,8 @@ export async function main(
 		if (command === "validators") return await validators(args);
 		if (command === "diagram") return await diagram(args);
 		if (command === "diff") return await diff(args);
-		if (command === "add" || command === "eject" || command === "explain") {
-			const run = {
-				add: addCommand,
-				eject: ejectCommand,
-				explain: explainCommand,
-			}[command];
+		if (Object.hasOwn(FORMULA_COMMANDS, String(command))) {
+			const run = FORMULA_COMMANDS[command as keyof typeof FORMULA_COMMANDS];
 			return await run(args, {
 				bin,
 				usage,
@@ -1279,6 +1372,7 @@ export async function main(
 		if (command === "extract") {
 			const outputDir = flag(args, "--output-dir");
 			const imports = importFlags(args);
+			const { formulas } = (await catalogOptions(args)).options;
 			const target = args[0];
 			if (!target?.includes("#")) {
 				warn("extract needs <file.ts>#ExportName.\n");
@@ -1301,6 +1395,7 @@ export async function main(
 			const spec = extractSpec(app as Parameters<typeof extractSpec>[0], {
 				...(outputDir ? { outputDir } : {}),
 				...(Object.keys(imports).length > 0 ? { imports } : {}),
+				...(formulas ? { formulas } : {}),
 			});
 			const { delivery, repositories, entities } = (
 				app as Parameters<typeof extractSpec>[0]

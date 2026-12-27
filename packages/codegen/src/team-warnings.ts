@@ -11,6 +11,40 @@ import { stringsOf } from "./team";
 
 type Json = Record<string, unknown>;
 
+/** The start of the scopes that only the plan of a tenant gives. */
+export const PLAN_SCOPE = "plan:";
+
+/** The entries of the formula `planned` on the entity of `teams`. */
+function plannedOf(teams: unknown, scope: Scope): readonly Json[] {
+	const repository = scope.decls.get(String(teams));
+	const formulas = scope.decls.get(String(repository?.spec.entity))?.spec
+		.formulas;
+	return (Array.isArray(formulas) ? formulas : []).filter(
+		(entry): entry is Json => isObject(entry) && entry.use === "planned",
+	);
+}
+
+/** Whether the tenant of a team of the spec gives scopes by its plan. */
+export const givesPlanScopes = (scope: Scope): boolean =>
+	[...scope.teams.values()].some(
+		({ spec }) => isObject(spec) && plannedOf(spec.teams, scope).length > 0,
+	);
+
+/**
+ * The scopes `plan:<flag>` that the plans of the tenant give every member:
+ * the formula `planned` of `@afora/payments/plans`, on the entity of `teams`.
+ */
+function planScopesOf(teams: unknown, scope: Scope): string[] {
+	return plannedOf(teams, scope).flatMap((entry) => {
+		if (!isObject(entry.plans)) return [];
+		return Object.values(entry.plans).flatMap((plan) =>
+			stringsOf(isObject(plan) ? plan.flags : undefined).map(
+				(flag) => `${PLAN_SCOPE}${flag}`,
+			),
+		);
+	});
+}
+
 interface Crew {
 	readonly name: string;
 	readonly scopes: readonly string[];
@@ -25,7 +59,10 @@ function crewsOf(scope: Scope): {
 	const byContext = new Map<string, Crew[]>();
 	for (const { name, spec } of scope.teams.values()) {
 		if (!isObject(spec) || !isObject(spec.roles)) continue;
-		const scopes = Object.values(spec.roles).flatMap(stringsOf);
+		const scopes = [
+			...Object.values(spec.roles).flatMap(stringsOf),
+			...planScopesOf(spec.teams, scope),
+		];
 		const crew = { name, scopes: [...new Set(scopes)] };
 		byName.set(name, crew);
 		const context = String(spec.context);

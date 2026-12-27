@@ -18,6 +18,7 @@ import { isMarked } from "../record/marks";
 import { sensitiveKeysOf } from "../record/mask";
 import { rawTypeOf } from "../schema/schema";
 import { limitPathsOf, useCaseLimitsOf } from "../use-case/limits";
+import { useCaseLiveOf } from "../use-case/live";
 import type { AccessDeclaration } from "../use-case/types/access.interface";
 import type { RouteDeclaration } from "../use-case/types/route.interface";
 import { type AnyUseCaseClass, isUseCaseClass } from "../use-case/use-case";
@@ -379,6 +380,10 @@ const limitsTextOf = (UseCase: object): string =>
 		),
 	);
 
+/** The topics that make a use case live, in one order. */
+const liveTextOf = (UseCase: object): string =>
+	JSON.stringify([...(useCaseLiveOf(UseCase)?.topics ?? [])].sort());
+
 /** What a use case declares that the class written for it must keep. */
 type Declared = Pick<
 	AnyUseCaseClass,
@@ -409,13 +414,7 @@ export const COMPARED: readonly (readonly [
 		(a, b) =>
 			a.route === b.route || routeTextOf(a.route) === routeTextOf(b.route),
 	],
-	[
-		"access",
-		"access",
-		(a, b) =>
-			a.access === b.access ||
-			accessTextOf(a.access) === accessTextOf(b.access),
-	],
+	["access", "access", (a, b) => sameAccess(a.access, b.access)],
 	["input", "blueprint", (a, b) => sameField(a.blueprint, b.blueprint)],
 	["response", "response", (a, b) => sameField(a.response, b.response)],
 	["context", "context", (a, b) => sameField(a.context, b.context)],
@@ -435,6 +434,12 @@ export const COMPARED: readonly (readonly [
 			useCaseLimitsOf(a) === useCaseLimitsOf(b) ||
 			limitsTextOf(a) === limitsTextOf(b),
 	],
+	[
+		"live",
+		"live",
+		(a, b) =>
+			useCaseLiveOf(a) === useCaseLiveOf(b) || liveTextOf(a) === liveTextOf(b),
+	],
 ];
 
 /**
@@ -447,15 +452,31 @@ export const NOT_COMPARED: readonly string[] = [
 	"description",
 	"tags",
 	"deprecated",
+	"presentation",
 	"dependencies",
 	"steps",
 	"strictSteps",
 ];
 
+/** The names of `COMPARED` that the class `UseCase` and `declaration` do not agree on. @internal */
+export const differencesOf = (
+	UseCase: Declared,
+	declaration: Declared,
+): readonly string[] =>
+	COMPARED.filter(([, , same]) => !same(UseCase, declaration)).map(
+		([name]) => name,
+	);
+
+/** Whether two accesses let the same callers through, however they are written. @internal */
+export const sameAccess = (
+	left: AccessDeclaration | undefined,
+	right: AccessDeclaration | undefined,
+): boolean => left === right || accessTextOf(left) === accessTextOf(right);
+
 /**
  * `UseCase`, a class written by hand, once it is known to declare what
  * `declaration` does: the same `route`, `access`, `input`, `response`,
- * `context`, `errors`, `idempotent` and `limits`. The application `@afora/codegen` generates calls it
+ * `context`, `errors`, `idempotent`, `limits` and `live`. The application `@afora/codegen` generates calls it
  * for each use case whose `implementation` is an `import`, with the
  * `<Name>Base` of the spec.
  *
@@ -475,9 +496,7 @@ export function checkedUseCase<UseCase extends Declared>(
 ): UseCase {
 	// Not a use case at all: `applicationOf` says so.
 	if (!isUseCaseClass(UseCase)) return UseCase;
-	const differ = COMPARED.filter(
-		([, , same]) => !same(UseCase, declaration),
-	).map(([name]) => name);
+	const differ = differencesOf(UseCase, declaration);
 	if (differ.length === 0) return UseCase;
 	const keys =
 		differ.length === 1

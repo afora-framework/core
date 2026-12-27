@@ -2,6 +2,8 @@ import { fieldOf } from "../../core/blueprint/callable";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
 import { idKeyOf } from "../../core/entity/id";
 import { Exception } from "../../core/exception/exception";
+import { formulaPartsOf } from "../../core/formula/entity";
+import { joinedOptions } from "../../core/formula/place";
 import { Forbidden } from "../../core/output/exceptions";
 import type { Issue } from "../../core/parse/types/parse.interface";
 import { ownInputOf } from "../../core/record/mask";
@@ -11,8 +13,9 @@ import {
 	RepositoryUniqueViolation,
 } from "../../core/repository/exceptions";
 import { inspectRepository } from "../../core/repository/state";
-import { TeamNeedsOwner } from "../../core/team/exceptions";
+import { TeamNeedsOwner, TeamSeatsTaken } from "../../core/team/exceptions";
 import { hasKeysOf } from "../../core/team/keys";
+import { seatsOf } from "../../core/team/limits";
 import { accountIdOf, findMember, isKeptId } from "../../core/team/member";
 import { isTeam, scopesOfRole } from "../../core/team/registry";
 import type { AnyTeam } from "../../core/team/types/team.interface";
@@ -29,7 +32,7 @@ import { enumOf } from "../properties/enum";
 import { CallerId } from "../properties/identity";
 import type { RunOptions } from "./auth";
 import { createCompilation } from "./crud";
-import { endInvitations, invitationsIn } from "./invitations";
+import { endInvitations, invitationsIn, isLive } from "./invitations";
 import {
 	heldAgain,
 	type KeysRepository,
@@ -196,6 +199,37 @@ export function rulesOf(team: AnyTeam, source: string) {
 		if (owners <= 1) throw new TeamNeedsOwner({ source });
 	};
 
+	/**
+	 * Refuses one more in the team than its seats, given its row: right only
+	 * while the row is held. An invitation holds a seat while it is open, which
+	 * who accepts it takes: what is left then is what the members leave, as in
+	 * a team that had more seats when it invited them.
+	 */
+	const mustHaveSeat = async (
+		tenant: unknown,
+		teamId: Id,
+		entering: "invited" | "joining",
+		run: RunOptions,
+	): Promise<void> => {
+		const seats = seatsOf(team, tenant);
+		if (seats === undefined) return;
+		const members = await membersOf(run).count({ where: { teamId } });
+		if (entering === "joining") {
+			if (members >= seats) {
+				throw new TeamSeatsTaken({ source, details: { seats, members } });
+			}
+			return;
+		}
+		const open = await invitationsIn(run).findMany({ where: { teamId } });
+		const invited = open.filter(isLive).length;
+		if (members + invited >= seats) {
+			throw new TeamSeatsTaken({
+				source,
+				details: { seats, members, invited },
+			});
+		}
+	};
+
 	/** Revokes the keys `member` made in the team that hold a scope out of `kept`. */
 	const endKeys = async (
 		{ memberId }: Member,
@@ -222,6 +256,7 @@ export function rulesOf(team: AnyTeam, source: string) {
 		mustHold,
 		mayInvite,
 		mustNotBeLastOwner,
+		mustHaveSeat,
 		forbidden,
 	};
 }
@@ -458,6 +493,19 @@ export const memberEntity = (team: AnyTeam) =>
 const accountField = (team: AnyTeam): BlueprintField =>
 	fieldOf(useCaseTargetOf(team.accounts).field("id").field) as BlueprintField;
 
+/** The options with every key a formula leaves out of `create`: no input gives them here either. */
+function withoutGiven(target: UseCaseTargetInfo, options: Options): Options {
+	const values = isPlain(options.values) ? options.values : {};
+	const computed = [options.computed ?? []].flat();
+	const given = formulaPartsOf(target.entity, "operation")
+		.filter(({ name }) => name === "create")
+		.flatMap(({ value }) => (value.omit ?? []) as readonly string[])
+		.filter((key) => !Object.hasOwn(values, key) && !computed.includes(key));
+	return given.length === 0
+		? options
+		: joinedOptions({ omit: [], ...options }, { omit: given });
+}
+
 /** Makes a team and its first owner, who calls. */
 export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
 	"teamCreate",
@@ -479,9 +527,15 @@ export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
 			const callerKey = callerKeyOf(target, options, team);
 			const meta = metaOf(target, options, "TeamCreate");
 			const { steps, dependencies, context, errors, ...made } =
-				createCompilation(target, options, "Create", undefined, [], undefined, [
-					"team",
-				]);
+				createCompilation(
+					target,
+					withoutGiven(target, options),
+					"Create",
+					undefined,
+					[],
+					undefined,
+					["team"],
+				);
 			const own = {
 				...dependenciesOf(team),
 				...(team.invitations === undefined

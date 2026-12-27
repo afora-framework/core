@@ -44,7 +44,15 @@
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
 		"packages/ws": {
-			"entry": ["src/index.ts", "tests/**/*.test.ts"],
+			"entry": [
+				"src/index.ts",
+				"src/redis.ts",
+				"src/testing.ts",
+				"tests/**/*.test.ts",
+				"tests/publisher-process.ts",
+				"tests/recipes/durable/worker.ts",
+				"tests/workerd/worker.ts"
+			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"],
 			"ignoreDependencies": ["@hono/bun", "hono"]
 		},
@@ -107,9 +115,14 @@
 				"src/index.ts",
 				"src/testing.ts",
 				"src/std.ts",
+				"src/plans.ts",
 				"tests/**/*.test.ts",
 				"tests/fixtures/**/*.ts"
 			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/store": {
+			"entry": ["src/index.ts", "tests/**/*.test.ts"],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
 		"packages/mail": {
@@ -122,6 +135,10 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/sqs": {
+			"entry": ["src/index.ts", "tests/**/*.test.ts"],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
 		"packages/storage": {
 			"entry": [
 				"src/index.ts",
@@ -129,6 +146,16 @@
 				"src/std.ts",
 				"tests/**/*.test.ts",
 				"tests/fixtures/**/*.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/cache": {
+			"entry": [
+				"src/index.ts",
+				"src/testing.ts",
+				"src/std.ts",
+				"tests/**/*.test.ts",
+				"tests/workerd/worker.ts"
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		}

@@ -1,12 +1,13 @@
 {
 	"name": "@afora/ws",
-	"version": "27.2.0-beta.5",
+	"version": "27.2.0-beta.6",
 	"description": "A WebSocket sink for afora outputs: operations over a JSON protocol, problem+json errors, masked values and topic subscriptions fed by domain events.",
 	"keywords": [
 		"afora",
 		"afora-sink",
 		"websocket",
 		"realtime",
+		"redis",
 		"events",
 		"pubsub"
 	],
@@ -28,6 +29,21 @@
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
+		"./client": {
+			"types": "./dist/client.d.ts",
+			"import": "./dist/client.js",
+			"default": "./dist/client.js"
+		},
+		"./redis": {
+			"types": "./dist/redis.d.ts",
+			"import": "./dist/redis.js",
+			"default": "./dist/redis.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js",
+			"default": "./dist/testing.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -45,6 +61,12 @@
 				"module": "@afora/ws",
 				"export": "websocket",
 				"kind": "sink"
+			},
+			{
+				"name": "sse",
+				"module": "@afora/ws",
+				"export": "sse",
+				"kind": "transform"
 			}
 		]
 	},
@@ -54,7 +76,7 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/client.ts ./src/redis.ts ./src/testing.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"devDependencies": {
@@ -64,7 +86,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.5",
+		"@afora/core": ">=27.2.0-beta.6",
 		"typebox": "^1"
 	}
 }

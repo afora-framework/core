@@ -15,7 +15,9 @@ import { secretKeysOf, sensitiveKeysOf } from "./mask";
  * The path of the first sensitive key of `blueprint`, at any depth of
  * blueprints, lists, variants and records; `undefined` when it has none.
  * Sensitive is what a record or a response of it would mask, and what the
- * input of a standard use case takes as a secret. With `only`, looks below those keys of `blueprint` alone. @internal
+ * input of a standard use case takes as a secret. With `only`, looks below those keys of `blueprint` alone.
+ *
+ * @experimental
  */
 export function sensitivePathOf(
 	blueprint: AnyBlueprint,
@@ -65,6 +67,80 @@ export function sensitivePathOf(
 		);
 	};
 	return inField(blueprint as BlueprintField, []);
+}
+
+/** Whether `value` has something besides empty objects, lists and what is not there. */
+const holdsSome = (value: unknown): boolean =>
+	typeof value === "object" && value !== null
+		? Object.values(value).some(holdsSome)
+		: value !== undefined;
+
+/**
+ * The path of the first sensitive key of `blueprint` that `value`, plain data,
+ * has something for. Sensitive is what `sensitivePathOf` takes for it. @internal
+ */
+export function sensitivePathIn(
+	blueprint: AnyBlueprint,
+	value: unknown,
+): string | undefined {
+	const visit = (
+		field: BlueprintField,
+		given: unknown,
+		path: readonly string[],
+	): string | undefined => {
+		if (!holdsSome(given)) return undefined;
+		if (isMarked(field, "sensitive")) return path.join(".");
+		const first = (
+			found: readonly (readonly [BlueprintField, unknown, readonly string[]])[],
+		) => {
+			for (const one of found) {
+				const secret = visit(...one);
+				if (secret !== undefined) return secret;
+			}
+			return undefined;
+		};
+		if (isBlueprintList(field)) {
+			return Array.isArray(given)
+				? first(given.map((one, at) => [field.item, one, [...path, `${at}`]]))
+				: undefined;
+		}
+		if (isBlueprintVariant(field)) {
+			return first(
+				Object.values(field.variants as BlueprintVariants).map((variant) => [
+					variant as BlueprintField,
+					given,
+					path,
+				]),
+			);
+		}
+		const record = recordFieldOf(field)?.record;
+		const held = record === undefined ? field : record.blueprint;
+		if (!isBlueprint(held) || typeof given !== "object" || given === null) {
+			return undefined;
+		}
+		const sensitive = [
+			...((record as { readonly options?: { readonly sensitive?: string[] } })
+				?.options?.sensitive ?? []),
+			...sensitiveKeysOf(held),
+			...secretKeysOf(held),
+		];
+		const secret = sensitive.find(
+			(key) =>
+				Object.hasOwn(given, key) &&
+				holdsSome((given as Record<string, unknown>)[key]),
+		);
+		if (secret !== undefined) return [...path, secret].join(".");
+		return first(
+			Object.entries(held.properties as IBlueprintCollection)
+				.filter(([key]) => Object.hasOwn(given, key))
+				.map(([key, child]) => [
+					child,
+					(given as Record<string, unknown>)[key],
+					[...path, key],
+				]),
+		);
+	};
+	return visit(blueprint as BlueprintField, value, []);
 }
 
 /**

@@ -4,6 +4,7 @@ import {
 	type EntityEvents,
 	type EventDefinition,
 } from "../entity/event";
+import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import { RecordPluginConflict } from "../record/exceptions";
 import { FormulaConflict } from "./exceptions";
 import {
@@ -61,6 +62,21 @@ export function formulasOf(entity: unknown): readonly FormulaDescriptor[] {
 	return formulaPlanOf(entity)?.formulas ?? [];
 }
 
+/** What the entity keeps of `formulas` to read rows stored under earlier versions of them. @internal */
+export function storedByFormulas(
+	formulas: readonly AppliedFormula[],
+): Pick<EntityStorageSettings, "drops" | "formulaUpgrades"> {
+	const upgrades = formulas.flatMap(({ formula }) => formula.upgrade ?? []);
+	return {
+		...(formulas.some(({ formula }) => formula.drops !== undefined)
+			? { drops: true as const }
+			: {}),
+		...(upgrades.length === 0
+			? {}
+			: { formulaUpgrades: Object.freeze(upgrades) }),
+	};
+}
+
 /** The `formulas` option of the entity `source`, read with the formulas of its builder. @internal */
 export function appliedFormulasIn(
 	source: string,
@@ -115,6 +131,24 @@ const CYCLES = ["onCreate", "onUpdate", "onDelete", "emits"] as const;
 type Resolved = Readonly<
 	Record<(typeof CYCLES)[number], readonly EventDefinition[]>
 >;
+
+/** The names of the events `events`, those of a formula, makes for `entity`. @internal */
+export function eventNamesOf(
+	events: (entity: FormulaEntity) => EntityEvents,
+	entity: FormulaEntity,
+): Partial<Record<(typeof CYCLES)[number], readonly string[]>> {
+	const made = events(entity);
+	return Object.fromEntries(
+		CYCLES.flatMap((cycle) => {
+			const reference = made[cycle];
+			const names =
+				reference === undefined
+					? []
+					: definitionsOf(reference).map(({ name }) => name);
+			return names.length === 0 ? [] : [[cycle, names]];
+		}),
+	);
+}
 
 /**
  * The events `own` of the entity `source` with those its formulas give, made

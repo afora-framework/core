@@ -1,4 +1,5 @@
 import { apiKeyOriginOf } from "../auth/api-key";
+import { expiryOf } from "../auth/expiry";
 import {
 	isTenantsClaim,
 	jwtOf,
@@ -62,9 +63,10 @@ import {
 	requestIdHeaderOf,
 	routeOptionsIssue,
 } from "./openapi-sink";
-import { tracerOfOperation } from "./output";
+import { tracerOfOperation, uncountedCallOf } from "./output";
 import { outputValueOf, PROBLEM_MEDIA_TYPE, problemOf } from "./problem";
 import { statusOf } from "./status";
+import { compileStreams, type KnownCaller, withStreams } from "./streams";
 import { teamAuthOf, teamOptionIssue } from "./team-auth";
 import type {
 	Authenticator,
@@ -338,6 +340,25 @@ function patternMatches(pattern: string, path: string): boolean {
 	);
 }
 
+/**
+ * `routes` in their order, but for one another would hide, which goes before
+ * it: `/posts/search` before `/posts/{id}`, as a server that takes the first
+ * route that matches would never get to it.
+ */
+function reachable(routes: readonly CompiledRoute[]): CompiledRoute[] {
+	const ordered: CompiledRoute[] = [];
+	for (const route of routes) {
+		const hiding = ordered.findIndex(
+			({ method, path }) =>
+				method === route.method &&
+				patternMatches(path, route.path) &&
+				!patternMatches(route.path, path),
+		);
+		ordered.splice(hiding === -1 ? ordered.length : hiding, 0, route);
+	}
+	return ordered;
+}
+
 /** A request id worth propagating: visible ASCII, at most 200 characters. */
 const REQUEST_ID = /^[\x21-\x7e]{1,200}$/;
 const JSON_TYPE = "application/json";
@@ -534,6 +555,12 @@ export function compileRoutes(
 		);
 	}
 	const checkToken = tokenCheckOf(options, context, settings);
+	// Read only for a sink that serves them: see `StageContext.streams`.
+	const added = settings.streams === true ? (context.streams ?? []) : [];
+	const guarding =
+		added.length === 0
+			? operations
+			: [...operations, ...added.map(({ operation }) => operation)];
 	const teamAuth = teamAuthOf(
 		operations,
 		options,
@@ -541,7 +568,7 @@ export function compileRoutes(
 		settings,
 		authenticator !== undefined,
 	);
-	const verifiedAuth = verifiedAuthOf(operations, options, context, settings);
+	const verifiedAuth = verifiedAuthOf(guarding, options, context, settings);
 	const routes = operationRoutes(operations, options, source);
 	const debug = options.debug === true;
 	const maxParts = options.maxParts ?? DEFAULT_MAX_PARTS;
@@ -623,6 +650,39 @@ export function compileRoutes(
 	const failure: RouteTable["failure"] = (error, given) =>
 		fail(error, given?.operation, given?.request, given?.status);
 
+	/** Who sends `request`, as every route asks it: the same for a call and for a stream. */
+	const callerOf = async (
+		request: HttpRequest,
+		operation: OperationDescriptor,
+		cookie: (name: string) => string | undefined,
+	): Promise<KnownCaller> => {
+		let principal = await (authenticator as Authenticator)({
+			header: (name) => request.header(name),
+			cookie,
+			operation,
+			native: request.native,
+		});
+		if (!principal) return { principal };
+		const expiresAt = expiryOf(principal);
+		// auth.check: the entity of the token, read on each request. An
+		// API key was read as it is now.
+		if (checkToken && !apiKeyOriginOf(principal)) {
+			await checkToken(principal);
+		}
+		// auth.team: only the store says what a caller holds in a tenant.
+		if (teamAuth) principal = teamAuth.strip(principal);
+		// auth.verified: only the store says whether the email is proven.
+		if (verifiedAuth && asksVerifiedEmail(operation)) {
+			principal = await verifiedAuth(principal);
+		}
+		return { principal, expiresAt };
+	};
+
+	/** Each operation as a stream calls it: the call of its route, with an input of its own. */
+	const readers = new Map<
+		string,
+		(request: HttpRequest, input: unknown, again: boolean) => Promise<unknown>
+	>();
 	const compiled: CompiledRoute[] = operations.map((operation) => {
 		const route = routes.get(operation.id) as OperationRoute;
 		const { method, path, parameters, status, statuses, body } = route;
@@ -661,7 +721,6 @@ export function compileRoutes(
 
 		const readsCookies = cookieKeys.length > 0;
 		const authenticates = guarded && authenticator !== undefined;
-		const asksVerified = asksVerifiedEmail(operation);
 		// Not one whose `invoke` a transform replaced: that one decides.
 		const asksCaller = guardedInvoke.has(operation.invoke);
 		// A route that reads the header into a key of its own keeps it.
@@ -682,6 +741,55 @@ export function compileRoutes(
 		)
 			? webhooks[operation.id]
 			: undefined;
+
+		/** What `invoke` takes for a request of `principal`. */
+		const callFor = (
+			request: HttpRequest,
+			principal: Principal | null | undefined,
+		): OperationCallOptions | undefined => {
+			let call: OperationCallOptions | undefined;
+			if (hasContext) {
+				const raw: Record<string, string | undefined> = {};
+				for (const [key, name] of contextHeaderKeys) {
+					raw[key as string] = request.header(name as string);
+				}
+				const values = coerceTextValues(
+					operation.context as NonNullable<typeof operation.context>,
+					raw,
+				);
+				for (const [key, name] of contextVariableKeys) {
+					const value = request.variable?.(name as string);
+					if (value !== undefined) values[key as string] = value;
+				}
+				call = guarded
+					? { context: values, principal: principal ?? null }
+					: { context: values };
+			} else if (guarded) call = { principal: principal ?? null };
+			// The native request, for the factories of services.
+			if (request.native !== undefined) {
+				call = { ...call, native: request.native };
+			}
+			if (teamAuth && guarded) {
+				call = { ...call, [TenantScopesKey]: teamAuth.read } as typeof call;
+			}
+			return call;
+		};
+		if (added.length > 0) {
+			readers.set(operation.id, async (request, input, again) => {
+				const cookies = cookiesOf(request.header("cookie"));
+				const known = authenticates
+					? await callerOf(request, operation, (name) => cookies.get(name))
+					: undefined;
+				const call = callFor(request, known?.principal);
+				const { body } = takeStatus(
+					respondedWith(
+						operation.response,
+						await operation.invoke(input, again ? uncountedCallOf(call) : call),
+					),
+				);
+				return JSON.parse(JSON.stringify(responseJsonOf(body)) ?? "null");
+			});
+		}
 
 		const respond = async (
 			request: HttpRequest,
@@ -746,26 +854,10 @@ export function compileRoutes(
 				let cookies: Map<string, string> | undefined;
 				let principal: Principal | null | undefined;
 				if (authenticates) {
-					principal = await (authenticator as Authenticator)({
-						header: (name) => request.header(name),
-						cookie: (name) => {
-							cookies ??= cookiesOf(request.header("cookie"));
-							return cookies.get(name);
-						},
-						operation,
-						native: request.native,
-					});
-					// auth.check: the entity of the token, read on each request. An
-					// API key was read as it is now.
-					if (principal && checkToken && !apiKeyOriginOf(principal)) {
-						await checkToken(principal);
-					}
-					// auth.team: only the store says what a caller holds in a tenant.
-					if (principal && teamAuth) principal = teamAuth.strip(principal);
-					// auth.verified: only the store says whether the email is proven.
-					if (principal && verifiedAuth && asksVerified) {
-						principal = await verifiedAuth(principal);
-					}
+					({ principal } = await callerOf(request, operation, (name) => {
+						cookies ??= cookiesOf(request.header("cookie"));
+						return cookies.get(name);
+					}));
 				}
 				// `invoke` asks the same: here it comes before the input is read,
 				// so that a caller nobody knows is told nothing about it.
@@ -908,37 +1000,13 @@ export function compileRoutes(
 					if (version !== undefined) input = { ...input, version };
 				}
 
-				let call: OperationCallOptions | undefined;
-				if (hasContext) {
-					const raw: Record<string, string | undefined> = {};
-					for (const [key, name] of contextHeaderKeys) {
-						raw[key as string] = request.header(name as string);
-					}
-					const values = coerceTextValues(
-						operation.context as NonNullable<typeof operation.context>,
-						raw,
-					);
-					for (const [key, name] of contextVariableKeys) {
-						const value = request.variable?.(name as string);
-						if (value !== undefined) values[key as string] = value;
-					}
-					call = guarded
-						? { context: values, principal: principal ?? null }
-						: { context: values };
-				} else if (guarded) call = { principal: principal ?? null };
-				// The native request, for the factories of services.
-				if (request.native !== undefined) {
-					call = { ...call, native: request.native };
-				}
+				let call = callFor(request, principal);
 
 				if (operation.idempotent) {
 					const idempotencyKey = request.header(IDEMPOTENCY_HEADER);
 					if (idempotencyKey !== undefined) call = { ...call, idempotencyKey };
 				}
 
-				if (teamAuth && guarded) {
-					call = { ...call, [TenantScopesKey]: teamAuth.read } as typeof call;
-				}
 				if (tracing) {
 					call = { ...call, [CallerSpanKey]: tracing.span } as typeof call;
 				}
@@ -1067,10 +1135,11 @@ export function compileRoutes(
 		}).build(operations, context);
 		const document =
 			first === undefined ? built : withAlternatives(built, first, schemes);
+		const streamed = withStreams(document, added, Object.keys(schemes));
 		const served =
 			Object.keys(webhooks).length > 0
-				? withWebhooks(document, webhooks, routes)
-				: document;
+				? withWebhooks(streamed, webhooks, routes)
+				: streamed;
 		const text = JSON.stringify(
 			settings.document ? settings.document(served) : served,
 		);
@@ -1118,8 +1187,39 @@ export function compileRoutes(
 		});
 	}
 
+	const streams = compileStreams(added, {
+		source,
+		callerOf: async (request, operation) => {
+			if (operation.access?.public === true || authenticator === undefined) {
+				return { principal: null };
+			}
+			const cookies = cookiesOf(request.header("cookie"));
+			return callerOf(request, operation, (name) => cookies.get(name));
+		},
+		fail,
+		headersOf,
+		operationOf: (name) => {
+			const operation =
+				operations.find(({ id }) => id === name) ??
+				operations.find(({ useCase }) => useCase === name);
+			const read = operation && readers.get(operation.id);
+			return operation && read ? { operation, read } : undefined;
+		},
+		taken: (path) => {
+			const route = compiled.find(
+				(route) => route.method === "get" && patternMatches(route.path, path),
+			);
+			if (route) return `the GET operation route "${route.path}"`;
+			if (docs && trimmed(docs.path) === path) return "docs.path";
+			return contracts && trimmed(contracts.path) === path
+				? "contracts.path"
+				: undefined;
+		},
+	});
+
 	return Object.freeze({
-		routes: Object.freeze(compiled),
+		routes: Object.freeze(reachable(compiled)),
+		...(streams.length > 0 ? { streams: Object.freeze(streams) } : {}),
 		...(docs ? { docs } : {}),
 		...(contracts ? { contracts } : {}),
 		notFound: (request?: Pick<HttpRequest, "header">) =>

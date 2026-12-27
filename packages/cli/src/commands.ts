@@ -33,6 +33,7 @@ const CATALOG: Readonly<Record<string, FlagSpec>> = {
 	stages: string,
 	policies: string,
 	services: string,
+	formulas: string,
 	"no-discover": boolean,
 };
 
@@ -41,7 +42,7 @@ export const COMMANDS: readonly Command[] = [
 	{
 		name: "check",
 		owner: "codegen",
-		flags: { ...CATALOG, out: string },
+		flags: { ...CATALOG, out: string, lock: string },
 		args: [0, 1],
 	},
 	{
@@ -51,6 +52,7 @@ export const COMMANDS: readonly Command[] = [
 			...CATALOG,
 			out: string,
 			check: boolean,
+			lock: string,
 			"max-bytes": string,
 			timeout: string,
 		},
@@ -65,7 +67,12 @@ export const COMMANDS: readonly Command[] = [
 	{
 		name: "extract",
 		owner: "codegen",
-		flags: { "output-dir": string, import: repeated },
+		flags: {
+			"output-dir": string,
+			import: repeated,
+			formulas: string,
+			"no-discover": boolean,
+		},
 		args: [1, 1],
 	},
 	{
@@ -111,6 +118,7 @@ export const COMMANDS: readonly Command[] = [
 		flags: {
 			...CATALOG,
 			to: string,
+			lock: string,
 			options: string,
 			without: string,
 			access: string,
@@ -128,6 +136,34 @@ export const COMMANDS: readonly Command[] = [
 			...CATALOG,
 			from: string,
 			only: string,
+			lock: string,
+			dry: boolean,
+			yes: boolean,
+			import: repeated,
+		},
+		args: [1, 2],
+	},
+	{
+		name: "upgrade-formula",
+		owner: "codegen",
+		flags: {
+			...CATALOG,
+			lock: string,
+			dry: boolean,
+			yes: boolean,
+			format: string,
+			import: repeated,
+		},
+		args: [1, 2],
+	},
+	{
+		name: "remove",
+		owner: "codegen",
+		flags: {
+			...CATALOG,
+			from: string,
+			"drop-keys": boolean,
+			lock: string,
 			dry: boolean,
 			yes: boolean,
 			import: repeated,

@@ -2,7 +2,9 @@ import { isRecordPlugin, isVersion } from "../record/plugin";
 import type { AnyRecordPlugin } from "../record/types/plugin.interface";
 import { Kind } from "../symbols/kind";
 import { isPlain } from "../use-case/steps/references";
+import { readKeeps } from "./around";
 import { InvalidFormula } from "./exceptions";
+import { optionsIn } from "./option";
 import {
 	checkedReasons,
 	checkedRequirements,
@@ -89,6 +91,8 @@ const SETTINGS = [
 	"keeps",
 	"requires",
 	"sensitive",
+	"drops",
+	"upgrade",
 	"give",
 	"events",
 	...PART_KEYS,
@@ -309,16 +313,17 @@ export function formulaOf<
 		}
 	}
 	const parts = checkedParts(settings, invalid);
-	const { keeps = [] } = settings;
-	if (
-		!Array.isArray(keeps) ||
-		keeps.some((part) => typeof part !== "string" || part === "")
-	) {
-		invalid("keeps must be a list of names of its parts");
+	const unread = optionsIn(parts).find((name) => !Object.hasOwn(options, name));
+	if (unread !== undefined) {
+		invalid(`a part takes the option "${unread}", which it does not have`);
 	}
+	const { kept: keeps, reasons } = readKeeps(settings.keeps ?? [], invalid);
+	const protects = Array.isArray(settings.keeps ?? []) ? undefined : reasons;
 	// What `give` makes is only known with an entity.
 	if (give === undefined) {
-		const missing = keeps.find((part) => !partNamesOf(parts).includes(part));
+		const missing = Object.keys(reasons).find(
+			(part) => !partNamesOf(parts).includes(part),
+		);
 		if (missing !== undefined) {
 			invalid(`keeps names "${missing}", which is not one of its parts`);
 		}
@@ -332,7 +337,22 @@ export function formulaOf<
 		}
 	}
 
-	const { requires, sensitive } = settings;
+	const { requires, sensitive, drops = [], upgrade } = settings;
+	if (
+		!Array.isArray(drops) ||
+		drops.some((key) => typeof key !== "string" || key === "")
+	) {
+		invalid("drops must be a list of keys that an earlier version gave");
+	}
+	const given = drops.find((key) =>
+		plugins.some((plugin) => plugin.keys.includes(key)),
+	);
+	if (given !== undefined) {
+		invalid(`drops names "${given}", which it still gives`);
+	}
+	if (upgrade !== undefined && typeof upgrade !== "function") {
+		invalid("upgrade must be a function of a stored row");
+	}
 	const formula: AnyFormula = Object.freeze({
 		[Kind]: "formula" as const,
 		name,
@@ -340,13 +360,18 @@ export function formulaOf<
 		...(description === undefined ? {} : { description }),
 		plugins: Object.freeze([...plugins]),
 		options: Object.freeze({ ...options }),
-		keeps: Object.freeze([...keeps]),
+		keeps,
+		...(protects === undefined ? {} : { protects }),
 		...(requires === undefined
 			? {}
 			: { requires: checkedRequirements(requires, invalid) }),
 		...(sensitive === undefined
 			? {}
 			: { sensitive: checkedReasons(sensitive, invalid) }),
+		...(drops.length === 0
+			? {}
+			: { drops: Object.freeze([...new Set(drops)]) }),
+		...(upgrade === undefined ? {} : { upgrade }),
 	});
 	internals.set(formula, {
 		parts,
@@ -371,6 +396,16 @@ export function partNamesOf(parts: FormulaParts): readonly string[] {
 		...(parts.events === undefined ? [] : ["events"]),
 	];
 }
+
+/** `plugins` by name; the first of a name is the one kept. */
+const byNameOf = <Plugin extends { readonly name: string }>(
+	plugins: readonly Plugin[],
+): Readonly<Record<string, Plugin>> =>
+	Object.freeze(
+		Object.fromEntries(
+			[...plugins].reverse().map((plugin) => [plugin.name, plugin]),
+		),
+	);
 
 /**
  * A catalog of `formulas`, by name: what an entity builder gives `formulas` to
@@ -407,6 +442,14 @@ export function formulaCatalogOf<const Formulas extends readonly AnyFormula[]>(
 		formulas: Object.freeze(byName),
 		list: Object.freeze([...formulas]),
 		context: Object.freeze(context),
+		recordPlugins: byNameOf(formulas.flatMap(({ plugins }) => plugins)),
+		useCasePlugins: byNameOf(
+			formulas.flatMap((formula) =>
+				Object.values(internalsOf(formula).parts.useCases ?? {}).flatMap(
+					({ plugin }) => (typeof plugin === "string" ? [] : [plugin]),
+				),
+			),
+		),
 	}) as unknown as IFormulaCatalog<FormulasByName<Formulas>>;
 }
 

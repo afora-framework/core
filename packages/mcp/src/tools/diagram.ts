@@ -7,7 +7,7 @@ import {
 } from "@afora/codegen";
 import { Type } from "typebox";
 import { applicationOf, extractFromApp, ToolError } from "../extract";
-import { readSpec, validateInProject } from "../spec-file";
+import { codegenOptionsOf, readSpec, validateInProject } from "../spec-file";
 import { issuesResult, json, type ToolDefinition } from "./shared";
 
 export const aforaDiagramTool: ToolDefinition = {
@@ -74,6 +74,8 @@ export const aforaDiagramTool: ToolDefinition = {
 			const { issues, extended, complete } = await validateInProject(
 				project,
 				spec,
+				undefined,
+				{ lock: false },
 			);
 			if (issues.length > 0) {
 				return {
@@ -97,13 +99,17 @@ export const aforaDiagramTool: ToolDefinition = {
 				'There is no afora.json and no application was given. Pass `app` ("src/app.ts#App") or start the server with --app.',
 			);
 		}
-		const extracted = await extractFromApp(project.root, app);
+		const extracted = await extractFromApp(project, app);
 		return {
 			source: "app",
 			app,
 			view,
 			format,
-			diagram: diagramOf(extracted, { view, format }),
+			diagram: diagramOf(extracted, {
+				view,
+				format,
+				formulas: (await codegenOptionsOf(project)).formulas ?? [],
+			}),
 		};
 	},
 };

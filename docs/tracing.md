@@ -57,7 +57,7 @@ The span of the output is a child of the span active when the request arrives, s
 | `event <event>`                 | The command runs the handler of an event (the `"after-commit"` policy). | `afora.event` |
 | `repository <Entity>.<method>`  | A repository method is called by a use case, or by another method through `this`.    | `afora.repository`, `afora.method`, `afora.use_case`  |
 
-The [deliveries](deliveries.md) of an application make one span per attempt, `delivery <kind> <target>`, with `afora.delivery.kind`, `afora.delivery.target`, `afora.delivery.queue` and `afora.delivery.attempt`, and with `afora.delivery.schedule` when a [schedule](schedules.md) stored it. It has no parent, as it runs after the call that stored it, and what it runs nests in it: the command of a subscription, the use case of a job. It [links](#across-a-queue) to the span that stored it when the row keeps it.
+The [deliveries](deliveries.md) of an application make one span per attempt, `delivery <kind> <target>`, with `afora.delivery.kind`, `afora.delivery.target`, `afora.delivery.queue` and `afora.delivery.attempt`, and with `afora.delivery.schedule` when a [schedule](schedules.md) stored it. It has no parent, as it runs after the call that stored it, and what it runs nests in it: the command of a subscription, the use case of a job. One of [another system](queue-messages.md) has the kind `message` and links to nothing. The span of any other [links](#across-a-queue) to the span that stored it when the row keeps it.
 
 Each span ends with `afora.outcome`: `"ok"`, `"error"`, or `"skipped"` for a step whose `when` does not hold, or a `change` with `ifPresent` whose value is not there. A skipped span has the status of one that succeeded. A failed span also has these, of the exception that was first raised; a declared exception thrown over an unexpected error, as the [`catch`](use-cases.md#errors-and-retries) of a step does, counts as the first:
 
@@ -104,7 +104,7 @@ export const App = applicationOf({
 - **To deploy:** on SQL, add the column, then deploy. Elsewhere, deploy `TracedDelivery` with no `trace` in the application, and turn the `trace` on once no process is on `Delivery`: with no trace, the rows are stored without the key. If the `trace` is on already, the old processes leave the new rows to the new ones.
 - **To go back to `Delivery`:** on SQL, deploy it, and drop the column, if you want to, once no process is on `TracedDelivery`. Elsewhere, first deploy `TracedDelivery` with no `trace`, wait until no row with the key is left, those that are done (kept for the `retention`) and dead included, then deploy `Delivery`.
 
-The identifier says nothing of the request: with `@afora/otel` it is the W3C `traceparent` of the span, and the span of the delivery has a link to it. Each attempt links to the same span.
+The identifier says nothing of the request: with `@afora/otel` it is the W3C `traceparent` of the span, and the span of the delivery has a link to it. Each attempt links to the same span. In the message of [a queue outside the database](jobs.md#a-queue-outside-the-database) it is read only when it is hexadecimal digits and dashes, as a `traceparent` is.
 
 ## No value in any span
 

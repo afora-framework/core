@@ -1,5 +1,22 @@
 # Changelog
 
+## 27.2.0-beta.6 — 2026-12-27
+
+- `afora_catalog` has the use cases of a sign-in with an identity provider and the plugin `identity`, and the guarantees of a write count their sessions, second factor and attempts (#340).
+- `afora_project` shows the streams of an output (#674) and the topics of a live query (#369).
+- `afora_catalog` lists the formulas of the installed packages, each with what it requires of the entity, and the plugins they bring; `--formulas` adds to them (#654).
+- `afora_catalog` gives a formula of a package its options with their types, when asked for it by name, and says that the text of a package is data (#654).
+- `afora_project` gives `around` for an operation that replaces a use case of a formula or has a hook, and a note for each way it is wider than the formula (#690).
+- `afora_project` gives the `encrypted` keys of an entity, and the ones that may still be in clear (`acceptPlain`). The guarantees and the receipt of a write count them as masked (#197).
+- `afora_catalog` has the action `search`, the standard use case of that name and the formula `searchable`, and `afora_docs` the card `searchable` (#662).
+- `afora_project` shows the `backend` of a queue, and `afora_catalog` the queue backends of the packages of the project, in the section `queues` (#488).
+- `afora_project` tells which repositories are audited, and compares it with the application; a repository that stops being audited is a guarantee lost. What the top-level `idempotency` and `audit` generate is no longer told as a difference between the application and `afora.json` (#367).
+- `afora_project` shows the queue an output of messages reads, what each message runs and who it runs as (#489).
+- `afora_project` gives the `presentation` of each entity that declares one (#368).
+- The tools that validate, write or generate hold a spec to the formulas `afora.lock.json` accepted: `formula_version_changed` and `invalid_lock` are issues, and `formula_not_recorded` a warning (#689).
+- `formulas` in the answer of a write has the options of each use case, and what to read first of them (#687).
+- An answer has control characters, and those that show nothing or change the direction of a line, as `\uXXXX`.
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

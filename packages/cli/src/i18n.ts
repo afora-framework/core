@@ -24,6 +24,8 @@ interface CommandWords {
 	readonly diff: string;
 	readonly add: string;
 	readonly eject: string;
+	readonly "upgrade-formula": string;
+	readonly remove: string;
 	readonly explain: string;
 	readonly diagram: string;
 	readonly env: string;
@@ -91,6 +93,7 @@ export interface Messages {
 			readonly sink: string;
 			readonly service: string;
 			readonly property: string;
+			readonly formula: string;
 		};
 		readonly write: (kind: string) => string;
 		readonly created: (name: string, dir: string, files: number) => string;
@@ -126,12 +129,15 @@ export const en: Messages = {
 		diff: "compare the API of two specs or two describe() outputs",
 		add: "show what a standard formula gives an entity, then write it",
 		eject: "write what a formula gives an entity as declarations",
+		"upgrade-formula":
+			"show what a new version of a formula changes, then accept it",
+		remove: "take a formula out of an entity, and keep its data",
 		explain: "list each part of an entity and where it comes from",
 		diagram: "print a diagram of the application",
 		env: "list the environment variables the spec declares",
 		init: "set up an agent for the project",
 		mcp: "serve the project to agents over MCP",
-		new: "write a package: provider, sink, service or property",
+		new: "write a package: provider, sink, service, property or formula",
 		dev: "watch the spec: check, generate and restart",
 	},
 	flag: {
@@ -182,6 +188,7 @@ export const en: Messages = {
 			sink: "serves an output over HTTP",
 			service: "a client of a system outside the application",
 			property: "a value with its own rules",
+			formula: "keys, use cases and routes an entity gets by name",
 		},
 		write: (kind) => `write the ${kind} template`,
 		created: (name, dir, files) => `Created ${name} in ${dir}: ${files} files.`,
@@ -214,12 +221,15 @@ export const pt: Messages = {
 		diff: "compara a API de duas especificações ou de duas saídas de describe()",
 		add: "mostra o que uma fórmula padrão dá a uma entidade e depois escreve",
 		eject: "escreve como declarações o que uma fórmula dá a uma entidade",
+		"upgrade-formula":
+			"mostra o que uma nova versão de uma fórmula muda e depois a aceita",
+		remove: "tira uma fórmula de uma entidade e mantém os dados dela",
 		explain: "lista cada parte de uma entidade e de onde ela vem",
 		diagram: "imprime um diagrama da aplicação",
 		env: "lista as variáveis de ambiente que a especificação declara",
 		init: "configura um agente para o projeto",
 		mcp: "serve o projeto a agentes via MCP",
-		new: "escreve um pacote: provider, sink, service ou property",
+		new: "escreve um pacote: provider, sink, service, property ou formula",
 		dev: "vigia a especificação: valida, gera e reinicia",
 	},
 	flag: {
@@ -270,6 +280,7 @@ export const pt: Messages = {
 			sink: "serve uma saída por HTTP",
 			service: "um cliente de um sistema fora da aplicação",
 			property: "um valor com regras próprias",
+			formula: "chaves, casos de uso e rotas que uma entidade ganha pelo nome",
 		},
 		write: (kind) => `escrever o template ${kind}`,
 		created: (name, dir, files) =>

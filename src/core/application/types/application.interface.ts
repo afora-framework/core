@@ -5,6 +5,7 @@ import type {
 } from "../../blueprint/types/blueprint.interface";
 import type { AnyCommand } from "../../command/types/command.interface";
 import type { DeliveryEngine } from "../../delivery/types/engine.interface";
+import type { QueueConsumer } from "../../delivery/types/queue.interface";
 import type {
 	EntityDuration,
 	EntityExpires,
@@ -21,12 +22,18 @@ import type { ExceptionLayers } from "../../exception/enums/exception-layers";
 import type {
 	FormulaDescriptor,
 	FormulaOrigin,
+	FormulaReplaced,
 } from "../../formula/types/formula.interface";
 import type { ILogger, LogLevel, LogSettings } from "../../logger/logger";
 import type {
 	AnyOutput,
 	StageDescription,
 } from "../../output/types/output.interface";
+import type {
+	BlueprintPresentation,
+	EntityPresentation,
+	UseCasePresentation,
+} from "../../presentation/types/presentation.interface";
 import type { RecordPluginDescriptor } from "../../record/types/plugin.interface";
 import type {
 	ProviderDescription,
@@ -51,6 +58,7 @@ import type { ServiceFactories, ServiceOptions } from "../../use-case/service";
 import type { UseCaseStepDescription } from "../../use-case/steps/types/steps.interface";
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
 import type { UseCaseLimit } from "../../use-case/types/limits.interface";
+import type { LiveDeclaration } from "../../use-case/types/live.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type {
 	AnyExceptionClass,
@@ -237,6 +245,14 @@ export interface ApplicationSettings<
 	 */
 	readonly idempotency?: IdempotencySettings;
 	/**
+	 * Where the entries of its repositories with `audit: true` are kept: who
+	 * changed what, and when. Needed as soon as it has one. An application that
+	 * extends it inherits it, unless it declares its own.
+	 *
+	 * @experimental
+	 */
+	readonly audit?: AuditSettings;
+	/**
 	 * Its named queues: how many deliveries of each run at once in a process,
 	 * so that a slow job does not hold the others. `default` and `events` are
 	 * always there. One named in `delivery.queues` too must say the same. An
@@ -317,6 +333,30 @@ export interface IdempotencySettings {
 	 *
 	 * @default { days: 1 }
 	 */
+	readonly retention?: EntityDuration;
+}
+
+/** The `audit` of an application. @experimental */
+export interface AuditSettings {
+	/**
+	 * The repository made by `auditEntriesOf`, registered in `repositories`
+	 * too, on the provider of the repositories it tells of.
+	 */
+	readonly repository: AnyRepository;
+	/**
+	 * How long an entry is kept, from one day to 100 years: past it, no read
+	 * gives it. Nothing else removes one. Kept for good without it.
+	 */
+	readonly retention?: EntityDuration;
+}
+
+/** How `describe` gives the `audit` of an application. @experimental */
+export interface AuditDescription {
+	/** The application that declared it. */
+	readonly from: string;
+	/** The name of its repository. */
+	readonly repository: string;
+	/** Present only when declared. */
 	readonly retention?: EntityDuration;
 }
 
@@ -587,6 +627,14 @@ export interface IApplication<
 	 */
 	readonly deliveries: DeliveryEngine;
 	/**
+	 * Runs the jobs of its `queues` that have a `backend`, which `deliveries`
+	 * only sends to: `start()` for a process that stays up, `drain()` for one
+	 * pass, `deliver(event)` for a platform that receives the messages itself.
+	 *
+	 * @experimental
+	 */
+	readonly queues: QueueConsumer;
+	/**
 	 * Its jobs by name, inherited ones included:
 	 * `app.jobs.sendReceipt.enqueue(input, { delay, at, key })` checks the
 	 * input and stores the job on its own. A use case depends on `jobOf`
@@ -604,7 +652,7 @@ export interface IApplication<
 	 */
 	readonly schedules: Schedules;
 	/**
-	 * Stops the worker of its `deliveries`, waiting for what it runs, then
+	 * Stops the workers of its `deliveries` and `queues`, waiting for what they run, then
 	 * closes its provider (`close`, if it has one); a provider of
 	 * `providerFrom` is made again by the next `start()`. It stops being the
 	 * started application of the process.
@@ -837,10 +885,26 @@ export interface RecordDescription {
 		readonly unique: readonly string[];
 		readonly change: readonly string[];
 	};
+	/**
+	 * The keys an entity stores encrypted, which are masked as well; present
+	 * only when it has some.
+	 *
+	 * @experimental
+	 */
+	readonly encrypted?: readonly string[];
+	/**
+	 * Those of `encrypted` that may still be stored in clear; present only when
+	 * it has some.
+	 *
+	 * @experimental
+	 */
+	readonly acceptPlain?: readonly string[];
 	readonly plugins: readonly (RecordPluginDescriptor & {
 		/** The formula of the entity that applies it; present only for one of a formula. @experimental */
 		readonly origin?: FormulaOrigin;
 	})[];
+	/** How an entity is shown, as it declares (`presentation`); present only then. @experimental */
+	readonly presentation?: EntityPresentation;
 	/** The `formulas` of an entity, in order; present only when it has some. @experimental */
 	readonly formulas?: readonly FormulaDescriptor[];
 	/**
@@ -930,10 +994,17 @@ export interface UseCaseDescription {
 	readonly deprecated: boolean;
 	/** Where it is served over HTTP, from the `route` setting or `@Route`. */
 	readonly route?: RouteDeclaration;
+	/** How its input is shown, from the `presentation` setting. @experimental */
+	readonly presentation?: UseCasePresentation;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access?: AccessDeclaration;
 	/** How many times it may be called, from the `limits` setting. */
 	readonly limits?: readonly UseCaseLimit[];
+	/**
+	 * The topics that change its answer, from the `live` setting; `derived` for
+	 * a standard query that takes those of the events of its entity.
+	 */
+	readonly live?: LiveDeclaration & { readonly derived?: true };
 	/** Present when a call repeated with the same key is answered once. */
 	readonly idempotent?: true;
 	/**
@@ -993,6 +1064,8 @@ export interface UseCaseDescription {
 	};
 	/** The formula it comes from, or the first that added options to it; present only for one of a formula. @experimental */
 	readonly origin?: FormulaOrigin;
+	/** The use case of that formula it takes the place of, and how it is not as it in any command of the application (each tells its own in `resources`); present only for one that does. @experimental */
+	readonly replaces?: FormulaReplaced;
 }
 
 /** A command: its metadata, context, operations and policies. */
@@ -1023,6 +1096,8 @@ export interface CommandDescription {
 					| Readonly<Record<string, AccessDeclaration | undefined>>;
 				/** The name the command has an operation as, by operation; present only for those it renames. */
 				readonly names?: Readonly<Record<string, string>>;
+				/** The use case of a formula that each operation of the command takes the place of, and how it is not as it there; present only when one does. */
+				readonly replaces?: Readonly<Record<string, FormulaReplaced>>;
 			}
 		>
 	>;
@@ -1155,6 +1230,8 @@ export interface ApplicationDescription {
 	readonly subscriptions?: Readonly<Record<string, SubscriptionDescription>>;
 	/** Its `idempotency` (or the one of the last extended application), present only when it has one. */
 	readonly idempotency?: IdempotencyDescription;
+	/** Its `audit` (or the one of the last extended application), present only when it has one. */
+	readonly audit?: AuditDescription;
 	/**
 	 * Its services (inherited ones included), by name, with the application
 	 * that declared each; present only when it has some. One made by
@@ -1184,6 +1261,8 @@ export interface ApplicationDescription {
 				readonly fields: FieldsDescription;
 				/** What it was declared with, for a view made by `viewOf`. */
 				readonly view?: ViewDescription;
+				/** How it is shown, when `presented` said. @experimental */
+				readonly presentation?: BlueprintPresentation;
 				/** The formula it comes from; present only for one of a formula. @experimental */
 				readonly origin?: FormulaOrigin;
 			}
@@ -1219,6 +1298,8 @@ export interface ApplicationDescription {
 				readonly text?: readonly string[];
 				/** What it does with a query only a scan serves. */
 				readonly scans: RepositoryScans;
+				/** Present only when each of its writes leaves an entry in the audit log. @experimental */
+				readonly audit?: true;
 				/** The names of the repositories of the entities its entity holds. */
 				readonly relations: readonly string[];
 				/**

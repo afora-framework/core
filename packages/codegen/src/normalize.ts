@@ -1,6 +1,8 @@
+import { canonicalAudit } from "./audit";
 import { catalog, identityKeysOf, recordPlugin } from "./catalog";
 import { completeSpec } from "./complete";
 import { canonicalDelivery } from "./delivery";
+import { canonicalEncrypted, encryptedKeysOf } from "./encrypted";
 import { eventListsOf } from "./entity-events";
 import { canonicalExpires } from "./entity-expires";
 import { canonicalEntitySchema } from "./entity-schema";
@@ -16,6 +18,7 @@ import { canonicalJobs } from "./jobs";
 import { canonicalLimits } from "./limits";
 import { type Field, parseField } from "./model";
 import { everyStepOf, withLists } from "./nested-steps";
+import { canonicalPresentation } from "./presentation";
 import { canonicalProbe, isProbeKind } from "./probes";
 import { canonicalDerive } from "./record-derive";
 import { canonicalSchedules } from "./schedules";
@@ -161,17 +164,20 @@ function keep(list: unknown): string[] | undefined {
 	return unique.length > 0 ? unique : undefined;
 }
 
-/** The indexes of a repository, by name in order, each with its `where` and its `orderBy` or `startsWith`; none when empty. */
+/** The indexes of a repository, by name in order, each with its `where` and its `orderBy`, `startsWith` or `search`; none when empty. */
 function canonicalIndexes(indexes: unknown): { indexes?: unknown } {
 	if (typeof indexes !== "object" || indexes === null || Array.isArray(indexes))
 		return {};
 	const entries = Object.entries(indexes as Record<string, unknown>)
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 		.map(([name, index]) => {
-			const { where, orderBy, startsWith } = (index ?? {}) as {
+			const { where, orderBy, startsWith, search, language } = (index ??
+				{}) as {
 				where?: unknown;
 				orderBy?: unknown;
 				startsWith?: unknown;
+				search?: unknown;
+				language?: unknown;
 			};
 			return [
 				name,
@@ -179,6 +185,8 @@ function canonicalIndexes(indexes: unknown): { indexes?: unknown } {
 					where: Array.isArray(where) ? [...where] : where,
 					...(orderBy === undefined ? {} : { orderBy }),
 					...(startsWith === undefined ? {} : { startsWith }),
+					...(search === undefined ? {} : { search }),
+					...(language === undefined ? {} : { language }),
 				},
 			];
 		});
@@ -223,6 +231,7 @@ function canonicalRecord(
 		const parsed = parse(fields[key]);
 		return parsed ? flagOf(parsed, flag, scope) : false;
 	};
+	const stored = encryptedKeysOf(value);
 	const option = (
 		key: "sensitive" | "unique" | "change",
 	): string[] | undefined => {
@@ -230,7 +239,9 @@ function canonicalRecord(
 			(item) =>
 				!pluginKeys.has(item) &&
 				(key === "change" || !identity.has(item)) &&
-				(key === "change" || !implied(item, key)),
+				(key === "change" || !implied(item, key)) &&
+				// An encrypted key is sensitive.
+				!(key === "sensitive" && entity && stored.includes(item)),
 		);
 		return list && list.length > 0 ? list.sort() : undefined;
 	};
@@ -240,6 +251,7 @@ function canonicalRecord(
 		option("change"),
 	];
 	void name;
+	const { encrypted, acceptPlain } = entity ? canonicalEncrypted(value) : {};
 	const expires = entity ? canonicalExpires(value.expires) : undefined;
 	// Events: a list per cycle and for `emits`, each a name or { name, handler }.
 	const events = Object.fromEntries(
@@ -266,6 +278,8 @@ function canonicalRecord(
 	return {
 		fields: fieldsOf(value.fields),
 		...(sensitive ? { sensitive } : {}),
+		...(encrypted ? { encrypted } : {}),
+		...(acceptPlain ? { acceptPlain } : {}),
 		...(unique ? { unique } : {}),
 		...(change ? { change } : {}),
 		...canonicalDerive(value),
@@ -277,6 +291,7 @@ function canonicalRecord(
 			? { id: value.id }
 			: {}),
 		...(entity && value.versioned === true ? { versioned: true } : {}),
+		...(entity ? canonicalPresentation(value) : {}),
 		...(expires ? { expires: expires as Json } : {}),
 		...(entity ? canonicalEntitySchema(value) : {}),
 		...(isObject(value.implementation)
@@ -414,7 +429,7 @@ function canonicalGenericOptions(options: Json): Json {
 }
 
 /**
- * The `route`, `access`, `idempotent` and `limits` of a use case as `useCaseOf` keeps them: the
+ * The `route`, `access`, `idempotent`, `limits` and `live` of a use case as `useCaseOf` keeps them: the
  * method and the header names in lower case, the keys in one order, and no
  * `public: false` nor `idempotent: false`.
  */
@@ -465,6 +480,7 @@ function canonicalRouting(value: Json): Json {
 		out.idempotent = value.idempotent;
 	}
 	if (value.limits !== undefined) out.limits = canonicalLimits(value.limits);
+	if (value.live !== undefined) out.live = value.live;
 	if (value.versioned !== undefined && value.versioned !== false) {
 		out.versioned = value.versioned;
 	}
@@ -664,6 +680,8 @@ export function normalizeComplete(
 	if (delivery !== undefined) out.delivery = delivery;
 	const idempotency = canonicalIdempotency(spec.idempotency);
 	if (idempotency !== undefined) out.idempotency = idempotency;
+	const audit = canonicalAudit(spec.audit);
+	if (audit !== undefined) out.audit = audit;
 	Object.assign(
 		out,
 		canonicalJobs(spec),
@@ -713,7 +731,13 @@ export function normalizeComplete(
 						return [name, canonicalProperty(name, value)];
 					case "blueprints":
 					case "environments":
-						return [name, { fields: fieldsOf(value.fields) }];
+						return [
+							name,
+							{
+								fields: fieldsOf(value.fields),
+								...canonicalPresentation(value),
+							},
+						];
 					case "records":
 					case "entities":
 						return [
@@ -725,7 +749,10 @@ export function normalizeComplete(
 					case "exceptions":
 						return [name, canonicalException(name, value)];
 					case "useCases":
-						return [name, canonicalUseCase(value)];
+						return [
+							name,
+							{ ...canonicalUseCase(value), ...canonicalPresentation(value) },
+						];
 					case "commands":
 						return [name, canonicalCommand(value, scope)];
 					case "outputs":
@@ -750,6 +777,7 @@ export function normalizeComplete(
 									: {}),
 								...canonicalParents(value.parents),
 								...canonicalScope(value.scope),
+								...(value.audit === true ? { audit: true } : {}),
 							},
 						];
 					}

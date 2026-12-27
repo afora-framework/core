@@ -33,6 +33,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Presentation",
+					"path": "docs/presentation.md",
+					"type": "guide"
+				},
+				{
 					"title": "Validators for a client",
 					"path": "docs/client-validators.md",
 					"type": "guide"
@@ -68,6 +73,16 @@
 					"type": "guide"
 				},
 				{
+					"title": "A store",
+					"path": "docs/store.md",
+					"type": "guide"
+				},
+				{
+					"title": "Plans, seats and meters",
+					"path": "docs/plans-and-seats.md",
+					"type": "guide"
+				},
+				{
 					"title": "Mail",
 					"path": "docs/mail.md",
 					"type": "guide"
@@ -75,6 +90,11 @@
 				{
 					"title": "File storage",
 					"path": "docs/storage.md",
+					"type": "guide"
+				},
+				{
+					"title": "Cache",
+					"path": "docs/cache.md",
 					"type": "guide"
 				},
 				{
@@ -92,7 +112,11 @@
 					"path": "docs/guarantees.md",
 					"type": "guide"
 				},
-				{ "title": "Known limits", "path": "docs/limits.md", "type": "reference" },
+				{
+					"title": "Known limits",
+					"path": "docs/limits.md",
+					"type": "reference"
+				},
 				{
 					"title": "Writing a package",
 					"path": "docs/writing-a-package.md",
@@ -187,12 +211,18 @@
 					"path": "docs/idempotency.md",
 					"type": "concept"
 				},
+				{ "title": "Audit log", "path": "docs/audit.md", "type": "concept" },
 				{
 					"title": "Subscriptions",
 					"path": "docs/subscriptions.md",
 					"type": "concept"
 				},
 				{ "title": "Jobs", "path": "docs/jobs.md", "type": "concept" },
+				{
+					"title": "Messages from another system",
+					"path": "docs/queue-messages.md",
+					"type": "concept"
+				},
 				{
 					"title": "Schedules",
 					"path": "docs/schedules.md",
@@ -259,6 +289,11 @@
 				{
 					"title": "Uploading a file to a storage",
 					"path": "docs/recipes/file-upload.md",
+					"type": "recipe"
+				},
+				{
+					"title": "Uploading from the browser straight to the storage",
+					"path": "docs/recipes/direct-upload.md",
 					"type": "recipe"
 				},
 				{
@@ -352,6 +387,11 @@
 					"type": "reference"
 				},
 				{
+					"title": "@afora/store",
+					"path": "packages/store/README.md",
+					"type": "reference"
+				},
+				{
 					"title": "@afora/mail",
 					"path": "packages/mail/README.md",
 					"type": "reference"
@@ -359,6 +399,16 @@
 				{
 					"title": "@afora/storage",
 					"path": "packages/storage/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/sqs",
+					"path": "packages/sqs/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/cache",
+					"path": "packages/cache/README.md",
 					"type": "reference"
 				},
 				{

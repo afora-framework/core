@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { blueprintOf, entityOf, repositoryOf, StdUseCases } from "@afora/core";
+import { auditEntriesOf } from "@afora/core/experimental";
 import { Value } from "typebox/value";
 import {
 	catalog,
@@ -167,7 +168,10 @@ describe("catalog", () => {
 				"update",
 				"delete",
 				"restore",
+				"search",
+				"findCursor",
 			],
+			indexes: { words: { where: [], search: ["title"] } },
 		});
 		class Key extends entityOf(
 			blueprintOf((ctx) => ({ title: ctx.string })),
@@ -195,7 +199,9 @@ describe("catalog", () => {
 					? keys
 					: info.name.startsWith("session")
 						? sessions
-						: repository;
+						: info.name.startsWith("audit")
+							? auditEntriesOf()
+							: repository;
 				make(target, { nope: 1 });
 			} catch (error) {
 				message = (error as Error).message;
@@ -212,6 +218,7 @@ describe("catalog", () => {
 					"access",
 					"limits",
 					"idempotent",
+					"live",
 					...info.options,
 				].sort(),
 			]);

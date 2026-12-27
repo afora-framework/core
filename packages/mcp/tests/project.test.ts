@@ -368,6 +368,61 @@ export const App`,
 		expect(none.data).toContain("no afora.json");
 	});
 
+	test("shows the topics of a live query (#369)", async () => {
+		const { dir, client } = await setup();
+		const live = { topics: ["items"] };
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				name: "shop",
+				entities: { Item: { fields: { name: "text" } } },
+				repositories: {
+					Items: { entity: "Item", actions: ["findPage"], scans: "allow" },
+				},
+				useCases: {
+					ListItems: { generic: "list", repository: "Items", live },
+				},
+				commands: { Catalog: { useCases: { list: "ListItems" } } },
+			}),
+		);
+		const { isError, data } = await client.call("afora_project");
+		expect(isError, JSON.stringify(data)).toBe(false);
+		expect(data.operations[0].live).toEqual(live);
+	});
+
+	test("shows the streams of an output (#674)", async () => {
+		const { dir, client } = await setup();
+		const options = {
+			path: "/events",
+			topics: ["items/*"],
+			publisher: "live",
+		};
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				name: "shop",
+				publishers: { live: { import: "./live.ts#live" } },
+				entities: { Item: { fields: { name: "text" } } },
+				repositories: { Items: { entity: "Item", actions: ["create"] } },
+				useCases: { AddItem: { generic: "create", repository: "Items" } },
+				commands: { Catalog: { useCases: { addItem: "AddItem" } } },
+				outputs: {
+					Api: {
+						commands: ["Catalog"],
+						pipe: [{ transform: "sse", options }, { sink: "hono" }],
+					},
+				},
+			}),
+		);
+		const { isError, data } = await client.call("afora_project");
+		expect(isError, JSON.stringify(data)).toBe(false);
+		expect(data.outputs[0].streams).toEqual([
+			{ ...options, access: "any authenticated caller" },
+		]);
+	});
+
 	test("maps an afora.json, with default routes and the notes on access", async () => {
 		const { dir, client } = await setup();
 		await writeFile(
@@ -819,6 +874,130 @@ export const App = applicationOf({
 			'The job "send" is {"name":"send","run":"Send","queue":"mail","lease":{"minutes":1}} in the application and {"name":"send","run":"Send"} in afora.json.',
 			'The schedule "weekly" is {"name":"weekly","job":"send","cron":"0 9 * * MON","input":{"to":"all"}} in the application and {"name":"weekly","job":"send","cron":"0 8 * * MON","input":{"to":"all"}} in afora.json.',
 		]);
+	}, 30_000);
+
+	test("an output of messages is shown with its queue and who they run as, the same from the application and the file (#489)", async () => {
+		const options = {
+			queue: "orders",
+			operation: "Orders.receive",
+			input: { orderId: "$message.order.id" },
+			principal: { subject: "erp", scopes: ["orders:write"] },
+		};
+		const { dir, client } = await setup(
+			{
+				"src/app.ts": `import { applicationOf, blueprintOf, commandOf, outputOf, useCaseOf } from "@afora/core";
+import { memoryQueue, messages } from "@afora/core/experimental";
+class Receive extends useCaseOf({
+	name: "Receive",
+	blueprint: blueprintOf((ctx) => ({ orderId: ctx.string })),
+	response: blueprintOf(() => ({})),
+	access: { scopes: ["orders:write"] },
+}) {
+	async execute() {
+		return {};
+	}
+}
+const Orders = commandOf({ name: "Orders", useCases: { receive: Receive } });
+const Incoming = outputOf({ name: "Incoming", commands: [Orders], pipe: [messages(${JSON.stringify(options)})] });
+export const App = applicationOf({
+	name: "shop",
+	useCases: { Receive },
+	commands: { Orders },
+	queues: { orders: { backend: memoryQueue() } },
+	outputs: { Incoming },
+});
+`,
+			},
+			{ app: "src/app.ts#App" },
+		);
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				name: "shop",
+				queues: { orders: { backend: { import: "./queues.ts#orders" } } },
+				useCases: {
+					Receive: {
+						input: { fields: { orderId: "string" } },
+						response: { fields: {} },
+						access: { scopes: ["orders:write"] },
+						implementation: { steps: [{ return: {} }] },
+					},
+				},
+				commands: { Orders: { useCases: { receive: "Receive" } } },
+				outputs: {
+					Incoming: {
+						commands: ["Orders"],
+						pipe: [{ sink: "messages", options }],
+					},
+				},
+			}),
+		);
+		const { principal: _, ...messages } = options;
+		for (const source of ["app", "file"]) {
+			const { data } = await client.call("afora_project", { source });
+			expect(data.outputs).toEqual([
+				{
+					name: "Incoming",
+					sink: "messages",
+					authentication: 'every message runs as "erp", with orders:write',
+					messages,
+					routes: [],
+				},
+			]);
+			expect(data.notes).toEqual([]);
+		}
+	}, 30_000);
+
+	test("the backend of a queue is shown, the same from the application and the file (#488)", async () => {
+		const { dir, client } = await setup(
+			{
+				"src/app.ts": `import { applicationOf, inMemoryProvider } from "@afora/core";
+import { Delivery, deliveriesOf, memoryQueue, queueBackendOf } from "@afora/core/experimental";
+const Deliveries = deliveriesOf();
+export const App = applicationOf({
+	name: "mail",
+	provider: inMemoryProvider(),
+	entities: { Delivery },
+	repositories: { Deliveries },
+	delivery: { repository: Deliveries },
+	queues: {
+		mail: { backend: queueBackendOf({ ...memoryQueue(), name: "pigeon", options: { loft: "north" }, opaque: false }) },
+		own: { backend: memoryQueue() },
+	},
+});
+`,
+			},
+			{ app: "src/app.ts#App" },
+		);
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				name: "mail",
+				provider: "inMemory",
+				delivery: {},
+				queues: {
+					mail: { backend: { use: "pigeon", options: { loft: "north" } } },
+					own: { backend: { import: "./queues.ts#own" } },
+				},
+			}),
+		);
+		for (const source of ["app", "file"]) {
+			const { data } = await client.call("afora_project", { source });
+			expect(data.queues).toEqual([
+				{
+					name: "mail",
+					backend: { use: "pigeon", options: { loft: "north" } },
+				},
+				{ name: "own", backend: "written by hand" },
+			]);
+			expect(
+				data.drift.differences.filter((line: string) =>
+					line.startsWith("The queue "),
+				),
+			).toEqual([]);
+		}
 	}, 30_000);
 
 	test("drift is left out with only one of them, and an application that fails does not hide the file", async () => {

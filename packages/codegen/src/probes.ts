@@ -32,6 +32,7 @@ const KEYS = [
 	"description",
 	"tags",
 	"deprecated",
+	"presentation",
 	"route",
 	"access",
 ];

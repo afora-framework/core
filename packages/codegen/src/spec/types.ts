@@ -1,3 +1,9 @@
+import type {
+	BlueprintPresentation,
+	EntityPresentation,
+	FormulaCatalogEntry,
+	UseCasePresentation,
+} from "@afora/core/experimental";
 /** A value an enum property accepts. */
 export type EnumValue = string | number;
 
@@ -156,6 +162,16 @@ export type PropertySpec =
 			readonly import: string;
 	  };
 
+/** What runs before or after a use case of a formula: a declared use case, or an imported function or class. @experimental */
+export type FormulaHookSpec =
+	| string
+	| {
+			readonly use?: string;
+			readonly import?: string;
+			/** The sensitive keys it is given, each with why. */
+			readonly sensitive?: Readonly<Record<string, string>>;
+	  };
+
 /** One of the `formulas` of an entity: its name, or with the parts it leaves out and its options. @experimental */
 export type FormulaEntrySpec =
 	| string
@@ -163,6 +179,30 @@ export type FormulaEntrySpec =
 			readonly use: string;
 			/** The names of the parts to leave out. */
 			readonly without?: readonly string[];
+			/** The classes in the place of its use cases, by name. */
+			readonly replace?: Readonly<
+				Record<
+					string,
+					{
+						readonly import: string;
+						/** Who may call it, when that is not who may call the part. */
+						readonly access?: object;
+						/** What else is not as in the part. */
+						readonly differs?: readonly (
+							| "errors"
+							| "idempotent"
+							| "limits"
+							| "owner"
+							| "scope"
+							| "options"
+						)[];
+					}
+				>
+			>;
+			/** What runs before its use cases, by name. */
+			readonly before?: Readonly<Record<string, FormulaHookSpec>>;
+			/** What runs after its use cases, by name, in the transaction of the command. */
+			readonly after?: Readonly<Record<string, FormulaHookSpec>>;
 			readonly [option: string]: unknown;
 	  };
 
@@ -186,11 +226,28 @@ export interface ResourceSpec {
 
 export interface BlueprintSpec {
 	readonly fields: FieldsSpec;
+	/** How it is shown: for interfaces only. @experimental */
+	readonly presentation?: BlueprintPresentation;
 }
 
 export interface RecordSpec {
 	readonly fields: FieldsSpec;
 	readonly sensitive?: readonly string[];
+	/**
+	 * Entities only: the keys stored encrypted, by the cipher of the runtime
+	 * (AFORA_ENCRYPTION_KEYS by default). They are masked too, and the store
+	 * cannot match, order or index them.
+	 *
+	 * @experimental
+	 */
+	readonly encrypted?: readonly string[];
+	/**
+	 * Entities only: those of `encrypted` that may still be stored in clear,
+	 * until `app.migrate` has rewritten the rows.
+	 *
+	 * @experimental
+	 */
+	readonly acceptPlain?: readonly string[];
 	readonly unique?: readonly string[];
 	readonly change?: readonly string[];
 	/**
@@ -221,6 +278,13 @@ export interface RecordSpec {
 	readonly versioned?: boolean;
 	/** Entities only: when their records expire, which reads then leave out. */
 	readonly expires?: EntityExpiresSpec;
+	/**
+	 * Entities only: how it is shown, for interfaces alone. It opens no access
+	 * and changes nothing stored or served.
+	 *
+	 * @experimental
+	 */
+	readonly presentation?: EntityPresentation;
 	/** Entities only: the version of the stored shape, 1 when absent. */
 	readonly schemaVersion?: number;
 	/** Entities only: the hand-written step reaching each version, by version. */
@@ -432,6 +496,36 @@ export interface ServiceCatalogEntry {
 	>;
 }
 
+/**
+ * A queue backend of the catalog, from the `queues` of the `"afora"` field of
+ * a package: `queues.<name>.backend = { "use": name, "options": {...} }`
+ * generates `<export>(options)`. The function gives the backend; made with
+ * `queueBackendOf` under the same `name`, it is described by the application,
+ * so extraction gives the spec back. Experimental.
+ */
+export interface QueueCatalogEntry {
+	/** The name `use` refers to (and the `name` given to `queueBackendOf`). */
+	readonly name: string;
+	/** A package or a path relative to the output directory. */
+	readonly module: string;
+	/** The function that makes the backend, called with the options object. */
+	readonly export: string;
+	readonly description?: string;
+	/** The JSON Schema of its options. Without it, any JSON object is taken. */
+	readonly options?: Readonly<Record<string, unknown>>;
+	/**
+	 * What it can do, as `queueBackendOf` is given it, whatever its options:
+	 * `check` refuses what a spec asks beyond it. What is left out is checked
+	 * when the application is declared.
+	 */
+	readonly capabilities?: {
+		/** The longest delay of a job, in milliseconds. */
+		readonly maxDelay?: number;
+		readonly uniqueKeys?: boolean;
+		readonly ordering?: boolean;
+	};
+}
+
 /** What codegen needs besides the spec. */
 export interface CodegenOptions {
 	/** External providers `use` may name; `inMemory` is built in. */
@@ -442,6 +536,10 @@ export interface CodegenOptions {
 	readonly policies?: readonly EventPolicyCatalogEntry[];
 	/** The service builders `services.<name>.use` may name; none is built in. */
 	readonly services?: readonly ServiceCatalogEntry[];
+	/** The formulas of packages an entity may list, as `formulaEntriesOf` gives them; those of `StdFormulas` are built in. @experimental */
+	readonly formulas?: readonly FormulaCatalogEntry[];
+	/** The backends `queues.<name>.backend.use` may name, as the packages declare them; none is built in. */
+	readonly queues?: readonly QueueCatalogEntry[];
 	/**
 	 * The contracts documents of the `remotes` of the spec, by remote name,
 	 * as the pin holds them (`afora.remotes.lock.json`): `generate` writes
@@ -479,6 +577,8 @@ export interface RepositorySpec {
 	 * it, e.g. `{ "key": "projectId", "context": "projectId" }`.
 	 */
 	readonly scope?: RepositoryScopeSpec;
+	/** Each of its writes leaves an entry in the audit log. Needs the top-level `audit`. */
+	readonly audit?: boolean;
 }
 
 /** What scopes the rows of a repository: a key of the entity, filled from a key of the context. */
@@ -500,6 +600,10 @@ export interface RepositoryIndexSpec {
 	readonly orderBy?: string;
 	/** In the place of `orderBy`: the key of `text` whose start it finds. */
 	readonly startsWith?: string;
+	/** Alone, with `where: []`: the keys whose words `search` looks for. */
+	readonly search?: readonly string[];
+	/** The language of the keys of `search`, for Postgres. */
+	readonly language?: string;
 }
 
 /** A declared exception (`exceptionOf`). */
@@ -901,6 +1005,10 @@ export interface UseCaseSpec {
 	readonly idempotent?: boolean;
 	/** How many times it may be called in a window of time, before a 429. Experimental. */
 	readonly limits?: readonly LimitSpec[];
+	/** The topics after whose events a client that follows it reads again. Experimental. */
+	readonly live?: { readonly topics: readonly string[] };
+	/** How its input is shown: for interfaces only. @experimental */
+	readonly presentation?: UseCasePresentation;
 	readonly input: BlueprintRefSpec;
 	/**
 	 * A blueprint, or a list written as a field: `"Article[]"`,
@@ -940,9 +1048,12 @@ export interface ProbeUseCaseSpec {
 	readonly deprecated?: boolean;
 	readonly route?: RouteSpec;
 	readonly access?: AccessSpec;
+	/** Its `label` alone. @experimental */
+	readonly presentation?: Pick<UseCasePresentation, "label">;
 	readonly repository?: undefined;
 	readonly idempotent?: undefined;
 	readonly limits?: undefined;
+	readonly live?: undefined;
 	readonly input?: undefined;
 	readonly response?: undefined;
 	readonly context?: undefined;
@@ -978,6 +1089,10 @@ export interface GenericUseCaseSpec {
 	readonly idempotent?: boolean;
 	/** How many times it may be called in a window of time, before a 429. Experimental. */
 	readonly limits?: readonly LimitSpec[];
+	/** The topics after whose events a client that follows it reads again. Experimental. */
+	readonly live?: { readonly topics: readonly string[] };
+	/** Its `label` alone: the factory makes the input. @experimental */
+	readonly presentation?: Pick<UseCasePresentation, "label">;
 	/** Only a use case written in the spec has them (`UseCaseSpec`). */
 	readonly input?: undefined;
 	readonly response?: undefined;
@@ -1015,10 +1130,17 @@ export interface DurationSpec {
 	readonly seconds?: number;
 }
 
-/** A named queue: how many of its deliveries run at once in each process. */
+/** A named queue: how many of its deliveries run at once in each process, and where they wait. */
 export interface QueueSpec {
 	/** 5 by default. */
 	readonly concurrency?: number;
+	/** What holds its jobs, of the catalog or written by hand; the database without one. */
+	readonly backend?:
+		| {
+				readonly use: string;
+				readonly options?: Readonly<Record<string, unknown>>;
+		  }
+		| { readonly import: string };
 }
 
 /** A use case, or an operation of a command, run outside the request. */
@@ -1089,6 +1211,15 @@ export interface IdempotencySpec {
 	readonly provider?: string;
 	/** How long an answer is kept, and its key refuses another input. */
 	readonly retention?: DurationSpec;
+}
+
+/** Where the entries of the repositories with `"audit": true` are kept, as `DeliverySpec` for deliveries. */
+export interface AuditSpec {
+	readonly provider?: string;
+	/** How long an entry is kept; for good without it. */
+	readonly retention?: DurationSpec;
+	/** The key of the context that holds the tenant of a call: a call reads the entries of its own. */
+	readonly tenant?: string;
 }
 
 /** An event policy of the catalog with its JSON options: `{ "policy": "publishEvents", "options": {...} }`. */
@@ -1234,6 +1365,7 @@ export interface Spec {
 	/** The operations that run when an event is raised (`applicationOf({ subscriptions })`), by name; they need `delivery`. */
 	readonly subscriptions?: Readonly<Record<string, SubscriptionSpec>>;
 	readonly idempotency?: IdempotencySpec;
+	readonly audit?: AuditSpec;
 	/**
 	 * The services of the use cases (`applicationOf({ services })`), by name:
 	 * the factory of each, written by hand, that makes its value per call, or

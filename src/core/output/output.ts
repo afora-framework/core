@@ -1,7 +1,11 @@
+import { isAuditedCommand } from "../audit/command";
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
+import type { CurrentDeliveryInfo } from "../delivery/current";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { resolveLogger } from "../logger/logger";
+import { presentationEntryOf } from "../presentation/presentation";
+import type { UseCasePresentation } from "../presentation/types/presentation.interface";
 import { ApplicationRuntimeKey, type RuntimeHolder } from "../runtime-scope";
 import { Kind } from "../symbols/kind";
 import {
@@ -12,21 +16,26 @@ import {
 } from "../tracing/tracing";
 import { isPrincipal, isPublicAccess, isTenantValue } from "../use-case/access";
 import { UseCaseLimitReached } from "../use-case/exceptions";
+import { jobPairOf } from "../use-case/job-pair";
 import { useCaseLimitsOf } from "../use-case/limits";
+import { useCaseLiveOf } from "../use-case/live";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { respondedWith } from "../use-case/response";
 import {
 	CallerSpanKey,
 	type CheckedTenant,
+	CurrentDeliveryKey,
 	OriginKey,
 	StatusKey,
 	TenantScopesKey,
 	type TenantScopesReader,
+	UncountedKey,
 } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
+import type { LiveDeclaration } from "../use-case/types/live.interface";
 import type { AnyUseCaseClass } from "../use-case/use-case";
-import { accessGuardOf, guardedInvoke } from "./access";
+import { accessGuardOf, guardedInvoke, handedContext } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
 import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
 import { limitGuardOf } from "./limits";
@@ -44,6 +53,7 @@ import type {
 	SinkStage,
 	Stage,
 	StageContext,
+	TransformStage,
 } from "./types/output.interface";
 
 /** Whether `value` is an application (checked by brand: `applicationOf` imports this module). */
@@ -139,6 +149,7 @@ function tenantKeysOf(UseCase: AnyUseCaseClass): readonly string[] {
 function withOrigin(
 	run: { readonly context?: unknown } | undefined,
 	options: OperationCallOptions | undefined,
+	isAudited: boolean,
 	tenant?: CheckedTenant,
 ): KeyedRunOptions {
 	if (
@@ -147,7 +158,8 @@ function withOrigin(
 			options.native === undefined &&
 			options.idempotencyKey === undefined)
 	) {
-		return run;
+		// The audit log tells a request without a caller from the process itself.
+		return isAudited ? { ...run, [OriginKey]: {} } : run;
 	}
 	return {
 		...run,
@@ -162,6 +174,21 @@ function withOrigin(
 			...(tenant === undefined ? {} : { tenant }),
 		},
 	};
+}
+
+/** `run` with the delivery `options` were given for, when a queue made the call. */
+function withDeliveryOf(
+	run: KeyedRunOptions,
+	options: OperationCallOptions | undefined,
+): KeyedRunOptions {
+	const delivery = (
+		options as
+			| { readonly [CurrentDeliveryKey]?: CurrentDeliveryInfo }
+			| undefined
+	)?.[CurrentDeliveryKey];
+	return delivery === undefined
+		? run
+		: ({ ...run, [CurrentDeliveryKey]: delivery } as KeyedRunOptions);
 }
 
 /** `run` with the span the command is a child of, when there is one. */
@@ -193,6 +220,17 @@ async function withTenantScopes(
 		? { ...options, principal: await read(principal, value as string | number) }
 		: options;
 }
+
+/**
+ * `options` for a call the server makes on its own of what it already called
+ * for the same caller, such as the reads of a live query after its first: it
+ * passes every check of the operation, and is not counted in its `limits`.
+ * For a sink or a stage, which bounds those calls itself.
+ */
+export const uncountedCallOf = (
+	options: OperationCallOptions = {},
+): OperationCallOptions =>
+	({ ...options, [UncountedKey]: true }) as OperationCallOptions;
 
 /** The options of a call as an output that traces it gives them. */
 type TracedCallOptions = OperationCallOptions & {
@@ -240,7 +278,11 @@ function operationsOfCommand(
 	command: AnyCommand,
 	output: string,
 ): OperationDescriptor[] {
-	return (command.operations as readonly string[]).map((name) => {
+	// The run of a job is called by the job alone: no output serves it.
+	const served = (command.operations as readonly string[]).filter(
+		(name) => jobPairOf(command.useCases[name])?.side !== "run",
+	);
+	return served.map((name) => {
 		const UseCase = command.useCases[name] as AnyUseCaseClass;
 		const context = command.context ?? UseCase.context;
 		const description = UseCase.description ?? command.description;
@@ -295,6 +337,7 @@ function operationsOfCommand(
 						UseCase.dependencies,
 					);
 		const limits = useCaseLimitsOf(UseCase);
+		const live = useCaseLiveOf(UseCase);
 		const limit =
 			limits === undefined
 				? undefined
@@ -306,6 +349,14 @@ function operationsOfCommand(
 						runtime: (UseCase as RuntimeHolder)[ApplicationRuntimeKey],
 						logger: () => resolveLogger(undefined, UseCase),
 					});
+		const isAudited = isAuditedCommand(command);
+		/** The guard of `limits` for a call, unless the server makes it again on its own. */
+		const limitOf = (options: OperationCallOptions | undefined) =>
+			(options as { readonly [UncountedKey]?: true } | undefined)?.[
+				UncountedKey
+			] === true
+				? undefined
+				: limit;
 		const described = Object.freeze({
 			kind: "operation" as const,
 			version: 1 as const,
@@ -326,8 +377,10 @@ function operationsOfCommand(
 					? UseCase.errors
 					: Object.freeze([...UseCase.errors, UseCaseLimitReached]),
 			...(UseCase.route === undefined ? {} : { route: UseCase.route }),
+			...presentationEntryOf<UseCasePresentation>(UseCase),
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
 			...(limits === undefined ? {} : { limits }),
+			...(live === undefined ? {} : { live }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
@@ -341,7 +394,7 @@ function operationsOfCommand(
 					? async (input, given, span) => {
 							const options = await withTenantScopes(guard, given);
 							const call = guard.check(input, options);
-							await limit?.({
+							await limitOf(given)?.({
 								input,
 								context: call.options?.context,
 								principal: options?.principal,
@@ -350,7 +403,10 @@ function operationsOfCommand(
 								name,
 								input,
 								withSpanOf(
-									withOrigin(call.options, options, call.tenant),
+									withDeliveryOf(
+										withOrigin(call.options, options, isAudited, call.tenant),
+										options,
+									),
 									span,
 								),
 							);
@@ -358,7 +414,7 @@ function operationsOfCommand(
 					: // Only what an operation call carries reaches the command: never
 						// what a caller could add to it, such as a `replace`.
 						async (input, options, span) => {
-							await limit?.({
+							await limitOf(options)?.({
 								input,
 								context: options?.context,
 								principal: options?.principal,
@@ -367,9 +423,14 @@ function operationsOfCommand(
 								name,
 								input,
 								withSpanOf(
-									options === undefined
-										? undefined
-										: withOrigin({ context: options.context }, options),
+									withDeliveryOf(
+										withOrigin(
+											options && { context: options.context },
+											options,
+											isAudited,
+										),
+										options,
+									),
 									span,
 								),
 							);
@@ -378,6 +439,9 @@ function operationsOfCommand(
 		});
 		if (UseCase.access !== undefined && !isPublicAccess(UseCase.access)) {
 			guardedInvoke.add(described.invoke);
+		}
+		if (command.context !== undefined && UseCase.context !== undefined) {
+			handedContext.set(described.invoke, UseCase.context);
 		}
 		return described;
 	});
@@ -547,6 +611,71 @@ export function tracerOfOperation(
 		: tracerOf(operation);
 }
 
+/** What an application gives the stages of an output it serves. */
+type ServedBy = Pick<
+	StageContext,
+	"repositories" | "publishers" | "storedEvents"
+> & {
+	/** The `live` of the standard queries without one, by use case, asked when the output is built. */
+	readonly live?: () => ReadonlyMap<string, LiveDeclaration>;
+};
+
+/** `operations`, with the `live` the application gives those that declare none. */
+function withLive(
+	operations: readonly OperationDescriptor[],
+	live: ReadonlyMap<string, LiveDeclaration> | undefined,
+): readonly OperationDescriptor[] {
+	if (live === undefined || live.size === 0) return operations;
+	return Object.freeze(
+		operations.map((operation) => {
+			const given = operation.live ?? live.get(operation.useCase);
+			return given === operation.live
+				? operation
+				: Object.freeze({ ...operation, live: given });
+		}),
+	);
+}
+
+/**
+ * What `sink` builds, given the streams of the `stages` before it. A sink that
+ * does not take them would leave out a route that was asked for: refused.
+ */
+function builtBy(
+	name: string,
+	sink: SinkStage,
+	stages: readonly Stage[],
+	operations: readonly OperationDescriptor[],
+	context: StageContext,
+): unknown {
+	const streaming = stages.filter(
+		(stage) => stage.kind === "transform" && stage.stream !== undefined,
+	) as TransformStage[];
+	if (streaming.length === 0) return sink.build(operations, context);
+	const streams = Object.freeze(
+		streaming.map((stage) =>
+			(stage.stream as NonNullable<TransformStage["stream"]>)(context),
+		),
+	);
+	let taken = false;
+	const value = sink.build(
+		operations,
+		Object.freeze({
+			...context,
+			get streams() {
+				taken = true;
+				return streams;
+			},
+		}),
+	);
+	if (!taken) {
+		invalid(
+			name || "output",
+			`The stage "${streaming[0]?.name}" adds a stream, which the sink "${sink.name}" does not serve: put it before one that does, such as hono.`,
+		);
+	}
+	return value;
+}
+
 function make(
 	name: string,
 	commands: readonly AnyCommand[],
@@ -555,11 +684,12 @@ function make(
 	statuses: OutputStatuses,
 	access: RequiredAccess,
 	declared: ReadonlySet<string>,
-	repositories?: Readonly<Record<string, unknown>>,
+	served?: ServedBy,
 ): AnyOutput {
+	const { live, ...given } = served ?? {};
 	const context: StageContext = Object.freeze({
 		output: Object.freeze({ name, statuses }),
-		...(repositories === undefined ? {} : { repositories }),
+		...given,
 	});
 	tracers.set(context.output, (operation) => {
 		const command = commands.find(
@@ -582,7 +712,15 @@ function make(
 			if (sink?.kind !== "sink") {
 				invalid(name || "output", "The pipe has no sink to build.");
 			}
-			built = { value: (sink as SinkStage).build(operations, context) };
+			built = {
+				value: builtBy(
+					name,
+					sink as SinkStage,
+					stages,
+					withLive(operations, live?.()),
+					context,
+				),
+			};
 			return built.value;
 		},
 		pipe(...more: Stage[]) {
@@ -594,7 +732,13 @@ function make(
 			const ops = transformed(name, operations, next, context);
 			checkAccess(name, ops, access, declared);
 			if (last?.kind === "sink") {
-				return last.build(ops, context);
+				return builtBy(
+					name,
+					last,
+					[...stages, ...next],
+					withLive(ops, live?.()),
+					context,
+				);
 			}
 			return make(
 				"",
@@ -604,7 +748,7 @@ function make(
 				statuses,
 				access,
 				declared,
-				repositories,
+				served,
 			);
 		},
 	};
@@ -680,10 +824,11 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 /**
  * Whether a stage of `output` names a repository in its options (the
  * `auth.check`, `auth.apiKey` and `auth.team` of the HTTP sinks), which the application that serves it
- * then gives it.
+ * then gives it, or adds a stream, which reads what the application has.
  */
 export function readsRepositories(output: AnyOutput): boolean {
 	return output.stages.some((stage) => {
+		if (stage.kind === "transform" && stage.stream !== undefined) return true;
 		const auth = (stage.options as { readonly auth?: unknown } | undefined)
 			?.auth;
 		return (
@@ -702,13 +847,11 @@ export function readsRepositories(output: AnyOutput): boolean {
 
 /**
  * `output` as an application serves it: the same operations and stages,
- * with `repositories` (the repositories of the application, by name) in the
- * context of its stages. Built again when called, as the declared output.
+ * with what it gives them (its repositories, by name, its publishers and
+ * where it stores deliveries) in the context of its stages. Built again when
+ * called, as the declared output.
  */
-export function servedOutputOf(
-	output: AnyOutput,
-	repositories: Readonly<Record<string, unknown>>,
-): AnyOutput {
+export function servedOutputOf(output: AnyOutput, served: ServedBy): AnyOutput {
 	return make(
 		output.outputName,
 		output.commands,
@@ -717,7 +860,7 @@ export function servedOutputOf(
 		output.statuses,
 		output.access,
 		declaredAccess.get(output) ?? new Set(),
-		Object.freeze({ ...repositories }),
+		Object.freeze({ ...served }),
 	);
 }
 

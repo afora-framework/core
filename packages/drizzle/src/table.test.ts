@@ -322,3 +322,33 @@ describe("drizzleTableOf", () => {
 		}
 	});
 });
+
+describe("encrypted keys", () => {
+	class Patient extends entityOf(
+		blueprintOf((ctx) => ({
+			name: ctx.string,
+			weight: ctx.number,
+			born: ctx.optionalOf(blueprintOf((c) => ({ city: c.string }))),
+		})),
+		{ name: "Patient", encrypted: ["weight", "born"] },
+	) {}
+
+	it("are text columns, whatever they hold (#197)", () => {
+		for (const dialect of ["sqlite", "postgres"] as const) {
+			const table = drizzleTableOf(Patient, { dialect });
+			expect(table.weight.getSQLType()).toBe("text");
+			expect(table.born.getSQLType()).toBe("text");
+			expect(table.weight.notNull).toBe(true);
+			expect(table.born.notNull).toBe(false);
+		}
+	});
+
+	it("take no index (#197)", () => {
+		expect(() =>
+			drizzleTableOf(Patient, {
+				dialect: "sqlite",
+				indexes: { byWeight: { where: ["weight"] } },
+			}),
+		).toThrow("which is encrypted");
+	});
+});

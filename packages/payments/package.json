@@ -1,6 +1,6 @@
 {
 	"name": "@afora/payments",
-	"version": "27.2.0-beta.5",
+	"version": "27.2.0-beta.6",
 	"description": "Payments for afora over any gateway: payment methods as plugins (card and Pix built in), declared capabilities, a router, a contract test kit, and experimental Stripe and API Pix adapters.",
 	"keywords": [
 		"afora",
@@ -41,6 +41,11 @@
 			"import": "./dist/std.js",
 			"default": "./dist/std.js"
 		},
+		"./plans": {
+			"types": "./dist/plans.d.ts",
+			"import": "./dist/plans.js",
+			"default": "./dist/plans.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -79,6 +84,7 @@
 					"findSubscription": 1,
 					"subscriptionCheckout": 1,
 					"customerPortal": 1,
+					"changeSubscription": 2,
 					"verifyWebhook": 1
 				},
 				"description": "A payment gateway for the card method over the Stripe HTTP API (experimental). The secret key and the webhook secrets are read from the process variables the options name.",
@@ -136,6 +142,474 @@
 					}
 				}
 			}
+		],
+		"formulas": [
+			{
+				"name": "planned",
+				"module": "@afora/payments/plans",
+				"export": "PlanFormulas",
+				"version": "1.0.0",
+				"description": "The plan of a tenant: its seats, its limits, and what it lets its members do, as the scopes plan:<flag>.",
+				"options": {
+					"plans": {
+						"type": "value",
+						"field": {
+							"name": "plans",
+							"schema": {
+								"type": "object",
+								"patternProperties": {
+									"^[a-z][A-Za-z0-9_-]*$": {
+										"type": "object",
+										"properties": {
+											"price": {
+												"type": "string",
+												"minLength": 1
+											},
+											"seats": {
+												"anyOf": [
+													{
+														"type": "integer",
+														"minimum": 1
+													},
+													{
+														"type": "string",
+														"const": "unlimited"
+													}
+												]
+											},
+											"limits": {
+												"type": "object",
+												"patternProperties": {
+													"^[a-z][A-Za-z0-9_-]*$": {
+														"anyOf": [
+															{
+																"type": "integer",
+																"minimum": 0
+															},
+															{
+																"type": "string",
+																"const": "unlimited"
+															}
+														]
+													}
+												}
+											},
+											"flags": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"pattern": "^[a-z][A-Za-z0-9_-]*$"
+												}
+											}
+										},
+										"additionalProperties": false
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					},
+					"free": {
+						"type": "value",
+						"field": "string",
+						"optional": true
+					}
+				},
+				"keeps": [
+					"create"
+				],
+				"recordPlugins": [
+					{
+						"name": "planned",
+						"version": "1.0.0",
+						"description": "The plan of a tenant: its limits, and what it lets it do.",
+						"fields": {
+							"plan": {
+								"type": "string",
+								"optional": true
+							}
+						},
+						"members": [
+							"currentPlan",
+							"planSeats",
+							"planFlags",
+							"planLimits",
+							"planLimit",
+							"moveTo",
+							"declared"
+						]
+					}
+				],
+				"gives": {
+					"operations": {
+						"create": {
+							"omit": [
+								"plan"
+							]
+						}
+					}
+				}
+			},
+			{
+				"name": "seated",
+				"module": "@afora/payments/plans",
+				"export": "PlanFormulas",
+				"version": "1.0.0",
+				"description": "A team takes as many people as its plan has seats, open invitations included; past them, inviting and joining are a 409.",
+				"requires": {
+					"plugins": [
+						"planned"
+					]
+				},
+				"recordPlugins": [
+					{
+						"name": "seated",
+						"version": "1.0.0",
+						"description": "The team takes as many people as its plan has seats.",
+						"fields": {}
+					}
+				]
+			},
+			{
+				"name": "billable",
+				"module": "@afora/payments/plans",
+				"export": "PlanFormulas",
+				"version": "1.0.0",
+				"description": "The subscription of a tenant, kept as the gateway says it: subscribing, changing the plan, and the page of its bills.",
+				"options": {
+					"returnUrl": {
+						"type": "value",
+						"field": "string"
+					},
+					"cancelUrl": {
+						"type": "value",
+						"field": "string",
+						"optional": true
+					},
+					"webhook": {
+						"type": "value",
+						"field": {
+							"type": "string",
+							"list": {
+								"minItems": 1
+							}
+						},
+						"optional": true
+					}
+				},
+				"requires": {
+					"plugins": [
+						"planned"
+					]
+				},
+				"sensitive": {
+					"customerId": "Opens the billing of its own tenant; no answer shows it.",
+					"subscriptionId": "Finds the tenant of an event; no answer shows it.",
+					"billingIssue": "Says what to look at, with ids of the gateway; no answer shows it."
+				},
+				"keeps": [
+					"create",
+					"billingEvent"
+				],
+				"recordPlugins": [
+					{
+						"name": "billable",
+						"version": "1.0.0",
+						"description": "The customer and the subscription of a tenant at the gateway.",
+						"fields": {
+							"customerId": {
+								"type": "string",
+								"optional": true
+							},
+							"subscriptionId": {
+								"type": "string",
+								"optional": true
+							},
+							"subscriptionStatus": {
+								"enum": [
+									"active",
+									"past_due",
+									"unpaid",
+									"incomplete",
+									"cancelled"
+								],
+								"optional": true
+							},
+							"currentPeriodEnd": {
+								"type": "dateTime",
+								"optional": true
+							},
+							"cancelAtPeriodEnd": {
+								"type": "boolean",
+								"optional": true
+							},
+							"billingIssue": {
+								"type": "string",
+								"optional": true
+							}
+						},
+						"sensitive": [
+							"customerId",
+							"subscriptionId",
+							"billingIssue"
+						],
+						"unique": [
+							"subscriptionId"
+						],
+						"members": [
+							"isSubscribed",
+							"flaggedSubscriptions",
+							"follow",
+							"flagBilling"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "subscribe",
+						"version": "1.0.0",
+						"description": "Opens the page of the gateway where the tenant subscribes to a plan. The plan starts when the gateway says the subscription did.",
+						"actions": [
+							"findById"
+						],
+						"plugins": [
+							"planned",
+							"billable"
+						]
+					},
+					{
+						"name": "changePlan",
+						"version": "1.0.0",
+						"description": "Moves the subscription of the tenant to another plan at the gateway, and gives the plan it says.",
+						"actions": [
+							"findById",
+							"update"
+						],
+						"plugins": [
+							"planned",
+							"billable"
+						]
+					},
+					{
+						"name": "manageBilling",
+						"version": "1.0.0",
+						"description": "Opens the page of the gateway where the tenant sees its bills, changes its card or cancels.",
+						"actions": [
+							"findById"
+						],
+						"plugins": [
+							"planned",
+							"billable"
+						]
+					},
+					{
+						"name": "billingEvent",
+						"version": "1.0.0",
+						"description": "The webhook of the gateway: reads which subscriptions it is about, asks the gateway for each, and gives its tenant the plan that says.",
+						"actions": [
+							"findById",
+							"findBySubscriptionId",
+							"update"
+						],
+						"plugins": [
+							"planned",
+							"billable"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"subscribe": {
+							"plugin": "subscribe",
+							"options": {
+								"returnUrl": {
+									"$option": "returnUrl"
+								},
+								"cancelUrl": {
+									"$option": "cancelUrl"
+								}
+							},
+							"route": {
+								"method": "post",
+								"path": "/billing/subscribe"
+							}
+						},
+						"changePlan": {
+							"plugin": "changePlan",
+							"route": {
+								"method": "post",
+								"path": "/billing/plan"
+							}
+						},
+						"manageBilling": {
+							"plugin": "manageBilling",
+							"options": {
+								"returnUrl": {
+									"$option": "returnUrl"
+								}
+							},
+							"route": {
+								"method": "post",
+								"path": "/billing/portal"
+							}
+						},
+						"billingEvent": {
+							"plugin": "billingEvent",
+							"options": {
+								"webhook": {
+									"$option": "webhook"
+								}
+							},
+							"route": {
+								"method": "post",
+								"path": "/billing/webhook"
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"customerId",
+								"subscriptionId",
+								"subscriptionStatus",
+								"currentPeriodEnd",
+								"cancelAtPeriodEnd",
+								"billingIssue"
+							]
+						}
+					}
+				}
+			},
+			{
+				"name": "metered",
+				"module": "@afora/payments/plans",
+				"export": "PlanFormulas",
+				"version": "1.0.0",
+				"description": "Counts what a tenant uses in each hour, day or month, and refuses what is past the limit of its plan with a 429 until the next one.",
+				"options": {
+					"meters": {
+						"type": "value",
+						"field": {
+							"name": "meters",
+							"schema": {
+								"type": "object",
+								"patternProperties": {
+									"^[a-z][A-Za-z0-9_-]*$": {
+										"anyOf": [
+											{
+												"type": "string",
+												"const": "hour"
+											},
+											{
+												"type": "string",
+												"const": "day"
+											},
+											{
+												"type": "string",
+												"const": "month"
+											}
+										]
+									}
+								},
+								"additionalProperties": false,
+								"minProperties": 1
+							}
+						}
+					}
+				},
+				"requires": {
+					"keys": {
+						"tenant": "entity"
+					},
+					"tenant": true
+				},
+				"keeps": [
+					"create"
+				],
+				"recordPlugins": [
+					{
+						"name": "metered",
+						"version": "1.0.0",
+						"description": "How much of a meter a tenant used in one period.",
+						"fields": {
+							"slot": "string",
+							"meter": "string",
+							"periodStart": "dateTime",
+							"used": {
+								"type": "integer",
+								"with": {
+									"min": 0
+								}
+							}
+						},
+						"unique": [
+							"slot"
+						],
+						"change": [
+							"used"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "usageGet",
+						"version": "1.0.0",
+						"description": "What the tenant used of each meter in this period, and the limits of its plan.",
+						"actions": [
+							"findBySlot"
+						],
+						"plugins": [
+							"metered"
+						]
+					},
+					{
+						"name": "meterUse",
+						"version": "1.0.0",
+						"description": "Counts a use of a meter in one atomic write, before it is made. Past the limit of the plan it is refused until the next period.",
+						"actions": [
+							"findBySlot",
+							"create",
+							"incrementMany"
+						],
+						"plugins": [
+							"metered"
+						],
+						"reads": {
+							"repository": [
+								"used"
+							]
+						}
+					}
+				],
+				"gives": {
+					"useCases": {
+						"usageGet": {
+							"plugin": "usageGet",
+							"route": {
+								"method": "get",
+								"path": ""
+							}
+						},
+						"meterUse": {
+							"plugin": "meterUse",
+							"route": {
+								"method": "post",
+								"path": "/use"
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"slot",
+								"meter",
+								"periodStart",
+								"used"
+							]
+						}
+					}
+				}
+			}
 		]
 	},
 	"publishConfig": {
@@ -144,15 +618,17 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/std.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/std.ts ./src/plans.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"devDependencies": {
+		"@afora/drizzle": "workspace:*",
 		"@types/bun": "^1.4.4",
+		"drizzle-orm": "0.45.4",
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.5",
+		"@afora/core": ">=27.2.0-beta.6",
 		"typebox": "^1"
 	}
 }

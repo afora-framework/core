@@ -24,7 +24,9 @@ import type {
 import type { IdStrategy } from "../../core/entity/types/id.interface";
 import type { EntityVersion } from "../../core/entity/version";
 import type {
+	FormulaHookFunction,
 	FormulaOptionsOf,
+	FormulaReplacing,
 	FormulaUseCasesOf,
 	UnknownFormulaOptions,
 } from "../../core/formula/types/formula.interface";
@@ -48,6 +50,7 @@ import type { AnyTeam, Team } from "../../core/team/types/team.interface";
 import type { ServiceDeclaration } from "../../core/use-case/service";
 import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
 import type { UseCaseLimit } from "../../core/use-case/types/limits.interface";
+import type { LiveDeclaration } from "../../core/use-case/types/live.interface";
 import type {
 	EntityOfRepository,
 	IUseCasePlugin,
@@ -73,6 +76,8 @@ import type {
 	Text,
 } from "../properties/primitives";
 import type { DateTime } from "../properties/time";
+import type { AuditLogMaker, AuditOfMaker } from "./audit.types";
+import type { TransferStorage } from "./transfer";
 
 type EntityOf<Repository> = Repository extends {
 	readonly entity: infer Entity extends AnyRepositoryEntity;
@@ -158,6 +163,14 @@ export interface StdUseCaseOptions {
 	 * @experimental
 	 */
 	readonly limits?: readonly UseCaseLimit[];
+	/**
+	 * Only for `list` and `get`: the topics that change the answer, the `live`
+	 * of `useCaseOf`. Without it they are those the application publishes the
+	 * events of the entity to, when an output of it serves live queries.
+	 *
+	 * @experimental
+	 */
+	readonly live?: LiveDeclaration;
 }
 
 /**
@@ -851,6 +864,56 @@ export type ListMaker = <
 	OwnerContext<Repository, Options>
 >;
 
+/** The options of `search`. @experimental */
+export interface StdSearchOptions<Repository>
+	extends StdUseCaseOptions,
+		StdOwnerOption<Repository> {
+	/** The largest `limit` the input takes. Defaults to 100. */
+	readonly maxLimit?: number;
+	/** Gives `excerpts`: the part of each text that holds a word, with where it is. Defaults to `false`. */
+	readonly excerpts?: boolean;
+}
+
+interface SearchInputFields extends IBlueprintCollection {
+	readonly q: typeof StringProperty;
+	readonly limit: OptionalProperty<typeof Integer>;
+	readonly offset: OptionalProperty<typeof Integer>;
+}
+
+interface ExcerptFields<Repository> extends IBlueprintCollection {
+	readonly id: IdField<Repository>;
+	readonly key: typeof StringProperty;
+	readonly text: typeof StringProperty;
+	readonly marks: IBlueprintList<
+		IBlueprint<{ readonly start: typeof Integer; readonly end: typeof Integer }>
+	>;
+}
+
+type SearchResponse<Repository, Options> = {
+	readonly items: IBlueprintList<EntityOf<Repository>>;
+	readonly total: typeof Integer;
+	readonly limit: typeof Integer;
+	readonly offset: typeof Integer;
+} & (Options extends { readonly excerpts: true }
+	? {
+			readonly excerpts: IBlueprintList<IBlueprint<ExcerptFields<Repository>>>;
+		}
+	: unknown);
+
+/** `search`: for a repository with `search`. @experimental */
+export type SearchMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdSearchOptions<Repository> & StdNoHookOptions = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "search">,
+	options?: Options,
+) => StepsUseCaseConstructor<
+	SearchInputFields,
+	SearchResponse<Repository, Options>,
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
 /** `update`: for a repository with `findById` and `update`. */
 export type UpdateMaker = <
 	Repository extends AnyRepository,
@@ -1028,6 +1091,8 @@ export type ChangePasswordMaker = <
 		readonly token?: TokenVersionOption;
 		/** The `sessions` of `login`, with `findMany` and `delete`: ends every session of the account. Experimental. */
 		readonly sessions?: AnyRepository;
+		/** The `identities` of `oauthLink`, with `findMany` and `delete`: removes the providers of the account, which are kept without it. Experimental. */
+		readonly identities?: AnyRepository;
 		/** Refuses with a 429 the wrong passwords of an account past `max` in `window`, whoever gives them. Needs `owner`. Experimental. */
 		readonly attempts?: Pick<StdAttemptOptions, "max" | "window">;
 	} = None,
@@ -1510,6 +1575,163 @@ export type EmailLinkFinishMaker = <
 	DeviceContext<OwnerContext<Repository, None>, Options>
 >;
 
+/**
+ * The identity provider of a sign-in, as data: secrets are named by their
+ * environment variable. With OpenID Connect its addresses and its keys come
+ * from the configuration of the `issuer`; without it (GitHub) they are
+ * given, and the id of the account is the `subject` of its user info.
+ * Experimental.
+ */
+export type StdOAuthProvider = {
+	/** The id of the client, or the variable that holds it. */
+	readonly clientId: string | { readonly env: string };
+	/** Left out for a public client. */
+	readonly clientSecret?: { readonly env: string };
+	/** The page the provider sends the browser back to, which posts the code and the state: an absolute https URL, http for localhost only. */
+	readonly redirectUri: string | { readonly env: string };
+	/** `["openid", "email"]` by default with OpenID Connect, and none without. */
+	readonly scopes?: readonly string[];
+	/** Takes http addresses of this machine too: for a test. */
+	readonly allowLoopback?: boolean;
+} & (
+	| {
+			/** As its tokens say it, e.g. `"https://accounts.google.com"`. */
+			readonly issuer: string;
+			/** The hosts besides that of the issuer that may hold its addresses, e.g. `["oauth2.googleapis.com"]`. */
+			readonly hosts?: readonly string[];
+	  }
+	| {
+			readonly authorizationUrl: string;
+			readonly tokenUrl: string;
+			readonly userInfoUrl: string;
+			/** The key of the user info with the id of the account, which never changes: `"id"` for GitHub. */
+			readonly subject: string;
+	  }
+);
+
+/** The options every use case of an identity provider takes. */
+interface OAuthOptions extends StdUseCaseOptions {
+	readonly provider: StdOAuthProvider;
+	/** The `token` of `login`, whose secret signs the cookie of the flow too. */
+	readonly token: StdTokenOptions;
+}
+
+/** The options of what links the account of a provider to that of the caller. */
+type OAuthLinkOptions = OAuthOptions & {
+	/** The context key that holds the id of the caller, whose account alone it links. */
+	readonly owner: { readonly key: "id"; readonly context: string };
+} & StdNoHookOptions;
+
+type OAuthStartResponse = {
+	/** Where the browser goes. */
+	readonly url: typeof StringProperty;
+	/** What the cookie of the browser holds. */
+	readonly flow: typeof StringProperty;
+};
+type OAuthAnswer = {
+	readonly code: OptionalProperty<typeof StringProperty>;
+	readonly state: OptionalProperty<typeof StringProperty>;
+	/** The issuer, for a provider that says it (RFC 9207). */
+	readonly iss: OptionalProperty<typeof StringProperty>;
+	readonly flow: OptionalProperty<typeof StringProperty>;
+};
+/** Always empty, which removes the cookie. */
+type OAuthEnd = { readonly flow: typeof StringProperty };
+
+/**
+ * `oauthStart`: gives the address where to sign in with a provider, by the
+ * code flow with PKCE, and sets the cookie of the browser. Experimental.
+ */
+export type OAuthStartMaker = <Repository extends AnyRepository>(
+	repository: Repository,
+	options: OAuthOptions & StdNoHookOptions,
+) => StepsUseCaseConstructor<Record<never, never>, OAuthStartResponse, None>;
+
+/**
+ * `oauthCallback`: takes the code and the state of the provider, with the
+ * cookie of the browser that asked, and answers as `login`. Experimental.
+ */
+export type OAuthCallbackMaker = <
+	Repository extends AnyRepository,
+	const Options extends OAuthOptions & {
+		readonly as?: string;
+		/** A repository of an entity with the `identity` record plugin, with `findByIdentity` and `create`, and without `deletion: "soft"`. */
+		readonly identities: AnyRepository;
+		/** The `sessions` of `login`. */
+		readonly sessions?: AnyRepository;
+		/** The `device` of `login`. */
+		readonly device?: StdSessionDevice;
+		/** The `factors` of `login`: a provider is one factor. */
+		readonly factors?: AnyRepository;
+		/** The `verified` of `login`. */
+		readonly verified?: true;
+		/**
+		 * Makes the entity of an account of the provider that has none, with
+		 * these values and the email, when the provider says it is verified.
+		 * Never joins one that exists. Not for an entity that keeps a password.
+		 */
+		readonly create?:
+			| boolean
+			| {
+					readonly values?: {
+						readonly [Key in KeyOf<Repository>]?: unknown;
+					};
+			  };
+	} & StdNoHookOptions,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	OAuthAnswer,
+	SignedIn<
+		Options,
+		EntityResponse<Repository, Options> & TokenResponse<Options>
+	> &
+		OAuthEnd,
+	{ readonly repository: Repository },
+	DeviceContext<OwnerContext<Repository, None>, Options>
+>;
+
+/**
+ * `oauthLinkStart`: gives the caller the address of a provider whose account
+ * `oauthLink` links to its own, given the password when it has one.
+ * Experimental.
+ */
+export type OAuthLinkStartMaker = <
+	Repository extends AnyRepository,
+	const Options extends OAuthLinkOptions & {
+		/** Refuses with a 429 the wrong passwords of an account past `max` in `window`: for an `authenticatable` entity, which needs it. */
+		readonly attempts?: Pick<StdAttemptOptions, "max" | "window">;
+	},
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	Options extends { readonly attempts: object }
+		? { readonly currentPassword: typeof StringProperty }
+		: Record<never, never>,
+	OAuthStartResponse,
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
+/** `oauthLink`: links the account of a provider to that of the caller, who asked for it in the same browser. Experimental. */
+export type OAuthLinkMaker = <
+	Repository extends AnyRepository,
+	const Options extends OAuthLinkOptions & {
+		/** The `identities` of `oauthCallback`, with `delete` too. */
+		readonly identities: AnyRepository;
+	},
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	OAuthAnswer,
+	{ readonly done: typeof BooleanProperty } & OAuthEnd,
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
 /** The options every use case of a second factor takes. */
 interface SecondFactorOptions extends StdUseCaseOptions {
 	/** The `factors` of `login`; `totpStart` needs `create` too, and `loginVerify` `findByChallenge` in place of `findBySubject`. */
@@ -1755,6 +1977,8 @@ export type PasswordResetFinishMaker = <Repository extends AnyRepository>(
 		readonly token: TokenVersionOption;
 		/** The `sessions` of `login`, with `findMany` and `delete`: ends every session of the account, which the token version already refuses. */
 		readonly sessions?: AnyRepository;
+		/** The `identities` of `oauthLink`, with `findMany` and `delete`: removes the providers of the account. Required when a provider signs in to the entity. */
+		readonly identities?: AnyRepository;
 		/** The job of `passwordResetStart`, which also sends the notice. */
 		readonly job: string;
 	} & StdNoHookOptions,
@@ -2328,6 +2552,216 @@ export type TeamRemoveMaker = <
 	TeamContext<Repository, Options>
 >;
 
+/** The options of `export`: those of `list` that say what it matches, and the file. @experimental */
+export interface StdExportOptions<Repository>
+	extends Omit<StdListOptions<Repository>, "maxLimit">,
+		TransferFileOptions {
+	/**
+	 * The columns of the file, in order: keys of the entity, or their names in
+	 * an input (`authorId` for an entity held as `author`). The caller chooses
+	 * none. A sensitive or encrypted key, or one that holds such a value, is
+	 * refused.
+	 */
+	readonly columns: readonly (KeyOf<Repository> | `${string}Id`)[];
+	/**
+	 * The rows of a file that is answered at once; above it the file is made
+	 * by the job `job`, and without one the call is refused.
+	 *
+	 * @default 1000
+	 */
+	readonly inlineRows?: number;
+	/** The job of the application that runs `exportRun`. */
+	readonly job?: string;
+	/** A storage, as `Storage` of `@afora/storage`: needed with `job`. */
+	readonly storage?: ServiceDeclaration<TransferStorage>;
+	/** Who a file belongs to, when it is not the `owner`: a context key with the id of the caller. */
+	readonly requester?: { readonly context: string };
+}
+
+/** The format of the file of `export` and `import`. */
+interface TransferFileOptions {
+	/** `"csv"` (RFC 4180, UTF-8) or `"jsonl"`, one JSON object a line. Defaults to `"csv"`. */
+	readonly format?: "csv" | "jsonl";
+	/** What separates the cells of a CSV. Defaults to `","`. */
+	readonly delimiter?: "," | ";" | "\t" | "|";
+}
+
+type TransferContext<Repository, Options> = Options extends {
+	readonly requester: { readonly context: infer Name extends string };
+}
+	? (OwnerContext<Repository, Options> extends infer Context extends object
+			? Context
+			: unknown) & { readonly [Key in Name]: typeof StringProperty }
+	: OwnerContext<Repository, Options>;
+
+type ExportInput<Repository, Options> = ([WhereKeys<Options>] extends [never]
+	? unknown
+	: {
+			readonly [Key in WhereKeys<Options> & KeyOf<Repository>]: FieldAt<
+				Props<Repository>,
+				Key
+			>;
+		}) &
+	FilterInput<Repository, Options> &
+	SearchInput<Options> &
+	IBlueprintCollection;
+
+/** `export`: for a repository with `findCursor`. @experimental */
+export type ExportMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdExportOptions<Repository> & StdNoHookOptions,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findCursor">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	ExportInput<Repository, Options>,
+	{
+		readonly status: typeof StringProperty;
+		readonly id: OptionalProperty<typeof StringProperty>;
+		readonly filename: OptionalProperty<typeof StringProperty>;
+		readonly contentType: OptionalProperty<typeof StringProperty>;
+		readonly content: OptionalProperty<typeof StringProperty>;
+		readonly rows: OptionalProperty<typeof Integer>;
+	},
+	{ readonly repository: Repository },
+	TransferContext<Repository, Options>
+>;
+
+type TransferRunUseCase<Repository extends AnyRepository> =
+	StepsUseCaseConstructor<
+		{ readonly transfer: typeof StringProperty },
+		{ readonly done: typeof BooleanProperty },
+		{ readonly repository: Repository }
+	>;
+
+/** `exportRun`: the run of the job of `export`. @experimental */
+export type ExportRunMaker = <Repository extends AnyRepository>(
+	repository: Repository & UseCaseTarget<Repository, "findCursor">,
+	options: Omit<StdUseCaseOptions, "route"> &
+		TransferFileOptions & {
+			readonly storage: ServiceDeclaration<TransferStorage>;
+			/** The order of the rows; newest first by default, as `export`. */
+			readonly orderBy?: StdListOptions<Repository>["orderBy"];
+			/** A file of more rows is not made. Defaults to 100 000. */
+			readonly maxRows?: number;
+			/** Nor one of more characters. Defaults to 50 million. */
+			readonly maxBytes?: number;
+			/** For how many seconds the file and its link are given. Defaults to 3600. */
+			readonly expiresIn?: number;
+			readonly route?: never;
+		} & StdNoHookOptions,
+) => TransferRunUseCase<Repository>;
+
+/**
+ * The options of `import` and of `importRun`, which takes the same ones: the
+ * file, and those of `create` that each row is created by. @experimental
+ */
+export type StdImportOptions<Repository> = Omit<
+	StdCreateOptions<Repository>,
+	"as" | "after"
+> &
+	StdComputedOption<Repository> &
+	TransferFileOptions & {
+		/** The keys of the input of `create` a file may give. */
+		readonly columns: readonly (KeyOf<Repository> | `${string}Id`)[];
+		/** `"all"` stores nothing when a row is refused; `"valid"` stores the others. Defaults to `"all"`. */
+		readonly mode?: "all" | "valid";
+		/** The rows stored at once; above it they are stored by the job `job`, and without one the file is refused. Defaults to 1000. */
+		readonly inlineRows?: number;
+		/** The most rows of a file. Defaults to 10 000. */
+		readonly maxRows?: number;
+		/** The most bytes of a file. Defaults to 1 000 000. */
+		readonly maxBytes?: number;
+		/** The most characters of a cell. Defaults to 10 000. */
+		readonly maxCellLength?: number;
+		/** The most refused rows told. Defaults to 100. */
+		readonly maxIssues?: number;
+		/** The job of the application that runs `importRun`. */
+		readonly job?: string;
+		/** A storage, as `Storage` of `@afora/storage`: needed with `job`. */
+		readonly storage?: ServiceDeclaration<TransferStorage>;
+		/** Who an import belongs to, when it is not the `owner`. */
+		readonly requester?: { readonly context: string };
+	};
+
+/** The issues of an import, one per row and column. */
+type TransferIssuesField = IBlueprintList<
+	IBlueprint<{
+		readonly row: typeof Integer;
+		readonly column: OptionalProperty<typeof StringProperty>;
+		readonly code: typeof StringProperty;
+		readonly message: typeof StringProperty;
+	}>,
+	true
+>;
+
+type TransferReportFields = {
+	readonly status: typeof StringProperty;
+	readonly id: OptionalProperty<typeof StringProperty>;
+	readonly rows: OptionalProperty<typeof Integer>;
+	readonly stored: OptionalProperty<typeof Integer>;
+	readonly failed: OptionalProperty<typeof Integer>;
+	readonly issues: TransferIssuesField;
+	readonly truncated: OptionalProperty<typeof BooleanProperty>;
+};
+
+/** `import`: for a repository with `create`. @experimental */
+export type ImportMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdImportOptions<Repository>,
+>(
+	repository: Repository & UseCaseTarget<Repository, "create">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	{ readonly content: typeof StringProperty },
+	TransferReportFields,
+	{ readonly repository: Repository },
+	TransferContext<Repository, Options>
+>;
+
+/** `importRun`: the run of the job of `import`. @experimental */
+export type ImportRunMaker = <Repository extends AnyRepository>(
+	repository: Repository & UseCaseTarget<Repository, "create">,
+	options: StdImportOptions<Repository> & {
+		readonly storage: ServiceDeclaration<TransferStorage>;
+		readonly route?: never;
+	},
+) => TransferRunUseCase<Repository>;
+
+/** `transferStatus`: the state of a transfer, for who asked for it. @experimental */
+export type TransferStatusMaker = <
+	Repository extends AnyRepository,
+	const Options extends Omit<StdUseCaseOptions, "idempotent"> &
+		StdOwnerOption<Repository> & {
+			readonly storage: ServiceDeclaration<TransferStorage>;
+			readonly requester?: { readonly context: string };
+		} & StdNoHookOptions,
+>(
+	repository: Repository,
+	options: Options,
+) => StepsUseCaseConstructor<
+	{ readonly id: typeof StringProperty },
+	{
+		readonly id: typeof StringProperty;
+		readonly kind: typeof StringProperty;
+		readonly status: typeof StringProperty;
+		readonly rows: typeof Integer;
+		readonly total: OptionalProperty<typeof Integer>;
+		readonly stored: OptionalProperty<typeof Integer>;
+		readonly failed: OptionalProperty<typeof Integer>;
+		readonly issues: TransferIssuesField;
+		readonly truncated: OptionalProperty<typeof BooleanProperty>;
+		readonly error: OptionalProperty<typeof StringProperty>;
+		readonly filename: OptionalProperty<typeof StringProperty>;
+		readonly contentType: OptionalProperty<typeof StringProperty>;
+		readonly url: OptionalProperty<typeof StringProperty>;
+		readonly content: OptionalProperty<typeof StringProperty>;
+		readonly expiresAt: OptionalProperty<typeof StringProperty>;
+	},
+	{ readonly repository: Repository },
+	TransferContext<Repository, Options>
+>;
+
 /**
  * The standard use cases, by name: what the `useCases` of `commandOf` gets
  * to pick from, each called with a repository and its options.
@@ -2339,6 +2773,13 @@ export interface StdUseCaseContext {
 	readonly update: UpdateMaker;
 	readonly delete: DeleteMaker;
 	readonly restore: RestoreMaker;
+	/** @experimental */
+	readonly search: SearchMaker;
+	readonly export: ExportMaker;
+	readonly exportRun: ExportRunMaker;
+	readonly import: ImportMaker;
+	readonly importRun: ImportRunMaker;
+	readonly transferStatus: TransferStatusMaker;
 	readonly publish: PublishMaker;
 	readonly unpublish: PublishMaker;
 	readonly archive: ArchiveMaker;
@@ -2361,6 +2802,10 @@ export interface StdUseCaseContext {
 	readonly emailLinkStart: EmailLinkStartMaker;
 	readonly emailLinkSend: EmailLinkSendMaker;
 	readonly emailLinkFinish: EmailLinkFinishMaker;
+	readonly oauthStart: OAuthStartMaker;
+	readonly oauthCallback: OAuthCallbackMaker;
+	readonly oauthLinkStart: OAuthLinkStartMaker;
+	readonly oauthLink: OAuthLinkMaker;
 	readonly passwordResetStart: PasswordResetStartMaker;
 	readonly passwordResetSend: PasswordResetSendMaker;
 	readonly passwordResetFinish: PasswordResetFinishMaker;
@@ -2377,6 +2822,10 @@ export interface StdUseCaseContext {
 	readonly teamJoin: TeamJoinMaker;
 	readonly teamRole: TeamRoleMaker;
 	readonly teamRemove: TeamRemoveMaker;
+	/** @experimental */
+	readonly auditOf: AuditOfMaker;
+	/** @experimental */
+	readonly auditLog: AuditLogMaker;
 }
 
 /** The plugins of `StdUseCases`, by name. */
@@ -2443,6 +2892,18 @@ interface FormulaPluginUseCases<Repository extends AnyRepository> {
 		Repository,
 		FormulaAdded<Repository, "restore">,
 		Expected<Repository, ById<Repository>>
+	>;
+	// Whether the formula asks for `excerpts`, and for an owner, is not in its types.
+	readonly search: StepsUseCaseConstructor<
+		SearchInputFields,
+		SearchResponse<Repository, None> & {
+			readonly excerpts: OptionalBlueprintList<
+				IBlueprintList<IBlueprint<ExcerptFields<Repository>>>
+			>;
+		},
+		{ readonly repository: Repository },
+		// biome-ignore lint/suspicious/noExplicitAny: loose on purpose
+		any
 	>;
 	// What `values` of the formula fills is not in its types.
 	readonly register: StepsUseCaseConstructor<
@@ -2680,4 +3141,14 @@ export interface ResourceOptions<
 	 * @experimental
 	 */
 	readonly names?: ResourceNames<ResourceAction | Given>;
+	/**
+	 * The use cases and the functions that `replace`, `before` and `after` of
+	 * the formulas of the entity name, by that name. An entity names one here
+	 * when the use case needs the repository of the entity itself.
+	 *
+	 * @experimental
+	 */
+	readonly useCases?: Readonly<
+		Record<string, AnyUseCaseClass | FormulaHookFunction | FormulaReplacing>
+	>;
 }

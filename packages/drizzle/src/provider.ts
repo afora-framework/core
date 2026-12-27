@@ -11,6 +11,7 @@ import {
 } from "@afora/core";
 import type {
 	IRepositoryProvider,
+	ProviderSearch,
 	QueryOperator,
 	RangeBound,
 	RangeCondition,
@@ -63,6 +64,8 @@ import {
 import { driverFailure, isOutOfRange, shielded } from "./driver-error";
 import {
 	assertFilled,
+	type CopiesInClear,
+	copiesInClearOf,
 	type DeclaredText,
 	declaredTextOf,
 	type FillOptions,
@@ -70,7 +73,9 @@ import {
 	fillFolded,
 	foldedColumnsOf,
 	foldedNameOf,
-	withFolded,
+	type KeptColumn,
+	keptColumnsOf,
+	withKept,
 } from "./folded";
 import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
 import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
@@ -97,6 +102,7 @@ import {
 import { scopeOfTable } from "./scope-registry";
 import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
 import { type Turn, type Turns, turnsOf, turnsOfClient } from "./turns";
+import { searchObjectsOf, searchStatementOf } from "./words";
 
 /** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
 // biome-ignore-start lint/suspicious/noExplicitAny: the generics of Drizzle databases are driver specific
@@ -238,6 +244,7 @@ type KeysetQuery = RepositoryQuery & {
 	readonly group?: QueryGroup;
 	readonly now?: string;
 	readonly withExpired?: boolean;
+	readonly search?: ProviderSearch;
 	readonly lock?: true;
 	readonly [HELD_ROW]?: boolean;
 };
@@ -283,6 +290,18 @@ export type DrizzleProvider = IRepositoryProvider & {
 		context: RepositoryContext,
 		options?: FillOptions,
 	): Promise<number | undefined>;
+	/**
+	 * What finds, among the rows of some ids, those whose folded text or words
+	 * of an encrypted key are still in the table, from before it was encrypted,
+	 * and sets them to null with `apply`. `undefined` for a table with none.
+	 * `app.migrate` calls it.
+	 *
+	 * @internal
+	 */
+	copiesInClear(
+		context: RepositoryContext,
+		options: { readonly keys: readonly string[] },
+	): Promise<CopiesInClear | undefined>;
 };
 
 /**
@@ -297,6 +316,8 @@ const WITHOUT_TRANSACTIONS = new Set<unknown>([
 	"NeonHttpSession",
 	"PgRemoteSession",
 	"PrismaPgSession",
+	"PrismaSQLiteSession",
+	"SQLiteD1Session",
 	"SQLiteDOSession",
 	"XataHttpSession",
 ]);
@@ -336,6 +357,7 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		atomic: true,
 		patch: true,
 		aggregates: true,
+		search: true,
 		expiry: true,
 		generatedIds: true,
 		scopes: true,
@@ -354,6 +376,8 @@ export interface Mapping {
 	readonly property: Readonly<Record<string, string>>;
 	/** The columns of folded text, by the data key they are of: written, never read nor given. */
 	readonly folded: FoldedColumns;
+	/** Those and the ones of the words of its search, for the writes. */
+	readonly kept: readonly KeptColumn[];
 	/** The data key of the schema version, mapped to its column when the table has one. */
 	readonly schemaKey: string;
 	readonly postgres: boolean;
@@ -525,9 +549,10 @@ function mappingOfTable(
 	const columns: Record<string, Column> = {};
 	const property: Record<string, string> = {};
 	const folded = foldedColumnsOf(table, context.entity, declared, settings);
-	const kept = new Set(Object.values(folded).map(({ property }) => property));
+	const kept = keptColumnsOf(table, declared, folded);
+	const beside = new Set(kept.map(({ property }) => property));
 	for (const [key, column] of Object.entries(declared)) {
-		if (kept.has(key)) continue;
+		if (beside.has(key)) continue;
 		const dataKey = key === version ? schemaKey : key;
 		columns[dataKey] = column;
 		property[dataKey] = key;
@@ -541,6 +566,7 @@ function mappingOfTable(
 		columns,
 		property,
 		folded,
+		kept,
 		schemaKey,
 		postgres,
 		selection: selectionOf(columns, postgres, settings),
@@ -593,7 +619,7 @@ function dataOf(
 	const row: Record<string, unknown> = {};
 	for (const [key, column] of Object.entries(mapping.columns))
 		row[mapping.property[key] as string] = toColumn(column, data[key]);
-	return withFolded(row, mapping.folded, data);
+	return withKept(row, mapping.kept, data);
 }
 
 /**
@@ -792,11 +818,12 @@ function textOf(
 ): SQL {
 	const { postgres, folded } = mapping;
 	const own = columnOf(mapping, key);
-	if (!exact) searched.add(key);
+	const kept = folded[key];
+	if (!exact && kept !== undefined) searched.add(kept.property);
 	if (exact && match === "startsWith")
 		return rangeOf(mapping, context, key, prefixRangeOf(value));
 	const column =
-		(exact ? own : folded[key]?.column) ??
+		(exact ? own : kept?.column) ??
 		badQuery(
 			`The table of "${context.name}" has no column "${foldedNameOf(own.name)}" for the folded text of "${key}": give the option text to drizzleTableOf or, for a table of your own, add the column and name the key in the option text of drizzleProvider.`,
 		);
@@ -817,7 +844,7 @@ function conditionsOf(
 	mapping: Mapping,
 	context: RepositoryContext,
 	conditions: ParsedWhere["all"],
-	/** Given the keys whose folded text they compare. */
+	/** Given the properties of the columns of folded text they compare. */
 	searched: Set<string>,
 ): SQL[] {
 	return [...conditions].map(([key, condition]) => {
@@ -919,12 +946,21 @@ function collate(mapping: Mapping, column: Column): SQL {
  * code point (`COLLATE "C"` on Postgres, the binary collation of SQLite) and
  * ties keep insertion order (`rowid` on SQLite; on Postgres, which has no
  * stable physical order, by id, which is insertion order for UUID v7 ids).
+ *
+ * On Postgres the id, which no row lacks, is ordered without saying where
+ * missing values go: Postgres takes `NULLS FIRST` for another order than that
+ * of an index (`orderedColumns` in table.ts, or the primary key), and sorts.
  */
 function orderOf(mapping: Mapping, query: RepositoryQuery): SQL[] {
 	const order: SQL[] = [];
 	for (const { key, direction = "asc" } of query.orderBy ?? []) {
 		const column = columnOf(mapping, key);
 		const collated = collate(mapping, column);
+		if (mapping.postgres && key === "id") {
+			order.push(direction === "desc" ? sql`${collated} DESC` : collated);
+			// No two rows share an id, so nothing after it changes the order.
+			return order;
+		}
 		order.push(
 			direction === "desc"
 				? sql`${collated} DESC NULLS LAST`
@@ -1126,8 +1162,12 @@ type Guard = <Result>(
 	work: (exec: Executor) => Promise<Result>,
 ) => Promise<Result>;
 
+/** Said of a table, among its kept columns, whose FTS5 table was found. */
+const SEARCHED = " search";
+
 /** What `providerOver` gives. */
-type Over = IRepositoryProvider & Pick<DrizzleProvider, "fillText">;
+type Over = IRepositoryProvider &
+	Pick<DrizzleProvider, "fillText" | "copiesInClear">;
 
 /** One executor (a database or a transaction) as an `IRepositoryProvider`. */
 function providerOver(
@@ -1151,11 +1191,15 @@ function providerOver(
 		const mapping = mappingOf(settings, context);
 		const limit = one ? Math.min(query.limit ?? 1, 1) : query.limit;
 		if (limit === 0 || query.group?.limit === 0) return [];
-		const searched = new Set<string>();
+		const search =
+			query.search && searchStatementOf(context.name, mapping, query.search);
+		const searched = new Set<string>(search?.properties);
 		const matching = and(
 			whereOf(mapping, context, query, searched),
 			keysetOf(context.name, mapping, query),
+			search?.matching,
 		);
+		if (search !== undefined) await assertSearch(context, mapping);
 		await assertFilled(
 			settings.filled,
 			exec,
@@ -1164,7 +1208,10 @@ function providerOver(
 			searched,
 			hooks.inTransaction(),
 		);
-		const order = orderOf(mapping, query);
+		const order =
+			search === undefined
+				? orderOf(mapping, query)
+				: [search.order, collate(mapping, columnOf(mapping, "id"))];
 		if (query.group?.count) {
 			const by = columnOf(mapping, query.group.key);
 			const counted = (await exec
@@ -1175,9 +1222,8 @@ function providerOver(
 			return counted.map((row) => countOf(dataFromRow(row)));
 		}
 		const { group } = query;
-		let builder = exec
-			.select(mapping.selection)
-			.from(mapping.table)
+		let builder = exec.select(mapping.selection).from(mapping.table);
+		builder = builder
 			.where(
 				group?.limit === undefined
 					? matching
@@ -1199,6 +1245,36 @@ function providerOver(
 		if (query.lock && mapping.postgres)
 			builder = builder.for(query[HELD_ROW] ? "no key update" : "update");
 		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
+	};
+
+	/**
+	 * Refuses a search of a table whose words nothing indexes, once for each
+	 * table: those of one no longer searched may be older than its values.
+	 */
+	const assertSearch = async (
+		context: RepositoryContext,
+		{ table, postgres }: Mapping,
+	): Promise<void> => {
+		const known = settings.filled.get(table) ?? new Set();
+		if (known.has(SEARCHED)) return;
+		const names = searchObjectsOf(table, postgres);
+		const [found] = await exec
+			.select({ total: sql<number>`count(*)` })
+			.from(postgres ? sql`pg_class` : sql`sqlite_master`)
+			.where(
+				postgres
+					? sql`oid = to_regclass(${quote(names[0] as string)}::text)`
+					: inArray(sql`name`, names),
+			);
+		if (Number(found?.total) < names.length) {
+			throw new InvalidRepositoryQuery({
+				source: context.name,
+				details: {
+					reason: `Nothing indexes the words of "${context.name}" in the database yet: run app.migrate({ mode: "apply" }) with migrations or createTables, which makes the ${postgres ? "index" : "FTS5 table"}.`,
+				},
+			});
+		}
+		if (!hooks.inTransaction()) settings.filled.set(table, known.add(SEARCHED));
 	};
 
 	/** Throws when another row holds a unique value of `data`. */
@@ -1487,7 +1563,7 @@ function providerOver(
 			const column = mapping.columns[key];
 			if (!column) invalid(`"${key}" has no column in the table.`);
 			changes[mapping.property[key] as string] = toColumn(column, value);
-			withFolded(changes, mapping.folded, set, [key]);
+			withKept(changes, mapping.kept, set, [key]);
 		}
 		for (const [key, delta] of Object.entries(deltas)) {
 			const column = mapping.columns[key];
@@ -1512,13 +1588,14 @@ function providerOver(
 		count: (context, query = {}) =>
 			guarded(context, "count", async () => {
 				const mapping = mappingOf(settings, context);
-				const searched = new Set<string>();
-				const matching = whereOf(
-					mapping,
-					context,
-					{ ...query, limit: undefined },
-					searched,
+				const { search: asked } = query;
+				const search = asked && searchStatementOf(context.name, mapping, asked);
+				const searched = new Set<string>(search?.properties);
+				const matching = and(
+					whereOf(mapping, context, { ...query, limit: undefined }, searched),
+					search?.matching,
 				);
+				if (search !== undefined) await assertSearch(context, mapping);
 				await assertFilled(
 					settings.filled,
 					exec,
@@ -1937,9 +2014,24 @@ function providerOver(
 				throw notFound(context, id);
 			}),
 		transaction: hooks.transaction,
+		copiesInClear: (context, { keys }) => {
+			const mapping = mappingOf(settings, context);
+			const id = columnOf(mapping, "id");
+			return copiesInClearOf(
+				mapping,
+				settings,
+				(work) => guarded(context, "copiesInClear", work),
+				(ids) =>
+					inArray(
+						id,
+						ids.map((each) => toColumn(id, each)),
+					),
+				keys,
+			);
+		},
 		fillText: async (context, options) => {
 			const mapping = mappingOf(settings, context);
-			if (Object.keys(mapping.folded).length === 0) return undefined;
+			if (mapping.kept.length === 0) return undefined;
 			return fillFolded(
 				{
 					context,
@@ -1982,8 +2074,7 @@ function replacingExpired(
 		if (key === "id") continue;
 		replace(key, column);
 	}
-	for (const { property, column } of Object.values(mapping.folded))
-		replace(property, column);
+	for (const { property, column } of mapping.kept) replace(property, column);
 	return set;
 }
 

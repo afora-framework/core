@@ -4,7 +4,9 @@
  * It reads the plan and the places `deriveSpec` computed, never its own.
  */
 import type { FormulaOrigin, FormulaPart } from "@afora/core/experimental";
-import { catalog } from "./catalog";
+import { recordPlugin } from "./catalog";
+import { aroundLines, type ServedAround } from "./formula-around";
+import { eventNamesOf } from "./formula-packages";
 import { expansionOf, type ServedOperation } from "./formulas";
 import { isObject } from "./spec/field";
 
@@ -32,14 +34,18 @@ export interface GivenPart {
 	readonly route?: string;
 	/** Who may call a use case that is served; `undefined` when nothing says it. */
 	readonly access?: unknown;
+	/** What takes the place of a use case that is served, or runs around it. */
+	readonly around?: ServedAround;
+	/** What makes a use case: a standard use case, or a plugin of the package. */
+	readonly by?: string;
 	/** Whether no resource serves it. */
 	readonly unserved?: true;
-	/** The options it adds to an operation, or those of an index, a job or a subscription. */
+	/** The options of a use case, those it adds to an operation, or those of an index, a job or a subscription. */
 	readonly value?: Json;
 }
 
 const keysOfPlugin = (name: string): readonly string[] =>
-	catalog().recordPlugins.find((plugin) => plugin.name === name)?.keys ?? [];
+	recordPlugin(name)?.keys ?? [];
 
 const plain = (value: unknown): Json => (isObject(value) ? value : {});
 
@@ -53,6 +59,36 @@ export function routeText(route: unknown): string | undefined {
 	return typeof method === "string" && typeof path === "string"
 		? `${method.toUpperCase()} ${path}`
 		: undefined;
+}
+
+/** What a use case says that a part has a place of its own for, or that only describes it. */
+const NOT_OPTIONS = [
+	"generic",
+	"repository",
+	"options",
+	"route",
+	"access",
+	"name",
+	"description",
+	"tags",
+	"deprecated",
+	"implementation",
+	"dependencies",
+	"response",
+];
+
+/** What makes `useCase`, one of a complete spec, and all it says of how. */
+function madeOf(useCase: Json): Pick<GivenPart, "by" | "value"> {
+	const value = {
+		...plain(useCase.options),
+		...Object.fromEntries(
+			Object.entries(useCase).filter(([key]) => !NOT_OPTIONS.includes(key)),
+		),
+	};
+	return {
+		...(typeof useCase.generic === "string" ? { by: useCase.generic } : {}),
+		...(Object.keys(value).length === 0 ? {} : { value }),
+	};
 }
 
 /** The names of the events of a formula, which only its class gives in full. */
@@ -95,17 +131,31 @@ export function givenPartsOf(spec: object, name: string): readonly GivenPart[] {
 						: // Also in a use case of another formula, made as that operation.
 							plain(plain(root.useCases)[place.useCase]).generic === part.name,
 				);
-				const value = kind === "operation" ? { value: part.value as Json } : {};
+				const added = part.value as unknown as Json;
 				if (places.length > 0) {
 					return places.map((place) => ({
 						kind,
 						origin,
 						...placeOf(place),
-						...value,
+						...(kind === "useCase" && place.around !== undefined
+							? { around: place.around }
+							: {}),
+						...(kind === "operation"
+							? { value: added }
+							: madeOf(plain(plain(root.useCases)[place.useCase]))),
 					}));
 				}
 				// Options for an operation nobody serves change nothing.
-				return kind === "useCase" ? [{ kind, ...base, unserved: true }] : [];
+				return kind === "useCase"
+					? [
+							{
+								kind,
+								...base,
+								...madeOf({ options: added.options, generic: added.plugin }),
+								unserved: true,
+							},
+						]
+					: [];
 			}
 			case "index":
 				return repositories.map((repository) => ({
@@ -114,8 +164,19 @@ export function givenPartsOf(spec: object, name: string): readonly GivenPart[] {
 					name: `${repository}.${part.name}`,
 					value: part.value as unknown as Json,
 				}));
-			case "events":
-				return [{ kind: "event", origin, name: EVENTS }];
+			case "events": {
+				const names = eventNamesOf(part.value);
+				return names === undefined
+					? [{ kind: "event", origin, name: EVENTS }]
+					: Object.entries(names).flatMap(([raised, list]) =>
+							list.map((name) => ({
+								kind: "event" as const,
+								origin,
+								name,
+								value: { raised },
+							})),
+						);
+			}
 			case "view":
 				return [{ kind, ...base }];
 			default:
@@ -204,6 +265,9 @@ export function formulaCommentsOf(spec: object): FormulaComments {
 				...linesOf(
 					here.filter(({ kind }) => kind === "operation"),
 					"adds to",
+				),
+				...here.flatMap(({ name: operation, around }) =>
+					aroundLines(around).map((line) => `${operation}: ${line}`),
 				),
 			]);
 		}

@@ -1,14 +1,17 @@
 import { checkApiKey } from "./api-key";
 import { accountAttemptsProblem, attemptsProblem } from "./attempts";
+import { checkAuditUseCase } from "./audit";
 import {
 	catalog,
 	genericUseCase,
 	identityKeysOf,
+	knownUseCases,
 	recordPlugin,
 	stdProperty,
 } from "./catalog";
 import { changeShapeOf, changeSourceOf, checkChangeStep } from "./change-step";
 import { checkEmailLink, checkVerifiedInput } from "./email-link";
+import { checkStoredKeys, encryptedKeysOf, maskedKeysOf } from "./encrypted";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { checkExpression } from "./expression";
 import { checkRefreshToken } from "./generic-token";
@@ -18,15 +21,18 @@ import { checkInclude } from "./include";
 import { checkIncrement } from "./increment";
 import {
 	checkDerivedTokenKeys,
+	checkOmitted,
 	makesEntity,
 	sensitiveInputOf,
 } from "./input-keys";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
+import { checkLive } from "./live";
 import { isManyKind, MANY_SHAPES } from "./many-kinds";
 import { checkManyStep } from "./many-step";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
+import { checkOAuth } from "./oauth";
 import { checkPasswordReset } from "./password-reset";
 import { checkPatchStep, PATCH_SHAPE } from "./patch-step";
 import { checkProbe, isProbeKind } from "./probes";
@@ -41,6 +47,7 @@ import {
 import { CALLING_STEPS, checkCatch, checkRetry } from "./retry";
 import { checkAccess, checkRoute } from "./route";
 import { type Decl, issue, type Scope } from "./scope";
+import { queryAt, searchArgsProblem } from "./search";
 import { checkSecondFactor, countsCodes } from "./second-factor";
 import { sequencesGivenBy } from "./sequence";
 import { checkServiceStep } from "./service-step";
@@ -68,6 +75,7 @@ import { suggestionOf } from "./suggest";
 import { checkOverMembers, checkTeamUseCase } from "./team";
 import { checkInvitation } from "./team-invitations";
 import { checkListSearch } from "./text";
+import { checkTransfer } from "./transfer";
 import { checkTry } from "./try";
 import { checkVerifyEmail } from "./verify-email";
 import { checkListFilter, holdsNoScalar, keysOfWhere } from "./where-operators";
@@ -136,7 +144,7 @@ const COMPARE_KINDS = new Set(
 	ENSURE_KINDS.filter((info) => info.other).map((info) => info.kind),
 );
 const READ_ACTION =
-	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count|aggregate)$/;
+	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count|aggregate|search)$/;
 const QUERY_OPTIONS = [
 	"where",
 	"orderBy",
@@ -160,6 +168,14 @@ const QUERY_ACTION_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	],
 	aggregate: ["where", "withDeleted", "withExpired", "by", "give", "maxGroups"],
 	explain: ["where", "orderBy", "limit", "offset", "withDeleted", "after"],
+	search: [
+		"where",
+		"limit",
+		"offset",
+		"withDeleted",
+		"withExpired",
+		"excerpts",
+	],
 };
 /** Whether what `value` gives is known only when the step runs. */
 const isRef = (value: unknown): boolean =>
@@ -506,15 +522,16 @@ function entityHoldingKeysOf(decl: Decl, scope: Scope): Set<string> {
 const sensitiveOrder = (key: string): string =>
 	`"${key}" is sensitive, and the order would tell its value: order by another key.`;
 
+/** The keys nothing is ordered by as they are sensitive. An encrypted one is told by the checks of `encrypted`. */
+function sensitiveOrderKeysOf(decl: Decl, scope: Scope): Set<string> {
+	const keys = sensitiveKeysOf(decl, scope);
+	for (const key of encryptedKeysOf(decl.spec)) keys.delete(key);
+	return keys;
+}
+
 /** The sensitive keys of an entity declaration: its option, its properties and its plugins'. */
 export function sensitiveKeysOf(decl: Decl, scope: Scope): Set<string> {
-	const sensitive = new Set<string>(
-		Array.isArray(decl.spec.sensitive)
-			? decl.spec.sensitive.filter(
-					(key): key is string => typeof key === "string",
-				)
-			: [],
-	);
+	const sensitive = new Set<string>(maskedKeysOf(decl.spec));
 	for (const [key, field] of Object.entries(fieldsOfDecl(decl) ?? {})) {
 		if (flagOf(field, "sensitive", scope)) sensitive.add(key);
 	}
@@ -595,10 +612,12 @@ function checkGenericUseCase(
 		"description",
 		"tags",
 		"deprecated",
+		"presentation",
 		"route",
 		"access",
 		"idempotent",
 		"limits",
+		"live",
 	];
 	for (const key of Object.keys(spec)) {
 		if (!allowed.includes(key)) {
@@ -625,7 +644,8 @@ function checkGenericUseCase(
 	const sensitive = sensitiveInputOf(spec, scope);
 	checkIdempotent(spec, path, scope, [], issues, [...sensitive.values()][0]);
 	checkLimits(spec, path, scope, { sensitive }, issues);
-	const names = catalog().useCases.map((useCase) => useCase.name);
+	checkLive(spec, path, scope, { secret: [...sensitive.values()][0] }, issues);
+	const names = knownUseCases().map((useCase) => useCase.name);
 	const info =
 		typeof spec.generic === "string" ? genericUseCase(spec.generic) : undefined;
 	if (!info) {
@@ -693,6 +713,7 @@ function checkGenericUseCase(
 	const scopeKey = scopeOfRepository(repository)?.key;
 	checkGenericScope(decl, repository, scope, issues);
 	const { options } = spec;
+	checkStoredKeys(info?.name, entity, options, path, scope, issues);
 	const invalid = (key: string | undefined, message: string): void => {
 		issues.push(
 			issue(
@@ -710,15 +731,21 @@ function checkGenericUseCase(
 	checkEmailLink(spec, entity, repository, scope, invalid);
 	checkPasswordReset(decl, entity, repository, scope, invalid);
 	checkVerifyEmail(decl, entity, repository, scope, invalid);
-	checkApiKey(spec, entity, repository, invalid);
+	checkApiKey(spec, entity, repository, scope, invalid);
 	checkSessions(spec, info?.options ?? [], entity, repository, scope, invalid);
 	checkSecondFactor(decl, entity, scope, invalid);
+	checkOAuth(decl, entity, repository, scope, invalid);
+	checkTransfer(spec, entity, scope, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
 	checkInvitation(spec, entity, repository, scope, invalid);
+	checkAuditUseCase(spec, repository, scope, invalid, (message) =>
+		issues.push(issue([...path, "access"], "invalid_access", message)),
+	);
 	checkTeamUseCase(spec, scope, invalid, (at, message) =>
 		issues.push(issue([...path, "access", ...at], "invalid_access", message)),
 	);
+	checkOmitted(spec, entity, scope, invalid);
 	checkDerivedTokenKeys(decl, entity, scope, invalid);
 	if (info?.name === "update" && entity?.kind === "entity") {
 		const owner = options?.owner;
@@ -746,7 +773,9 @@ function checkGenericUseCase(
 		typeof key === "string" && (keys === undefined || keys.includes(key));
 	const { owner, values } = options;
 	if (
-		["create", "register", "apiKeyCreate"].includes(String(info?.name)) &&
+		["create", "register", "apiKeyCreate", "import", "importRun"].includes(
+			String(info?.name),
+		) &&
 		isObject(owner) &&
 		isObject(values)
 	) {
@@ -762,6 +791,21 @@ function checkGenericUseCase(
 		invalid(key, message);
 	}
 	for (const [key, value] of Object.entries(options)) {
+		// The options of a use case of a package are known by its code alone.
+		if (info?.package !== undefined && !allowed.includes(key)) {
+			if (key === "name") {
+				invalid(
+					key,
+					'"name" is not an option here: it is the key of the declaration.',
+				);
+			} else if (["before", "after", "dependencies", "throws"].includes(key)) {
+				invalid(
+					key,
+					`"${key}" is for the standard use cases; "${info.name}", of ${info.package}, takes only options that are JSON.`,
+				);
+			}
+			continue;
+		}
 		if (info && !known.includes(key)) {
 			invalid(
 				key,
@@ -776,7 +820,9 @@ function checkGenericUseCase(
 		}
 		if (key === "attempts") {
 			const problem =
-				info?.name === "changePassword" || countsCodes(info?.name)
+				info?.name === "changePassword" ||
+				info?.name === "oauthLinkStart" ||
+				countsCodes(info?.name)
 					? accountAttemptsProblem(String(info?.name), value)
 					: attemptsProblem(value, scopeOfRepository(repository)?.context);
 			if (problem !== undefined) invalid(key, problem);
@@ -867,6 +913,9 @@ function checkGenericUseCase(
 					}
 				}
 			}
+		}
+		if (key === "excerpts" && typeof value !== "boolean") {
+			invalid(key, '"excerpts" must be true or false.');
 		}
 		if (key === "maxLimit") {
 			if (!Number.isInteger(value) || (value as number) < 1) {
@@ -992,7 +1041,10 @@ function checkGenericUseCase(
 				}
 			}
 		}
-		if (key === "filter" && info?.name === "list") {
+		if (
+			key === "filter" &&
+			(info?.name === "list" || info?.name === "export")
+		) {
 			checkListFilter(value, {
 				repository,
 				entity,
@@ -1002,7 +1054,10 @@ function checkGenericUseCase(
 				invalid: (message) => invalid(key, message),
 			});
 		}
-		if (key === "search" && info?.name === "list") {
+		if (
+			key === "search" &&
+			(info?.name === "list" || info?.name === "export")
+		) {
 			checkListSearch(value, {
 				repository,
 				entity,
@@ -1030,7 +1085,7 @@ function checkGenericUseCase(
 					'"orderBy" must be a list of { "key": a key of the entity, "direction"?: "asc" | "desc" }.',
 				);
 			} else if (entity?.kind === "entity") {
-				const sensitive = sensitiveKeysOf(entity, scope);
+				const sensitive = sensitiveOrderKeysOf(entity, scope);
 				for (const { key: name } of value) {
 					if (sensitive.has(name)) invalid(key, sensitiveOrder(name));
 				}
@@ -1274,10 +1329,12 @@ export function checkUseCase(
 		"description",
 		"tags",
 		"deprecated",
+		"presentation",
 		"route",
 		"access",
 		"idempotent",
 		"limits",
+		"live",
 		"versioned",
 		"input",
 		"response",
@@ -1367,6 +1424,13 @@ export function checkUseCase(
 				scope,
 			),
 		},
+		issues,
+	);
+	checkLive(
+		spec,
+		path,
+		scope,
+		inputFields ? { input: inputFields } : {},
 		issues,
 	);
 	checkVersioned(spec, path, inputFields, issues);
@@ -2015,6 +2079,10 @@ function checkList(
 					fail("unknown_action", `"${action}" is not a read action.`, "find");
 				} else repository(repo, action, "find");
 				checkArgs(step.args);
+				if (action === "search") {
+					const wrong = searchArgsProblem(step.args);
+					if (wrong) fail("invalid_args", wrong, "args");
+				}
 				if (step.include !== undefined) {
 					checkInclude(step, {
 						dependencies: ctx.dependencies,
@@ -2059,7 +2127,8 @@ function checkList(
 							: undefined;
 					const entityKeys =
 						entity?.kind === "entity" ? entityKeysOf(entity) : undefined;
-					if (step.args.length > 1) {
+					const at = queryAt(action);
+					if (step.args.length > at + 1) {
 						issues.push(
 							issue(
 								[...here, "args"],
@@ -2067,20 +2136,20 @@ function checkList(
 								`"${action}" takes at most one query argument, got ${step.args.length}.`,
 							),
 						);
-					} else if (step.args.length === 1) {
-						const query = step.args[0];
+					} else if (step.args.length === at + 1) {
+						const query = step.args[at];
 						if (!isRef(query)) {
 							if (!isObject(query)) {
 								issues.push(
 									issue(
-										[...here, "args", 0],
+										[...here, "args", at],
 										"invalid_args",
 										`"${action}" expects a query object (options: ${queryOptions.join(", ")}).`,
 									),
 								);
 							} else {
 								for (const [key, val] of Object.entries(query)) {
-									const optionPath = [...here, "args", 0, key];
+									const optionPath = [...here, "args", at, key];
 									if (!queryOptions.includes(key)) {
 										if (entityKeys?.includes(key)) {
 											// Direct object: Levenshtein distance in `issue()` would not match a field name to "where".
@@ -2153,7 +2222,11 @@ function checkList(
 												),
 											);
 										}
-									} else if (key === "withDeleted" || key === "withExpired") {
+									} else if (
+										key === "withDeleted" ||
+										key === "withExpired" ||
+										key === "excerpts"
+									) {
 										if (typeof val !== "boolean") {
 											issues.push(
 												issue(
@@ -2204,7 +2277,7 @@ function checkList(
 												}
 												if (
 													entity?.kind === "entity" &&
-													sensitiveKeysOf(entity, scope).has(order.key)
+													sensitiveOrderKeysOf(entity, scope).has(order.key)
 												) {
 													issues.push(
 														issue(

@@ -13,6 +13,8 @@ import {
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "../index";
+import { auditEntriesOf } from "../std/audit";
+import type { TransferStorage } from "../std/use-cases/transfer";
 import type { ContractRunner } from "./provider-contract";
 import { useCasePluginContract } from "./use-case-plugin-contract";
 
@@ -92,6 +94,26 @@ const factored = (options: object = {}) => ({
 	],
 	missing: () => plains(),
 });
+class Identity extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.identity] },
+) {}
+const identities = repositoryOf({
+	entity: Identity,
+	actions: ["findByIdentity", "create", "delete"],
+	provider: inMemoryProvider(),
+});
+const oauth = {
+	provider: {
+		issuer: "https://login.example",
+		clientId: "contract",
+		redirectUri: "https://app.example/back",
+	},
+	token,
+};
+
+const Files = serviceOf<TransferStorage>("files");
+
 const byCaller = { owner: { key: "id", context: "userId" } };
 
 const ALL = [
@@ -107,6 +129,19 @@ const posts = () =>
 		entity: Post,
 		actions: [...ALL],
 		deletion: "soft",
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
+const filed = () =>
+	repositoryOf({
+		entity: Post,
+		actions: ["create", "findById", "findCursor"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
+const searched = () =>
+	repositoryOf({
+		entity: Post,
+		actions: ["search"],
+		indexes: { words: { where: [], search: ["title"] } },
 		provider: inMemoryProvider(),
 	}) as unknown as AnyRepository;
 const members = () =>
@@ -134,6 +169,12 @@ const readers = () =>
 	repositoryOf({
 		entity: Reader,
 		actions: ["findByEmail"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
+const visitors = () =>
+	repositoryOf({
+		entity: Reader,
+		actions: ["findById"],
 		provider: inMemoryProvider(),
 	}) as unknown as AnyRepository;
 class Link extends entityOf(
@@ -266,6 +307,21 @@ const settings: Record<
 	create: { target: posts, options: [{}, { name: "AddPost" }] },
 	get: { target: posts, options: [{}, { name: "ReadPost" }] },
 	list: { target: posts },
+	search: { target: searched, options: [{ excerpts: true }] },
+	export: {
+		target: filed,
+		options: [{ columns: ["title"] }, { columns: ["title"], format: "jsonl" }],
+	},
+	exportRun: { target: filed, options: [{ storage: Files }] },
+	import: { target: filed, options: [{ columns: ["title"] }] },
+	importRun: {
+		target: filed,
+		options: [{ columns: ["title"], storage: Files }],
+	},
+	transferStatus: {
+		target: filed,
+		options: [{ storage: Files, requester: { context: "userId" } }],
+	},
 	update: { target: posts },
 	delete: { target: posts },
 	restore: { target: posts },
@@ -302,6 +358,13 @@ const settings: Record<
 		options: [{ links: Links, mail: Mail, url: "https://app.example/enter" }],
 	},
 	emailLinkFinish: { target: readers, options: [{ links: Links, token }] },
+	oauthStart: { target: visitors, options: [oauth] },
+	oauthCallback: { target: visitors, options: [{ ...oauth, identities }] },
+	oauthLinkStart: { target: visitors, options: [{ ...oauth, ...byCaller }] },
+	oauthLink: {
+		target: visitors,
+		options: [{ ...oauth, ...byCaller, identities }],
+	},
 	passwordResetStart: {
 		target: holders,
 		options: [
@@ -389,6 +452,14 @@ const settings: Record<
 	teamJoin: { target: spaces, options: [inTeam] },
 	teamRole: { target: spaces, options: [inTeam] },
 	teamRemove: { target: spaces, options: [inTeam] },
+	auditOf: {
+		target: () => auditEntriesOf(),
+		options: [{ entity: Plain, access: { scopes: ["audit:read"] } }],
+	},
+	auditLog: {
+		target: () => auditEntriesOf(),
+		options: [{ access: { scopes: ["audit:read"] } }],
+	},
 };
 
 /** A use case of a team is made for the one repository its team names. */

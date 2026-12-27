@@ -14,10 +14,12 @@ import {
 	type CheckedSpec,
 	COLLECTION_KEYS,
 	type CodegenOptions,
+	checkFormulaLock,
 	checkSpec,
 	confinePath,
 	discoverCatalog,
 	type EventPolicyCatalogEntry,
+	lockFileOf,
 	mergeCatalogs,
 	type ProviderCatalogEntry,
 	projectBoundaryIssues,
@@ -52,6 +54,8 @@ export interface Project {
 	readonly policies?: readonly EventPolicyCatalogEntry[];
 	/** Service builders `services.<name>.use` may name (none is built in). */
 	readonly services?: readonly ServiceCatalogEntry[];
+	/** Formulas of packages an entity may list (those of `@afora/core` are built in). */
+	readonly formulas?: CodegenOptions["formulas"];
 	/** Whether the `"afora"` fields of the packages of the project are read, on each call (unless `false`). */
 	readonly discover?: boolean;
 	/** The contracts this server compiled and did not write yet. */
@@ -88,6 +92,7 @@ export async function catalogsOf(project: Project): Promise<ProjectCatalogs> {
 		...(project.stages ? { stages: project.stages } : {}),
 		...(project.policies ? { policies: project.policies } : {}),
 		...(project.services ? { services: project.services } : {}),
+		...(project.formulas ? { formulas: project.formulas } : {}),
 	};
 	if (project.discover === false)
 		return { options: given, issues: [], replaced: [] };
@@ -112,6 +117,7 @@ export async function openProject(
 	policies?: readonly EventPolicyCatalogEntry[],
 	services?: readonly ServiceCatalogEntry[],
 	discover = true,
+	formulas?: CodegenOptions["formulas"],
 ): Promise<Project> {
 	let root: string;
 	try {
@@ -128,6 +134,7 @@ export async function openProject(
 		...(stages ? { stages } : {}),
 		...(policies ? { policies } : {}),
 		...(services ? { services } : {}),
+		...(formulas ? { formulas } : {}),
 	};
 }
 
@@ -491,16 +498,53 @@ async function extendedOf(
 }
 
 /**
+ * What `afora check` finds between the formulas `spec` applies and the lock
+ * beside `file`: a lock that leads out of the project is not read.
+ */
+async function lockedIn(
+	project: Project,
+	spec: unknown,
+	extended: Readonly<Record<string, ResolvedSpec>>,
+	file: SpecFile,
+	options: CodegenOptions,
+): Promise<ReturnType<typeof checkFormulaLock>> {
+	const lock = lockFileOf(file.absolute);
+	const shown = relative(project.root, lock);
+	const confined = await confinePath(project.root, shown);
+	if (!confined.ok) {
+		return {
+			issues: [
+				{
+					path: [],
+					code: "invalid_lock",
+					message: `${shown} is ${confined.reason}.`,
+				},
+			],
+			warnings: [],
+		};
+	}
+	const found = checkFormulaLock(lock, spec, extended, options, "afora");
+	const told = (issue: SpecIssue): SpecIssue => ({
+		...issue,
+		message: issue.message.split(`${project.root}${sep}`).join(""),
+	});
+	return { issues: found.issues.map(told), warnings: found.warnings };
+}
+
+/**
  * Validates `spec` as the project's spec `file` (the root afora.json by
  * default), resolving what it extends from the directory of that file. What
  * it leaves out is derived first: the issues, warnings and notes are on `spec`
  * as given, which is what a tool writes, and the complete one comes back as
- * `complete`, which is what a tool reads the project from.
+ * `complete`, which is what a tool reads the project from. A formula that is
+ * not the one the lock accepted is an issue, as for `afora check`, except
+ * with `lock: false`, for a tool that only reads what the spec says.
  */
 export async function validateInProject(
 	project: Project,
 	spec: unknown,
 	file: SpecFile = rootSpecFile(project),
+	{ lock = true }: { readonly lock?: boolean } = {},
 ): Promise<{
 	issues: SpecIssue[];
 	/** What `specWarnings` finds: advice, which never makes the spec invalid. */
@@ -531,9 +575,13 @@ export async function validateInProject(
 	// validateSpec nor the declarations missing for it.
 	const failed = leaves || loaded.issues.length > 0;
 	const checked = checkSpec(spec, loaded.extended, catalogs.options);
+	const locked = lock
+		? await lockedIn(project, spec, loaded.extended, file, catalogs.options)
+		: { issues: [], warnings: [] };
 	const issues = [
 		...boundary,
 		...catalogs.issues,
+		...locked.issues,
 		...checked.issues.filter(
 			(issue) =>
 				!failed ||
@@ -547,7 +595,7 @@ export async function validateInProject(
 		extended: checked.extended,
 		complete: checked.spec,
 		derived: checked.derived,
-		warnings: checked.warnings,
+		warnings: [...checked.warnings, ...locked.warnings],
 		notes: checked.notes,
 		issues: [
 			...issues,

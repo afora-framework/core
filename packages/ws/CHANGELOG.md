@@ -1,5 +1,16 @@
 # Changelog
 
+## 27.2.0-beta.6 — 2026-12-27
+
+- `redisHub({ client })`, in the entry `@afora/ws/redis` (experimental): a hub that reaches the sockets of every process, over the publish and subscribe of Redis, with the client given by the application (#673).
+- `hubContract`, in the entry `@afora/ws/testing` (experimental): the test kit of a `WsHub`, passed by `wsHub()`, `redisHub()` and the recipes of the README for Bun's `server.publish` and a Durable Object (#673).
+- `sse(options, hooks?)` (experimental): a stage before a sink that serves HTTP, which adds a stream of server-sent events with those of the hub (#674).
+- Live queries (experimental): the option `live` of `sse` and `websocket`, and `eventStreamLink` and `webSocketLink`, in the entry `@afora/ws/client`, for the option `live` of `clientOf` (#369).
+- `roomsOf({ name, hub, rooms })` (experimental): rooms whose members know of each other, in every process of the hub, for the hook `rooms` of `websocket`; and `alive()` of a session, which an object of your own typed as a `WsSession`, such as a test double, needs too (#672).
+- A stage with `live` refuses, when it is built, a live query whose input a record declared later made sensitive (#369).
+- An event that comes from an outbox has the id of its delivery in the push, `eventId` (#674).
+- `authorize` of a session is given its principal, as a third argument (#674).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.4. See the [root CHANGELOG](../../CHANGELOG.md).

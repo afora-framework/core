@@ -583,7 +583,29 @@ const Duration = (description: string) =>
 const Queues = Type.Record(
 	Type.String({ pattern: "^.+$" }),
 	Type.Object(
-		{ concurrency: Type.Optional(Type.Integer({ minimum: 1 })) },
+		{
+			concurrency: Type.Optional(Type.Integer({ minimum: 1 })),
+			backend: Type.Optional(
+				Type.Union(
+					[
+						ImportRef,
+						Type.Object(
+							{
+								use: Type.String(),
+								options: Type.Optional(
+									Type.Record(Type.String(), Type.Unknown()),
+								),
+							},
+							{ additionalProperties: false },
+						),
+					],
+					{
+						description:
+							'What holds its jobs; the database without one. { "use": "sqs", "options": { "url" } } of @afora/sqs. It owns the attempts: its jobs take no maxAttempts, lease or backoff.',
+					},
+				),
+			),
+		},
 		{ additionalProperties: false },
 	),
 	{
@@ -749,6 +771,27 @@ const Subscriptions = Type.Record(
 	},
 );
 
+const Audit = Type.Object(
+	{
+		provider: Type.Optional(Type.String()),
+		retention: Type.Optional(
+			Duration("1 day to 100 years; kept for good without it."),
+		),
+		tenant: Type.Optional(
+			Type.String({
+				pattern: KEY,
+				description:
+					"The context key of the scope of the audited repositories.",
+			}),
+		),
+	},
+	{
+		additionalProperties: false,
+		description:
+			'Where the entries of repositories with "audit": true are kept: gives the repository AuditEntries, which auditOf and auditLog read. Experimental; docs/audit.md.',
+	},
+);
+
 const Idempotency = Type.Object(
 	{
 		provider: Type.Optional(Type.String()),
@@ -808,6 +851,29 @@ const EntityExpires = Type.Union(
 	},
 );
 
+const FormulaHooks = (when: string, note: string) =>
+	Type.Record(
+		Type.String(),
+		Type.Union([
+			Type.String({ pattern: NAME }),
+			Type.Object(
+				{
+					use: Type.Optional(Type.String({ pattern: NAME })),
+					import: Type.Optional(Type.String({ pattern: IMPORT })),
+					sensitive: Type.Optional(
+						Type.Record(Type.String(), Type.String(), {
+							description: "Sensitive key it is given -> why.",
+						}),
+					),
+				},
+				{ additionalProperties: false },
+			),
+		]),
+		{
+			description: `Use case of the formula -> what runs ${when} it (${note}): a declared use case, or an imported function.`,
+		},
+	);
+
 const FormulaEntry = Type.Union([
 	Type.String({ minLength: 1 }),
 	Type.Object(
@@ -815,6 +881,37 @@ const FormulaEntry = Type.Union([
 			use: Type.String({ minLength: 1 }),
 			without: Type.Optional(
 				StringList("The parts of the formula to leave out."),
+			),
+			replace: Type.Optional(
+				Type.Record(
+					Type.String(),
+					Type.Object(
+						{
+							import: Type.String({ pattern: IMPORT }),
+							access: Type.Optional(
+								Type.Unsafe<object>({
+									type: "object",
+									description:
+										"Who may call it, when not who may call the part.",
+								}),
+							),
+							differs: Type.Optional(
+								StringList(
+									"errors, idempotent, limits, owner, scope or options.",
+								),
+							),
+						},
+						{ additionalProperties: false },
+					),
+					{
+						description:
+							'Use case of the formula -> the class in its place: { "publish": { "import": "./publish.ts#MyPublish" } }.',
+					},
+				),
+			),
+			before: Type.Optional(FormulaHooks("before", "a throw stops it")),
+			after: Type.Optional(
+				FormulaHooks("after", "in its transaction, a throw undoes it"),
 			),
 		},
 		{
@@ -825,12 +922,57 @@ const FormulaEntry = Type.Union([
 	),
 ]);
 
+/** `$defs.Presentation`: `validateSpec` checks what is in it. */
+const Text = Type.Unknown();
+const Keys = Type.Array(Type.String());
+const presentationDefinition = Type.Object(
+	{
+		label: Type.Optional(Text),
+		title: Type.Optional(Text),
+		columns: Type.Optional(Keys),
+		search: Type.Optional(Keys),
+		filters: Type.Optional(Keys),
+		order: Type.Optional(Keys),
+		fields: Type.Optional(
+			Type.Record(
+				Type.String(),
+				Type.Object(
+					{ label: Type.Optional(Text), values: Type.Optional(Text) },
+					{ additionalProperties: false },
+				),
+			),
+		),
+	},
+	{
+		additionalProperties: false,
+		description:
+			'For interfaces only, plain text. A text, or one by language; title: "Order #{number}". Experimental.',
+	},
+);
+
+const Presentation = Type.Optional(Type.Ref("#/$defs/Presentation"));
+
+const BlueprintDeclaration = Type.Object(
+	{ fields: FieldsOf, presentation: Presentation },
+	{ additionalProperties: false },
+);
+
 const RecordDeclaration = Type.Object(
 	{
 		fields: Fields,
 		sensitive: Type.Optional(
 			StringList(
 				"Keys always masked by toJSON(); `password` properties already are.",
+			),
+		),
+		encrypted: Type.Optional(
+			StringList(
+				"Entities only: keys stored encrypted (AFORA_ENCRYPTION_KEYS), masked as sensitive; never unique, matched, ordered by, indexed or incremented. Experimental.",
+			),
+		),
+		acceptPlain: Type.Optional(
+			StringList(
+				"Entities only: those of encrypted still stored in clear, until app.migrate. Experimental.",
 			),
 		),
 		unique: Type.Optional(
@@ -849,13 +991,13 @@ const RecordDeclaration = Type.Object(
 		),
 		plugins: Type.Optional(
 			StringList(
-				"Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, verifiable (emailVerifiedAt), session, emailLink, accountLink, secondFactor, apiKey, teamMember, teamInvitation.",
+				"Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, verifiable (emailVerifiedAt), session, emailLink, accountLink, secondFactor, apiKey, teamMember, teamInvitation; or one a formula of a package brings.",
 			),
 		),
 		formulas: Type.Optional(
 			Type.Array(FormulaEntry, {
 				description:
-					'Entities only: behaviors, each a record plugin with its use cases, routes and indexes: ["publishable"]. The "resources" of a command serve them. Experimental.',
+					'Entities only: behaviors, each a record plugin with its use cases, routes and indexes: ["publishable"]. The "resources" of a command serve them. Standard ones, or those of a package. Experimental.',
 			}),
 		),
 		events: Type.Optional(EntityEvents),
@@ -899,6 +1041,7 @@ const RecordDeclaration = Type.Object(
 				"Entities only: the names the entity had before; app.migrate moves their rows and start({ lock }) accepts the rename.",
 			),
 		),
+		presentation: Presentation,
 		implementation: Type.Optional(
 			Type.Object(
 				{ import: ImportRef.properties.import },
@@ -925,7 +1068,7 @@ const RepositoryDeclaration = Type.Object(
 		actions: Type.Optional(
 			Type.Array(Type.String(), {
 				description:
-					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), patchMany, incrementMany and deleteMany (every row that matches, up to a limit), count, aggregate (counts and sums by group).",
+					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), patchMany, incrementMany and deleteMany (every row that matches, up to a limit), count, aggregate (counts and sums by group), search (the words of an index with search).",
 			}),
 		),
 		provider: Type.Optional(ProviderOrKey),
@@ -952,6 +1095,12 @@ const RepositoryDeclaration = Type.Object(
 						),
 						startsWith: Type.Optional(
 							Type.String({ description: "Or a key of text." }),
+						),
+						search: Type.Optional(
+							StringList("Alone: the keys of full-text search."),
+						),
+						language: Type.Optional(
+							Type.String({ description: 'That of search: "english".' }),
 						),
 					},
 					{ additionalProperties: false },
@@ -1013,6 +1162,13 @@ const RepositoryDeclaration = Type.Object(
 						"Keeps tenants apart: reads, writes and unique keys stay in the tenant the context gives. A use case depending on it declares the context key.",
 				},
 			),
+		),
+		audit: Type.Optional(
+			Type.Boolean({
+				default: false,
+				description:
+					"Each write leaves an entry in the audit log: who, what, when, the values before and after, none sensitive. Needs the top-level audit.",
+			}),
 		),
 	},
 	{ additionalProperties: false },
@@ -1833,11 +1989,20 @@ const UseCaseLimits = Type.Array(
 	{ minItems: 1, description: "Calls past max in the window get a 429." },
 );
 
+const UseCaseLive = Type.Object(
+	{ topics: Type.Array(Type.String(), { minItems: 1 }) },
+	{
+		additionalProperties: false,
+		description:
+			'Of a read: topics that change its answer, "orders/{input.id}"; a list or get derives them.',
+	},
+);
+
 const GenericUseCaseDeclaration = Type.Object(
 	{
 		generic: Type.String({
 			description:
-				"A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, loginVerify, totpStart, totpConfirm, totpStop, totpRecovery, emailLinkStart, emailLinkSend, emailLinkFinish, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove; health or ready (GET /health, /ready).",
+				"A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, loginVerify, totpStart, totpConfirm, totpStop, totpRecovery, emailLinkStart, emailLinkSend, emailLinkFinish, oauthStart, oauthCallback, oauthLinkStart, oauthLink, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole, teamRemove, auditOf, auditLog, export, exportRun, import, importRun or transferStatus; health or ready (GET /health, /ready); or one a formula of a package brings.",
 		}),
 		repository: Type.Optional(
 			Type.String({
@@ -1849,7 +2014,7 @@ const GenericUseCaseDeclaration = Type.Object(
 		options: Type.Optional(
 			Type.Record(Type.String({ pattern: KEY }), Type.Unknown(), {
 				description:
-					'"errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create, register and update: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "filter" (list: optional input keys, or { "key", "range": true }: "<key>.gt", ".gte", ".lt", ".lte"), "search" (list: keys of the text of the repository, searched by the optional input "q"), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate), for changePassword and passwordResetFinish (with findMany and delete: they end every session of the account); "device" for login and emailLinkFinish ({ "label"?: "context.<key>", "address"?: "context.<key>" }, kept in the session with the plugin "sessionDevice"); sessionList, sessionRevoke and sessionRevokeAll need "owner": { "key": "subject", "context" }; "factors" for login, emailLinkFinish, loginVerify and totp* (the name of a repository of a versioned entity with the plugin "secondFactor": login then answers a challenge to an account with a second factor on; docs/auth.md); "attempts" for login, emailLinkStart, passwordResetStart, emailVerifyStart, changeEmail and an emailVerifyFinish of codes ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); "verified": true for login (403 until the email is proven) and "verify" for register ({ "job", "expiresIn"? }); those of emailLink*, passwordReset*, emailVerify*, changeEmail and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
+					'"errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create, register and update: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "filter" (list: optional input keys, or { "key", "range": true }: "<key>.gt", ".gte", ".lt", ".lte"), "search" (list: keys of the text of the repository, searched by the optional input "q"), "orderBy", "maxLimit" (list: the largest limit, 100 by default), "columns", "storage" and "job" for export, import and transferStatus (docs/std-use-cases.md), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate), for changePassword and passwordResetFinish (with findMany and delete: they end every session of the account); "device" for login and emailLinkFinish ({ "label"?: "context.<key>", "address"?: "context.<key>" }, kept in the session with the plugin "sessionDevice"); sessionList, sessionRevoke and sessionRevokeAll need "owner": { "key": "subject", "context" }; "factors" for login, emailLinkFinish, oauthCallback, loginVerify and totp* (the name of a repository of a versioned entity with the plugin "secondFactor": login then answers a challenge to an account with a second factor on; docs/auth.md); "attempts" for login, emailLinkStart, passwordResetStart, emailVerifyStart, changeEmail and an emailVerifyFinish of codes ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); "verified": true for login (403 until the email is proven) and "verify" for register ({ "job", "expiresIn"? }); those of emailLink*, oauth*, passwordReset*, emailVerify*, changeEmail and apiKey* (apiKeyCreate: "scopes", "prefix", "maxLife") are in docs/auth.md, those of teamInvit* in docs/teams.md; "team" for team* and apiKeyCreate (a key of "teams"); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
 			}),
 		),
 		description: Type.Optional(Type.String()),
@@ -1859,6 +2024,8 @@ const GenericUseCaseDeclaration = Type.Object(
 		access: Type.Optional(UseCaseAccess),
 		idempotent: Type.Optional(UseCaseIdempotent),
 		limits: Type.Optional(UseCaseLimits),
+		live: Type.Optional(UseCaseLive),
+		presentation: Presentation,
 	},
 	{
 		additionalProperties: false,
@@ -1876,6 +2043,8 @@ const WrittenUseCaseDeclaration = Type.Object(
 		access: Type.Optional(UseCaseAccess),
 		idempotent: Type.Optional(UseCaseIdempotent),
 		limits: Type.Optional(UseCaseLimits),
+		live: Type.Optional(UseCaseLive),
+		presentation: Presentation,
 		versioned: Type.Optional(
 			Type.Boolean({
 				default: false,
@@ -2014,8 +2183,45 @@ const StageOptions = Type.Record(Type.String(), Type.Unknown(), {
 	description: "JSON options of the stage factory.",
 });
 
+/** The options of the `messages` sink; `validateSpec` checks what they mean. */
+const MessagesOptions = Type.Object(
+	{
+		queue: Type.String({ description: "A queue with a backend, and no jobs." }),
+		operation: Type.String({
+			description: 'What each message runs: "Orders.receive".',
+		}),
+		input: Type.Optional(
+			Type.Union([ImportRef, Type.Record(Type.String(), Type.Unknown())], {
+				description:
+					'Input keys: "$message.order.id" or a constant; or the function that makes the input. Without it, the message is the input.',
+			}),
+		),
+		context: Type.Optional(
+			Type.Record(Type.String(), Type.Unknown(), {
+				description: "Context keys, as in input.",
+			}),
+		),
+		principal: Type.Optional(
+			Type.Record(Type.String(), Type.Unknown(), {
+				description:
+					'Who the messages run as, required by an access: { "subject", "scopes"? }.',
+			}),
+		),
+	},
+	{ additionalProperties: false },
+);
+
 const PipeEntry = Type.Union(
 	[
+		Type.Object(
+			{
+				sink: Type.Literal("messages", {
+					description: "Runs the messages another system puts in a queue.",
+				}),
+				options: MessagesOptions,
+			},
+			{ additionalProperties: false },
+		),
 		Type.Object(
 			{
 				transform: Type.String({
@@ -2120,6 +2326,7 @@ export const specSchema = Type.Object(
 		publishers: Type.Optional(Publishers),
 		delivery: Type.Optional(Delivery),
 		idempotency: Type.Optional(Idempotency),
+		audit: Type.Optional(Audit),
 		queues: Type.Optional(Queues),
 		jobs: Type.Optional(Jobs),
 		schedules: Type.Optional(Schedules),
@@ -2131,10 +2338,7 @@ export const specSchema = Type.Object(
 			Names(Property, "Custom properties, by PascalCase name."),
 		),
 		blueprints: Type.Optional(
-			Names(
-				Type.Object({ fields: Fields }, { additionalProperties: false }),
-				"Object shapes without identity, by name.",
-			),
+			Names(BlueprintDeclaration, "Object shapes without identity, by name."),
 		),
 		records: Type.Optional(
 			Names(RecordDeclaration, "Value objects (records), by name."),
@@ -2181,6 +2385,7 @@ export const specSchema = Type.Object(
 			StepExpression: stepExpressionDefinition,
 			StepCatch: stepCatchDefinition,
 			StepRetry: stepRetryDefinition,
+			Presentation: presentationDefinition,
 		},
 	},
 );
@@ -2188,7 +2393,7 @@ export const specSchema = Type.Object(
 /** The schema of one declaration, by kind (as `afora_spec_upsert` takes it). */
 export const declarationSchemas = {
 	property: Property,
-	blueprint: Type.Object({ fields: Fields }, { additionalProperties: false }),
+	blueprint: BlueprintDeclaration,
 	record: RecordDeclaration,
 	entity: RecordDeclaration,
 	view: View,

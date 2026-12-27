@@ -16,9 +16,11 @@ import type {
 	WithFormulas,
 } from "../../formula/types/formula.interface";
 import type { ParseResult } from "../../parse/types/parse.interface";
+import type { EntityPresentation } from "../../presentation/types/presentation.interface";
 import type { PropertyClass } from "../../property/property";
 import type {
 	AnyRecordPlugin,
+	ContextPluginKey,
 	IRecordPluginCatalog,
 	PluginDerivedKey,
 	PluginMembers,
@@ -143,6 +145,7 @@ export type EntityOptions<
 > = RecordOptions<Properties, Change, Unique, Plugins, Context, Sensitive> &
 	EntityEvents &
 	EntityStorageOptions<RecordKey<Properties>, Expires> &
+	EntityEncryptionOptions &
 	EntityIdOptions;
 
 /** The formulas of an entity. */
@@ -182,6 +185,14 @@ export interface EntityStorageOptions<
 		| undefined,
 > {
 	/**
+	 * How it is shown: data for interfaces only, checked against its keys. It
+	 * opens no access and hides nothing; `presentationOf` gives it with its
+	 * defaults.
+	 *
+	 * @experimental
+	 */
+	readonly presentation?: EntityPresentation;
+	/**
 	 * Adds a `version` identity key (1 when created) that the `update` of its
 	 * repository checks and increments, throwing `RepositoryConcurrencyConflict`
 	 * when the stored one differs: optimistic concurrency.
@@ -212,6 +223,31 @@ export interface EntityStorageOptions<
 	 * accepts the rename.
 	 */
 	readonly previousNames?: readonly string[];
+}
+
+/** What of an entity is stored encrypted. */
+interface EntityEncryptionOptions<
+	Encrypted extends readonly string[] = readonly string[],
+> {
+	/**
+	 * The keys whose values are encrypted before they reach the store, by the
+	 * `cipher` of the runtime, and opened when read; those of its plugins too.
+	 * They are `sensitive` as well. The store cannot read them, so they take
+	 * no `where`, order, index or increment. Needs `name`, which the values are
+	 * bound to.
+	 *
+	 * @experimental
+	 */
+	readonly encrypted?: Encrypted;
+	/**
+	 * Those of `encrypted` that may still be stored in clear, while a table is
+	 * moved: they are read as they are, and written encrypted. Without it a
+	 * value in clear is refused. Take it out once
+	 * `app.migrate({ mode: "apply" })` has rewritten the rows.
+	 *
+	 * @experimental
+	 */
+	readonly acceptPlain?: readonly NoInfer<Encrypted[number]>[];
 }
 
 /** A step of `upgrade`: the stored data of a version, as the next one. */
@@ -264,6 +300,17 @@ export interface EntityStorageSettings {
 	readonly schemaVersion: number;
 	readonly upgrade: EntityUpgrades;
 	readonly previousNames: readonly string[];
+	/** Whether a formula of the entity dropped keys that stored rows may have. */
+	readonly drops?: true;
+	/** The `upgrade` of each of its formulas that has one, in the order it lists them. */
+	readonly formulaUpgrades?: readonly ((
+		row: Readonly<Record<string, unknown>>,
+	) => Readonly<Record<string, unknown>>)[];
+	/** The keys stored encrypted, absent when there are none. @experimental */
+	readonly encryption?: {
+		readonly keys: ReadonlySet<string>;
+		readonly acceptPlain: ReadonlySet<string>;
+	};
 }
 
 /**
@@ -406,11 +453,14 @@ export type EntityConstructorWithId<
 /**
  * What `entityBuilderOf` returns: `entityOf`, declaring entities with the
  * identity it was given, whose `options.plugins` picks from `Context`.
+ * `PluginKey` is the keys of those plugins, for `encrypted`: written out, it
+ * spares the type check of every entity from reading them all.
  */
 export type EntityBuilder<
 	Identity extends IEntityIdentity,
 	Context = Record<never, never>,
 	Formulas = Record<never, never>,
+	PluginKey extends string = ContextPluginKey<Context>,
 > = <
 	Properties extends IBlueprintCollection &
 		Partial<Record<EntityIdentityKey, never>>,
@@ -425,6 +475,7 @@ export type EntityBuilder<
 	const Id extends IdStrategy | undefined = undefined,
 	Derived extends RecordKey<Properties> = never,
 	const Applied extends readonly FormulaEntry[] = [],
+	const Encrypted extends readonly (RecordKey<Properties> | PluginKey)[] = [],
 >(
 	blueprint: IBlueprint<Properties, boolean>,
 	options?: EntityOptions<
@@ -442,7 +493,8 @@ export type EntityBuilder<
 		EntityFormulasOption<
 			Applied,
 			EntityFormulaContext<Formulas, NoInfer<Properties>>
-		>,
+		> &
+		EntityEncryptionOptions<Encrypted>,
 ) => WithFormulas<Applied> &
 	([Id] extends [IdStrategy]
 		? EntityConstructorWithId<
@@ -458,6 +510,7 @@ export type EntityBuilder<
 				)[],
 				PluginMembers<WithFormulaPlugins<Plugins, Applied>>,
 				| Sensitive[number]
+				| Encrypted[number]
 				| PluginSensitiveKey<WithFormulaPlugins<Plugins, Applied>>,
 				Id,
 				DerivedInput<
@@ -486,6 +539,7 @@ export type EntityBuilder<
 				)[],
 				PluginMembers<WithFormulaPlugins<Plugins, Applied>>,
 				| Sensitive[number]
+				| Encrypted[number]
 				| PluginSensitiveKey<WithFormulaPlugins<Plugins, Applied>>,
 				Derived | PluginDerivedKey<WithFormulaPlugins<Plugins, Applied>>
 			>);

@@ -21,9 +21,11 @@ import {
 	TenantMismatch,
 } from "../index";
 import { aggregateCases } from "./aggregate-contract";
+import { encryptionCases } from "./encryption-contract";
 import { manyCases } from "./many-contract";
 import { patchCases } from "./patch-contract";
 import { choiceCases, rangeCases } from "./query-contract";
+import { searchCases } from "./search-contract";
 import { textCases } from "./text-contract";
 
 /** The parts of a test runner the kit uses; `bun:test`, vitest and jest fit. */
@@ -138,6 +140,16 @@ export interface ProviderContractOptions {
 	 * whether the provider has a `journal`.
 	 */
 	readonly journal?: boolean;
+	/**
+	 * Run the cases of `encrypted` keys, through repositories and
+	 * `app.migrate`: what is stored is never in clear, a key is replaced, a
+	 * table in clear is encrypted. Their entity is named `Accounts`, with the
+	 * keys of the other cases, `name` being the encrypted one.
+	 *
+	 * @default true
+	 * @experimental
+	 */
+	readonly encryption?: boolean;
 }
 
 type GatedCapability =
@@ -1143,6 +1155,7 @@ export function providerContract(
 			choiceCases(kit);
 			textCases(kit);
 			aggregateCases(kit);
+			searchCases(kit);
 		});
 
 		const withTransactions = async () => {
@@ -1920,6 +1933,19 @@ export function providerContract(
 				has: (provider, capability) =>
 					(options[capability] ?? provider.capabilities?.[capability]) === true,
 				uniqueKeys: options.patchUniqueKeys !== false,
+			});
+		});
+
+		describe("encrypted keys", () => {
+			encryptionCases({
+				expect,
+				it: (name, body) =>
+					it(name, async () => {
+						if (options.encryption !== false) await body();
+					}),
+				makeProvider,
+				row: evolvedRow,
+				failure,
 			});
 		});
 

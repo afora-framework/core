@@ -1,4 +1,6 @@
 import {
+	aroundInSpec,
+	aroundUseCases,
 	catalog,
 	type IdWireType,
 	idWireTypeOf,
@@ -7,14 +9,33 @@ import {
 	useCaseIdsOf,
 } from "@afora/codegen";
 import { deriveViewOf } from "./derive-view";
+import { encryptedViewOf } from "./encrypted-view";
+import {
+	type MessagesView,
+	messagesCallerOf,
+	messagesViewOf,
+} from "./messages-view";
 import { payloadsViewOf } from "./payloads-view";
 import { sequencesViewOf } from "./sequence-view";
+import {
+	type LiveView,
+	liveViewOf,
+	type StreamView,
+	streamsViewOf,
+} from "./streams-view";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** What a use case says of itself, whatever it was read from. */
+interface AroundFacts {
+	/** What takes its place in a formula, or runs around it, a line for each. */
+	readonly around: readonly string[];
+	/** What it lets through that the use case of the formula it replaces would not, or may. */
+	readonly wider: readonly string[];
+}
+
 interface UseCaseFacts {
 	readonly description?: string;
 	/** `steps`, `code` (a hand-written execute) or `standard:<name>`. */
@@ -23,6 +44,7 @@ interface UseCaseFacts {
 	readonly access?: Json;
 	readonly idempotent?: true;
 	readonly limits?: readonly unknown[];
+	readonly live?: LiveView;
 	readonly input?: readonly string[];
 	readonly ids?: UseCaseIds;
 	/** Hand-written, depends on no repository, use case or service, and on an environment. */
@@ -68,6 +90,8 @@ interface ProjectFacts {
 	readonly useCases: Readonly<Record<string, UseCaseFacts>>;
 	/** Command name -> operation name -> use case name. */
 	readonly commands: Readonly<Record<string, Readonly<Record<string, string>>>>;
+	/** What is around the operations that are of a formula, by id: one use case may be wider in a command and not in another. */
+	readonly around: Readonly<Record<string, AroundFacts>>;
 	readonly subscriptions: readonly SubscriptionView[];
 	readonly outputs: Readonly<
 		Record<
@@ -139,6 +163,11 @@ export interface ProjectView {
 		readonly fields: readonly string[];
 		/** The numbers `create` assigns, by key, with the key each is counted by (`null` for none). */
 		readonly sequences?: Readonly<Record<string, string | null>>;
+		/** How it is shown, as declared: for interfaces only. */
+		readonly presentation?: Json;
+		/** The keys stored encrypted, which are masked too, and those that may still be stored in clear. */
+		readonly encrypted?: readonly string[];
+		readonly acceptPlain?: readonly string[];
 		/** The keys filled when a new entity leaves them out, with the key each is copied from (`null` for a function). */
 		readonly derive?: Readonly<Record<string, string | null>>;
 		/** The events that carry a payload in place of the entity: its blueprint by name, or its keys. */
@@ -161,6 +190,8 @@ export interface ProjectView {
 		readonly actions: readonly string[];
 		/** What keeps its tenants apart: the key of the entity and the context key giving it. */
 		readonly scope?: { readonly key: string; readonly context: string };
+		/** Whether each of its writes leaves an entry in the audit log. */
+		readonly audit?: true;
 	}[];
 	/** The queues of its jobs; left out when it declares none. */
 	readonly queues?: readonly NamedView[];
@@ -188,6 +219,9 @@ export interface ProjectView {
 		readonly access?: Json;
 		readonly idempotent?: true;
 		readonly limits?: readonly unknown[];
+		/** For a use case of a formula: what replaces it or runs around it; what it lets through that the formula would not is in `notes`. */
+		readonly around?: readonly string[];
+		readonly live?: LiveView;
 	}[];
 	readonly outputs: readonly {
 		readonly name: string;
@@ -196,6 +230,9 @@ export interface ProjectView {
 		readonly docs?: string;
 		/** `auth.jwt`, `auth.apiKey` or both, when the sink options hold them; hooks are code, which this view cannot see into. */
 		readonly authentication: string;
+		/** The queue it reads and what each message runs; only with the `messages` sink, which has no routes. */
+		readonly messages?: MessagesView;
+		readonly streams?: readonly StreamView[];
 		/** The sink was given hooks in code (an authenticator, middlewares): read from an application only. */
 		readonly hooks?: true;
 		readonly routes: readonly RouteView[];
@@ -276,6 +313,13 @@ function accessText(access: Json | undefined): string {
 	return parts.join("; ");
 }
 
+/** The backend of a queue, the same from a spec and from a description: one of the catalog with its options, or written by hand. */
+function backendViewOf({ use, options, opaque }: Json): unknown {
+	if (use === undefined || opaque === true) return "written by hand";
+	const given = isObject(options) && Object.keys(options).length > 0;
+	return { use, ...(given ? { options } : {}) };
+}
+
 /** The `queues`, `jobs`, `schedules` and `teams` of a spec or a description, when there are any. */
 function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 	const views = (declared: unknown): NamedView[] =>
@@ -286,7 +330,11 @@ function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 				return { name, ...own };
 			},
 		);
-	const queues = views(source.queues);
+	const queues = views(source.queues).map(({ backend, ...queue }) =>
+		isObject(backend)
+			? { ...queue, name: queue.name, backend: backendViewOf(backend) }
+			: { ...queue, name: queue.name },
+	);
 	const jobs = views(source.jobs);
 	const schedules = views(source.schedules);
 	const teams = views(source.teams);
@@ -340,6 +388,7 @@ const isListing = (action: string) =>
 	action === "findMany" ||
 	action === "findPage" ||
 	action === "findCursor" ||
+	action === "search" ||
 	action.startsWith("findManyBy");
 
 /**
@@ -402,6 +451,11 @@ export const HTTP_SINKS: readonly string[] = [
 /** What the note on operations with no access at all says: `afora_spec_write` leaves it out when `served_without_access` covers them. */
 export const NO_ACCESS_AT_ALL = "declare no access, so anyone may call them";
 
+const definedOf = (value: Json): Json =>
+	Object.fromEntries(
+		Object.entries(value).filter(([, held]) => held !== undefined),
+	);
+
 /** The formulas of an entity, as `describe()` or a spec says them, in the form of a spec. */
 function formulasViewOf(formulas: unknown): {
 	formulas?: readonly (string | Json)[];
@@ -410,10 +464,26 @@ function formulasViewOf(formulas: unknown): {
 	return {
 		formulas: formulas.map((entry) => {
 			if (!isObject(entry)) return String(entry);
-			const { name, version: _, options, use = name, ...rest } = entry;
+			const {
+				name,
+				version: _,
+				options,
+				use = name,
+				replace,
+				before,
+				after,
+				...rest
+			} = entry;
 			// What it adds to the operations is the formula's, not said by an entry.
 			if (name !== undefined) delete rest.operations;
-			const said = { use, ...(isObject(options) ? options : {}), ...rest };
+			const said = {
+				use,
+				...(isObject(options) ? options : {}),
+				...rest,
+				...(name === undefined
+					? definedOf({ replace, before, after })
+					: aroundInSpec({ replace, before, after } as never)),
+			};
 			return Object.keys(said).length === 1 ? String(use) : said;
 		}),
 	};
@@ -425,6 +495,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 	for (const [command, entries] of Object.entries(facts.commands)) {
 		for (const [name, useCase] of Object.entries(entries)) {
 			const known = facts.useCases[useCase];
+			const around = facts.around[`${command}.${name}`];
 			operations.push({
 				id: `${command}.${name}`,
 				command,
@@ -437,7 +508,14 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				...(known?.access ? { access: known.access } : {}),
 				...(known?.idempotent ? { idempotent: true as const } : {}),
 				...(known?.limits ? { limits: known.limits } : {}),
+				...(around ? { around: around.around } : {}),
+				...liveViewOf(known),
 			});
+			for (const detail of around?.wider ?? []) {
+				notes.push(
+					`Operation "${command}.${name}" replaces a use case of a formula and is wider than it: ${detail}. See that it is meant.`,
+				);
+			}
 		}
 	}
 	const outputs = Object.entries(facts.outputs).map(([name, output]) => {
@@ -514,6 +592,15 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				);
 			}
 		}
+		if (sink?.name === "messages") {
+			return {
+				name,
+				sink: sink.name,
+				authentication: messagesCallerOf(options),
+				messages: messagesViewOf(options, sink.hooks === true),
+				routes: [],
+			};
+		}
 		return {
 			name,
 			...(sink?.name ? { sink: sink.name } : {}),
@@ -527,6 +614,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 					? "not in the sink options; the sink is given hooks in code, which may hold an authenticator"
 					: "not in the sink options (an authenticator hook is code)",
 			...(sink?.hooks ? { hooks: true as const } : {}),
+			...streamsViewOf(output.stages),
 			routes: http ? routes : routes.map((route) => ({ ...route })),
 		};
 	});
@@ -547,6 +635,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 			name,
 			fields: Object.keys(isObject(entity.fields) ? entity.fields : {}),
 			...sequencesViewOf(entity.fields),
+			...encryptedViewOf(entity),
 			...deriveViewOf(entity.derive),
 			...payloadsViewOf(entity.events),
 			plugins: (Array.isArray(entity.plugins) ? entity.plugins : []).map(
@@ -556,6 +645,9 @@ function viewOf(facts: ProjectFacts): ProjectView {
 						: String((plugin as Json).name ?? "plugin"),
 			),
 			...formulasViewOf(entity.formulas),
+			...(isObject(entity.presentation)
+				? { presentation: entity.presentation }
+				: {}),
 			id: idViewOf(strategyOf(entity.id)),
 		})),
 		...viewsOf(facts.views),
@@ -569,6 +661,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 					? (repository.actions as string[])
 					: [],
 				...scopeViewOf(repository.scope),
+				...(repository.audit === true ? { audit: true as const } : {}),
 			}),
 		),
 		...facts.namedViews,
@@ -655,9 +748,19 @@ export function projectViewOfSpec(
 			...(isObject(value.access) ? { access: value.access } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
+			...liveViewOf(value),
 			...(fields ? { input: fields } : {}),
 			ids: useCaseIdsOf(spec, name),
 		};
+	}
+	const around: Record<string, AroundFacts> = {};
+	for (const each of aroundUseCases(spec)) {
+		const { command, operation, useCase, lines, wider, replaced } = each;
+		around[`${command}.${operation}`] = { around: lines, wider };
+		const known = useCases[useCase];
+		if (replaced && known !== undefined) {
+			useCases[useCase] = { ...known, implementation: "code" };
+		}
 	}
 	const commands: Record<string, Record<string, string>> = {};
 	for (const [name, value] of Object.entries(collection("commands"))) {
@@ -682,6 +785,7 @@ export function projectViewOfSpec(
 						...(Array.isArray(useCase.limits)
 							? { limits: useCase.limits }
 							: {}),
+						...liveViewOf(useCase),
 						ids: useCaseIdsOf(spec, useCase),
 					};
 				}
@@ -734,6 +838,7 @@ export function projectViewOfSpec(
 		repositories: collection("repositories") as Record<string, Json>,
 		useCases,
 		commands,
+		around,
 		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
 		namedViews: namedViewsOf(source),
@@ -864,6 +969,19 @@ function describedUseCaseIdsOf(source: Json, useCase: Json): UseCaseIds {
 	};
 }
 
+/** `replaces` of an operation of a description, as the view says it. */
+function replacedViewOf(replaces: unknown): AroundFacts | undefined {
+	if (!isObject(replaces)) return undefined;
+	const { part, differs, wider } = replaces;
+	const other = Array.isArray(differs) ? differs.join(", ") : "";
+	return {
+		around: [
+			`replaces "${String(part)}"${other === "" ? "" : `, with another ${other}`}`,
+		],
+		wider: Array.isArray(wider) ? wider.map(String) : [],
+	};
+}
+
 /** The view of a running application, from what its `describe()` gives. */
 export function projectViewOfDescription(description: unknown): ProjectView {
 	const source = isObject(description) ? description : {};
@@ -907,17 +1025,31 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...(isObject(value.access) ? { access: value.access } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
+			...liveViewOf(value),
 			...(isObject(value.input) ? { input: Object.keys(value.input) } : {}),
 			ids: describedUseCaseIdsOf(source, value),
 		};
 	}
 	const commands: Record<string, Record<string, string>> = {};
+	const around: Record<string, AroundFacts> = {};
 	for (const [name, value] of Object.entries(collection("commands"))) {
 		const entries: Record<string, string> = {};
 		if (isObject(value) && isObject(value.operations)) {
 			for (const [operation, target] of Object.entries(value.operations)) {
 				if (isObject(target) && typeof target.ref === "string") {
 					entries[operation] = target.ref;
+					const useCase = collection("useCases")[target.ref];
+					const view = replacedViewOf(
+						(isObject(value.resources) ? Object.values(value.resources) : [])
+							.map((each) =>
+								isObject(each) && isObject(each.replaces)
+									? each.replaces[operation]
+									: undefined,
+							)
+							.find(isObject) ??
+							(isObject(useCase) ? useCase.replaces : undefined),
+					);
+					if (view !== undefined) around[`${name}.${operation}`] = view;
 				}
 			}
 		}
@@ -953,6 +1085,9 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			formulas: value.formulas,
 			id: describedStrategyOf(value),
 			versioned: value.versioned,
+			encrypted: value.encrypted,
+			acceptPlain: value.acceptPlain,
+			presentation: value.presentation,
 			derive: value.derive,
 			events: value.events,
 		};
@@ -967,6 +1102,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...(value.text === undefined ? {} : { text: value.text }),
 			indexes: value.indexes,
 			scope: value.scope,
+			audit: value.audit,
 		};
 	}
 	return viewOf({
@@ -980,6 +1116,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 		repositories,
 		useCases,
 		commands,
+		around,
 		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
 		namedViews: namedViewsOf(source),
@@ -1090,6 +1227,11 @@ export function projectDifferences(
 				`The repository "${inApp?.name}" has the scope ${shown(inApp?.scope)} in the application and ${shown(inFile?.scope)} in afora.json.`,
 			);
 		}
+		if (inApp?.audit !== inFile?.audit) {
+			differences.push(
+				`The repository "${inApp?.name}" is audited only in ${inApp?.audit ? "the application" : "afora.json"}.`,
+			);
+		}
 	}
 	for (const [kind, key] of [
 		["queue", "queues"],
@@ -1123,7 +1265,10 @@ export function projectDifferences(
 			"access",
 			"idempotent",
 			"limits",
+			"live",
 		] as const) {
+			// Topics an application derives are not in its file.
+			if (key === "live" && inApp.live?.derived) continue;
 			if (canonical(inApp[key]) !== canonical(inFile[key])) {
 				differences.push(
 					`The ${key} of "${inApp.id}" is ${shown(inApp[key])} in the application and ${shown(inFile[key])} in afora.json.`,

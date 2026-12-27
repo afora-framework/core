@@ -10,6 +10,7 @@ import type {
 import {
 	appliedFormulasIn,
 	eventsWithFormulas,
+	storedByFormulas,
 	withFormulaConflicts,
 } from "../formula/entity";
 import { classModelOf } from "../formula/model";
@@ -18,6 +19,7 @@ import type {
 	FormulaEntity,
 	FormulaEntry,
 } from "../formula/types/formula.interface";
+import { presented } from "../presentation/presentation";
 import { isProperty } from "../property/is-property";
 import { markSensitiveKeys } from "../record/mask";
 import { isRecordName } from "../record/name";
@@ -50,6 +52,7 @@ import {
 	RESERVED_ENTITY_KEYS,
 	SCHEMA_VERSION_KEY,
 } from "./abstract-entity";
+import { encryptionOf, sensitiveWithEncrypted } from "./encrypted";
 import {
 	type AnyEntityClass,
 	EntityClassBrand,
@@ -193,6 +196,9 @@ export function entityBuilderOf<
 				]),
 				{
 					...withoutStorage(options),
+					...(options.encrypted === undefined
+						? {}
+						: { sensitive: sensitiveWithEncrypted(options) as never }),
 					unique: ["id", ...(options.unique ?? [])],
 					...(formulas.length === 0
 						? {}
@@ -223,7 +229,7 @@ export function entityBuilderOf<
 		);
 		// A value of the blueprint the entity is declared from, outside the
 		// entity, is masked the same way.
-		markSensitiveKeys(blueprint, options.sensitive ?? []);
+		markSensitiveKeys(blueprint, sensitiveWithEncrypted(options));
 		Object.defineProperty(DeclaredEntity, IdentifiedRecord, { value: true });
 		Object.defineProperty(DeclaredEntity, EntityClock, { value: ownClock });
 		Object.defineProperty(DeclaredEntity, EntityClassBrand, { value: true });
@@ -245,6 +251,12 @@ export function entityBuilderOf<
 			).options.unique,
 		});
 
+		const encryption = encryptionOf(DeclaredEntity, options, [
+			...ENTITY_IDENTITY_KEYS,
+			...added,
+			...Object.keys(sequences ?? {}),
+			...Object.values(sequences ?? {}).flatMap(({ per }) => per ?? []),
+		]);
 		Object.defineProperty(DeclaredEntity, EntityLifetime, { value: lifetime });
 		Object.defineProperty(DeclaredEntity, EntityComplete, { value: complete });
 		Object.defineProperty(DeclaredEntity, EntitySettings, {
@@ -255,6 +267,8 @@ export function entityBuilderOf<
 				schemaVersion: options.schemaVersion ?? 1,
 				upgrade: Object.freeze({ ...options.upgrade }),
 				previousNames: Object.freeze([...(options.previousNames ?? [])]),
+				...storedByFormulas(formulas),
+				...(encryption === undefined ? {} : { encryption }),
 			}),
 		});
 
@@ -264,6 +278,9 @@ export function entityBuilderOf<
 			onDelete: options.onDelete,
 			emits: options.emits,
 		});
+		if (options.presentation !== undefined) {
+			presented(DeclaredEntity, options.presentation);
+		}
 		const identityKeys = identityKeysOf(DeclaredEntity);
 		const plan =
 			formulas.length === 0
@@ -437,6 +454,9 @@ function withoutStorage(
 		schemaVersion: _schemaVersion,
 		upgrade: _upgrade,
 		previousNames: _previousNames,
+		encrypted: _encrypted,
+		acceptPlain: _acceptPlain,
+		presentation: _presentation,
 		...rest
 	} = options;
 	return rest;

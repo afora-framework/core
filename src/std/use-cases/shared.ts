@@ -1,3 +1,4 @@
+import { isAppendOnly } from "../../core/audit/append-only";
 import { blueprintBuilderOf } from "../../core/blueprint/blueprint";
 import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
@@ -6,8 +7,10 @@ import { isDeclaredException } from "../../core/exception/exception";
 import { hasPlugin } from "../../core/record/plugin";
 import { assertVersion } from "../../core/repository/current";
 import { findState, type RepositoryState } from "../../core/repository/state";
+import { isPublicAccess } from "../../core/use-case/access";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
 import { isPlain } from "../../core/use-case/steps/references";
+import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
 import type {
 	UseCaseCompilation,
 	UseCaseFieldPlan,
@@ -18,6 +21,7 @@ import type {
 	UseCaseDependency,
 } from "../../core/use-case/use-case";
 import { Integer } from "../properties/primitives";
+import { Identity } from "../record-plugins";
 
 /** A blueprint of the fields given, with no context of properties. */
 export const fields = blueprintBuilderOf();
@@ -70,10 +74,14 @@ const COMMON = [
 	"access",
 	"idempotent",
 	"limits",
+	"live",
 ];
 
 /** The options of the use cases that write: `before`, `after`, `dependencies`, `throws`. */
 export const HOOKS = ["before", "after", "dependencies", "throws"] as const;
+
+/** The use cases over one entity that would say whose an account of a provider is. */
+const MAKES_IDENTITY = ["Create", "Register", "Restore"];
 
 /** The use cases over one entity that would go around the rules of a team. */
 const AROUND_TEAM = ["Create", "Register", "Restore", "Delete"];
@@ -91,6 +99,11 @@ function refuseTeamRows(
 	if (verb === "Restore" && hasPlugin(target.entity, "apiKey")) {
 		target.unavailable(
 			"its entity is an API key, and one that was deleted never works again: make another with apiKeyCreate",
+		);
+	}
+	if (hasPlugin(target.entity, Identity) && MAKES_IDENTITY.includes(verb)) {
+		target.unavailable(
+			"its entity has the identity plugin, and whoever makes one chooses the account it signs in to: oauthCallback and oauthLink make it, from what the provider says",
 		);
 	}
 	refuseTeamRelations(target);
@@ -149,7 +162,7 @@ function refuseInvitationRows(target: UseCaseTargetInfo, verb: string): void {
 	}
 }
 
-/** The name, description, tags, `deprecated`, route, access, `idempotent` and `limits` of the use case. */
+/** The name, description, tags, `deprecated`, route, access, `idempotent`, `limits` and `live` of the use case. */
 export function metaOf(
 	target: UseCaseTargetInfo,
 	options: Options,
@@ -164,6 +177,7 @@ export function metaOf(
 	| "access"
 	| "idempotent"
 	| "limits"
+	| "live"
 > {
 	const {
 		name,
@@ -174,11 +188,20 @@ export function metaOf(
 		access,
 		idempotent,
 		limits,
+		live,
 	} = options;
 	if (name !== undefined && (typeof name !== "string" || name === "")) {
 		target.unavailable("the option name must be a non-empty string");
 	}
 	refuseTeamRows(target, options, verb);
+	if (
+		isAppendOnly(target.entity) &&
+		(!isPlain(access) || isPublicAccess(access as AccessDeclaration))
+	) {
+		target.unavailable(
+			"it reads the audit log, and needs access, not a public one: whoever calls it reads the values of the entities the log tells of",
+		);
+	}
 	return {
 		name: (name as string | undefined) ?? `${verb}${target.entityName}`,
 		...(description === undefined
@@ -197,6 +220,7 @@ export function metaOf(
 		...(limits === undefined
 			? {}
 			: { limits: limits as UseCaseCompilation["limits"] }),
+		...(live === undefined ? {} : { live: live as UseCaseCompilation["live"] }),
 	};
 }
 
@@ -344,6 +368,12 @@ export function ownerOf(
 		reference: `$item.${plan.key}`,
 	};
 }
+
+/** The key of the option `owner`, for the use cases that match it in the store. */
+export const OWNER_KEY = { option: "owner.key", or: "ownerId" } as const;
+
+/** The key of the token version, for the use cases that add to it or match it in the store. */
+export const VERSION_KEY = { option: "token.versionFrom" } as const;
 
 /** The context blueprint an owner needs, if there is one. */
 export function contextOf(

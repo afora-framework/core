@@ -3,6 +3,14 @@ import { parseField } from "../parse/parse";
 import type { AnyRecordPlugin } from "../record/types/plugin.interface";
 import { isPlain } from "../use-case/steps/references";
 import {
+	type AroundParts,
+	aroundOf,
+	checkAround,
+	describedAround,
+	describeHook,
+	describeReplacement,
+} from "./around";
+import {
 	FormulaConflict,
 	InvalidFormula,
 	InvalidFormulaOption,
@@ -15,6 +23,7 @@ import {
 	partNamesOf,
 	runsOf,
 } from "./formula";
+import { withOptionValues } from "./option";
 import {
 	checkedKeyOptions,
 	checkRequirements,
@@ -44,7 +53,12 @@ export interface AppliedFormula {
 	/** As its fields give them, for `give`. */
 	readonly options: Readonly<Record<string, unknown>>;
 	readonly without: readonly string[];
+	/** What it puts in the place of its use cases, or around them. */
+	readonly around: AroundParts;
 }
+
+/** What an entry says besides the options of its formula. */
+const ENTRY_KEYS = ["use", "without", "replace", "before", "after"];
 
 /** The name of a key, or the names of several, that an option holds. */
 function namesOf(
@@ -140,10 +154,12 @@ export function appliedFormulasOf(
 				? entry
 				: undefined;
 		const unknown = Object.keys(cut ?? {}).find(
-			(key) => key !== "use" && key !== "without",
+			(key) => !ENTRY_KEYS.includes(key),
 		);
 		if (unknown !== undefined) {
-			invalid(`an entry of formulas takes use and without, not "${unknown}"`);
+			invalid(
+				`an entry of formulas takes ${ENTRY_KEYS.join(", ")}, not "${unknown}"`,
+			);
 		}
 		const use = cut === undefined ? entry : cut.use;
 		if (!isFormula(use) && !isFormulaUse(use)) {
@@ -175,6 +191,7 @@ export function appliedFormulasOf(
 			given: Object.freeze({ ...given }),
 			options: optionsOf(source, formula, given),
 			without: Object.freeze([...new Set(without as readonly string[])]),
+			around: aroundOf(formula.name, cut ?? {}, invalid),
 		});
 	});
 }
@@ -242,7 +259,9 @@ function givenPartsOf(
 			details: { reason: `on "${model.name}", ${reason}` },
 		});
 	};
-	const { parts, give } = internalsOf(formula);
+	const { parts: written, give } = internalsOf(formula);
+	const placed = withOptionValues(written, options);
+	const parts = placed === written ? written : checkedParts(placed, invalid);
 	if (give === undefined) return parts;
 	const given: unknown = give(
 		readableModel(model, formula.name),
@@ -370,7 +389,7 @@ export function resolveFormulas(
 	};
 
 	for (const entry of applied) {
-		const { formula, given, without } = entry;
+		const { formula, given, without, around } = entry;
 		const invalid = (reason: string): never => {
 			throw new InvalidFormula({
 				source: model.name,
@@ -409,7 +428,12 @@ export function resolveFormulas(
 		}
 		const parts = givenPartsOf(model, entry);
 		const names = partNamesOf(parts);
-		const unknown = formula.keeps.find((name) => !names.includes(name));
+		const protects =
+			formula.protects ??
+			Object.fromEntries(
+				formula.keeps.map((name) => [name, "the formula needs it"]),
+			);
+		const unknown = Object.keys(protects).find((name) => !names.includes(name));
 		if (unknown !== undefined) {
 			invalid(
 				`the formula "${formula.name}" keeps names "${unknown}", which is not one of the parts it gives this entity${names.length === 0 ? "" : ` (${names.join(", ")})`}`,
@@ -432,6 +456,14 @@ export function resolveFormulas(
 				);
 			}
 		}
+		checkAround(
+			formula.name,
+			around,
+			Object.keys(parts.useCases ?? {}),
+			without,
+			protects,
+			invalid,
+		);
 		for (const { name, run } of runsOf(parts)) {
 			if (without.includes(name)) continue;
 			if (!Object.hasOwn(parts.useCases ?? {}, String(run))) {
@@ -456,6 +488,16 @@ export function resolveFormulas(
 		);
 		const add = (kind: FormulaPart["kind"], name: string, value: unknown) => {
 			const option = optionOf(formula, entry.options, value);
+			const put =
+				kind !== "useCase"
+					? {}
+					: Object.fromEntries(
+							(["replace", "before", "after"] as const).flatMap((key) =>
+								Object.hasOwn(around[key], name)
+									? [[key, around[key][name]]]
+									: [],
+							),
+						);
 			plan.push(
 				Object.freeze({
 					kind,
@@ -466,6 +508,9 @@ export function resolveFormulas(
 							: Object.freeze({ ...origin, option }),
 					kept: formula.keeps.includes(name),
 					value,
+					...(Object.keys(put).length === 0
+						? {}
+						: { around: Object.freeze(put) }),
 				}) as FormulaPart,
 			);
 		};
@@ -511,6 +556,9 @@ export function resolveFormulas(
 			version: formula.version,
 			...(Object.keys(given).length === 0 ? {} : { options: given }),
 			...(without.length === 0 ? {} : { without }),
+			...describedAround("replace", around.replace, describeReplacement),
+			...describedAround("before", around.before, describeHook),
+			...describedAround("after", around.after, describeHook),
 			...(Object.keys(operations).length === 0
 				? {}
 				: { operations: Object.freeze(operations) }),

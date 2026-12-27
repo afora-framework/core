@@ -1,4 +1,4 @@
-import { catalog, type Spec, validateSpec } from "@afora/codegen";
+import { catalogOf, type Spec, validateSpec } from "@afora/codegen";
 import { Type } from "typebox";
 import { type Adapted, adaptCard, namesInScope } from "../adapt";
 import { type DocPage, docsLibrary } from "../docs";
@@ -135,7 +135,9 @@ function noteOf(adapted: Adapted, names: ReadonlySet<string>): string {
 async function cardsFor(need: string, project: Project) {
 	const found = await specOf(project);
 	const checked =
-		"spec" in found ? await validateInProject(project, found.spec) : undefined;
+		"spec" in found
+			? await validateInProject(project, found.spec, undefined, { lock: false })
+			: undefined;
 	const extended = checked?.extended ?? {};
 	const names = new Set(
 		"spec" in found ? namesInScope(found.spec, extended) : [],
@@ -150,7 +152,7 @@ async function cardsFor(need: string, project: Project) {
 		};
 	}
 	const options = "spec" in found ? await codegenOptionsOf(project) : {};
-	const plugins = catalog().recordPlugins;
+	const plugins = catalogOf(options).recordPlugins;
 	return {
 		need,
 		cards: ranked.map(({ item: card }) => {

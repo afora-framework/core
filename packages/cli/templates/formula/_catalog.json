@@ -1,0 +1,48 @@
+{
+	"formulas": [
+		{
+			"name": "aforaTemplate",
+			"export": "AforaTemplateFormulas",
+			"version": "1.0.0",
+			"description": "A date, and the use case that sets it.",
+			"recordPlugins": [
+				{
+					"name": "aforaTemplate",
+					"version": "1.0.0",
+					"fields": {
+						"aforaTemplateAt": {
+							"type": "dateTime",
+							"optional": true
+						}
+					},
+					"members": ["markAforaTemplate"]
+				}
+			],
+			"useCasePlugins": [
+				{
+					"name": "markAforaTemplate",
+					"version": "1.0.0",
+					"description": "Sets the date of an entity to now.",
+					"actions": ["findById", "update"],
+					"plugins": ["aforaTemplate"]
+				}
+			],
+			"gives": {
+				"useCases": {
+					"mark": {
+						"plugin": "markAforaTemplate",
+						"route": {
+							"method": "post",
+							"path": "/{id}/mark"
+						}
+					}
+				},
+				"operations": {
+					"create": {
+						"omit": ["aforaTemplateAt"]
+					}
+				}
+			}
+		}
+	]
+}

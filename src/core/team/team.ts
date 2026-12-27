@@ -1,24 +1,24 @@
 import { isScopeToken } from "../auth/jwt";
-import { fieldOf } from "../blueprint/callable";
 import {
 	EntitySettings,
 	generatesIds,
 	isVersionedEntityClass,
 } from "../entity/abstract-entity";
-import { isProperty } from "../property/is-property";
+import { isEncryptedKey } from "../entity/encrypted";
 import { derivedSourcesOf } from "../record/derived-keys";
 import { hasPlugin } from "../record/plugin";
+import { typeOfKey } from "../repository/key-type";
 import { isRepository } from "../repository/repository";
 import { inspectRepository } from "../repository/state";
 import type {
 	AnyRepository,
 	AnyRepositoryEntity,
 } from "../repository/types/repository.interface";
-import { rawTypeOf } from "../schema/schema";
 import { Kind } from "../symbols/kind";
 import { isPlain } from "../use-case/steps/references";
 import { useCaseTargetOf } from "../use-case/target";
 import { InvalidTeamDeclaration } from "./exceptions";
+import { reserveScopesOf, tenantPrefixesOf } from "./limits";
 import {
 	freeKeyMakerOf,
 	registerInvitationsOfTeam,
@@ -61,6 +61,12 @@ const INVITATION_ACTIONS = [
 	"update",
 	"delete",
 ];
+/** The keys the store matches for the use cases of a team, by the repository of each. */
+const READS = {
+	members: ["teamId", "role"],
+	invitations: ["teamId", "email", "invitedBy"],
+	keys: ["createdBy"],
+} as const;
 const MEMBER_ACTIONS = ["findMany", "count", "create", "update", "delete"];
 
 /**
@@ -119,7 +125,27 @@ export function teamOf<
 	checkMembers(given.members, invalid);
 	const invitations = invitationsOf(given, invalid);
 	const keys = keysOf(given, invalid);
+	for (const [name, read] of Object.entries(READS)) {
+		const repository = given[name as keyof typeof READS];
+		const key = read.find(
+			(key) =>
+				repository !== undefined && isEncryptedKey(entityOf(repository), key),
+		);
+		if (key !== undefined) {
+			invalid(
+				`"${key}" of the entity of ${name} is encrypted, and the store has to match it: take it out of encrypted`,
+			);
+		}
+	}
 	const roles = rolesOf(given, invalid);
+	const prefixes = tenantPrefixesOf(given as Pick<TeamSettings, "teams">);
+	for (const scope of new Set(Object.values(roles).flat())) {
+		if (prefixes.some((prefix) => scope.startsWith(prefix))) {
+			invalid(
+				`the scope "${scope}" is given by the row of the team, not by a role: no role can hold it`,
+			);
+		}
+	}
 	const team = Object.freeze(
 		Object.assign(Object.create(TeamPrototype), given, { roles }),
 	) as Team<Teams, Members, Accounts, Roles, Context, Invitations, Verified>;
@@ -135,6 +161,7 @@ export function teamOf<
 		invalid("the entity of its invitations is that of another team");
 	}
 	if (keys !== undefined) registerKeysOfTeam(keys, team as never);
+	reserveScopesOf(team as never);
 	return team;
 }
 
@@ -277,19 +304,6 @@ const entityOf = (repository: unknown): AnyRepositoryEntity =>
 			ReturnType<typeof inspectRepository>
 		>
 	).entity;
-
-/** Whether `key` holds a text or a number; `undefined` when it may hold both. */
-function typeOfKey(
-	entity: AnyRepositoryEntity,
-	key: string,
-): "text" | "number" | undefined {
-	const field = fieldOf(entity.blueprint.properties[key]);
-	const { type } = isProperty(field)
-		? (rawTypeOf(field.type.schema) as { readonly type?: unknown })
-		: {};
-	if (type === "string") return "text";
-	return type === "integer" || type === "number" ? "number" : undefined;
-}
 
 /** The entity of the API keys that end with who made them, checked. */
 function keysOf(

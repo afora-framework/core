@@ -1,5 +1,6 @@
 import * as core from "@afora/core";
 import { completeSpec } from "./complete";
+import { maskedKeysOf } from "./encrypted";
 import {
 	BANNER,
 	call,
@@ -164,14 +165,22 @@ export function generateClient(
 		),
 		hardline,
 	];
+	// A client follows live queries through a link it is given.
+	const live = useCases.some(
+		([name, useCase]) => contracts.includes(name) && useCase.live !== undefined,
+	);
 	const clientFile = [
 		BANNER,
 		'import { type ClientOf, clientOf, type Transport } from "@afora/core/client";',
+		...(live
+			? ['import type { LiveLink } from "@afora/core/experimental";']
+			: []),
 		'import { contracts } from "./contracts";',
 		"",
 		"/** The client of the contracts: one function per use case, sent through `options.transport`. */",
 		"export function client(options: {",
 		"\treadonly transport: Transport;",
+		...(live ? ["\treadonly live?: LiveLink;"] : []),
 		"}): ClientOf<typeof contracts> {",
 		"\treturn clientOf(contracts, options);",
 		"}",
@@ -236,6 +245,9 @@ class ClientWriter {
 		}
 		if (spec.deprecated === true) props.push(["deprecated", "true"]);
 		if (spec.idempotent === true) props.push(["idempotent", "true"]);
+		if (spec.live !== undefined) {
+			props.push(["live", literal(spec.live as AnyJson)]);
+		}
 		if (spec.versioned === true) props.push(["versioned", "true"]);
 		this.declarations.push([
 			`export const ${name} = `,
@@ -519,9 +531,7 @@ class ClientWriter {
 				message: `The keys the plugins of "${decl.name}" add are not written: the client rejects a response that holds them.`,
 			});
 		}
-		const sensitive = new Set(
-			Array.isArray(spec.sensitive) ? (spec.sensitive as string[]) : [],
-		);
+		const sensitive = new Set(maskedKeysOf(spec));
 		const props: [string, Doc][] = [];
 		if (decl.kind === "entity") {
 			const id =

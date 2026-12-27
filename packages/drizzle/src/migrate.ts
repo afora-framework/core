@@ -25,7 +25,13 @@ import {
 	type TableIndex,
 } from "./create-table";
 import { driverFailure, shielded } from "./driver-error";
-import { foldedColumnsOf } from "./folded";
+import {
+	type CopyColumn,
+	copyColumnsOf,
+	foldedColumnsOf,
+	type KeptColumn,
+	keptColumnsOf,
+} from "./folded";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import {
 	type DrizzleProviderOptions,
@@ -36,13 +42,19 @@ import {
 	tableOf,
 	versionPropertyOf,
 } from "./provider";
-import { textOfTable } from "./scope-registry";
+import { searchOfTable, textOfTable } from "./scope-registry";
 import {
 	drizzleSequencesTable,
 	SEQUENCES_TABLE,
 	sequencesDdlOf,
 } from "./sequences";
 import type { Turn } from "./turns";
+import {
+	dropSearchOf,
+	isSearchName,
+	searchObjectsOf,
+	searchStatementsOf,
+} from "./words";
 
 /**
  * The part of a `SchemaPlan` of `@afora/core` the provider reads, written out
@@ -88,6 +100,20 @@ export interface MigrationJournal {
 	): Promise<boolean>;
 	record(entry: MigrationJournalEntry): Promise<void>;
 }
+
+/** What the table keeps of a text, as the names of its columns and indexes end. */
+const KEPT = ["folded", "words"] as const;
+
+/** The name of the index of `table` over the rows whose text is still to be kept. */
+export const pendingNameOf = (
+	table: string,
+	key: string,
+	what: (typeof KEPT)[number],
+): string => `${table}_${snakeCaseOf(key)}_${what}_pending`;
+
+/** Whether `index` is that of the words of a key of `table`. */
+const isPendingWords = (index: string, table: string): boolean =>
+	index.startsWith(`${table}_`) && index.endsWith("_words_pending");
 
 /** The DDL of a plan, and notes on what it leaves to a migration of your own. */
 interface Migration {
@@ -213,7 +239,7 @@ function uniqueColumnsOf(
 }
 
 /** A name as the database compares it: SQLite regardless of the case. */
-const foldOf = (name: string, postgres: boolean): string =>
+export const foldOf = (name: string, postgres: boolean): string =>
 	postgres ? storedNameOf(name, postgres) : name.toLowerCase();
 
 /** The unique indexes of a table while a plan changes it. */
@@ -459,8 +485,37 @@ function migrationOf(input: MigrationInput): Migration {
 				if (stored !== undefined) {
 					// SQLite drops no column an index is on; Postgres drops both.
 					if (!postgres) dropUnique(key, name);
-					statements.push(`ALTER TABLE ${table} DROP COLUMN ${quote(stored)};`);
-					existing.delete(fold(name));
+					// What is kept of its text goes with it: the index of the rows
+					// still to be filled tells it from a column of the application.
+					const kept = KEPT.flatMap((what) => {
+						const pending = fold(pendingNameOf(input.table, key, what));
+						const column = existing.get(fold(`${stored}_${what}`));
+						return column !== undefined &&
+							!inUse.has(fold(column)) &&
+							input.indexes.some((index) => fold(index.name) === pending)
+							? [{ pending, column }]
+							: [];
+					});
+					const gone = [stored, ...kept.map(({ column }) => column)];
+					if (!postgres) {
+						const over = input.indexes.filter(
+							(index) =>
+								index.kind === "index" &&
+								!index.unique &&
+								index.columns.some((each) => each && gone.includes(each)),
+						);
+						for (const index of new Set([
+							...kept.map(({ pending }) => pending),
+							...over.map((each) => each.name),
+						]))
+							statements.push(`DROP INDEX IF EXISTS ${quote(index)};`);
+					}
+					for (const column of gone) {
+						statements.push(
+							`ALTER TABLE ${table} DROP COLUMN ${quote(column)};`,
+						);
+						existing.delete(fold(column));
+					}
 					break;
 				}
 				// A guess could drop the values of another column.
@@ -599,6 +654,75 @@ export async function existingColumns(
 		.map((row) => String(row.name));
 }
 
+/**
+ * The columns of text of `table` that a statement can write, by name, with
+ * whether each may be null: what the folded text and the words are kept in.
+ */
+export async function textColumnsOf(
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	table: string,
+	postgres: boolean,
+	schema?: string,
+): Promise<ReadonlyMap<string, boolean>> {
+	if (postgres) {
+		const names = ["column_name", "is_nullable"];
+		const result = await db.execute(
+			sql`SELECT column_name, is_nullable FROM information_schema.columns WHERE table_schema = ${schema ?? sql`current_schema()`} AND table_name = ${storedNameOf(table, postgres)} AND data_type IN ('text', 'character varying') AND is_generated = 'NEVER'`,
+		);
+		return new Map(
+			rowsOf(result, names).map((row) => [
+				String(row.column_name),
+				row.is_nullable === "YES",
+			]),
+		);
+	}
+	const result = await db.all(sql.raw(`PRAGMA table_xinfo(${quote(table)})`));
+	return new Map(
+		rowsOf(result, TABLE_XINFO)
+			.filter(
+				(row) =>
+					Number(row.hidden) === 0 && /char|clob|text/i.test(String(row.type)),
+			)
+			.map((row) => [
+				foldOf(String(row.name), postgres),
+				Number(row.notnull) === 0,
+			]),
+	);
+}
+
+/**
+ * The names of `columns` that afora made: those `table` has the index of the
+ * rows to fill for, which is over the ids and partial. Its name alone is no
+ * sign of it.
+ */
+export async function madeColumnsOf(
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	table: string,
+	columns: readonly CopyColumn[],
+	postgres: boolean,
+	schema?: string,
+): Promise<ReadonlySet<string>> {
+	const pending = new Set(
+		(await existingIndexes(db, table, postgres, schema))
+			.filter(
+				({ partial, unique, columns: [first, ...others] }) =>
+					partial && !unique && first === "id" && others.length === 0,
+			)
+			.map(({ name }) => foldOf(name, postgres)),
+	);
+	return new Set(
+		columns
+			.filter(({ keys, what }) =>
+				keys.some((key) =>
+					pending.has(foldOf(pendingNameOf(table, key, what), postgres)),
+				),
+			)
+			.map(({ name }) => name),
+	);
+}
+
 /** The names the tables and the indexes of the current schema have. */
 async function namesTaken(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
@@ -613,19 +737,20 @@ async function namesTaken(
 	return rowsOf(found, ["name"]).map((row) => String(row.name));
 }
 
-/** The indexes of `table` in the database, on Postgres in the current schema. */
+/** The indexes of `table` in the database, on Postgres in `schema`, or in the current one. */
 async function existingIndexes(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
 	table: string,
 	postgres: boolean,
+	schema?: string,
 ): Promise<TableIndex[]> {
 	const rows = async (query: SQL, names: readonly string[]) =>
 		rowsOf(postgres ? await db.execute(query) : await db.all(query), names);
 	if (postgres) {
 		// One row per column: the drivers agree on text, and not on arrays.
 		const found = await rows(
-			sql`SELECT i.relname AS name, x.indisunique AND x.indisvalid AS "isUnique", x.indpred IS NOT NULL AS "isPartial", COALESCE(o.contype::text, '') AS type, a.attname AS "column" FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace LEFT JOIN pg_constraint o ON o.conindid = x.indexrelid AND o.contype IN ('p', 'u') CROSS JOIN LATERAL unnest(x.indkey::int2[]) WITH ORDINALITY AS k(number, position) LEFT JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = k.number AND k.number > 0 WHERE n.nspname = current_schema() AND t.relname = ${storedNameOf(table, postgres)} AND k.position <= x.indnkeyatts ORDER BY i.relname, k.position`,
+			sql`SELECT i.relname AS name, x.indisunique AND x.indisvalid AS "isUnique", x.indpred IS NOT NULL AS "isPartial", COALESCE(o.contype::text, '') AS type, a.attname AS "column" FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace LEFT JOIN pg_constraint o ON o.conindid = x.indexrelid AND o.contype IN ('p', 'u') CROSS JOIN LATERAL unnest(x.indkey::int2[]) WITH ORDINALITY AS k(number, position) LEFT JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = k.number AND k.number > 0 WHERE n.nspname = ${schema ?? sql`current_schema()`} AND t.relname = ${storedNameOf(table, postgres)} AND k.position <= x.indnkeyatts ORDER BY i.relname, k.position`,
 			["name", "isUnique", "isPartial", "type", "column"],
 		);
 		const indexes = new Map<
@@ -1030,16 +1155,132 @@ function tablesRead(
 	];
 }
 
-/** The columns of folded text of the table of `context`, by data key. */
-const foldedOfTable = (
+/** The columns of folded text and of words of the table of `context`. */
+const keptOfTable = (
 	settings: Settings,
 	context: RepositoryContext,
 	table: DrizzleTable,
-) => foldedColumnsOf(table, context.entity, columnsOf(table), settings);
+) => {
+	const columns = columnsOf(table);
+	return keptColumnsOf(
+		table,
+		columns,
+		foldedColumnsOf(table, context.entity, columns, settings),
+	);
+};
+
+/** Throws when a column in the place of one of `kept`, those of a table of `drizzleTableOf`, is not made to keep a text. */
+async function assertKeepsText(
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	context: RepositoryContext,
+	table: DrizzleTable,
+	kept: readonly KeptColumn[],
+	existing: ReadonlySet<string>,
+): Promise<void> {
+	if (kept.length === 0) return;
+	const postgres = isPostgres(table);
+	const name = getTableName(table);
+	const texts = await textColumnsOf(db, name, postgres);
+	for (const { column, key, what } of kept) {
+		const own = columnNameOf(column, db.dialect as DdlDialect);
+		const stored = foldOf(own, postgres);
+		if (!existing.has(stored) || texts.get(stored) === true) continue;
+		throw new InvalidRepositoryDeclaration({
+			source: context.name,
+			details: {
+				reason: `The table "${name}" has a column "${own}" that is no text that may be null, where the ${what} of "${key}" would be kept: rename it with a migration of your own.`,
+			},
+		});
+	}
+}
+
+/** What `foldedStatementsOf` gives, in the order it is run. */
+interface FoldedStatements {
+	/** What goes before the changes of the plan. */
+	readonly before: string[];
+	readonly columns: string[];
+	/** What takes as long as the table is big. */
+	readonly indexes: string[];
+}
 
 /**
- * The DDL of the columns of folded text the table of `context` lacks, and of
- * the indexes `drizzleTableOf` gave them. No plan has them, since the text of
+ * The names of the searches the database has over `table`, of these keys or of
+ * others: the indexes of Postgres and, on SQLite, those whose objects are all
+ * there. `stale` has those that are not `declared`. One is afora's by what it is
+ * made of, and not by its name alone.
+ */
+async function searchesOf(
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	table: DrizzleTable,
+	postgres: boolean,
+	indexes: readonly string[],
+	declared: ReadonlySet<string>,
+): Promise<{ readonly lacking: boolean; readonly stale: string[] }> {
+	const name = getTableName(table);
+	const wanted = searchOfTable.get(table)?.name;
+	if (postgres) {
+		const named = indexes.filter(
+			(index) => !declared.has(index) && isSearchName(index, name, postgres),
+		);
+		if (named.length === 0) return { lacking: false, stale: [] };
+		const made = new Set(
+			rowsOf(
+				await db.execute(
+					sql`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() AND tablename = ${storedNameOf(name, postgres)}`,
+				),
+				["indexname", "indexdef"],
+			)
+				.filter(({ indexdef }) =>
+					/ USING gin \(to_tsvector\(.*COALESCE\(/is.test(String(indexdef)),
+				)
+				.map(({ indexname }) => String(indexname)),
+		);
+		return { lacking: false, stale: named.filter((index) => made.has(index)) };
+	}
+	const triggers = rowsOf(
+		await db.all(
+			sql`SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ${name}`,
+		),
+		["name", "sql"],
+	);
+	const found = new Set(
+		triggers.flatMap((trigger) => {
+			const search = String(trigger.name).replace(
+				/_(insert|update|delete)$/,
+				"",
+			);
+			return isSearchName(search, name, postgres) &&
+				String(trigger.sql).includes(
+					`DELETE FROM ${quote(search)} WHERE rowid = (SELECT "n" FROM ${quote(`${search}_ids`)}`,
+				)
+				? [search]
+				: [];
+		}),
+	);
+	const objects = searchObjectsOf(table, postgres);
+	const there = new Set(
+		objects.length === 0 ? [] : await namesTaken(db, postgres),
+	);
+	const lacking = objects.some((object) => !there.has(object));
+	return {
+		lacking,
+		// One left half made is made again.
+		stale: [
+			...[...found].filter((search) => !declared.has(search)),
+			...(lacking && wanted !== undefined ? [wanted] : []),
+		],
+	};
+}
+
+/**
+ * The DDL of the columns of folded text and of words the table of `context`
+ * lacks, and of the indexes `drizzleTableOf` gave them, with the search of the
+ * words in the place of one over other keys. What is no longer declared goes:
+ * the search first, as SQLite drops no column a trigger reads, and the index of
+ * the rows still to be filled, without which a column that is declared again
+ * holds what nobody kept, so it is emptied for the fill. No plan has them, since the text of
  * a repository is not in the lock of its entity; none for a table that does
  * not exist.
  */
@@ -1048,39 +1289,116 @@ async function foldedStatementsOf(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
 	context: RepositoryContext,
-): Promise<{ readonly columns: string[]; readonly indexes: string[] }> {
+): Promise<FoldedStatements> {
 	const table = tableOf(settings, context);
-	const folded = Object.values(foldedOfTable(settings, context, table));
-	if (folded.length === 0) return { columns: [], indexes: [] };
+	const kept = keptOfTable(settings, context, table);
 	const postgres = isPostgres(table);
 	const name = getTableName(table);
+	const none = { before: [], columns: [], indexes: [] };
+	const encrypted = [
+		...((
+			context.entity as {
+				readonly [EntitySettings]?: {
+					readonly encryption?: { readonly keys: ReadonlySet<string> };
+				};
+			}
+		)[EntitySettings]?.encryption?.keys ?? []),
+	];
+	const derives = textOfTable.has(table);
+	if (kept.length === 0 && !derives && encrypted.length === 0) return none;
 	const existing = new Set(
 		(await existingColumns(db, name, postgres)).map((each) =>
 			foldOf(each, postgres),
 		),
 	);
-	if (existing.size === 0) return { columns: [], indexes: [] };
+	if (existing.size === 0) return none;
 	const { dialect } = settings;
-	const columns = folded
+	// Whether a key was searched before it was encrypted, which may have been the
+	// last of the table: what found its words goes with it. The index of the rows
+	// to fill stays: it tells `copiesInClear` that the column is no other's.
+	const left = copyColumnsOf(
+		{ entity: context.entity, columns: columnsOf(table) },
+		encrypted,
+		dialect,
+	).filter(({ name: column }) => existing.has(foldOf(column, postgres)));
+	const made =
+		left.length === 0
+			? new Set<string>()
+			: await madeColumnsOf(db, name, left, postgres);
+	const tells = new Set(
+		left
+			.filter((column) => made.has(column.name))
+			.flatMap(({ keys, what }) =>
+				keys.map((key) => foldOf(pendingNameOf(name, key, what), postgres)),
+			),
+	);
+	const derived = derives || made.size > 0;
+	if (derives) await assertKeepsText(db, context, table, kept, existing);
+	const columns = kept
 		.map(({ column }) => columnNameOf(column, dialect))
 		.filter((column) => !existing.has(foldOf(column, postgres)))
 		.map(
 			(column) =>
 				`ALTER TABLE ${quote(name)} ADD COLUMN ${quote(column)} text;`,
 		);
-	const has = new Set(
-		(await existingIndexes(db, name, postgres)).map((index) =>
-			foldOf(index.name, postgres),
-		),
+	const taken = (await existingIndexes(db, name, postgres)).map(
+		(index) => index.name,
 	);
+	const has = new Set(taken.map((index) => foldOf(index, postgres)));
 	const indexes = new Set(
 		[...(textOfTable.get(table)?.indexes ?? [])].filter(
 			(index) => !has.has(foldOf(index, postgres)),
 		),
 	);
+	// Those of every entity over the same table.
+	const same = Object.values(settings.tables).filter(
+		(each) => getTableName(each) === name,
+	);
+	const declared = new Set(
+		[table, ...same].flatMap((each) => [
+			...[...(textOfTable.get(each)?.indexes ?? [])].map((index) =>
+				foldOf(index, postgres),
+			),
+			...(searchOfTable.has(each)
+				? [(searchOfTable.get(each) as { name: string }).name]
+				: []),
+		]),
+	);
+	const searches = derived
+		? await searchesOf(db, table, postgres, taken, declared)
+		: { lacking: false, stale: [] };
+	const idle = derived
+		? taken.filter(
+				(index) =>
+					isPendingWords(index, name) &&
+					!declared.has(foldOf(index, postgres)) &&
+					!tells.has(foldOf(index, postgres)),
+			)
+		: [];
+	const old = derived
+		? kept.filter(
+				({ key, column, what }) =>
+					what === "text to search" &&
+					existing.has(foldOf(columnNameOf(column, dialect), postgres)) &&
+					!has.has(foldOf(pendingNameOf(name, key, "words"), postgres)),
+			)
+		: [];
 	return {
+		before: postgres ? [] : searches.stale.flatMap(dropSearchOf),
 		columns,
-		indexes: indexStatementsOf(table, indexes, dialect, postgres),
+		indexes: [
+			...[...(postgres ? searches.stale : []), ...idle].map(
+				(index) => `DROP INDEX IF EXISTS ${quote(index)};`,
+			),
+			...old.map(({ column }) => {
+				const kept = quote(columnNameOf(column, dialect));
+				return `UPDATE ${quote(name)} SET ${kept} = NULL WHERE ${kept} IS NOT NULL;`;
+			}),
+			...indexStatementsOf(table, indexes, dialect, postgres),
+			...(searches.lacking
+				? searchStatementsOf(table, columnsOf(table), dialect)
+				: []),
+		],
 	};
 }
 
@@ -1115,7 +1433,9 @@ export function evolutionOf(
 				if (tables.length > 0) return true;
 			}
 			const folded = await foldedStatementsOf(settings, db, context);
-			return folded.columns.length > 0 || folded.indexes.length > 0;
+			return [folded.before, folded.columns, folded.indexes].some(
+				(each) => each.length > 0,
+			);
 		});
 		if (lacking) recorded.add(entity);
 		return lacking;
@@ -1240,11 +1560,9 @@ function migrateOf(
 		const applied = recorded.delete(plan.entity);
 		const table = tableOf(settings, context);
 		const kept = new Set(
-			Object.values(foldedOfTable(settings, context, table)).map(
-				({ property }) => property,
-			),
+			keptOfTable(settings, context, table).map(({ property }) => property),
 		);
-		// Those of folded text are of no key, so no change of the plan has them.
+		// Those of folded text and of words are of no key, so no change of the plan has them.
 		const columns = Object.fromEntries(
 			Object.entries(columnsOf(table)).filter(([key]) => !kept.has(key)),
 		);
@@ -1364,6 +1682,7 @@ function migrateOf(
 			const folded = await shielded(context.name, "migrate", () =>
 				foldedStatementsOf(settings, db, context),
 			);
+			statements.unshift(...folded.before);
 			statements.push(...folded.columns);
 			slow.push(...folded.indexes);
 		}

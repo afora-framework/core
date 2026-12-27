@@ -1,4 +1,5 @@
 import { currentTime } from "../core/clock";
+import { copying } from "../core/entity/derivation";
 import { keepPluginKeys, recordPluginOf } from "../core/record/plugin";
 import { recordPluginCatalogOf } from "../core/record/plugin-catalog";
 import { recordOf } from "../core/record/record";
@@ -280,7 +281,9 @@ export class AccountLinkRecord extends recordOf(
 		sensitive: ["digest", "seal"],
 		change: ["email", "digest", "requestedAt", "expiresAt", "uses", "seal"],
 		derive: {
-			slot: ({ purpose, subject }) => accountSlotOf(purpose, subject),
+			slot: copying(["purpose", "subject"], ({ purpose, subject }) =>
+				accountSlotOf(purpose, subject),
+			),
 		},
 	},
 ) {}
@@ -325,7 +328,8 @@ const Verifiable: IRecordPlugin<typeof VerifiableRecord, "verifiable"> =
  * first code; the `step` of the last code used; digests of the `recovery`
  * codes that are left and of the `challenge` of the last sign-in; and when it
  * was turned on (`confirmedAt`). The secrets are sensitive, and stored as they
- * are: a code cannot be checked with a digest. No key has `change`, so no
+ * are, since a code cannot be checked with a digest: an entity with
+ * `encrypted: ["secret", "pending"]` stores them encrypted. No key has `change`, so no
  * input takes one. The entity of the repository given as `factors` to `login`
  * and to the use cases of a second factor has it.
  *
@@ -377,7 +381,48 @@ const SecondFactor: IRecordPlugin<typeof SecondFactorRecord, "secondFactor"> =
 	keepPluginKeys(
 		recordPluginOf("secondFactor", SecondFactorRecord, {
 			description:
-				"The second factor of an account: the secret of its codes, sensitive and not encrypted, and digests of its recovery codes; for the option factors of login.",
+				"The second factor of an account: the secret of its codes, sensitive (list secret and pending in encrypted to store them so), and digests of its recovery codes; for the option factors of login.",
+		}),
+	);
+
+/** The unique key of the account of a provider; as JSON, `a:b` and `c` are not `a` and `b:c`. @internal */
+export const identityOf = (issuer: string, subject: string): string =>
+	JSON.stringify([issuer, subject]);
+
+/**
+ * An account of an identity provider that signs in to one of the application:
+ * the `issuer` and the `subject` it has there, the account it is of
+ * (`userId`), and `identity`, derived from the first two, so that one account
+ * of a provider is of one account here. It has no email, which may change
+ * hands. No key has `change`, so no input takes one. The entity of the
+ * repository given as `identities` to `oauthCallback` and `oauthLink` has it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class IdentityRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		issuer: ctx.string,
+		subject: ctx.string,
+		userId: OwnerId,
+		identity: ctx.string,
+	})),
+	{
+		unique: ["identity"],
+		sensitive: ["subject", "identity"],
+		derive: {
+			identity: copying(["issuer", "subject"], ({ issuer, subject }) =>
+				identityOf(issuer, subject),
+			),
+		},
+	},
+) {}
+
+/** An account of an identity provider, for `identities`. @internal */
+export const Identity: IRecordPlugin<typeof IdentityRecord, "identity"> =
+	keepPluginKeys(
+		recordPluginOf("identity", IdentityRecord, {
+			description:
+				"An account of an identity provider (issuer, subject) and the account it signs in to (userId): for the option identities of oauthCallback and oauthLink.",
 		}),
 	);
 
@@ -399,7 +444,9 @@ export class TeamMemberRecord extends recordOf(
 	{
 		unique: ["membership"],
 		derive: {
-			membership: ({ teamId, memberId }) => membershipOf(teamId, memberId),
+			membership: copying(["teamId", "memberId"], ({ teamId, memberId }) =>
+				membershipOf(teamId, memberId),
+			),
 		},
 	},
 ) {
@@ -440,7 +487,9 @@ export class TeamInvitationRecord extends recordOf(
 		unique: ["invitation"],
 		sensitive: ["digest"],
 		derive: {
-			invitation: ({ teamId, email }) => membershipOf(teamId, email),
+			invitation: copying(["teamId", "email"], ({ teamId, email }) =>
+				membershipOf(teamId, email),
+			),
 		},
 	},
 ) {
@@ -512,10 +561,59 @@ export interface StdPlugins {
 	readonly emailLink: typeof EmailLink;
 	readonly accountLink: typeof AccountLink;
 	readonly secondFactor: typeof SecondFactor;
+	readonly identity: typeof Identity;
 	readonly teamMember: typeof TeamMember;
 	readonly teamInvitation: typeof TeamInvitation;
 	readonly apiKey: typeof ApiKey;
 }
+
+/**
+ * The keys the standard plugins add, for `encrypted` of an entity: written by
+ * hand, as computing them would cost the type check of every entity.
+ */
+export type StdPluginKey =
+	| "publishedAt"
+	| "archivedAt"
+	| "tags"
+	| "ownerId"
+	| "email"
+	| "password"
+	| "emailVerifiedAt"
+	| "subject"
+	| "generation"
+	| "label"
+	| "address"
+	| "digest"
+	| "browser"
+	| "requestedAt"
+	| "expiresAt"
+	| "uses"
+	| "purpose"
+	| "slot"
+	| "seal"
+	| "secret"
+	| "pending"
+	| "pendingSeal"
+	| "pendingUntil"
+	| "step"
+	| "recovery"
+	| "challenge"
+	| "challengeSeal"
+	| "challengeUntil"
+	| "confirmedAt"
+	| "teamId"
+	| "memberId"
+	| "role"
+	| "membership"
+	| "invitedBy"
+	| "invitation"
+	| "prefix"
+	| "scopes"
+	| "createdBy"
+	| "revokedAt"
+	| "issuer"
+	| "userId"
+	| "identity";
 
 /**
  * The standard plugins, by name, for `options.plugins` to pick from, as
@@ -535,6 +633,7 @@ export const StdRecordPlugins: IRecordPluginCatalog<Readonly<StdPlugins>> =
 		EmailLink,
 		AccountLink,
 		SecondFactor,
+		Identity,
 		TeamMember,
 		TeamInvitation,
 		ApiKey,

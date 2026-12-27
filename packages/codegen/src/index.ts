@@ -58,6 +58,10 @@ export {
 } from "./discover";
 export { type EnvironmentVariable, environmentVariablesOf } from "./env";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
+export { aroundInSpec } from "./formula-around";
+export { printed } from "./formula-data";
+export { checkFormulaLock, lockFileOf } from "./formula-lock";
+export { catalogOf } from "./formula-packages";
 export {
 	type ExplainedPart,
 	explainEntity,
@@ -67,7 +71,7 @@ export {
 	previewFormulas,
 	previewText,
 } from "./formula-preview";
-export { writableSpec } from "./formulas";
+export { aroundUseCases, writableSpec } from "./formulas";
 export {
 	BANNER,
 	GENERATED_FILES,
@@ -101,6 +105,7 @@ export { repairSpec } from "./repair";
 export { declarationSchemas, fieldDefinition, specSchema } from "./spec/schema";
 export type {
 	AccessSpec,
+	AuditSpec,
 	BlueprintRefSpec,
 	BlueprintSpec,
 	CodegenOptions,
@@ -126,6 +131,7 @@ export type {
 	FileField,
 	FileOptionsSpec,
 	FormulaEntrySpec,
+	FormulaHookSpec,
 	GenericUseCaseSpec,
 	IdempotencySpec,
 	ImportRef,
@@ -145,6 +151,7 @@ export type {
 	ProviderOptionSpec,
 	ProviderSpec,
 	ProviderTablesEntry,
+	QueueCatalogEntry,
 	QueueSpec,
 	RecordSpec,
 	RemoteHeaderSpec,

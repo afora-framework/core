@@ -232,6 +232,18 @@ export function stripeServer(): StripeServer {
 			const subscription = subscriptions.get(parts[2]);
 			return subscription ? json(200, subscription) : missing(parts[2]);
 		}
+		if (method === "POST" && parts[1] === "subscriptions" && parts[2]) {
+			const subscription = subscriptions.get(parts[2]);
+			if (!subscription) return missing(parts[2]);
+			const price = form.get("items[0][price]") ?? "";
+			if (price.endsWith("missing")) return missing(price, "items[0][price]");
+			const item = ((subscription.items as Json).data as Json[])[0] as Json;
+			if (item.id !== form.get("items[0][id]")) {
+				return missing(form.get("items[0][id]") ?? "", "items[0][id]");
+			}
+			(item.price as Json).id = price;
+			return json(200, subscription);
+		}
 		if (method === "DELETE" && parts[1] === "subscriptions" && parts[2]) {
 			const subscription = subscriptions.get(parts[2]);
 			if (!subscription) return missing(parts[2]);

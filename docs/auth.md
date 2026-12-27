@@ -666,7 +666,7 @@ const Auth = commandOf({
 
 #### Deleting an account
 
-`delete` of an account removes the account alone. Its sessions and the row of its [second factor](#a-second-factor) are of other entities: delete them with it, those whose `subject` is the id of the account, in one [transaction](../packages/drizzle/README.md#transactions) where the provider has them. And do not give an account id twice, since all that names an account names it by its id. The ids afora generates are never the same; with `Key`, or a table that numbers its rows again after a delete (an SQLite key without `AUTOINCREMENT`), it is yours to hold.
+`delete` of an account removes the account alone. Its sessions, the row of its [second factor](#a-second-factor) and its [identities](#an-identity-provider) are of other entities: delete them with it, those whose `subject`, or `userId` for the identities, is the id of the account, in one [transaction](../packages/drizzle/README.md#transactions) where the provider has them. And do not give an account id twice, since all that names an account names it by its id. The ids afora generates are never the same; with `Key`, or a table that numbers its rows again after a delete (an SQLite key without `AUTOINCREMENT`), it is yours to hold.
 
 ### The sessions of a caller
 
@@ -984,6 +984,131 @@ It holds the email and not a yes or no, so an account that changes its email is 
 
 **What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration, for the accounts and for the links. The entity of `links` cannot declare `expires`, because its row is used again by the next link of the email: remove old rows yourself, by `expiresAt`. A row has the email of whoever asked, when an email was sent. There is no HTML body and no code to type in place of the link.
 
+### An identity provider
+
+**Experimental.** People sign in with an account they already have at an identity provider, such as Google. Four standard use cases do it, by the authorization code flow of OpenID Connect:
+
+1. **`oauthStart`** answers `{ url }`, the page of the provider, and sets a cookie in the browser.
+2. The provider sends the browser back to `redirectUri`, **a page of yours**, with a `code` and a `state`.
+3. **`oauthCallback`** takes both from that page, with the cookie, and answers `{ item, token, refreshToken? }`, as `login` does.
+
+**`oauthLinkStart`** and **`oauthLink`** are the same two steps for a caller that is signed in, to add a provider to its account.
+
+The tests run the flow against a provider of their own, not against Google or GitHub: try yours before you release.
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+} from "@afora/core";
+
+class Reader extends entityOf(
+	blueprintOf((ctx) => ({ email: ctx.optional.email, plan: ctx.string })),
+	{ name: "Reader", unique: ["email"] },
+) {}
+const Readers = repositoryOf({
+	entity: Reader,
+	actions: ["findById", "create", "delete"],
+});
+
+// One row for each account of a provider, and whose it is here.
+class Identity extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "Identity", plugins: (ctx) => [ctx.identity] },
+) {}
+const Identities = repositoryOf({
+	entity: Identity,
+	actions: ["findByIdentity", "create"],
+});
+
+const google = {
+	issuer: "https://accounts.google.com",
+	hosts: ["oauth2.googleapis.com", "www.googleapis.com"],
+	clientId: { env: "GOOGLE_CLIENT_ID" },
+	clientSecret: { env: "GOOGLE_CLIENT_SECRET" },
+	redirectUri: "https://app.example/auth/google",
+} as const;
+const token = { secret: { env: "JWT_SECRET" } } as const;
+
+const Entrance = commandOf({
+	name: "Entrance",
+	useCases: (ctx) => ({
+		start: ctx.oauthStart(Readers, {
+			provider: google,
+			token,
+			route: { method: "post", path: "/auth/google/start" },
+			access: { public: true },
+		}),
+		finish: ctx.oauthCallback(Readers, {
+			provider: google,
+			identities: Identities,
+			token,
+			create: { values: { plan: "free" } },
+			route: { method: "post", path: "/auth/google/finish" },
+			access: { public: true },
+		}),
+	}),
+});
+
+export const App = applicationOf({
+	name: "library",
+	provider: inMemoryProvider(),
+	entities: { Reader, Identity },
+	repositories: { Readers, Identities },
+	commands: { Entrance },
+});
+```
+
+The page of `redirectUri` posts what it was given, from the same site as the API so that the browser sends the cookie:
+
+<!-- docs:code skip: the script of a page -->
+```ts
+const given = Object.fromEntries(new URLSearchParams(location.search));
+history.replaceState(null, "", location.pathname);
+const { code, state, iss } = given;
+await fetch("/auth/google/finish", {
+	method: "POST",
+	headers: { "content-type": "application/json" },
+	body: JSON.stringify({ code, state, iss }),
+});
+```
+
+The provider:
+
+| Key | What it is |
+| --- | --- |
+| `issuer` | the address of an OpenID Connect provider. Its configuration is read from `/.well-known/openid-configuration` |
+| `hosts?` | the other hosts its addresses may be at. Those of another host than the issuer are refused without it, as Google needs above |
+| `authorizationUrl`, `tokenUrl`, `userInfoUrl`, `subject` | in place of `issuer`, a provider with OAuth 2.0 alone. `subject` is the key of the user info with the id of the account, as `"id"` for GitHub: one that never changes, never a name or an email |
+| `clientId`, `clientSecret?` | the id, or `{ env }`, and the name of the variable with the secret |
+| `redirectUri` | your page, or `{ env }`. It is configuration, never the host of a request |
+| `scopes?` | `["openid", "email"]` by default, and none without `issuer` |
+| `allowLoopback?` | takes `http` addresses of this machine, for a test |
+
+- **An account is who the provider says, never an email.** It is found by the pair of the issuer and the subject. An email that has an account here gives a 409, verified or not: whoever made that account may not be who reads the mailbox. The person signs in as before and links the provider with `oauthLinkStart` and `oauthLink`.
+- **`create` makes an account for a person it does not know.** Without it they get a 401. It keeps the email only when the provider says that it is verified, and otherwise leaves it out, or answers 401 when the entity requires one. The provider gives nothing else: no scope, no role. `emailVerifiedAt` stays empty. `create` needs the actions `create` and `delete`, and an email of the email property that is `unique`. It is refused for an entity that keeps a password, for a token made from the email, with `deletion: "soft"`, since an account whose identity could not be stored is taken back, and with `verified`, since nothing would ever prove its email. When taking it back fails, the log has a warning, `account-not-taken-back`, with its id.
+- **The account and its identity are two writes.** When the second fails, the account is taken back. When the process stops between them it stays, and that person gets a 409 at the next sign-in. A command with `transaction: true` stores both or neither, and holds its connection during the calls to the provider.
+- **PKCE, `state` and `nonce` are always on,** and no option turns them off. The cookie is `__Host-oauth`, `HttpOnly`, `Secure`, `SameSite=Lax`, signed with the secret of `token`, for ten minutes and one provider. A browser has one flow at a time. A cookie that was copied can be sent again, but the code in it works once at the provider, so it gives nothing.
+- **The ID token is checked whole:** its signature, with RS256 or ES256 and the keys of the issuer, `iss`, `aud`, `azp`, `exp`, `iat` and `nonce`, with a minute between clocks. A provider with OAuth 2.0 alone has none: who the person is comes from `userInfoUrl`.
+- **A second factor is still asked for.** Give `factors` the same repository as `login`, and it answers the same challenge. Without it, the declaration is refused while another use case of the entity has one. `verified: true`, `sessions` and `device` are those of `login` too.
+- **To link, the caller proves it is there.** `oauthLinkStart` takes `{ currentPassword }` when the entity is `Authenticatable`, and then needs `attempts`. The flow is of that account: another one cannot finish it, nor the same one after its password or email changed. An account of a provider that is of another account here gives a 409. When the entity is [`verifiable`](#a-verified-email), both answer 403 until its email is proven.
+- **A password reset removes the providers of the account.** Whoever linked one while they had the account would otherwise keep it. `passwordResetFinish` takes `identities`, and is refused without it, or `oauthLink` and `oauthCallback` are, whichever is declared last. A link or a sign-in in progress meanwhile is refused too. When a link cannot be undone, the log has a warning, `identity-not-taken-back`, with the id of its row: delete it. `changePassword` keeps the providers, since the person is signed in: give it `identities` as well, of the same entity, to remove them. Both need the actions `findMany` and `delete` in that repository.
+- **Run the reset in a command without a `transaction`.** Inside one, neither sees what the other has not stored yet, so a link that completes while the reset runs stays, and still signs in after it.
+- **Two providers need a page each.** Two with the same `redirectUri`, however it is written, are refused for one entity, so that the code of one is never sent to the other. Pages given by `{ env }` are compared by the name of the variable, not by what it holds: check those yourself. `iss` is checked when the provider sends it.
+- **A provider that fails is a 502,** `IdentityProviderFailed`, whose `reason` says what it did and never what it was sent. Each request to it takes at most 5 seconds and 256 KB, and follows no redirect. A configuration that could not be read is not asked for again for 5 seconds. Anyone may call `oauthStart`, so give its route [`limits`](#limiting-calls). In a command with a `transaction`, the connection is held meanwhile, so keep these in a command without one.
+- **The routes are POST,** with the input in the body, so no code is in a URL of the API. The repository of the accounts has no `scope`, as a provider does not say a tenant.
+
+**To unlink a provider,** delete its row of `identities`, for good: the repository cannot have `deletion: "soft"`, since a row that stays keeps the account of the provider taken. No standard use case does it. Write one that:
+
+- deletes only a row whose `userId` is the caller;
+- refuses to remove the last way in. An account with no password has only its providers, so keep one of them. One with a password can remove them all.
+
+Declare an index on `userId`, which a reset asks by too. And [delete the identities with the account](#deleting-an-account).
+
 ### A forgotten password
 
 **Experimental.** Three standard use cases let a person who forgot their password choose another, with a link sent to their email. They are made as those of [the sign-in link](#a-link-sent-by-email) are:
@@ -1104,6 +1229,7 @@ The link is the page of `url` with the token after `#token=`, as in the sign-in 
 - **A link works once, for a short time, and only the last one asked for works.** The database has the SHA-256 of the token, and the job has only the email. Of several uses at once, one sets the password. A link that expired, was used, was replaced or was altered gets the same 401 (`UseCaseInvalidCredentials`). A password that breaks the rules is a 400, and leaves the link as it was.
 - **A link is of one account, at the address it was sent to.** If the address of the account changed since, the link does nothing, even when the change comes while the link is used.
 - **Every session opened before ends.** `token` is required, with `versionFrom`: the password and the new token version are stored in one write, so no refresh token issued before refreshes, those of [stored sessions](#sessions-per-device) included. A `login`, `refresh` or `emailLinkFinish` of the same entity whose refresh tokens carry another version, or none, is refused at declaration. An access token stays valid until it expires, unless the sink [checks it on each request](#checking-the-token-on-each-request).
+- **The accounts of [identity providers](#an-identity-provider) that were linked are removed,** with `identities`, which is required when one signs in to the entity.
 - **No other write undoes it.** The entity of the accounts must be [versioned](entities.md#versioned-entities): an `update` or a `changePassword` that read the account before the reset gets a 409 (`RepositoryConcurrencyConflict`), and does not put the old password back. The repository needs `patch` or `update`. An application that turns `versioned` on for accounts already stored adds [a nullable column](entities.md#turning-versioned-on-for-stored-rows).
 - **Requests are limited.** `attempts` is required, by `"email"`: without it, anyone could fill the mailbox of another person. Add the address of the caller, as above ([Limiting attempts](#limiting-attempts)). Every request counts.
 - **`url` is configuration**, a text or the variable that holds it, and never the host of the request.
@@ -1510,7 +1636,20 @@ export const SignIn = commandOf({
 });
 ```
 
-**The secret is not encrypted in the database.** It has to be read to check a code, so it cannot be a digest. It is `sensitive`: no response, log, trace or `describe()` shows it. But whoever reads the table of the factors, or a backup of it, can make codes, and still needs the password. Keep that table as you keep your other secrets. The recovery codes and the challenge are stored as digests only.
+**Encrypt the secret.** It has to be read to check a code, so it cannot be a digest. It is `sensitive`: no response, log, trace or `describe()` shows it. But whoever reads the table of the factors, or a backup of it, can make codes, and then needs only the password. List both of its keys in the [`encrypted`](entities.md#encrypted-keys) (experimental) of the entity, and give the application an [encryption key](runtime.md#the-cipher):
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+
+export class Factor extends entityOf(blueprintOf(() => ({})), {
+	name: "Factor",
+	versioned: true,
+	plugins: (ctx) => [ctx.secondFactor],
+	encrypted: ["secret", "pending"], // the one in use, and the one that waits for its first code
+}) {}
+```
+
+Without it the secrets are stored as they are, as before: the plugin does not ask for a key an application may not have. For a table that has rows, add `acceptPlain: ["secret", "pending"]` until [`app.migrate`](entities.md#a-table-that-already-has-the-values-in-clear) has encrypted them. The recovery codes and the challenge are stored as digests only.
 
 - **A challenge is not a token.** No `access` nor `refresh` takes it. It lives five minutes, works once, and a newer login of the account replaces it. A new password, a new email, a new token version (`token.versionFrom`) and turning the second factor off all cancel it.
 - **A code works once,** and the one of the step before or after is taken too, for a clock that is off by up to 30 seconds. A recovery code works once. Of two calls at the same moment with the same code or challenge, one is accepted: the entity of the factors must be [versioned](entities.md#versioned-entities).
@@ -1960,7 +2099,7 @@ export const Program = applicationOf({
 
 - **The key is shown once.** It is in the answer of `apiKeyCreate` and nowhere else: not in a log, a trace, `describe()` or the store, which keeps a digest, masked in every answer. `idempotent` is refused, since it would store the answer. Revoke a key that was lost, and make another one.
 - **A key is `<prefix>_<secret>_<id>`.** `prefix` is a word of yours (`key` by default), so that people and secret scanners recognize one. The stored `prefix` is the start of the key, with 6 characters of the secret, to tell keys apart in a list. The id finds the row by its primary key, on any store.
-- **Nobody makes a key stronger than they are.** `scopes` lists what may be asked for, and the caller must hold each scope they ask: one they lack is a 403. In a [scoped](repositories.md#tenants) repository they must hold it in the tenant of the call. So `apiKeyCreate` needs an `access` that asks for a caller, and a call in process gives one (`operation.invoke(input, { principal })`).
+- **Nobody makes a key stronger than they are.** `scopes` lists what may be asked for, and the caller must hold each scope they ask: one they lack is a 403. A scope that only the [row of a team](teams.md#seats-and-scopes-of-the-team) gives, such as one of its plan, is refused in `scopes`, and dropped from a key that has it: a key has it through `auth.team`, while its team does. In a [scoped](repositories.md#tenants) repository they must hold it in the tenant of the call. So `apiKeyCreate` needs an `access` that asks for a caller, and a call in process gives one (`operation.invoke(input, { principal })`).
 - **A key cannot make a key,** whatever its scopes: that is a 403. The new one would outlive the key that made it, revoked or expired. `createdBy` is the subject of the person who asked.
 - **`maxLife`** is the longest a key may live. The input takes `expiresAt`: a date in the past or after `maxLife` is a 400, and without one the key gets the whole `maxLife`. `maxLife` is 100 years at most, and without it a key with no `expiresAt` has no end.
 - **`apiKeyRevoke`** takes `{ id }`, and the key stops on the next request. Revoking twice keeps the first date. `owner` works as in the other use cases.

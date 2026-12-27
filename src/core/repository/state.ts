@@ -63,6 +63,15 @@ export interface RepositoryState {
 	 * cascades to or is restricted by.
 	 */
 	children?: readonly RepositoryChild[];
+	/**
+	 * `writes`: each of its writes leaves an entry in the audit log. `log`: it
+	 * holds that log, which it only reads.
+	 */
+	readonly audit?: "writes" | "log" | undefined;
+	/** Where its entries go, set by the application that bound it (only on a bound state). */
+	log?: RepositoryLog;
+	/** For the log, the entities of the application that bound it, by the name its entries tell. */
+	audited?: ReadonlyMap<string, AnyRepositoryEntity>;
 	/** The logger of the application that bound it, for `scans: "warn"`. */
 	readonly logger?: ILogger;
 	/** The runtime services of the application that bound it, in force for its calls. */
@@ -73,6 +82,14 @@ export interface RepositoryState {
 		Readonly<Record<string, unknown>>
 	>;
 	context?: RepositoryContext;
+}
+
+/** The audit log of an application, as the bound state of an audited repository holds it. */
+export interface RepositoryLog {
+	/** The state of the repository of the entries, on the provider of the audited one. */
+	readonly state: RepositoryState;
+	/** How long an entry is kept; for good without it. */
+	readonly retentionMs: number | undefined;
 }
 
 /** A parent of a repository, as its state holds it. */
@@ -214,6 +231,8 @@ export interface RepositoryInspection {
 	>;
 	/** Its declared `scope`: the key holding the tenant and the context key giving it. */
 	readonly scope: RepositoryScope | undefined;
+	/** `writes` when each of its writes leaves an entry in the audit log, `log` when it holds that log. */
+	readonly audit: RepositoryState["audit"];
 	/** Identifies the declaration, shared by every repository that extends or is bound from it. */
 	readonly state: object;
 }
@@ -233,6 +252,7 @@ export function inspectRepository(
 		text: state.text,
 		scans: state.scans,
 		scope: state.scope,
+		audit: state.audit,
 		explicitProvider: state.explicitProvider,
 		provider: state.explicitProvider ? state.provider : undefined,
 		environments:
@@ -326,6 +346,7 @@ function bindState(
 			: (provider ?? state.provider),
 		context: undefined,
 		children: undefined,
+		log: undefined,
 		relations: new Map(
 			[...state.relations].map(([target, related]) => [
 				target,
@@ -613,6 +634,28 @@ export function setRepositoryChildren(
 	}
 	state.children = Object.freeze([...children]);
 }
+
+/** Gives `repository`, an audited one an application bound, where its entries go. @internal */
+export function setRepositoryLog(repository: object, log: RepositoryLog): void {
+	const state = stateOf(repository);
+	if (!origins.has(state)) {
+		throw new TypeError("Expected a repository bound by an application");
+	}
+	state.log = log;
+}
+
+/** Tells `repository`, a log an application bound, the entities its entries are of. */
+export function setAuditedEntities(
+	repository: object,
+	entities: ReadonlyMap<string, AnyRepositoryEntity>,
+): void {
+	const state = stateOf(repository);
+	if (origins.has(state)) state.audited = entities;
+}
+
+/** Whether `state` is of a repository an application bound. */
+export const isBoundState = (state: RepositoryState): boolean =>
+	origins.has(state);
 
 /** The provider `repository` reads and writes through. @internal */
 export function providerOfRepository(

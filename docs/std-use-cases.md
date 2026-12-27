@@ -138,6 +138,7 @@ When the entity has [formulas](formulas.md), the result also has their use cases
 | `create`               | `create`                                                       |                   | the keys of the entity, see below                                                           | `{ <as>: entity }`                |
 | `get`                  | `findById`                                                     |                   | `{ id }`                                                                                    | `{ <as>: entity }`                |
 | `list`                 | `findPage`                                                     |                   | `{ limit?, offset? }`, `limit` from 0 to `maxLimit` (100), `offset` from 0                  | `{ items, total, limit, offset }` |
+| `search`               | `search`, and an index with `search`                           |                   | `{ q, limit?, offset? }`, as `list`                                                         | `{ items, total, limit, offset }` |
 | `update`               | `findById`, `update`                                           |                   | `{ id }` and each change key that is not sensitive, optional; `null` clears an optional key | `{ <as>: entity }`                |
 | `delete`               | `findById`, `delete`                                           |                   | `{ id }`                                                                                    | `{ <as>: entity }`, deleted       |
 | `restore`              | `restore` (so `deletion: "soft"`); `exists` too with `owner`   |                   | `{ id }`                                                                                    | `{ <as>: entity }`, alive         |
@@ -152,6 +153,10 @@ When the entity has [formulas](formulas.md), the result also has their use cases
 | `emailLinkStart`       | `findByEmail`                                                  |                   | `{ email }`                                                                                 | `{ browser }`, sent as a cookie   |
 | `emailLinkSend`        | `findByEmail`; `links` too                                     |                   | the input of its job                                                                        | `{ done }`                        |
 | `emailLinkFinish`      | `findByEmail`; `create` too with `create`; `links` too         |                   | `{ token }`, and the cookie                                                                 | `{ <as>: entity }` and its tokens |
+| `oauthStart` | | | | `{ url }`, and a cookie |
+| `oauthCallback` | `findById`; `create` and `delete` too with `create`; `identities` too | | `{ code, state, iss? }`, and the cookie | `{ <as>: entity }` and its tokens |
+| `oauthLinkStart` | `findById` | | `{ currentPassword }` when the entity is `Authenticatable`, else nothing | `{ url }`, and a cookie |
+| `oauthLink` | `findById`; `identities` too | | `{ code, state, iss? }`, and the cookie | `{ done }` |
 | `passwordResetStart`   | `findByEmail`                                                  | `authenticatable` | `{ email }`                                                                                 | `{ done }`                        |
 | `passwordResetSend`    | `findByEmail`; `links` too                                     | `authenticatable` | the input of its job                                                                        | `{ done }`                        |
 | `passwordResetFinish`  | `findByEmail`, `patch` or `update`; `links` too                | `authenticatable`, versioned | `{ token, password }`                                                                       | `{ done }`                        |
@@ -174,6 +179,8 @@ When the entity has [formulas](formulas.md), the result also has their use cases
 | `teamJoin`             | `findById`                                                     |                   | `{ token }`, or `{ id }`                                                                    | `{ <as>: member }`                |
 | `teamRole`             | `findById`                                                     |                   | `{ memberId, role }`                                                                        | `{ <as>: member }`                |
 | `teamRemove`           | `findById`                                                     |                   | `{ memberId }`                                                                              | `{ <as>: member }`, removed       |
+| `auditOf`              | `findCursor` of the [audit log](audit.md#reading-it)           |                   | `{ id, limit?, after? }`                                                                    | `{ items, limit, next }`          |
+| `auditLog`             | `findCursor` of the [audit log](audit.md#reading-it)           |                   | `{ principal?, entity?, operation?, action?, createdAt?, limit?, after? }`                   | `{ items, limit, next }`          |
 | `apiKeyCreate`         | `create`                                                       | `apiKey`          | as `create`, `scopes` and `expiresAt?`                       | `{ <as>: entity, key }`           |
 | `apiKeyRevoke`         | `findById`, `update`                                           | `apiKey`          | `{ id }`                                                     | `{ <as>: entity }`                |
 
@@ -194,11 +201,13 @@ The two of the API keys are experimental, take no hooks, and have options of the
 
 The three of the sessions of a caller are experimental, take no hooks and need `owner: { key: "subject", context }`: see [The sessions of a caller](auth.md#the-sessions-of-a-caller).
 
-The five of a second factor are experimental, take no hooks and need `factors` and `attempts`; `login` and `emailLinkFinish` take `factors` too: see [A second factor](auth.md#a-second-factor).
+The five of a second factor are experimental, take no hooks and need `factors` and `attempts`; `login`, `emailLinkFinish` and `oauthCallback` take `factors` too: see [A second factor](auth.md#a-second-factor).
 
 The three of the link sent by email are experimental, and have options of their own: `job`, `links`, `mail`, `url`, `verified` and others, in [A link sent by email](auth.md#a-link-sent-by-email). `emailLinkStart` takes `attempts`, `before`, `dependencies` and `throws`, and neither of the other two takes hooks. A `create` or a `register` of the same entity cannot take the key of `verified` from its input.
 
 The three of a forgotten password are experimental, and have options of their own: `job`, `links`, `token`, `attempts` and others, in [A forgotten password](auth.md#a-forgotten-password). Only `passwordResetStart` takes `before`, `dependencies` and `throws`.
+
+The four of an identity provider are experimental, take no hooks and have options of their own: `provider`, `identities`, `token`, `create`, `owner` and `attempts`, in [An identity provider](auth.md#an-identity-provider). `oauthCallback` takes `sessions`, `device`, `verified` and `factors` as `login` does.
 
 The four of a verified email are experimental, and have options of their own: `job`, `links`, `code`, `attempts` and others, in [A verified email](auth.md#a-verified-email). Only `emailVerifyStart` takes `before`, `dependencies` and `throws`.
 
@@ -274,14 +283,16 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 | `name`                                                          | all                                                                           | the `useCaseName`; by default the verb and the entity name, as `CreatePost`, `ListPost`, `RegisterUser`                                                                                                       |
 | `route`, `access`                                               | all                                                                           | the [route](use-cases.md#routes) and the [access](auth.md) of the use case, as in `useCaseOf`, checked against the input and the response it ends up with                                                     |
 | `token: { secret: { env }, ... }`                               | `login`, `refresh`; `logout`, `changePassword` for `versionFrom`              | the response gains a `token` (and a `refreshToken`, with `refresh`); `versionFrom` and `rotate` end sessions; see [Tokens and sessions](auth.md#tokens-and-sessions)                            |
-| `sessions: Repository`                                          | `login`, `refresh`, `logout`, `emailLinkFinish`; `changePassword` and `passwordResetFinish` end them | a session for each device, whose refresh token works once, see [Sessions per device](auth.md#sessions-per-device); experimental in the last three |
-| `device: { label?, address? }`                                  | `login`, `emailLinkFinish`                                                    | experimental: what the session keeps of the request, each `"context.<key>"`, see [The sessions of a caller](auth.md#the-sessions-of-a-caller) |
+| `sessions: Repository`                                          | `login`, `refresh`, `logout`, `emailLinkFinish`, `oauthCallback`; `changePassword` and `passwordResetFinish` end them | a session for each device, whose refresh token works once, see [Sessions per device](auth.md#sessions-per-device); experimental in the last four |
+| `identities: Repository` | `oauthCallback`, `oauthLink`; `changePassword` and `passwordResetFinish` remove those of the account | experimental: the accounts of identity providers, see [An identity provider](auth.md#an-identity-provider) |
+| `device: { label?, address? }`                                  | `login`, `emailLinkFinish`, `oauthCallback`                                                    | experimental: what the session keeps of the request, each `"context.<key>"`, see [The sessions of a caller](auth.md#the-sessions-of-a-caller) |
 | `description`, `tags`, `deprecated`                             | all                                                                           | the metadata of the use case                                                                                                                                                                                  |
 | `limits: [{ max, per, window }]`                                | all                                                                           | experimental: a 429 past `max` calls in the `window`, see [Limiting calls](auth.md#limiting-calls)                                                                                                            |
-| `attempts: { max, window, by }`                                 | `login`, `emailLinkStart`, `passwordResetStart`, `emailVerifyStart`, `changeEmail`, `emailVerifyFinish` with `code` | experimental: a 429 past `max` attempts in the `window`, by email, by a context key or both, see [Limiting attempts](auth.md#limiting-attempts)                                                               |
+| `attempts: { max, window, by }`                                 | `login`, `emailLinkStart`, `passwordResetStart`, `emailVerifyStart`, `changeEmail`, `emailVerifyFinish` with `code`, `oauthLinkStart` (`{ max, window }`) | experimental: a 429 past `max` attempts in the `window`, by email, by a context key or both, see [Limiting attempts](auth.md#limiting-attempts)                                                               |
 | `errors: { notFound, conflict, invalid, owner }`                | all                                                                           | exception classes thrown in place of `UseCaseEntityNotFound` (404), `UseCaseEntityConflict` (409, `register`), `UseCaseInvalidCredentials` (401, `login`, `changePassword`); `owner` is `notFound` by default |
 | `as`                                                            | all but `list`                                                                | the response key that holds the entity, typed: `{ as: "post" }` gives `{ post }`                                                                                                                              |
 | `owner: { key?, context }`                                      | all but `login`, `refresh`; `logout` with `token.versionFrom` and `key: "id"` | the caller owns the entity, see below; `key: "id"` for an entity that is the caller (not for `create`, `register`)                                                                                            |
+| `entity: Entity` | `auditOf` | experimental: the entity whose history it gives, see [Audit log](audit.md#reading-it) |
 | `omit: [...]`                                                   | `create`, `register`                                                          | optional keys the input does not take                                                                                                                                                                         |
 | `computed: [...]`                                               | `create`                                                                      | keys the input does not take and `before` (which it needs) gives back, see [Computed keys](#computed-keys)                                                                                                    |
 | `values: { ... }`                                               | `create`, `register`                                                          | values the entity is built with, in place of taking them from the input                                                                                                                                       |
@@ -592,6 +603,105 @@ No index serves a search: it reads every entity that `where` and `owner` leave, 
 }
 ```
 <!-- /card -->
+
+### Full-text search
+
+`ctx.search(Articles)` (experimental) needs a repository with the action `search` and an index with [`search`](repositories.md#full-text-search), which the formula [`searchable`](formulas.md#searchable) declares. It takes `{ q, limit?, offset? }`, `q` with at most 200 characters, and answers `{ items, total, limit, offset }`, the best answers first. Its options are `owner`, which keeps it to what the caller owns, `maxLimit` (100 by default), and `excerpts: true`, which adds `excerpts`. For another condition, write a use case that calls `search` of the repository.
+
+It is not the option [`search`](#search) of `list`, which finds a part of a word in rows it reads one by one, in the order you ask.
+
+## Files: export and import
+
+Give a listing as a file a spreadsheet opens, and create entities from the rows of one. Five use cases do it, over CSV and JSON Lines (experimental):
+
+| Use case         | What it does                                              | The repository needs |
+| ---------------- | --------------------------------------------------------- | -------------------- |
+| `export`         | the listing as CSV or JSON Lines                          | `findCursor`         |
+| `import`         | creates an entity for each row of a file                  | `create`             |
+| `exportRun`      | the run of the job of `export`, which has no route        | `findCursor`         |
+| `importRun`      | the run of the job of `import`, which has no route        | `create`, `findById` |
+| `transferStatus` | the state of such a job and the file, for who asked       |                      |
+
+<!-- docs:code context
+import { blueprintOf, commandOf, entityOf, repositoryOf, serviceOf, StdUseCases } from "@afora/core";
+import type { StorageService } from "@afora/storage";
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, views: ctx.integer, status: ctx.string })),
+	{ name: "Post", plugins: (ctx) => [ctx.ownable] },
+) {}
+const PostRepository = repositoryOf({ entity: Post, actions: ["create", "findById", "findCursor"] });
+-->
+```ts
+const Storage = serviceOf<StorageService>("storage"); // of @afora/storage
+
+const Posts = commandOf({
+	name: "Posts",
+	useCases: (ctx) => ({
+		export: ctx.export(PostRepository, {
+			owner: { context: "userId" },
+			columns: ["title", "views"],
+			filter: ["status"],
+			orderBy: [{ key: "createdAt", direction: "desc" }],
+			job: "exportPosts",
+			storage: Storage,
+		}),
+		exportRun: ctx.exportRun(PostRepository, {
+			storage: Storage,
+			orderBy: [{ key: "createdAt", direction: "desc" }],
+		}),
+		exportStatus: ctx.transferStatus(PostRepository, {
+			owner: { context: "userId" },
+			storage: Storage,
+		}),
+		import: ctx.import(PostRepository, {
+			owner: { context: "userId" },
+			columns: ["title", "views"],
+			mode: "all",
+		}),
+	}),
+});
+```
+
+The application declares the job, `jobs: { exportPosts: { run: "Posts.exportRun" } }`, with [delivery](jobs.md). The two halves of a job are declared alike: `applicationOf` refuses an `exportRun` whose `format`, `delimiter`, `orderBy` or `storage` differ from those of the `export` that enqueues its job, and an `importRun` whose options differ from those of its `import` (`inlineRows`, `job`, `requester`, `errors` and `throws` aside), naming the option. A job queued before a deploy that changed them ends as `failed`. The context of a job run is read from its input: give `context: { tenantId: "$input.tenantId" }` to the job of a repository with a `scope`, and `context: { userId: "$input.userId" }` to the job of an `import` with `owner`.
+
+### Export
+
+It gives what the listing gives: the same `owner`, `scope`, `where`, `filter`, `search` and `orderBy`, read by cursor, never a row nor a key the listing would not. `columns` are declared; the caller chooses none. A column is a key of the entity, or `<key>Id` for a key that holds an entity, which gives its id. A sensitive or encrypted key, nested ones included, is refused at declaration. So is, in CSV, a key of any JSON (`ctx.json`), since a cell cannot say whether `7` is a number or a text: `format: "jsonl"` takes it.
+
+The answer is JSON: `{ status: "ready", filename, contentType, content, rows }`. To send it as a download, the client saves `content` under `filename`; a use case does not answer a raw `text/csv` body. Past `inlineRows` (1000) rows the answer is `{ status: "queued", id }`, a job stores the file, and `transferStatus` with `{ id }` answers `queued`, `running` with the rows so far, `done`, `failed` or `expired`. When done it gives a `url` of the storage that expires after `expiresIn` seconds of `exportRun` (3600, at most 604800), or `content` when the storage gives no URL, as `localStorage`. Whoever holds the `url` reads the file: it is a sensitive key of the answer, which logs and hooks do not show. Without `job`, more than `inlineRows` rows is refused. The job stops with an error past `maxRows` (100000) or `maxBytes` (50 MB).
+
+### CSV and JSON Lines
+
+`format` is `"csv"` (the default) or `"jsonl"`. CSV is UTF-8 with a byte order mark, lines end in CRLF, and cells are quoted by RFC 4180. `delimiter` is `","` (the default), `";"`, a tab or `"|"`.
+
+A text that starts with `=`, `+`, `-`, `@`, a tab or a line break, or their full width forms, headers included, is written with an apostrophe before it, so a spreadsheet reads it as text. So is such a start after a `,`, `;`, tab, `|` or line break inside a text, quotes before it or not, since a spreadsheet of another locale splits the file by another delimiter: `x;=1` is written `x;'=1`. A number stays a number, so `-5` of a numeric key is `-5`. `import` takes those apostrophes off, so a cell that afora wrote comes back as it was; a text that itself has apostrophes at such a place gets one more, and loses one. In a file written by another program, `'=x` is read as `=x`, and so is `a;'=x` as `a;=x`.
+
+An empty cell is an absent key, and `""` is the empty text. A list or an object is a cell of JSON. In JSON Lines each line is an object by column, and `null` is an absent key.
+
+### Import
+
+The input is `{ content }`, the text of the file. Every row passes the blueprint and the rules of `create`: `owner`, the tenant of the scope, `omit`, `values`, `relations`, `computed`, derived keys, sequences, uniqueness, `before` and `errors`. A column that is not in `columns` is refused; when a column is sensitive, the refusal tells the position of the one it does not know, not its text. `after` is not taken. What `create` refuses at declaration, `import` refuses too.
+
+**Formulas.** What the [formulas](formulas.md) of the entity add to `create` holds for `import`, and what they add to `list` holds for `export`, as for a resource: `owner`, `omit`, `values`, `relations`, `computed`, `before`, `errors` and the `orderBy` or filters of a listing apply without being written again, and an `access` of yours holds over theirs. So over an entity of the formula [`ownable`](formulas.md#ownable), a file does not say who owns its rows: the caller does. A key that a formula leaves out of `create`, sets there or fills with the owner, as the plan of [`planned`](plans-and-seats.md) or `publishedAt` of `publishable`, is no column. The declaration is refused when a formula adds an option these cannot take (`after`, `limits`, `live`, a `maxLimit` of `list`), or when you give one otherwise than it does; `{ use, without: ["create"] }`, or `["list"]`, takes its options away.
+
+The file is refused while it is read, before anything is stored, when it passes `maxBytes` (1 MB), `maxRows` (10000) or `maxCellLength` (10000), holds a value nested more than 1000 levels deep, has a header that is empty, repeated or not a column, or a quote that is not closed. A byte order mark is dropped; CRLF, LF and CR end a line; a quoted cell may hold line breaks; blank lines, the last one included, are skipped. A row with more or fewer cells than the header is an issue of that row.
+
+The answer is `{ status: "done", rows, stored, failed, issues, truncated }`. Each issue has the `row`, counted as a person counts it in the file (the header is row 1), the `column` when there is one, a `code` and a `message`; the message of a sensitive column is "is not valid". At most `maxIssues` (100) come back, and `truncated` says when there were more. A row the database refuses for its data or a constraint, as a NUL character on Postgres, is an issue `RowRefused` of that row, with nothing of the row in its message.
+
+`mode: "all"` (the default) stores nothing when a row fails; `"valid"` stores the good rows. How "all" holds depends on the provider:
+
+- **With transactions** (in memory, SQLite and Postgres with `drizzleProvider`): the rows are stored in one transaction, or in a savepoint of the transaction of the command, and rolled back together.
+- **Without them** (DynamoDB, or a provider of yours with no `transaction`): every row is checked first, `before` included, the unique keys of the entity it would be among the rows of the file and against what is stored, and then stored. This is not atomic: a unique value taken in between, or a failing store, leaves the rows stored before it.
+
+Past `inlineRows` (1000) rows, `import` with `job` answers `{ status: "queued", id, rows }` and `importRun` stores them; `transferStatus` gives the progress and, when done, the same report. An import with a sensitive column takes no `job`, so no file holds it. A job needs `findById`. The status says `done` once the rows are there: in a command with `transaction: true`, a commit that fails leaves it `running`, and the retry stores the rows. The file is kept for that, until the transfer expires. With no attempt left, the status stays `running` until then. A job whose file is no longer in the storage ends as `failed`.
+
+A retry of the job, or a second run of it at the same time, stores no row twice: the id of each row is decided before any is stored. This does not hold for ids the database assigns (`Serial`), nor for natural ids the file gives: a retry may store the former again, unless a unique key refuses them, and tells the latter as taken. Two calls with the same file are two imports: to keep a double click from storing twice, declare `idempotent` and send an `Idempotency-Key`.
+
+### Who reads a transfer, and what it holds
+
+A transfer belongs to who asked for it, the `owner` of the use case or `requester: { context: "userId" }`, and to the tenant of a scoped repository. When `transferStatus` has both, both must be those of the call that asked. Anyone else gets the `UseCaseEntityNotFound` of an unknown id. The job reads with the filters, scope and owner of the call that asked, and does not ask for access again: when the access of that caller ends meanwhile, the file is still made, the `access` of `transferStatus` keeps it from being read, and a link already given works until it expires.
+
+The state, the input and the file are objects of the `storage` under `transfers/<id>/`. Keep that storage private. Every transfer expires: one day after it was queued or its run last began, one day after an import is done, and after `expiresIn` once an export is. A job that starts later than that does nothing, and reading the status deletes the input, the file and the filters; set a lifecycle rule on `transfers/` to delete the ones nobody reads.
 
 ## The version a change expects
 

@@ -20,6 +20,7 @@ import {
 import type { AnyCommand } from "../command/types/command.interface";
 import { isCurrentDeliveryDeclaration } from "../delivery/current";
 import { ApplicationJobsKey, isJobReference } from "../delivery/job";
+import { storedEventsOf } from "../delivery/replay";
 import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import {
 	EntityIdStrategy,
@@ -70,6 +71,7 @@ import {
 import { formulaOfEvent, formulaPlanOf, formulasOf } from "../formula/entity";
 import { FormulaConflict } from "../formula/exceptions";
 import { indexOriginsOf } from "../formula/indexes";
+import { joinedReplaced, replacedBy } from "../formula/replaced";
 import {
 	formulaAddingTo,
 	resourceBatchesOf,
@@ -78,6 +80,7 @@ import {
 import type {
 	FormulaDescriptor,
 	FormulaOrigin,
+	FormulaReplaced,
 } from "../formula/types/formula.interface";
 import { memoryCounter } from "../limits/counter";
 import {
@@ -98,11 +101,18 @@ import {
 } from "../output/output";
 import { stageDescriptionOf } from "../output/stage";
 import type { AnyOutput } from "../output/types/output.interface";
+import { presentationEntryOf } from "../presentation/presentation";
+import type {
+	BlueprintPresentation,
+	EntityPresentation,
+	UseCasePresentation,
+} from "../presentation/types/presentation.interface";
 import { isProperty } from "../property/is-property";
 import { type PropertyLineage, propertyLineageOf } from "../property/lineage";
 import { derivedKeysOf } from "../record/derived-keys";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
 import { pluginsOf } from "../record/plugin";
+import { checkCiphers } from "../repository/encrypted";
 import {
 	RepositoryDeleteRestricted,
 	RepositoryLimitExceeded,
@@ -153,6 +163,7 @@ import {
 	type ITracer,
 } from "../tracing/tracing";
 import { useCaseLimitsOf } from "../use-case/limits";
+import { useCaseLiveOf } from "../use-case/live";
 import {
 	isVersionedUseCase,
 	keepsWrites,
@@ -189,6 +200,15 @@ import {
 	markBoundUseCase,
 } from "../use-case/use-case";
 import { viewDefinitionOf } from "../view/definition";
+import {
+	type ApplicationAudit,
+	auditCommand,
+	auditDescriptionOf,
+	auditOfApplication,
+	bindAudit,
+	checkAuditReplaced,
+	setAudit,
+} from "./audit";
 import { applicationDeliveriesOf, withoutDeliveries } from "./deliveries";
 import {
 	ApplicationAlreadyStarted,
@@ -217,6 +237,7 @@ import {
 	jobsOf,
 	setJobs,
 } from "./jobs";
+import { defaultLiveOf, servesLive } from "./live";
 import { isLock, migrateApplication } from "./migrate";
 import {
 	type ApplicationDelivery,
@@ -233,6 +254,11 @@ import {
 	slotEntry,
 	slotsOf,
 } from "./providers";
+import {
+	applicationQueuesOf,
+	checkEventQueues,
+	messageQueuesOf,
+} from "./queues";
 import { setStartedApplication, startedApplication } from "./registry";
 import {
 	type ApplicationSchedules,
@@ -1521,6 +1547,7 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 					EntitySettings
 				]
 			: undefined;
+	const encryption = settings?.encryption;
 	const expires = settings?.expires;
 	const upgrade = Object.keys(settings?.upgrade ?? {})
 		.map(Number)
@@ -1565,7 +1592,15 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 			unique: own(Record.options.unique, "unique"),
 			change: own(Record.options.change),
 		},
+		// Those of its plugins too, which do not say that they are.
+		...(encryption === undefined
+			? {}
+			: { encrypted: [...encryption.keys].sort() }),
+		...(encryption === undefined || encryption.acceptPlain.size === 0
+			? {}
+			: { acceptPlain: [...encryption.acceptPlain].sort() }),
 		plugins,
+		...presentationEntryOf<EntityPresentation>(Record),
 		...deriveDescriptionOf(Record),
 		...(Object.keys(events).length > 0 ? { events } : {}),
 		...(expires === undefined ? {} : { expires }),
@@ -1626,6 +1661,16 @@ function replacementsDescriptionOf(
 	);
 }
 
+/** The `live` of the standard queries of `registry` that declare none. */
+const liveQueriesOf = (registry: Registry) =>
+	defaultLiveOf(
+		[...registry.useCases.values()].map(
+			(entry) => entry.value as AnyUseCaseClass,
+		),
+		[...registry.commands.values()].map((entry) => entry.value as AnyCommand),
+		[...registry.outputs.values()].map((entry) => entry.value as AnyOutput),
+	);
+
 function describeRegistry(
 	name: string,
 	extended: readonly AnyApplication[],
@@ -1642,6 +1687,7 @@ function describeRegistry(
 	delivery: ApplicationDelivery | undefined,
 	subscriptions: ApplicationSubscriptions | undefined,
 	idempotency: ApplicationIdempotency | undefined,
+	audit: ApplicationAudit | undefined,
 	jobs: ApplicationJobs,
 	schedules: ApplicationSchedules,
 ): ApplicationDescription {
@@ -1727,9 +1773,25 @@ function describeRegistry(
 			: { formulas: describeOption(formulas) as readonly FormulaDescriptor[] };
 	};
 	/** The formula a use case comes from, or that added options to it. */
-	const originOf = (UseCase: AnyUseCaseClass): { origin?: FormulaOrigin } => {
+	const originOf = (
+		UseCase: AnyUseCaseClass,
+	): { origin?: FormulaOrigin; replaces?: FormulaReplaced } => {
+		const instead = replacedBy(UseCase);
+		const here = (
+			instead === undefined ? [] : [...registry.commands.values()]
+		).flatMap(({ value: command }) =>
+			resourceBatchesOf(command as AnyCommand).flatMap(({ given }) =>
+				Object.values(given).flatMap(({ useCase, replaces }) =>
+					replaces !== undefined && replacedBy(useCase) === instead
+						? [replaces]
+						: [],
+				),
+			),
+		);
 		const formula =
-			useCaseOriginOf(UseCase)?.formula ?? formulaAddingTo(UseCase);
+			instead?.origin ??
+			useCaseOriginOf(UseCase)?.formula ??
+			formulaAddingTo(UseCase);
 		if (formula === undefined) return {};
 		const { formula: name, version, option } = formula;
 		return {
@@ -1738,6 +1800,11 @@ function describeRegistry(
 				version,
 				...(option === undefined ? {} : { option }),
 			},
+			...(instead === undefined
+				? {}
+				: {
+						replaces: joinedReplaced([here[0] ?? instead.described, ...here]),
+					}),
 		};
 	};
 	/** The resources of a command over entities with formulas, by repository. */
@@ -1750,7 +1817,7 @@ function describeRegistry(
 			: {
 					resources: Object.fromEntries(
 						batches.map((batch) => {
-							const { repository, path, actions, access, made } = batch;
+							const { repository, path, actions, access, made, given } = batch;
 							const operationOf = (operation: string) =>
 								servedAs(command.useCases, batch, operation);
 							const names = Object.fromEntries(
@@ -1760,6 +1827,17 @@ function describeRegistry(
 										? []
 										: [[operation, name]];
 								}),
+							);
+							const replaces = Object.entries(given).flatMap(
+								([operation, each]) =>
+									each.replaces === undefined
+										? []
+										: [
+												[
+													operationOf(operation) ?? operation,
+													each.replaces,
+												] as const,
+											],
 							);
 							return [
 								repositories.get(
@@ -1773,6 +1851,9 @@ function describeRegistry(
 									),
 									...(access === undefined ? {} : { access }),
 									...(Object.keys(names).length === 0 ? {} : { names }),
+									...(replaces.length === 0
+										? {}
+										: { replaces: Object.fromEntries(replaces) }),
 								},
 							];
 						}),
@@ -1801,6 +1882,15 @@ function describeRegistry(
 				...(origin.index === undefined ? {} : { index: origin.index }),
 			},
 		};
+	};
+	const derivedLive = liveQueriesOf(registry);
+	const describeLive = (
+		UseCase: AnyUseCaseClass,
+	): Pick<UseCaseDescription, "live"> => {
+		const live = useCaseLiveOf(UseCase);
+		if (live !== undefined) return { live };
+		const derived = derivedLive.get(UseCase.useCaseName);
+		return derived === undefined ? {} : { live: { ...derived, derived: true } };
 	};
 	const describeProbe = (
 		UseCase: AnyUseCaseClass,
@@ -1897,6 +1987,7 @@ function describeRegistry(
 		...(idempotency === undefined
 			? {}
 			: { idempotency: idempotencyDescriptionOf(idempotency) }),
+		...(audit === undefined ? {} : { audit: auditDescriptionOf(audit) }),
 		...jobsDescriptionOf(jobs),
 		...schedulesDescriptionOf(schedules),
 		...teamsDescriptionOf(teamsIn(registry.useCases.values()), repositories),
@@ -1929,6 +2020,7 @@ function describeRegistry(
 				scope,
 			),
 			...describedView(entry.value, scope),
+			...presentationEntryOf<BlueprintPresentation>(entry.value),
 			...originOfDeclaration(entry.value),
 		})),
 		records: each("records", (entry) => recordDescriptionOf(entry, scope)),
@@ -1953,6 +2045,7 @@ function describeRegistry(
 				indexes: describedIndexes(info),
 				...(info.text.length === 0 ? {} : { text: info.text }),
 				scans: info.scans,
+				...(info.audit === "writes" ? { audit: true as const } : {}),
 				relations: info.relations.map(
 					(relation) => repositories.get(relation) as string,
 				),
@@ -1993,9 +2086,11 @@ function describeRegistry(
 					: { description: UseCase.description }),
 				tags: UseCase.tags,
 				deprecated: UseCase.deprecated,
+				...presentationEntryOf<UseCasePresentation>(UseCase),
 				...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 				...(UseCase.access === undefined ? {} : { access: UseCase.access }),
 				...(limits === undefined ? {} : { limits }),
+				...describeLive(UseCase),
 				...(UseCase.idempotent ? { idempotent: true } : {}),
 				...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 				input: fieldsDescriptionOf(UseCase.blueprint.properties, scope),
@@ -2513,6 +2608,9 @@ export function applicationOf<
 		extended,
 		registry.repositories.values(),
 	);
+	const audit = auditOfApplication(name, settings.audit, extended, [
+		...registry.repositories.values(),
+	]);
 	const jobs = jobsOf({
 		source: name,
 		jobs: formulaJobs.declared,
@@ -2521,7 +2619,14 @@ export function applicationOf<
 		extended,
 		useCases: registry.useCases.values(),
 		commands: registry.commands.values(),
+		test: test !== undefined,
 	});
+	checkEventQueues(
+		jobs.settings,
+		[...registry.commands.values()].map(({ value }) => value as AnyCommand),
+		subscriptions?.list ?? [],
+		(reason) => invalid(name, reason),
+	);
 	checkTeamJobs(registry.useCases.values(), jobs.jobs, (reason) => {
 		throw new InvalidApplicationDeclaration({
 			source: name,
@@ -2541,6 +2646,7 @@ export function applicationOf<
 	);
 	checkDeliveryReplaced(name, delivery, replaced?.repositories);
 	checkIdempotencyReplaced(name, idempotency, replaced?.repositories);
+	checkAuditReplaced(name, audit, replaced?.repositories);
 	const replacedEnvironments = new Map<
 		object,
 		Readonly<Record<string, unknown>>
@@ -2607,6 +2713,7 @@ export function applicationOf<
 		hasPublishers ||
 		delivery !== undefined ||
 		idempotency !== undefined ||
+		audit !== undefined ||
 		hasServices ||
 		replaced !== undefined;
 
@@ -2644,7 +2751,8 @@ export function applicationOf<
 				)
 			: runtime !== undefined ||
 					environmentsOfProviders !== undefined ||
-					hasParents
+					hasParents ||
+					audit !== undefined
 				? bindRepository(
 						entry.value as object,
 						undefined,
@@ -2736,6 +2844,7 @@ export function applicationOf<
 			setRepositoryChildren(boundByState.get(declaration) as object, list);
 		}
 	}
+	bindAudit(name, audit, repositories);
 	// The keys of a team, for the use case that makes one.
 	for (const entry of registry.repositories.values()) {
 		const { entity } = inspectRepository(entry.value) as RepositoryInspection;
@@ -2770,6 +2879,7 @@ export function applicationOf<
 			: jobRunnerOf({
 					source: name,
 					jobs: jobs.jobs,
+					queues: jobs.settings,
 					repository: boundByState.get(delivery.state) as DeliveryRepository,
 					runtime,
 					boundUseCase: (useCase) =>
@@ -2984,6 +3094,7 @@ export function applicationOf<
 		if (bindsProviders || delivery !== undefined || idempotency !== undefined) {
 			verifyCommand(rebuilt);
 		}
+		auditCommand(rebuilt, audit);
 		if (hasPublishers) bindPublishers(rebuilt, publishers);
 		boundCommandOf.set(entry.value, rebuilt);
 		commands[entry.name] = rebuilt;
@@ -2992,6 +3103,10 @@ export function applicationOf<
 	// With a provider an output is rebuilt over the bound commands, with the
 	// same name, statuses and stages (the transforms run again on them).
 	const outputs: Record<string, unknown> = {};
+	const followsLive = [...registry.outputs.values()].some((entry) =>
+		servesLive(entry.value as AnyOutput),
+	);
+	const liveOfQueries = () => liveQueriesOf(registry);
 	const boundOutputOf = new Map<unknown, unknown>();
 	for (const entry of registry.outputs.values()) {
 		const declared = entry.value as AnyOutput;
@@ -3008,9 +3123,22 @@ export function applicationOf<
 				});
 		// A sink that names a repository (auth.check, auth.apiKey, auth.team) reads the one this
 		// application registers under that name, bound as its use cases are.
-		const served = readsRepositories(declared)
-			? servedOutputOf(rebuilt as AnyOutput, shownRepositories)
-			: rebuilt;
+		const served =
+			readsRepositories(declared) || followsLive
+				? servedOutputOf(rebuilt as AnyOutput, {
+						repositories: Object.freeze({ ...shownRepositories }),
+						publishers,
+						live: liveOfQueries,
+						...(delivery === undefined
+							? {}
+							: {
+									storedEvents: storedEventsOf(
+										boundByState.get(delivery.state) as DeliveryRepository,
+										delivery.retentionMs,
+									),
+								}),
+					})
+				: rebuilt;
 		boundOutputOf.set(entry.value, served);
 		outputs[entry.name] = served;
 	}
@@ -3044,6 +3172,22 @@ export function applicationOf<
 					isStopping: () => stops > 0 && (holding > 0 || !started),
 					checkReady: () => checkFormulaDeclarations(name, formulaParts),
 				});
+	const queues = applicationQueuesOf({
+		source: name,
+		queues: jobs.settings,
+		runOf: runner?.runOf ?? (() => undefined),
+		messages: messageQueuesOf(
+			Object.entries(outputs) as [string, AnyOutput][],
+			jobs.settings,
+			jobs.jobs.values(),
+			(reason) => invalid(name, reason),
+		),
+		logger,
+		tracer,
+		runtime,
+		isStopping: () => stops > 0 && (holding > 0 || !started),
+		checkReady: () => checkFormulaDeclarations(name, formulaParts),
+	});
 	const context: ApplicationContext = Object.freeze({
 		name,
 		env(environment: AnyEnvironment) {
@@ -3111,6 +3255,7 @@ export function applicationOf<
 				cause,
 			});
 		}
+		await checkCiphers(Object.values(repositories));
 		// The log first, so that whoever makes the provider can log.
 		if (isLogFactory(declaredLog)) {
 			log?.set(checkLogSettings(await declaredLog.create(context)));
@@ -3199,7 +3344,10 @@ export function applicationOf<
 			let settings: NonNullable<typeof log>["settings"];
 			try {
 				// First, while the providers it marks its deliveries in are open.
-				if (delivery !== undefined) await deliveries.stop();
+				await Promise.all([
+					queues.stop(),
+					...(delivery === undefined ? [] : [deliveries.stop()]),
+				]);
 				started = false;
 				if (wasStarting) await wasStarting.catch(() => undefined);
 				closes = letGo();
@@ -3225,6 +3373,7 @@ export function applicationOf<
 		logger: logger ?? silentLogger,
 		context,
 		deliveries,
+		queues,
 		jobs: runner?.handles ?? Object.freeze({}),
 		schedules: scheduler?.handles ?? Object.freeze({}),
 		...(logger ? { [ApplicationLoggerKey]: logger } : {}),
@@ -3369,6 +3518,7 @@ export function applicationOf<
 			}
 			checkDeliveryReplaced(name, delivery, replacedRepositories);
 			checkIdempotencyReplaced(name, idempotency, replacedRepositories);
+			checkAuditReplaced(name, audit, replacedRepositories);
 			checkComplete(name, options, given.repositories, (key) => {
 				if (!registry.repositories.has(key)) {
 					unregistered(`repository "${key}"`);
@@ -3492,6 +3642,7 @@ export function applicationOf<
 				delivery,
 				subscriptions,
 				idempotency,
+				audit,
 				jobs,
 				schedules,
 			),
@@ -3630,6 +3781,7 @@ export function applicationOf<
 	setDelivery(application, delivery);
 	setSubscriptions(application, subscriptions);
 	setIdempotency(application, idempotency);
+	setAudit(application, audit);
 	setJobs(application, jobs);
 	setSchedules(application, schedules);
 	publisherOrigins.set(application, Object.freeze(origins));

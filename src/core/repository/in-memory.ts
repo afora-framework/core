@@ -266,6 +266,7 @@ function scopeOf(
 			atomic: true,
 			patch: true,
 			aggregates: true,
+			search: true,
 			many: true,
 			expiry: true,
 			generatedIds: true,

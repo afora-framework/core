@@ -15,18 +15,26 @@ import type {
 	ProviderReference,
 	ViewDescription,
 } from "@afora/core/adapters";
+import type { FormulaCatalogEntry } from "@afora/core/experimental";
+import { auditSpecOf, ownAuditOf } from "./audit";
 import { genericUseCase, stdProperty } from "./catalog";
 import { chainedWith } from "./chained-with";
 import { isEmailLink } from "./email-link";
+import { describedEncryption } from "./encrypted";
 import { describedPayload } from "./event-payload";
-import { describedFormulas, ownFormulaOf } from "./formulas";
+import { codeAroundOf } from "./formula-around";
+import { installFormulas } from "./formula-packages";
+import { accessInSpec, describedFormulas, ownFormulaOf } from "./formulas";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
+import { isOAuth } from "./oauth";
 import { isPasswordReset } from "./password-reset";
+import { canonicalPresentation } from "./presentation";
 import { canonicalProbe } from "./probes";
+import { withQueueBackends } from "./queue-backend";
 import { describedDerive } from "./record-derive";
 import { describedSchedules } from "./schedules";
 import {
@@ -59,7 +67,8 @@ export interface ExtractOptions {
 	 * extends the generated `<Name>Base`; a record of the kind may have
 	 * `records.<Name>`, and is extracted without its class when it has none), the handler of
 	 * an entity event `entities.<Name>.events.<event>`, a publisher
-	 * `publishers.<key>`, the factory of a service `services.<name>`, a tracer
+	 * `publishers.<key>`, the factory of a service `services.<name>`,
+	 * the backend of a queue `queues.<name>.backend`, a tracer
 	 * `trace`, and a stage
 	 * written by hand `outputs.<Name>.pipe.<index>`, all `"./file.ts#export"`.
 	 */
@@ -70,6 +79,8 @@ export interface ExtractOptions {
 	 * `ExtractionError` instead of giving a spec that would not validate.
 	 */
 	readonly services?: readonly ServiceCatalogEntry[];
+	/** The formulas of packages a spec may list (`--formulas`): an entity with any other throws an `ExtractionError`. @experimental */
+	readonly formulas?: readonly FormulaCatalogEntry[];
 }
 
 /** Thrown by `extractSpec` when the application holds something the spec cannot express without help. */
@@ -557,6 +568,17 @@ function catalogServiceSpec(
 	};
 }
 
+/** The events an entity declares itself, by cycle: those of its formulas are of the formulas. */
+const ownEventsOf = (
+	events: ApplicationDescription["entities"][string]["events"],
+) =>
+	Object.fromEntries(
+		Object.entries(events ?? {}).flatMap(([cycle, list]) => {
+			const own = (list ?? []).filter(({ origin }) => origin === undefined);
+			return own.length === 0 ? [] : [[cycle, own]];
+		}),
+	);
+
 /** The use cases the resources of the commands give, over entities with formulas. */
 function resourceUseCasesOf(
 	description: ApplicationDescription,
@@ -590,15 +612,27 @@ function resourceOperationsOf(
 function describedOperations(
 	command: ApplicationDescription["commands"][string],
 	description: ApplicationDescription,
+	repositories: Readonly<Record<string, { readonly entity: unknown }>>,
 ): Json {
 	const given = resourceOperationsOf(command, description);
+	const resources = Object.fromEntries(
+		Object.entries(command.resources ?? {}).map(([repository, resource]) => {
+			const { access, replaces: _, ...rest } = resource;
+			const own = accessInSpec(
+				repositories[repository as keyof typeof repositories]?.entity,
+				access,
+			);
+			return [
+				repository,
+				structuredClone(own === undefined ? rest : { ...rest, access: own }),
+			];
+		}),
+	);
 	const useCases = Object.entries(command.operations)
 		.filter(([operation]) => !given.includes(operation))
 		.map(([operation, { ref }]) => [operation, ref]);
 	return {
-		...(command.resources === undefined
-			? {}
-			: { resources: structuredClone(command.resources) }),
+		...(command.resources === undefined ? {} : { resources }),
 		...(useCases.length === 0 && command.resources !== undefined
 			? {}
 			: { useCases: Object.fromEntries(useCases) }),
@@ -616,16 +650,18 @@ export function extractSpec(
 	app: AnyApplication,
 	options: ExtractOptions = {},
 ): Spec {
+	installFormulas(undefined, options.formulas ?? []);
 	const description = app.describe();
 	const extraction = new Extraction(description, options);
-	// What `delivery` and `idempotency` generate is written as them, not as declarations.
+	// What `delivery`, `idempotency` and `audit` generate is written as them, not as declarations.
 	const delivery =
 		description.delivery?.from === description.name
 			? description.delivery
 			: undefined;
 	const idempotency = ownIdempotencyOf(description);
+	const audit = ownAuditOf(description);
 	const generated = new Set<unknown>(
-		[delivery, idempotency].flatMap((setting) =>
+		[delivery, idempotency, audit].flatMap((setting) =>
 			setting === undefined
 				? []
 				: [
@@ -638,6 +674,8 @@ export function extractSpec(
 	);
 	const keys = idempotency && idempotencySpecOf(description, idempotency);
 	if (typeof keys === "string") throw new ExtractionError(keys);
+	const log = audit && auditSpecOf(description, audit);
+	if (typeof log === "string") throw new ExtractionError(log);
 	// What a formula or its resource gives is written as them.
 	const given = resourceUseCasesOf(description);
 	const own = <Value extends { readonly from: string }>(
@@ -669,9 +707,7 @@ export function extractSpec(
 			value,
 			{
 				fields: extraction.json(value.fields),
-				...(value.options.sensitive.length > 0
-					? { sensitive: [...value.options.sensitive] }
-					: {}),
+				...describedEncryption(value),
 				...(value.options.unique.length > 0
 					? { unique: [...value.options.unique] }
 					: {}),
@@ -707,7 +743,10 @@ export function extractSpec(
 	const registered = Object.entries(description.blueprints);
 	const blueprints = entries(
 		Object.fromEntries(registered.filter((entry) => !isView(entry))),
-		(value) => ({ fields: extraction.json(value.fields) }),
+		(value) => ({
+			fields: extraction.json(value.fields),
+			...canonicalPresentation(value),
+		}),
 	);
 	const views = entries(
 		Object.fromEntries(registered.filter(isView)),
@@ -768,12 +807,20 @@ export function extractSpec(
 		const other = ownFormulaOf(app.entities[name]);
 		if (other === undefined) continue;
 		throw new ExtractionError(
-			`"${name}" has the formula "${other.name}", which is not ${other.namedAsStd ? "the one of that name in" : "one of"} @afora/core: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
+			`"${name}" has the formula "${other.name}", which is not ${other.namedAsStd ? "the one of that name in" : "one of"} @afora/core${other.namedAsStd ? "" : ", nor what a package of the project tells of the one it has of that name"}: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
+		);
+	}
+	for (const [name] of own(description.entities)) {
+		const code = codeAroundOf(app.entities[name]);
+		if (code === undefined) continue;
+		throw new ExtractionError(
+			`"${name}" has code in "${code.key}" of "${code.part}" of the formula "${code.formula}", which a spec cannot say. Name it in the entity as a spec does, "./file.ts#exportName" from the output directory, and give it to resourceOf by that name in useCases; one with another route, input, response or context stays in TypeScript.`,
 		);
 	}
 	const entities = entries(description.entities, (value, name) => ({
 		...(record([name, value])[1] as Record<string, unknown>),
 		...describedFormulas(value.formulas),
+		...canonicalPresentation(value),
 		...idSpecOf(app.entities[name], name),
 		...(value.versioned === true ? { versioned: true } : {}),
 		...(value.expires === undefined
@@ -812,13 +859,13 @@ export function extractSpec(
 					},
 				}
 			: {}),
-		...(value.events === undefined
+		...(Object.keys(ownEventsOf(value.events)).length === 0
 			? {}
 			: {
 					events: Object.fromEntries(
-						Object.entries(value.events).map(([cycle, list]) => [
+						Object.entries(ownEventsOf(value.events)).map(([cycle, list]) => [
 							cycle,
-							(list ?? []).map((event) =>
+							list.map((event) =>
 								event.handler || event.payload !== undefined
 									? {
 											name: event.name,
@@ -878,20 +925,25 @@ export function extractSpec(
 					indexes: Object.fromEntries(
 						Object.entries(value.indexes)
 							.filter(([, { origin }]) => origin === undefined)
-							.map(([index, { where, orderBy, startsWith }]) => [
-								index,
-								{
-									where: [...where],
-									...(orderBy === undefined ? {} : { orderBy }),
-									...(startsWith === undefined ? {} : { startsWith }),
-								},
-							]),
+							.map(
+								([index, { where, orderBy, startsWith, search, language }]) => [
+									index,
+									{
+										where: [...where],
+										...(orderBy === undefined ? {} : { orderBy }),
+										...(startsWith === undefined ? {} : { startsWith }),
+										...(search === undefined ? {} : { search: [...search] }),
+										...(language === undefined ? {} : { language }),
+									},
+								],
+							),
 					),
 				}
 			: {}),
 		...(value.scans === "warn" || value.scans === "reject"
 			? { scans: value.scans }
 			: {}),
+		...(value.audit === true ? { audit: true } : {}),
 		...(value.parents === undefined || Object.keys(value.parents).length === 0
 			? {}
 			: {
@@ -916,12 +968,16 @@ export function extractSpec(
 			? {}
 			: { message: value.message }),
 	}));
-	/** The route, the access, the `idempotent` and the `limits` a use case declares. */
+	/** The route, the access, the `idempotent`, the `limits` and the `live` a use case declares. */
 	const routing = (value: {
 		readonly route?: unknown;
 		readonly access?: unknown;
 		readonly idempotent?: true;
 		readonly limits?: unknown;
+		readonly live?: {
+			readonly topics: readonly string[];
+			readonly derived?: true;
+		};
 	}) => ({
 		...(value.route === undefined
 			? {}
@@ -933,8 +989,12 @@ export function extractSpec(
 		...(value.limits === undefined
 			? {}
 			: { limits: structuredClone(value.limits) }),
+		// One the application derives is not in a spec.
+		...(value.live === undefined || value.live.derived
+			? {}
+			: { live: { topics: [...value.live.topics] } }),
 	});
-	const useCases = entries(description.useCases, (value, name) => {
+	const described = entries(description.useCases, (value, name) => {
 		// A standard use case is given back as it was asked for, not as its steps.
 		// One made by a plugin of another catalog cannot be named in a spec:
 		// it is described by its steps, as a use case written by hand.
@@ -964,6 +1024,7 @@ export function extractSpec(
 				access: _access,
 				idempotent: _idempotent,
 				limits: _limits,
+				live: _live,
 				...given
 			} = value.generic.options;
 			const generic = structuredClone(given) as Record<string, unknown>;
@@ -988,11 +1049,12 @@ export function extractSpec(
 					: { description: value.description }),
 				...(value.tags.length > 0 ? { tags: [...value.tags] } : {}),
 				...(value.deprecated ? { deprecated: true } : {}),
-				// The class of an email link has the cookie of the browser in its route
+				// The class of an email link, or of a provider, has the cookie of the browser in its route
 				// too, and those of a link have one when none is declared: the route is
 				// the one it was given.
 				...routing(
 					isEmailLink(value.generic.name) ||
+						isOAuth(value.generic.name) ||
 						isPasswordReset(value.generic.name) ||
 						isEmailVerify(value.generic.name)
 						? { ...value, route: value.generic.options.route }
@@ -1080,6 +1142,16 @@ export function extractSpec(
 		};
 	});
 
+	const useCases = Object.fromEntries(
+		Object.entries(described).map(([name, declaration]) => [
+			name,
+			{
+				...(declaration as Record<string, Json>),
+				...canonicalPresentation(description.useCases[name] ?? {}),
+			},
+		]),
+	);
+
 	const commands = entries(description.commands, (value, name) => ({
 		...(value.description === undefined
 			? {}
@@ -1092,7 +1164,7 @@ export function extractSpec(
 						fields: extraction.json(value.context),
 					},
 				}),
-		...describedOperations(value, description),
+		...describedOperations(value, description, app.repositories as never),
 		...(value.transaction ? { transaction: true } : {}),
 		...(value.environments && value.environments.length > 0
 			? { environments: [...value.environments] }
@@ -1149,6 +1221,21 @@ export function extractSpec(
 			}
 			// Hooks (an authenticator, middlewares) are code: the stage is
 			// imported as it is, never written as JSON without them.
+			if (stage.hooks === true && stage.name === "messages") {
+				return {
+					sink: stage.name,
+					options: {
+						...(JSON.parse(JSON.stringify(stage.options)) as object),
+						input: {
+							import: importFor(
+								options.imports,
+								key,
+								`The function that makes the input of the messages of the output "${name}"`,
+							),
+						},
+					},
+				};
+			}
 			if (stage.hooks === true) {
 				return {
 					import: importFor(
@@ -1241,7 +1328,16 @@ export function extractSpec(
 			? {}
 			: { delivery: deliverySpec(description, delivery) }),
 		...(keys === undefined ? {} : { idempotency: keys }),
-		...describedJobs(description),
+		...(log === undefined ? {} : { audit: log }),
+		...describedJobs(
+			withQueueBackends(description, (name) =>
+				importFor(
+					options.imports,
+					`queues.${name}.backend`,
+					`The backend of the queue "${name}"`,
+				),
+			),
+		),
 		...describedSchedules(description),
 		...describedTeams(description),
 		...(subscriptions.length > 0

@@ -1,5 +1,29 @@
 # Changelog
 
+## 27.2.0-beta.6 — 2026-12-27
+
+- `export`, `exportRun`, `import`, `importRun` and `transferStatus`, experimental: validated, generated and extracted back, with `storage` as a key of `services` (#665).
+- `oauthStart`, `oauthCallback`, `oauthLinkStart` and `oauthLink`, with `provider` as data and `identities` as the name of a repository, are validated, generated and extracted back (#340).
+- The formulas of packages, experimental: the option and the flag `formulas`, read from the `"afora"` field of the packages of the project, for every command, `extract` included. A bad entry is `invalid_formula_catalog`. `catalogOf(options)` gives the catalog with them, and `diagramOf` takes `formulas` (#654).
+- The data of a formula of a package is refused when a name in it is not an identifier, when its `module` is another package, or when two formulas describe one plugin differently. The code writes the access it gives, and `extract` names one only when it is what the package tells. Its jobs, subscriptions and events are checked as those of the spec, and are no longer extracted as written by hand (#654).
+- `unknown_formula` names the packages of the project that were not read, `eject` says how to leave out a part it does not write, and `catalogOf` gives the options of a formula of a package with their types, in `takes` (#654).
+- `plugins` of an entity and `generic` of a use case name the plugins a formula of an installed package brings, which is what `eject` writes (#654).
+- `afora-codegen upgrade-formula` and `remove`, experimental. `check` compares the formulas of a spec with `afora.lock.json` (`formula_version_changed`, `invalid_lock`, and the warning `formula_not_recorded`), `add` records one there, `eject` takes it out, and `schema lock` keeps them (#689).
+- `replace`, `before` and `after` in an entry of `formulas`, experimental: checked, generated and extracted back, for standard formulas and those of a package. `explain`, the preview of `add`, the comments of the generated code and `diff` mark the part, `eject` refuses it, and `check` and `upgrade-formula` name it when the formula has another version (#690).
+- `omit` of a `create` or a `register` that leaves out a required key nothing else gives is `invalid_generic_option`. The application refused it only as it loaded (#690).
+- `encrypted` and `acceptPlain` of an entity, experimental: checked (`invalid_encrypted`), generated and extracted back. `afora-codegen env` lists `AFORA_ENCRYPTION_KEYS` for a spec that has them, and `diff` ranks a key that stops being encrypted as `weaker` (#197).
+- A use case, a team or a formula that matches, orders, adds to or copies an encrypted key is `invalid_generic_option` (`invalid_team` for a team), from the keys each one states. So is one that copies a key with something sensitive in it, at any depth. `encrypted` refuses the keys afora derives a unique one from, and `apiKeyCreate` a scope of the plan.
+- The formula `searchable`, an index with `search` and `language`, and a `find` step of the action `search` are validated, generated and extracted back; the generated tables of `@afora/drizzle` get the index (#662).
+- The `backend` of a queue is validated, generated and extracted back, experimental: `{ "use", "options" }` of a package that lists it in the `queues` of its `"afora"` field, or `{ "import" }`. New issues `unknown_queue_backend`, `invalid_queue_options`, `queue_backend_limit` and `invalid_queue_catalog`, the option `queues` of `validateSpec` and `generate`, and `queues` in what `discoverCatalog` gives (#488).
+- `audit`, at the top level and on a repository, experimental: checked (`invalid_audit`, `missing_audit`, `audit_conflict`), generated with the repository `AuditEntries` and its table, and extracted back; `auditOf` and `auditLog` read it, or another repository of `AuditEntry`, always with an `access` that is not public. `diff` ranks a repository that stops being audited as `weaker` (#367).
+- The sink `messages` is validated, generated and extracted back, experimental, with a function that makes the input as `"input": { "import" }`. New issues `missing_principal`, `missing_message_input`, `missing_message_context`, `sensitive_message_value` and `queue_without_backend`. `queues` that all have a `backend` need no `delivery` (#489).
+- `presentation` of an entity, a blueprint and a use case, experimental: checked (`invalid_presentation`, `unknown_field`, `unknown_value`, `presentation_sensitive`, `presentation_unfilterable`), generated and extracted back; `diff` counts a change of it as neutral (#368).
+- `diff` compares each pair of nested types of a response once, so its work follows the declarations and not the paths to them. Another path to a pair that differs is one line, which names the first.
+- `explain` and the preview of `add` show what makes each use case of a formula and its options. What to read first has `GRANTS`, `SETS` and `NO OWNER` (#687).
+- The default of an enum in the data of a formula, `default` or `noDefault` beside `schema`, is read and compared. A lock that does not say it is the warning `formula_not_recorded` (#689).
+- Every command prints control characters, and those that show nothing or change the direction of a line, as `\uXXXX`, in text, in JSON and in errors. `printed` does it for other tools.
+- `checkFormulaLock` and `lockFileOf` are exported (#689).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 - **Behavior change:** a key of type `json` or a file in the `where` or the `filter` of the standard `list` is `invalid_generic_option`, as the use case refuses it when it is declared.

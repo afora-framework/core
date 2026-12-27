@@ -197,6 +197,27 @@ They are generated as `.with({ fill, renamedFrom })` and the options of `entityO
 
 **The default of an enum.** `{ "enum": ["draft", "published"], "default": "draft" }`, on a field or in `properties`, makes the key optional in the input of the standard `create` and `register`, and the entity gets `"draft"` when the input leaves it out. An enum without `default` is required. `update`, and the `input` and `context` of a use case written in the spec, do not use it. An enum inside a nested blueprint or a list is not filled, and a key that is a parameter of the route's path stays required. `with.default`, of any type, is only the demo value.
 
+## Encrypted keys
+
+`encrypted` of an entity lists the keys that are stored encrypted, and `acceptPlain` those of them that may still be in clear while a table is moved (experimental, see [Encrypted keys](entities.md#encrypted-keys)). The encryption keys are never in the spec: they come from `AFORA_ENCRYPTION_KEYS`, which `afora env` lists for a spec that has one, or from a [cipher](runtime.md#the-cipher) of your own.
+
+```json
+{
+	"entities": {
+		"Patient": {
+			"fields": { "name": "text", "document": "text", "notes": "text?" },
+			"encrypted": ["document", "notes"]
+		}
+	}
+}
+```
+
+They are generated as options of `entityOf`, given by `describe()` and extracted back. An encrypted key is sensitive, so it is not repeated in `sensitive`; where it is, normalization leaves it only in `encrypted`. `check` refuses with `invalid_encrypted` a key the store has to read: unique, assigned by afora, the date of `expires`, one that holds an entity, in an index, in `scope` or `parents`, in `findManyBy<Key>`, and in the `where` or the `orderBy` of a step. It refuses too a key that is not encrypted and is derived from one that is, of the entity or of one it holds. The `orderBy` of a generic `list`, and the `owner` of a `list` or a `restore`, are refused with `invalid_generic_option`. It answers with `unknown_field` one that the entity does not have. In every other check it counts as sensitive.
+
+## Presentation
+
+`presentation` of an entity, a blueprint or a use case says how an interface shows it: labels, the title of a row, columns, filters and the order of a form. It is checked against the keys (`unknown_field`, `presentation_sensitive`, `presentation_unfilterable`), generated, given by `describe()` and extracted back, and changes nothing else (experimental, see [Presentation](presentation.md)).
+
 ## Variant fields
 
 A field that holds one of several objects, told apart by the value of one key ([`variantOf`](blueprints.md#one-of-several-blueprints)), is `{ "variant": { "key", "of" } }`, next to the `type`, `enum` and `fields` forms. `of` maps the value of the key to each variant: the name of a declared blueprint, record or entity, or a blueprint declared in place (`{ "fields": {...} }`). `optional` and `list` apply as to the other forms; `with`, `fill` and `renamedFrom` do not.
@@ -435,6 +456,24 @@ A use case of the same spec can name `Deliveries` in its `dependencies`, for its
 
 `run` is the name of a use case, or `<Command>.<operation>`. A queue other than `default` and `events` has to be in `queues` or in `delivery.queues`, here or in a spec this one extends. `context` has to hold what the context requires, since a job has no user. `"$input.<key>"` takes a required key of the input, such as the tenant: `"context": { "projectId": "$input.projectId" }`. Whoever enqueues the job [chooses that value](jobs.md#who-it-runs-as), so it must come from a checked context. `{ "literal": "$5" }` is a text that starts with `$`.
 
+A queue waits in the database unless it has a `backend`: one of a package, `use` and its JSON `options`, or one written by hand, `{ "import": "./queues.ts#emails" }`. With `@afora/sqs` installed:
+
+```json
+{
+	"queues": {
+		"emails": {
+			"concurrency": 20,
+			"backend": {
+				"use": "sqs",
+				"options": { "url": "https://sqs.us-east-1.amazonaws.com/123456789012/emails" }
+			}
+		}
+	}
+}
+```
+
+The credentials are never in the file: `sqs` reads them from the environment. The options are checked against the schema of the package (`invalid_queue_options`), and what the backend cannot do is `queue_backend_limit`: `maxAttempts`, `lease` or `backoff` on a job of the queue, a `key` or a longer `delay` in a step, an event that would wait in it. See [A queue outside the database](jobs.md#a-queue-outside-the-database).
+
 A step stores a job by its name, with a `delay` or a date (`at`) and a `key` that keeps it from being stored twice. `as` binds `{ id, stored }`:
 
 ```json
@@ -446,6 +485,41 @@ In a command with `"transaction": true` the job is stored in the transaction of 
 Code written by hand names the job in its `dependencies`, `{ "receipts": "jobs.sendReceipt" }`, generated as `jobOf("sendReceipt", SendReceipt)`, and calls `receipts.enqueue(input, options)`. It cannot name a job that leads back to the use case itself (`cycle`); a step can. `"CurrentDelivery"` is the dependency that tells which delivery the use case runs for, and steps read `$delivery.id` and `$delivery.attempt`.
 
 When an output leaves `commands` out, a use case that a job runs by its name is not served, unless it has a `route`. Put it in a command to serve it.
+
+## Messages from another system
+
+The sink `messages` (experimental) runs an operation for each message another system puts in a queue ([Messages from another system](queue-messages.md)). The queue has a `backend`, and the spec needs no `delivery` for it:
+
+```json
+{
+	"queues": {
+		"orders": {
+			"backend": {
+				"use": "sqs",
+				"options": { "url": "https://sqs.us-east-1.amazonaws.com/123456789012/orders" }
+			}
+		}
+	},
+	"outputs": {
+		"Incoming": {
+			"commands": ["Orders"],
+			"pipe": [
+				{
+					"sink": "messages",
+					"options": {
+						"queue": "orders",
+						"operation": "Orders.receive",
+						"input": { "orderId": "$message.order.id", "total": "$message.order.total" },
+						"principal": { "subject": "orders-queue", "scopes": ["orders:write"] }
+					}
+				}
+			]
+		}
+	}
+}
+```
+
+`input` and `context` hold `"$message.<path>"` or constants. When it takes more than copying fields, `"input": { "import": "./orders.ts#toOrder" }` names the function that makes the input out of the message. An operation with an `access` needs a `principal` it lets in (`missing_principal`). A constant is checked at any depth: one of another type is `type_mismatch`, and one of a sensitive key `sensitive_message_value`. To extract an application that has such a function, give its import as `outputs.<Name>.pipe.<index>`.
 
 ## Schedules
 
@@ -766,6 +840,22 @@ A `where` also searches a [text without case and accents](repositories.md#text),
 ```
 
 A key of `text` that is sensitive, holds no text or is there twice is `invalid_option`, and an index on the start of a key that is not in `text` is `invalid_index`. In a `where`, a search of a key that is not in `text`, of a sensitive one or in a `patch`, and a written text that is empty, has only accents or has more than 200 characters are `invalid_where`. The same from a reference is invalid input (a 400) when the step runs, and a reference that may be left out is told as `optional_bound`.
+
+[Full-text search](repositories.md#full-text-search) (experimental) is the formula [`searchable`](formulas.md#searchable), or an index of the repository with `"search"`, an empty `"where"` and, for Postgres, a `"language"`:
+
+```json afora:partial
+"repositories": {
+	"Articles": {
+		"entity": "Article",
+		"actions": ["create", "search"],
+		"indexes": {
+			"words": { "where": [], "search": ["title", "body"], "language": "english" }
+		}
+	}
+}
+```
+
+The action `search` is read by a `find` step whose `args` are the text and the query, `["$input.q", { "limit": 10 }]`, and gives `items`, `total`, `limit`, `offset` and `excerpts`. A key that is sensitive or holds no text, a language that is not known and a second index with `search` are `invalid_index`.
 
 For filters a caller may leave out, use the option [`filter`](std-use-cases.md#filters) of the standard `list`:
 
@@ -1405,10 +1495,10 @@ The generated `use-cases.ts` imports `Reserve` from `../handlers/reserve` for it
 
 A class usually extends the generated `<Name>Base`, and then it declares what the spec does. A class that does not, such as one a plugin of a package makes (`plugin.make(...)`), repeats the declaration by hand. The generated `application.ts` compares the two as it loads, before `applicationOf`, so an application whose code serves another thing than its spec says does not start:
 
-- **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent` and `limits`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
+- **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent`, `limits` and `live`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
 - **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
 - **Any other class is compared by what it means.** The order of keys, scopes, errors and limits, the unit of a window, a default that is written out, the name of a property and its documentation make no difference. The constraints and the options of a property do (`"hosts": "public"`), and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
-- **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
+- **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`, `presentation`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
 
 ## Entities with methods
 
@@ -1601,12 +1691,36 @@ An entity lists its [formulas](formulas.md) by name, and a command serves a repo
 
 `Blog` has `create`, `get`, `list`, `publish` and `unpublish`, each with its route, and `Posts` gets the actions they need. The generated code has `formulas: (ctx) => [ctx.publishable]` in the entity and `...resourceOf(Posts, { ... })(StdUseCases.context)` in the command, and is extracted back as it was written.
 
-- **`formulas`** holds names, or `{ "use": "publishable", "without": ["unpublish"] }` to [leave parts out](formulas.md#leaving-a-part-out), with the options of a formula beside them. Only the formulas of `@afora/core` have a name in a spec. `afora_catalog` lists them.
+- **`formulas`** holds names, or `{ "use": "publishable", "without": ["unpublish"] }` to [leave parts out](formulas.md#leaving-a-part-out), with the options of a formula beside them. The formulas of `@afora/core` have a name in a spec, and so do those of the packages the project installs. `afora_catalog` lists them.
 - **`resources`** maps a repository to its `path`, the `actions` to give (all five by default; `[]` for those of the formulas alone) and the `access`: one for every operation, or one by operation. A resource has to give some operation: empty `actions` with no use case of a formula are refused. A use case a formula adds needs an access, `{ "public": true }` if anyone may call it. It works over any repository. Over an entity without formulas it stands for the use cases it gives, `CreatePost`, `GetPost`, and comes back as them. `useCases` may be left out of a command that has `resources`, and adds to them otherwise.
 - **`names`** of a resource calls an operation something else in the command, for one that serves two entities with the same formula: `"names": { "publish": "publishPage" }`. `access` still names the operation as the resource does.
 - **The use cases of a resource over an entity with formulas** belong to its command. Another declaration that names one is `formula_use_case`: declare a use case of your own, under another name. A standard use case written by hand that would lose the options a formula adds to it is `formula_conflict`.
 
 What a formula gives and the spec already has is `formula_conflict`, at the formula or the resource: a field, a record plugin, an operation, the name of a use case or a route. A spec written out in full, with both a formula and what it gives, has the same issue: `afora_spec_read` with `derived: true` gives the paths of formulas apart, in `given`, and a `spec` that can be written back. A formula also checks the entity it is applied to. What it [requires](formulas.md#what-it-requires) and is not there is `formula_requirement_missing`, at the entry or at the repository, with a `fix` to review when adding a key, a plugin, a unique key or `"deletion": "soft"` is enough. A sensitive key it uses and does not declare is `formula_sensitive_key`. A spec does not say what an opaque property holds, so a formula whose parts depend on its kind is `formula_opaque_key`; one that only requires the kind, or uses the key in an option or a part, gets the warning `formula_key_unchecked`. The application checks the kind when it loads, and whether the property is sensitive by itself.
+
+### Replacing a part in a spec
+
+An entry of `formulas` can [replace a use case of the formula, or run something around it](formulas.md#replacing-a-part):
+
+```json afora:partial
+"entities": {
+	"Post": {
+		"fields": { "title": "text" },
+		"formulas": [
+			{
+				"use": "publishable",
+				"replace": { "publish": { "import": "./publish.ts#MyPublish" } },
+				"before": { "unpublish": "CheckPost" },
+				"after": { "unpublish": { "import": "./hooks.ts#record" } }
+			}
+		]
+	}
+}
+```
+
+- **`replace`** takes an import, relative to the output directory: a use case class, or a function of the use case of the formula that gives one. The module may import `entities.ts` and `repositories.ts`, and not `commands.ts`, which imports it. `"access"` beside the import says who may call it when that is not who may call the part, and `"differs"` takes `errors`, `idempotent`, `limits`, `owner`, `scope` and `options`. A use case with another route, input or response is one of your own: leave the part out with `without`, and declare it in `useCases`.
+- **`before` and `after`** take the name of a use case of the spec, or an import, usually of a function. `{ "use": "Audit", "sensitive": { "email": "why" } }` lets it read a sensitive key.
+- **What `check` knows.** It refuses a protected part, a name that is not declared and a use case that asks for a key it cannot have, as `invalid_formula`. When another formula guards the part, as `ownable` does, it asks for `"differs": ["owner"]`. It does not read the imported file: the application compares it with the part as it loads, and refuses there a class that loses the `scope` of the repository without `"differs": ["scope"]`.
 
 The other issues are `unknown_formula`, `invalid_formula`, `invalid_formula_option` and `invalid_resource`. The warning `formula_not_served` tells of an entity whose formulas have use cases that no command serves.
 
@@ -1675,7 +1789,30 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
   }
   ```
 - **A verified email.** `emailVerifyStart`, `emailVerifySend`, `emailVerifyFinish` and `changeEmail`, experimental, take their [options](auth.md#a-verified-email) as JSON, over an entity with the plugins `"authenticatable"` and `"verifiable"` and `"versioned": true`; `register` takes `"verify": { "job" }` and `login` `"verified": true`. A use case with `"access": { "verified": true }` is for a caller whose email is verified, and the sink says who is: `"auth": { "verified": { "repository": "Users" } }`. Without it the warning is `verified_without_accounts`.
-- **A second factor.** `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery`, experimental, take their [options](auth.md#a-second-factor) as JSON: `"factors"`, the repository of a versioned entity with the plugin `"secondFactor"`, and `"attempts"`. `login` and `emailLinkFinish` take `"factors"` too, and one without it is refused when another use case of the entity has it.
+- **An identity provider.** `oauthStart`, `oauthCallback`, `oauthLinkStart` and `oauthLink`, experimental, take their [options](auth.md#an-identity-provider) as JSON. `"provider"` is data: the issuer, the client and the page it sends the browser back to, with the secret by the name of its variable. `"identities"` is the name of a repository whose entity has the plugin `"identity"`:
+
+  ```json
+  {
+  	"SignInWithGoogle": {
+  		"generic": "oauthCallback",
+  		"repository": "Readers",
+  		"options": {
+  			"provider": {
+  				"issuer": "https://accounts.google.com",
+  				"hosts": ["oauth2.googleapis.com", "www.googleapis.com"],
+  				"clientId": { "env": "GOOGLE_CLIENT_ID" },
+  				"clientSecret": { "env": "GOOGLE_CLIENT_SECRET" },
+  				"redirectUri": "https://app.example/auth/google"
+  			},
+  			"identities": "Identities",
+  			"token": { "secret": { "env": "JWT_SECRET" } },
+  			"create": { "values": { "plan": "free" } }
+  		}
+  	}
+  }
+  ```
+
+- **A second factor.** `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery`, experimental, take their [options](auth.md#a-second-factor) as JSON: `"factors"`, the repository of a versioned entity with the plugin `"secondFactor"`, and `"attempts"`. `login`, `emailLinkFinish` and `oauthCallback` take `"factors"` too, and one without it is refused when another use case of the entity has it.
 - **A forgotten password.** `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`, experimental, take their [options](auth.md#a-forgotten-password) as JSON: `"links"` names a repository whose entity has the plugin `"accountLink"` and `"versioned": true`, `"mail"` a key of `services`, and `"job"` a key of `jobs` whose `run` is the use case `{ "generic": "passwordResetSend" }`. The entity of the accounts has `"versioned": true`. The validator refuses any other name with `invalid_generic_option`, and with the same code a `login` of the entity whose refresh tokens would outlive a reset.
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.
 
@@ -1768,6 +1905,41 @@ A `{name}` segment of a route path is a scalar key of the input, read from the p
 
 `idempotency` generates the repository `IdempotencyKeys` and registers it with the entity `IdempotencyKey`, so no declaration may take either name (`name_collision`), and a catalog provider that makes tables gets one for it. `provider` is a key of `providers`; `"idempotency": {}` uses the provider of the application. For a command with `"transaction": true` it has to be the provider of its repositories (`invalid_idempotency`). `retention` goes from one minute to 100 years, one day by default. A spec inherits the `idempotency` of one it extends, and has only one (`idempotency_conflict`). Extraction gives both keys back.
 
+### An audit log
+
+`"audit": true` on a repository leaves an entry for each of its writes, and the top-level `audit` says where they are kept (experimental, see [Audit log](audit.md)):
+
+```json afora:partial
+{
+	"audit": { "provider": "main", "retention": { "days": 365 }, "tenant": "projectId" },
+	"repositories": {
+		"Posts": {
+			"entity": "Post",
+			"actions": ["findById", "create", "update"],
+			"scope": { "key": "projectId", "context": "projectId" },
+			"audit": true
+		}
+	},
+	"useCases": {
+		"PostHistory": {
+			"generic": "auditOf",
+			"repository": "AuditEntries",
+			"options": { "entity": "Post" },
+			"access": { "scopes": ["audit:read"] },
+			"route": { "method": "get", "path": "/posts/{id}/history" }
+		},
+		"ReadLog": {
+			"generic": "auditLog",
+			"repository": "AuditEntries",
+			"access": { "scopes": ["audit:read"] },
+			"route": { "method": "get", "path": "/audit" }
+		}
+	}
+}
+```
+
+`audit` generates the repository `AuditEntries`, registers it with the entity `AuditEntry`, and lets `auditOf` and `auditLog` name it. They may also name a repository you declare over `AuditEntry`, as one without `tenant` for the operator, which only reads: a write, `audit` or `parents` there is `invalid_audit`. Any standard use case over the log needs an `access` that is not public (`invalid_access`). No declaration may take either name (`name_collision`), and a catalog provider that makes tables gets one for it. Every key is optional: `"audit": {}` uses the provider of the application, keeps the entries for good and has no tenants. `retention` goes from one day to 100 years. `tenant` is the context key of the `scope` of the audited repositories, and `provider` the one they use; what does not fit, a scope key that is a number, or another repository that writes the same entity without `"audit": true`, is `invalid_audit`, and an audited repository without the top-level key `missing_audit`. A spec inherits the `audit` of one it extends, and has only one (`audit_conflict`). Extraction gives both keys back, and `afora diff` tells a repository that stops being audited as `weaker`.
+
 A use case that reads with `get`, sets cookies, takes a sensitive value or gives tokens cannot be idempotent (`invalid_idempotent`). For a use case written in the spec, a sensitive value inside a record or a nested blueprint is found when the use case is declared, not by the validator.
 
 ### Limits of a use case
@@ -1794,6 +1966,29 @@ A use case that reads with `get`, sets cookies, takes a sensitive value or gives
 ```
 
 For a use case written in the spec, the keys of `per` are checked against its input and the context of the commands that have it, or its own; for a standard one, the shape is, and that no key is sensitive, and the generated code checks the rest when it loads (`invalid_limits`). Where the counts live is not in the file: it is `configure({ counter })`.
+
+### Live queries
+
+`"live"` beside `access` names the topics after whose events a client that follows a query reads it again (experimental, see [Live queries](real-time.md#8-live-queries)):
+
+```json afora:partial
+{
+	"useCases": {
+		"TasksOfProject": {
+			"generic": "list",
+			"repository": "Tasks",
+			"options": { "where": ["projectId"] },
+			"route": { "method": "get", "path": "/projects/{projectId}/tasks" },
+			"access": {},
+			"live": { "topics": ["projects/{input.projectId}"] }
+		}
+	}
+}
+```
+
+- **A `list` or a `get` needs none** when the commands publish the events of its entity: an output with `"live": true` on its `sse` or `websocket` stage works the topics out. They are not in the file, and extraction does not write them.
+- **`invalid_live`** is a topic that no command publishes to with `publishEvents` or `outboxEvents`, a `{input.<key>}` that is not a required scalar key of the input, and a use case that cannot be followed: a route other than `get`, a sensitive input, or `idempotent`. A command whose events go through code may publish to any topic, so the first is then not checked.
+- **`afora client`** gives the generated `client` the option `live` when a contract has it.
 
 ## Catalogs: providers, stages, event policies and services
 
@@ -1825,14 +2020,16 @@ export const services = [
 ];
 ```
 
-- A package states its own entries in an `"afora"` field of its `package.json`, `{ "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...] }`, and the CLI and the MCP server read the field of each package the project lists in `dependencies` or `devDependencies`, as JSON, without importing it. `@afora/drizzle`, `@afora/dynamodb`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws` and `@afora/mcp` have it, so a project that installs `@afora/drizzle` and `@afora/hono` validates `{ "use": "drizzle" }` and `{ "sink": "hono" }` with no flag. In a field, `module` defaults to the package, and a relative one is a path inside it, refused when it leaves it. A dependency of a dependency, a package linked from outside the project and a package of a parent directory are not read, and two packages giving one name is an issue naming both. The project's own `package.json` can have the field too, for a policy of the project. `discoverCatalog(root)` of `@afora/codegen` reads them the same way; see [Catalogs](cli.md#catalogs).
+- A package states its own entries in an `"afora"` field of its `package.json`, `{ "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...], "formulas"?: [...], "queues"?: [...] }`, and the CLI and the MCP server read the field of each package the project lists in `dependencies` or `devDependencies`, as JSON, without importing it. `@afora/drizzle`, `@afora/dynamodb`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws` and `@afora/mcp` have it, so a project that installs `@afora/drizzle` and `@afora/hono` validates `{ "use": "drizzle" }` and `{ "sink": "hono" }` with no flag. In a field, `module` defaults to the package, and a relative one is a path inside it, refused when it leaves it. A dependency of a dependency, a package linked from outside the project and a package of a parent directory are not read, and two packages giving one name is an issue naming both. The project's own `package.json` can have the field too, for a policy of the project. `discoverCatalog(root)` of `@afora/codegen` reads them the same way; see [Catalogs](cli.md#catalogs).
 - In the CLI, `--providers <module>`, `--stages <module>`, `--policies <module>` and `--services <module>` add to what was found, an entry of a flag replacing a found one of the same name (the command says so), and `--no-discover` turns the reading of the fields off. Each flag takes a module that exports `providers`, `stages`, `policies` or `services` (or has it as the default export), an array of those entries. `loadCatalog(path, key)` of `@afora/codegen` reads one the same way. The flags resolve the module as a file, not a package: a local module that re-exports the entries of a package (`export { stages } from "@afora/hono";`) passed as `--stages ./stages.ts` gives them without discovery.
 - In code, they are the `providers`, `stages`, `policies` and `services` options of `validateSpec(spec, extended, options)` and `generate(spec, extended, options)`.
 - `inMemory` is the only built-in provider, `select` and `openapi` the built-in stages (`StdStages` of `@afora/core`) and `publishEvents` and `outboxEvents` the built-in event policies (`StdEventPolicies`); `catalog()` lists them. No service is built in.
 - `module` is a package or a path relative to the output directory, and `export` is the factory, called with the options object (omitted when there are none). `kind` on a stage entry is optional and checks `transform` or `sink`.
 - Provider options recurse over JSON values and `{ "import": "./x.ts#y" }` references, which become named imports. The validator never evaluates them.
 - A service entry also takes `description`, what the service does, and `options`, the JSON Schema of its options; the validator checks the options of a spec against it, and takes any JSON object without it.
-- A bad entry is an `invalid_provider_catalog`, `invalid_stage_catalog`, `invalid_policy_catalog` or `invalid_service_catalog` issue; a name outside the catalog is `unknown_provider`, `unknown_stage`, `unknown_event_policy` or `unknown_service`. The options of an external policy are only checked to be JSON.
+- The formulas of a package, experimental, are entries of `formulas` (`--formulas`), made by `formulaEntriesOf`: see [A package of formulas](writing-a-package.md#a-package-of-formulas). The record plugins and the use case plugins they bring can be named in `plugins` and `generic` too, which is what `afora eject` writes. A bad one is `invalid_formula_catalog`.
+- `queues`, the backends a queue may `use`, come from the `"afora"` field of a package only: they have no flag. An entry takes `description` and `options` as a service does, and `capabilities` (`{ "maxDelay"?, "uniqueKeys"?, "ordering"? }`), which `check` holds the spec to. Experimental.
+- A bad entry is an `invalid_provider_catalog`, `invalid_stage_catalog`, `invalid_policy_catalog`, `invalid_service_catalog` or `invalid_queue_catalog` issue; a name outside the catalog is `unknown_provider`, `unknown_stage`, `unknown_event_policy`, `unknown_service` or `unknown_queue_backend`. The options of an external policy are only checked to be JSON.
 
 ## Limitations
 
@@ -1842,9 +2039,9 @@ What the spec and the round trip do not cover. Each is reported by an issue or a
 - **Provider options come back as JSON.** A provider made with `providerOf({ name, options, create })` comes back as `"inMemory"` or `{ use, options }` with the JSON options it was given. A value that was an import reference when generating is not recovered.
 - **Opaque properties.** A property declared with `propertyOf` that is not a Std one, or built on one that is not (custom handlers included), cannot be recreated, so it becomes `{ "opaque": true, "import": ... }`, imported from the key named after the property in `imports` or, when unmapped, from `./opaque` (a default that you must provide or map).
 - **Keys derived by a function.** `derive` holds copies only. A record or an entity that fills a key with a function is not portable, and extraction says so (see [Derived keys](#derived-keys)). The contracts an output serves leave that key out of `derive`, so a client made from them must send it.
-- **Formulas of your own.** `formulas` names those of `@afora/core`. An entity with one made by `formulaOf` is not portable, and extraction says so (see [Formulas and resources](#formulas-and-resources)).
+- **Formulas of your own.** `formulas` names those of `@afora/core` and of the packages of the project. An entity with any other made by `formulaOf`, or with a version other than the one its package tells, is not portable, and extraction says so (see [Formulas and resources](#formulas-and-resources)).
 - **Function messages.** An exception whose message is a function comes back without `message`, so generation gives it the default `"<Name>."`.
-- **Standard use cases come from `@afora/core`.** `generic` names a use case of `StdUseCases`; a use case plugin of another catalog cannot be named in a spec yet. A use case made by one in hand-written code is extracted as its steps.
+- **Standard use cases come from `@afora/core`.** `generic` names a use case of `StdUseCases`; a use case plugin of another catalog cannot be named in a spec, unless a formula of an installed package brings it. A use case made by one in hand-written code is extracted as its steps.
 - **Names are shared.** Every kind of declaration shares one namespace, so a command cannot be called `Users` while a repository already is.
 - **Imported use cases and dependencies.** Any use case can list an imported one (a hand-written class, `{ "import": ... }`) as a dependency (see [When steps are not enough](#when-steps-are-not-enough)). What the generator cannot order is a hand-written module that holds several classes or functions which need each other through the generated files, such as two imported use cases in `../handlers/all.ts` where one depends on the other: the validator reports `import_cycle`, and the fix is a module per class. Two use cases whose files would have the same name (`GetURL` and `GetUrl` are both `get-url.use-case.ts`) are `file_collision`.
 - **Hand-written use cases.** With `{ "import": "../handlers/register#Register" }`, the generated `register.use-case.ts` has `export abstract class RegisterBase extends useCaseOf({...}) {}`, also re-exported by `use-cases.ts`; your class extends it and implements `execute`, and `application.ts` registers your class, once it is [known to declare what the spec does](#a-class-is-checked-against-its-spec). Import the base from `register.use-case.ts`: a handler that imports it from `use-cases.ts` works only as long as no other use case depends on that handler, since `use-cases.ts` then imports the handler. Extraction needs the `useCases.<Name>` mapping.

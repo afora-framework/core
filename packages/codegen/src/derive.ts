@@ -8,12 +8,16 @@
 import { repositoriesOfAuth } from "./api-key";
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { LINK_ACTIONS } from "./email-link";
+import { keepFormulasOf } from "./formula-installed";
+import { installFormulas } from "./formula-packages";
 import { expandFormulas, isExpanded, keepExpansion } from "./formulas";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { MANY_KINDS } from "./many-kinds";
+import { readsMessages } from "./messages";
 import { everyStepOf, isStepOf } from "./nested-steps";
+import { identityActionsOf } from "./oauth";
 import { isProbeKind } from "./probes";
 import { isImportObject } from "./provider";
 import { lockOf } from "./read-lock";
@@ -293,12 +297,19 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 	for (const action of factorActionsOf(info.name)) {
 		uses.add(options.factors, action, [...path, "options", "factors"]);
 	}
+	for (const action of identityActionsOf(info.name)) {
+		uses.add(options.identities, action, [...path, "options", "identities"]);
+	}
 	if (
-		info.name === "emailLinkFinish" &&
+		(info.name === "emailLinkFinish" || info.name === "oauthCallback") &&
 		options.create !== undefined &&
 		options.create !== false
 	) {
 		own("create", [...path, "options", "create"]);
+		// An account whose identity was not stored is taken back.
+		if (info.name === "oauthCallback") {
+			own("delete", [...path, "options", "create"]);
+		}
 	}
 	if (
 		info.name === "passwordResetFinish" ||
@@ -623,7 +634,12 @@ export function repositoriesReached(
 			if (typeof repository === "string") pending.push(repository);
 			if (isObject(options)) {
 				pending.push(
-					...stringsOf([options.sessions, options.links, options.factors]),
+					...stringsOf([
+						options.sessions,
+						options.links,
+						options.factors,
+						options.identities,
+					]),
 				);
 			}
 		} else if (decl?.kind === "repository") {
@@ -949,6 +965,8 @@ function noteServedWithoutAccess(draft: Draft): void {
 		declsOf(scope, "output").some((output) => authsOf(output).length > 0);
 	const told = new Set<string>();
 	for (const output of declsOf(scope, "output").filter(isOwn)) {
+		// Nobody calls the operation of a queue: whoever writes to it runs it.
+		if (readsMessages(output.spec.pipe)) continue;
 		// An output that requires an access refuses them (`access_required`),
 		// unless its pipe is code, which only the generated `outputOf` reads.
 		if (isObject(output.spec.access) && output.spec.access.required === true) {
@@ -1105,8 +1123,11 @@ export function deriveSpec(
 ): DerivedSpec {
 	if (!isObject(spec)) return { spec, derived: [], notes: [] };
 	try {
+		// One that is complete is read again with the formulas it was completed with.
+		installFormulas(spec, isExpanded(spec) ? undefined : options.formulas);
 		const draft = new Draft(spec as unknown as Json, extended);
 		if (!isExpanded(spec)) expandFormulas(draft, extended);
+		keepFormulasOf(draft.spec);
 		draft.resources = isExpanded(draft.spec);
 		deriveServiceDependencies(draft);
 		deriveRelations(draft);
@@ -1115,6 +1136,7 @@ export function deriveSpec(
 		noteServedWithoutAccess(draft);
 		deriveStatuses(draft);
 		const { derived, notes } = draft;
+		keepFormulasOf(draft.spec);
 		return { spec: draft.spec as unknown as Spec, derived, notes };
 	} catch {
 		// A spec it cannot read is the validator's to report.

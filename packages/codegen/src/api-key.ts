@@ -10,6 +10,7 @@ import { isScalarField } from "./model";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
+import { givesPlanScopes, PLAN_SCOPE } from "./team-warnings";
 
 type Json = Record<string, unknown>;
 type Path = readonly (string | number)[];
@@ -78,6 +79,7 @@ export function checkApiKey(
 	spec: Json,
 	entity: Decl | undefined,
 	repository: Decl | undefined,
+	scope: Scope,
 	invalid: (key: string | undefined, message: string) => void,
 ): void {
 	const { generic } = spec;
@@ -104,11 +106,12 @@ export function checkApiKey(
 			`"${String(tenant)}" cannot be in the "change" of "${entity.name}": an update would change what a key may do.`,
 		);
 	}
-	if (generic === "apiKeyCreate") checkCreate(spec, invalid);
+	if (generic === "apiKeyCreate") checkCreate(spec, scope, invalid);
 }
 
 function checkCreate(
 	spec: Json,
+	declared: Scope,
 	invalid: (key: string | undefined, message: string) => void,
 ): void {
 	const { access, idempotent } = spec;
@@ -137,6 +140,15 @@ function checkCreate(
 		invalid(
 			"scopes",
 			'"scopes" must list the scopes a key may be asked for, each once and without a space, e.g. ["posts:read"].',
+		);
+	}
+	const planned = listOf(scopes).find(
+		(scope) => typeof scope === "string" && scope.startsWith(PLAN_SCOPE),
+	);
+	if (planned !== undefined && givesPlanScopes(declared)) {
+		invalid(
+			"scopes",
+			`"${String(planned)}" comes from the plan of the team, and a key would keep it after a change of plan: leave it out. A key has the scopes of the plan of its team where "auth.team" reads it.`,
 		);
 	}
 	if (

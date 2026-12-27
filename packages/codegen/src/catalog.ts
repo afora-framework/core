@@ -1,5 +1,10 @@
 import * as core from "@afora/core";
-import { Std, StdRecordPlugins } from "@afora/core";
+import {
+	type AnyRecordPlugin,
+	Std,
+	StdRecordPlugins,
+	type UseCasePluginRequires,
+} from "@afora/core";
 import {
 	ENTITY_IDENTITY_KEYS,
 	RESERVED_ENTITY_KEYS,
@@ -7,10 +12,14 @@ import {
 	stageKindOf,
 } from "@afora/core/adapters";
 import {
+	type AnyFormula,
+	type FormulaCatalogEntry,
 	type FormulaRequirements,
 	StdFormulas,
 } from "@afora/core/experimental";
 import { ENSURE_KINDS, type EnsureKindInfo } from "./ensure-kinds";
+import { shortened } from "./formula-data";
+import { installedFormulas } from "./formula-installed";
 
 /** The key a versioned entity adds to its identity. */
 const VERSION_KEY = "version";
@@ -94,6 +103,8 @@ export interface RecordPluginInfo {
 	readonly unique: readonly string[];
 	readonly change: readonly string[];
 	readonly members: readonly string[];
+	/** The package that brings it with a formula; a standard one has none. @experimental */
+	readonly package?: string;
 }
 
 /** A formula: what it gives an entity. @experimental */
@@ -109,6 +120,10 @@ export interface FormulaInfo {
 	readonly requires?: FormulaRequirements;
 	/** Why it uses each sensitive key it does; present only when it uses some. */
 	readonly sensitive?: Readonly<Record<string, string>>;
+	/** Those options with the type, the kinds of key or the field of each, and whether it can be left out; only of one of a package. */
+	readonly takes?: FormulaCatalogEntry["options"];
+	/** The package that exports it; a standard one has none. */
+	readonly package?: string;
 }
 
 /** A standard use case: what its repository and its entity must have. */
@@ -133,6 +148,8 @@ export interface GenericUseCaseInfo {
 		readonly input: readonly string[];
 		readonly response: readonly string[];
 	};
+	/** The package that brings it with a formula, whose options are not known here; a standard one has none. @experimental */
+	readonly package?: string;
 }
 
 export interface FactoryInfo {
@@ -250,6 +267,32 @@ function optionsOf(kind: SchemaKind): readonly string[] {
 	return [...METADATA_OPTIONS];
 }
 
+function recordPluginInfo(plugin: AnyRecordPlugin): RecordPluginInfo {
+	const { description, ...rest } = plugin.toJSON();
+	return {
+		name: rest.name,
+		version: rest.version,
+		...(description === undefined ? {} : { description }),
+		keys: rest.keys,
+		sensitive: rest.sensitive,
+		unique: rest.unique,
+		change: rest.change,
+		members: rest.members,
+	};
+}
+
+const formulaInfo = (formula: AnyFormula): FormulaInfo => ({
+	name: formula.name,
+	version: formula.version,
+	...(formula.description === undefined
+		? {}
+		: { description: formula.description }),
+	plugins: formula.plugins.map((plugin) => plugin.name),
+	options: Object.keys(formula.options),
+	...(formula.requires === undefined ? {} : { requires: formula.requires }),
+	...(formula.sensitive === undefined ? {} : { sensitive: formula.sensitive }),
+});
+
 function build(): Catalog {
 	const exportsOf: [string, unknown][] = Object.entries(
 		core as Record<string, unknown>,
@@ -290,32 +333,8 @@ function build(): Catalog {
 									? '{ "sequence": { "per": "projectId" } }, only in an entity: a number create assigns, from 1 for each value of "per"'
 									: name,
 		})),
-		recordPlugins: StdRecordPlugins.list.map((plugin) => {
-			const { description, ...rest } = plugin.toJSON();
-			return {
-				name: rest.name,
-				version: rest.version,
-				...(description === undefined ? {} : { description }),
-				keys: rest.keys,
-				sensitive: rest.sensitive,
-				unique: rest.unique,
-				change: rest.change,
-				members: rest.members,
-			};
-		}),
-		formulas: StdFormulas.list.map((formula) => ({
-			name: formula.name,
-			version: formula.version,
-			...(formula.description === undefined
-				? {}
-				: { description: formula.description }),
-			plugins: formula.plugins.map((plugin) => plugin.name),
-			options: Object.keys(formula.options),
-			...(formula.requires === undefined ? {} : { requires: formula.requires }),
-			...(formula.sensitive === undefined
-				? {}
-				: { sensitive: formula.sensitive }),
-		})),
+		recordPlugins: StdRecordPlugins.list.map(recordPluginInfo),
+		formulas: StdFormulas.list.map(formulaInfo),
 		reservedRecordKeys: [...RESERVED_RECORD_KEYS],
 		reservedEntityKeys: [...RESERVED_ENTITY_KEYS],
 		identityKeys: [...ENTITY_IDENTITY_KEYS],
@@ -416,6 +435,10 @@ const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 		rule: 'Counts and adds up by group: aggregate({ where?, by?: ["status", { key: "paidAt", every: "day", zone? }, { currency: "total" }], give: { n: "count", revenue: { sum: "total" } } }) gives a row per group (also avg, min, max, countDistinct). Not on dynamodb.',
 	},
 	{
+		action: "search",
+		rule: 'Finds by words, best first: search(text, { where?, limit?, offset?, excerpts? }) gives { items, total, limit, offset, excerpts }. Needs an index { where: [], search: [keys], language? }, as "searchable" gives. Not on dynamodb.',
+	},
+	{
 		action: "findMany",
 		rule: "Queries with { where?, orderBy?, limit?, offset? }. Needs no key.",
 	},
@@ -493,9 +516,18 @@ const GENERIC_IDS: Readonly<
 	totpConfirm: { input: ["id"], response: [] },
 	totpStop: { input: ["id"], response: [] },
 	totpRecovery: { input: ["id"], response: [] },
+	export: NO_IDS,
+	exportRun: NO_IDS,
+	import: NO_IDS,
+	importRun: NO_IDS,
+	transferStatus: NO_IDS,
 	emailLinkStart: NO_IDS,
 	emailLinkSend: NO_IDS,
 	emailLinkFinish: MAKES,
+	oauthStart: NO_IDS,
+	oauthCallback: MAKES,
+	oauthLinkStart: NO_IDS,
+	oauthLink: NO_IDS,
 	passwordResetStart: NO_IDS,
 	passwordResetSend: NO_IDS,
 	passwordResetFinish: NO_IDS,
@@ -512,7 +544,31 @@ const GENERIC_IDS: Readonly<
 	teamJoin: NO_IDS,
 	teamRole: NO_IDS,
 	teamRemove: NO_IDS,
+	auditOf: { input: [], response: ["items[].id"] },
+	auditLog: { input: [], response: ["items[].id"] },
 };
+
+/** The options of `import`, which `importRun` takes too. */
+const IMPORT_OPTIONS = [
+	"owner",
+	"omit",
+	"values",
+	"relations",
+	"computed",
+	...GENERIC_HOOKS.filter((hook) => hook !== "after"),
+	"columns",
+	"mode",
+	"format",
+	"delimiter",
+	"inlineRows",
+	"maxRows",
+	"maxBytes",
+	"maxCellLength",
+	"maxIssues",
+	"job",
+	"storage",
+	"requester",
+];
 
 /**
  * The options of each standard use case, which a plugin does not describe:
@@ -530,6 +586,33 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	],
 	get: ["as", "owner"],
 	list: ["owner", "where", "filter", "search", "orderBy", "maxLimit"],
+	search: ["owner", "maxLimit", "excerpts"],
+	export: [
+		"owner",
+		"where",
+		"filter",
+		"search",
+		"orderBy",
+		"columns",
+		"format",
+		"delimiter",
+		"inlineRows",
+		"job",
+		"storage",
+		"requester",
+	],
+	exportRun: [
+		"storage",
+		"format",
+		"delimiter",
+		"orderBy",
+		"maxRows",
+		"maxBytes",
+		"expiresIn",
+	],
+	import: IMPORT_OPTIONS,
+	importRun: IMPORT_OPTIONS,
+	transferStatus: ["owner", "requester", "storage"],
 	update: ["as", "owner", "relations", ...GENERIC_HOOKS],
 	delete: ["as", "owner", ...GENERIC_HOOKS],
 	restore: ["as", "owner", ...GENERIC_HOOKS],
@@ -563,6 +646,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"owner",
 		"token",
 		"sessions",
+		"identities",
 		"attempts",
 		...GENERIC_HOOKS,
 	],
@@ -604,6 +688,20 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"verified",
 		"factors",
 	],
+	oauthStart: ["provider", "token"],
+	oauthCallback: [
+		"as",
+		"provider",
+		"identities",
+		"token",
+		"sessions",
+		"device",
+		"create",
+		"verified",
+		"factors",
+	],
+	oauthLinkStart: ["provider", "token", "owner", "attempts"],
+	oauthLink: ["provider", "identities", "token", "owner"],
 	passwordResetStart: [
 		"job",
 		"expiresIn",
@@ -622,7 +720,7 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"noticeSubject",
 		"noticeText",
 	],
-	passwordResetFinish: ["links", "token", "sessions", "job"],
+	passwordResetFinish: ["links", "token", "sessions", "identities", "job"],
 	emailVerifyStart: [
 		"job",
 		"expiresIn",
@@ -671,6 +769,8 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	teamJoin: ["team", "as", ...GENERIC_HOOKS],
 	teamRole: ["team", "as", ...GENERIC_HOOKS],
 	teamRemove: ["team", "as", ...GENERIC_HOOKS],
+	auditOf: ["entity", "maxLimit"],
+	auditLog: ["maxLimit"],
 };
 
 let cached: Catalog | undefined;
@@ -691,15 +791,91 @@ export function stdProperty(name: string): StdPropertyInfo | undefined {
 	return catalog().properties.find((property) => property.name === name);
 }
 
-/** The info of a standard use case by name. */
-export function genericUseCase(name: string): GenericUseCaseInfo | undefined {
-	return catalog().useCases.find((useCase) => useCase.name === name);
+/** The options of a formula of a package, as it tells them. */
+const takenBy = (
+	entry: FormulaCatalogEntry | undefined,
+): Pick<FormulaInfo, "takes"> =>
+	entry?.options === undefined
+		? {}
+		: {
+				takes: JSON.parse(JSON.stringify(entry.options), (_, value) =>
+					typeof value === "string" ? shortened(value) : value,
+				),
+			};
+
+/** The formulas the spec being read can list: the standard ones, then those of packages. */
+export function knownFormulas(): readonly FormulaInfo[] {
+	const { exports, entries, formulas } = installedFormulas();
+	return [
+		...catalog().formulas.filter(({ name }) => !exports.has(name)),
+		...[...exports].map(([name, { module }]) => ({
+			...formulaInfo(formulas[name] as AnyFormula),
+			...takenBy(entries.get(name)),
+			package: module,
+		})),
+	];
 }
 
-/** The info of a Std record plugin by name. */
-export function recordPlugin(name: string): RecordPluginInfo | undefined {
-	return catalog().recordPlugins.find((plugin) => plugin.name === name);
+/** The record plugins the spec being read can list: the standard ones, then those the formulas of packages bring. */
+export function knownRecordPlugins(): readonly RecordPluginInfo[] {
+	const { recordPlugins } = installedFormulas();
+	return [
+		...catalog().recordPlugins.filter(({ name }) => !recordPlugins.has(name)),
+		...[...recordPlugins.values()].map(({ plugin, module }) => ({
+			...recordPluginInfo(plugin),
+			package: module,
+		})),
+	];
 }
+
+/** The use cases `generic` can name in the spec being read: the standard ones, then those the formulas of packages bring. */
+export function knownUseCases(): readonly GenericUseCaseInfo[] {
+	const { useCasePlugins } = installedFormulas();
+	return [
+		...catalog().useCases,
+		...[...useCasePlugins].map(
+			([name, { version, description, actions, plugins, module }]) => ({
+				name,
+				version,
+				...(description === undefined ? {} : { description }),
+				actions,
+				plugins,
+				options: [],
+				package: module,
+			}),
+		),
+	];
+}
+
+/** The keys the store reads for the use case `name`, and those it copies, as its plugin says. */
+export function storedKeysOf(
+	name: string,
+): Pick<UseCasePluginRequires, "reads" | "copies"> {
+	return (
+		installedFormulas().useCasePlugins.get(name) ??
+		(Object.hasOwn(core.StdUseCases.plugins, name)
+			? core.StdUseCases.plugins[name as keyof typeof core.StdUseCases.plugins]
+					.requires
+			: {})
+	);
+}
+
+/** The info of a standard use case, or of one a formula of a package brings, by name. */
+export function genericUseCase(name: string): GenericUseCaseInfo | undefined {
+	return knownUseCases().find((useCase) => useCase.name === name);
+}
+
+/** The info of a Std record plugin, or of one a formula of a package brings, by name. */
+export function recordPlugin(name: string): RecordPluginInfo | undefined {
+	return knownRecordPlugins().find((plugin) => plugin.name === name);
+}
+
+/** The record plugin `name` itself, a Std one or one of a package. */
+export const pluginNamed = (name: string): AnyRecordPlugin | undefined =>
+	installedFormulas().recordPlugins.get(name)?.plugin ??
+	(StdRecordPlugins.list as readonly AnyRecordPlugin[]).find(
+		(plugin) => plugin.name === name,
+	);
 
 /**
  * The change keys of the Std record plugin `name` that hold a number (the
@@ -709,7 +885,7 @@ export function recordPlugin(name: string): RecordPluginInfo | undefined {
 export function numericPluginChangeKeys(
 	name: string,
 ): readonly { readonly key: string; readonly integer: boolean }[] {
-	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	const plugin = pluginNamed(name);
 	if (!plugin) return [];
 	const properties = (
 		plugin.record as unknown as {
@@ -728,7 +904,7 @@ export function numericPluginChangeKeys(
 
 /** The keys the Std record plugin `name` adds that every row must have. */
 export function requiredPluginKeys(name: string): readonly string[] {
-	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	const plugin = pluginNamed(name);
 	if (!plugin) return [];
 	const { blueprint } = plugin.record as unknown as {
 		readonly blueprint: {
@@ -749,7 +925,7 @@ export function requiredPluginKeys(name: string): readonly string[] {
  * number (the `ownerId` of `ownable`), which can scope a repository.
  */
 export function scalarPluginKeys(name: string): readonly string[] {
-	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	const plugin = pluginNamed(name);
 	if (!plugin) return [];
 	const { properties } = (
 		plugin.record as unknown as {
@@ -773,20 +949,37 @@ export function scalarPluginKeys(name: string): readonly string[] {
 	});
 }
 
-/** The keys each Std record plugin fills from the others when they are left out, as the core has it. */
-const DERIVED: Readonly<Record<string, readonly string[]>> = {
-	accountLink: ["slot"],
-	teamInvitation: ["invitation"],
-	teamMember: ["membership"],
+/** The keys each Std record plugin fills from the others when they are left out, with those they copy, as the core has it. */
+const DERIVED: Readonly<
+	Record<string, Readonly<Record<string, readonly string[]>>>
+> = {
+	accountLink: { slot: ["purpose", "subject"] },
+	teamInvitation: { invitation: ["teamId", "email"] },
+	identity: { identity: ["issuer", "subject"] },
+	teamMember: { membership: ["teamId", "memberId"] },
 };
+
+/** The key of the Std record plugin `name` that holds a copy of its key `key`, in clear and unique. */
+export const pluginCopyOf = (name: string, key: string): string | undefined =>
+	Object.entries(
+		Object.hasOwn(DERIVED, name) ? (DERIVED[name] ?? {}) : {},
+	).find(([, from]) => from.includes(key))?.[0];
 
 /** The keys the Std record plugin `name` derives (the `membership` of `teamMember`), which an input may leave out. */
 export const derivedPluginKeys = (name: string): readonly string[] =>
-	Object.hasOwn(DERIVED, name) ? (DERIVED[name] ?? []) : [];
+	Object.hasOwn(DERIVED, name)
+		? Object.keys(DERIVED[name] ?? {})
+		: Object.keys(
+				(
+					installedFormulas().recordPlugins.get(name)?.plugin.record as
+						| { readonly derive?: object }
+						| undefined
+				)?.derive ?? {},
+			);
 
 /** The keys the Std record plugin `name` adds that a value may lack (the `publishedAt` of `publishable`). */
 export function optionalPluginKeys(name: string): readonly string[] {
-	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	const plugin = pluginNamed(name);
 	if (!plugin) return [];
 	const { properties } = (
 		plugin.record as unknown as {
@@ -809,7 +1002,7 @@ export function optionalPluginKeys(name: string): readonly string[] {
 export function pluginKeyTypesOf(
 	name: string,
 ): Readonly<Record<string, string>> {
-	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	const plugin = pluginNamed(name);
 	if (!plugin) return {};
 	const properties = (
 		plugin.record as unknown as {

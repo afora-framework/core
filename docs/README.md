@@ -74,11 +74,15 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [Building with an agent](building-with-an-agent.md) | An agent that writes the application through `@afora/mcp`, and what you review.    |
 | [Storing data](storing-data.md)                     | Moving from memory to SQL with Drizzle, or to DynamoDB, and what each can do.      |
 | [Writing a package](writing-a-package.md)           | A provider, sink, stage, plugin or service as a package: kinds, kits, naming.      |
-| [Real time](real-time.md)                           | Serving operations and pushing domain events over a WebSocket.                     |
+| [Real time](real-time.md)                           | Operations and events over a WebSocket, server-sent events, live queries, rooms.   |
+| [Presentation](presentation.md)                     | What a screen may know about an entity: labels, title, columns, order.             |
 | [Views over contracts](views.md)                    | Showing each call of a use-case contract in a view, with `@afora/mvc`.             |
 | [Payments](payments.md)                             | Taking payments over any gateway, card and Pix, with `@afora/payments`.            |
+| [A store](store.md)                                 | Products, stock, carts and paid orders as formulas, with `@afora/store`.           |
+| [Plans, seats and meters](plans-and-seats.md)        | The plan, the seats, the subscription and the limits of a tenant as formulas, with `@afora/payments/plans`. |
 | [Mail](mail.md)                                     | Sending mail through one contract, in memory or over SMTP, with `@afora/mail`.     |
 | [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.       |
+| [Cache](cache.md)                                   | Caching JSON values in memory or Redis, with `@afora/cache`.                       |
 | [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database.   |
 | [Conformance suite](conformance.md)                 | Cases, as data, for what a spec gives: values and issues, readable by any runner.  |
 | [Guarantees by provider](guarantees.md)            | What holds on each provider with calls at once, and when a process stops halfway. |
@@ -110,8 +114,10 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Exceptions](exceptions.md)                          | Layers, `trace`, `guard`.                                                                                  |
 | [Deliveries](deliveries.md)                          | `app.deliveries`: running what is stored, retries, the lease, at least once, stopping. Experimental.       |
 | [Idempotency](idempotency.md)                        | `idempotent` and `Idempotency-Key`: a call sent again gets the first answer. Experimental.                 |
+| [Audit log](audit.md)                                | `audit`: who changed what, and when, stored with the change; reading it. Experimental.                     |
 | [Subscriptions](subscriptions.md)                    | `subscriptions`: an operation that runs when an event is raised, `$event`, what is checked. Experimental.  |
 | [Jobs](jobs.md)                                      | `jobs` and `queues`: running a use case later, `enqueue`, keys, delays, retries. Experimental.             |
+| [Messages from another system](queue-messages.md)    | `messages`: an operation run by each message of a queue. Experimental.                                    |
 | [Schedules](schedules.md)                            | `schedules`: enqueuing a job by `every` or `cron`, in UTC, once per tick. Experimental.                    |
 | [Logging](logging.md)                                | `log` and log providers, the `Logger` dependency, `logFrom`; what afora logs.                              |
 | [Tracing](tracing.md)                                | `trace` and `@afora/otel`: the spans afora makes, their attributes, no value in any span.                  |
@@ -132,6 +138,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 - [A custom provider](recipes/custom-provider.md)
 - [A custom stage and sink](recipes/custom-sink-or-stage.md)
 - [Uploading a file to a storage](recipes/file-upload.md)
+- [Uploading from the browser straight to the storage](recipes/direct-upload.md)
 - [Running on AWS Lambda](recipes/lambda.md) (its code is type-checked by `bun run docs:code` and the handler tested in `packages/lambda`)
 - [Refuse weaker access in CI](recipes/api-diff.md): `afora diff` against the base branch
 - [Run in a container](recipes/container.md): the images of `create-afora`, `/health` and `/ready`, the termination signal and migrations
@@ -141,7 +148,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 
 ## Packages
 
-Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [create-afora](../packages/create-afora/README.md) (`bun create afora`, a project from a template), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, the [payments](../packages/payments/README.md) contract and its gateways, the [mail](../packages/mail/README.md) contract and its SMTP service, the [storage](../packages/storage/README.md) contract for files and its backends, [lambda](../packages/lambda/README.md) to run on AWS Lambda, and the database providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
+Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [create-afora](../packages/create-afora/README.md) (`bun create afora`, a project from a template), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, the [payments](../packages/payments/README.md) contract and its gateways, the [store](../packages/store/README.md) formulas, the [mail](../packages/mail/README.md) contract and its SMTP service, the [storage](../packages/storage/README.md) contract for files and its backends, the [cache](../packages/cache/README.md) contract, in memory or on Redis, [sqs](../packages/sqs/README.md) for jobs on Amazon SQS, [lambda](../packages/lambda/README.md) to run on AWS Lambda, and the database providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
 
 ## Runtime and deployment
 

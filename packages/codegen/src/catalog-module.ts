@@ -1,12 +1,18 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-/** The catalogs a module can give codegen, by the flag that names it. */
-export type CatalogKey = "providers" | "stages" | "policies" | "services";
+/** The catalogs codegen takes: those a module gives by the flag that names it, and `queues`, which only packages give. */
+export type CatalogKey =
+	| "providers"
+	| "stages"
+	| "policies"
+	| "services"
+	| "formulas"
+	| "queues";
 
 /**
- * The catalog a module exports, as `--providers`, `--stages`, `--policies`
- * and `--services` read it: the export named `key`, or the default export,
+ * The catalog a module exports, as `--providers`, `--stages`, `--policies`,
+ * `--services` and `--formulas` read it: the export named `key`, or the default export,
  * an array of entries (`{ name, module, export, ... }`). `path` is resolved
  * from the current directory; `undefined` gives `undefined`. Throws when the
  * module exports no array. The module is imported, so its code runs: give

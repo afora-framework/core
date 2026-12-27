@@ -1,7 +1,9 @@
+import { checkAudit } from "./audit";
 import {
 	catalog,
 	identityKeysOf,
 	KEYLESS_REPOSITORY_ACTIONS,
+	knownRecordPlugins,
 	recordPlugin,
 } from "./catalog";
 import { checkNotClearable } from "./clearable";
@@ -9,9 +11,16 @@ import { checkCommand } from "./command";
 import { type CompleteSpec, completeSpec, issuesOnRaw } from "./complete";
 import { checkDelivery } from "./delivery";
 import { whyNoActions } from "./derive";
+import {
+	checkEncrypted,
+	checkEncryptedRepository,
+	maskedKeysOf,
+} from "./encrypted";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
+import { checkDeliveries } from "./formula-declarations";
+import { installedFormulas, resumeFormulasOf } from "./formula-installed";
 import { withFormulaIssues } from "./formulas";
 import {
 	entitiesIn,
@@ -24,10 +33,10 @@ import {
 } from "./graph";
 import { checkIdempotency } from "./idempotency";
 import { numericChangeKeysOf } from "./increment";
-import { checkJobs } from "./jobs";
 import { keeperOf } from "./kept-keys";
 import { isManyKind } from "./many-kinds";
 import { checkManyAction } from "./many-step";
+import { checkMessages } from "./messages";
 import {
 	checkEnum,
 	checkFile,
@@ -46,6 +55,7 @@ import {
 	checkServices,
 	policyEntries,
 } from "./policy";
+import { checkPresentations } from "./presentation";
 import {
 	checkCatalog,
 	checkImport,
@@ -55,6 +65,7 @@ import {
 	checkTrace,
 	isImportObject,
 } from "./provider";
+import { checkQueueBackends, checkQueueCatalog } from "./queue-backend";
 import { checkRecordDerive } from "./record-derive";
 import { checkRemotes } from "./remotes";
 import { checkRepositoryScope } from "./repository-scope";
@@ -70,6 +81,11 @@ import {
 	usableProviderKeys,
 } from "./scope";
 import {
+	isSearchIndex,
+	searchActionProblem,
+	searchIndexProblems,
+} from "./search";
+import {
 	checkEntitySequences,
 	checkRepositorySequences,
 	checkSharedCounters,
@@ -83,12 +99,12 @@ import {
 	DEFAULT_OUTPUT_DIR,
 	type EventPolicyCatalogEntry,
 	type ProviderCatalogEntry,
+	type QueueCatalogEntry,
 	type ResolvedSpec,
 	type ServiceCatalogEntry,
 	type SpecIssue,
 	type StageCatalogEntry,
 } from "./spec/types";
-import { checkSubscriptions } from "./subscriptions";
 import { checkTeams } from "./team";
 import { checkRepositoryText, startsWithProblem } from "./text";
 import { uniqueKeysOf } from "./unique-keys";
@@ -118,6 +134,7 @@ const TOP_LEVEL_KEYS = [
 	"publishers",
 	"delivery",
 	"idempotency",
+	"audit",
 	"queues",
 	"jobs",
 	"schedules",
@@ -774,6 +791,8 @@ function checkFieldsOf(
 			? [
 					"fields",
 					"sensitive",
+					"encrypted",
+					"acceptPlain",
 					"unique",
 					"change",
 					"derive",
@@ -787,6 +806,7 @@ function checkFieldsOf(
 					"upgrade",
 					"previousNames",
 					"implementation",
+					"presentation",
 				]
 			: owner === "record"
 				? [
@@ -798,7 +818,9 @@ function checkFieldsOf(
 						"plugins",
 						"implementation",
 					]
-				: ["fields"];
+				: owner === "blueprint"
+					? ["fields", "presentation"]
+					: ["fields"];
 	for (const key of keys) {
 		if (!allowed.includes(key)) {
 			issues.push(
@@ -839,7 +861,6 @@ function checkRecord(
 	const owner = decl.kind as "record" | "entity";
 	const path = [collection, decl.name];
 	const fields = checkFieldsOf(decl, collection, owner, scope, issues);
-	const entries = catalog();
 	if (
 		decl.spec.id !== undefined &&
 		!["uuid7", "uuid", "key", "serial"].includes(decl.spec.id as string)
@@ -961,7 +982,9 @@ function checkRecord(
 				issue(
 					here,
 					"unknown_plugin",
-					`"${name}" is not a Std record plugin. Available: ${entries.recordPlugins.map((p) => p.name).join(", ")}.`,
+					`"${name}" is not a Std record plugin. Available: ${knownRecordPlugins()
+						.map((p) => p.name)
+						.join(", ")}.`,
 				),
 			);
 			continue;
@@ -990,6 +1013,7 @@ function checkRecord(
 
 	const known = new Set<string>([...Object.keys(fields ?? {}), ...pluginKeys]);
 	const identity = new Set<string>(identityKeys);
+	if (owner === "entity") checkEncrypted(decl, known, path, scope, issues);
 	for (const option of ["unique", "sensitive", "change"] as const) {
 		const keys = checkStringList(decl.spec[option], [...path, option], issues);
 		for (const [index, key] of (keys ?? []).entries()) {
@@ -1056,13 +1080,7 @@ function checkIndexes(
 	}
 	const keys = entity ? new Set(keysOf(entity)) : undefined;
 	const fields = entity ? (fieldsOfDecl(entity) ?? {}) : {};
-	const sensitive = new Set<string>(
-		entity && Array.isArray(entity.spec.sensitive)
-			? entity.spec.sensitive.filter(
-					(key): key is string => typeof key === "string",
-				)
-			: [],
-	);
+	const sensitive = new Set<string>(maskedKeysOf(entity?.spec ?? {}));
 	for (const [key, field] of Object.entries(fields)) {
 		if (flagOf(field, "sensitive", scope)) sensitive.add(key);
 	}
@@ -1073,6 +1091,28 @@ function checkIndexes(
 			issues.push(
 				issue(here, "invalid_index", `"${name}" must be an identifier.`),
 			);
+			continue;
+		}
+		if (isSearchIndex(index)) {
+			const problems = searchIndexProblems(
+				index,
+				entity,
+				[...(keys ?? [])],
+				scope,
+			);
+			for (const [at, message, code = "invalid_index"] of problems)
+				issues.push(issue([...here, ...at], code, message));
+			const other = seen.get("search");
+			if (other !== undefined) {
+				issues.push(
+					issue(
+						here,
+						"invalid_index",
+						`"${other}" and "${name}" both have "search", and a repository has one at most: put their keys in one.`,
+					),
+				);
+			}
+			seen.set("search", name);
 			continue;
 		}
 		if (
@@ -1200,13 +1240,14 @@ function checkRepository(
 				"scans",
 				"parents",
 				"scope",
+				"audit",
 			].includes(key)
 		) {
 			issues.push(
 				issue(
 					[...path, key],
 					"unknown_key",
-					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, text, indexes, scans, parents, scope.`,
+					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, text, indexes, scans, parents, scope, audit.`,
 					{
 						name: key,
 						among: [
@@ -1221,6 +1262,7 @@ function checkRepository(
 							"scans",
 							"parents",
 							"scope",
+							"audit",
 						],
 					},
 				),
@@ -1347,6 +1389,11 @@ function checkRepository(
 			}
 			if (action === "patch") {
 				checkPatchAction(decl, target, here, issues);
+				continue;
+			}
+			if (action === "search") {
+				const why = searchActionProblem(spec.indexes);
+				if (why !== undefined) issues.push(issue(here, "invalid_option", why));
 				continue;
 			}
 			if (action !== "increment" && KEYLESS_REPOSITORY_ACTIONS.includes(action))
@@ -1487,6 +1534,12 @@ function checkRepository(
 		decl,
 		target?.kind === "entity" ? target : undefined,
 		scope,
+		issues,
+	);
+	checkEncryptedRepository(
+		decl,
+		target?.kind === "entity" ? target : undefined,
+		path,
 		issues,
 	);
 	checkRepositorySequences(
@@ -1663,6 +1716,7 @@ export function issuesOfComplete(
 			options.stages ?? [],
 			options.policies ?? [],
 			options.services ?? [],
+			options.queues ?? [],
 			issues,
 		);
 	} catch (error) {
@@ -1692,12 +1746,16 @@ function check(
 	stages: readonly StageCatalogEntry[],
 	policies: readonly EventPolicyCatalogEntry[],
 	services: readonly ServiceCatalogEntry[],
+	queues: readonly QueueCatalogEntry[],
 	issues: SpecIssue[],
 ): void {
 	checkCatalog(providers, issues);
 	checkStageCatalog(stages, issues);
 	checkPolicyCatalog(policies, issues);
 	checkServiceCatalog(services, issues);
+	checkQueueCatalog(queues, issues);
+	resumeFormulasOf(input);
+	issues.push(...installedFormulas().issues);
 	const stageMap = stageEntries(stages);
 	const policyMap = policyEntries(policies);
 	checkPublishers(input.publishers, issues);
@@ -1780,10 +1838,13 @@ function check(
 	checkSharedCounters(input, scope, issues);
 	checkDelivery(input, scope, issues);
 	checkIdempotency(input, scope, issues);
-	checkJobs(input, scope, issues);
+	checkAudit(input, scope, issues);
+	checkDeliveries(input, scope, issues, (kind, all, over, found) =>
+		checkQueueBackends(kind, all, over, queues, found),
+	);
+	checkMessages(input, scope, issues);
 	checkSchedules(input, scope, issues);
 	checkTeams(input, scope, catalog().reservedDeclarationNames, issues);
-	checkSubscriptions(input, scope, issues);
 	checkRetriesInTransactions(scope, issues);
 	checkServiceCalls(scope, services, issues);
 	checkRemotes(
@@ -1813,6 +1874,7 @@ function check(
 		}
 		return fields;
 	};
+	checkPresentations(own, scope, issues);
 	for (const decl of own) {
 		switch (decl.kind) {
 			case "property":

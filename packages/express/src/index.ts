@@ -1,3 +1,4 @@
+import { pipeline, Readable } from "node:stream";
 import { ExceptionLayers, exceptionOf } from "@afora/core";
 import {
 	type Authenticator,
@@ -95,6 +96,12 @@ function validate(options: ExpressOptions): string | undefined {
 function first(value: unknown): string | undefined {
 	if (Array.isArray(value)) return first(value[0]);
 	return typeof value === "string" ? value : undefined;
+}
+
+/** Every value of a query name, as text. */
+function all(value: unknown): string[] {
+	const values = Array.isArray(value) ? value : [value];
+	return values.filter((item): item is string => typeof item === "string");
 }
 
 /** The bytes of the body, read from the stream. */
@@ -225,6 +232,11 @@ class ExpressHttpRequest implements HttpRequest {
 		readonly native: Request,
 		private readonly response: Response,
 	) {}
+	get signal() {
+		const gone = new AbortController();
+		this.response.once("close", () => gone.abort());
+		return gone.signal;
+	}
 	param(name: string) {
 		return first(this.native.params[name]);
 	}
@@ -234,6 +246,12 @@ class ExpressHttpRequest implements HttpRequest {
 			query[name] = first(value);
 		}
 		return query;
+	}
+	queryAll(name: string) {
+		return all(this.native.query[name]);
+	}
+	get method() {
+		return this.native.method;
 	}
 	header(name: string) {
 		return first(this.native.headers[name]);
@@ -265,6 +283,12 @@ function send(response: Response, result: HttpResult): void {
 	}
 	if (result.cookies.length > 0) {
 		response.setHeader("set-cookie", [...result.cookies]);
+	}
+	if (result.stream) {
+		response.flushHeaders();
+		// Ends the stream when the client goes away, and waits for a slow one.
+		pipeline(Readable.fromWeb(result.stream as never), response, () => {});
+		return;
 	}
 	if (result.body === null) response.end();
 	else response.end(result.body);
@@ -298,6 +322,7 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 		const table = compileRoutes(operations, shared, context, {
 			source: "express",
 			bytes: true,
+			streams: true,
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
 			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
 		});
@@ -344,6 +369,22 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 			if (!served) continue;
 			app.get(served.path, ...middlewares, (request, response) => {
 				send(response, served.handle(requestOf(request, response)));
+			});
+		}
+		// The streams of the stages before this one, such as `sse`.
+		for (const stream of table.streams ?? []) {
+			app.get(stream.path, ...middlewares, async (request, response) => {
+				let left = false;
+				response.once("close", () => {
+					left = true;
+				});
+				const result = await stream.handle(requestOf(request, response));
+				// A client that left while it was made: nothing would end it.
+				if (left || response.destroyed) {
+					await result.stream?.cancel();
+					return;
+				}
+				send(response, result);
 			});
 		}
 		if (!hooks?.app) {

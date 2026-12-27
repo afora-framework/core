@@ -71,6 +71,12 @@ export const EntityFormulaPlan = Symbol("entityFormulaPlan");
 /** The storage options of an entity class (`versioned`, `expires`). */
 export const EntitySettings = Symbol("entitySettings");
 
+/** The names `entity` had before (`previousNames`). @internal */
+export const previousNamesOf = (entity: unknown): readonly string[] =>
+	(entity as { readonly [EntitySettings]?: EntityStorageSettings })[
+		EntitySettings
+	]?.previousNames ?? [];
+
 /**
  * The milliseconds after `createdAt` at which the entities of a class
  * declared with `expires: { after }` expire, kept in `expiresAt`.

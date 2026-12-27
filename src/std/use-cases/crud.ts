@@ -9,7 +9,7 @@ import {
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
 import { derivedFrom, derivedSourcesOf } from "../../core/record/derived-keys";
 import { isScalarProperty } from "../../core/record/json-blueprint";
-import { ownInputOf } from "../../core/record/mask";
+import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import type { Condition } from "../../core/repository/conditions";
 import { ShowsCurrent } from "../../core/repository/current";
@@ -51,6 +51,7 @@ import {
 	loadSteps,
 	metaOf,
 	type Options,
+	OWNER_KEY,
 	type Owner,
 	ownerOf,
 	type Step,
@@ -348,10 +349,14 @@ export function createCompilation(
 	return {
 		...meta,
 		blueprint: fields(() => input),
-		response: fields(() => ({
-			[asOf(target, options)]: target.entity,
-			...made.response,
-		})),
+		// What an entity made by another use case answers besides it is a secret.
+		response: withSecretKeys(
+			fields(() => ({
+				[asOf(target, options)]: target.entity,
+				...made.response,
+			})),
+			Object.keys(made.response),
+		),
 		...contextOf(owner),
 		dependencies: joinDependencies(target, dependencies, hooks),
 		errors: distinct(...used),
@@ -510,10 +515,93 @@ function indexOf(
 	return plan.access === "index" ? plan.index : undefined;
 }
 
+/**
+ * What a listing matches, by the options `owner`, `where`, `filter`,
+ * `search` and `orderBy`, checked: that of `list` and of `export`, so that an
+ * export gives no row its listing would not.
+ */
+export function listingOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+	verb: string,
+) {
+	const owner = ownerOf(target, options);
+	const filters = keysOf(target, options, "where");
+	const filtered = new Set<string>();
+	for (const plan of filters) {
+		if (filtered.has(plan.key)) {
+			target.unavailable(`where names "${plan.key}" twice`);
+		}
+		filtered.add(plan.key);
+		if (
+			plan.kind !== "property" ||
+			plan.sensitive ||
+			!isScalarProperty(plan.field as AnyPropertyConstructor)
+		) {
+			target.unavailable(
+				`where "${plan.key}" must be a key that holds a scalar value, which the input can match by equality`,
+			);
+		}
+		if (plan.optional) {
+			target.unavailable(
+				`where "${plan.key}" must be a required key of the entity, as the input requires it`,
+			);
+		}
+		if (owner?.plan.key === plan.key) {
+			target.unavailable(
+				`where "${plan.key}" is the owner key, which owner already matches`,
+			);
+		}
+		if (target.scope?.key === plan.key) {
+			target.unavailable(
+				`where "${plan.key}" is the key of the scope of the repository, which every read already matches`,
+			);
+		}
+		if (plan.key === "limit" || plan.key === "offset") {
+			target.unavailable(
+				`where "${plan.key}" would take the input of the page`,
+			);
+		}
+	}
+	const meta = metaOf(target, options, verb);
+	const optional = listFiltersOf(
+		target,
+		options,
+		owner,
+		filtered,
+		String(meta.name),
+	);
+	const search = listSearchOf(
+		target,
+		options,
+		owner,
+		filtered,
+		Object.keys(optional?.input ?? {}),
+		String(meta.name),
+	);
+	const chosen = optional !== undefined || search !== undefined;
+	const { orderBy = [{ key: "createdAt", direction: "desc" }] } = options;
+	if (!Array.isArray(orderBy)) {
+		target.unavailable("the option orderBy must be a list of orders");
+	}
+	for (const order of orderBy as readonly { readonly key?: unknown }[]) {
+		const { key, sensitive } = target.field(String(order?.key));
+		if (sensitive) {
+			target.unavailable(
+				`orderBy "${key}" must be a key that is not sensitive, as the order tells its value`,
+			);
+		}
+	}
+	return { owner, filters, meta, optional, search, chosen, orderBy };
+}
+
 /** Gives a page of entities. */
 export const list = useCasePluginOf<"list", ListMaker>("list", {
 	description: "Gives a page of entities: { items, total, limit, offset }.",
-	requires: { actions: ["findPage"] },
+	requires: {
+		actions: ["findPage"],
+		reads: { repository: [OWNER_KEY, { option: "orderBy.key" }] },
+	},
 	compile: (target, options) => {
 		checkOptions(target, options, [
 			"owner",
@@ -523,82 +611,15 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 			"orderBy",
 			"maxLimit",
 		]);
-		const owner = ownerOf(target, options);
-		const filters = keysOf(target, options, "where");
-		const filtered = new Set<string>();
-		for (const plan of filters) {
-			if (filtered.has(plan.key)) {
-				target.unavailable(`where names "${plan.key}" twice`);
-			}
-			filtered.add(plan.key);
-			if (
-				plan.kind !== "property" ||
-				plan.sensitive ||
-				!isScalarProperty(plan.field as AnyPropertyConstructor)
-			) {
-				target.unavailable(
-					`where "${plan.key}" must be a key that holds a scalar value, which the input can match by equality`,
-				);
-			}
-			if (plan.optional) {
-				target.unavailable(
-					`where "${plan.key}" must be a required key of the entity, as the input requires it`,
-				);
-			}
-			if (owner?.plan.key === plan.key) {
-				target.unavailable(
-					`where "${plan.key}" is the owner key, which owner already matches`,
-				);
-			}
-			if (target.scope?.key === plan.key) {
-				target.unavailable(
-					`where "${plan.key}" is the key of the scope of the repository, which every read already matches`,
-				);
-			}
-			if (plan.key === "limit" || plan.key === "offset") {
-				target.unavailable(
-					`where "${plan.key}" would take the input of the page`,
-				);
-			}
-		}
-		const meta = metaOf(target, options, "List");
-		const optional = listFiltersOf(
-			target,
-			options,
-			owner,
-			filtered,
-			String(meta.name),
-		);
-		const search = listSearchOf(
-			target,
-			options,
-			owner,
-			filtered,
-			Object.keys(optional?.input ?? {}),
-			String(meta.name),
-		);
-		const chosen = optional !== undefined || search !== undefined;
-		const {
-			orderBy = [{ key: "createdAt", direction: "desc" }],
-			maxLimit = MAX_LIMIT,
-		} = options;
+		const { owner, filters, meta, optional, search, chosen, orderBy } =
+			listingOf(target, options, "List");
+		const { maxLimit = MAX_LIMIT } = options;
 		if (!Number.isInteger(maxLimit) || (maxLimit as number) < 1) {
 			target.unavailable("the option maxLimit must be a whole number above 0");
 		}
 		const Limit = Integer.with({ min: 0, max: maxLimit as number });
 		// The largest offset a query takes.
 		const Offset = Integer.with({ min: 0, max: Number.MAX_SAFE_INTEGER });
-		if (!Array.isArray(orderBy)) {
-			target.unavailable("the option orderBy must be a list of orders");
-		}
-		for (const order of orderBy as readonly { readonly key?: unknown }[]) {
-			const { key, sensitive } = target.field(String(order?.key));
-			if (sensitive) {
-				target.unavailable(
-					`orderBy "${key}" must be a key that is not sensitive, as the order tells its value`,
-				);
-			}
-		}
 		const index = indexOf(target, owner, filters, orderBy);
 		return {
 			...meta,
@@ -877,7 +898,7 @@ function restoreVersion(
 export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 	description:
 		"Brings back the soft-deleted entity of an id; for a repository with soft deletion and the restore action.",
-	requires: { actions: ["restore"] },
+	requires: { actions: ["restore"], reads: { repository: [OWNER_KEY] } },
 	compile: (target, options) => {
 		checkOptions(target, options, ["as", "owner", ...HOOKS]);
 		const owner = ownerOf(target, options);

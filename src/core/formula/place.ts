@@ -6,6 +6,7 @@ import type {
 	FormulaOperation,
 	FormulaOrigin,
 	FormulaPart,
+	FormulaPartAround,
 	FormulaPlan,
 	FormulaUseCase,
 } from "./types/formula.interface";
@@ -18,6 +19,8 @@ export interface FormulaPlace {
 	readonly path: string;
 	/** Its `access`: one for all, or one by operation. */
 	readonly access?: unknown;
+	/** The name of its entity, by which a use case made as a standard operation is told from that one. */
+	readonly entity?: string;
 	/** The operations it serves. */
 	readonly actions: readonly string[];
 }
@@ -32,6 +35,10 @@ export interface PlacedUseCase {
 	/** That of the resource, or of the formula: one of them says it. */
 	readonly access: AccessDeclaration;
 	readonly origin: FormulaOrigin;
+	/** What takes its place, or runs around it; present only when something does. */
+	readonly around?: FormulaPartAround;
+	/** The options formulas add to what it does, the owner above all: what a use case in its place has to keep. */
+	readonly guards: Readonly<Record<string, unknown>>;
 }
 
 /** What the formulas add to a standard operation of a resource. @experimental */
@@ -189,8 +196,23 @@ function useCaseOptionsOf(
 	source: string,
 	part: Extract<FormulaPart, { readonly kind: "useCase" }>,
 	plan: FormulaPlan,
+	entity: string | undefined,
 ): Readonly<Record<string, unknown>> {
-	const own: Readonly<Record<string, unknown>> = part.value.options ?? {};
+	const maker = pluginNameOf(part.value);
+	// Made as a standard operation, it would have the name of that one.
+	const named =
+		maker !== part.name &&
+		(FORMULA_OPERATIONS as readonly string[]).includes(maker) &&
+		part.value.options?.name === undefined &&
+		entity !== undefined
+			? {
+					name: `${part.name.charAt(0).toUpperCase()}${part.name.slice(1)}${entity}`,
+				}
+			: {};
+	const own: Readonly<Record<string, unknown>> = {
+		...part.value.options,
+		...named,
+	};
 	let added: Readonly<Record<string, unknown>> = {};
 	for (const operation of plan.parts) {
 		if (
@@ -220,6 +242,28 @@ function useCaseOptionsOf(
 		}
 	}
 	return joinedOptions(added, own);
+}
+
+/** The options of `options` that a formula adds to the operation the use case `part` is made as, and its owner; not what its input and its access already show. */
+function guardsOf(
+	part: Extract<FormulaPart, { readonly kind: "useCase" }>,
+	plan: FormulaPlan,
+	options: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+	const names = new Set<string>(["owner"]);
+	for (const { kind, name, value } of plan.parts) {
+		if (kind !== "operation" || name !== pluginNameOf(part.value)) continue;
+		for (const option of Object.keys(value)) names.add(option);
+	}
+	return Object.fromEntries(
+		Object.entries(options).filter(
+			([option, value]) =>
+				names.has(option) &&
+				value !== undefined &&
+				option !== "access" &&
+				option !== "omit",
+		),
+	);
 }
 
 /** An access a formula gives to an operation. */
@@ -256,7 +300,7 @@ const operationAccessOf = (plan: FormulaPlan, name: string): GivenAccess[] =>
  */
 export function placeFormulas(
 	plan: FormulaPlan,
-	{ source, path, access, actions }: FormulaPlace,
+	{ source, path, access, entity, actions }: FormulaPlace,
 ): PlacedFormulas {
 	const useCases = plan.parts.flatMap((part) =>
 		part.kind === "useCase" ? [part] : [],
@@ -276,7 +320,10 @@ export function placeFormulas(
 		});
 	}
 	const optionsOf = new Map(
-		useCases.map((part) => [part.name, useCaseOptionsOf(source, part, plan)]),
+		useCases.map((part) => [
+			part.name,
+			useCaseOptionsOf(source, part, plan, entity),
+		]),
 	);
 
 	const given = new Map<string, readonly GivenAccess[]>(
@@ -385,7 +432,8 @@ export function placeFormulas(
 	}
 
 	return {
-		useCases: useCases.map(({ name, origin, value }) => {
+		useCases: useCases.map((part) => {
+			const { name, origin, value, around } = part;
 			const { plugin, route } = value;
 			const options = optionsOf.get(name) ?? {};
 			return {
@@ -397,6 +445,8 @@ export function placeFormulas(
 					: { route: { ...route, path: `${path}${route.path ?? ""}` } }),
 				access: checkedAccessOf(name) as AccessDeclaration,
 				origin,
+				...(around === undefined ? {} : { around }),
+				guards: guardsOf(part, plan, options),
 			};
 		}),
 		operations,

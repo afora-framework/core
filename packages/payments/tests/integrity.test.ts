@@ -10,7 +10,6 @@ import {
 } from "@afora/payments";
 import { apiPix, stripe } from "@afora/payments/std";
 import { memoryGateway } from "@afora/payments/testing";
-import refundCreated from "./fixtures/stripe/event-refund-created.json";
 import {
 	API_PIX_BASE,
 	API_PIX_CLIENT,
@@ -19,6 +18,7 @@ import {
 	apiPixServer,
 	settleApiPix,
 } from "./fixtures/api-pix-server";
+import refundCreated from "./fixtures/stripe/event-refund-created.json";
 import {
 	STRIPE_TEST_KEY,
 	STRIPE_WEBHOOK_SECRET,

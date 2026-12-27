@@ -19,7 +19,12 @@ const JOB = "job ";
 const SUBSCRIPTION = "subscription ";
 
 /** The options of a standard use case that name a repository. */
-const REPOSITORY_OPTIONS = ["sessions", "links", "factors"] as const;
+const REPOSITORY_OPTIONS = [
+	"sessions",
+	"links",
+	"factors",
+	"identities",
+] as const;
 /** The keys of a team that name a repository. */
 const TEAM_REPOSITORIES = [
 	"teams",

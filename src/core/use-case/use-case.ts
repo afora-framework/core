@@ -1,3 +1,5 @@
+import { leavesEntries } from "../audit/append-only";
+import { keepingEntries } from "../audit/transaction";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { isRecordClass, recordFieldOf } from "../blueprint/record-field";
@@ -58,6 +60,11 @@ import {
 } from "../logger/logger";
 import { parseField } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
+import {
+	declaredPresentationOf,
+	presented,
+} from "../presentation/presentation";
+import type { UseCasePresentation } from "../presentation/types/presentation.interface";
 import { recordNameOf } from "../record/name";
 import { keyReaderFor } from "../repository/conditions";
 import { keepConflictFrame } from "../repository/current";
@@ -88,6 +95,7 @@ import {
 import type { RepositoryFakeOf } from "../repository/types/include.interface";
 import type {
 	AnyRepository,
+	IRepositoryProvider,
 	RepositoryData,
 } from "../repository/types/repository.interface";
 import {
@@ -109,15 +117,19 @@ import {
 	traced,
 } from "../tracing/tracing";
 import { accessDeclarationOf } from "./access";
+import { type Atomic, setAtomic } from "./atomic";
 import { keepBoundView } from "./bound-view";
 import { assertTenantOfCall, rememberCaller } from "./caller";
 import {
+	InvalidUseCaseDeclaration,
 	ServiceNotBound,
 	ServiceOutsideExecution,
 	UnusedUseCaseReplacement,
 } from "./exceptions";
 import { idempotentDeclarationOf } from "./idempotent-input";
 import { limitsDeclarationOf, setUseCaseLimits } from "./limits";
+import { setUseCaseLive } from "./live";
+import { liveInputOf } from "./live-input";
 import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
@@ -160,6 +172,7 @@ import { validateSteps } from "./steps/validate";
 import { missingScopeContext, tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
 import type { UseCaseLimit } from "./types/limits.interface";
+import type { LiveDeclaration } from "./types/live.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
 /** A concrete UseCase declaration, usable as a dependency. */
@@ -409,6 +422,13 @@ export interface UseCaseSettings<
 	/** The exceptions (made by `exceptionOf`) a caller should expect; documentation only. */
 	readonly errors?: readonly AnyExceptionClass[];
 	/**
+	 * How its input is shown: data for interfaces only, checked against its
+	 * keys. It opens no access.
+	 *
+	 * @experimental
+	 */
+	readonly presentation?: UseCasePresentation;
+	/**
 	 * Where the use case is served over HTTP: method, path and where each
 	 * input key is read from (see `RouteDeclaration`). A decorated class says
 	 * the same with `@Route`. Read by the sinks that serve or document HTTP;
@@ -446,6 +466,15 @@ export interface UseCaseSettings<
 	 * @experimental
 	 */
 	readonly limits?: readonly UseCaseLimit[];
+	/**
+	 * The topics whose events may change the answer of a use case that only
+	 * reads: `{ topics: ["orders", "orders/{input.id}"] }`. A client that
+	 * follows it (the option `live` of the stage `sse` or `websocket` of
+	 * `@afora/ws`) is told when its own answer changed.
+	 *
+	 * @experimental
+	 */
+	readonly live?: LiveDeclaration;
 }
 
 /** `UseCaseSettings` with the `steps` that are its `execute`. */
@@ -549,6 +578,7 @@ const CONTRACT_SETTINGS = [
 	"response",
 	"route",
 	"idempotent",
+	"live",
 	"versioned",
 	"description",
 	"tags",
@@ -556,15 +586,6 @@ const CONTRACT_SETTINGS = [
 	"errors",
 ];
 
-/**
- * A use case, or a decorator of one, is declared with what it cannot use;
- * `reason` says what.
- */
-export const InvalidUseCaseDeclaration = exceptionOf({
-	layer: ExceptionLayers.UseCase,
-	name: "InvalidUseCaseDeclaration",
-	message: ({ reason }: { reason: string }) => reason,
-});
 /** `execute` was called twice on one instance of a use case, which runs only once. */
 export const UseCaseAlreadyExecuted = exceptionOf({
 	layer: ExceptionLayers.UseCase,
@@ -693,7 +714,7 @@ async function attemptIn<Result>(
 		const providers = new Map(scope.providers);
 		// A `try` may come after a write, which the steps in it come after too.
 		if (written.has(scope.providers)) written.add(providers);
-		const result = await provider.transaction(async (nested) => {
+		const attempt = async (nested: typeof provider) => {
 			providers.set(declared, nested);
 			state.scope = { ...scope, providers };
 			if (childScope) state.childScope = { ...childScope, providers };
@@ -704,7 +725,10 @@ async function attemptIn<Result>(
 				state.scope = scope;
 				state.childScope = childScope;
 			}
-		});
+		};
+		const result = await provider.transaction(
+			keepingEntries(provider, attempt),
+		);
 		if (written.has(providers)) written.add(scope.providers);
 		return result;
 	} catch (error) {
@@ -714,6 +738,33 @@ async function attemptIn<Result>(
 	} finally {
 		records?.end();
 	}
+}
+
+/**
+ * What `atomicOf` gives for the repository of `provider`: an attempt, which in
+ * a call with no transaction opens one over that provider.
+ */
+function atomicFor(
+	state: ExecutionState,
+	provider: IRepositoryProvider | undefined,
+): Atomic {
+	const [called] = state.scope?.providers.values() ?? [];
+	return {
+		transactional: (called ?? provider)?.transaction !== undefined,
+		run: async (run) => {
+			const { scope, childScope } = state;
+			if (scope?.providers.size || provider?.transaction === undefined) {
+				return attemptIn(state, run, () => []);
+			}
+			state.scope = { ...scope, providers: new Map([[provider, provider]]) };
+			try {
+				return await attemptIn(state, run, () => []);
+			} finally {
+				state.scope = scope;
+				state.childScope = childScope;
+			}
+		},
+	};
 }
 
 /** Stores a job of the application that bound the use case, in the scope of the call. */
@@ -1030,18 +1081,54 @@ function repositoryScopeOf(state: ExecutionState): ExecutionScope | undefined {
 }
 
 /**
- * What the methods of `overrides` get as `this`: `overrides` itself, or, for
- * a repository that a scope keeps apart, a view of it in this execution.
+ * `repositoryScopeOf` for the repository of `declared`: with the name of the
+ * use case, `source`, when its writes leave entries in the audit log.
  */
-function overridesView(overrides: object, state: ExecutionState): object {
+function scopeReaderOf(
+	declared: RepositoryState | undefined,
+	state: ExecutionState,
+	source: string,
+): () => ExecutionScope | undefined {
+	if (!leavesEntries(declared, findState)) {
+		return () => repositoryScopeOf(state);
+	}
+	let known: { from: ExecutionScope | undefined; scope: ExecutionScope };
+	return () => {
+		const from = repositoryScopeOf(state);
+		if (known === undefined || known.from !== from) {
+			known = {
+				from,
+				scope: {
+					...from,
+					providers: from?.providers ?? new Map(),
+					audit: { ...from?.audit, useCase: source },
+				},
+			};
+		}
+		return known.scope;
+	};
+}
+
+/**
+ * What the methods of `overrides` get as `this`: `overrides` itself, or, for
+ * a repository that a scope keeps apart or that is audited, a view of it in
+ * this execution.
+ */
+function overridesView(
+	overrides: object,
+	state: ExecutionState,
+	source: string,
+): object {
 	const declared = findState(overrides);
-	if (declared === undefined || scopeKeysOf(declared).size === 0) {
+	if (
+		declared === undefined ||
+		(scopeKeysOf(declared).size === 0 && !leavesEntries(declared, findState))
+	) {
 		return overrides;
 	}
+	const scopeOf = scopeReaderOf(declared, state, source);
 	return writingThrough(overrides, (key, receiver) =>
-		key === ScopeKey
-			? repositoryScopeOf(state)
-			: Reflect.get(overrides, key, receiver),
+		key === ScopeKey ? scopeOf() : Reflect.get(overrides, key, receiver),
 	);
 }
 
@@ -1077,6 +1164,7 @@ function bindRepository(
 	const Entity = repository.entity;
 	const repositoryName = recordNameOf(Entity);
 	const declared = findState(repository);
+	const scopeOf = scopeReaderOf(declared, state, source);
 	const bound: Record<string, unknown> = Object.create(null);
 	keepKeyReader(bound, keyReaderFor(Entity));
 	// What the methods of the repository get as `this`: the bound methods, and the
@@ -1085,7 +1173,7 @@ function bindRepository(
 		if (typeof key === "string" && Object.hasOwn(bound, key)) {
 			return bound[key];
 		}
-		if (key === ScopeKey) return repositoryScopeOf(state);
+		if (key === ScopeKey) return scopeOf();
 		const value = Reflect.get(repository, key, receiver);
 		// The provider of the call, if its scope replaces the declared one.
 		return key === "provider" && state.scope
@@ -1191,7 +1279,7 @@ function bindRepository(
 	};
 	for (const name of methodNamesOf(repository)) bind(repository, name, view);
 	if (overrides) {
-		const receiver = overridesView(overrides, state);
+		const receiver = overridesView(overrides, state, source);
 		for (const name of new Set([
 			...methodNamesOf(repository),
 			...methodNamesOf(overrides),
@@ -1208,7 +1296,7 @@ function bindRepository(
 		bound,
 		overrides === undefined
 			? view
-			: findState(overrides) && overridesView(overrides, state),
+			: findState(overrides) && overridesView(overrides, state, source),
 	);
 	return Object.freeze(bound);
 }
@@ -1653,6 +1741,8 @@ export abstract class AbstractUseCase<
 			const span =
 				tracer === undefined ? undefined : traceUseCase(tracer, state, source);
 			let resolved: Record<string, unknown> | undefined;
+			/** The repositories given in place of those declared, by key. */
+			let substituted: Map<string, unknown> | undefined;
 			const services: [string, Promise<unknown>][] = [];
 			try {
 				if (
@@ -1713,6 +1803,8 @@ export abstract class AbstractUseCase<
 				for (const [key, substitute, checked] of substitutes) {
 					const dependency = declaration.dependencies[key] as UseCaseDependency;
 					if (isRepository(dependency)) {
+						substituted ??= new Map();
+						substituted.set(key, substitute);
 						dependencies[key] = bindRepository(
 							dependency,
 							substitute as object,
@@ -1788,6 +1880,15 @@ export abstract class AbstractUseCase<
 				}
 				state.resolved = Object.freeze(resolved);
 				if (declaration.steps !== undefined) {
+					setAtomic(state.resolved as object, (key) => {
+						return atomicFor(
+							state,
+							(
+								findState(substituted?.get(key)) ??
+								findState(declaration.dependencies[key])
+							)?.provider,
+						);
+					});
 					setStepHost(this, {
 						delivery: state.scope?.delivery,
 						enqueue: (name, value, options) =>
@@ -2144,8 +2245,10 @@ function settingsOfContract(
 		}
 	}
 	const { name, blueprint, response, route } = contract;
-	const { description, tags, deprecated, errors, idempotent } = contract;
+	const { description, tags, deprecated, errors, idempotent, live } = contract;
+	const presentation = declaredPresentationOf(contract);
 	return {
+		...(presentation === undefined ? {} : { presentation }),
 		...(implementation as object),
 		name,
 		blueprint,
@@ -2156,6 +2259,7 @@ function settingsOfContract(
 		deprecated,
 		errors,
 		idempotent,
+		...(live === undefined ? {} : { live }),
 	};
 }
 
@@ -2263,6 +2367,15 @@ function declareUseCase(
 		typeof declaredIdempotent === "string"
 			? invalidSetting(declaredIdempotent)
 			: declaredIdempotent;
+	let live: LiveDeclaration | undefined;
+	if (settings.live !== undefined) {
+		const declared = liveInputOf(settings.live, {
+			blueprint,
+			route,
+			idempotent,
+		});
+		live = typeof declared === "string" ? invalidSetting(declared) : declared;
+	}
 	if (settings.steps !== undefined) {
 		validateSteps(
 			{ name, blueprint, context, dependencies, errors, access },
@@ -2299,7 +2412,11 @@ function declareUseCase(
 		}
 	}
 	Object.defineProperty(DeclaredUseCase, "name", { value: name });
+	if (settings.presentation !== undefined) {
+		presented(DeclaredUseCase, settings.presentation);
+	}
 	if (limits !== undefined) setUseCaseLimits(DeclaredUseCase, limits);
+	if (live !== undefined) setUseCaseLive(DeclaredUseCase, live);
 	if (settings.steps !== undefined) {
 		const steps = freezeData(settings.steps) as readonly Step[];
 		Object.defineProperty(DeclaredUseCase, "steps", { value: steps });
@@ -2362,3 +2479,5 @@ export function isUseCase(
 > {
 	return value instanceof AbstractUseCase;
 }
+
+export { InvalidUseCaseDeclaration };

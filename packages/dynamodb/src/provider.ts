@@ -1,4 +1,5 @@
 import {
+	EntitySettings,
 	Exception,
 	type ILogger,
 	InvalidRepositoryDeclaration,
@@ -427,6 +428,38 @@ function heldMarkers(
 				},
 			]),
 	);
+}
+
+/** Whether the entity of `context` has `encrypted` keys. */
+const encrypts = ({ entity }: RepositoryContext): boolean =>
+	(
+		entity as unknown as {
+			readonly [EntitySettings]?: { readonly encryption?: object };
+		}
+	)[EntitySettings]?.encryption !== undefined;
+
+/**
+ * The markers `item` was written with of keys that are no longer unique, for
+ * an entity with `encrypted` keys: one that was unique before it was
+ * encrypted has its value in clear there, and in `m`.
+ */
+function markersLeft(context: RepositoryContext, item: EntityItem): ItemKey[] {
+	if (item.m === undefined || !encrypts(context)) return [];
+	const scoped = tenantOfMarkers(item.m);
+	const held = JSON.parse(item.m);
+	const markers = (scoped === undefined ? held : held[2]) as
+		| Readonly<Record<string, string>>
+		| undefined;
+	const marked = markedKeys(context);
+	return Object.entries(markers ?? {})
+		.filter(([key]) => !marked.includes(key))
+		.map(([key, sk]) => ({
+			pk:
+				scoped === undefined || key === scoped.key
+					? uniquePk(context.name, key)
+					: scopedUniquePk(context.name, key, scoped),
+			sk,
+		}));
 }
 
 const sameKey = (a: ItemKey | undefined, b: ItemKey | undefined): boolean =>
@@ -1892,22 +1925,26 @@ export function dynamoDbProvider(
 
 	/**
 	 * The markers of its tenant `item` still holds though its `m` names none,
-	 * as an instance of a version without scopes writes a row back.
+	 * as an instance of a version without scopes writes a row back, and those of
+	 * keys that are no longer unique (`markersLeft`).
 	 */
 	async function strayMarkers(
 		context: RepositoryContext,
 		item: EntityItem,
 	): Promise<ItemKey[]> {
-		if (context.scope === undefined || tenantOfMarkers(item.m) !== undefined)
-			return [];
-		const keys = [...wantedMarkers(context, item.data)]
-			.filter(([key]) => isTenantKey(context, key))
-			.map(([, marker]) => marker)
-			.filter(
-				({ pk, sk }) =>
-					byteLength(pk) <= MAX_PARTITION_KEY_BYTES &&
-					byteLength(sk) <= MAX_SORT_KEY_BYTES,
-			);
+		const left = markersLeft(context, item);
+		const strays =
+			context.scope === undefined || tenantOfMarkers(item.m) !== undefined
+				? []
+				: [...wantedMarkers(context, item.data)]
+						.filter(([key]) => isTenantKey(context, key))
+						.map(([, marker]) => marker)
+						.filter(
+							({ pk, sk }) =>
+								byteLength(pk) <= MAX_PARTITION_KEY_BYTES &&
+								byteLength(sk) <= MAX_SORT_KEY_BYTES,
+						);
+		const keys = [...left, ...strays];
 		if (keys.length === 0) return [];
 		return (await batchGet(context, keys))
 			.filter((marker) => marker.id === item.sk)
@@ -2761,6 +2798,97 @@ export function dynamoDbProvider(
 		),
 
 		patch: logged("patch", patch),
+
+		/**
+		 * What finds, among some rows, those with a value in clear of a key that
+		 * is encrypted by now, in the keys of an index or of a marker, and with
+		 * `apply` takes those out of the item, and nothing else. An attribute with
+		 * the name of a GSI is afora's when it holds the key of an index of the
+		 * entity. `app.migrate` calls it.
+		 */
+		copiesInClear: async (context: RepositoryContext) => {
+			const written = `I#${context.name}#`;
+			/** The attributes of the GSIs `item` is no longer in. */
+			const indexesLeft = (item: EntityItem): string[] => {
+				const expected = indexAttributesOf(context, item.data);
+				return (gsis === false ? DEFAULT_GSIS : gsis).flatMap((gsi) => {
+					const { pk, sk } = gsiAttributes(gsi);
+					const held = item[pk];
+					return expected[pk] === undefined &&
+						typeof held === "string" &&
+						held.startsWith(written)
+						? [pk, ...(item[sk] === undefined ? [] : [sk])]
+						: [];
+				});
+			};
+			/** Writes `item` without them; `false` when it changed meanwhile. */
+			const clear = async (item: EntityItem): Promise<boolean> => {
+				const attributes = indexesLeft(item);
+				const condition = unchanged(item.m, [[undefined, item.data]]);
+				const id = idOf(context, item.data);
+				const left = markersLeft(context, item).length > 0;
+				return writeSteps(context, [
+					[
+						{
+							Update: {
+								TableName,
+								Key: entityKey(context, id),
+								...condition,
+								UpdateExpression: [
+									...(left ? ["SET #m = :left"] : []),
+									...(attributes.length === 0
+										? []
+										: [
+												`REMOVE ${attributes.map((_, at) => `#gone${at}`).join(", ")}`,
+											]),
+								].join(" "),
+								ExpressionAttributeNames: {
+									...condition.ExpressionAttributeNames,
+									...Object.fromEntries(
+										attributes.map((name, at) => [`#gone${at}`, name]),
+									),
+								},
+								...(left
+									? {
+											ExpressionAttributeValues: {
+												...condition.ExpressionAttributeValues,
+												":left": markersIn(context, item.data),
+											},
+										}
+									: {}),
+							},
+						},
+						"entity",
+					],
+					...(await strayMarkers(context, item)).map(
+						(key): Step => [deleteOwnMarker(key, id), "entity"],
+					),
+				]);
+			};
+			const holds = (item: EntityItem): boolean =>
+				!isLegacy(context, item) &&
+				(markersLeft(context, item).length > 0 || indexesLeft(item).length > 0);
+			return async (
+				rows: readonly { readonly id: string }[],
+				{ apply }: { readonly apply: boolean },
+			) => {
+				const found = (
+					await batchGet(
+						context,
+						rows.map(({ id }) => entityKey(context, id)),
+					)
+				).filter((item) => holds(item as EntityItem)) as EntityItem[];
+				for (const first of apply ? found : []) {
+					let item: EntityItem | undefined = first;
+					for (let attempt = 1; item !== undefined && holds(item); attempt++) {
+						if (attempt > attempts) exhausted(context, "migrate");
+						if (await clear(item)) break;
+						item = await getItem(context, first.sk);
+					}
+				}
+				return { cleared: found.map(({ sk }) => sk), left: [], notes: [] };
+			};
+		},
 
 		async migrate(context?: RepositoryContext) {
 			// DynamoDB has no schema: items keep every key of their data
