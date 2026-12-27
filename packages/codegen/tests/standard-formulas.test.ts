@@ -31,17 +31,20 @@ const GIVEN: Readonly<Record<string, readonly string[]>> = {
 	ownable: [],
 	authenticatable: ["register", "login", "refresh", "logout"],
 	softDeletable: ["restore"],
+	searchable: ["search"],
 };
 const entryOf = (name: string) =>
-	name === "authenticatable"
-		? {
-				use: name,
-				token: {
-					secret: { env: "JWT_SECRET" },
-					refresh: { expiresIn: 3600 },
-				},
-			}
-		: name;
+	name === "searchable"
+		? { use: name, keys: ["title"] }
+		: name === "authenticatable"
+			? {
+					use: name,
+					token: {
+						secret: { env: "JWT_SECRET" },
+						refresh: { expiresIn: 3600 },
+					},
+				}
+			: name;
 
 /** An application of one entity with `formulas`, all of it served. */
 const specWith = (formulas: readonly string[]): Spec =>
@@ -128,6 +131,7 @@ describe("the standard formulas in afora.json", () => {
 	const UNGUARDED: Readonly<Record<string, string>> = {
 		get: "a read",
 		list: "a read",
+		search: "a read",
 		changePassword: "the account of the caller: its owner is its own id",
 		changeEmail: "the account of the caller: its owner is its own id",
 		logout: "the account of the caller: its owner is its own id",

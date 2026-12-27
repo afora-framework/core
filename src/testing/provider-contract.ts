@@ -24,6 +24,7 @@ import { aggregateCases } from "./aggregate-contract";
 import { manyCases } from "./many-contract";
 import { patchCases } from "./patch-contract";
 import { choiceCases, rangeCases } from "./query-contract";
+import { searchCases } from "./search-contract";
 import { textCases } from "./text-contract";
 
 /** The parts of a test runner the kit uses; `bun:test`, vitest and jest fit. */
@@ -1143,6 +1144,7 @@ export function providerContract(
 			choiceCases(kit);
 			textCases(kit);
 			aggregateCases(kit);
+			searchCases(kit);
 		});
 
 		const withTransactions = async () => {

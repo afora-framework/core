@@ -72,6 +72,7 @@ exports[`source mode experience entity with formulas 1`] = `
   authenticatable (property)
   ownable (property)
   publishable (property)
+  searchable (property)
   softDeletable (property)
   taggable (property)
 hover L11:7 const ‸post = new Post({ title: "Hi", body: "..." });
@@ -482,6 +483,7 @@ complete L10:55 const Users = repositoryOf({ entity: User, actions: ["‸"] });
   patch (string)
   patchMany (string)
   restore (string)
+  search (string)
   update (string)
 diagnostics (4)
   TS1003 L7:6 user.‸;
@@ -683,6 +685,7 @@ exports[`package mode experience entity with formulas 1`] = `
   authenticatable (property)
   ownable (property)
   publishable (property)
+  searchable (property)
   softDeletable (property)
   taggable (property)
 hover L11:7 const ‸post = new Post({ title: "Hi", body: "..." });
@@ -1089,6 +1092,7 @@ complete L10:55 const Users = repositoryOf({ entity: User, actions: ["‸"] });
   patch (string)
   patchMany (string)
   restore (string)
+  search (string)
   update (string)
 diagnostics (4)
   TS1003 L7:6 user.‸;

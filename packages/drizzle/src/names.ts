@@ -4,7 +4,7 @@ const POSTGRES_BYTES = 63;
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
 
 /** The first characters of `text` that fit in `limit` bytes. */
-function headOf(text: string, limit: number): string {
+export function headOf(text: string, limit: number): string {
 	if (bytesOf(text) <= limit) return text;
 	let head = "";
 	let size = 0;

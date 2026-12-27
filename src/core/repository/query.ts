@@ -12,6 +12,7 @@ import {
 	type WhereReading,
 } from "./conditions";
 import { InvalidRepositoryQuery } from "./exceptions";
+import { holdsWords, rankOf } from "./search";
 import type {
 	ProviderQuery,
 	RepositoryOrder,
@@ -22,6 +23,7 @@ import type {
 	RepositoryContext,
 	RepositoryData,
 } from "./types/repository.interface";
+import type { ProviderSearch } from "./types/search.interface";
 import {
 	compareScalars,
 	holdsNul,
@@ -189,8 +191,8 @@ export function matchesQuery(
 
 /**
  * Whether a row is one of `query`, as `matchesQuery` says it, with the
- * operators of `capabilities.operators` too. The query is read once, for any
- * number of rows.
+ * operators of `capabilities.operators` and `search` too. The query is read
+ * once, for any number of rows.
  */
 export function rowMatcherOf(
 	{ entity, expiry }: Pick<RepositoryContext, "entity" | "expiry">,
@@ -207,7 +209,8 @@ export function rowMatcherOf(
 	return (row) =>
 		isLiveRow(row, query, expiry?.key, now) &&
 		meets(all, row) &&
-		(any === undefined || any.some((branch) => meets(branch, row)));
+		(any === undefined || any.some((branch) => meets(branch, row))) &&
+		(query.search === undefined || holdsWords(row, query.search));
 }
 
 /** Where `a` goes relative to `b` in `orders`: missing values first when ascending, last when descending. */
@@ -239,6 +242,18 @@ function orderRows(
 ): RepositoryData[] {
 	const orders = query.orderBy ?? [];
 	return [...rows].sort((a, b) => compareRows(orders, a, b));
+}
+
+/** `rows`, those that answer `search` best first and ties by id. */
+function rankRows(
+	rows: readonly RepositoryData[],
+	search: ProviderSearch,
+): RepositoryData[] {
+	const byId = [{ key: "id" }] as const;
+	return rows
+		.map((row) => ({ row, rank: rankOf(row, search) }))
+		.sort((a, b) => b.rank - a.rank || compareRows(byId, a.row, b.row))
+		.map(({ row }) => row);
 }
 
 /** The rows that come strictly after the values of `after`, one for each order. */
@@ -290,7 +305,11 @@ export function selectRows(
 					},
 					query,
 				);
-	const ordered = orderRows([...rows].filter(matches), query);
+	const found = [...rows].filter(matches);
+	const ordered =
+		query.search === undefined || entity === undefined
+			? orderRows(found, query)
+			: rankRows(found, query.search);
 	const matched =
 		query.after === undefined
 			? ordered

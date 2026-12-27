@@ -35,6 +35,7 @@ const actions = [
 	"delete",
 	"restore",
 	"exists",
+	"search",
 ] as const;
 const plainActions = [
 	"findById",
@@ -857,14 +858,15 @@ describe("authenticatable", () => {
 	});
 });
 
-test("no standard formula names keys in an option, as its catalog says for the types (#655)", () => {
+test("only searchable names keys in an option, checked when the entity is declared (#655, #662)", () => {
 	const none: [
-		NamingKeys<Omit<StdFormulasByName, typeof NamesNoKeys>>,
+		NamingKeys<Omit<StdFormulasByName, typeof NamesNoKeys | "searchable">>,
 	] extends [never]
 		? true
 		: false = true;
 	expect(none).toBe(true);
-	for (const { options } of StdFormulas.list) {
+	for (const { name, options } of StdFormulas.list) {
+		if (name === "searchable") continue;
 		for (const { type } of Object.values(options)) expect(type).toBe("value");
 	}
 });
@@ -875,8 +877,10 @@ describe("two standard formulas on one entity", () => {
 		Record<string, unknown>
 	>;
 	const entryOf = (name: string): AnyFormula =>
-		(name === "authenticatable"
-			? (contextOf[name] as (options: object) => unknown)({ token })
+		(name === "authenticatable" || name === "searchable"
+			? (contextOf[name] as (options: object) => unknown)(
+					name === "searchable" ? { keys: ["title"] } : { token },
+				)
 			: contextOf[name]) as AnyFormula;
 	const pairs = names.flatMap((one, index) =>
 		names.slice(index + 1).map((other) => [one, other] as const),
@@ -896,8 +900,9 @@ describe("two standard formulas on one entity", () => {
 					deletion: "soft",
 					actions: actions.filter(
 						(action) =>
-							action !== "findByEmail" ||
-							[first, second].includes("authenticatable"),
+							(action !== "findByEmail" ||
+								[first, second].includes("authenticatable")) &&
+							(action !== "search" || [first, second].includes("searchable")),
 					) as never,
 				}) as never;
 				const given = [first, second].flatMap((name) => formulaUseCases(name));
@@ -946,6 +951,7 @@ const formulaUseCases = (name: string): readonly string[] =>
 				"changePassword",
 			],
 			softDeletable: ["restore"],
+			searchable: ["search"],
 		}) as Record<string, readonly string[]>
 	)[name] as readonly string[];
 

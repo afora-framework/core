@@ -340,6 +340,25 @@ function patternMatches(pattern: string, path: string): boolean {
 	);
 }
 
+/**
+ * `routes` in their order, but for one another would hide, which goes before
+ * it: `/posts/search` before `/posts/{id}`, as a server that takes the first
+ * route that matches would never get to it.
+ */
+function reachable(routes: readonly CompiledRoute[]): CompiledRoute[] {
+	const ordered: CompiledRoute[] = [];
+	for (const route of routes) {
+		const hiding = ordered.findIndex(
+			({ method, path }) =>
+				method === route.method &&
+				patternMatches(path, route.path) &&
+				!patternMatches(route.path, path),
+		);
+		ordered.splice(hiding === -1 ? ordered.length : hiding, 0, route);
+	}
+	return ordered;
+}
+
 /** A request id worth propagating: visible ASCII, at most 200 characters. */
 const REQUEST_ID = /^[\x21-\x7e]{1,200}$/;
 const JSON_TYPE = "application/json";
@@ -1162,7 +1181,7 @@ export function compileRoutes(
 	});
 
 	return Object.freeze({
-		routes: Object.freeze(compiled),
+		routes: Object.freeze(reachable(compiled)),
 		...(streams.length > 0 ? { streams: Object.freeze(streams) } : {}),
 		...(docs ? { docs } : {}),
 		...(contracts ? { contracts } : {}),
