@@ -19,6 +19,7 @@ import { Kind } from "../symbols/kind";
 import { isPlain } from "../use-case/steps/references";
 import { useCaseTargetOf } from "../use-case/target";
 import { InvalidTeamDeclaration } from "./exceptions";
+import { tenantPrefixesOf } from "./limits";
 import {
 	freeKeyMakerOf,
 	registerInvitationsOfTeam,
@@ -120,6 +121,14 @@ export function teamOf<
 	const invitations = invitationsOf(given, invalid);
 	const keys = keysOf(given, invalid);
 	const roles = rolesOf(given, invalid);
+	const prefixes = tenantPrefixesOf(given as Pick<TeamSettings, "teams">);
+	for (const scope of new Set(Object.values(roles).flat())) {
+		if (prefixes.some((prefix) => scope.startsWith(prefix))) {
+			invalid(
+				`the scope "${scope}" is given by the row of the team, not by a role: no role can hold it`,
+			);
+		}
+	}
 	const team = Object.freeze(
 		Object.assign(Object.create(TeamPrototype), given, { roles }),
 	) as Team<Teams, Members, Accounts, Roles, Context, Invitations, Verified>;

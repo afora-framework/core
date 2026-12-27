@@ -252,7 +252,10 @@ export {
 	InvalidTeamDeclaration,
 	TeamInviteNotSent,
 	TeamNeedsOwner,
+	TeamSeatsTaken,
 } from "./core/team/exceptions";
+// promote when: with `teamOf`, once a second package limits a team (#658).
+export { limitsTeam, type TeamLimits } from "./core/team/limits";
 // promote when: with `TeamNeedsOwner`, once the invitations take the same team.
 export { teamOf } from "./core/team/team";
 // promote when: with `teamOf`, the types it takes and gives.

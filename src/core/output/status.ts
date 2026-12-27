@@ -47,6 +47,7 @@ const CONFLICT = new Set([
 	"RepositoryLimitExceeded",
 	"IdempotencyKeyInUse",
 	"TeamNeedsOwner",
+	"TeamSeatsTaken",
 ]);
 
 /**
