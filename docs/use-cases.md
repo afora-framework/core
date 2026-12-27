@@ -1267,7 +1267,8 @@ requires: {
 	plugins: [],
 	// Matched, ordered or added to by a call: it cannot be `encrypted`.
 	reads: { repository: ["status", { option: "orderBy", or: "createdAt" }] },
-	// Copied to another key or another entity: nor can it be `sensitive`.
+	// Copied to another key or another entity: nor can it be `sensitive`,
+	// or hold a record, a list or an entity with something that is.
 	copies: { "repository.product": ["price"] },
 },
 ```
