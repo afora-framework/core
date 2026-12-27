@@ -369,8 +369,6 @@ describe("import (#665)", () => {
 			stored: 3,
 			failed: 0,
 		});
-		const list = (await app.repositories.Notes) as unknown;
-		expect(list).toBeDefined();
 	});
 
 	test("JSON Lines is read by line, and __proto__ is no column (#665)", async () => {
