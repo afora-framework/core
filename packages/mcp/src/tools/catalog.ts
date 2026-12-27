@@ -242,6 +242,8 @@ export const aforaCatalogTool: ToolDefinition = {
 				})),
 			],
 			services: [...(options.services ?? [])],
+			// Only of a project with a package that has some.
+			...(options.queues?.length ? { queues: [...options.queues] } : {}),
 		};
 		const notes: Json = {
 			...(issues.length > 0 ? { catalogIssues: issues } : {}),

@@ -40,6 +40,8 @@ import {
 	DEFAULT_OUTPUT_DIR,
 	type EventPolicyCatalogEntry,
 	type ProviderCatalogEntry,
+	type QueueCatalogEntry,
+	type QueueSpec,
 	type RepositoryScopeSpec,
 	type ResolvedSpec,
 	type ServiceCatalogEntry,
@@ -828,6 +830,8 @@ interface Providers {
 	readonly policies: ReadonlyMap<string, EventPolicyCatalogEntry>;
 	/** The service builders supplied to codegen, by name. */
 	readonly services: ReadonlyMap<string, ServiceCatalogEntry>;
+	/** The queue backends the packages give, by name. */
+	readonly queues: ReadonlyMap<string, QueueCatalogEntry>;
 	readonly taken: ReadonlySet<string>;
 	/** The keys of `providers` in scope, and where an inherited one is imported from. */
 	readonly keys: ReadonlyMap<string, { readonly from?: string }>;
@@ -1677,6 +1681,30 @@ function serviceFactoryDoc(
 		: `${builder}()`;
 }
 
+/** A queue in the application: its backend imported as it is, or made by the function of the catalog with its options. */
+function queueDoc(
+	{ backend, ...settings }: QueueSpec,
+	e: Emitter,
+	providers: Providers,
+): Doc {
+	if (backend === undefined) return literal(settings as Json);
+	let made: Doc;
+	if ("import" in backend) made = importedDoc(backend, e, providers);
+	else {
+		const { module, export: exported } = providers.queues.get(
+			backend.use,
+		) as QueueCatalogEntry;
+		const builder = e.bind(module, exported, providers.taken);
+		made = callWithObject(builder, literal((backend.options ?? {}) as Json));
+	}
+	return objectDoc([
+		...Object.entries(settings).map(
+			([key, value]) => [key, literal(value as never)] as const,
+		),
+		["backend", made],
+	]);
+}
+
 /**
  * The factories of the services of the directly extended specs, by name (a
  * later spec winning a name, as an application does), with the module seen
@@ -2075,6 +2103,7 @@ export function generate(
 		services: new Map(
 			(options.services ?? []).map((entry) => [entry.name, entry]),
 		),
+		queues: new Map((options.queues ?? []).map((entry) => [entry.name, entry])),
 		taken: new Set([
 			...catalog().reservedDeclarationNames,
 			...takenNames,
@@ -2502,7 +2531,17 @@ export function generate(
 		]);
 	}
 	if (spec.queues !== undefined && Object.keys(spec.queues).length > 0) {
-		props.push(["queues", literal(spec.queues as Json)]);
+		props.push([
+			"queues",
+			Object.values(spec.queues).some(({ backend }) => backend !== undefined)
+				? objectDoc(
+						Object.entries(spec.queues).map(([name, queue]) => [
+							name,
+							queueDoc(queue, app, providers),
+						]),
+					)
+				: literal(spec.queues as Json),
+		]);
 	}
 	if (spec.jobs !== undefined && Object.keys(spec.jobs).length > 0) {
 		props.push([

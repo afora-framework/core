@@ -583,7 +583,29 @@ const Duration = (description: string) =>
 const Queues = Type.Record(
 	Type.String({ pattern: "^.+$" }),
 	Type.Object(
-		{ concurrency: Type.Optional(Type.Integer({ minimum: 1 })) },
+		{
+			concurrency: Type.Optional(Type.Integer({ minimum: 1 })),
+			backend: Type.Optional(
+				Type.Union(
+					[
+						ImportRef,
+						Type.Object(
+							{
+								use: Type.String(),
+								options: Type.Optional(
+									Type.Record(Type.String(), Type.Unknown()),
+								),
+							},
+							{ additionalProperties: false },
+						),
+					],
+					{
+						description:
+							'What holds its jobs; the database without one. { "use": "sqs", "options": { "url" } } of @afora/sqs. It owns the attempts: its jobs take no maxAttempts, lease or backoff.',
+					},
+				),
+			),
+		},
 		{ additionalProperties: false },
 	),
 	{

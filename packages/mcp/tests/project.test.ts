@@ -821,6 +821,57 @@ export const App = applicationOf({
 		]);
 	}, 30_000);
 
+	test("the backend of a queue is shown, the same from the application and the file (#488)", async () => {
+		const { dir, client } = await setup(
+			{
+				"src/app.ts": `import { applicationOf, inMemoryProvider } from "@afora/core";
+import { Delivery, deliveriesOf, memoryQueue, queueBackendOf } from "@afora/core/experimental";
+const Deliveries = deliveriesOf();
+export const App = applicationOf({
+	name: "mail",
+	provider: inMemoryProvider(),
+	entities: { Delivery },
+	repositories: { Deliveries },
+	delivery: { repository: Deliveries },
+	queues: {
+		mail: { backend: queueBackendOf({ ...memoryQueue(), name: "pigeon", options: { loft: "north" }, opaque: false }) },
+		own: { backend: memoryQueue() },
+	},
+});
+`,
+			},
+			{ app: "src/app.ts#App" },
+		);
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				name: "mail",
+				provider: "inMemory",
+				delivery: {},
+				queues: {
+					mail: { backend: { use: "pigeon", options: { loft: "north" } } },
+					own: { backend: { import: "./queues.ts#own" } },
+				},
+			}),
+		);
+		for (const source of ["app", "file"]) {
+			const { data } = await client.call("afora_project", { source });
+			expect(data.queues).toEqual([
+				{
+					name: "mail",
+					backend: { use: "pigeon", options: { loft: "north" } },
+				},
+				{ name: "own", backend: "written by hand" },
+			]);
+			expect(
+				data.drift.differences.filter((line: string) =>
+					line.startsWith("The queue "),
+				),
+			).toEqual([]);
+		}
+	}, 30_000);
+
 	test("drift is left out with only one of them, and an application that fails does not hide the file", async () => {
 		const only = await setup(
 			{ "src/app.ts": APP_TS },

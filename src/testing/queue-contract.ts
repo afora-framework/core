@@ -236,13 +236,13 @@ export function queueContract(
 		it("holds a job back for its delay", async () => {
 			const one = await fixture();
 			const from = Date.now();
-			await one.enqueue("ana", { delay: { seconds: 1 } });
+			await one.enqueue("ana", { delay: { seconds: 3 } });
 			await settled(one);
 			expect(one.ran).toEqual([]);
 			await one.work(() => one.ran.length > 0);
 			expect(one.ran.length).toBe(1);
 			// A queue may count in whole seconds, from the one before.
-			expect(Date.now() - from > 900).toBe(true);
+			expect(Date.now() - from > 2900).toBe(true);
 		});
 	});
 

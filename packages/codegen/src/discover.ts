@@ -8,6 +8,7 @@ import type {
 	CodegenOptions,
 	EventPolicyCatalogEntry,
 	ProviderCatalogEntry,
+	QueueCatalogEntry,
 	ServiceCatalogEntry,
 	SpecIssue,
 	StageCatalogEntry,
@@ -30,6 +31,7 @@ export interface DiscoveredCatalog extends CodegenOptions {
 	readonly stages: readonly (StageCatalogEntry & DiscoveredEntry)[];
 	readonly policies: readonly (EventPolicyCatalogEntry & DiscoveredEntry)[];
 	readonly services: readonly (ServiceCatalogEntry & DiscoveredEntry)[];
+	readonly queues: readonly (QueueCatalogEntry & DiscoveredEntry)[];
 	readonly issues: readonly SpecIssue[];
 }
 
@@ -39,6 +41,7 @@ const CATALOG_KEYS: readonly CatalogKey[] = [
 	"stages",
 	"policies",
 	"services",
+	"queues",
 ];
 
 /** The issue code of a problem of each catalog, as `validateSpec` gives it for a flag. */
@@ -47,14 +50,16 @@ const CODES: Readonly<Record<CatalogKey, string>> = {
 	stages: "invalid_stage_catalog",
 	policies: "invalid_policy_catalog",
 	services: "invalid_service_catalog",
+	queues: "invalid_queue_catalog",
 };
 
-/** The flag that gives each catalog by hand. */
+/** What chooses between two packages that give one name; `queues` have no flag. */
 const CATALOG_FLAGS: Readonly<Record<CatalogKey, string>> = {
 	providers: "--providers",
 	stages: "--stages",
 	policies: "--policies",
 	services: "--services",
+	queues: '{ "import": "<package>#<export>" }',
 };
 
 type Json = Record<string, unknown>;
@@ -164,14 +169,20 @@ function fieldOf(
 			issue(
 				[],
 				"invalid_afora_field",
-				`${pkg}: the "afora" field of its package.json must be an object: { "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...] }.`,
+				`${pkg}: the "afora" field of its package.json must be an object: { "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...], "queues"?: [...] }.`,
 			),
 		);
 		return undefined;
 	}
 	const found: Found = {
 		package: pkg,
-		entries: { providers: [], stages: [], policies: [], services: [] },
+		entries: {
+			providers: [],
+			stages: [],
+			policies: [],
+			services: [],
+			queues: [],
+		},
 	};
 	for (const key of CATALOG_KEYS) {
 		const list = field[key];
@@ -251,6 +262,7 @@ export async function discoverCatalog(
 		stages: [],
 		policies: [],
 		services: [],
+		queues: [],
 		issues,
 	});
 	const realRoot = await realpath(root).catch(() => undefined);
@@ -293,6 +305,7 @@ export async function discoverCatalog(
 		stages: [] as Json[],
 		policies: [] as Json[],
 		services: [] as Json[],
+		queues: [] as Json[],
 	};
 	for (const key of CATALOG_KEYS) {
 		const byName = new Map<string, Set<string>>();

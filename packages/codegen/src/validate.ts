@@ -55,6 +55,7 @@ import {
 	checkTrace,
 	isImportObject,
 } from "./provider";
+import { checkQueueBackends, checkQueueCatalog } from "./queue-backend";
 import { checkRecordDerive } from "./record-derive";
 import { checkRemotes } from "./remotes";
 import { checkRepositoryScope } from "./repository-scope";
@@ -83,6 +84,7 @@ import {
 	DEFAULT_OUTPUT_DIR,
 	type EventPolicyCatalogEntry,
 	type ProviderCatalogEntry,
+	type QueueCatalogEntry,
 	type ResolvedSpec,
 	type ServiceCatalogEntry,
 	type SpecIssue,
@@ -1663,6 +1665,7 @@ export function issuesOfComplete(
 			options.stages ?? [],
 			options.policies ?? [],
 			options.services ?? [],
+			options.queues ?? [],
 			issues,
 		);
 	} catch (error) {
@@ -1692,12 +1695,14 @@ function check(
 	stages: readonly StageCatalogEntry[],
 	policies: readonly EventPolicyCatalogEntry[],
 	services: readonly ServiceCatalogEntry[],
+	queues: readonly QueueCatalogEntry[],
 	issues: SpecIssue[],
 ): void {
 	checkCatalog(providers, issues);
 	checkStageCatalog(stages, issues);
 	checkPolicyCatalog(policies, issues);
 	checkServiceCatalog(services, issues);
+	checkQueueCatalog(queues, issues);
 	const stageMap = stageEntries(stages);
 	const policyMap = policyEntries(policies);
 	checkPublishers(input.publishers, issues);
@@ -1781,6 +1786,7 @@ function check(
 	checkDelivery(input, scope, issues);
 	checkIdempotency(input, scope, issues);
 	checkJobs(input, scope, issues);
+	checkQueueBackends(input, scope, queues, issues);
 	checkSchedules(input, scope, issues);
 	checkTeams(input, scope, catalog().reservedDeclarationNames, issues);
 	checkSubscriptions(input, scope, issues);

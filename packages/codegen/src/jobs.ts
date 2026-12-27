@@ -272,7 +272,7 @@ export function checkJobs(
 	const beside = isObject(delivery) ? delivery.queues : undefined;
 
 	if (queues !== undefined) {
-		checkQueues(queues, ["queues"], "invalid_queue", issues);
+		checkQueues(queues, ["queues"], "invalid_queue", issues, ["backend"]);
 		needsDelivery("queues");
 		for (const [name, queue] of Object.entries(
 			isObject(queues) ? queues : {},
@@ -617,7 +617,7 @@ function checkContext(
 }
 
 /** Whether a reference or an expression gives a value of a step. */
-const isReference = (value: unknown): boolean =>
+export const isReference = (value: unknown): boolean =>
 	(typeof value === "string" && value.startsWith("$")) ||
 	isComputedValue(value);
 

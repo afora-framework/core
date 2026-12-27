@@ -1,0 +1,99 @@
+{
+	"name": "@afora/sqs",
+	"version": "27.2.0-beta.5",
+	"description": "Runs the jobs of an afora application on Amazon SQS: a queue backend over fetch, signed with SigV4, with no AWS SDK.",
+	"keywords": [
+		"afora",
+		"afora-queue",
+		"aws",
+		"sqs",
+		"queue",
+		"jobs",
+		"worker"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/sqs#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/sqs"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"afora": {
+		"queues": [
+			{
+				"name": "sqs",
+				"module": "@afora/sqs",
+				"export": "sqsQueue",
+				"description": "The jobs of a queue on Amazon SQS (experimental), a standard queue, over fetch signed with SigV4. The credentials are read from AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN.",
+				"capabilities": {
+					"maxDelay": 900000,
+					"uniqueKeys": false,
+					"ordering": false
+				},
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"url"
+					],
+					"properties": {
+						"url": {
+							"type": "string",
+							"minLength": 1
+						},
+						"region": {
+							"type": "string"
+						},
+						"maxBytes": {
+							"type": "integer",
+							"minimum": 1024,
+							"maximum": 1048576
+						},
+						"insecure": {
+							"type": "boolean"
+						}
+					}
+				}
+			}
+		]
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.4",
+		"typebox": "^1.4.3"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.2.0-beta.5",
+		"typebox": "^1"
+	}
+}
