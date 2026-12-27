@@ -65,6 +65,30 @@ const handlerOf = () => lambdaHandler(build().api);
 describe("lambdaHandler: the four sources (#332)", () => {
 	for (const source of SOURCES) {
 		describe(source, () => {
+			test("a stream of events is refused and let go, not waited for (#674)", async () => {
+				let cancelled = false;
+				const endless = () =>
+					new Response(
+						new ReadableStream({
+							cancel() {
+								cancelled = true;
+							},
+						}),
+						{ headers: { "content-type": "text/event-stream; charset=utf-8" } },
+					);
+				const handler = lambdaHandler({ fetch: async () => endless() });
+				const result = await handler(
+					await fixture(source, "create-note"),
+					contextOf(),
+				);
+				expect(result.statusCode).toBe(501);
+				expect(jsonOf(result)).toMatchObject({
+					title: "StreamNotSupported",
+					status: 501,
+				});
+				expect(cancelled).toBe(true);
+			});
+
 			test(`JSON in and out, the status and the headers of the route (#332)`, async () => {
 				const result = await handlerOf()(
 					await fixture(source, "create-note"),

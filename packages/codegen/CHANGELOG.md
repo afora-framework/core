@@ -3,11 +3,11 @@
 ## Unreleased
 
 - `oauthStart`, `oauthCallback`, `oauthLinkStart` and `oauthLink`, with `provider` as data and `identities` as the name of a repository, are validated, generated and extracted back (#340).
-- `encrypted` and `acceptPlain` of an entity, experimental: checked (`invalid_encrypted`), generated and extracted back. `afora-codegen env` lists `AFORA_ENCRYPTION_KEYS` for a spec that has them, and `diff` ranks a key that stops being encrypted as `weaker` (#197).
 - The formulas of packages, experimental: the option and the flag `formulas`, read from the `"afora"` field of the packages of the project, for every command, `extract` included. A bad entry is `invalid_formula_catalog`. `catalogOf(options)` gives the catalog with them, and `diagramOf` takes `formulas` (#654).
 - The data of a formula of a package is refused when a name in it is not an identifier, when its `module` is another package, or when two formulas describe one plugin differently. The code writes the access it gives, and `extract` names one only when it is what the package tells. Its jobs, subscriptions and events are checked as those of the spec, and are no longer extracted as written by hand (#654).
 - `unknown_formula` names the packages of the project that were not read, `eject` says how to leave out a part it does not write, and `catalogOf` gives the options of a formula of a package with their types, in `takes` (#654).
 - `plugins` of an entity and `generic` of a use case name the plugins a formula of an installed package brings, which is what `eject` writes (#654).
+- `encrypted` and `acceptPlain` of an entity, experimental: checked (`invalid_encrypted`), generated and extracted back. `afora-codegen env` lists `AFORA_ENCRYPTION_KEYS` for a spec that has them, and `diff` ranks a key that stops being encrypted as `weaker` (#197).
 - The formula `searchable`, an index with `search` and `language`, and a `find` step of the action `search` are validated, generated and extracted back; the generated tables of `@afora/drizzle` get the index (#662).
 
 ## 27.2.0-beta.5 — 2026-12-25

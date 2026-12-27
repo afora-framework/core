@@ -369,7 +369,7 @@ const SAMPLE_BUDGET = {
 		// Raised with the writes over many rows (#664).
 		// Raised with full-text search: its action, use case and formula (#662).
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
-		afora_catalog: 1_480,
+		afora_catalog: 1_481,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
@@ -385,8 +385,10 @@ const SAMPLE_BUDGET = {
 		// Raised with the action `aggregate` (#663).
 		// Raised with the writes over many rows (#664).
 		// Raised with full-text search: its action, use case and formula (#662).
+		// Raised with the stage `sse` (#674).
+		// Raised with `encrypted` beside the stage `sse` (#197).
 		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
-		'afora_catalog {"section":"all"}': 10_917,
+		'afora_catalog {"section":"all"}': 10_944,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -434,6 +436,7 @@ const SAMPLE_BUDGET = {
 	// Raised with `dry` of afora_spec_upsert: a change is seen before it is written (#687).
 	// Raised with the writes over many rows (#664).
 	// Raised with full-text search: its action, use case and formula (#662).
+	// Raised with the stage `sse` (#674).
 	// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
 	leanCallWithCatalog: 6_704,
 };

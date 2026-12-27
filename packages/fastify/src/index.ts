@@ -68,6 +68,12 @@ function first(value: unknown): string | undefined {
 	return typeof value === "string" ? value : undefined;
 }
 
+/** Every value of a query name, as text. */
+function all(value: unknown): string[] {
+	const values = Array.isArray(value) ? value : [value];
+	return values.filter((item): item is string => typeof item === "string");
+}
+
 /** A Fastify request, as the route table reads it: one object per request, no closures. */
 class FastifyHttpRequest implements HttpRequest {
 	constructor(readonly native: FastifyRequest) {}
@@ -82,6 +88,12 @@ class FastifyHttpRequest implements HttpRequest {
 			query[name] = first(value);
 		}
 		return query;
+	}
+	queryAll(name: string) {
+		return all((this.native.query as Record<string, unknown>)[name]);
+	}
+	get method() {
+		return this.native.method;
 	}
 	header(name: string) {
 		return first(this.native.headers[name]);
@@ -179,6 +191,7 @@ function refusalOf(error: unknown): {
 function send(reply: FastifyReply, result: HttpResult): FastifyReply {
 	reply.code(result.status).headers(result.headers);
 	if (result.cookies.length > 0) reply.header("set-cookie", result.cookies);
+	if (result.stream) return reply.send(result.stream);
 	return result.body === null ? reply.send() : reply.send(result.body);
 }
 
@@ -210,6 +223,7 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 		const table = compileRoutes(operations, options, context, {
 			source: "fastify",
 			bytes: true,
+			streams: true,
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
 			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
 		});
@@ -282,6 +296,12 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 				if (!served) continue;
 				scope.get(served.path, (request, reply) =>
 					send(reply, served.handle(requestOf(request))),
+				);
+			}
+			// The streams of the stages before this one, such as `sse`.
+			for (const stream of table.streams ?? []) {
+				scope.get(stream.path, async (request, reply) =>
+					send(reply, await stream.handle(requestOf(request))),
 				);
 			}
 		});

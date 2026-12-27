@@ -1,5 +1,7 @@
 import type { AnyBlueprint } from "../../blueprint/types/blueprint.interface";
 import type { AnyCommand } from "../../command/types/command.interface";
+import type { StoredEvents } from "../../delivery/replay";
+import type { IEventPublisher } from "../../event-policy/types/event-policy.interface";
 import type { JsonValue } from "../../json";
 import type { Kind } from "../../symbols/kind";
 import type { AnyUseCaseResponse } from "../../use-case/response";
@@ -10,6 +12,7 @@ import type {
 import type { UseCaseLimit } from "../../use-case/types/limits.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type { AnyExceptionClass } from "../../use-case/use-case";
+import type { StageStream } from "./stream.interface";
 
 /** The options of a stage: a JSON object. */
 export type StageOptions = { readonly [key: string]: JsonValue };
@@ -107,6 +110,19 @@ export interface StageContext {
 	 * an application.
 	 */
 	readonly repositories?: Readonly<Record<string, unknown>>;
+	/**
+	 * The publishers of that application, by key, and what its outbox gave
+	 * them, when it has a `delivery`: for a stage with a `stream`. Experimental.
+	 */
+	readonly publishers?: Readonly<Record<string, IEventPublisher>>;
+	readonly storedEvents?: StoredEvents;
+	/**
+	 * The streams of the stages before the sink, which a sink that serves HTTP
+	 * takes with `compileRoutes`. Reading it says that the sink serves them:
+	 * an output with a stream that its sink does not read is refused.
+	 * Experimental.
+	 */
+	readonly streams?: readonly StageStream[];
 }
 
 /** A stage that changes (or removes, with `null`) each operation. */
@@ -118,6 +134,8 @@ export interface TransformStage<Options extends object = StageOptions> {
 		operation: OperationDescriptor,
 		context: StageContext,
 	): OperationDescriptor | null;
+	/** A route of its own, a stream, for the sink that serves the output over HTTP. Experimental. */
+	stream?(context: StageContext): StageStream;
 }
 
 /** The last stage: builds something concrete out of the operations. */
@@ -145,7 +163,7 @@ type AnySink<Result> = SinkStage<Result, any>;
 
 /**
  * What a stage is, out of band: a name and JSON options, or opaque. `hooks`
- * is `true` on a sink given hooks (code, which the description leaves out).
+ * is `true` on a stage given hooks (code, which the description leaves out).
  */
 export type StageDescription =
 	| {
@@ -161,7 +179,7 @@ export type StageDescription =
  * changes each operation (or removes it) and an optional `validate` of its
  * options.
  */
-export interface TransformSettings<Options extends object> {
+export interface TransformSettings<Options extends object, Hooks = never> {
 	readonly name: string;
 	/** Returns the operation, a changed copy, or `null` to remove it. */
 	readonly apply: (
@@ -171,6 +189,17 @@ export interface TransformSettings<Options extends object> {
 	) => OperationDescriptor | null;
 	/** Why `options` cannot be used, or `undefined`. Checked when the stage is made. */
 	readonly validate?: (options: Options) => string | undefined;
+	/**
+	 * A route the stage adds to the sink that serves the output over HTTP: a
+	 * stream. Made when the output is built, in the application that serves
+	 * it. `hooks` is the second argument the stage was made with.
+	 * Experimental.
+	 */
+	readonly stream?: (
+		options: Options,
+		context: StageContext,
+		hooks: Hooks | undefined,
+	) => StageStream;
 }
 
 /**
@@ -195,10 +224,11 @@ export interface SinkSettings<Result, Options extends object, Hooks = never> {
 	readonly validate?: (options: Options) => string | undefined;
 }
 
-/** Makes a stage from JSON options. */
-export type TransformFactory<Options extends object = StageOptions> = (
-	options?: Options,
-) => TransformStage<Options>;
+/** Makes a stage from JSON `options` and, for a stage with a `stream`, `hooks` (see `SinkFactory`). */
+export type TransformFactory<
+	Options extends object = StageOptions,
+	Hooks = never,
+> = (options?: Options, hooks?: Hooks) => TransformStage<Options>;
 /**
  * Makes a sink stage from JSON `options` and, second, `hooks`: what cannot be
  * JSON (functions, an instance of a server), which the description of the stage

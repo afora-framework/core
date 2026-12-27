@@ -435,13 +435,35 @@ async function bodyOf(
 	return { body: encodeBase64(bytes), isBase64Encoded: true };
 }
 
+/**
+ * `response`, or a 501 problem in the place of a stream of events: a result
+ * is given whole, so one that does not end would hold the invocation until it
+ * times out. The stream is cancelled, which lets go of what it follows.
+ */
+async function wholeOf(response: Response): Promise<Response> {
+	const type = response.headers.get("content-type") ?? "";
+	if (!/^\s*text\/event-stream\s*(?:;|$)/i.test(type)) return response;
+	await response.body?.cancel().catch(() => {});
+	return Response.json(
+		{
+			type: "urn:afora:exception:StreamNotSupported",
+			title: "StreamNotSupported",
+			status: 501,
+			detail:
+				"lambdaHandler gives a response once it is complete, so it cannot send a stream of events: serve this route from a server.",
+		},
+		{ status: 501, headers: { "content-type": "application/problem+json" } },
+	);
+}
+
 /** The result for `source` of a `Response`. */
 async function resultOf(
-	response: Response,
+	given: Response,
 	source: LambdaSource,
 	event: LambdaEvent,
 	method: string,
 ): Promise<LambdaResult> {
+	const response = await wholeOf(given);
 	const { body, isBase64Encoded } = await bodyOf(response, method);
 	const cookies = response.headers.getSetCookie();
 	const headers: Record<string, string> = {};
@@ -529,6 +551,7 @@ const REASONS: Readonly<Record<number, string>> = {
 	422: "Unprocessable Content",
 	429: "Too Many Requests",
 	500: "Internal Server Error",
+	501: "Not Implemented",
 	502: "Bad Gateway",
 	503: "Service Unavailable",
 };

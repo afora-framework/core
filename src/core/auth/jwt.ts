@@ -4,6 +4,7 @@ import { exceptionOf } from "../exception/exception";
 import type { JsonValue } from "../json";
 import { Unauthenticated } from "../output/exceptions";
 import type { Principal } from "../use-case/types/access.interface";
+import { expiryOf, setExpiry } from "./expiry";
 import { base64url, bytesOf, jsonOf } from "./jws";
 import type { Jwt, JwtAlgorithm, JwtOptions } from "./types/jwt.interface";
 
@@ -298,12 +299,15 @@ export function jwtOf(options: JwtOptions): Jwt {
 			for (const [key, value] of Object.entries(payload)) {
 				if (isClaimName(key)) claims[key] = value as JsonValue;
 			}
-			return {
-				subject: sub,
-				scopes:
-					typeof scope === "string" && scope !== "" ? scope.split(" ") : [],
-				...(Object.keys(claims).length > 0 ? { claims } : {}),
-			} satisfies Principal;
+			return setExpiry(
+				{
+					subject: sub,
+					scopes:
+						typeof scope === "string" && scope !== "" ? scope.split(" ") : [],
+					...(Object.keys(claims).length > 0 ? { claims } : {}),
+				} satisfies Principal,
+				exp * 1000,
+			);
 		},
 		authenticator(reading = {}) {
 			const header = (reading.header ?? "authorization").toLowerCase();
@@ -336,7 +340,9 @@ export function jwtOf(options: JwtOptions): Jwt {
 					return principal;
 				}
 				const held = tenantsOf(claims[tenants]);
-				return held === undefined ? refused() : { ...principal, tenants: held };
+				return held === undefined
+					? refused()
+					: setExpiry({ ...principal, tenants: held }, expiryOf(principal));
 			};
 		},
 	};

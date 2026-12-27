@@ -27,6 +27,8 @@ import {
 	type WsRequest,
 	type WsRequestId,
 } from "./protocol";
+import { sse } from "./sse";
+import { areTopicPatterns, type TopicAuthorizer, topicGateOf } from "./topics";
 
 /** The options of the `websocket` sink. JSON, so the stage can live in an `afora.json`. */
 export interface WebSocketOptions {
@@ -77,12 +79,11 @@ export interface WsSessionOptions {
 	readonly hub?: WsHub;
 	/**
 	 * A check after the topics of the options, such as ownership: a topic it
-	 * refuses is a 403 problem. All topics the options allow by default.
+	 * refuses is a 403 problem. All topics the options allow by default. It is
+	 * given the `principal` of the session, so one function can also be that of
+	 * `sse`.
 	 */
-	readonly authorize?: (
-		topic: string,
-		values: WsValues,
-	) => boolean | Promise<boolean>;
+	readonly authorize?: TopicAuthorizer;
 }
 
 /** One connection: what to do with each message, and when it closes. */
@@ -164,13 +165,7 @@ function validate(options: WebSocketOptions): string | undefined {
 		if (
 			!isObject(subscriptions) ||
 			Object.keys(subscriptions).some((key) => key !== "topics") ||
-			!Array.isArray(subscriptions.topics) ||
-			subscriptions.topics.some(
-				(topic) =>
-					typeof topic !== "string" ||
-					topic === "" ||
-					topic.split("/").some((segment) => segment === ""),
-			)
+			!areTopicPatterns(subscriptions.topics)
 		) {
 			return 'Expected websocket.subscriptions to be { "topics": ["posts/*", ...] }, with no empty segment.';
 		}
@@ -195,17 +190,11 @@ function validate(options: WebSocketOptions): string | undefined {
  */
 const MAX_SESSION_TOPICS = 1000;
 
-/** Whether `topic` matches `pattern`, where `*` is one segment. */
-function matches(pattern: string, topic: string): boolean {
-	const wanted = pattern.split("/");
-	const given = topic.split("/");
-	return (
-		wanted.length === given.length &&
-		wanted.every(
-			(segment, index) =>
-				segment === given[index] || (segment === "*" && given[index] !== ""),
-		)
-	);
+/** A subscribe that waits for `authorize`; `left` once an unsubscribe came after it. */
+interface Pending {
+	left: boolean;
+	/** Settles once its reply was sent. */
+	replied?: Promise<unknown>;
 }
 
 /**
@@ -398,7 +387,10 @@ export const websocket = sinkOf<
 		) => {
 			const { hub, authorize } = sessionOptions;
 			const values = sessionOptions.values ?? {};
+			const mayFollow = topicGateOf(patterns, authorize);
 			const topics = new Set<string>();
+			/** The subscribes `authorize` has not answered, by topic. */
+			const pending = new Map<string, Set<Pending>>();
 			let closed = false;
 			const send = (reply: WsReply) => {
 				try {
@@ -413,9 +405,22 @@ export const websocket = sinkOf<
 				id: WsRequestId | null,
 			): Promise<WsReply> => {
 				if (!hub) return unavailable(id);
-				const allowed =
-					patterns.some((pattern) => matches(pattern, topic)) &&
-					(authorize ? await authorize(topic, values) : true);
+				const answer = mayFollow(topic, values, sessionOptions.principal);
+				let allowed: boolean;
+				let left = false;
+				if (typeof answer === "boolean") allowed = answer;
+				else {
+					const asked: Pending = { left: false };
+					const waiting = pending.get(topic) ?? new Set();
+					pending.set(topic, waiting.add(asked));
+					try {
+						allowed = await answer;
+					} finally {
+						waiting.delete(asked);
+						if (waiting.size === 0) pending.delete(topic);
+					}
+					left = asked.left;
+				}
 				// Checked after `authorize`, so subscriptions awaiting it at once
 				// cannot pass the limit together; a held topic does not count twice.
 				const full = !topics.has(topic) && topics.size >= MAX_SESSION_TOPICS;
@@ -428,7 +433,7 @@ export const websocket = sinkOf<
 						),
 					};
 				}
-				if (closed) return { id, subscribed: topic };
+				if (closed || left) return { id, subscribed: topic };
 				hub.subscribe(topic, socket);
 				topics.add(topic);
 				return { id, subscribed: topic };
@@ -447,12 +452,21 @@ export const websocket = sinkOf<
 							);
 						}
 						if ("subscribe" in request) {
-							return send(await subscribe(request.subscribe, id));
+							const replied = subscribe(request.subscribe, id).then(send);
+							for (const asked of pending.get(request.subscribe) ?? []) {
+								asked.replied ??= replied;
+							}
+							return await replied;
 						}
 						if (!hub) return send(unavailable(id));
-						hub.unsubscribe(request.unsubscribe, socket);
-						topics.delete(request.unsubscribe);
-						return send({ id, unsubscribed: request.unsubscribe });
+						const topic = request.unsubscribe;
+						hub.unsubscribe(topic, socket);
+						topics.delete(topic);
+						const waiting = [...(pending.get(topic) ?? [])];
+						for (const asked of waiting) asked.left = true;
+						// The replies keep the order of the requests.
+						await Promise.allSettled(waiting.map(({ replied }) => replied));
+						return send({ id, unsubscribed: topic });
 					} catch (error) {
 						send({
 							id: null,
@@ -490,10 +504,11 @@ export const websocket = sinkOf<
 	},
 });
 
-/** The runtime catalog of this package: the stage name `websocket` resolves to the sink. */
-export const WsStages = stageCatalogOf(websocket);
+/** The runtime catalog of this package: the stage names `websocket` and `sse`. */
+export const WsStages = stageCatalogOf(websocket, sse);
 
 /** The catalog entries codegen reads (`--stages @afora/ws`): `{ name, module, export, kind }`. */
 export const stages = [
 	{ name: "websocket", module: "@afora/ws", export: "websocket", kind: "sink" },
+	{ name: "sse", module: "@afora/ws", export: "sse", kind: "transform" },
 ] as const;
