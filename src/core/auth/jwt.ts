@@ -5,6 +5,7 @@ import type { JsonValue } from "../json";
 import { Unauthenticated } from "../output/exceptions";
 import type { Principal } from "../use-case/types/access.interface";
 import { expiryOf, setExpiry } from "./expiry";
+import { base64url, bytesOf, jsonOf } from "./jws";
 import type { Jwt, JwtAlgorithm, JwtOptions } from "./types/jwt.interface";
 
 /** `jwtOf` got options it cannot use, its secret is missing, or `sign` got a scope that is not a scope token; `details.reason` says what. */
@@ -86,41 +87,6 @@ function tenantsOf(claim: unknown): Principal["tenants"] | undefined {
 }
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
-function base64url(bytes: Uint8Array): string {
-	let binary = "";
-	for (const byte of bytes) binary += String.fromCharCode(byte);
-	return btoa(binary)
-		.replaceAll("+", "-")
-		.replaceAll("/", "_")
-		.replaceAll("=", "");
-}
-
-function bytesOf(text: string): Uint8Array<ArrayBuffer> | undefined {
-	if (!/^[A-Za-z0-9_-]*$/.test(text)) return undefined;
-	try {
-		const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
-		const bytes = new Uint8Array(binary.length);
-		for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-		return bytes;
-	} catch {
-		return undefined;
-	}
-}
-
-function jsonOf(part: string): Record<string, unknown> | undefined {
-	const bytes = bytesOf(part);
-	if (!bytes) return undefined;
-	try {
-		const value: unknown = JSON.parse(decoder.decode(bytes));
-		return typeof value === "object" && value !== null && !Array.isArray(value)
-			? (value as Record<string, unknown>)
-			: undefined;
-	} catch {
-		return undefined;
-	}
-}
 
 /**
  * Why `options` cannot be the options of `jwtOf`, naming them `where`;

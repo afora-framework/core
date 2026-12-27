@@ -1754,7 +1754,13 @@ describe("guarantees", () => {
 		});
 	}
 
-	for (const generic of ["login", "refresh", "logout", "emailLinkFinish"]) {
+	for (const generic of [
+		"login",
+		"refresh",
+		"logout",
+		"emailLinkFinish",
+		"oauthCallback",
+	]) {
 		test(`the sessions of ${generic} are a guarantee (#468)`, () => {
 			expect(
 				lost(
@@ -1882,7 +1888,7 @@ describe("guarantees", () => {
 
 	test("a sign-in that asks for a second factor is a guarantee, and its attempts (#668)", () => {
 		const factors = "Factors";
-		for (const generic of ["login", "emailLinkFinish"]) {
+		for (const generic of ["login", "emailLinkFinish", "oauthCallback"]) {
 			expect(
 				lost(standard(generic, { factors }), standard(generic, {})),
 			).toEqual(["session: Edit asks for a second factor in Factors"]);
@@ -1921,7 +1927,12 @@ describe("guarantees", () => {
 		expect(lost(limited(pair), limited({ ...pair, max: 49 }))).toEqual([]);
 	});
 
-	for (const generic of ["login", "refresh", "emailLinkFinish"]) {
+	for (const generic of [
+		"login",
+		"refresh",
+		"emailLinkFinish",
+		"oauthCallback",
+	]) {
 		test(`a token of ${generic} that lives longer is a loss (#468)`, () => {
 			const token = (expiresIn: number, refresh?: number) =>
 				standard(generic, {

@@ -382,6 +382,45 @@ const SecondFactor: IRecordPlugin<typeof SecondFactorRecord, "secondFactor"> =
 		}),
 	);
 
+/** The unique key of the account of a provider; as JSON, `a:b` and `c` are not `a` and `b:c`. @internal */
+export const identityOf = (issuer: string, subject: string): string =>
+	JSON.stringify([issuer, subject]);
+
+/**
+ * An account of an identity provider that signs in to one of the application:
+ * the `issuer` and the `subject` it has there, the account it is of
+ * (`userId`), and `identity`, derived from the first two, so that one account
+ * of a provider is of one account here. It has no email, which may change
+ * hands. No key has `change`, so no input takes one. The entity of the
+ * repository given as `identities` to `oauthCallback` and `oauthLink` has it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class IdentityRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		issuer: ctx.string,
+		subject: ctx.string,
+		userId: OwnerId,
+		identity: ctx.string,
+	})),
+	{
+		unique: ["identity"],
+		sensitive: ["subject", "identity"],
+		derive: {
+			identity: ({ issuer, subject }) => identityOf(issuer, subject),
+		},
+	},
+) {}
+
+/** An account of an identity provider, for `identities`. @internal */
+export const Identity: IRecordPlugin<typeof IdentityRecord, "identity"> =
+	keepPluginKeys(
+		recordPluginOf("identity", IdentityRecord, {
+			description:
+				"An account of an identity provider (issuer, subject) and the account it signs in to (userId): for the option identities of oauthCallback and oauthLink.",
+		}),
+	);
+
 /**
  * Who is in a team: the team, the account, its role and `membership`, which
  * names both, so that an account is once in a team whatever repository
@@ -513,6 +552,7 @@ export interface StdPlugins {
 	readonly emailLink: typeof EmailLink;
 	readonly accountLink: typeof AccountLink;
 	readonly secondFactor: typeof SecondFactor;
+	readonly identity: typeof Identity;
 	readonly teamMember: typeof TeamMember;
 	readonly teamInvitation: typeof TeamInvitation;
 	readonly apiKey: typeof ApiKey;
@@ -561,7 +601,10 @@ export type StdPluginKey =
 	| "prefix"
 	| "scopes"
 	| "createdBy"
-	| "revokedAt";
+	| "revokedAt"
+	| "issuer"
+	| "userId"
+	| "identity";
 
 /**
  * The standard plugins, by name, for `options.plugins` to pick from, as
@@ -581,6 +624,7 @@ export const StdRecordPlugins: IRecordPluginCatalog<Readonly<StdPlugins>> =
 		EmailLink,
 		AccountLink,
 		SecondFactor,
+		Identity,
 		TeamMember,
 		TeamInvitation,
 		ApiKey,

@@ -52,10 +52,11 @@ function pageIssue(url: unknown): string | undefined {
 		: wrong;
 }
 
-/** The option `url`, checked, as a function that reads the variable of `{ env }` when a link is made. */
+/** The option `url`, or the one `named`, checked, as a function that reads the variable of `{ env }` when it is needed. */
 export function pageOf(
 	target: UseCaseTargetInfo,
 	options: Options,
+	named = "url",
 ): () => string {
 	const { url } = options;
 	if (
@@ -80,7 +81,7 @@ export function pageOf(
 	const issue = pageIssue(url);
 	if (issue !== undefined) {
 		return target.unavailable(
-			`the option url ${issue}, or { env } naming the variable that holds it: it is configuration, never the host of a request`,
+			`the option ${named} ${issue}, or { env } naming the variable that holds it: it is configuration, never the host of a request`,
 		);
 	}
 	return () => url as string;

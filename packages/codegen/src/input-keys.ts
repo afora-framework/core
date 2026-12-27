@@ -114,6 +114,8 @@ const OWN_SECRETS: Readonly<Record<string, readonly string[]>> = {
 	changePassword: ["currentPassword", "password"],
 	refresh: ["refreshToken"],
 	emailLinkFinish: ["token", "browser"],
+	oauthCallback: ["code", "state", "flow"],
+	oauthLink: ["code", "state", "flow"],
 	passwordResetFinish: ["token", "password"],
 	changeEmail: ["currentPassword"],
 	loginVerify: ["challenge", "code"],
@@ -178,6 +180,13 @@ export function sensitiveInputOf(
 	const repository = scope.decls.get(String(spec.repository));
 	const entity = scope.decls.get(String(repository?.spec.entity));
 	if (entity?.kind !== "entity") return found;
+	if (
+		generic === "oauthLinkStart" &&
+		Array.isArray(entity.spec.plugins) &&
+		entity.spec.plugins.includes("authenticatable")
+	) {
+		add("currentPassword");
+	}
 	const sensitive = sensitiveKeysOf(entity, scope);
 	const makes = makesEntity(spec);
 	for (const key of [
@@ -254,13 +263,14 @@ export function derivedFromInput(
 }
 
 /** The keys the tokens of a standard use case are made from, and that of its token version. */
-function tokenKeysOf(spec: Json): { made: string[]; version: string[] } {
+export function tokenKeysOf(spec: Json): { made: string[]; version: string[] } {
 	const { token } = optionsOf(spec);
 	if (!isObject(token)) return { made: [], version: [] };
 	const issues = [
 		"login",
 		"refresh",
 		"emailLinkFinish",
+		"oauthCallback",
 		"loginVerify",
 	].includes(String(spec.generic));
 	return {

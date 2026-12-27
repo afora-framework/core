@@ -1,6 +1,6 @@
 /**
- * The second factor of an account: the option `factors` of `login` and
- * `emailLinkFinish`, and the standard use cases `loginVerify`, `totpStart`,
+ * The second factor of an account: the option `factors` of `login`,
+ * `emailLinkFinish` and `oauthCallback`, and the standard use cases `loginVerify`, `totpStart`,
  * `totpConfirm`, `totpStop` and `totpRecovery`. The rules are those the core
  * holds at declaration, told before anything is generated.
  */
@@ -20,6 +20,7 @@ const CHANGE = ["findBySubject", "update"];
 const FACTOR_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 	login: CHANGE,
 	emailLinkFinish: CHANGE,
+	oauthCallback: CHANGE,
 	loginVerify: ["findByChallenge", "update"],
 	totpStart: ["findBySubject", "create", "update"],
 	totpConfirm: CHANGE,
@@ -33,7 +34,7 @@ export const factorActionsOf = (generic: unknown): readonly string[] =>
 		: [];
 
 /** What gives a challenge, or takes one. */
-const CHALLENGES = ["login", "emailLinkFinish", "loginVerify"];
+const CHALLENGES = ["login", "emailLinkFinish", "oauthCallback", "loginVerify"];
 const NAMES = [
 	"loginVerify",
 	"totpStart",

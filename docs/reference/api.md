@@ -3380,7 +3380,8 @@ for the authenticatable ones, and `refresh` and `logout` for the tokens of `logi
 `sessionList`, `sessionRevoke` and `sessionRevokeAll` for the sessions of the caller;
 `loginVerify`, `totpStart`, `totpConfirm`, `totpStop` and `totpRecovery` for a second factor;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
-email; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
+email; `oauthStart`, `oauthCallback`, `oauthLinkStart` and `oauthLink` for an
+identity provider; `passwordResetStart`, `passwordResetSend` and `passwordResetFinish`
 for a password that was forgotten; `emailVerifyStart`, `emailVerifySend`,
 `emailVerifyFinish` and `changeEmail` for an email that is proven; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
 `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
@@ -7367,7 +7368,7 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden` and `EmailNotVerified`; 429 for `UseCaseLimitReached`; 502 for `IdentityProviderFailed`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -7400,7 +7401,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 269 exports.
+Tier: experimental (may change in any release). 261 exports.
 
 ### AbstractProperty
 
@@ -7726,46 +7727,13 @@ The class of the entity, as a formula makes events and views of it.
 
 *type* · tier: experimental · `import type { FormulaEntry } from "@afora/core/experimental"`
 
-What `formulas` of an entity lists: a formula, or one with parts left out, replaced or with something around them.
+What `formulas` of an entity lists: a formula, or one with parts left out.
 
 ### FormulaFieldData
 
 *type* · tier: experimental · `import type { FormulaFieldData } from "@afora/core/experimental"`
 
 A field as an `afora.json` writes it, or `{ schema }` for a property of the package.
-
-### FormulaHook
-
-*type* · tier: experimental · `import type { FormulaHook } from "@afora/core/experimental"`
-
-What `before` and `after` take for a use case of a formula: a function, a
-use case, the name `resourceOf` has one by in `useCases`, or `{ use }` with
-the sensitive keys it is given and why.
-
-### FormulaHookCall
-
-*interface* · tier: experimental · `import type { FormulaHookCall } from "@afora/core/experimental"`
-
-What a hook that is a function is given: copies, with what is sensitive masked.
-
-### FormulaHookDescriptor
-
-*interface* · tier: experimental · `import type { FormulaHookDescriptor } from "@afora/core/experimental"`
-
-A hook as an entity describes it.
-
-### FormulaHookFunction
-
-*type* · tier: experimental · `import type { FormulaHookFunction } from "@afora/core/experimental"`
-
-A hook that is a function: what it throws stops the call, and what it returns is not read.
-
-### FormulaKeeps
-
-*type* · tier: experimental · `import type { FormulaKeeps } from "@afora/core/experimental"`
-
-What `keeps` of a formula takes: the names of its parts, or each with why it
-cannot be replaced. One that is `omittable` may still be left out.
 
 ### FormulaKeyKind
 
@@ -7823,12 +7791,6 @@ The formula a part of an application comes from, in `describe()`.
 
 A part a formula gives an entity.
 
-### FormulaPartAround
-
-*interface* · tier: experimental · `import type { FormulaPartAround } from "@afora/core/experimental"`
-
-What an entity puts in the place of a use case of a formula, or around it.
-
 ### FormulaPartValues
 
 *interface* · tier: experimental · `import type { FormulaPartValues } from "@afora/core/experimental"`
@@ -7865,32 +7827,6 @@ What the formulas of an entity give it, in the order it lists them.
 *interface* · tier: experimental · `import type { FormulaRecordPluginData } from "@afora/core/experimental"`
 
 A record plugin of a package: the keys it adds, and the names of its members.
-
-### FormulaReplaced
-
-*interface* · tier: experimental · `import type { FormulaReplaced } from "@afora/core/experimental"`
-
-What a use case that replaces one of a formula is, in `describe()`.
-
-### FormulaReplacement
-
-*type* · tier: experimental · `import type { FormulaReplacement } from "@afora/core/experimental"`
-
-What `replace` takes for a use case of a formula: another one, a function
-that makes it of the one of the formula, the name `resourceOf` has it by in
-`useCases`, or `{ use }` with what is not as in the part.
-
-### FormulaReplacementDescriptor
-
-*interface* · tier: experimental · `import type { FormulaReplacementDescriptor } from "@afora/core/experimental"`
-
-A replacement as an entity describes it.
-
-### FormulaReplacing
-
-*type* · tier: experimental · `import type { FormulaReplacing } from "@afora/core/experimental"`
-
-Makes the use case that replaces a part, given the one of the formula.
 
 ### FormulaRequirement
 
@@ -8020,6 +7956,15 @@ An idempotency key was sent before with another input or context. A 422.
 *interface* · tier: experimental · `import type { IdempotencySettings } from "@afora/core/experimental"`
 
 The `idempotency` of an application.
+
+### IdentityProviderFailed
+
+*const* · tier: experimental · `import { IdentityProviderFailed } from "@afora/core/experimental"`
+
+An identity provider could not be asked, or answered what cannot be used
+(`oauthStart`, `oauthCallback`, `oauthLinkStart`, `oauthLink`). A 502.
+`details` has its host and why, in words of afora: what the provider said,
+the code, the tokens and the secret are left out, and so is the cause.
 
 ### InvalidDeliveryRequest
 
@@ -8644,6 +8589,16 @@ The standard formulas, which `formulas` of `entityOf` picks from, as
 
 The standard formulas, by name: a written interface, so that one costs a
 type check only when it is used.
+
+### StdOAuthProvider
+
+*type* · tier: experimental · `import type { StdOAuthProvider } from "@afora/core/experimental"`
+
+The identity provider of a sign-in, as data: secrets are named by their
+environment variable. With OpenID Connect its addresses and its keys come
+from the configuration of the `issuer`; without it (GitHub) they are
+given, and the id of the account is the `subject` of its user info.
+Experimental.
 
 ### StdSearchOptions
 
