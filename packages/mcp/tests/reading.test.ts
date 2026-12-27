@@ -171,8 +171,9 @@ describe("afora_schema answers an outline (#466)", () => {
 		// Raised from 840 with `derive` (#416), and from 880 with the `payload` of an event (#417).
 		// Raised from 920 with `formulas` (#652).
 		// Raised from 960 with `encrypted` and `acceptPlain` (#197).
+		// Raised from 1_010 with `replace`, `before` and `after` of a formula (#690).
 		expect(await tokensOf("afora_schema", { kind: "entity" })).toBeLessThan(
-			1_010,
+			1_110,
 		);
 	});
 
