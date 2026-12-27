@@ -1,7 +1,8 @@
-import { describe, it } from "bun:test";
+import { describe, expect, it, test } from "bun:test";
 import type { WsHub } from "../src/index";
 import { type HubContractSocket, hubContract } from "../src/testing";
 import { bunHub } from "./recipes/bun-hub";
+import { office, until } from "./rooms-fixture";
 
 // The recipe of the README on a real server: every socket of the kit is a
 // WebSocket client, and the hub is given the server's side of it.
@@ -51,3 +52,19 @@ hubContract(
 		},
 	},
 );
+
+test("rooms work over the hub of Bun's server.publish (#672)", async () => {
+	const server = Bun.serve({
+		port: 0,
+		fetch: () => new Response(),
+		websocket: { message() {} },
+	});
+	const app = office({ hub: bunHub(() => server) });
+	const [one, two] = [app.connect(), app.connect()];
+	expect(await one.ask({ join: "lobby" })).toMatchObject({ count: 1 });
+	const { you } = await two.ask({ join: "lobby" });
+	await until(() => one.pushes("lobby").length === 1);
+	expect(one.pushes("lobby")[0]).toMatchObject({ joined: [{ id: you }] });
+	expect(await app.rooms.count("lobby")).toBe(2);
+	server.stop(true);
+});
