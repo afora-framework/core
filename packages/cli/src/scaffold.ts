@@ -92,6 +92,7 @@ const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
 		"ownable",
 		"authenticatable",
 		"softDeletable",
+		"searchable",
 		"verifiable",
 		"session",
 		"sessionDevice",
