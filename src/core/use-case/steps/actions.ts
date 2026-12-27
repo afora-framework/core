@@ -254,18 +254,14 @@ export async function runStep(
 			: list(step.args);
 		const ordered = sensitiveOrder(declared?.[repository], args[0], action);
 		if (ordered !== undefined) {
-			invalidUseCaseValue(
-				[
-					{
-						code: "invalid_type",
-						path: orderPathOf(step.args, ordered.index),
-						message: "cannot order by a sensitive key",
-						source: "orderBy",
-					},
-				],
-				useCaseName,
-				"input",
-			);
+			resolver.refuse([
+				{
+					code: "invalid_type",
+					path: orderPathOf(step.args, ordered.index),
+					message: "cannot order by a sensitive key",
+					source: "orderBy",
+				},
+			]);
 		}
 		if (step.include !== undefined) {
 			const [query] = args;
