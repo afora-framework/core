@@ -6,6 +6,7 @@ import {
 	entityOf,
 	Forbidden,
 	inMemoryProvider,
+	memoryLogProvider,
 	optionalOf,
 	outputOf,
 	repositoryOf,
@@ -52,6 +53,7 @@ class Workspace extends entityOf(
 	blueprintOf((ctx) => ({ name: ctx.text })),
 	{
 		name: "Workspace",
+		versioned: true,
 		change: ["name"],
 		formulas: [
 			planned({ plans } as never),
@@ -156,6 +158,8 @@ export const repositories = {
 export async function plansApp(
 	provider: IRepositoryProvider = inMemoryProvider(),
 	gateway: MemoryGateway = memoryGateway(),
+	/** Where lines are logged, besides nowhere. */
+	log = memoryLogProvider(),
 ) {
 	const clock = manualClock("2026-12-30T10:00:00.000Z");
 	const caller = { context: { userId: "subject" } } as const;
@@ -209,6 +213,7 @@ export async function plansApp(
 			}),
 			join: ctx.teamJoin(Workspaces, { team: Crew, access: caller }),
 			remove: ctx.teamRemove(Workspaces, { team: Crew, access: caller }),
+			rename: ctx.update(Workspaces, { access: { public: true } }),
 			report: Report,
 			export: Export,
 			...(resourceOf(Workspaces, {
@@ -264,6 +269,7 @@ export async function plansApp(
 		delivery: { repository: Deliveries },
 		jobs: { sendInvite: { run: Send } },
 		runtime: { clock },
+		log: { providers: [log] },
 		// biome-ignore lint/suspicious/noExplicitAny: the names are those above
 	} as never) as any;
 	await App.migrate({ mode: "apply" });
@@ -349,6 +355,7 @@ export async function plansApp(
 		gateway,
 		clock,
 		outbox,
+		log,
 	};
 }
 

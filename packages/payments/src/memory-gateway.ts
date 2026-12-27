@@ -55,7 +55,11 @@ export interface MemoryWebhookOptions {
 export type MemorySubscriptionChange = Partial<
 	Pick<
 		Subscription,
-		"status" | "plan" | "currentPeriodEnd" | "cancelAtPeriodEnd"
+		| "status"
+		| "plan"
+		| "currentPeriodEnd"
+		| "cancelAtPeriodEnd"
+		| "retriesEnded"
 	>
 >;
 
@@ -482,7 +486,16 @@ export function memoryGateway(
 										),
 									}
 								: {};
-			const subscription: Subscription = { ...current, ...moved, ...change };
+			const { retriesEnded, ...held } = current;
+			const next = { ...moved, ...change };
+			const subscription: Subscription = {
+				...held,
+				// It is said of the status it came with.
+				...(retriesEnded === undefined || next.status !== undefined
+					? {}
+					: { retriesEnded }),
+				...next,
+			};
 			subscriptions.set(subscriptionId, subscription);
 			sequence += 1;
 			const event = {

@@ -214,6 +214,7 @@ function subscriptionOf(json: Json): Subscription {
 					: status === "past_due" || status === "unpaid"
 						? "past_due"
 						: "incomplete",
+		...(status === "unpaid" ? { retriesEnded: true } : {}),
 		...(typeof end === "number"
 			? { currentPeriodEnd: new Date(end * 1000) }
 			: {}),

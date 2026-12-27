@@ -166,6 +166,21 @@ describe("the Stripe adapter gives the changes of a subscription", () => {
 		}
 	});
 
+	test("an unpaid subscription is past_due as before, and says that no retry is left (#658)", async () => {
+		const { server, gateway } = stripeOver();
+		const found = async (status: string) => {
+			server.keepSubscription({ ...subscriptionUpdated.data.object, status });
+			return gateway.findSubscription("sub_1Fixture");
+		};
+		expect(await found("unpaid")).toMatchObject({
+			status: "past_due",
+			retriesEnded: true,
+		});
+		for (const status of ["past_due", "active", "canceled"]) {
+			expect(await found(status)).not.toHaveProperty("retriesEnded");
+		}
+	});
+
 	test("the bodies of API versions before 2025-03-31 are read too (#559)", async () => {
 		const { server, deliver } = stripeOver();
 		const old = structuredClone(subscriptionUpdated) as unknown as {

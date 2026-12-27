@@ -26,6 +26,7 @@ const specOf = () =>
 		entities: {
 			Workspace: {
 				fields: { name: "text" },
+				versioned: true,
 				change: ["name"],
 				formulas: [
 					{

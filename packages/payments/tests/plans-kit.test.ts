@@ -10,6 +10,7 @@ import { formulaContract } from "@afora/core/testing";
 import manifest from "../package.json";
 import { PlanFormulas, Planned } from "../src/plans";
 import { stripe } from "../src/std";
+import subscriptionTemplate from "./fixtures/stripe/subscription.json";
 import {
 	STRIPE_TEST_KEY,
 	stripeServer,
@@ -55,6 +56,7 @@ formulaContract({ describe, it, expect } as never, PlanFormulas, {
 			entity: (formulas: never[]) =>
 				entityOf(Named, {
 					name: "Account",
+					versioned: true,
 					formulas: [planned({ plans } as never), ...formulas],
 				}),
 			options: { returnUrl: "https://app.test/billing" },
@@ -164,4 +166,31 @@ test("the webhook reads the subscription of Stripe with no option (#658)", async
 		}),
 	).toEqual(["none"]);
 	expect(await of({ id: "ch_1" })).toEqual([]);
+});
+
+test("a subscription Stripe marks unpaid, whose retries are over, gives the free plan (#658)", async () => {
+	const server = stripeServer();
+	const gateway = stripe({
+		secretKey: STRIPE_TEST_KEY,
+		fetch: server.fetch,
+	} as never);
+	const app = await plansApp(undefined, gateway as never);
+	const { id } = await app.tenantOf("one");
+	const at = async (status: string) => {
+		server.keepSubscription({
+			...subscriptionTemplate,
+			id: "sub_1Late",
+			status,
+			items: { data: [{ id: "si_1", price: { id: "price_pro" } }] },
+			metadata: { reference: id },
+		});
+		await app.run("billingEvent", { data: { object: { id: "sub_1Late" } } });
+		const { currentPlan, subscriptionStatus } = await app.read(id);
+		return [currentPlan, subscriptionStatus];
+	};
+	expect(await at("active")).toEqual(["pro", "active"]);
+	expect(await at("past_due")).toEqual(["pro", "past_due"]);
+	expect(await at("unpaid")).toEqual(["free", "unpaid"]);
+	// Paid after all, in the page of the bills.
+	expect(await at("active")).toEqual(["pro", "active"]);
 });

@@ -246,7 +246,10 @@ export function paymentGatewayOf<
 									Number.isFinite(found.currentPeriodEnd.getTime())
 								)
 							? `findSubscription of "${id}" gave a currentPeriodEnd that is not a date.`
-							: undefined;
+							: found.retriesEnded !== undefined &&
+									typeof found.retriesEnded !== "boolean"
+								? `findSubscription of "${id}" gave a retriesEnded that is not a boolean.`
+								: undefined;
 		if (reason !== undefined) {
 			throw new InvalidPaymentResponse({
 				source: name,

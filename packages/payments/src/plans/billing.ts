@@ -1,7 +1,9 @@
 import {
 	enumOf,
+	type ILogger,
 	isService,
 	JsonProperty,
+	Logger,
 	listOf,
 	optionalOf,
 	StringProperty,
@@ -9,10 +11,17 @@ import {
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "@afora/core";
+import { coerceTextValues } from "@afora/core/adapters";
+import { PaymentGatewayFailed } from "../exceptions";
 import { Payments } from "../index";
 import type { PaymentGateway, Subscription } from "../types";
 import { type DeclaredPlans, plansOf, refused } from "./declared";
-import { type BillableRecord, isInForce, type PlannedRecord } from "./records";
+import {
+	type BillableRecord,
+	isInForce,
+	type PlannedRecord,
+	statusOf,
+} from "./records";
 import {
 	fields,
 	loadTenant,
@@ -34,21 +43,70 @@ export const BILLING_KEYS = [
 	"billingIssue",
 ] as const;
 
-type Tenant = PlannedRecord & BillableRecord & { readonly id: string };
+type TenantId = string | number;
+type Tenant = PlannedRecord & BillableRecord & { readonly id: TenantId };
 
 interface TenantsRepository {
-	findById(id: string): Promise<Tenant | undefined>;
+	findById(id: TenantId): Promise<Tenant | undefined>;
 	findBySubscriptionId(id: string): Promise<Tenant | undefined>;
 	update(tenant: Tenant): Promise<Tenant>;
 }
 
-const gatewayOf = ({ dependencies }: RunOptions): PaymentGateway =>
-	dependencies.payments as PaymentGateway;
+/** Milliseconds a gateway has to answer: a row and a connection may be held meanwhile. */
+const GATEWAY_TIMEOUT = 10_000;
+
+/** Asks the gateway, for no longer than {@link GATEWAY_TIMEOUT}. */
+async function ask<Answer>(
+	{ dependencies }: RunOptions,
+	call: (gateway: PaymentGateway) => Promise<Answer>,
+): Promise<Answer> {
+	const gateway = dependencies.payments as PaymentGateway;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<never>((_, reject) => {
+		timer = setTimeout(
+			() =>
+				reject(
+					new PaymentGatewayFailed({
+						source: gateway.name,
+						details: {
+							gateway: gateway.name,
+							detail: `No answer in ${GATEWAY_TIMEOUT / 1000} seconds.`,
+						},
+					}),
+				),
+			GATEWAY_TIMEOUT,
+		);
+	});
+	try {
+		return await Promise.race([call(gateway), late]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
 const tenantsOf = ({ dependencies }: RunOptions): TenantsRepository =>
 	dependencies.repository as TenantsRepository;
 
-const isNotFound = (error: unknown): boolean =>
-	error instanceof Error && error.name === "PaymentNotFound";
+const isNamed = (error: unknown, name: string): boolean =>
+	error instanceof Error && error.name === name;
+
+/** The subscription `id` as the gateway has it now; `undefined` only when it answers that there is none. */
+async function subscriptionIn(
+	run: RunOptions,
+	id: string,
+): Promise<Subscription | undefined> {
+	try {
+		return await ask(run, (gateway) => gateway.findSubscription(id));
+	} catch (error) {
+		if (isNamed(error, "PaymentNotFound")) return undefined;
+		throw error;
+	}
+}
+
+/** Whether the gateway has the subscription `id`, and it gives a plan. */
+async function givesPlan(run: RunOptions, id: string): Promise<boolean> {
+	const found = await subscriptionIn(run, id);
+	return found !== undefined && isInForce(statusOf(found));
+}
 
 /** Refuses a tenant whose plan or subscription an update could write around the gateway. */
 function checkTenant(target: Target): DeclaredPlans {
@@ -60,6 +118,10 @@ function checkTenant(target: Target): DeclaredPlans {
 			`${open.map((key) => `"${key}"`).join(", ")} must not be in the change of the entity: only the gateway says them`,
 		);
 	}
+	if (!target.fields.some(({ key, identity }) => identity && key === "version"))
+		target.unavailable(
+			'the entity must be "versioned": without it, an update that read the tenant before an event would write its old plan back',
+		);
 	return plansOf(target.entity, (reason) => target.unavailable(reason));
 }
 
@@ -126,22 +188,39 @@ export const subscribe = useCasePluginOf("subscribe", {
 			plan: string,
 			run: RunOptions,
 		): Promise<string> => {
-			if (tenant.isSubscribed) {
+			const { customerId: customer, subscriptionId } = tenant;
+			if (
+				tenant.isSubscribed &&
+				subscriptionId !== undefined &&
+				(await givesPlan(run, subscriptionId))
+			) {
 				refused(
 					"subscribe",
 					"There is a subscription already: change its plan.",
 				);
 			}
-			const { redirectUrl } = await gatewayOf(run).subscriptionCheckout({
-				plan: String(declared.plans[plan]?.price),
-				reference: String(tenant.id),
-				returnUrl: urls.returnUrl,
-				...(urls.cancelUrl === undefined ? {} : { cancelUrl: urls.cancelUrl }),
-				...(tenant.customerId === undefined
-					? {}
-					: { customer: tenant.customerId }),
-			});
-			return redirectUrl;
+			const checkout = async (known: { readonly customer?: string }) =>
+				(
+					await ask(run, (gateway) =>
+						gateway.subscriptionCheckout({
+							plan: String(declared.plans[plan]?.price),
+							reference: String(tenant.id),
+							returnUrl: urls.returnUrl,
+							...(urls.cancelUrl === undefined
+								? {}
+								: { cancelUrl: urls.cancelUrl }),
+							...known,
+						}),
+					)
+				).redirectUrl;
+			if (customer === undefined) return checkout({});
+			try {
+				return await checkout({ customer });
+			} catch (error) {
+				// Of another account of the gateway: this one makes its own.
+				if (!isNamed(error, "PaymentCustomerNotFound")) throw error;
+				return checkout({});
+			}
 		};
 		return {
 			...base,
@@ -170,10 +249,9 @@ export const manageBilling = useCasePluginOf("manageBilling", {
 				return refused("manageBilling", "There is no subscription yet.");
 			}
 			return (
-				await gatewayOf(run).customerPortal({
-					customer,
-					returnUrl: urls.returnUrl,
-				})
+				await ask(run, (gateway) =>
+					gateway.customerPortal({ customer, returnUrl: urls.returnUrl }),
+				)
 			).redirectUrl;
 		};
 		return {
@@ -199,7 +277,7 @@ function keep(
 	const paid = Object.keys(plans).find(
 		(name) => plans[name]?.price === subscription.plan,
 	);
-	const gives = isInForce(subscription.status);
+	const gives = isInForce(statusOf(subscription));
 	tenant.follow(
 		subscription,
 		gives && paid === undefined
@@ -234,9 +312,20 @@ export const changePlan = useCasePluginOf("changePlan", {
 			if (!tenant.isSubscribed || subscriptionId === undefined) {
 				return refused("changePlan", "There is no subscription to change.");
 			}
-			const moved = await gatewayOf(run).changeSubscription(
-				subscriptionId,
-				String(declared.plans[plan]?.price),
+			// The event of a late renewal may still be on its way.
+			const now = await subscriptionIn(run, subscriptionId);
+			const status = now && statusOf(now);
+			if (status === "past_due") {
+				refused("changePlan", "Pay the renewal that is late first.");
+			}
+			if (!isInForce(status)) {
+				refused("changePlan", "There is no subscription to change.");
+			}
+			const moved = await ask(run, (gateway) =>
+				gateway.changeSubscription(
+					subscriptionId,
+					String(declared.plans[plan]?.price),
+				),
 			);
 			if (keep(tenant, moved, declared)) await tenantsOf(run).update(tenant);
 			return tenant.currentPlan;
@@ -290,6 +379,12 @@ const PATHS = [
 /** The most subscriptions one webhook settles. */
 const MAX_SUBSCRIPTIONS = 100;
 
+/** Says in the log that an event changed nothing, and why, with nothing of what it holds. */
+function unmatched({ dependencies }: RunOptions, reason: string): "unmatched" {
+	(dependencies.logger as ILogger).warn("billing-event-unmatched", { reason });
+	return "unmatched";
+}
+
 /** Follows the subscriptions of tenants from the webhook of the gateway. */
 export const billingEvent = useCasePluginOf("billingEvent", {
 	description:
@@ -330,30 +425,34 @@ export const billingEvent = useCasePluginOf("billingEvent", {
 					`A webhook settles ${MAX_SUBSCRIPTIONS} subscriptions.`,
 				);
 			}
-			const found: { subscriptionId: string; tenantId: string }[] = [];
+			const found: { subscriptionId: string; tenantId: TenantId }[] = [];
+			const others: string[] = [];
 			for (const subscriptionId of ids) {
 				const owner = await tenantsOf(run).findBySubscriptionId(subscriptionId);
 				let tenantId = owner?.id;
 				if (tenantId === undefined) {
-					try {
-						// What `subscribe` wrote at the gateway, never what the body says.
-						tenantId = (await gatewayOf(run).findSubscription(subscriptionId))
-							.reference;
-					} catch (error) {
-						// Of another application, or no subscription: nothing to do here.
-						if (isNotFound(error)) continue;
-						throw error;
+					// What `subscribe` wrote at the gateway, never what the body says.
+					const reference = (await subscriptionIn(run, subscriptionId))
+						?.reference;
+					// Of another application, or no subscription: nothing to do here.
+					if (reference === undefined) continue;
+					const id = Id.safeParse(coerceTextValues(Id, { id: reference }));
+					if (id.issues) {
+						others.push(
+							unmatched(run, "The reference is not an id of a tenant."),
+						);
+						continue;
 					}
-				}
-				if (tenantId === undefined || Id.safeParse({ id: tenantId }).issues) {
-					continue;
+					tenantId = (id.value as { readonly id: TenantId }).id;
 				}
 				found.push({ subscriptionId, tenantId });
 			}
 			// In one order, so that two webhooks never hold a row the other waits for.
-			return found.sort((a, b) =>
-				a.tenantId < b.tenantId ? -1 : a.tenantId > b.tenantId ? 1 : 0,
+			const order = ({ tenantId }: { tenantId: TenantId }) => String(tenantId);
+			found.sort((a, b) =>
+				order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0,
 			);
+			return { found, others };
 		};
 
 		/**
@@ -365,37 +464,50 @@ export const billingEvent = useCasePluginOf("billingEvent", {
 			tenant: Tenant | undefined,
 			subscriptionId: string,
 			run: RunOptions,
-		): Promise<"changed" | "other" | "none"> => {
-			if (tenant === undefined) return "none";
-			const gateway = gatewayOf(run);
-			const told = await gateway.findSubscription(subscriptionId);
-			if (tenant.subscriptionId !== subscriptionId) {
-				/** Writes what is wrong with it; the one the tenant has stays. */
-				const flagged = async (issue?: string): Promise<"other" | "none"> => {
-					const before = tenant.billingIssue;
-					if (tenant.flagBilling(told.id, issue).billingIssue === before)
-						return "none";
-					await tenantsOf(run).update(tenant);
-					return "other";
-				};
+		): Promise<"changed" | "other" | "none" | "unmatched"> => {
+			if (tenant === undefined) {
+				return unmatched(run, "There is no tenant with the id it refers to.");
+			}
+			/** Writes what is wrong with it; the one the tenant has stays. */
+			const flagged = async (issue?: string): Promise<"other" | "none"> => {
+				const before = tenant.billingIssue;
+				if (tenant.flagBilling(subscriptionId, issue).billingIssue === before)
+					return "none";
+				await tenantsOf(run).update(tenant);
+				return "other";
+			};
+			const isHeld = tenant.subscriptionId === subscriptionId;
+			const told = await subscriptionIn(run, subscriptionId);
+			if (told === undefined) {
+				return isHeld
+					? unmatched(run, "The gateway does not have the subscription.")
+					: flagged();
+			}
+			if (!isHeld) {
 				// One that never was, or is no more, takes nothing from the one it has.
-				if (!isInForce(told.status)) return flagged();
-				if (tenant.isSubscribed && tenant.subscriptionId !== undefined) {
-					// The event that ended the one it has may still be on its way.
-					const held = await gateway.findSubscription(tenant.subscriptionId);
-					if (isInForce(held.status)) {
-						return flagged(
-							"is in force beside the one of the tenant: cancel one of the two at the gateway.",
-						);
-					}
+				if (!isInForce(statusOf(told))) return flagged();
+				// The event that ended the one it has may still be on its way.
+				if (
+					tenant.isSubscribed &&
+					tenant.subscriptionId !== undefined &&
+					(await givesPlan(run, tenant.subscriptionId))
+				) {
+					return flagged(
+						"is in force beside the one of the tenant: cancel one of the two at the gateway.",
+					);
 				}
 			}
 			let isChanged = keep(tenant, told, declared);
-			if (!isInForce(told.status)) {
+			if (!isInForce(statusOf(told))) {
 				// Another one that is paid takes the place of the one that ended.
 				for (const id of tenant.flaggedSubscriptions) {
-					const other = await gateway.findSubscription(id);
-					if (!isInForce(other.status)) continue;
+					const other = await subscriptionIn(run, id);
+					if (other === undefined) {
+						tenant.flagBilling(id);
+						isChanged = true;
+						continue;
+					}
+					if (!isInForce(statusOf(other))) continue;
 					isChanged = keep(tenant, other, declared) || isChanged;
 					break;
 				}
@@ -413,12 +525,13 @@ export const billingEvent = useCasePluginOf("billingEvent", {
 			dependencies: {
 				repository: target.repository,
 				payments: isService(payments) ? payments : Payments,
+				logger: Logger,
 			},
 			errors: [UseCaseEntityConflict],
 			steps: [
-				{ run: "read", fn: read, args: ["$input"], as: "found" },
+				{ run: "read", fn: read, args: ["$input"], as: "read" },
 				{
-					each: "$found",
+					each: "$read.found",
 					item: "one",
 					limit: MAX_SUBSCRIPTIONS,
 					steps: [
@@ -438,7 +551,13 @@ export const billingEvent = useCasePluginOf("billingEvent", {
 					collect: "$outcome",
 					as: "outcomes",
 				},
-				{ return: { outcomes: "$outcomes" } },
+				{
+					run: "join",
+					fn: (settled: string[], others: string[]) => [...settled, ...others],
+					args: ["$outcomes", "$read.others"],
+					as: "all",
+				},
+				{ return: { outcomes: "$all" } },
 			],
 		} as UseCaseCompilation;
 	},

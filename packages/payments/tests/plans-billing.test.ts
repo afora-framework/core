@@ -1,7 +1,17 @@
-import { expect, test } from "bun:test";
-import { inMemoryProvider, repositoryOf } from "@afora/core";
+import { expect, spyOn, test } from "bun:test";
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	memoryLogProvider,
+	repositoryOf,
+	Serial,
+} from "@afora/core";
 import { statusOf } from "@afora/core/adapters";
-import { meterUse, subscribe } from "../src/plans";
+import type { SubscriptionCheckoutRequest } from "../src/index";
+import { billingEvent, meterUse, PlanFormulas, subscribe } from "../src/plans";
 import { memoryGateway } from "../src/testing";
 import { plansApp, refusalOf, repositories } from "./plans.fixtures";
 
@@ -403,4 +413,239 @@ test("a use is counted before it is made, and not when it fails in a transaction
 	await app.run("export", { fails: false }, context);
 	expect(await used()).toBe(2);
 	expect(await status(app.run("export", { fails: false }, context))).toBe(429);
+});
+
+test("a renewal that is not paid is paid first, and then the plan changes (#658)", async () => {
+	const app = await plansApp();
+	const { id } = await app.tenantOf("one");
+	const { id: subscriptionId, event } = await app.subscribed(id, "small");
+	await app.told(event);
+	const change = () =>
+		app.run("changePlan", { plan: "pro" }, { workspaceId: id });
+	const late = app.gateway.raise("subscription.payment_failed", subscriptionId);
+	// Before the event is told as after it: the gateway says it.
+	expect(await status(change())).toBe(409);
+	await app.told(late);
+	expect(await status(change())).toBe(409);
+	expect(app.gateway.calls()).not.toContain("changeSubscription");
+	expect((await app.read(id)).currentPlan).toBe("small");
+	await app.told(app.gateway.raise("subscription.updated", subscriptionId));
+	expect(await change()).toEqual({ plan: "pro" });
+});
+
+test("when the retries of a renewal are over the plan is the free one, until it is paid (#658)", async () => {
+	const app = await plansApp();
+	const { id } = await app.tenantOf("one");
+	const { id: subscriptionId, event } = await app.subscribed(id);
+	await app.told(event);
+	const over = app.gateway.raise("subscription.updated", subscriptionId, {
+		status: "past_due",
+		retriesEnded: true,
+	});
+	expect(await app.told(over)).toEqual(["changed"]);
+	expect(await app.read(id)).toMatchObject({
+		currentPlan: "free",
+		subscriptionStatus: "unpaid",
+	});
+	await app.told(app.gateway.raise("subscription.updated", subscriptionId));
+	expect(await app.read(id)).toMatchObject({
+		currentPlan: "pro",
+		subscriptionStatus: "active",
+	});
+});
+
+/** A gateway that can be changed for another account, or made to fail, while the application runs. */
+function changeable() {
+	const state = {
+		now: memoryGateway(),
+		/** What `findSubscription` does with these ids, in place of answering. */
+		find: new Map<string, () => Promise<never>>(),
+	};
+	const gateway = new Proxy({} as ReturnType<typeof memoryGateway>, {
+		get: (_, key) => {
+			if (key === "subscriptionCheckout") {
+				// As a provider does, which knows the customers it made.
+				return async (request: SubscriptionCheckoutRequest) => {
+					const { customer, returnUrl } = request;
+					if (customer !== undefined) {
+						await state.now.customerPortal({ customer, returnUrl });
+					}
+					return state.now.subscriptionCheckout(request);
+				};
+			}
+			if (key === "findSubscription") {
+				return (id: string) =>
+					state.find.get(id)?.() ?? state.now.findSubscription(id);
+			}
+			return Reflect.get(state.now, key);
+		},
+		has: (_, key) => Reflect.has(state.now, key),
+	});
+	return { state, gateway };
+}
+
+test("a subscription the gateway does not know does not stand in the way of a new one (#658)", async () => {
+	const { state, gateway } = changeable();
+	const app = await plansApp(undefined, gateway);
+	const { id } = await app.tenantOf("one");
+	await app.told((await app.subscribed(id, "small")).event);
+	state.now = memoryGateway();
+	const { id: second, event } = await app.subscribed(id, "pro");
+	expect(await app.told(event)).toEqual(["changed"]);
+	expect(await app.read(id)).toMatchObject({
+		currentPlan: "pro",
+		subscriptionId: second,
+	});
+});
+
+test("a flagged subscription the gateway does not know does not keep a plan that ended (#658)", async () => {
+	const { state, gateway } = changeable();
+	const app = await plansApp(undefined, gateway);
+	const { id } = await app.tenantOf("one");
+	const first = await app.subscribed(id, "pro");
+	const second = await app.subscribed(id, "small");
+	await app.told(first.event);
+	await app.told(second.event);
+	const other = memoryGateway();
+	state.find.set(second.id, () => other.findSubscription(second.id) as never);
+	expect(
+		await app.told(app.gateway.raise("subscription.cancelled", first.id)),
+	).toEqual(["changed"]);
+	const tenant = await app.read(id);
+	expect(tenant.currentPlan).toBe("free");
+	expect(tenant.billingIssue).toBeUndefined();
+});
+
+test("a gateway that fails or does not answer ends no subscription (#658)", async () => {
+	const { state, gateway } = changeable();
+	const app = await plansApp(undefined, gateway);
+	const { id } = await app.tenantOf("one");
+	const first = await app.subscribed(id, "small");
+	const second = await app.subscribed(id, "pro");
+	await app.told(first.event);
+	const timer = globalThis.setTimeout;
+	const waits: unknown[] = [];
+	const timers = spyOn(globalThis, "setTimeout").mockImplementation(((
+		run: () => void,
+		delay?: number,
+	) => {
+		waits.push(delay);
+		return timer(run, delay === 10_000 ? 5 : delay);
+	}) as never);
+	try {
+		for (const answer of [
+			() => Promise.reject(new Error("the gateway is away")),
+			() => new Promise<never>(() => {}),
+		]) {
+			state.find.set(first.id, answer);
+			const calls = [
+				app.told(second.event),
+				app.run("subscribe", { plan: "pro" }, { workspaceId: id }),
+				app.run("changePlan", { plan: "pro" }, { workspaceId: id }),
+			];
+			for (const call of calls) {
+				expect(await status(call)).toBeGreaterThanOrEqual(500);
+			}
+			expect(await app.read(id)).toMatchObject({
+				currentPlan: "small",
+				subscriptionId: first.id,
+			});
+		}
+	} finally {
+		timers.mockRestore();
+	}
+	expect(waits).toContain(10_000);
+	state.find.clear();
+	// Nothing holds the row any more.
+	expect(await app.told(second.event)).toEqual(["other"]);
+});
+
+test("a tenant whose id is a number gets the plan it pays (#658)", async () => {
+	const { planned, billable } = PlanFormulas.context;
+	class Shop extends entityOf(
+		blueprintOf((ctx) => ({ name: ctx.text })),
+		{
+			name: "Shop",
+			id: Serial,
+			versioned: true,
+			formulas: [
+				planned({ plans: { free: {}, pro: { price: "price_pro" } } } as never),
+				billable({ returnUrl: "https://app.test/billing" }),
+			],
+		},
+	) {}
+	const Shops = repositoryOf({
+		entity: Shop,
+		actions: ["findById", "findBySubscriptionId", "create", "update"],
+	});
+	const gateway = memoryGateway();
+	const log = memoryLogProvider();
+	const App = applicationOf({
+		name: "shops",
+		provider: inMemoryProvider(),
+		entities: { Shop },
+		repositories: { Shops },
+		commands: {
+			Main: commandOf({
+				name: "Main",
+				transaction: true,
+				useCases: { told: billingEvent.make(Shops as never, {} as never) },
+			} as never),
+		},
+		services: { payments: () => gateway },
+		log: { providers: [log] },
+		// biome-ignore lint/suspicious/noExplicitAny: the names are those above
+	} as never) as any;
+	const told = async (reference: string) => {
+		const { id } = await gateway.subscriptionCheckout({
+			plan: "price_pro",
+			reference,
+			returnUrl: "https://app.test",
+		});
+		const events = [
+			gateway.raise("subscription.started", gateway.completeCheckout(id).id),
+		];
+		return (
+			await App.commands.Main.run(
+				"told",
+				JSON.parse(JSON.stringify({ events })),
+			)
+		).outcomes;
+	};
+	const { id } = await App.repositories.Shops.create({ name: "one" });
+	expect(id).toBe(1);
+	expect(await told("1")).toEqual(["changed"]);
+	expect((await App.repositories.Shops.findById(1)).currentPlan).toBe("pro");
+	// What names no tenant is told, without what it said.
+	for (const reference of ["shop-secret", "9"]) {
+		log.clear();
+		expect(await told(reference)).toEqual(["unmatched"]);
+		const lines = log.entries.filter(({ level }) => level === "warn");
+		expect(lines).toHaveLength(1);
+		expect(lines[0]?.event).toBe("billing-event-unmatched");
+		expect(JSON.stringify(lines)).not.toMatch(/shop-secret|sub_/);
+	}
+});
+
+test("a tenant that is not versioned is refused, since an update would write its old plan back (#658)", () => {
+	class Loose extends entityOf(
+		blueprintOf((ctx) => ({ name: ctx.text })),
+		{
+			name: "Loose",
+			formulas: [
+				PlanFormulas.context.planned({
+					plans: { free: {}, pro: { price: "price_pro" } },
+				} as never),
+				PlanFormulas.context.billable({ returnUrl: "https://app.test" }),
+			],
+		},
+	) {}
+	const Looses = repositoryOf({
+		entity: Loose,
+		provider: inMemoryProvider(),
+		actions: ["findById", "findBySubscriptionId", "update"],
+	});
+	expect(() => billingEvent.make(Looses as never, {} as never)).toThrow(
+		"versioned",
+	);
 });

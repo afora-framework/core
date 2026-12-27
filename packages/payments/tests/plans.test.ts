@@ -40,6 +40,41 @@ for (const database of databases) {
 			});
 		});
 
+		test("a rename beside the cancellation never brings the old plan back (#658)", async () => {
+			const app = await opened();
+			for (const index of many) {
+				const { id } = await app.tenantOf(`tenant-${index}`);
+				const { id: subscriptionId, event } = await app.subscribed(id);
+				await app.told(event);
+				const cancelled = app.gateway.raise(
+					"subscription.cancelled",
+					subscriptionId,
+				);
+				const [renamed, outcomes] = await Promise.all([
+					refusalOf(app.run("rename", { id, name: "new" })),
+					app.told(cancelled),
+				]);
+				// The rename is in, or was made from a row that is no more.
+				if (renamed !== undefined) expect(statusOf(renamed)).toBe(409);
+				expect(outcomes).toEqual(["changed"]);
+				expect((await app.read(id)).currentPlan).toBe("free");
+			}
+		});
+
+		test("a tenant read before an event cannot write its old plan back (#658)", async () => {
+			const app = await opened();
+			const { id } = await app.tenantOf("one");
+			const { id: subscriptionId, event } = await app.subscribed(id);
+			await app.told(event);
+			const stale = await app.read(id);
+			await app.told(
+				app.gateway.raise("subscription.cancelled", subscriptionId),
+			);
+			const error = await refusalOf(app.rows.Workspaces.update(stale));
+			expect(error?.name).toBe("RepositoryConcurrencyConflict");
+			expect((await app.read(id)).currentPlan).toBe("free");
+		});
+
 		test("invitations at once take no more than the seats, and the others get a 409 (#658)", async () => {
 			const app = await opened();
 			const { id, owner } = await app.tenantOf("one");

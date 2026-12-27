@@ -143,6 +143,11 @@ export interface Subscription {
 	 * that first payment never came.
 	 */
 	readonly status: "active" | "past_due" | "incomplete" | "cancelled";
+	/**
+	 * With `"past_due"`: the gateway tries the payment no more, and it comes
+	 * only if the customer makes it. Absent when the gateway does not say it.
+	 */
+	readonly retriesEnded?: boolean;
 	/** When the current period ends, which is when it renews. */
 	readonly currentPeriodEnd?: Date;
 	/** Whether it is to be cancelled when the current period ends. */

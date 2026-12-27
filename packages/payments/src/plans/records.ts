@@ -86,13 +86,18 @@ export const Seated = limitsTeam(
 	{ seats: (tenant) => (tenant as unknown as PlannedRecord).planSeats },
 );
 
-/** Where a subscription is, as `Subscription` of the gateway says it. */
+/** Where a subscription is: as the gateway says it, and `unpaid` once it tries a late renewal no more. */
 export const SubscriptionStatus = enumOf([
 	"active",
 	"past_due",
+	"unpaid",
 	"incomplete",
 	"cancelled",
 ] as const);
+
+/** The status a tenant keeps of `subscription`. */
+export const statusOf = ({ status, retriesEnded }: Subscription) =>
+	status === "past_due" && retriesEnded === true ? "unpaid" : status;
 
 /** Whether a subscription gives its plan: one whose renewal is late still does. */
 export const isInForce = (status: string | undefined): boolean =>
@@ -136,7 +141,7 @@ export class BillableRecord extends recordOf(
 		return this.flagBilling(subscription.id, issue)
 			.set("customerId", subscription.customer)
 			.set("subscriptionId", subscription.id)
-			.set("subscriptionStatus", subscription.status)
+			.set("subscriptionStatus", statusOf(subscription))
 			.set("currentPeriodEnd", subscription.currentPeriodEnd?.toISOString())
 			.set("cancelAtPeriodEnd", subscription.cancelAtPeriodEnd);
 	}

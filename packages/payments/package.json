@@ -329,6 +329,7 @@
 								"enum": [
 									"active",
 									"past_due",
+									"unpaid",
 									"incomplete",
 									"cancelled"
 								],
