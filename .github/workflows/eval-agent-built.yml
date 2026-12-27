@@ -33,7 +33,7 @@ on:
         type: string
         default: claude-opus-5-5,claude-sonnet-5-5
       briefs:
-        description: Versions of the brief, separated by commas (1, 2 or 3)
+        description: Versions of the brief, separated by commas (those of examples/agent-built/eval/briefs.ts)
         type: string
         default: "2,3"
       db:
@@ -54,9 +54,9 @@ on:
         type: string
         default: "60"
       context:
-        description: What an afora run gets in its prompt besides the instructions (full is the guide and the catalog, lean the guide, code the guide with execute_code as the one tool, cold only the server's own instructions and the brief with one line)
+        description: What an afora run gets in its prompt besides the instructions (full is the guide and the catalog, lean the guide, code the guide with execute_code as the one tool, cold only the server's own instructions and the brief with one line, contract those instructions and a few lines, the route table compiled)
         type: choice
-        options: [full, lean, code, cold]
+        options: [full, lean, code, cold, contract]
         default: full
       afora_version:
         description: The version of afora the runs are labelled with in eval/RESULTS.md (a release candidate measured on dev before its version bump, like 27.1.0-rc.1); empty for the version of the checkout
@@ -105,7 +105,7 @@ jobs:
               if not re.fullmatch(r"[1-9][0-9]{0,3}", os.environ[name]):
                   fail(f"{name} must be a positive integer")
           models = items("MODELS", r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-          briefs = items("BRIEFS", r"[123]")
+          briefs = items("BRIEFS", r"[1-9][0-9]?")
           dbs = items("DBS", r"memory|sqlite")
           sides = items("SIDES", r"afora|baseline")
           # one cell per model, brief and database, with the chosen sides, so

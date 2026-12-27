@@ -48,16 +48,40 @@ export const Unauthenticated = exceptionOf({
 /**
  * The caller is authenticated but may not call the operation: it lacks a
  * scope the `access` of the operation asks for (`details.reason` is
- * `"scope"`, with the missing `scopes`), or is not the owner (`"owner"`). A
- * 403.
+ * `"scope"`, with the missing `scopes`), the call names no tenant to hold it
+ * in, or a use case it runs would work in another one than the one checked
+ * (`"tenant"`), or is not the owner (`"owner"`). A 403.
  */
 export const Forbidden = exceptionOf({
 	layer: ExceptionLayers.Output,
 	name: "Forbidden",
 	message: (_details: {
-		readonly reason: "scope" | "owner";
+		readonly reason: "scope" | "owner" | "tenant";
 		readonly scopes?: readonly string[];
 	}) => "The caller may not do this.",
+});
+
+/** An idempotency key that cannot be one: empty, too long, or too short for a caller nobody authenticated. A 400. */
+export const InvalidIdempotencyKey = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "InvalidIdempotencyKey",
+	message: ({ reason }: { readonly reason: string }) => reason,
+});
+
+/** An idempotency key was sent before with another input or context. A 422. */
+export const IdempotencyKeyReused = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "IdempotencyKeyReused",
+	message:
+		"This idempotency key was sent with another input: use a new key for a new call.",
+});
+
+/** The call that holds an idempotency key has not ended. A 409: the same call can be sent again later. */
+export const IdempotencyKeyInUse = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "IdempotencyKeyInUse",
+	message:
+		"A call with this idempotency key is still running: send it again later, with the same key.",
 });
 
 /**

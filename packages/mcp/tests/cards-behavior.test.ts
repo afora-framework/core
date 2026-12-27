@@ -2,16 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { generate, specWarnings } from "@afora/codegen";
+import { generate, specWarnings, validateSpec } from "@afora/codegen";
 import { jwtOf } from "@afora/core/adapters";
-import {
-	BASE,
-	CATALOG,
-	issuesOf,
-	merge,
-	pagesWithCards,
-	ROOT,
-} from "./cards-support";
+import { CATALOG, pagesWithCards, ROOT, specOf } from "./cards-support";
 
 /**
  * What an agent does with a card: copy it, and read nothing else. Each card
@@ -70,12 +63,17 @@ type Call = (
 	path: string,
 	body?: unknown,
 	as?: string,
+	headers?: Record<string, string>,
 ) => Promise<{ status: number; body: Record<string, any> }>;
 
-const sinkOf = (commands: string[], statuses: Record<string, number> = {}) => ({
+/** An output of the sink; without `commands` it serves the derived ones, as an agent leaves it. */
+const sinkOf = (
+	commands?: string[],
+	statuses: Record<string, number> = {},
+) => ({
 	outputs: {
 		Api: {
-			commands,
+			...(commands ? { commands } : {}),
 			statuses,
 			pipe: [
 				{
@@ -96,8 +94,8 @@ async function serve(
 	files: Record<string, string> = {},
 ): Promise<Call> {
 	const name = `s${scenarios++}`;
-	const spec = over.reduce(merge, BASE) as never;
-	expect(issuesOf({}, spec)).toEqual([]);
+	const spec = specOf(over);
+	expect(validateSpec(spec, {}, CATALOG)).toEqual([]);
 	const root = join(dir, name);
 	for (const file of generate(spec, {}, CATALOG)) {
 		mkdirSync(dirname(join(root, file.path)), { recursive: true });
@@ -109,12 +107,13 @@ async function serve(
 	}
 	const { App } = await import(join(root, "src/domain/application.ts"));
 	const handler = App.outputs.Api.build();
-	return async (method, path, body, as) => {
+	return async (method, path, body, as, headers) => {
 		const response = await handler.request(path, {
 			method,
 			headers: {
 				...(body === undefined ? {} : { "content-type": "application/json" }),
 				...(as ? { authorization: `Bearer ${as}` } : {}),
+				...headers,
 			},
 			body: body === undefined ? undefined : JSON.stringify(body),
 		});
@@ -127,19 +126,14 @@ async function serve(
 	};
 }
 
-const specOf = (...over: unknown[]) => over.reduce(merge, BASE) as never;
-
 describe("a card, copied and served, does what its rule says (#465)", () => {
 	test("owner-check: the caller owns what they create; another's is a 404; anonymous is a 401 (#465)", async () => {
-		const call = await serve([
-			...frag("owner-check"),
-			sinkOf(["EventCommands"]),
-		]);
+		const call = await serve([...frag("owner-check"), sinkOf()]);
 		const t1 = await token(U1);
 		const t2 = await token(U2);
 		const made = await call(
 			"POST",
-			"/event-commands/create",
+			"/event-commands/create-event",
 			{ title: "x", capacity: 3 },
 			t1,
 		);
@@ -148,21 +142,21 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		const id = made.body.event.id;
 		expect(
 			(
-				await call("POST", "/event-commands/create", {
+				await call("POST", "/event-commands/create-event", {
 					title: "x",
 					capacity: 3,
 				})
 			).status,
 		).toBe(401);
-		expect((await call("POST", "/event-commands/get", { id }, t1)).status).toBe(
-			200,
-		);
-		expect((await call("POST", "/event-commands/get", { id }, t2)).status).toBe(
-			404,
-		);
-		expect((await call("POST", "/event-commands/get", { id })).status).toBe(
-			401,
-		);
+		expect(
+			(await call("POST", "/event-commands/get-event", { id }, t1)).status,
+		).toBe(200);
+		expect(
+			(await call("POST", "/event-commands/get-event", { id }, t2)).status,
+		).toBe(404);
+		expect(
+			(await call("POST", "/event-commands/get-event", { id })).status,
+		).toBe(401);
 	});
 
 	test("create-fixed-values: the status is the card's, not the caller's; anonymous is a 401 (#465)", async () => {
@@ -190,29 +184,31 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 	test("owner-check-in-steps: another caller's is the 404 the card maps; anonymous is a 401 (#465)", async () => {
 		const call = await serve([
 			...frag("owner-check", "owner-check-in-steps"),
-			{ commands: { EventCommands: { useCases: { own: "GetOwnedEvent" } } } },
-			{ outputs: { Api: { commands: ["EventCommands"] } } },
+			sinkOf(),
 		]);
 		const t1 = await token(U1);
 		const t2 = await token(U2);
 		const made = await call(
 			"POST",
-			"/event-commands/create",
+			"/event-commands/create-event",
 			{ title: "x", capacity: 3 },
 			t1,
 		);
 		const id = made.body.event.id;
-		expect((await call("POST", "/event-commands/own", { id }, t1)).status).toBe(
-			200,
-		);
-		expect((await call("POST", "/event-commands/own", { id }, t2)).status).toBe(
-			404,
-		);
-		expect((await call("POST", "/event-commands/own", { id })).status).toBe(
-			401,
-		);
 		expect(
-			(await call("POST", "/event-commands/own", { id: U1 }, t1)).status,
+			(await call("POST", "/event-commands/get-owned-event", { id }, t1))
+				.status,
+		).toBe(200);
+		expect(
+			(await call("POST", "/event-commands/get-owned-event", { id }, t2))
+				.status,
+		).toBe(404);
+		expect(
+			(await call("POST", "/event-commands/get-owned-event", { id })).status,
+		).toBe(401);
+		expect(
+			(await call("POST", "/event-commands/get-owned-event", { id: U1 }, t1))
+				.status,
 		).toBe(404);
 	});
 
@@ -220,18 +216,18 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		const buy = async (map: Record<string, number>) => {
 			const call = await serve([
 				...frag("owner-check", "count-guard"),
-				sinkOf(["EventCommands", "TicketCommands"], map),
+				sinkOf(undefined, map),
 			]);
 			const t1 = await token(U1);
 			const event = await call(
 				"POST",
-				"/event-commands/create",
+				"/event-commands/create-event",
 				{ title: "x", capacity: 2 },
 				t1,
 			);
 			const results = await Promise.all(
 				[1, 2, 3, 4].map((n) =>
-					call("POST", "/ticket-commands/buy", {
+					call("POST", "/ticket-commands/buy-ticket", {
 						eventId: event.body.event.id,
 						holder: `h${n}`,
 					}),
@@ -247,7 +243,7 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 	});
 
 	test("count-guard: the card needs no warning about a read then a write (#465)", () => {
-		const warnings = specWarnings(specOf(...frag("count-guard")));
+		const warnings = specWarnings(specOf([...frag("count-guard"), sinkOf()]));
 		expect(warnings.map((warning) => warning.code)).not.toContain(
 			"read_then_write_without_transaction",
 		);
@@ -271,12 +267,17 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		const call = await serve([
 			...frag("jwt-auth-on-sink"),
 			{ useCases: { ListPosts: { access: {} } } },
-			{ outputs: { Api: { commands: ["Blog"] } } },
 		]);
 		const t1 = await token(U1);
-		expect((await call("POST", "/api/blog/list", {})).status).toBe(401);
-		expect((await call("POST", "/api/blog/list", {}, "nope")).status).toBe(401);
-		expect((await call("POST", "/api/blog/list", {}, t1)).status).toBe(200);
+		expect(
+			(await call("POST", "/api/post-commands/list-posts", {})).status,
+		).toBe(401);
+		expect(
+			(await call("POST", "/api/post-commands/list-posts", {}, "nope")).status,
+		).toBe(401);
+		expect(
+			(await call("POST", "/api/post-commands/list-posts", {}, t1)).status,
+		).toBe(200);
 	});
 
 	test("register-login-token and change-password: weak is a 400, taken a 409, wrong a 401, only the owner changes it (#465)", async () => {
@@ -361,29 +362,7 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 	test("route-path-status, update-change-keys and soft-delete: each write is the caller's own (#465)", async () => {
 		const call = await serve([
 			...frag("route-path-status", "update-change-keys", "soft-delete"),
-			{
-				repositories: {
-					Posts: {
-						actions: [
-							"findById",
-							"findPage",
-							"create",
-							"update",
-							"delete",
-							"restore",
-							"exists",
-						],
-					},
-				},
-			},
-			commandOf({
-				create: "CreatePost",
-				get: "GetPost",
-				del: "DeletePost",
-				update: "UpdatePost",
-				restore: "RestorePost",
-			}),
-			sinkOf(["C"]),
+			sinkOf(),
 		]);
 		const t1 = await token(U1);
 		const t2 = await token(U2);
@@ -463,9 +442,6 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		const call = await serve([
 			...frag("unique-keys", "relations", "enum-field", "bounded-property"),
 			{
-				repositories: {
-					Posts: { actions: ["findById", "findPage", "create"] },
-				},
 				useCases: {
 					MkAuthor: { generic: "create", repository: "Authors" },
 					MkPost: {
@@ -520,11 +496,67 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		).toBe(200);
 	});
 
-	test("hono-sink-options: the route of the card, the document outside basePath (#465)", async () => {
+	test("hono-sink-options: the path of a derived command, the document outside basePath (#465, #466)", async () => {
 		const call = await serve([...frag("hono-sink-options")]);
-		expect((await call("GET", "/api/posts")).status).toBe(200);
+		const list = "/post-commands/list-posts";
+		expect((await call("POST", `/api${list}`, {})).status).toBe(200);
 		expect((await call("GET", "/openapi.json")).status).toBe(200);
-		expect((await call("POST", "/api/blog/list", {})).status).toBe(404);
+		expect((await call("POST", list, {})).status).toBe(404);
+	});
+
+	test("owner-check-in-steps and statuses-default: the status of an exception is what it answers (#466)", async () => {
+		const call = await serve([
+			...frag("statuses-default", "count-guard"),
+			sinkOf(),
+		]);
+		const body = { eventId: U1, holder: "h" };
+		expect(
+			(await call("POST", "/ticket-commands/buy-ticket", body)).status,
+		).toBe(404);
+	});
+
+	test("cursor-pagination: each page goes on from the one before, to the last (#466)", async () => {
+		const call = await serve([
+			...frag("cursor-pagination"),
+			{
+				useCases: {
+					MkPost: {
+						generic: "create",
+						repository: "Posts",
+						options: { values: { authorId: U1 } },
+					},
+				},
+			},
+			sinkOf(),
+		]);
+		for (let at = 0; at < 21; at++) {
+			const post = { title: `t${String(at).padStart(2, "0")}`, slug: `s${at}` };
+			expect((await call("POST", "/post-commands/mk-post", post)).status).toBe(
+				200,
+			);
+		}
+		const path = "/post-commands/page-posts";
+		const first = await call("POST", path, {});
+		expect(first.status).toBe(200);
+		expect(first.body.items).toHaveLength(20);
+		const last = await call("POST", path, { after: first.body.next });
+		expect(
+			last.body.items.map((post: { title: string }) => post.title),
+		).toEqual(["t20"]);
+		expect(last.body).not.toHaveProperty("next");
+	});
+
+	test("unique-keys: the step of the card reads by the unique key (#466)", async () => {
+		const call = await serve([
+			...frag("unique-keys"),
+			{ useCases: { MkAuthor: { generic: "create", repository: "Authors" } } },
+			sinkOf(),
+		]);
+		await call("POST", "/author-commands/mk-author", { handle: "ana" });
+		const path = "/author-commands/get-author-by-handle";
+		const found = await call("POST", path, { handle: "ana" });
+		expect(found.body.author.handle).toBe("ana");
+		expect((await call("POST", path, { handle: "bia" })).status).toBe(404);
 	});
 
 	test("domain-events: a create publishes one event, and an anonymous create none (#465)", async () => {
@@ -576,5 +608,47 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		// A token that says no tenant reads nothing.
 		const none = await call("POST", "/c/get", { id }, await token(U1));
 		expect(none.status).toBe(400);
+	});
+
+	test("tenant-access: the same caller writes in one tenant and only reads in another (#363)", async () => {
+		const sink = sinkOf(["C"]);
+		Object.assign(sink.outputs.Api.pipe[0]?.options as object, {
+			context: { headers: { projectId: "x-project" } },
+			auth: { jwt: { secret: { env: "JWT_SECRET" }, tenants: "projects" } },
+		});
+		const over = [
+			...frag("tenant-access"),
+			commandOf({ create: "CreateEntry", list: "ListEntries" }),
+			sink,
+		];
+		// The header names the tenant, and the access checks the caller in it.
+		expect(specWarnings(specOf(over), {}, CATALOG)).toEqual([]);
+		const call = await serve(over);
+		const ana = await token(U1, {
+			claims: {
+				projects: {
+					news: ["entries:read", "entries:write"],
+					docs: ["entries:read"],
+				},
+			},
+		});
+		const create = async (project?: string, as?: string) =>
+			(
+				await call("POST", "/c/create", { title: "Hi" }, as, {
+					...(project === undefined ? {} : { "x-project": project }),
+				})
+			).status;
+		const list = (project: string) =>
+			call("POST", "/c/list", {}, ana, { "x-project": project });
+		expect(await create("news")).toBe(401);
+		expect(await create("news", ana)).toBe(200);
+		expect(await create("docs", ana)).toBe(403);
+		expect(await create(undefined, ana)).toBe(403);
+		expect((await list("news")).body.total).toBe(1);
+		expect((await list("docs")).body.total).toBe(0);
+		expect((await list("other")).status).toBe(403);
+		// Held everywhere, the scope counts in any tenant.
+		const root = await token(U2, { scopes: ["entries:write"] });
+		expect(await create("other", root)).toBe(200);
 	});
 });

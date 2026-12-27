@@ -225,6 +225,8 @@ class ClientWriter {
 			props.push(["tags", literal(spec.tags as AnyJson)]);
 		}
 		if (spec.deprecated === true) props.push(["deprecated", "true"]);
+		if (spec.idempotent === true) props.push(["idempotent", "true"]);
+		if (spec.versioned === true) props.push(["versioned", "true"]);
 		this.declarations.push([
 			`export const ${name} = `,
 			callWithObject("contractOf", objectDoc(props, true)),

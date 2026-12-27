@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { CURRENT_HARNESS } from "../eval/harness.ts";
 import { CURRENT_CHECKS } from "../eval/invariants.ts";
+import type { Context } from "./context.ts";
 import { USAGE_FILE, type Usage, type UsageReport } from "./usage.ts";
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
@@ -121,14 +122,16 @@ export interface ScriptedRunJson {
 	readonly effort: string;
 	/** Why the model stopped (afora runs), or why no app was written (baselines). */
 	readonly stop?: string;
-	/** What an afora run was given in its prompt: the guide and the catalog (`full`), the guide (`lean`), the guide in code mode (`code`), or nothing but the server's instructions (`cold`). */
-	readonly context?: "full" | "lean" | "code" | "cold";
+	/** What an afora run was given in its prompt: the guide and the catalog (`full`), the guide (`lean`), the guide in code mode (`code`), nothing but the server's instructions (`cold`), or those and a few lines (`contract`). */
+	readonly context?: Context;
 	/** A cold run: the first tool of the server's list, the one it is to start with (eval/cold.ts). */
 	readonly entryTool?: string;
 	/** A cold run: whether it called the entry tool before any `afora_docs` call, from every tool_use of the run (scripts/loop.ts). */
 	readonly cheapPath?: boolean;
 	/** The tool inputs of the run that did not parse (harness 2). */
 	readonly unparsedInputs?: number;
+	/** Whether the run called afora_from_contract (#467); only `cold` and `contract` are offered it. */
+	readonly contractTool?: boolean;
 	/** When the making of the run started and finished, as ISO times. */
 	readonly startedAt?: string;
 	readonly finishedAt?: string;
@@ -258,6 +261,7 @@ export async function writeRunJson(
 		entryTool,
 		cheapPath,
 		unparsedInputs,
+		contractTool,
 		startedAt,
 		finishedAt,
 		codeMode,
@@ -278,6 +282,6 @@ export async function writeRunJson(
 	const commit = checkoutCommit();
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, harness: CURRENT_HARNESS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(commit ? { commit } : {}), repairs: await serverRepairs(), ...(context ? { context } : {}), ...(entryTool ? { entryTool } : {}), ...(cheapPath !== undefined ? { cheapPath } : {}), ...(unparsedInputs ? { unparsedInputs } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, harness: CURRENT_HARNESS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(commit ? { commit } : {}), repairs: await serverRepairs(), ...(context ? { context } : {}), ...(entryTool ? { entryTool } : {}), ...(cheapPath !== undefined ? { cheapPath } : {}), ...(unparsedInputs ? { unparsedInputs } : {}), ...(contractTool !== undefined ? { contractTool } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
 	);
 }

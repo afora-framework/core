@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { blueprintOf, useCaseOf } from "../../../index";
+import { blueprintOf } from "../../../index";
 import {
 	InvalidCredentials,
 	invalidStep,
+	RUNNERS,
 	sample,
 	seedUser,
-	stepsCase,
 	User,
 	UserResponse,
 	usersRepository,
@@ -17,7 +17,7 @@ const build = {
 	as: "user",
 };
 
-describe("change", () => {
+describe.each(RUNNERS)("change, on %s", (_, { useCaseOf, stepsCase }) => {
 	test("calls the change method of the key and binds the record", async () => {
 		const Case = stepsCase({
 			response: UserResponse,

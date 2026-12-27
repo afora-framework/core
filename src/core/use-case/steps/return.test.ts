@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { blueprintOf } from "../../../index";
-import { invalidStep, sample, stepsCase } from "./steps.fixtures";
+import { invalidStep, RUNNERS, sample } from "./steps.fixtures";
 
 const fn = () => 1;
 
-describe("return", () => {
+describe.each(RUNNERS)("return, on %s", (_, { stepsCase }) => {
 	test("the response is validated by the response blueprint", async () => {
 		const response = blueprintOf((ctx) => ({ n: ctx.integer }));
 		const ok = stepsCase({ response, steps: [{ return: { n: 1 } }] });

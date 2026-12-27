@@ -1,5 +1,5 @@
 /**
- * Shared TypeScript program plumbing for the API checks: the five public
+ * Shared TypeScript program plumbing for the API checks: the six public
  * entries of the built package, their exports with their JSDoc, and a
  * type-checker for many virtual modules at once (documentation examples and
  * code blocks of the docs). Uses `typescript-language-service` (TS 5.9): the
@@ -46,6 +46,12 @@ export const entryPoints: EntryPoint[] = [
 		tier: "experimental",
 		dts: join(root, "dist/experimental.d.ts"),
 		src: join(root, "src/experimental.ts"),
+	},
+	{
+		specifier: "@afora/core/steps",
+		tier: "experimental",
+		dts: join(root, "dist/steps.d.ts"),
+		src: join(root, "src/steps.ts"),
 	},
 	{
 		specifier: "@afora/core/testing",

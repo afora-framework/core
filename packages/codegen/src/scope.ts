@@ -1,4 +1,5 @@
 import { catalog } from "./catalog";
+import { type JobDecl, jobsInScope } from "./jobs";
 import { repositoryRenameFix } from "./repair";
 import { isDeclarationName, isObject } from "./spec/field";
 import {
@@ -51,6 +52,8 @@ export interface Scope {
 	readonly serviceNames: ReadonlyMap<string, unknown>;
 	/** Whether the spec has a `delivery` of its own, which generates the repository `Deliveries`. */
 	readonly delivery: boolean;
+	/** The `jobs`, its own and inherited ones (at any depth, as an application inherits them). */
+	readonly jobs: ReadonlyMap<string, JobDecl>;
 }
 
 /** Every name of `services` that `resolved` declares or inherits. */
@@ -402,6 +405,7 @@ export function scopeOf(
 		publisherKeys,
 		serviceNames,
 		delivery: spec.delivery !== undefined,
+		jobs: jobsInScope(spec, extendedRefs),
 	};
 }
 

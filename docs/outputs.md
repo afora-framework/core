@@ -42,6 +42,7 @@ const Api = outputOf({
 	name: "Api",
 	commands: [Users, Posts],
 	statuses: { UserAlreadyExists: 409 }, // optional, by exception name
+	access: { required: true }, // optional: every operation must declare an access
 	pipe: [select({ tags: ["public"] }), someSink({ basePath: "/api" })],
 });
 
@@ -53,7 +54,7 @@ Api.pipe(otherSink()); // when the last stage is a sink, its result
 
 Each operation is a frozen **`OperationDescriptor`** (version 1): `id` (`"Users.register"`), `command`, `name`, `useCase`, `description` (the use case's, else the command's), `tags` (the command's then the use case's, deduplicated), `deprecated`, `input`, `response` (an object blueprint, or a list made by `listOf` for a use case that [answers an array](use-cases.md#a-list-as-the-response)), `context` (the command's, else the use case's), `errors`, `meta` (`{}` until a transform sets it) and `invoke(input, { context })`, which is `command.run`. An operation whose use case declares a [route](use-cases.md#routes) also has `route`, that declaration, and one whose use case declares an [access](auth.md) has `access`: `invoke(input, { context, principal })` then checks the caller first and rejects with `Unauthenticated` or `Forbidden`. `operationOf(operation, patch)` returns a modified copy; only `meta` (replaced), `tags`, `description`, `deprecated` and `invoke` can be patched, anything else throws `InvalidOutputStage`.
 
-`outputOf` throws `InvalidOutputStage` (`Output` layer, `details.reason`) for an empty `name`, an entry that is neither a command made by `commandOf` nor an application, a pipe entry that is not a stage, a sink that is not last, or `statuses` that is not a map of exception names to integers between 400 and 599, and `DuplicateOperation` when two operations share an `id`. The operations are computed at declaration; `build()` throws when the pipe has no sink. The output is frozen, tagged and identified by `isOutput`. `commands` also takes an application (all its commands, the bound ones when it has a provider, in registration order) or a list mixing commands and applications: `outputOf({ name: "Api", commands: app })`. The same command twice counts once; two different commands whose operations share an `id` are a `DuplicateOperation`.
+`outputOf` throws `InvalidOutputStage` (`Output` layer, `details.reason`) for an empty `name`, an entry that is neither a command made by `commandOf` nor an application, a pipe entry that is not a stage, a sink that is not last, `statuses` that is not a map of exception names to integers between 400 and 599, or, with `access: { required: true }`, an operation whose use case declares no `access` (the reason names each; `{ public: true }` says anyone, see [Access](auth.md#refusing-an-operation-with-no-access)), and `DuplicateOperation` when two operations share an `id`. The operations are computed at declaration; `build()` throws when the pipe has no sink. The output is frozen, tagged and identified by `isOutput`. `commands` also takes an application (all its commands, the bound ones when it has a provider, in registration order) or a list mixing commands and applications: `outputOf({ name: "Api", commands: app })`. The same command twice counts once; two different commands whose operations share an `id` are a `DuplicateOperation`.
 
 To register an output in an application, use `outputs: { Api }` (see [Applications](applications.md)).
 
@@ -130,6 +131,8 @@ Docs.build(); // { openapi: "3.1.0", info, paths, components: { schemas, securit
 - **Path parameters.** A `{name}` segment of a `path` (`/posts/{slug}`; a whole segment, a letter or `_` first) is the input key `name`, which must be a scalar property of the input, else the build throws `InvalidOutputStage`. It is a required `in: path` parameter and is left out of the body or the query. The keys a use case route reads from the query, a header or a cookie are `in: query`, `in: header` (named by the header) and `in: cookie` (named by the cookie) parameters, required when the input requires the key, and are left out of the body too; a sink path may not take one of them as a parameter. Paths with `:` or `*` (Hono or Express patterns) are rejected when the stage is made, and `basePath` takes no parameters.
 - **Shared options.** `basePath`, `route`, `responses`, `requestId` and `security` are the `RouteOptions`, which the sinks that serve HTTP, such as `hono`, take too, so the served routes and the document agree. For those sinks, `@afora/core/adapters` has `ROUTE_OPTION_KEYS` (the keys), `operationRoutes(operations, options, source?)` (the routes: a `Map` of id to `{ method, path, parameters, status, statuses, headers, body, query, requestHeaders, cookies }`, the path with its `{name}` segments, `body` telling whether the remaining input is a JSON body, and the last three the input keys the use case route reads from the query, headers and cookies), `routeOptionsIssue(options, where)` (validates the options) and `requestIdHeaderOf(options)` (names the request id header).
 - **Serving HTTP.** A sink for a server does not parse requests itself: `compileRoutes(operations, options, context, { source, authenticator? })` (from `@afora/core/adapters`) gives the route table of the output, made once, and the sink only routes each `{ method, path }` of `table.routes` to `handle(request)` and sends the `{ status, headers, cookies, body }` it resolves to (`body` is serialized, sensitive values masked). `request` is `{ param, query, header, text, form?, bytes?, variable?, native? }` over the request of the server (`form` gives the `FormData` of a multipart body, see Uploads below; `bytes` the body byte for byte as it was received, which a route of `webhooks` reads in place of `text`, see [Webhooks](#webhooks)). A body is read only as JSON: the request's `content-type` must be `application/json` or an `application/*+json` type (`application/merge-patch+json`; parameters such as `charset` allowed). Any other type, or a body with no `content-type`, is a 415 `UnsupportedMediaType` problem and the operation does not run, so what a browser form sends (`text/plain`, `application/x-www-form-urlencoded`, `multipart/form-data` to a route without a file) never reaches an operation; an empty body with no `content-type` is `{}`, as an empty JSON body is. A query key named like a member of `Object.prototype` (`constructor`, `toString`) is read as any other key the input does not declare: a 400. The table also has `docs` (the route of the document), `contracts` (the route of the contracts, see below), `notFound()` and `failure(error)`, and the options it takes are the `HttpOptions`: the `RouteOptions` plus `docs`, `contracts`, `debug`, `maxParts`, `context`, `auth` and `webhooks` (`HTTP_OPTION_KEYS`, `httpOptionsIssue`). `auth: { jwt: { secret: { env }, issuer?, audience?, algorithm?, header?, cookie? } }` (experimental, see [Tokens and sessions](auth.md#tokens-and-sessions)) is an authenticator as JSON, for a stage that lives in an `afora.json`. The factory of `sinkOf` takes a second argument, the hooks, for what JSON cannot hold (an authenticator, middlewares); `build` gets it, and the description of the stage says `hooks: true` (when one of them is defined) without saying what they are, so extraction to an `afora.json` asks for an import of the stage instead of dropping them (see [Routes and access](afora-json.md#routes-and-access)). [`@afora/hono`](../packages/hono/README.md), `@afora/fastify`, `@afora/express` and `@afora/elysia` are built this way and pass `httpProviderContract` (from `@afora/core/testing`), the cases every such sink must pass: see [HTTP providers](providers.md).
+- **Repeated calls.** An operation declared `idempotent` takes the header `Idempotency-Key`: the same call sent again gets the first answer, with its status, and does not run ([Idempotency](idempotency.md)). The document lists the header and the `409` and `422` answers.
+- **Versions.** A standard `update`, `delete` or `restore` of a versioned entity takes `If-Match`, and an answer that is one versioned entity has its version as `ETag`. Another version stored is a `409` whose `current` is the entity as stored now ([The version a change expects](std-use-cases.md#the-version-a-change-expects)).
 - **Uploads.** An input with a file (`ctx.file`, or [`ctx.fileOf({ types, maxBytes })`](std-properties.md#files); any field whose schema is `format: "binary"`, a list of files included) is read from a `multipart/form-data` body when the request sends one: `request.form()` gives the `FormData` (every adapter has it; a server whose request has no `form` answers 415 `UnsupportedMediaType`, a body that is not valid multipart, or has no boundary, a 400 `InvalidRequestBody`, and an `Exception` that `form()` throws, such as Express's `MultipartBodyAlreadyRead` when another parser read the body first, its status, 500 by default). A multipart body sent to a route whose input has no file is a 415 `UnsupportedMediaType`, as any body that is not JSON. A file part is the `File` itself, never copied; a text part is coerced to the number or boolean the field takes, as a query string is; a field that is an object (a blueprint, a record, a variant, `json`) takes its part as JSON text (text that is not JSON is kept for the blueprint to reject); the parts of a repeated key are the items of a list field (one part is a list of one; a list of objects may also be one JSON text). The parts are walked once, at most `maxParts` of them (an option of every HTTP sink, 1000 by default; more is a 413 `TooManyParts` problem); of the keys that are not declared, only the first is kept (its first part), for the blueprint to reject, and the others are dropped unread. A file declared as a PNG, JPEG, GIF, WebP or AVIF must start with the bytes of that format (its first 32 bytes are read): one that does not is a 400 `InvalidFileContent` problem with an issue at its key, so a script or an SVG renamed `.png` is refused even where the property takes the type it claims. Other types are only what the client declares. The path, the route query, headers and cookies are then placed over it as over a JSON body, so a key read from a header is never taken from a part. The same route still takes a JSON body for its other keys, and the missing file is then a 400 issue at its key. Only a `post`, `put` or `patch` (or a `delete` with `body: true`) can take a file, at the top level of its input: on a `get` or a `delete` without a body, or as a path, query, header or cookie key, it throws `InvalidOutputStage`. The type and the size are checked by the property once the body is read (an issue at the key: a 400): the size of the body itself is for the server or the proxy to limit (Fastify's `bodyLimit`, 1 MiB by default; a `limit` in front of Express or Hono).
 - **WebSocket.** The `websocket` sink of [`@afora/ws`](../packages/ws/README.md) serves the operations over JSON messages on any runtime, with topic subscriptions fed by [`publishEvents`](commands.md#event-policies). `coerceTextValues(blueprint, texts)` (from `@afora/core/adapters`) converts text (a query string, headers, session values) to the numbers and booleans a blueprint takes, for sinks that read text.
 - **Webhooks.** Every HTTP sink (`hono`, `fastify`, `express`, `elysia`) verifies the signature of incoming webhooks (Stripe, GitHub, Standard Webhooks, plain HMAC-SHA256) before an operation runs, with the `webhooks` option of the `HttpOptions`: see [Webhooks](#webhooks) below.
@@ -139,50 +142,32 @@ Docs.build(); // { openapi: "3.1.0", info, paths, components: { schemas, securit
 - **Security.** `security: { schemes, operations?, default? }` documents how operations authenticate: `schemes` are `components.securitySchemes` (`http`, `apiKey`, `oauth2`, `openIdConnect` or `mutualTLS`, as OpenAPI writes them), `default: { scheme, scopes? }` is the document `security`, and `operations: { [operationId]: { scheme, scopes? } | false }` the `security` of each operation (`false` is `security: []`, a public operation under a `default`). A requirement naming an unknown scheme is rejected when the stage is made. On its own it is documentation: what is enforced is the [access](auth.md) each use case declares, and an operation with one gets its `security` from that declaration (the `default` scheme, else the only one, with the declared scopes; `security: []` for `{ public: true }` under a `default`), plus a `401` response, and a `403` with scopes or an owner. `false` in `operations` for an operation with an access throws `InvalidOutputStage`.
 - **Models.** Records and entities reachable from inputs and responses are `components.schemas` named by class name and referenced with `$ref` (see [OpenAPI](openapi.md)). Two different classes with one name, an anonymous class or a class named `Problem` throw `InvalidOutputStage`.
 
-<!-- card: statuses-default | keywords: status, statuses, http status, error status, 404, 409, 422, exception, problem, not found, conflict, sold out, map, error, hono | names: Api=output, Blog=command, EventNotFound=exception, EventSoldOut=exception -->
-An exception a use case lists in `errors` answers 422 unless its own `status` or `statuses` maps it. Already: 400 invalid input, 401 credentials, 403 `Forbidden`, 404 not found, 409 conflicts and unique violations.
+<!-- card: statuses-default | keywords: status, statuses, http status, error status, 404, 409, 422, exception, problem, not found, conflict, sold out, map, error, hono | names: EventNotFound=exception, EventSoldOut=exception -->
+An exception a use case lists in `errors` answers its own `status`, or 422 without one. Those of afora have theirs: 400 invalid input, 401 credentials, 403 `Forbidden`, 404 not found, 409 conflicts and unique violations.
 
 ```json afora:partial
 {
-	"outputs": {
-		"Api": {
-			"commands": [
-				"Blog"
-			],
-			"statuses": {
-				"EventNotFound": 404,
-				"EventSoldOut": 409
-			},
-			"pipe": [
-				{
-					"sink": "hono",
-					"options": {
-						"auth": {
-							"jwt": {
-								"secret": {
-									"env": "JWT_SECRET"
-								}
-							}
-						}
-					}
-				}
-			]
+	"exceptions": {
+		"EventNotFound": {
+			"layer": "use-case",
+			"status": 404
+		},
+		"EventSoldOut": {
+			"layer": "use-case",
+			"status": 409
 		}
 	}
 }
 ```
 <!-- /card -->
 
-<!-- card: hono-sink-options | keywords: hono, sink, basePath, route, docs, openapi, path, method, status 201, routes, http, api, serve | names: Api=output, Blog=command -->
-The `hono` sink serves `POST {basePath}/{command}/{operation}` in kebab-case (`/blog/list`) unless the use case or `route` (by `Command.operation`) says otherwise. `docs.path` serves OpenAPI, outside `basePath`.
+<!-- card: hono-sink-options | keywords: hono, sink, basePath, route, docs, openapi, path, method, status 201, routes, http, api, serve | names: Api=output -->
+The `hono` sink serves `POST {basePath}/{command}/{operation}` in kebab-case (`/post-commands/list-posts` for a derived command) unless the use case has a `route`. `docs.path` serves OpenAPI, outside `basePath`.
 
 ```json afora:partial
 {
 	"outputs": {
 		"Api": {
-			"commands": [
-				"Blog"
-			],
 			"pipe": [
 				{
 					"sink": "hono",
@@ -195,16 +180,10 @@ The `hono` sink serves `POST {basePath}/{command}/{operation}` in kebab-case (`/
 								}
 							}
 						},
-						"route": {
-							"Blog.list": {
-								"method": "get",
-								"path": "/posts"
-							}
-						},
 						"docs": {
 							"path": "/openapi.json",
 							"info": {
-								"title": "Blog",
+								"title": "Blog API",
 								"version": "1.0.0"
 							}
 						}
@@ -267,7 +246,7 @@ The same object works under `hono(...)`, `express(...)` and `elysia(...)`, and a
 - **Signatures** are HMAC-SHA256 checked with Web Crypto (`crypto.subtle.verify`, which compares in constant time), so it runs on Bun, Node and Workers. Stripe's and standard-webhooks' headers may carry several signatures; any one that matches passes.
 - **Order.** The raw body is read and the secret looked up (`WebhookSecretMissing`), then the signature is checked (`InvalidWebhookSignature`), then `unknownKeys: "strip"` drops the undeclared keys of the signed text when it is JSON. Only then does the route run as any other: the authenticator, for an operation with an `access` (401 or 403), then the `content-type` (anything but JSON is the usual 415), then the JSON parse (invalid JSON is the usual 400 `InvalidRequestBody`), then the context from headers, then the operation, which validates its input. Other routes are not affected.
 - **Inputs come only from the signed body.** The signature covers the body and nothing else, so every input key of a webhook is read from it: a webhook operation whose route reads an input key from the path (`{name}`), the query, a header or a cookie throws `InvalidOutputStage` when the app is built. The context is not signed either: a header mapped with `context.headers` is only as trusted as the scheme makes it, and the only one a scheme signs is `webhook-id` with `"standard-webhooks"`.
-- **Idempotency.** Verification keeps no state, so a request sent twice (a retry) runs twice: replay protection is the timestamp `tolerance`. Dedupe on a signed value only: the event id in the body (Stripe's `id`), or with `"standard-webhooks"` the `webhook-id` header mapped into the context (`context: { headers: { delivery: "webhook-id" } }`), and let the operation ignore one it has already handled. GitHub's `X-GitHub-Delivery` header is not signed, and `"github"` and `"hmac-sha256"` sign no timestamp, so with those schemes dedupe on what the body holds.
+- **Idempotency.** This is about what a webhook sends; for the header `Idempotency-Key` of your own clients, see [Idempotency](idempotency.md). Verification keeps no state, so a request sent twice (a retry) runs twice: replay protection is the timestamp `tolerance`. Dedupe on a signed value only: the event id in the body (Stripe's `id`), or with `"standard-webhooks"` the `webhook-id` header mapped into the context (`context: { headers: { delivery: "webhook-id" } }`), and let the operation ignore one it has already handled. GitHub's `X-GitHub-Delivery` header is not signed, and `"github"` and `"hmac-sha256"` sign no timestamp, so with those schemes dedupe on what the body holds.
 - **Routes.** A webhook operation needs a body: one routed with `get`, or with `delete` without `body: true`, or an id that is not an operation of the output, throws `InvalidOutputStage` when the app is built.
 - **OpenAPI.** The document at `docs.path` lists the signature headers of each webhook route as required parameters, adds its `401` response and marks it with `x-afora-webhook: { scheme }`.
 

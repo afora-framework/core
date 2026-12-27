@@ -88,6 +88,7 @@ describe("the server", () => {
 			"afora_diagram",
 			"afora_docs",
 			"afora_extract",
+			"afora_from_contract",
 			"afora_generate",
 			"afora_project",
 			"afora_schema",
@@ -102,16 +103,14 @@ describe("the server", () => {
 			expect(tool.inputSchema.type).toBe("object");
 		}
 		const upsert = tools.find((tool) => tool.name === "afora_spec_upsert");
-		expect(upsert?.inputSchema.required).toEqual([
-			"kind",
-			"name",
-			"declaration",
-		]);
+		// `kind`, `name` and `declaration`, or a `draft` (#467): the tool says which is missing.
+		expect(upsert?.inputSchema).not.toHaveProperty("required");
 		// The JSON Schema of a declaration is served by afora_schema, not inlined
 		// in the input schema that goes with every request.
 		expect(JSON.stringify(upsert?.inputSchema)).not.toContain("$defs");
 		const { data: entity } = await client.call("afora_schema", {
 			kind: "entity",
+			full: true,
 		});
 		expect(JSON.stringify(entity)).toContain("#/$defs/Field");
 		expect(entity.$defs).toHaveProperty("Field");
@@ -204,7 +203,7 @@ describe("catalog -> upsert -> validate -> generate", () => {
 	test("builds a blog in a project, type-checks it and reports no diagnostics", async () => {
 		const { dir, client } = await setup();
 
-		const catalog = await client.call("afora_catalog");
+		const catalog = await client.call("afora_catalog", { section: "all" });
 		expect(
 			catalog.data.properties.map((p: { name: string }) => p.name),
 		).toContain("slug");
@@ -339,9 +338,10 @@ describe("catalog -> upsert -> validate -> generate", () => {
 		expect(tools.some((tool) => tool.name === "afora_schema")).toBe(true);
 		const { data: field } = await client.call("afora_schema", {
 			kind: "entity",
+			full: true,
 		});
 		expect(JSON.stringify(field)).toContain('"variant"');
-		// The short guide indexes the fields; the full reference is a page of afora_docs.
+		// The short guide names the section on the fields, of a page of afora_docs.
 		const guide = await client.call("afora_docs", { name: "agent-guide" });
 		expect(guide.data.text).toContain('{ "variant": { "key": "type"');
 
@@ -720,7 +720,7 @@ export const memoryProvider = (options: { label?: string } = {}) =>
 
 	test("the catalog lists the providers; authoring, generating and extracting use them", async () => {
 		const { dir, client } = await withItem();
-		const catalog = await client.call("afora_catalog");
+		const catalog = await client.call("afora_catalog", { section: "all" });
 		expect(catalog.data.providers.map((p: { name: string }) => p.name)).toEqual(
 			["inMemory", "memory"],
 		);
@@ -1004,13 +1004,13 @@ export class Greet extends GreetBase {
 
 	test("the catalog and the guide teach them", async () => {
 		const { client } = await setup();
-		const catalog = await client.call("afora_catalog");
+		const catalog = await client.call("afora_catalog", { section: "all" });
 		expect(catalog.data.exceptionLayers).toContain("use-case");
 		expect(catalog.data.coreExceptions).toContain("RepositoryUniqueViolation");
 		const guide = (
 			await client.client.readResource({ uri: "afora://spec/guide" })
 		).contents[0] as { text: string };
-		expect(guide.text).toContain("Exceptions and use cases");
+		expect(guide.text).toContain("statuses of the exceptions");
 		expect(guide.text).not.toContain("not supported yet");
 	});
 
@@ -1195,7 +1195,7 @@ export const label = transformOf({
 
 	test("the catalog lists the stages, built in and supplied", async () => {
 		const { client } = await withStages();
-		const catalog = await client.call("afora_catalog");
+		const catalog = await client.call("afora_catalog", { section: "all" });
 		expect(catalog.data.stages.map((s: { name: string }) => s.name)).toEqual([
 			"openapi",
 			"select",
@@ -1204,7 +1204,9 @@ export const label = transformOf({
 		const guide = (
 			await client.client.readResource({ uri: "afora://spec/guide" })
 		).contents[0] as { text: string };
-		expect(guide.text).toContain("Commands and outputs");
+		expect(guide.text).toContain(
+			"`commands`, and the list of them in an output",
+		);
 	});
 
 	test("authors, generates, builds the document and extracts them", async () => {

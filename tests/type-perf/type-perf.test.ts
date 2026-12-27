@@ -58,11 +58,16 @@ const CEILING: Record<string, number> = {
 	"named providers": 53_900, // from 53_300 (#215)
 	// Raised from 99_000 with the `session` record plugin (#215), 99_087
 	// measured: 0.5% under the target, so the next member of the Std context
-	// has to be paid for elsewhere.
-	"standard use cases": 99_500,
+	// has to be paid for elsewhere. Raised from 99_500 with the optional
+	// `version` of `update`, `delete` and `restore` (#371 If-Match): 99_893
+	// measured, 0.1% under the target.
+	"standard use cases": 99_900,
 	// The overrides that reach nested dependencies (#175) and `app.with` (#176),
 	// measured on 2026-12-09, plus 1%.
-	"use case replace": 47_900,
+	// Raised from 47_900 with jobs as dependencies (#486): the job branch of
+	// `DependencyOf` costs about 2,100 (no cheaper form found). 49_525
+	// measured, plus 1%.
+	"use case replace": 50_000,
 	"application with": 60_100,
 	// `clientOf` (#306), measured on 2026-12-09, plus 1%.
 	"client of contracts": 47_400,

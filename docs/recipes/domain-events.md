@@ -50,10 +50,11 @@ export const appWith = (bus: {
 
 An entity queues events (`onCreate` here, queued only when the order is built, not when it is loaded). Nothing runs them by itself: a command decides. `publishEvents` runs after the call succeeded and committed, and sends `{ name, command, operation, entity }` to the topic, where `entity` is the entity as JSON, so sensitive values are masked. The publisher is any object with `publish(topic, event)`, registered by key in `applicationOf({ publishers })`; the command names it.
 
-In a test, give `memoryPublisher()` of `@afora/core/testing` as the publisher and read its `published` list. If a publish fails, the call has already committed, so by default the failure is logged (`event-publish-failed`) and the next event goes on; `onPublishError: "throw"` makes it a `CommandEventFailed`. To keep the event until it is published, store it with the order: [Events that survive a crash](outbox.md).
+In a test, give `memoryPublisher()` of `@afora/core/testing` as the publisher and read its `published` list. If a publish fails, the call has already committed, so by default the failure is logged (`event-publish-failed`) and the next event goes on; `onPublishError: "throw"` makes it a `CommandEventFailed`. To keep the event until it is published, store it with the order: [Events that survive a crash](outbox.md). To run an operation of the same application instead, declare a [subscription](../subscriptions.md).
 
 <!-- card: domain-events | keywords: event, events, domain event, onCreate, onUpdate, publish, publisher, emit, handler, after commit, notify, topic, publishEvents | names: Post=entity, Posts=repository, CreatePost=useCase, Blog=command -->
 An entity queues events on `onCreate`, `onUpdate` or `onDelete`; by default the command runs each one's own handler after the commit. `publishEvents` sends them to a `publisher` instead.
+An output that lists `commands` serves only those and derives none: put every other use case it serves in a command it lists too.
 
 ```json afora:partial
 {

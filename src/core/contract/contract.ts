@@ -6,9 +6,13 @@ import type {
 } from "../blueprint/types/blueprint.interface";
 import { isDeclaredException } from "../exception/exception";
 import { Kind } from "../symbols/kind";
+import { idempotentSettingOf } from "../use-case/idempotent";
 import type { AnyUseCaseResponse, UseCaseOutput } from "../use-case/response";
 import { routeDeclarationOf } from "../use-case/route";
-import type { RouteSettings } from "../use-case/types/route.interface";
+import type {
+	RouteDeclaration,
+	RouteSettings,
+} from "../use-case/types/route.interface";
 import { InvalidContractDeclaration } from "./exceptions";
 import type {
 	AnyContract,
@@ -115,6 +119,23 @@ export function contractOf<
 		);
 		route = typeof declared === "string" ? invalid(declared) : declared;
 	}
+	const idempotent = idempotentSettingOf(
+		settings.idempotent,
+		route as RouteDeclaration | undefined,
+	);
+	if (typeof idempotent === "string") invalid(idempotent);
+	const { versioned = false } = settings;
+	if (typeof versioned !== "boolean") {
+		invalid("Expected versioned to be a boolean.");
+	}
+	if (
+		versioned &&
+		!Object.hasOwn((blueprint as AnyBlueprint).properties, "version")
+	) {
+		invalid(
+			"A versioned contract takes the version it expects: its input needs the key version.",
+		);
+	}
 	const contract = {
 		name,
 		blueprint,
@@ -123,6 +144,8 @@ export function contractOf<
 		description,
 		tags: Object.freeze([...tags]),
 		deprecated,
+		idempotent,
+		versioned,
 		errors: Object.freeze([...errors]),
 	};
 	// Not enumerable: a copy (`{ ...contract }`) is the inline settings of
@@ -145,6 +168,8 @@ const SETTINGS = [
 	"description",
 	"tags",
 	"deprecated",
+	"idempotent",
+	"versioned",
 	"errors",
 ];
 

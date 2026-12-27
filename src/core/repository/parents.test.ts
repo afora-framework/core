@@ -259,6 +259,37 @@ describe("parents", () => {
 		expect(await Modules.count()).toBe(1);
 	});
 
+	test("a delete at a version compares it before any child is deleted (#371)", async () => {
+		class Book extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{ name: "Book", versioned: true, change: ["title"] },
+		) {}
+		const Books = repositoryOf({
+			entity: Book,
+			actions: ["create", "findById", "update", "delete"],
+		});
+		const Chapters = repositoryOf({
+			entity: Module,
+			actions: ["create", "count"],
+			parents: { courseId: { repository: Books, onDelete: "cascade" } },
+		});
+		const app = applicationOf({
+			name: "books",
+			entities: { Book, Module },
+			repositories: { Books, Chapters },
+		});
+		const book = await app.repositories.Books.create({ title: "a" });
+		await app.repositories.Chapters.create({ courseId: book.id, title: "c" });
+		const stale = (await app.repositories.Books.findById(book.id)) as Book;
+		const fresh = (await app.repositories.Books.findById(book.id)) as Book;
+		fresh.change.title("b");
+		await app.repositories.Books.update(fresh);
+		await expect(
+			app.repositories.Books.delete(stale, { version: stale.version }),
+		).rejects.toMatchObject({ name: "RepositoryConcurrencyConflict" });
+		expect(await app.repositories.Chapters.count()).toBe(1);
+	});
+
 	test("a registered child needs its parent registered", () => {
 		const Courses = repositoryOf({ entity: Course, actions: ["delete"] });
 		const Modules = repositoryOf({

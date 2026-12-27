@@ -1,3 +1,4 @@
+import { sensitiveKeysOf } from "../record/mask";
 import { hasPlugin, isVersion } from "../record/plugin";
 import { isRepository } from "../repository/repository";
 import { inspectRepository } from "../repository/state";
@@ -87,6 +88,20 @@ export function keepWrites<Made extends object>(made: Made): Made {
 
 /** Whether a command runs `UseCase` outside of its transaction. @internal */
 export const keepsWrites = (UseCase: object): boolean => keeping.has(UseCase);
+
+/**
+ * Whether `UseCase` takes the version of the entity it expects: a standard
+ * use case that changes a versioned entity, not a class that extends it with
+ * an input of its own.
+ */
+export function isVersionedUseCase(UseCase: {
+	readonly blueprint: { readonly properties: object };
+}): boolean {
+	return (
+		useCaseOriginOf(UseCase)?.versioned === true &&
+		Object.hasOwn(UseCase.blueprint.properties, "version")
+	);
+}
 
 /**
  * A use case that is made for a repository. `settings.compile` gets what is
@@ -195,7 +210,19 @@ export function useCasePluginOf<
 			});
 		}
 		const compiled = compile(target, options);
-		const { index, ...settings } = compiled;
+		const { index, versioned, ...settings } = compiled;
+		if (settings.idempotent === true) {
+			// Fields of the entity, taken one by one: the blueprint of the input
+			// does not say which the entity declares sensitive.
+			const secret = sensitiveKeysOf(target.entity.blueprint).find((key) =>
+				Object.hasOwn(settings.blueprint.properties, key),
+			);
+			if (secret !== undefined) {
+				target.unavailable(
+					`idempotent stores a digest of the input, and "${secret}" is sensitive`,
+				);
+			}
+		}
 		// The repositories with a scope take its value from the context.
 		const context = withScopeContext(
 			settings.context,
@@ -211,6 +238,7 @@ export function useCasePluginOf<
 				repository: repository as AnyRepository,
 				options,
 				...(index === undefined ? {} : { index }),
+				...(versioned === true ? { versioned } : {}),
 			}),
 		});
 		if (keeping.has(compiled)) keeping.add(UseCase);

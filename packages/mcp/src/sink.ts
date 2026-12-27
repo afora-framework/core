@@ -228,7 +228,7 @@ function accessNote(operation: OperationDescriptor): string | undefined {
 	if (!access || access.public === true) return undefined;
 	const scopes = access.scopes ?? [];
 	return scopes.length > 0
-		? `Requires an authenticated caller with the scopes: ${scopes.join(", ")}.`
+		? `Requires an authenticated caller with the scopes: ${scopes.join(", ")}${access.tenant === undefined ? "" : `, held everywhere or in the tenant of the context key "${access.tenant.context}"`}.`
 		: "Requires an authenticated caller.";
 }
 
@@ -629,10 +629,11 @@ export const mcpTools = sinkOf<McpTools, McpToolsOptions, McpToolsHooks>({
 	build: (operations, options, { output }, hooks) => {
 		let authenticator = hooks?.authenticator;
 		if (!authenticator && options.auth) {
-			const { header, cookie, ...jwt } = options.auth.jwt;
+			const { header, cookie, tenants, ...jwt } = options.auth.jwt;
 			authenticator = jwtOf(jwt).authenticator({
 				...(header === undefined ? {} : { header }),
 				...(cookie === undefined ? {} : { cookie }),
+				...(tenants === undefined ? {} : { tenants }),
 			});
 		}
 		const requiredScopes = options.requiredScopes ?? [];

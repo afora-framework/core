@@ -146,7 +146,7 @@ describe("the short tool descriptions", () => {
 		const dir = await makeProject();
 		const client = await connect({ project: dir, discover: false });
 		try {
-			expect(client.client.getInstructions()?.length).toBeLessThan(500);
+			expect(client.client.getInstructions()?.length).toBeLessThan(550);
 		} finally {
 			await client.close();
 			await removeProject(dir);

@@ -6,20 +6,13 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
-import type { BriefVersion } from "../eval/invariants.ts";
+import { type BriefVersion, briefEntry } from "../eval/briefs.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 
 export type Db = "memory" | "sqlite";
 export const DBS: readonly Db[] = ["memory", "sqlite"];
 export const isDb = (value: unknown): value is Db => DBS.includes(value as Db);
-
-/** The file of each version of the brief. */
-export const BRIEF_FILES: Readonly<Record<BriefVersion, string>> = {
-	1: "BRIEF.v1.md",
-	2: "BRIEF.md",
-	3: "BRIEF.v3.md",
-};
 
 /** The sentence of every brief that says where the data is kept. */
 export const MEMORY_SENTENCE = "Data is kept in memory; there is no database.";
@@ -31,12 +24,11 @@ export async function briefText(
 	version: BriefVersion,
 	db: Db = "memory",
 ): Promise<string> {
-	const text = await readFile(join(ROOT, BRIEF_FILES[version]), "utf8");
+	const { file } = briefEntry(version);
+	const text = await readFile(join(ROOT, file), "utf8");
 	if (db === "memory") return text;
 	if (!text.includes(MEMORY_SENTENCE)) {
-		throw new Error(
-			`${BRIEF_FILES[version]} has no "${MEMORY_SENTENCE}" sentence to replace.`,
-		);
+		throw new Error(`${file} has no "${MEMORY_SENTENCE}" sentence to replace.`);
 	}
 	return text.replace(MEMORY_SENTENCE, SQLITE_SENTENCE);
 }

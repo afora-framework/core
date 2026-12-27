@@ -222,6 +222,8 @@ function matches(pattern: string, topic: string): boolean {
  * - An operation with an `access` checks the caller before it runs (a 401
  *   or 403 problem): the `principal` the session was opened with, else the
  *   `authenticator` hook; with neither it always answers 401.
+ * - `idempotencyKey`, beside `op`, is the key of a call to an `idempotent`
+ *   operation: a repeat gets the stored answer. A 400 for any other one.
  * - The context comes from the values of the session through the `context`
  *   option; richer rules, such as authentication, are a `transform` stage.
  * - In a session with a hub, `{ id?, subscribe: topic }` subscribes the
@@ -292,7 +294,22 @@ export const websocket = sinkOf<
 					},
 				};
 			}
-			const options_: { context?: unknown; principal?: Principal | null } = {};
+			const { idempotencyKey } = request;
+			if (idempotencyKey !== undefined && operation.idempotent !== true) {
+				const reason = `"${request.op}" takes no "idempotencyKey": it is not idempotent.`;
+				return {
+					id,
+					problem: problem(
+						new InvalidWsMessage({ source: "websocket", details: { reason } }),
+						400,
+					),
+				};
+			}
+			const options_: {
+				context?: unknown;
+				principal?: Principal | null;
+				idempotencyKey?: string;
+			} = idempotencyKey === undefined ? {} : { idempotencyKey };
 			if (operation.context) {
 				const raw: Record<string, string | undefined> = {};
 				for (const key of Object.keys(operation.context.properties)) {

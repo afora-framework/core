@@ -62,11 +62,14 @@ export interface Jwt {
 	 * An authenticator that reads the token from the `authorization` header
 	 * (`Bearer <token>`; another header with `header`) and, with `cookie`,
 	 * from that cookie when the header is absent. No token is an anonymous
-	 * caller; one that does not verify is refused.
+	 * caller; one that does not verify is refused. With `tenants`, that claim
+	 * gives the `tenants` of the caller, `{ "<tenant>": [scopes] }`; a token
+	 * whose claim has another shape is refused, and one without it gives none.
 	 */
 	authenticator(options?: {
 		readonly header?: string;
 		readonly cookie?: string;
+		readonly tenants?: string;
 	}): Authenticator;
 }
 

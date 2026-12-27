@@ -122,6 +122,7 @@ describe("catalog", () => {
 			["absent", false],
 			["true", false],
 			["false", false],
+			["holds", false],
 			["equals", true],
 			["notEquals", true],
 			["lessThan", true],

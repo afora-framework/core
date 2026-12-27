@@ -26,7 +26,10 @@ export async function makeProject(
 			skipLibCheck: true,
 			verbatimModuleSyntax: true,
 			types: [],
-			paths: { "@afora/core": [join(ROOT, "src/index.ts")] },
+			paths: {
+				"@afora/core": [join(ROOT, "src/index.ts")],
+				"@afora/core/experimental": [join(ROOT, "src/experimental.ts")],
+			},
 		},
 		include: ["src"],
 	};

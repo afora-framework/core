@@ -488,6 +488,18 @@ export type StepSpec =
 			readonly as?: string;
 	  }
 	| {
+			/** A key of `jobs`. */
+			readonly enqueue: string;
+			readonly input: StepValueSpec;
+			/** A duration, `{ "minutes": 5 }`. Not with `at`. */
+			readonly delay?: StepValueSpec;
+			/** A date with its offset. Not with `delay`. */
+			readonly at?: StepValueSpec;
+			/** Not stored again while a job of the same key is. */
+			readonly key?: StepValueSpec;
+			readonly as?: string;
+	  }
+	| {
 			readonly run: string;
 			/** The function, imported as it is. */
 			readonly fn: ImportRef;
@@ -528,6 +540,8 @@ export type AccessSpec =
 			readonly scopes?: readonly string[];
 			readonly owner?: { readonly input: string; readonly claim?: string };
 			readonly context?: Readonly<Record<string, string>>;
+			/** The scopes are those the caller holds in the tenant this context key names, or everywhere. */
+			readonly tenant?: { readonly context: string };
 	  };
 
 export interface UseCaseSpec {
@@ -536,6 +550,8 @@ export interface UseCaseSpec {
 	readonly deprecated?: boolean;
 	readonly route?: RouteSpec;
 	readonly access?: AccessSpec;
+	/** A repeated call with the same key is answered once. Needs the top-level `idempotency`. */
+	readonly idempotent?: boolean;
 	readonly input: BlueprintRefSpec;
 	/**
 	 * A blueprint, or a list written as a field: `"Article[]"`,
@@ -544,7 +560,7 @@ export interface UseCaseSpec {
 	 */
 	readonly response: BlueprintRefSpec | FieldSpec;
 	readonly context?: BlueprintRefSpec;
-	/** Key -> name of a use case, repository or environment, of a service (a key of `services`), or `"Logger"`. */
+	/** Key -> name of a use case, repository or environment, of a service (a key of `services`), `"Logger"` or `"CurrentDelivery"`. */
 	readonly dependencies?: Readonly<Record<string, string>>;
 	/** Declared exceptions or core exceptions (by class name) a caller should expect. */
 	readonly errors?: readonly string[];
@@ -582,6 +598,8 @@ export interface GenericUseCaseSpec {
 	/** Beside `generic`, like the metadata: not in `options`. */
 	readonly route?: RouteSpec;
 	readonly access?: AccessSpec;
+	/** A repeated call with the same key is answered once. Needs the top-level `idempotency`. */
+	readonly idempotent?: boolean;
 	/** Only a use case written in the spec has them (`UseCaseSpec`). */
 	readonly input?: undefined;
 	readonly response?: undefined;
@@ -609,6 +627,67 @@ export interface DeliverySpec {
 	readonly queues?: {
 		readonly [name: string]: { readonly concurrency?: number };
 	};
+}
+
+/** A length of time, its units added up: `{ "minutes": 5 }`. */
+export interface DurationSpec {
+	readonly days?: number;
+	readonly hours?: number;
+	readonly minutes?: number;
+	readonly seconds?: number;
+}
+
+/** A named queue: how many of its deliveries run at once in each process. */
+export interface QueueSpec {
+	/** 5 by default. */
+	readonly concurrency?: number;
+}
+
+/** A use case, or an operation of a command, run outside the request. */
+export interface JobSpec {
+	/** The name of a use case, or `"<Command>.<operation>"`. */
+	readonly run: string;
+	/** `"default"` by default. */
+	readonly queue?: string;
+	readonly maxAttempts?: number;
+	/** How long one attempt may take, at most. */
+	readonly lease?: DurationSpec;
+	readonly backoff?: {
+		readonly first?: DurationSpec;
+		readonly factor?: number;
+		readonly max?: DurationSpec;
+	};
+	/** The context of the operation, which no user gives; `"$input.<key>"` takes a key of the input. */
+	readonly context?: Readonly<Record<string, unknown>>;
+}
+
+/** When a job is enqueued: every so often, or by a cron expression read in UTC. */
+export type ScheduleSpec = {
+	/** A key of `jobs`. */
+	readonly job: string;
+	readonly input?: Readonly<Record<string, unknown>>;
+} & (
+	| { readonly every: DurationSpec; readonly cron?: undefined }
+	| { readonly cron: string; readonly every?: undefined }
+);
+
+/** The operation that runs when an event is published. */
+export interface SubscriptionSpec {
+	/** `"<Entity>.<event>"`, split at the first dot. */
+	readonly on: string;
+	/** `"<Command>.<operation>"`. */
+	readonly run: string;
+	/** Values, with `$event.<path>` for those of the event. */
+	readonly input?: Readonly<Record<string, unknown>>;
+	readonly queue?: string;
+	readonly context?: Readonly<Record<string, unknown>>;
+}
+
+/** Where the answers of `idempotent` operations are kept, as `DeliverySpec` for deliveries. */
+export interface IdempotencySpec {
+	readonly provider?: string;
+	/** How long an answer is kept, and its key refuses another input. */
+	readonly retention?: DurationSpec;
 }
 
 /** An event policy of the catalog with its JSON options: `{ "policy": "publishEvents", "options": {...} }`. */
@@ -651,6 +730,8 @@ export interface OutputSpec {
 	readonly commands?: readonly string[];
 	/** Status (400 to 599) by exception name. */
 	readonly statuses?: Readonly<Record<string, number>>;
+	/** With `required: true`, an operation that declares no `access` is refused. */
+	readonly access?: { readonly required?: boolean };
 	readonly pipe: readonly PipeEntrySpec[];
 }
 
@@ -708,6 +789,13 @@ export interface Spec {
 	readonly publishers?: Readonly<Record<string, ImportRef>>;
 	/** Where deliveries are stored (`applicationOf({ delivery })`): what `outboxEvents` needs. */
 	readonly delivery?: DeliverySpec;
+	/** Named queues. */
+	readonly queues?: Readonly<Record<string, QueueSpec>>;
+	readonly jobs?: Readonly<Record<string, JobSpec>>;
+	readonly schedules?: Readonly<Record<string, ScheduleSpec>>;
+	/** The operations that run when an event is raised (`applicationOf({ subscriptions })`), by name; they need `delivery`. */
+	readonly subscriptions?: Readonly<Record<string, SubscriptionSpec>>;
+	readonly idempotency?: IdempotencySpec;
 	/**
 	 * The services of the use cases (`applicationOf({ services })`), by name:
 	 * the factory of each, written by hand, that makes its value per call, or

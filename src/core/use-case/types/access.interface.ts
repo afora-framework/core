@@ -2,11 +2,18 @@ import type { JsonValue } from "../../json";
 
 /**
  * Who is calling: what an authenticator made of the credentials of a request.
- * `subject` identifies the caller (a user id), `scopes` is what it may do.
+ * `subject` identifies the caller (a user id), `scopes` is what it may do
+ * everywhere and `tenants` what it may do in each tenant.
  */
 export interface Principal {
 	readonly subject: string;
 	readonly scopes: readonly string[];
+	/**
+	 * The scopes held in each tenant, by the value the repositories of that
+	 * tenant are scoped by: `{ "<project id>": ["entries:write"] }`. Read by
+	 * an `access` with `tenant`.
+	 */
+	readonly tenants?: Readonly<Record<string, readonly string[]>>;
 	/** Anything else the credentials say (a tenant, a role). */
 	readonly claims?: Readonly<Record<string, JsonValue>>;
 }
@@ -24,7 +31,10 @@ type PrincipalValue = "subject" | "scopes" | `claims.${string}`;
  * - `owner`: the input key `input` equals the subject of the caller, or its
  *   claim `claim`;
  * - `context`: keys of the context of the call filled from the caller, over
- *   whatever the request sent.
+ *   whatever the request sent;
+ * - `tenant`: the `scopes` may be held in the tenant the context key
+ *   `tenant.context` names in the call, or everywhere. A call that names no
+ *   tenant is refused. Needs `scopes`.
  */
 export type AccessDeclaration =
 	| { readonly public: true }
@@ -33,4 +43,5 @@ export type AccessDeclaration =
 			readonly scopes?: readonly string[];
 			readonly owner?: { readonly input: string; readonly claim?: string };
 			readonly context?: { readonly [contextKey: string]: PrincipalValue };
+			readonly tenant?: { readonly context: string };
 	  };

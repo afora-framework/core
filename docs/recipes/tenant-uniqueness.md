@@ -45,7 +45,7 @@ export const as = (tenantId: string) => ({ context: { tenantId } });
 - `create` takes the tenant from the context, and its input has no `tenantId`.
 - The page of another tenant is not found, by id or in a list, so `get` and `update` answer 404.
 
-`Site.run("create", { slug: "home", title: "Home" }, as("acme"))` is a call in process. Over HTTP, `access.context` fills the context from the claims of the token: `claims.tenant` here. A call without the claim is refused before it reads anything. Do not take the tenant from a header, which whoever sends the request chooses, unless a gateway in front always sets it.
+`Site.run("create", { slug: "home", title: "Home" }, as("acme"))` is a call in process. Over HTTP, `access.context` fills the context from the claims of the token: `claims.tenant` here. A call without the claim is refused before it reads anything. Do not take the tenant from a header, which whoever sends the request chooses, unless a gateway in front always sets it, or the access checks the caller in that tenant: `access: { scopes: ["pages:write"], tenant: { context: "tenantId" } }` passes only for who holds the scope there, or everywhere ([Access per tenant](../auth.md#access-per-tenant)).
 
 A use case written by hand or with steps declares the context key itself, as a required one: `context: blueprintOf((ctx) => ({ tenantId: ctx.string }))`.
 
@@ -67,10 +67,6 @@ The rows of each tenant are kept apart, and a key is unique per tenant, with `sc
 	"repositories": {
 		"Pages": {
 			"entity": "Page",
-			"actions": [
-				"create",
-				"findById"
-			],
 			"scope": {
 				"key": "tenantId",
 				"context": "tenantId"
@@ -103,4 +99,4 @@ The rows of each tenant are kept apart, and a key is unique per tenant, with `sc
 
 The provider must keep tenants apart (`capabilities.scopes`), as `inMemoryProvider`, `@afora/drizzle` and `@afora/dynamodb` do; one that does not is refused. In a database, the unique index of `slug` holds the key of the scope too, so a table that already has an index on `slug` alone needs a migration. Rows written before the scope need the key first: see [Tenants](../repositories.md#tenants).
 
-More: [Tenants](../repositories.md#tenants), [Tenants in afora.json](../afora-json.md#tenants), [Access](../auth.md) (`access.context` and `owner`).
+More: [Tenants](../repositories.md#tenants), [Tenants in afora.json](../afora-json.md#tenants), [Access](../auth.md) (`access.context`, `tenant` and `owner`).

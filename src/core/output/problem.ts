@@ -1,6 +1,7 @@
 import { Exception, errorMessageOf } from "../exception/exception";
 import { MAX_ISSUES } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
+import { currentOf } from "../repository/current";
 import { responseJsonOf } from "../use-case/response";
 import { takeStatus } from "../use-case/status";
 import { isDeclaredError, isInternalError, raisedOf } from "./status";
@@ -12,6 +13,12 @@ export const PROBLEM_MEDIA_TYPE = "application/problem+json";
 const INTERNAL = "Internal error.";
 
 /**
+ * The operations whose `invoke` a transform replaced: what they give may
+ * hide keys of the response, so their problems leave the stored entity out.
+ */
+export const replacedInvoke = new WeakSet<object>();
+
+/**
  * An RFC 9457 problem for `error`. `issues` (`path`, `code`, `message`; no
  * values or causes; the first `MAX_ISSUES` at most) is present only for a
  * 400, `trace` only with `debug`, and the `detail` of a 5xx is
@@ -20,7 +27,10 @@ const INTERNAL = "Internal error.";
  * `operation.errors`, except afora's internal ones), so internal messages do not leak.
  * An internal exception (`InvalidUseCaseResponse`, `InvalidUseCaseStep`, ...)
  * is masked and has no `issues` at any status, even one `statuses` chose,
- * unless `debug` is set.
+ * unless `debug` is set. `current` is the stored entity, masked, when the
+ * standard update, delete or restore the operation invokes expected another
+ * version of it (not one of its dependencies, nor a repository call written
+ * by hand), unless a transform replaced the `invoke` of `operation`.
  */
 export function problemOf(error: unknown, options: ProblemOptions): Problem {
 	const { status, debug = false, statuses, operation } = options;
@@ -39,6 +49,14 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 					message: issue.message,
 				}))
 			: undefined;
+	const current =
+		raised &&
+		!masked &&
+		status < 500 &&
+		options.current !== false &&
+		!(operation && replacedInvoke.has(operation))
+			? currentOf(exception, raised)
+			: undefined;
 	return {
 		type: `urn:afora:exception:${title}`,
 		title,
@@ -50,6 +68,7 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 				: message,
 		...(raised ? { layer: raised.layer } : {}),
 		...(issues ? { issues } : {}),
+		...(current ? { current: outputValueOf(current) } : {}),
 		...(debug
 			? {
 					trace: exception

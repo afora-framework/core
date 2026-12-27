@@ -1,6 +1,7 @@
 import { InvalidCommandDeclaration } from "../command/exceptions";
 import type { AnyCommand } from "../command/types/command.interface";
 import { bindDeliveries } from "../delivery/bound";
+import { millisecondsOf } from "../delivery/duration";
 import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import { isVersionedEntityClass } from "../entity/abstract-entity";
 import type { EntityDuration } from "../entity/types/entity.interface";
@@ -14,6 +15,7 @@ import {
 	InvalidApplicationDeclaration,
 	UnregisteredApplicationReference,
 } from "./exceptions";
+import { enqueuesJobs } from "./jobs";
 import type {
 	DeliveryDescription,
 	DeliverySettings,
@@ -56,12 +58,6 @@ const FIELDS = [
 	"key",
 	"next",
 ];
-const UNITS: Readonly<Record<string, number>> = {
-	days: 86_400_000,
-	hours: 3_600_000,
-	minutes: 60_000,
-	seconds: 1000,
-};
 const DAY = 86_400_000;
 /** The longest retention, 100 years: a date past the year 9999 cannot be stored. */
 const MAX_RETENTION = 36_500 * DAY;
@@ -69,17 +65,10 @@ const MAX_RETENTION = 36_500 * DAY;
 /** The milliseconds of `retention`; 7 days without one, `undefined` when it cannot be used. */
 function retentionOf(retention: unknown): number | undefined {
 	if (retention === undefined) return 7 * DAY;
-	if (typeof retention !== "object" || retention === null) return undefined;
-	let total = 0;
-	for (const [unit, amount] of Object.entries(retention)) {
-		const size = Object.hasOwn(UNITS, unit) ? UNITS[unit] : undefined;
-		if (size === undefined) return undefined;
-		if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
-			return undefined;
-		}
-		total += amount * size;
-	}
-	return total >= DAY && total <= MAX_RETENTION ? total : undefined;
+	const total = millisecondsOf(retention);
+	return total !== undefined && total >= DAY && total <= MAX_RETENTION
+		? total
+		: undefined;
 }
 
 /** A copy of `queues`, or why they cannot be used. */
@@ -243,12 +232,17 @@ export function deliveryDescriptionOf(
 }
 
 /**
- * Gives `command` the repository its event policy stores deliveries in, when
- * it stores any; before `verifyCommand`. Without one, the application is
- * refused. `bound` is the repository of `delivery`, as the application bound it.
+ * Gives `command` the repository its event policy stores deliveries in, or
+ * its use cases store jobs in, when it stores any; before `verifyCommand`: in
+ * a transaction, both need one provider. Without one, the application is refused. `bound` is the repository of `delivery`, as the application bound it.
  */
 export function bindOutbox(command: AnyCommand, bound: object | undefined) {
-	if (eventPolicyTransactionOf(command.events) === undefined) return;
+	if (eventPolicyTransactionOf(command.events) === undefined) {
+		if (bound !== undefined && command.transaction && enqueuesJobs(command)) {
+			bindDeliveries(command, bound as DeliveryRepository);
+		}
+		return;
+	}
 	if (bound === undefined) {
 		throw new InvalidCommandDeclaration({
 			source: command.commandName,

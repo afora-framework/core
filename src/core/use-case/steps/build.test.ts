@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
 	invalidStep,
+	RUNNERS,
 	sample,
-	stepsCase,
 	User,
 	UserResponse,
 } from "./steps.fixtures";
 
 const values = { name: "$input.name", email: "$input.email", password: "h" };
 
-describe("build", () => {
+describe.each(RUNNERS)("build, on %s", (_, { stepsCase }) => {
 	test("constructs the class with the resolved values", async () => {
 		const Case = stepsCase({
 			response: UserResponse,

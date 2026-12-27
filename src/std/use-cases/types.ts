@@ -110,6 +110,13 @@ export interface StdUseCaseOptions {
 	readonly route?: RouteSettings;
 	/** Who may call it: the `access` of `useCaseOf`. */
 	readonly access?: AccessDeclaration;
+	/**
+	 * A call repeated with the same key is answered once: the `idempotent` of
+	 * `useCaseOf`. Not for `login`, `refresh` and `logout`, which give tokens.
+	 *
+	 * @experimental
+	 */
+	readonly idempotent?: boolean;
 }
 
 /**
@@ -561,6 +568,21 @@ type UpdateInput<Repository> = {
 		: Optional<Props<Repository>[Key]>;
 };
 
+/**
+ * `Input`, with the version the stored entity must have, optional, for what
+ * changes a versioned entity. One conditional over the whole input: an
+ * intersection with a conditional that gives `unknown` cost about 1,800
+ * instantiations per edit of a command of standard use cases.
+ */
+type Expected<Repository, Input> =
+	EntityOf<Repository> extends {
+		readonly blueprint: {
+			readonly properties: { readonly version: typeof EntityVersion };
+		};
+	}
+		? Input & { readonly version: OptionalProperty<typeof Integer> }
+		: Input;
+
 type EntityUseCase<
 	Repository extends AnyRepository,
 	Options,
@@ -660,14 +682,19 @@ export type UpdateMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			UpdateInput<Repository>,
+			Expected<Repository, UpdateInput<Repository>>,
 			never,
 			None,
 			Owner,
 			Dependencies,
 			true
 		>,
-) => EntityUseCase<Repository, Options, UpdateInput<Repository>, Dependencies>;
+) => EntityUseCase<
+	Repository,
+	Options,
+	Expected<Repository, UpdateInput<Repository>>,
+	Dependencies
+>;
 
 /** `delete`: for a repository with `findById` and `delete`. */
 export type DeleteMaker = <
@@ -680,14 +707,19 @@ export type DeleteMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			ById<Repository>,
+			Expected<Repository, ById<Repository>>,
 			never,
 			None,
 			Owner,
 			Dependencies,
 			true
 		>,
-) => EntityUseCase<Repository, Options, ById<Repository>, Dependencies>;
+) => EntityUseCase<
+	Repository,
+	Options,
+	Expected<Repository, ById<Repository>>,
+	Dependencies
+>;
 
 /**
  * `restore`: for a repository with soft deletion and the `restore` action;
@@ -703,14 +735,19 @@ export type RestoreMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			ById<Repository>,
+			Expected<Repository, ById<Repository>>,
 			never,
 			None,
 			Owner,
 			Dependencies,
 			false
 		>,
-) => EntityUseCase<Repository, Options, ById<Repository>, Dependencies>;
+) => EntityUseCase<
+	Repository,
+	Options,
+	Expected<Repository, ById<Repository>>,
+	Dependencies
+>;
 
 /** `publish` and `unpublish`: for a publishable entity. */
 export type PublishMaker = <
@@ -1024,8 +1061,16 @@ export interface ResourceUseCases<Repository extends AnyRepository> {
 		},
 		{ readonly repository: Repository }
 	>;
-	readonly update: EntityUseCase<Repository, None, UpdateInput<Repository>>;
-	readonly delete: EntityUseCase<Repository, None, ById<Repository>>;
+	readonly update: EntityUseCase<
+		Repository,
+		None,
+		Expected<Repository, UpdateInput<Repository>>
+	>;
+	readonly delete: EntityUseCase<
+		Repository,
+		None,
+		Expected<Repository, ById<Repository>>
+	>;
 }
 
 /** The options of `resourceOf`. */

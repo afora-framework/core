@@ -1,6 +1,6 @@
 {
 	"name": "@afora/core",
-	"version": "27.2.0-beta.1",
+	"version": "27.2.0-beta.2",
 	"description": "Simple to write, built to hold: domain-first TypeScript backends whose guarantees live in the runtime, for people and AI agents alike.",
 	"keywords": [
 		"domain-driven-design",
@@ -60,6 +60,11 @@
 			"types": "./dist/experimental.d.ts",
 			"import": "./dist/experimental.js",
 			"default": "./dist/experimental.js"
+		},
+		"./steps": {
+			"types": "./dist/steps.d.ts",
+			"import": "./dist/steps.js",
+			"default": "./dist/steps.js"
 		},
 		"./testing": {
 			"types": "./dist/testing/index.d.ts",
@@ -133,6 +138,9 @@
 		"test:packages": "bun test ./scripts/packages.test.ts",
 		"test:examples-index": "bun test ./scripts/examples.test.ts",
 		"release:version": "bun scripts/release-channel.ts version"
+	},
+	"dependencies": {
+		"@esteira/core": "^1.0.1"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.9",

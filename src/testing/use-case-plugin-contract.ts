@@ -1,4 +1,5 @@
 import { applicationOf } from "../core/application/application";
+import { isCurrentDeliveryDeclaration } from "../core/delivery/current";
 import { isEnvironment } from "../core/environment/environment";
 import { Exception } from "../core/exception/exception";
 import { isLoggerDeclaration } from "../core/logger/logger";
@@ -124,7 +125,10 @@ function registrationsOf(UseCase: AnyUseCaseClass): {
 				environments[`Environment${count++}`] = dependency;
 			} else if (isService(dependency)) {
 				services[dependency.name] = () => undefined;
-			} else if (!isLoggerDeclaration(dependency)) {
+			} else if (
+				!isLoggerDeclaration(dependency) &&
+				!isCurrentDeliveryDeclaration(dependency)
+			) {
 				seen.add(dependency);
 			}
 		}

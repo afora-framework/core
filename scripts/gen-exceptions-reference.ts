@@ -81,9 +81,15 @@ const HANDLING: Record<string, string> = {
 	InvalidContractDeclaration: DECLARATION,
 	InvalidEntityExpiry: DECLARATION,
 	InvalidIdStrategy: DECLARATION,
+	IdempotencyKeyInUse:
+		"The first call with the key still runs: send the same request again in a moment.",
+	IdempotencyKeyReused:
+		"The key was sent before with another input: make a new key for each new request, and keep it only for its retries.",
 	InvalidEntitySchemaVersion: DECLARATION,
 	InvalidEnvironment:
 		"Set or fix the variable named in the message; validate environments at start (`app.start()`) so it fails before serving.",
+	InvalidIdempotencyKey:
+		"Send a key of 1 to 255 visible ASCII characters, 16 at least when the caller is not authenticated, e.g. a UUID.",
 	InvalidDeliveryRequest:
 		"Fix the call to `app.deliveries`: the message says what it expected. `retry` and `discard` take a dead delivery only.",
 	InvalidEventPolicy: DECLARATION,

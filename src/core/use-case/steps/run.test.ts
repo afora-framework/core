@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { blueprintOf } from "../../../index";
 import {
 	invalidStep,
+	RUNNERS,
 	sample,
 	seedUser,
-	stepsCase,
 	usersRepository,
 } from "./steps.fixtures";
 
-describe("run", () => {
+describe.each(RUNNERS)("run, on %s", (_, { stepsCase }) => {
 	test("awaits fn with the resolved args, then the context and dependencies", async () => {
 		const seen: unknown[][] = [];
 		const Case = stepsCase({
@@ -62,6 +62,20 @@ describe("run", () => {
 		).toEqual({ taken: false });
 	});
 
+	test("a subclass that declares its own steps runs them, and the base keeps its own (#362)", async () => {
+		const Base = stepsCase({
+			response: blueprintOf((ctx) => ({ out: ctx.string })),
+			steps: [{ return: { out: "base" } }],
+		});
+		class Inherits extends Base {}
+		class Replaces extends Base {
+			static steps = [{ return: { out: "subclass" } }];
+		}
+		expect(await new Base(sample).execute()).toEqual({ out: "base" });
+		expect(await new Inherits(sample).execute()).toEqual({ out: "base" });
+		expect(await new Replaces(sample).execute()).toEqual({ out: "subclass" });
+	});
+
 	test("without a context fn gets an undefined one", async () => {
 		let received: unknown = "unset";
 		const Case = stepsCase({
@@ -111,7 +125,7 @@ describe("run", () => {
 	});
 });
 
-describe("run.params", () => {
+describe.each(RUNNERS)("run.params, on %s", (_, { stepsCase }) => {
 	const Params = blueprintOf((ctx) => ({
 		email: ctx.email,
 		times: ctx.number,

@@ -110,10 +110,13 @@ const PACKAGES = resolve(import.meta.dir, "../..");
 /** The calls measured on a sample project: what an agent reads before it writes. */
 const SAMPLE_CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
 	["afora_catalog", {}],
+	["afora_catalog", { section: "all" }],
 	["afora_catalog", { section: "index" }],
 	["afora_catalog", { section: "providers" }],
 	["afora_catalog", { section: "services" }],
 	["afora_spec_read", {}],
+	["afora_schema", { kind: "useCase" }],
+	["afora_docs", { search: "owner" }],
 ];
 
 /** The name of a measured call: the tool and its arguments. */

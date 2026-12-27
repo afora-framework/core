@@ -1,4 +1,5 @@
 import { storedEventOf } from "../delivery/payload";
+import { collectedEntityOf } from "../entity/event-state";
 import { eventPolicyOf } from "./event-policy";
 import { eventFailedOf, publishedOf, publishingProblem } from "./published";
 import type { OutboxEventsOptions } from "./types/event-policy.interface";
@@ -28,7 +29,8 @@ function validate(options: OutboxEventsOptions): string | undefined {
  *
  * Each event is one delivery, written before the commit: a call that rolls
  * back leaves none, and one that commits cannot lose them. The publisher gets
- * what `publishEvents` gives it, and the id of the delivery, at least once.
+ * what `publishEvents` gives it, and the id of the delivery, at least once;
+ * the entity is as the repository call that collected the event left it.
  * The events of one call keep their order. The command needs
  * `transaction: true`, and the application a `delivery` whose repository has
  * the provider of the others. After the commit each event runs its own
@@ -51,7 +53,9 @@ export const outboxEvents = eventPolicyOf<OutboxEventsOptions>({
 				kind: "publish" as const,
 				queue: options.queue ?? EVENTS_QUEUE,
 				target: options.publisher,
-				payload: storedEventOf(publishedOf(event, options.topic, info)),
+				payload: storedEventOf(
+					publishedOf(event, options.topic, info, collectedEntityOf(event)),
+				),
 				chain: `publish:${options.publisher}`,
 			})),
 		);

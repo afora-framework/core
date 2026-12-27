@@ -50,7 +50,7 @@ export function isPlain(value: unknown): value is Record<string, unknown> {
 }
 
 /** Whether `value` is `{ literal: x }`, the escape that is `x` as it is. */
-function isLiteralEscape(
+export function isLiteralEscape(
 	value: unknown,
 ): value is { readonly literal: unknown } {
 	return (

@@ -12,6 +12,8 @@ import {
 import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
 import { fieldsOfDecl, orderOf } from "../graph";
+import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
+import { declaredBy, jobNameOf } from "../jobs";
 import { type Field, parseField, parseFields } from "../model";
 import { defaultMessageOf, normalizeComplete } from "../normalize";
 import { pipeKindOf } from "../output";
@@ -1063,13 +1065,7 @@ function genericUseCaseDoc(
 				objectDoc(
 					Object.entries(value as Record<string, string>).map(
 						([name, ref]) =>
-							[
-								name,
-								// `Logger` is the core's, unless the spec declares its own.
-								ref === "Logger" && !scope.decls.has(ref)
-									? e.use("Logger")
-									: useCaseRefDoc(ref, e, scope, providers),
-							] as const,
+							[name, dependencyDoc(ref, e, scope, providers)] as const,
 					),
 				),
 			]);
@@ -1097,6 +1093,7 @@ function genericUseCaseDoc(
 	if (spec.deprecated === true) props.push(["deprecated", "true"]);
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
+	if (spec.idempotent === true) props.push(["idempotent", "true"]);
 	return [
 		"export const ",
 		decl.name,
@@ -1137,18 +1134,7 @@ function useCaseDoc(
 			objectDoc(
 				dependencies.map(
 					([key, name]) =>
-						[
-							key,
-							// `Logger` is the core's, unless the spec declares its own.
-							name === "Logger" && !scope.decls.has(name)
-								? e.use("Logger")
-								: !scope.decls.has(name) && scope.serviceNames.has(name)
-									? // Biome breaks after the key a call it cannot break well.
-										group(
-											indent([softline, serviceDoc(name, e, scope, providers)]),
-										)
-									: useCaseRefDoc(name, e, scope, providers),
-						] as const,
+						[key, dependencyDoc(name, e, scope, providers)] as const,
 				),
 				false,
 				true,
@@ -1168,6 +1154,7 @@ function useCaseDoc(
 	if (spec.deprecated === true) props.push(["deprecated", "true"]);
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
+	if (spec.idempotent === true) props.push(["idempotent", "true"]);
 	const implementation = spec.implementation as {
 		steps?: Record<string, unknown>[];
 	};
@@ -1232,6 +1219,8 @@ function contractDoc(decl: Decl, e: Emitter, scope: Scope): Doc {
 	}
 	if (spec.deprecated === true) props.push(["deprecated", "true"]);
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
+	if (spec.idempotent === true) props.push(["idempotent", "true"]);
+	if (spec.versioned === true) props.push(["versioned", "true"]);
 	return [
 		"export const ",
 		decl.name,
@@ -1242,6 +1231,52 @@ function contractDoc(decl: Decl, e: Emitter, scope: Scope): Doc {
 }
 
 // ---------------------------------------------------------------- commands and outputs
+
+/** `Logger` or `CurrentDelivery` of the core, as a dependency, unless the spec declares its own. */
+function coreDependencyDoc(
+	name: string,
+	e: Emitter,
+	scope: Scope,
+	providers: Providers,
+): string | undefined {
+	if (scope.decls.has(name)) return undefined;
+	if (name === "Logger") return e.use(name);
+	// A spec written before it was a name may have a service called so.
+	return name === "CurrentDelivery" && !scope.serviceNames.has(name)
+		? e.bind(EXPERIMENTAL, name, providers.taken)
+		: undefined;
+}
+
+/** A dependency of a use case: what the core or the application gives, else a declaration by name. */
+function dependencyDoc(
+	name: string,
+	e: Emitter,
+	scope: Scope,
+	providers: Providers,
+): Doc {
+	const core = coreDependencyDoc(name, e, scope, providers);
+	if (core !== undefined) return core;
+	if (!scope.decls.has(name) && scope.serviceNames.has(name)) {
+		// Biome breaks after the key a call it cannot break well.
+		return group(indent([softline, serviceDoc(name, e, scope, providers)]));
+	}
+	const job = jobNameOf(name);
+	if (job === undefined) return useCaseRefDoc(name, e, scope, providers);
+	return group([
+		e.bind(EXPERIMENTAL, "jobOf", providers.taken),
+		"(",
+		indent([
+			softline,
+			literal(job),
+			",",
+			line,
+			useCaseRefDoc(declaredBy(name, scope), e, scope, providers),
+		]),
+		ifBreak(","),
+		softline,
+		")",
+	]);
+}
 
 /** A reference to a declaration: for a use case, its class, or the hand-written one when it has no steps. */
 function useCaseRefDoc(
@@ -1529,6 +1564,9 @@ function outputDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	if (statuses && Object.keys(statuses).length > 0) {
 		props.push(["statuses", literal(statuses)]);
 	}
+	if ((spec.access as { required?: boolean } | undefined)?.required === true) {
+		props.push(["access", literal({ required: true })]);
+	}
 	props.push([
 		"pipe",
 		(spec.pipe as Record<string, unknown>[]).length === 0
@@ -1720,6 +1758,7 @@ export function generate(
 			...catalog().reservedDeclarationNames,
 			...takenNames,
 			...(spec.delivery === undefined ? [] : [DELIVERIES]),
+			...(spec.idempotency === undefined ? [] : [IDEMPOTENCY_KEYS]),
 			...own
 				.filter(
 					(decl) =>
@@ -1809,16 +1848,20 @@ export function generate(
 		}
 	}
 
-	// The repository of `delivery`, beside those the spec declares.
-	if (spec.delivery !== undefined) {
+	// The repositories of `delivery` and `idempotency`, beside those the spec declares.
+	for (const [name, factory, setting] of [
+		[DELIVERIES, "deliveriesOf", spec.delivery],
+		[IDEMPOTENCY_KEYS, "idempotencyKeysOf", spec.idempotency],
+	] as const) {
+		if (setting === undefined) continue;
 		const e = emitters.get("repositories.ts") ?? emitterOf("repositories.ts");
 		emitters.set("repositories.ts", e);
-		const { provider } = spec.delivery;
+		const { provider } = setting;
 		bodies.set("repositories.ts", [
 			...(bodies.get("repositories.ts") ?? []),
 			[
-				`export const ${DELIVERIES} = `,
-				e.bind(EXPERIMENTAL, "deliveriesOf", providers.taken),
+				`export const ${name} = `,
+				e.bind(EXPERIMENTAL, factory, providers.taken),
 				"(",
 				provider === undefined
 					? ""
@@ -1870,6 +1913,7 @@ export function generate(
 		...Object.values(isObject(spec.providers) ? spec.providers : {}),
 		...repositoriesDecls.map((decl) => decl.spec.provider),
 		spec.delivery?.provider,
+		spec.idempotency?.provider,
 	]) {
 		const entry = tablesEntryOf(value);
 		if (entry) tableEntries.add(entry);
@@ -1895,6 +1939,12 @@ export function generate(
 			tablesEntryOf(spec.delivery.provider ?? spec.provider) === entry
 		) {
 			stored.set(DELIVERY, DELIVERY_INDEXES);
+		}
+		if (
+			spec.idempotency !== undefined &&
+			tablesEntryOf(spec.idempotency.provider ?? spec.provider) === entry
+		) {
+			stored.set(IDEMPOTENCY_KEY, {});
 		}
 		const dialects = dialectsOf(tables);
 		for (const dialect of dialects) {
@@ -1929,8 +1979,9 @@ export function generate(
 					callHuggingLast(
 						factory,
 						[
-							entity === DELIVERY && spec.delivery !== undefined
-								? e.bind(EXPERIMENTAL, DELIVERY, providers.taken)
+							(entity === DELIVERY && spec.delivery !== undefined) ||
+							(entity === IDEMPOTENCY_KEY && spec.idempotency !== undefined)
+								? e.bind(EXPERIMENTAL, entity, providers.taken)
 								: e.ref(entity),
 						],
 						props,
@@ -2075,6 +2126,49 @@ export function generate(
 			]),
 		]);
 	}
+	if (spec.idempotency !== undefined) {
+		app.generated("repositories.ts", IDEMPOTENCY_KEYS);
+		const { retention } = spec.idempotency;
+		props.push([
+			"idempotency",
+			objectDoc([
+				["repository", IDEMPOTENCY_KEYS],
+				...(retention === undefined
+					? []
+					: [["retention", literal(retention)] as const]),
+			]),
+		]);
+	}
+	if (spec.queues !== undefined && Object.keys(spec.queues).length > 0) {
+		props.push(["queues", literal(spec.queues as Json)]);
+	}
+	if (spec.jobs !== undefined && Object.keys(spec.jobs).length > 0) {
+		props.push([
+			"jobs",
+			objectDoc(
+				Object.entries(spec.jobs).map(([name, { run, ...settings }]) => [
+					name,
+					objectDoc([
+						[
+							"run",
+							run.includes(".")
+								? literal(run)
+								: useCaseRefDoc(run, app, scope, providers),
+						],
+						...Object.entries(settings).map(
+							([key, value]) => [key, literal(value as Json)] as const,
+						),
+					]),
+				]),
+			),
+		]);
+	}
+	if (spec.schedules !== undefined && Object.keys(spec.schedules).length > 0) {
+		props.push(["schedules", literal(spec.schedules as Json)]);
+	}
+	if (spec.subscriptions !== undefined) {
+		props.push(["subscriptions", literal(spec.subscriptions)]);
+	}
 	const services = (spec as { services?: Record<string, unknown> }).services;
 	const remoteNames = Object.keys(remotes).sort();
 	if (
@@ -2133,13 +2227,14 @@ export function generate(
 				}
 				return [name, app.ref(name)];
 			});
-		if (spec.delivery !== undefined) {
+		for (const [setting, entity, repository] of [
+			[spec.delivery, DELIVERY, DELIVERIES],
+			[spec.idempotency, IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS],
+		] as const) {
+			if (setting === undefined) continue;
 			if (kind === "entity") {
-				entries.push([
-					DELIVERY,
-					app.bind(EXPERIMENTAL, DELIVERY, providers.taken),
-				]);
-			} else if (kind === "repository") entries.push([DELIVERIES, DELIVERIES]);
+				entries.push([entity, app.bind(EXPERIMENTAL, entity, providers.taken)]);
+			} else if (kind === "repository") entries.push([repository, repository]);
 			entries.sort(([a], [b]) => (a < b ? -1 : 1));
 		}
 		if (entries.length > 0) {

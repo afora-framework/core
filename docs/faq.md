@@ -7,7 +7,7 @@
 - You need only to validate some data at an edge and nothing else. Zod, Valibot or TypeBox alone are smaller for that, and afora's fields already work in anything that takes [Standard Schema](standard-schema.md).
 - Your app is mostly a thin layer over a database with no rules of its own, and you already have an ORM and a router you are happy with.
 - You need a framework with years of stable releases behind it. 27.0 is afora's first stable release (27.0.0, December 2026): its contract is frozen, but it has no track record yet. See [Stability](#stability-and-versioning) below.
-- You need a framework that also does views, jobs, queues and sessions. afora models the domain and serves it; the rest is yours to pick.
+- You need a framework that also does views and sessions. afora models the domain, serves it and runs its [jobs](jobs.md) and [schedules](schedules.md) (experimental, on the database you already have); the rest is yours to pick.
 
 **What is it good at?**
 

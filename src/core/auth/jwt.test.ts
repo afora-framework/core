@@ -169,3 +169,49 @@ describe("jwtOf", () => {
 		expect((await session(request({ "x-token": token })))?.subject).toBe("u1");
 	});
 });
+
+describe("the scopes of each tenant", () => {
+	const jwt = jwtOf({ secret });
+	const read = async (tenants: string | undefined, claims?: object) => {
+		const token = await jwt.sign({ subject: "u1", claims } as never);
+		return jwt.authenticator(tenants === undefined ? {} : { tenants })({
+			header: (name: string) =>
+				name === "authorization" ? `Bearer ${token}` : undefined,
+			cookie: () => undefined,
+		} as never);
+	};
+
+	test("the authenticator reads them from the claim it is told (#363)", async () => {
+		const projects = { acme: ["posts:write"], "7": [] };
+		expect(await read("projects", { projects })).toMatchObject({
+			subject: "u1",
+			scopes: [],
+			tenants: projects,
+		});
+		expect(await read("projects", { other: 1 })).not.toHaveProperty("tenants");
+		expect(await read("projects")).not.toHaveProperty("tenants");
+		expect(await read(undefined, { projects })).not.toHaveProperty("tenants");
+	});
+
+	test("a claim of another shape refuses the token (#363)", async () => {
+		for (const projects of [
+			null,
+			"acme",
+			["posts:write"],
+			{ acme: "posts:write" },
+			{ acme: ["posts:write", 1] },
+			{ acme: ["posts write"] },
+			{ acme: { 0: "posts:write" } },
+			{ "": ["posts:write"] },
+			JSON.parse('{"__proto__":["posts:write"]}'),
+		]) {
+			expect(await refused(read("projects", { projects }) as never)).toBe(true);
+		}
+	});
+
+	test("the claim cannot be one a token uses itself (#363)", () => {
+		for (const tenants of ["", "scope", "sub", "ver", "__proto__"]) {
+			expect(() => jwt.authenticator({ tenants })).toThrow(InvalidJwtOptions);
+		}
+	});
+});

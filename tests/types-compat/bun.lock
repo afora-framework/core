@@ -5,6 +5,7 @@
     "": {
       "name": "afora-types-compat",
       "devDependencies": {
+        "@esteira/core": "^1.0.1",
         "ts5": "npm:typescript@5",
         "ts55": "npm:typescript@5.5.4",
         "typebox": "^1.4.9",
@@ -12,6 +13,8 @@
     },
   },
   "packages": {
+    "@esteira/core": ["@esteira/core@1.0.1", "", {}, "sha512-2b3DCLTxkyhrvH28oUwjvgqI/yZjM+/g4cJ2QaylZHxnzBqZtxgOzjTwxpwAgCBo619UOxVZ+mC70RiHixVvzw=="],
+
     "ts5": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 
     "ts55": ["typescript@5.5.4", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-Mtq29sKDAEYP7aljRgtPOpTvOfbwRWlS6dPRzwjdE+C0R4brX/GUyhHSecbHMFLNBLcJIPt9nl9yG5TZ1weH+Q=="],

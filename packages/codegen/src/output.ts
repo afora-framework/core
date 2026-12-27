@@ -1,4 +1,5 @@
 import { catalog } from "./catalog";
+import { isDerivedCommand, pipeIsCode, selectedBy } from "./derive";
 import { checkImport, isImportObject } from "./provider";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
@@ -7,7 +8,7 @@ import type { SpecIssue, StageCatalogEntry } from "./spec/types";
 
 type Path = readonly (string | number)[];
 
-const OUTPUT_KEYS = ["commands", "statuses", "pipe"];
+const OUTPUT_KEYS = ["commands", "statuses", "access", "pipe"];
 
 /** A stage of the catalog: built in, or supplied to codegen. */
 export interface StageEntry {
@@ -92,6 +93,85 @@ export function checkStageCatalog(
 		) {
 			bad('"kind" must be "transform" or "sink".');
 		}
+	}
+}
+
+/**
+ * `access: { "required": true }`: every operation the output serves has a use
+ * case that declares an `access`. The operations a `select` of the pipe
+ * removes do not count. With a stage that is code (another transform, an
+ * `import`) the generated `outputOf` decides, and derive says so in a note.
+ */
+function checkAccessRequired(
+	spec: Decl["spec"],
+	path: Path,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const { access } = spec;
+	if (access === undefined) return;
+	if (
+		!isObject(access) ||
+		Object.keys(access).some((key) => key !== "required") ||
+		(access.required !== undefined && typeof access.required !== "boolean")
+	) {
+		issues.push(
+			issue(
+				[...path, "access"],
+				"invalid_output_access",
+				'"access" is { "required": true }: every operation the output serves must declare an "access".',
+			),
+		);
+		return;
+	}
+	if (access.required !== true || !Array.isArray(spec.commands)) return;
+	if (pipeIsCode(spec.pipe)) return;
+	const served: {
+		id: string;
+		tags: readonly string[];
+		at: Path;
+		useCase: Decl;
+	}[] = [];
+	for (const [index, name] of spec.commands.entries()) {
+		const command =
+			typeof name === "string" ? scope.decls.get(name) : undefined;
+		if (command?.kind !== "command" || !isObject(command.spec.useCases)) {
+			continue;
+		}
+		const commandTags = Array.isArray(command.spec.tags)
+			? (command.spec.tags as string[])
+			: [];
+		for (const [operation, held] of Object.entries(command.spec.useCases)) {
+			const useCase =
+				typeof held === "string" ? scope.decls.get(held) : undefined;
+			if (useCase?.kind !== "useCase") continue;
+			const useCaseTags = Array.isArray(useCase.spec.tags)
+				? (useCase.spec.tags as string[])
+				: [];
+			served.push({
+				id: `${name}.${operation}`,
+				tags: [...commandTags, ...useCaseTags],
+				// A derived command has no entry of its own: say it at the use case.
+				at:
+					isDerivedCommand(command.spec) && command.via === undefined
+						? ["useCases", useCase.name]
+						: [...path, "commands", index],
+				useCase,
+			});
+		}
+	}
+	const kept = new Set(
+		(selectedBy(spec.pipe, served) ?? served).map((o) => o.id),
+	);
+	for (const { id, at, useCase } of served) {
+		if (!kept.has(id) || useCase.spec.access !== undefined) continue;
+		issues.push(
+			issue(
+				at,
+				"access_required",
+				`The output requires an access and "${useCase.name}", served as "${id}", declares none. Say who may call it in its "access", { "public": true } for anyone.`,
+			),
+		);
 	}
 }
 
@@ -200,6 +280,8 @@ export function checkOutput(
 			}
 		}
 	}
+
+	checkAccessRequired(spec, path, scope, issues);
 
 	const { pipe } = spec;
 	if (!Array.isArray(pipe)) {

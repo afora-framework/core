@@ -24,6 +24,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import { tableOf, upsertOfDraft } from "../eval/contract.ts";
 import { CURRENT_HARNESS } from "../eval/harness.ts";
 import { holdsAll, writeResults } from "../eval/run.ts";
 import { buildBaselineRun } from "./build-baseline.ts";
@@ -77,11 +78,42 @@ const NO_EXECUTOR = {
 	}),
 };
 
+/**
+ * The turns of a `contract` run of `brief`, measured: its route table sent to
+ * afora_from_contract, and the draft written with each open question answered.
+ */
+export async function contractTurns(
+	brief: string,
+	db: Db,
+): Promise<{ call: number; result: number }[]> {
+	const dir = await mkdtemp(join(tmpdir(), "afora-estimate-"));
+	const mcp = await connectMcp(dir, db);
+	try {
+		const contract = { contract: tableOf(brief) };
+		const draft = await mcp.callTool("afora_from_contract", contract);
+		const turn = {
+			call: JSON.stringify(contract).length,
+			result: draft.text.length,
+		};
+		// A brief with no route table gets questions, and no draft to write.
+		if (draft.isError || JSON.parse(draft.text).draft === null) return [turn];
+		const upsert = upsertOfDraft(draft.text);
+		const written = await mcp.callTool("afora_spec_upsert", upsert);
+		return [
+			turn,
+			{ call: JSON.stringify(upsert).length, result: written.text.length },
+		];
+	} finally {
+		await mcp.close();
+		await rm(dir, { recursive: true, force: true });
+	}
+}
+
 /** The shape of each run of the plan, measured without calling a model. */
 async function rowsOf(plan: Plan): Promise<PlanRow[]> {
 	// the turns of an afora run: the reference run's calls, replayed for their results
 	const turns: { call: number; result: number }[] = [];
-	if (plan.sides.includes("afora")) {
+	if (plan.sides.includes("afora") && plan.context !== "contract") {
 		const dir = join(ROOT, ".tmp/estimate");
 		await replay(await readCalls(REFERENCE.afora), dir, {
 			onResult: (call, result) => {
@@ -121,12 +153,16 @@ async function rowsOf(plan: Plan): Promise<PlanRow[]> {
 			const text = await briefText(brief, db);
 			// a cold run's first message holds one line more
 			const first = userPrompt(text, plan.context);
+			const own =
+				plan.context === "contract" && plan.sides.includes("afora")
+					? await contractTurns(text, db)
+					: turns;
 			for (const side of plan.sides) {
 				const shape: RunShape =
 					side === "afora"
 						? {
 								fixed: (fixedAfora.get(db) ?? 0) + first.length,
-								turns: plan.context === "code" ? codeTurns(turns) : turns,
+								turns: plan.context === "code" ? codeTurns(own) : own,
 							}
 						: {
 								fixed:

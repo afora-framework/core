@@ -83,8 +83,22 @@ export function parseResponse(
 	return parsed;
 }
 
-/** The `response` each value `parseResponse` gave was handled by. */
-const responses = new WeakMap<object, AnyUseCaseResponse>();
+/**
+ * The `response` each value `parseResponse` gave was handled by; `undefined`
+ * for one that is sent as it is (see `servedValueOf`).
+ */
+const responses = new WeakMap<object, AnyUseCaseResponse | undefined>();
+
+/**
+ * `value`, JSON that was already masked by the response of its operation (a
+ * stored answer), noted so that it is sent as it is. @internal
+ */
+export function servedValueOf<Value>(value: Value): Value {
+	if (typeof value === "object" && value !== null) {
+		responses.set(value, undefined);
+	}
+	return value;
+}
 
 /**
  * `value`, what an operation whose response is `response` resolved with (its

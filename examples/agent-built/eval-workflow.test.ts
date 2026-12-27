@@ -80,7 +80,13 @@ describe("the workflow of the evaluation", () => {
 			}
 		).inputs.context;
 		expect(context?.type).toBe("choice");
-		expect(context?.options).toEqual(["full", "lean", "code", "cold"]);
+		expect(context?.options).toEqual([
+			"full",
+			"lean",
+			"code",
+			"cold",
+			"contract",
+		]);
 		const runs = (workflow.jobs.cell?.steps ?? []).find((s) =>
 			s.run?.startsWith("bun scripts/eval.ts"),
 		);

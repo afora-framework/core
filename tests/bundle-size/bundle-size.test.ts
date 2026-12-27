@@ -42,16 +42,37 @@ const LIMIT = 58_500;
  */
 const FORMATS_LIMIT = 10_146;
 
+/**
+ * Gzipped bytes `@afora/core/steps` may weigh by itself: the step engine
+ * (`@esteira/core`) and what a step runs on. It measured 28.3 kB (December
+ * 2026).
+ */
+const STEPS_LIMIT = 29_500;
+
+/** The smallest application with a command and no steps. */
+const APPLICATION = `import { applicationOf, blueprintOf, commandOf, useCaseOf } from ${JSON.stringify(dist)};
+const Name = blueprintOf((ctx) => ({ name: ctx.string }));
+class Greet extends useCaseOf({ name: "Greet", blueprint: Name, response: Name }) {
+	async execute() { return this.input; }
+}
+const Greetings = commandOf({ name: "Greetings", useCases: { greet: Greet } });
+const app = applicationOf({ name: "app", useCases: { Greet }, commands: { Greetings } });
+console.log(await app.commands.Greetings.run("greet", { name: "a" }));
+`;
+
+const STEPS = `export { stepsOf } from ${JSON.stringify(join(root, "dist/steps.js"))};
+`;
+
 const ENTRY = `import { blueprintOf } from ${JSON.stringify(dist)};
 const B = blueprintOf((ctx) => ({ name: ctx.string }));
 console.log(B.safeParse({ name: "a" }));
 `;
 
-async function bundle() {
+async function bundle(source: string) {
 	const dir = mkdtempSync(join(tmpdir(), "afora-bundle-"));
 	try {
 		const entry = join(dir, "entry.ts");
-		writeFileSync(entry, ENTRY);
+		writeFileSync(entry, source);
 		const built = await Bun.build({
 			entrypoints: [entry],
 			target: "browser",
@@ -89,7 +110,9 @@ async function bundle() {
 	}
 }
 
-const built = await bundle();
+const built = await bundle(ENTRY);
+const application = await bundle(APPLICATION);
+const steps = await bundle(STEPS);
 
 test("blueprintOf with ctx.string bundles under 58.5 kB gzipped (#235)", () => {
 	console.log(`blueprintOf entry: ${built.gzip} B gzipped`);
@@ -108,4 +131,17 @@ test("the URI and IDNA formats TypeBox registers do not grow (#235, known limit)
 	expect(
 		built.bytesOf(/format[\\/](idna[\\/]|uri\.|uri_reference\.)/),
 	).toBeLessThanOrEqual(FORMATS_LIMIT);
+});
+
+test("an application without steps has no byte of the step engine (#362)", () => {
+	console.log(`application without steps: ${application.gzip} B gzipped`);
+	expect(application.bytesOf(/@esteira|steps-engine/)).toBe(0);
+});
+
+test("@afora/core/steps by itself stays under its limit (#362)", () => {
+	console.log(
+		`@afora/core/steps: ${steps.gzip} B gzipped, ${steps.bytesOf(/@esteira/)} B of it minified are the engine`,
+	);
+	expect(steps.bytesOf(/@esteira/)).toBeGreaterThan(0);
+	expect(steps.gzip).toBeLessThan(STEPS_LIMIT);
 });

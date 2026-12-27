@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 621 exports.
+Tier: stable. 622 exports.
 
 ### Access
 
@@ -37,7 +37,10 @@ an authenticated caller (`{}` asks for nothing more), and may add:
 - `owner`: the input key `input` equals the subject of the caller, or its
   claim `claim`;
 - `context`: keys of the context of the call filled from the caller, over
-  whatever the request sent.
+  whatever the request sent;
+- `tenant`: the `scopes` may be held in the tenant the context key
+  `tenant.context` names in the call, or everywhere. A call that names no
+  tenant is refused. Needs `scopes`.
 
 ### AnyApplication
 
@@ -401,6 +404,13 @@ checked against the values in scope, and the `return` against what the
 response (the collection `Response`, or a list) takes. Steps that are not a tuple (built at
 run time) are checked only when the use case is declared.
 
+### ClientCallOptions
+
+*interface* · tier: stable · `import type { ClientCallOptions } from "@afora/core"`
+
+The options of a call of a client made by `clientOf` (and of a remote
+service): the second argument of each of its functions.
+
 ### ClientOf
 
 *type* · tier: stable · `import type { ClientOf } from "@afora/core"`
@@ -446,7 +456,8 @@ Called when an event fails with the `"after-commit"` policy; the next event stil
 
 An event handler failed after the call succeeded (and, with a
 transaction, committed). `handled` events ran before the failure and
-`remaining` events after it were not handled.
+`remaining` events after it were not handled. With `subscriptions`, what
+failed is storing the event for them: they will not run for this call.
 
 ### CommandEventHandler
 
@@ -1088,8 +1099,9 @@ Any file (a `File` or a `Blob`), of any type and size; `fileOf` for limits.
 
 The caller is authenticated but may not call the operation: it lacks a
 scope the `access` of the operation asks for (`details.reason` is
-`"scope"`, with the missing `scopes`), or is not the owner (`"owner"`). A
-403.
+`"scope"`, with the missing `scopes`), the call names no tenant to hold it
+in, or a use case it runs would work in another one than the one checked
+(`"tenant"`), or is not the owner (`"owner"`). A 403.
 
 ### GetMaker
 
@@ -1943,6 +1955,8 @@ declares, and `principal` is who calls, as the sink authenticated it
 (`null` or absent for an anonymous caller). An operation with an `access`
 checks the principal before it runs. `native` is the native request of the
 sink (e.g. the Hono context), given to the factories of services.
+`idempotencyKey` is the key the caller sent, which only an `idempotent`
+operation reads.
 
 ### OperationPatch
 
@@ -2086,7 +2100,8 @@ The keys the record classes of the plugins list in `options.unique`.
 *interface* · tier: stable · `import type { Principal } from "@afora/core"`
 
 Who is calling: what an authenticator made of the credentials of a request.
-`subject` identifies the caller (a user id), `scopes` is what it may do.
+`subject` identifies the caller (a user id), `scopes` is what it may do
+everywhere and `tenants` what it may do in each tenant.
 
 ### PropertyClass
 
@@ -3130,7 +3145,9 @@ The `ensure` kinds that compare `value` with `other`: structural equality
 
 *type* · tier: stable · `import type { StepEnsureKind } from "@afora/core"`
 
-What an `ensure` checks.
+What an `ensure` checks. `holds` asks whether the caller has the scope
+`value`: in the tenant of the call when the use case declares
+`access.tenant`, everywhere otherwise. Without a caller it fails.
 
 ### StepErrorDescription
 
@@ -3511,8 +3528,8 @@ environment or an {@link ILogger} (see {@link DependencyOf}).
 *type* · tier: stable · `import type { UseCaseDependency } from "@afora/core"`
 
 What a use case can depend on: another use case, a repository made by
-`repositoryOf`, an environment made by `environmentOf`, `Logger`, or a
-service made by `serviceOf`.
+`repositoryOf`, an environment made by `environmentOf`, `Logger`, a job
+made by `jobOf`, or a service made by `serviceOf`.
 
 ### UseCaseEntityConflict
 
@@ -3832,6 +3849,9 @@ blueprint (or list). Nothing unchecked is returned.
   the route reads from the query, headers and cookies go there, and the
   other keys go to the query of a `get` (or a `delete` without
   `body: true`) and to the JSON body of the other methods.
+- A call of an `idempotent` contract carries the header
+  `Idempotency-Key`: the `idempotencyKey` of its options, else a new one,
+  so a transport may send the same request again.
 - An answer with the status of the route, or one of its `statuses`, is the
   response; a `204` route resolves with `undefined`.
 - A problem whose `type` names an exception of the contract `errors` is
@@ -5166,7 +5186,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 45 exports.
+Tier: stable. 46 exports.
 
 ### AnyContract
 
@@ -5182,6 +5202,13 @@ Anything that parses a value the same two ways: a blueprint, a list, a
 variant (optional or not), or a record class. `safeParse` and
 `~standard.validate` give the same result, never throw for an invalid value,
 and report issue paths from the value itself (a list starts at the index).
+
+### ClientCallOptions
+
+*interface* · tier: stable · `import type { ClientCallOptions } from "@afora/core/client"`
+
+The options of a call of a client made by `clientOf` (and of a remote
+service): the second argument of each of its functions.
 
 ### ClientOf
 
@@ -5451,6 +5478,9 @@ blueprint (or list). Nothing unchecked is returned.
   the route reads from the query, headers and cookies go there, and the
   other keys go to the query of a `get` (or a `delete` without
   `body: true`) and to the JSON body of the other methods.
+- A call of an `idempotent` contract carries the header
+  `Idempotency-Key`: the `idempotencyKey` of its options, else a new one,
+  so a transport may send the same request again.
 - An answer with the status of the route, or one of its `statuses`, is the
   response; a `204` route resolves with `undefined`.
 - A problem whose `type` names an exception of the contract `errors` is
@@ -5695,7 +5725,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 108 exports.
+Tier: adapters. 109 exports.
 
 ### ApplicationDescription
 
@@ -5930,7 +5960,8 @@ An RFC 9457 problem.
 What `problemOf` takes: the HTTP `status` of the problem, `debug`, which
 adds the `trace` and the real `detail` of a 5xx, and what the output
 declares (`statuses`, the `operation` and its `errors`): the `detail` of a
-declared exception is kept at any status.
+declared exception is kept at any status. `current: false` leaves the
+entity of a version conflict out, for a caller its success gives none.
 
 ### PropertyDescription
 
@@ -6013,6 +6044,12 @@ leaves out the rows whose `context.expiry.key` is at or before it.
 *interface* · tier: adapters · `import type { ProviderReference } from "@afora/core/adapters"`
 
 How `describe` names a provider of `providersOf`: by its key.
+
+### ProviderRemoveOptions
+
+*interface* · tier: adapters · `import type { ProviderRemoveOptions } from "@afora/core/adapters"`
+
+What `remove` of a provider gets after the id.
 
 ### ProviderUpdateOptions
 
@@ -6260,6 +6297,10 @@ only reads, coerces and runs:
 - An operation with an `access` other than `public` asks
   `settings.authenticator` who calls; without one, or without credentials,
   it is a 401, before the body is read.
+- The header `Idempotency-Key` of an `idempotent` operation is the key of
+  the call: a repeat gets the stored answer.
+- `If-Match` of a `versioned` operation is the `version` of its input, and
+  an answer that is one versioned entity has its version as `ETag`.
 - Success is the route status with the response as JSON (sensitive values
   masked by `toJSON`), or no body for `204`, plus the `responses` headers.
   A use case that returns `withStatus(status, body)` sends the body with
@@ -6428,7 +6469,10 @@ the output declares the exception (its name in `statuses`, or a class of
 `operation.errors`, except afora's internal ones), so internal messages do not leak.
 An internal exception (`InvalidUseCaseResponse`, `InvalidUseCaseStep`, ...)
 is masked and has no `issues` at any status, even one `statuses` chose,
-unless `debug` is set.
+unless `debug` is set. `current` is the stored entity, masked, when the
+standard update, delete or restore the operation invokes expected another
+version of it (not one of its dependencies, nor a repository call written
+by hand), unless a transform replaced the `invoke` of `operation`.
 
 ### propertyLineageOf
 
@@ -6574,8 +6618,8 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidUseCaseResponse`, `InvalidUseCaseStep` and
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
-or a delete its children restrict; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 422 for a class in `operation.errors`; 500 for the
+a delete its children restrict or an idempotency key in use; 401 for
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -6608,13 +6652,34 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 47 exports.
+Tier: experimental (may change in any release). 77 exports.
 
 ### CommandTransactionInfo
 
 *interface* · tier: experimental · `import type { CommandTransactionInfo } from "@afora/core/experimental"`
 
 What the `inTransaction` of an event policy gets next to the events.
+
+### CurrentDelivery
+
+*const* · tier: experimental · `import { CurrentDelivery } from "@afora/core/experimental"`
+
+The dependency that tells a use case which delivery it runs for:
+`dependencies: { delivery: CurrentDelivery }` makes
+`this.dependencies.delivery` a {@link CurrentDeliveryInfo}, or `undefined`
+when it was not called by the engine of `app.deliveries`.
+
+### CurrentDeliveryDeclaration
+
+*interface* · tier: experimental · `import type { CurrentDeliveryDeclaration } from "@afora/core/experimental"`
+
+The type of {@link CurrentDelivery}.
+
+### CurrentDeliveryInfo
+
+*interface* · tier: experimental · `import type { CurrentDeliveryInfo } from "@afora/core/experimental"`
+
+The delivery a use case runs for: the same `id` on every attempt.
 
 ### Delivery
 
@@ -6722,6 +6787,50 @@ Stores deliveries, in the transaction of the call when it was made for one.
 
 What `entityOf` stores under `EntitySettings`.
 
+### IdempotencyContractOptions
+
+*interface* · tier: experimental · `import type { IdempotencyContractOptions } from "@afora/core/experimental"`
+
+What {@link idempotencyContract} takes besides the provider.
+
+### IdempotencyContractOrder
+
+*class* · tier: experimental · `import { IdempotencyContractOrder } from "@afora/core/experimental"`
+
+What the operations of the contract write: the provider stores it, as it stores `IdempotencyKey`.
+
+### IdempotencyDescription
+
+*interface* · tier: experimental · `import type { IdempotencyDescription } from "@afora/core/experimental"`
+
+How `describe` gives the `idempotency` of an application.
+
+### IdempotencyKey
+
+*class* · tier: experimental · `import { IdempotencyKey } from "@afora/core/experimental"`
+
+A key a caller sent with an `idempotent` operation, and the answer it got.
+Its `id` is a digest of the operation, who called, the tenant and the key,
+and `fingerprint` one of the input: neither is stored as it was sent.
+
+### IdempotencyKeyInUse
+
+*const* · tier: experimental · `import { IdempotencyKeyInUse } from "@afora/core/experimental"`
+
+The call that holds an idempotency key has not ended. A 409: the same call can be sent again later.
+
+### IdempotencyKeyReused
+
+*const* · tier: experimental · `import { IdempotencyKeyReused } from "@afora/core/experimental"`
+
+An idempotency key was sent before with another input or context. A 422.
+
+### IdempotencySettings
+
+*interface* · tier: experimental · `import type { IdempotencySettings } from "@afora/core/experimental"`
+
+The `idempotency` of an application.
+
 ### InvalidDeliveryRequest
 
 *const* · tier: experimental · `import { InvalidDeliveryRequest } from "@afora/core/experimental"`
@@ -6729,6 +6838,49 @@ What `entityOf` stores under `EntitySettings`.
 `app.deliveries` was asked for something it cannot do: a queue the
 application does not have, a `retry` or a `discard` of a delivery that is
 not dead, an invalid option; `details.reason` says what.
+
+### InvalidIdempotencyKey
+
+*const* · tier: experimental · `import { InvalidIdempotencyKey } from "@afora/core/experimental"`
+
+An idempotency key that cannot be one: empty, too long, or too short for a caller nobody authenticated. A 400.
+
+### JobCollection
+
+*type* · tier: experimental · `import type { JobCollection } from "@afora/core/experimental"`
+
+The `jobs` of `applicationOf`, by name.
+
+### JobDescription
+
+*interface* · tier: experimental · `import type { JobDescription } from "@afora/core/experimental"`
+
+How `describe` gives a job: what it runs by name, and only what it declares.
+
+### JobEnqueueOptions
+
+*interface* · tier: experimental · `import type { JobEnqueueOptions } from "@afora/core/experimental"`
+
+When a job runs, and what keeps it from being stored twice.
+
+### JobHandle
+
+*interface* · tier: experimental · `import type { JobHandle } from "@afora/core/experimental"`
+
+Asks for a job: what a use case gets for `jobOf`, and `app.jobs.<name>`.
+
+### JobReference
+
+*interface* · tier: experimental · `import type { JobReference } from "@afora/core/experimental"`
+
+A job a use case depends on, made by {@link jobOf}.
+
+### JobSettings
+
+*interface* · tier: experimental · `import type { JobSettings } from "@afora/core/experimental"`
+
+A job of `applicationOf({ jobs })`: a use case, or an operation of a
+command, run outside the request.
 
 ### OutboxEventsOptions
 
@@ -6741,6 +6893,18 @@ The options of the `outboxEvents` policy.
 *interface* · tier: experimental · `import type { PublishedDelivery } from "@afora/core/experimental"`
 
 The stored delivery an event is published from.
+
+### QueueDescription
+
+*interface* · tier: experimental · `import type { QueueDescription } from "@afora/core/experimental"`
+
+How `describe` gives a queue of the top level `queues`.
+
+### QueueSettings
+
+*interface* · tier: experimental · `import type { QueueSettings } from "@afora/core/experimental"`
+
+A queue: how many of its deliveries run at once in each process.
 
 ### RepositoryCount
 
@@ -6760,7 +6924,9 @@ The stored delivery an event is published from.
 
 *interface* · tier: experimental · `import type { RepositoryDelete } from "@afora/core/experimental"`
 
-`delete`: destroys the entity (or the one of the id), removes it and gives it.
+`delete`: destroys the entity (or the one of the id), removes it and gives
+it. With `version`, for a versioned entity, only the one stored at that
+version: any other is a `RepositoryConcurrencyConflict`.
 
 ### RepositoryExists
 
@@ -6812,7 +6978,9 @@ The `forEachPage` method of a repository, for the actions that list it.
 *interface* · tier: experimental · `import type { RepositoryRestore } from "@afora/core/experimental"`
 
 `restore`: brings back a soft-deleted entity (or the one of the id) and
-gives it, alive; only for a repository with `deletion: "soft"`.
+gives it, alive; only for a repository with `deletion: "soft"`. With
+`version`, for a versioned entity, only the one stored at that version:
+any other is a `RepositoryConcurrencyConflict`.
 
 ### RepositoryUpdate
 
@@ -6823,6 +6991,37 @@ gives it, alive; only for a repository with `deletion: "soft"`.
 **Throws** {
 
 **Throws** {
+
+### ScheduleCollection
+
+*type* · tier: experimental · `import type { ScheduleCollection } from "@afora/core/experimental"`
+
+The `schedules` of `applicationOf`, by name.
+
+### ScheduleDescription
+
+*type* · tier: experimental · `import type { ScheduleDescription } from "@afora/core/experimental"`
+
+How `describe` gives a schedule: as it is declared.
+
+### ScheduleHandle
+
+*interface* · tier: experimental · `import type { ScheduleHandle } from "@afora/core/experimental"`
+
+What `app.schedules.<name>` is.
+
+### ScheduleSettings
+
+*type* · tier: experimental · `import type { ScheduleSettings } from "@afora/core/experimental"`
+
+A schedule of `applicationOf({ schedules })`: a job, and when it is enqueued.
+
+### ScheduleTiming
+
+*type* · tier: experimental · `import type { ScheduleTiming } from "@afora/core/experimental"`
+
+When a schedule enqueues its job: `every` so often, counted from
+1970-01-01T00:00:00Z, or at the minutes of a `cron` expression, in UTC.
 
 ### SliceMask
 
@@ -6852,6 +7051,18 @@ The tokens `login` and `refresh` issue: the options of `jwtOf`, plus what
 a token says of the entity. JSON, so it lives in an `afora.json`: the
 secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
 Experimental: it may change in any release.
+
+### SubscriptionDescription
+
+*interface* · tier: experimental · `import type { SubscriptionDescription } from "@afora/core/experimental"`
+
+How `describe` gives one of the `subscriptions` of an application.
+
+### SubscriptionSettings
+
+*interface* · tier: experimental · `import type { SubscriptionSettings } from "@afora/core/experimental"`
+
+One of the `subscriptions` of an application.
 
 ### UseCaseOriginInfo
 
@@ -6891,6 +7102,36 @@ which store the entity `Delivery`. Time is a `manualClock`: nothing waits.
 The name and options of a policy made by `eventPolicyOf`; `undefined` for
 any other value, such as a handler written by hand.
 
+### idempotencyContract
+
+*function* · tier: experimental · `import { idempotencyContract } from "@afora/core/experimental"`
+
+Registers the behavior of `idempotent` operations over a provider: that a
+call repeated with its key changes nothing and gets the first answer, also
+from two instances at once, and that a key is freed by a failure or a lost
+process. Pass the `describe`, `it` and `expect` of your runner and a
+factory of fresh, empty providers (called once per case), which store the
+entities `IdempotencyKey` and `IdempotencyContractOrder`. Time is a `manualClock`.
+
+### idempotencyKeysOf
+
+*function* · tier: experimental · `import { idempotencyKeysOf } from "@afora/core/experimental"`
+
+The repository of the keys of an application, which registers it and names
+it in `idempotency`:
+`applicationOf({ entities: { IdempotencyKey }, repositories: { IdempotencyKeys }, idempotency: { repository: IdempotencyKeys } })`.
+Without `provider`, it reads and writes through the one of the application.
+
+### jobOf
+
+*function* · tier: experimental · `import { jobOf } from "@afora/core/experimental"`
+
+A dependency on the job `name` of the application, which runs `useCase`:
+`dependencies: { receipts: jobOf("sendReceipt", SendReceipt) }` makes
+`receipts.enqueue(input, { delay, at, key })` store the job, in the
+transaction of the call when it has one. `applicationOf` refuses a name
+that is not in its `jobs`, or a job that runs another use case.
+
 ### outboxEvents
 
 *const* · tier: experimental · `import { outboxEvents } from "@afora/core/experimental"`
@@ -6901,13 +7142,22 @@ the deliveries of the application to publish later:
 
 Each event is one delivery, written before the commit: a call that rolls
 back leaves none, and one that commits cannot lose them. The publisher gets
-what `publishEvents` gives it, and the id of the delivery, at least once.
+what `publishEvents` gives it, and the id of the delivery, at least once;
+the entity is as the repository call that collected the event left it.
 The events of one call keep their order. The command needs
 `transaction: true`, and the application a `delivery` whose repository has
 the provider of the others. After the commit each event runs its own
 handler, unless `handle: false`; one that fails stops the call with
 `CommandEventFailed`, and the deliveries stay. `execute` applies no policy,
 so it stores nothing.
+
+### scheduleProblemOf
+
+*function* · tier: experimental · `import { scheduleProblemOf } from "@afora/core/experimental"`
+
+Why a schedule cannot tick by this `every` or `cron`; `undefined` when it
+can. What `applicationOf` checks, for a tool that checks a declaration
+without one.
 
 ### sliceOf
 
@@ -6946,6 +7196,40 @@ What a use case plugin reads of `repository`: its entity, its actions and
 a plan of every key, to derive blueprints and steps from. `source` names
 who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 `repository` was not made by `repositoryOf`.
+
+## @afora/core/steps
+
+Tier: experimental (may change in any release). 1 exports.
+
+### stepsOf
+
+*function* · tier: experimental · `import { stepsOf } from "@afora/core/steps"`
+
+The steps of a use case, to run on the step engine (`@esteira/core`)
+instead of the interpreter of `@afora/core`. It gives a list with the same
+steps, so `useCaseOf` and `implementationOf` check it, type it
+(`strictSteps` included) and describe it as they do a plain one, and the
+use case answers the same: results, errors, events and spans.
+
+The choice belongs to that list: nothing is registered, and a copy of it
+(`[...steps]`) is a plain list again.
+
+**Example**
+
+```ts
+import { blueprintOf, useCaseOf } from "@afora/core";
+import { stepsOf } from "@afora/core/steps";
+
+class Greet extends useCaseOf({
+	name: "Greet",
+	blueprint: blueprintOf((ctx) => ({ name: ctx.text })),
+	response: blueprintOf((ctx) => ({ name: ctx.string })),
+	strictSteps: true,
+	steps: stepsOf([{ return: { name: "$input.name" } }]),
+}) {}
+
+const { name } = await Greet.run({ name: "Ana" });
+```
 
 ## @afora/core/testing
 

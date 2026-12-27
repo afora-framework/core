@@ -56,6 +56,16 @@ import type {
 } from "../../use-case/use-case";
 import type { ProviderSlot, ProviderStorage } from "../providers";
 import type { LogFactory, ProviderFactory } from "../start";
+import type {
+	JobCollection,
+	JobDescription,
+	QueueDescription,
+	QueueSettings,
+} from "./jobs.interface";
+import type {
+	ScheduleCollection,
+	ScheduleDescription,
+} from "./schedules.interface";
 
 type Named<Value> = Readonly<Record<string, Value>>;
 
@@ -124,6 +134,8 @@ export interface ApplicationSettings<
 	Extended extends readonly AnyApplication[],
 	Collections extends ApplicationCollections,
 	Services extends ServiceFactories = ServiceFactories,
+	Jobs extends JobCollection = JobCollection,
+	Schedules extends ScheduleCollection = ScheduleCollection,
 > {
 	/** The name of the application; the `from` of each declaration it registers. */
 	readonly name: Name;
@@ -199,6 +211,54 @@ export interface ApplicationSettings<
 	 */
 	readonly delivery?: DeliverySettings;
 	/**
+	 * The operations that run when an event is raised, by name:
+	 * `{ confirmOnPaid: { on: "Payment.paid", run: "Bookings.confirm", input: { paymentId: "$event.id" } } }`.
+	 * Each event is stored in the transaction of the command that raised it,
+	 * and `app.deliveries` runs the operation later, at least once. It needs
+	 * `delivery`, and `transaction: true` on the commands that may raise the
+	 * event. The name is stored with each delivery, so keep it between deploys.
+	 * Those of the extended applications are inherited.
+	 *
+	 * @experimental
+	 */
+	readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>;
+	/**
+	 * Where the answers of its `idempotent` operations are kept: needed as soon
+	 * as a command has one. An application that extends it inherits it, unless
+	 * it declares its own.
+	 *
+	 * @experimental
+	 */
+	readonly idempotency?: IdempotencySettings;
+	/**
+	 * Its named queues: how many deliveries of each run at once in a process,
+	 * so that a slow job does not hold the others. `default` and `events` are
+	 * always there. One named in `delivery.queues` too must say the same. An
+	 * application that extends it inherits them, its own winning a name. Needs
+	 * `delivery`.
+	 *
+	 * @experimental
+	 */
+	readonly queues?: Readonly<Record<string, QueueSettings>>;
+	/**
+	 * Its jobs: use cases, or operations of its commands, run outside the
+	 * request by the engine of `deliveries`. `app.jobs.<name>.enqueue(input)`
+	 * stores one, as does a use case that depends on it (`jobOf`). An
+	 * application that extends it inherits them. Needs `delivery`.
+	 *
+	 * @experimental
+	 */
+	readonly jobs?: Jobs;
+	/**
+	 * When it enqueues its jobs by itself, by name: `every` so often, or by a
+	 * `cron` expression in UTC. Each pass of `deliveries` enqueues the last tick
+	 * of each, once however many processes run; nothing ticks while none does.
+	 * An application that extends it inherits them.
+	 *
+	 * @experimental
+	 */
+	readonly schedules?: Schedules;
+	/**
 	 * What gives the services of its use cases (see `serviceOf`), by service
 	 * name: a function of the `ServiceScope` of a call (its context, who
 	 * calls, its logger, its environments, the native request of the sink)
@@ -237,6 +297,33 @@ export interface DeliverySettings {
 	};
 }
 
+/** The `idempotency` of an application. @experimental */
+export interface IdempotencySettings {
+	/**
+	 * The repository made by `idempotencyKeysOf`, registered in `repositories`
+	 * too. A command with `transaction: true` and an `idempotent` operation
+	 * needs it on the provider of its other repositories.
+	 */
+	readonly repository: AnyRepository;
+	/**
+	 * How long an answer is kept, and its key refuses another input: from one
+	 * minute to 100 years.
+	 *
+	 * @default { days: 1 }
+	 */
+	readonly retention?: EntityDuration;
+}
+
+/** How `describe` gives the `idempotency` of an application. @experimental */
+export interface IdempotencyDescription {
+	/** The application that declared it. */
+	readonly from: string;
+	/** The name of its repository. */
+	readonly repository: string;
+	/** Present only when declared. */
+	readonly retention?: EntityDuration;
+}
+
 /** How `describe` gives the `delivery` of an application. @experimental */
 export interface DeliveryDescription {
 	/** The application that declared it. */
@@ -247,6 +334,37 @@ export interface DeliveryDescription {
 	readonly retention?: EntityDuration;
 	/** Present only when declared. */
 	readonly queues?: DeliverySettings["queues"];
+}
+
+/** One of the `subscriptions` of an application. @experimental */
+export interface SubscriptionSettings {
+	/** The event, as `"<Entity>.<event>"`: the entity is what precedes the first dot. */
+	readonly on: string;
+	/** The operation, as `"<Command>.<operation>"`. */
+	readonly run: string;
+	/**
+	 * The input of the operation, as JSON: `"$event.<key>"` is a value of the
+	 * entity that raised the event, `{ literal: x }` a text that starts with `$`.
+	 */
+	readonly input?: Readonly<Record<string, unknown>>;
+	/**
+	 * The context of the operation, written as `input`: no user calls it, so
+	 * each key it requires is given here, such as the tenant
+	 * (`{ shopId: "$event.shopId" }`).
+	 */
+	readonly context?: Readonly<Record<string, unknown>>;
+	/**
+	 * The queue its deliveries wait in.
+	 *
+	 * @default "default"
+	 */
+	readonly queue?: string;
+}
+
+/** How `describe` gives one of the `subscriptions` of an application. @experimental */
+export interface SubscriptionDescription extends SubscriptionSettings {
+	/** The application that declared it. */
+	readonly from: string;
 }
 
 /**
@@ -339,6 +457,8 @@ export interface IApplication<
 	Name extends string,
 	Collections extends ApplicationCollections,
 	Services extends ServiceFactories = ServiceFactories,
+	Jobs = unknown,
+	Schedules = unknown,
 > {
 	readonly [Kind]: "application";
 	/** @internal The types of its service factories, inherited ones included. */
@@ -416,7 +536,9 @@ export interface IApplication<
 	): IApplication<
 		Name,
 		MergedCollections<Collections, Others>,
-		Services & InheritedServices<Others>
+		Services & InheritedServices<Others>,
+		Jobs & InheritedJobs<Others>,
+		Schedules & InheritedSchedules<Others>
 	>;
 	/**
 	 * A new application that extends this one with the registrations of
@@ -434,7 +556,7 @@ export interface IApplication<
 	with(
 		replacements: ApplicationReplacementSettings<Collections>,
 		options?: ApplicationReplacementOptions<Collections>,
-	): IApplication<Name, Collections, Services>;
+	): IApplication<Name, Collections, Services, Jobs, Schedules>;
 	/** A format-neutral, JSON-serializable graph of its declarations. */
 	describe(): ApplicationDescription;
 	/**
@@ -445,7 +567,7 @@ export interface IApplication<
 	 */
 	start(
 		options?: ApplicationStartOptions,
-	): Promise<IApplication<Name, Collections, Services>>;
+	): Promise<IApplication<Name, Collections, Services, Jobs, Schedules>>;
 	/**
 	 * Runs what is stored in its `delivery`, such as the events of
 	 * `outboxEvents`: `drain()` for one pass, `start()` for a process that
@@ -455,6 +577,23 @@ export interface IApplication<
 	 * @experimental
 	 */
 	readonly deliveries: DeliveryEngine;
+	/**
+	 * Its jobs by name, inherited ones included:
+	 * `app.jobs.sendReceipt.enqueue(input, { delay, at, key })` checks the
+	 * input and stores the job on its own. A use case depends on `jobOf`
+	 * instead, which stores it in the transaction of the call.
+	 *
+	 * @experimental
+	 */
+	readonly jobs: Jobs;
+	/**
+	 * Its schedules by name, inherited ones included:
+	 * `app.schedules.nightly.run()` enqueues the job of one now, as a route of
+	 * the staff or a test does. It is empty without `schedules`.
+	 *
+	 * @experimental
+	 */
+	readonly schedules: Schedules;
 	/**
 	 * Stops the worker of its `deliveries`, waiting for what it runs, then
 	 * closes its provider (`close`, if it has one); a provider of
@@ -508,6 +647,18 @@ export type ApplicationServices<Application extends AnyApplication> =
  */
 export type InheritedServices<Extended extends readonly AnyApplication[]> =
 	UnionToIntersection<ApplicationServices<Extended[number]>>;
+
+/** The commands of the applications of `Extended`, merged. @internal */
+export type InheritedCommands<Extended extends readonly AnyApplication[]> =
+	UnionToIntersection<Extended[number]["commands"]>;
+
+/** The jobs of the applications of `Extended`, merged. @internal */
+export type InheritedJobs<Extended extends readonly AnyApplication[]> =
+	UnionToIntersection<Extended[number]["jobs"]>;
+
+/** The schedules of the applications of `Extended`, merged. @internal */
+export type InheritedSchedules<Extended extends readonly AnyApplication[]> =
+	UnionToIntersection<Extended[number]["schedules"]>;
 
 /**
  * `Own` with the services of `Extended` merged in, its own winning a name.
@@ -700,13 +851,16 @@ export interface RecordDescription {
 export interface UseCaseDependencyDescription {
 	/**
 	 * `logger` is the core's `Logger`, whose `ref` is always `"Logger"`; the
-	 * `ref` of a `service` is its name, a key of `services`.
+	 * `ref` of a `service` is its name, a key of `services`, and that of a
+	 * `job` a key of `jobs`.
 	 */
 	readonly kind:
 		| "use-case"
 		| "repository"
 		| "environment"
 		| "logger"
+		| "delivery"
+		| "job"
 		| "service";
 	readonly ref: string;
 }
@@ -723,6 +877,13 @@ export interface UseCaseDescription {
 	readonly route?: RouteDeclaration;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access?: AccessDeclaration;
+	/** Present when a call repeated with the same key is answered once. */
+	readonly idempotent?: true;
+	/**
+	 * Present when it takes the version of the entity it expects, as its
+	 * input `version` or in If-Match.
+	 */
+	readonly versioned?: true;
 	readonly input: FieldsDescription;
 	/** The fields of the response blueprint; `{}` when the response is a list (see `responseList`). */
 	readonly response: FieldsDescription;
@@ -799,6 +960,8 @@ export interface OutputDescription {
 	readonly name: string;
 	readonly commands: readonly string[];
 	readonly statuses: Readonly<Record<string, number>>;
+	/** Present when the output requires every operation to declare an `access`. */
+	readonly access?: { readonly required: true };
 	readonly pipe: readonly StageDescription[];
 }
 
@@ -864,8 +1027,18 @@ export interface ApplicationDescription {
 	};
 	/** Its publishers (inherited ones included), by key, with the application that declared each; present only when it has some. */
 	readonly publishers?: Readonly<Record<string, { readonly from: string }>>;
+	/** Its `queues` (inherited ones included), by name; present only when it has some. */
+	readonly queues?: Readonly<Record<string, QueueDescription>>;
+	/** Its jobs (inherited ones included), by name; present only when it has some. */
+	readonly jobs?: Readonly<Record<string, JobDescription>>;
+	/** Its schedules (inherited ones included), by name; present only when it has some. */
+	readonly schedules?: Readonly<Record<string, ScheduleDescription>>;
 	/** Its `delivery` (or the one of the last extended application), present only when it has one. */
 	readonly delivery?: DeliveryDescription;
+	/** Its subscriptions (inherited ones included), by name; present only when it has some. */
+	readonly subscriptions?: Readonly<Record<string, SubscriptionDescription>>;
+	/** Its `idempotency` (or the one of the last extended application), present only when it has one. */
+	readonly idempotency?: IdempotencyDescription;
 	/**
 	 * Its services (inherited ones included), by name, with the application
 	 * that declared each; present only when it has some. One made by

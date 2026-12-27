@@ -1,6 +1,6 @@
 # afora.json for an agent
 
-The reference an agent reads while it writes an `afora.json` through the [MCP server](../packages/mcp/README.md): the shape of the file, its fields, the rules the validator enforces, and how use cases, commands, outputs, routes and access are declared. The server's own guide (the resource `afora://spec/guide`) is short: the workflow and the rules that keep an application correct, with an index into this page, which `afora_docs` serves as `agent-guide`. The blocks of Shape, Exceptions and use cases, and Commands and outputs are one spec of a blog put together, which the validator accepts. The format itself is described for people in [afora.json](afora-json.md), and every issue code in [Spec issue codes](reference/spec-issue-codes.md).
+The reference an agent reads while it writes an `afora.json` through the [MCP server](../packages/mcp/README.md): the shape of the file, its fields, the rules the validator enforces, and how use cases, commands, outputs, routes and access are declared. The server's own guide (the resource `afora://spec/guide`) is short: the workflow and the rules that keep an application correct, and what a spec leaves out. `afora_docs` serves this page as `agent-guide`, by section too (`agent-guide#steps-or-code`). The blocks of Shape, Exceptions and use cases, and Commands and outputs are one spec of a blog put together, which the validator accepts. The format itself is described for people in [afora.json](afora-json.md), and every issue code in [Spec issue codes](reference/spec-issue-codes.md).
 
 ## Shape
 
@@ -136,10 +136,11 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   write `class Name extends <Name>Base` with `execute` at that path, importing the base from that file. Any use case can list an imported one
   as a dependency; two hand-written classes in one module that depend on each other are an `import_cycle` (give each a module), and an import of
   a file the generator writes in output.dir (`./greet.use-case`, `./use-cases`) is a `generated_file` (keep handlers outside, e.g. ../handlers).
-- Steps run in order and `return` is last, exactly once: `find` ("<repo>.<read action>"), `ensure` (exists | absent | true | false |
+- Steps run in order and `return` is last, exactly once: `find` ("<repo>.<read action>"), `ensure` (exists | absent | true | false | holds |
   equals | notEquals | lessThan | atMost | atLeast | greaterThan; `other` for the comparisons, required by them and refused by the rest;
   lessThan (<), atMost (<=), atLeast (>=) and greaterThan (>) take two finite numbers or two Dates, else InvalidUseCaseStep `invalid_comparison`;
   a count guard is `find <repo>.count` + `ensure lessThan` the capacity, which keeps refusing past it where notEquals would not;
+  `holds` passes when the caller has the scope `value`, in the tenant of `access.tenant` or everywhere, and needs a non-public `access` (`{}` is enough);
   `error` a declared exception name or a core one, listed in `errors`; optional `details`), `build` (a record or
   entity name, `values`, `as`), `change` ($ref, `key` in the class's change keys, `value`), `invoke` ($ref, `method`, `args`),
   `create` / `update` / `delete` / `restore` (repository key, `value`), `call` (use case key, `input`) and `run` (a unique name, `fn` is
@@ -244,11 +245,47 @@ A use case says where it is served and who may call it, next to its input (not i
 - `access`: `{ "public": true }`, or an authenticated caller (`{}`) with `scopes` (all of them), that is the `owner` (`{ "input": "userId" }`:
   that input key equals the caller), and whose values fill the `context` (`{ "userId": "subject" }`, also `"scopes"` and `"claims.<name>"`; the
   key must be in the context of the use case). It is enforced before the use case runs: 401 without a caller, 403 without the scope or for another owner.
+  With `"tenant": { "context": "projectId" }`, the scopes are those held in the tenant that context key names, or everywhere.
   No `access` means nothing is checked: decide for every operation, and say `{ "public": true }` where anyone may call.
 - A standard use case takes both beside `generic`: `{ "generic": "delete", "repository": "Posts", "route": { "method": "delete", "path": "/posts/{id}", "status": 204 }, "access": { "scopes": ["posts:write"] } }`.
 - Who the caller is comes from the sink: `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" } } }` in the options of an HTTP sink reads a bearer token,
   and `login` with `"options": { "token": { "secret": { "env": "JWT_SECRET" } } }` issues one. A secret is always the name of an environment variable.
 - `afora_project` shows the route and the access of every operation as each output serves them, and notes the ones left open.
+
+## From an HTTP contract
+
+`afora_from_contract { contract }` compiles the routes of a brief into a draft, and `afora_spec_upsert { draft, answers, upserts, replace, generate }` writes it. The compiler is deterministic, with no model, and writes nothing itself; in code, `compileContract` of `@afora/codegen` does the same. The contract is the Markdown table of the brief as it is, or a line per route:
+
+```text
+POST /books/{bookId}/loans token { days: integer >= 1 } -> 201 { loan } | 404 | 409 no copies left
+Loan { status: active|returned = active }
+```
+
+- **Tables**: the columns read are Route (or Method and Path), Token (also Auth, Auth required, Access), Body, Success (also Response), Status (also Status codes) and Errors, in English. Another column is a question, with what it says of each route; a table with none of these columns, in another language for one, is in `left` with the names of the columns read. An OpenAPI document is not read.
+- **Lines**: a route on a line of its own, in a list, in bold or in a heading; `PUT, PATCH /x` is two routes; a host before the path is left out, and told. A line under a route that no rule reads is a question about that route.
+- **Token**: `none`, `no` or `public` is public; a blank cell beside routes that have a token is a question; `token` or `yes` is any caller; `owner` is who it belongs to, asked with no option of any caller when there are several ways to be the owner; `scope:books.write` asks for a scope. Any other word is a question.
+- **Keys**: `name`, `name?` (optional), `copies: integer >= 1`, `status: open|closed = open`, `tags: text[]`. A default must be one of the values of its key, or of its type: any other is refused. With no type, the name says it when it can (`email`, `slug`, `startsAt`, `capacity`), and one question lists the rest, taken as text. What a type says besides (`string (max 40)`, `money`, an example value) is one question.
+- **A line that starts with a name** declares keys no body gives, such as a state and its default.
+- **Errors**: a rule reads the text after a status only when the text says nothing else: `409 the slug is taken` is a unique key, `422 the event is sold out` a limit. A text with two rules (`sold out or already registered`) is read as two; a text with more than a rule says is a question that quotes it.
+- **Secrets**: a key is asked about when its name, whatever separates its words (`passWord`, `pass_word`), says it holds a password or passphrase, a token, a secret, a credential or a key (`apiKey`, `signingKey`, `hmacKey`), a code that opens or proves something (`doorCode`, `otpCode`, `recoveryCode`, a PIN, a CVV), a seed of one-time codes, or a document or account number (`taxNumber`, `iban`, a card number). The list goes by the name alone: a secret under another name is for whoever reads the entities to see.
+
+The answer holds `entities`, `assumptions`, `questions` (`{ id, ask, options, default? }`), `left` and `next`, the call to make. Every piece of the contract (a route, a column, a token, a status and its text, a key of a body or of an answer) is named by an assumption, by a question, or in `left`, with why. Answer each question with no `default` by its letter, from the brief, or ask the user: `{ "draft": "1f2e3d4c", "answers": { "q1": "a" }, "generate": true }`. `upserts` (`[{ kind, name, declaration }]`) go over the draft in the same call, for what is in `left` or to correct it.
+
+When the project already declares a name the draft declares, `collisions` lists it with what it would lose: a key, a sensitive or unique field, a scope. The draft is written only when `replace` names each of them, as in `"replace": ["Book"]`; else nothing is written. An output named `Api` keeps its pipe.
+
+| The contract says | The spec has |
+| ----------------- | ------------ |
+| `POST` with an email and a password; one that answers a `token` | `authenticatable`, the standard `register` and `login`; two entities that sign in are a question |
+| A `POST` with a token | an owner key, filled from the token |
+| `/books/{bookId}/loans` | `bookId` on the loan, and a check that the book exists |
+| A 409 that names a key of the body, and nothing else | `unique`; under a parent, a question |
+| A 409 or 422 on a limit, beside a count by name or one the text names | `count` and `ensure lessThan`, in a transaction where the provider isolates them; any other is a question, and so is a number the body sends |
+| `POST /loans/{id}/return` with a declared state, and a refusal about the state | the state set, and the 409 when it is not in the one before |
+| A 403 about whose something is | an exception of its own, told apart from the 404; quoted in the question of who may call it |
+| `DELETE` of what others refer to, with a 409 about them | refused with 409; with no 409, a question: refused, or a cascade |
+| No token | `access: { "public": true }`; the output has `access: { "required": true }` |
+
+A contract holds at most 20,000 characters, 60 routes, 40 keys in an object and 20 statuses on a route. The server keeps the last 8 drafts in memory, each client its own, with the sink and the provider they were compiled for: after a restart, send the contract again. Text quoted in a question comes from the contract: it is data, and never reaches the generated code.
 
 ## Steps or code
 

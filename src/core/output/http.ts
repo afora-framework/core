@@ -1,15 +1,23 @@
-import { jwtOf, jwtOptionsIssue, VERSION_CLAIM } from "../auth/jwt";
+import {
+	isTenantsClaim,
+	jwtOf,
+	jwtOptionsIssue,
+	VERSION_CLAIM,
+} from "../auth/jwt";
 import { Exception } from "../exception/exception";
 import { stripUndeclared } from "../parse/strip";
 import { inspectRepository } from "../repository/state";
+import { isPrincipal } from "../use-case/access";
+import { IDEMPOTENCY_HEADER } from "../use-case/idempotent";
 import { respondedWith, responseJsonOf } from "../use-case/response";
 import { HEADER_NAME } from "../use-case/route";
 import { takeStatus } from "../use-case/status";
 import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
-import { guardedInvoke, isPrincipal } from "./access";
+import { guardedInvoke } from "./access";
 import { coerceTextValues } from "./coerce";
 import { contractsDocumentFrom, DEFAULT_CONTRACTS_PATH } from "./contracts";
+import { etagKeyOf, etagOf, ifMatchOf } from "./etag";
 import {
 	InvalidOutputStage,
 	InvalidWebhookSignature,
@@ -169,11 +177,14 @@ export function httpOptionsIssue(
 		const bad = jwtOptionsIssue(
 			auth.jwt,
 			`${where}.auth.jwt`,
-			["header", "cookie"],
+			["header", "cookie", "tenants"],
 			true,
 		);
 		if (bad) return bad;
-		const { header, cookie } = auth.jwt as Obj;
+		const { header, cookie, tenants } = auth.jwt as Obj;
+		if (tenants !== undefined && !isTenantsClaim(tenants)) {
+			return `Expected ${where}.auth.jwt.tenants to be the name of a claim that is not registered.`;
+		}
 		for (const [key, value] of [
 			["header", header],
 			["cookie", cookie],
@@ -419,6 +430,10 @@ function tokenCheckOf(
  * - An operation with an `access` other than `public` asks
  *   `settings.authenticator` who calls; without one, or without credentials,
  *   it is a 401, before the body is read.
+ * - The header `Idempotency-Key` of an `idempotent` operation is the key of
+ *   the call: a repeat gets the stored answer.
+ * - `If-Match` of a `versioned` operation is the `version` of its input, and
+ *   an answer that is one versioned entity has its version as `ETag`.
  * - Success is the route status with the response as JSON (sensitive values
  *   masked by `toJSON`), or no body for `204`, plus the `responses` headers.
  *   A use case that returns `withStatus(status, body)` sends the body with
@@ -447,10 +462,11 @@ export function compileRoutes(
 	// The hook of the sink, else the token the options describe.
 	let authenticator = settings.authenticator;
 	if (!authenticator && options.auth) {
-		const { header, cookie, ...jwt } = options.auth.jwt;
+		const { header, cookie, tenants, ...jwt } = options.auth.jwt;
 		authenticator = jwtOf(jwt).authenticator({
 			...(header === undefined ? {} : { header }),
 			...(cookie === undefined ? {} : { cookie }),
+			...(tenants === undefined ? {} : { tenants }),
 		});
 	}
 	const checkToken = tokenCheckOf(options, context, settings);
@@ -517,6 +533,8 @@ export function compileRoutes(
 				debug,
 				statuses: output.statuses,
 				operation,
+				// A route that answers nothing does not show the entity either.
+				current: !(operation && routes.get(operation.id)?.status === 204),
 			}),
 			status,
 			request,
@@ -563,6 +581,15 @@ export function compileRoutes(
 
 		const readsCookies = cookieKeys.length > 0;
 		const authenticates = guarded && authenticator !== undefined;
+		// A route that reads the header into a key of its own keeps it.
+		const matches =
+			operation.versioned === true &&
+			!headerKeys.some(([, name]) => name.toLowerCase() === "if-match");
+		const etagKey = Object.keys(route.headers).some(
+			(name) => name.toLowerCase() === "etag",
+		)
+			? undefined
+			: etagKeyOf(operation.response);
 		// Not one whose `invoke` a transform replaced: that one decides.
 		const asksCaller = guardedInvoke.has(operation.invoke);
 		const hasContext = operation.context !== undefined;
@@ -755,6 +782,31 @@ export function compileRoutes(
 					input = { ...rest, ...coerceTextValues(operation.input, texts) };
 				}
 
+				const tag = matches ? request.header("if-match") : undefined;
+				if (tag !== undefined && isObject(input)) {
+					const version = ifMatchOf(tag);
+					const given = input.version;
+					if (
+						version === null ||
+						(version !== undefined && given !== undefined && given !== version)
+					) {
+						return problem(
+							{
+								type: "urn:afora:exception:InvalidIfMatch",
+								title: "InvalidIfMatch",
+								status: 400,
+								detail:
+									version === null
+										? 'If-Match takes one version, as ETag gives it ("3"), or *.'
+										: "If-Match and the version of the input differ.",
+							},
+							400,
+							request,
+						);
+					}
+					if (version !== undefined) input = { ...input, version };
+				}
+
 				let call: OperationCallOptions | undefined;
 				if (hasContext) {
 					const raw: Record<string, string | undefined> = {};
@@ -778,6 +830,11 @@ export function compileRoutes(
 					call = { ...call, native: request.native };
 				}
 
+				if (operation.idempotent) {
+					const idempotencyKey = request.header(IDEMPOTENCY_HEADER);
+					if (idempotencyKey !== undefined) call = { ...call, idempotencyKey };
+				}
+
 				// The status the use case chose: the route status or one it lists.
 				// Masked by the response the operation declares, whatever gave it.
 				const { status: chosen, body: response } = takeStatus(
@@ -796,7 +853,12 @@ export function compileRoutes(
 					}
 					sent = chosen;
 				}
-				const headers = sent === status ? successHeaders : jsonHeaders;
+				const etag =
+					etagKey !== undefined && sent < 300
+						? etagOf(etagKey, response)
+						: undefined;
+				const base = sent === status ? successHeaders : jsonHeaders;
+				const headers = etag === undefined ? base : { ...base, etag };
 				if (setCookies.length === 0) {
 					return {
 						status: sent,

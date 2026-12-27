@@ -32,21 +32,13 @@ export async function archiveAndBring(title: string) {
 Two things to know. The unique values of a deleted row stay occupied, so a new note cannot reuse its title until the row is removed. And `restore` without `deletion: "soft"` throws `InvalidRepositoryDeclaration` when the repository is declared.
 
 <!-- card: soft-delete | keywords: soft delete, deletion, restore, deletedAt, undelete, archive, trash, withDeleted, recover, delete | names: Post=entity, Posts=repository, RestorePost=useCase -->
-`restore` needs `"deletion": "soft"` and, in your actions, `restore` and (with `owner`) `exists`. A deleted row leaves every read and keeps its unique values taken.
+`restore` needs `"deletion": "soft"` on the repository. A deleted row leaves every read and keeps its unique values taken.
 
 ```json afora:partial
 {
 	"repositories": {
 		"Posts": {
 			"entity": "Post",
-			"actions": [
-				"findById",
-				"findPage",
-				"create",
-				"delete",
-				"restore",
-				"exists"
-			],
 			"deletion": "soft"
 		}
 	},

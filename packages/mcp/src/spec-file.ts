@@ -33,6 +33,7 @@ import {
 	SpecLoadError,
 	type StageCatalogEntry,
 } from "@afora/codegen";
+import { Drafts } from "./drafts";
 import { ToolError } from "./extract";
 import { checkCancelled } from "./turns";
 
@@ -53,6 +54,8 @@ export interface Project {
 	readonly services?: readonly ServiceCatalogEntry[];
 	/** Whether the `"afora"` fields of the packages of the project are read, on each call (unless `false`). */
 	readonly discover?: boolean;
+	/** The contracts this server compiled and did not write yet. */
+	readonly drafts?: Drafts;
 	/**
 	 * In a call that writes: the text of each spec file as it was first read,
 	 * by its path, `undefined` when there was none. `writeSpec` refuses a file
@@ -118,6 +121,7 @@ export async function openProject(
 	}
 	return {
 		root,
+		drafts: new Drafts(),
 		...(discover ? {} : { discover: false }),
 		...(app ? { app } : {}),
 		...(providers ? { providers } : {}),

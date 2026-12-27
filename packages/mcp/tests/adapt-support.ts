@@ -314,9 +314,15 @@ export function losses(before: Loose, after: Loose): string[] {
 		}
 		holds(path, rest, is);
 	});
-	for (const collection of ["properties", "exceptions"]) {
-		each(collection, (path, was, is) => kept(path, was, is));
-	}
+	each("properties", (path, was, is) => kept(path, was, is));
+	each("exceptions", (path, was, is) => {
+		holds(path, was, is);
+		// The status an output gives it is the one it answers: it gains no other.
+		const mapped = Object.values(object(before.outputs)).some(
+			(output) => object(object(output).statuses)[path.slice(11)] !== undefined,
+		);
+		if (mapped) kept(`${path}.status`, was.status, is.status);
+	});
 	if (before.provider !== "inMemory")
 		kept("provider", before.provider, after.provider);
 	return lost;

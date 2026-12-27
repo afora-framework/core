@@ -24,6 +24,7 @@ import {
 	statusesIssue,
 } from "../use-case/route";
 import type { RouteCookie } from "../use-case/types/route.interface";
+import { etagKeyOf } from "./etag";
 import { InvalidOutputStage } from "./exceptions";
 import { fileKeysOf } from "./form";
 import { PROBLEM_MEDIA_TYPE } from "./problem";
@@ -627,6 +628,12 @@ export function operationRoutes(
 		const chosen = route[operation.id] ?? {};
 		const declared = operation.route;
 		const method: OpenAPIMethod = chosen.method ?? declared?.method ?? "post";
+		if (operation.idempotent && method === "get") {
+			invalid(
+				`${source}.route["${operation.id}"].method is "get", and ${operation.id} is idempotent: a get changes nothing, and takes no key.`,
+				source,
+			);
+		}
 		const path =
 			base +
 			(chosen.path ??
@@ -739,7 +746,8 @@ function collectRecords(
 	for (const field of Object.values(properties)) visit(field);
 }
 
-function problemSchema(): OpenAPISchema {
+/** The problem document; `versioned` when an operation can answer the entity of a conflict. */
+function problemSchema(versioned: boolean): OpenAPISchema {
 	return {
 		type: "object",
 		properties: {
@@ -763,6 +771,15 @@ function problemSchema(): OpenAPISchema {
 					required: ["path", "code", "message"],
 				},
 			},
+			...(versioned
+				? {
+						current: {
+							type: "object",
+							description:
+								"The entity as stored now, when the call expected another version of it.",
+						},
+					}
+				: {}),
 			trace: { type: "string" },
 		},
 		required: ["type", "title", "status", "detail"],
@@ -831,6 +848,11 @@ function responsesOf(
 		names.set(401, []);
 		if ((access.scopes?.length ?? 0) > 0 || access.owner) names.set(403, []);
 	}
+	if (operation.versioned) names.set(409, []);
+	if (operation.idempotent) {
+		names.set(409, []);
+		names.set(422, []);
+	}
 	for (const Declared of operation.errors) {
 		const synthetic = new Exception({
 			layer: ExceptionLayers.UseCase,
@@ -853,6 +875,17 @@ function responsesOf(
 			}
 		: {};
 	const successHeaders: Obj = { ...idHeaders };
+	// A route that sends its own ETag documents that one.
+	if (
+		etagKeyOf(operation.response) !== undefined &&
+		!Object.keys(route.headers).some((name) => name.toLowerCase() === "etag")
+	) {
+		successHeaders.ETag = {
+			description:
+				"The version of the entity, which If-Match takes to change it.",
+			schema: { type: "string" },
+		};
+	}
 	const setCookies = Object.values(route.setCookies);
 	if (setCookies.length > 0) {
 		successHeaders["set-cookie"] = {
@@ -921,6 +954,26 @@ function parameterOf(
 		schema: rest,
 	};
 }
+
+/** The header of an `idempotent` operation. */
+const IDEMPOTENCY_PARAMETER = {
+	name: "Idempotency-Key",
+	in: "header",
+	required: false,
+	description:
+		"A new key for each call, such as a UUID. A call repeated with the same key and input gets the first answer, without running again.",
+	schema: { type: "string", minLength: 1, maxLength: 255 },
+} as const;
+
+/** The header of a `versioned` operation. */
+const IF_MATCH_PARAMETER = {
+	name: "If-Match",
+	in: "header",
+	required: false,
+	description:
+		'The version the stored entity must have, as its ETag gives it ("3"). The same as the input version: another one stored is a 409.',
+	schema: { type: "string" },
+} as const;
 
 function queryParametersOf(
 	operation: OperationDescriptor,
@@ -1046,7 +1099,9 @@ export const openapi = sinkOf<OpenAPIDocument, OpenAPISinkOptions>({
 		const components: Record<string, OpenAPISchema> = {};
 		for (const name of classes.keys())
 			components[name] = schemas[name] as OpenAPISchema;
-		components.Problem = problemSchema();
+		components.Problem = problemSchema(
+			operations.some((operation) => operation.versioned === true),
+		);
 
 		for (const operation of operations) {
 			const route = routes.get(operation.id) as OperationRoute;
@@ -1106,6 +1161,14 @@ export const openapi = sinkOf<OpenAPIDocument, OpenAPISinkOptions>({
 						)
 					: queryParametersOf(operation, input)),
 				...placed(route.requestHeaders, "header"),
+				...(operation.idempotent ? [IDEMPOTENCY_PARAMETER] : []),
+				// A route that reads If-Match into an input key documents it there.
+				...(operation.versioned &&
+				!Object.values(route.requestHeaders).some(
+					(name) => name.toLowerCase() === "if-match",
+				)
+					? [IF_MATCH_PARAMETER]
+					: []),
 				...placed(route.cookies, "cookie"),
 			];
 			const explicit = security?.operations?.[operation.id];

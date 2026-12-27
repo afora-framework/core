@@ -10,6 +10,7 @@
 				"src/client.ts",
 				"src/adapters.ts",
 				"src/experimental.ts",
+				"src/steps.ts",
 				"src/testing/index.ts",
 				"src/**/*.sandbox.ts",
 				"scripts/*.{ts,mjs}"

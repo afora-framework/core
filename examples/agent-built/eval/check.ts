@@ -14,6 +14,7 @@
  */
 import { join, resolve } from "node:path";
 import {
+	BRIEFS_TEXT,
 	type BriefVersion,
 	CURRENT_BRIEF,
 	CURRENT_CHECKS,
@@ -67,7 +68,7 @@ if ((kind !== "afora" && kind !== "baseline") || !target) {
 	);
 }
 const brief = (version ? Number(version) : CURRENT_BRIEF) as BriefVersion;
-if (!isBriefVersion(brief)) throw new Error("brief must be 1, 2 or 3");
+if (!isBriefVersion(brief)) throw new Error(`brief must be ${BRIEFS_TEXT}`);
 if (db !== "memory" && db !== "sqlite") {
 	throw new Error("db must be memory or sqlite");
 }

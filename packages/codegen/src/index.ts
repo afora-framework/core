@@ -19,6 +19,13 @@ export {
 	generateClient,
 } from "./client";
 export { specWarnings } from "./complete";
+export {
+	type CompileContractOptions,
+	type CompiledContract,
+	type ContractQuestion,
+	compileContract,
+	InvalidContract,
+} from "./contract";
 export { deriveSpec } from "./derive";
 export {
 	DIAGRAM_FORMATS,
@@ -75,6 +82,7 @@ export type {
 	DeliverySpec,
 	DerivedSpec,
 	DerivedValue,
+	DurationSpec,
 	EntityEventSpec,
 	EntityEventsSpec,
 	EntityExpiresSpec,
@@ -91,8 +99,10 @@ export type {
 	FileField,
 	FileOptionsSpec,
 	GenericUseCaseSpec,
+	IdempotencySpec,
 	ImportRef,
 	InlineField,
+	JobSpec,
 	ListBounds,
 	LogProviderSpec,
 	LogSpec,
@@ -106,6 +116,7 @@ export type {
 	ProviderOptionSpec,
 	ProviderSpec,
 	ProviderTablesEntry,
+	QueueSpec,
 	RecordSpec,
 	RemoteHeaderSpec,
 	RemoteSpec,
@@ -115,6 +126,7 @@ export type {
 	RepositorySpec,
 	ResolvedSpec,
 	RouteSpec,
+	ScheduleSpec,
 	ServiceCatalogEntry,
 	ServiceSpec,
 	ServiceUseSpec,
@@ -125,6 +137,7 @@ export type {
 	StageCatalogEntry,
 	StepSpec,
 	StepValueSpec,
+	SubscriptionSpec,
 	TypeField,
 	UseCaseImplementationSpec,
 	UseCaseSpec,

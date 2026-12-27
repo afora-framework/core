@@ -23,7 +23,7 @@
  * - `yaml`: parsed.
  *
  * Resolution of ts imports:
- * - `@afora/core`, `/client`, `/adapters`, `/experimental` and `/testing` resolve to
+ * - `@afora/core`, `/client`, `/adapters`, `/experimental`, `/steps` and `/testing` resolve to
  *   `src/`, `@afora/<pkg>` to `packages/<pkg>/src/index.ts`, and
  *   `@afora/<pkg>/<entry>` to `packages/<pkg>/src/<entry>.ts`.
  * - Other bare imports resolve from the root `node_modules`, then from each

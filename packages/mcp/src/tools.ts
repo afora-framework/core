@@ -2,6 +2,7 @@ import { aforaCatalogTool } from "./tools/catalog";
 import { aforaDiagramTool } from "./tools/diagram";
 import { aforaDocsTool } from "./tools/docs";
 import { aforaExtractTool } from "./tools/extract";
+import { aforaFromContractTool } from "./tools/from-contract";
 import { aforaGenerateTool } from "./tools/generate";
 import { aforaProjectTool } from "./tools/project";
 import { aforaSchemaTool } from "./tools/schema";
@@ -23,6 +24,7 @@ export type { ToolDefinition } from "./tools/shared";
  */
 export const tools: readonly ToolDefinition[] = [
 	aforaSpecReadTool,
+	aforaFromContractTool,
 	aforaCatalogTool,
 	aforaSpecWriteTool,
 	aforaSpecUpsertTool,

@@ -94,10 +94,10 @@ export {
 	verifyWebhook,
 	WEBHOOK_SCHEMES,
 	type WebhookFailure,
-	webhookOptionsIssue,
 	type WebhookOptions,
 	type WebhookRequest,
 	type WebhookScheme,
+	webhookOptionsIssue,
 } from "./core/output/webhook";
 export {
 	type PropertyLineage,
@@ -124,6 +124,7 @@ export type {
 	ProviderIncrementOptions,
 	ProviderKeyset,
 	ProviderMigrationResult,
+	ProviderRemoveOptions,
 	ProviderUpdateOptions,
 	RepositoryContext,
 	RepositoryData,

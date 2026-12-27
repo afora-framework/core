@@ -2021,46 +2021,76 @@ export function dynamoDbProvider(
 			},
 		),
 
-		remove: logged("remove", async (context, id: string) => {
-			await assertMoved(context);
-			// Markers another entity holds: left to it.
-			const others = new Set<string>();
-			for (let attempt = 1; attempt <= attempts; attempt++) {
-				const previous =
-					typeof id === "string" && id.length > 0
-						? await getItem(context, id)
-						: undefined;
-				if (!previous) throw notFound(context, id);
-				assertTenant(context, previous.data);
-				assertMarkers(context, previous);
-				const old = isLegacy(context, previous);
-				const held = [...heldMarkers(context, previous)];
-				const markers = held.flatMap(([key, current]): TransactItem[] => {
-					if (!old) return [deleteMarker(context, current)];
-					const at = legacyMarkerKey(context, key, previous.data[key]);
-					return at === undefined || others.has(`${at.pk}\u0000${at.sk}`)
-						? []
-						: [deleteOwnMarker(at, id)];
-				});
-				if (!old)
-					for (const stray of await strayMarkers(context, previous))
-						markers.push(deleteOwnMarker(stray, id));
-				const failed = await write(context, [
-					{
-						Delete: {
-							TableName,
-							Key: { pk: previous.pk, sk: previous.sk },
-							...unchanged(previous.m, tenantEqual(context)),
+		remove: logged(
+			"remove",
+			async (
+				context,
+				id: string,
+				options: { readonly expectedVersion?: number } = {},
+			) => {
+				const expected = options.expectedVersion;
+				await assertMoved(context);
+				// Markers another entity holds: left to it.
+				const others = new Set<string>();
+				for (let attempt = 1; attempt <= attempts; attempt++) {
+					const previous =
+						typeof id === "string" && id.length > 0
+							? await getItem(context, id)
+							: undefined;
+					if (!previous) throw notFound(context, id);
+					assertTenant(context, previous.data);
+					assertMarkers(context, previous);
+					const actual = previous.data.version;
+					// An item stored before the entity was versioned holds no
+					// version: it reads back as version 1, so 1 matches it.
+					if (
+						expected !== undefined &&
+						actual !== expected &&
+						!(actual === undefined && expected === 1)
+					) {
+						throw new RepositoryConcurrencyConflict({
+							source: context.name,
+							details: {
+								id,
+								expected,
+								...(typeof actual === "number" ? { actual } : {}),
+							},
+						});
+					}
+					const old = isLegacy(context, previous);
+					const held = [...heldMarkers(context, previous)];
+					const markers = held.flatMap(([key, current]): TransactItem[] => {
+						if (!old) return [deleteMarker(context, current)];
+						const at = legacyMarkerKey(context, key, previous.data[key]);
+						return at === undefined || others.has(`${at.pk}\u0000${at.sk}`)
+							? []
+							: [deleteOwnMarker(at, id)];
+					});
+					if (!old)
+						for (const stray of await strayMarkers(context, previous))
+							markers.push(deleteOwnMarker(stray, id));
+					const failed = await write(context, [
+						{
+							Delete: {
+								TableName,
+								Key: { pk: previous.pk, sk: previous.sk },
+								...unchanged(previous.m, [
+									...tenantEqual(context),
+									...(expected === undefined
+										? []
+										: [["version", expected, expected === 1] as const]),
+								]),
+							},
 						},
-					},
-					...markers,
-				]);
-				if (failed === undefined) return;
-				const marker = markers[failed - 1]?.Delete?.Key;
-				if (marker) others.add(`${marker.pk}\u0000${marker.sk}`);
-			}
-			exhausted(context, "remove");
-		}),
+						...markers,
+					]);
+					if (failed === undefined) return;
+					const marker = markers[failed - 1]?.Delete?.Key;
+					if (marker) others.add(`${marker.pk}\u0000${marker.sk}`);
+				}
+				exhausted(context, "remove");
+			},
+		),
 
 		increment: logged(
 			"increment",

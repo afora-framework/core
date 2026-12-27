@@ -1,6 +1,7 @@
 import { CommandEventFailed } from "../command/exceptions";
 import type { CommandEventInfo } from "../command/types/command.interface";
 import type { EntityEvent } from "../entity/event";
+import { entityJsonOf } from "../entity/event-state";
 import type { JsonValue } from "../json";
 import type { PublishPayload } from "./types/event-policy.interface";
 
@@ -40,20 +41,17 @@ export function publishingProblem(
 	return undefined;
 }
 
-/** The entity of an event as JSON: its `toJSON` masks sensitive values. */
-function entityJson(event: EntityEvent): JsonValue {
-	const text = JSON.stringify(event.entity);
-	return text === undefined ? null : (JSON.parse(text) as JsonValue);
-}
-
-/** What a publisher is given for `event` of a call: its topic and the event as JSON. */
+/**
+ * What a publisher is given for `event` of a call: its topic and the event as
+ * JSON. `entity` is the entity as it is now, unless given.
+ */
 export function publishedOf(
 	event: EntityEvent,
 	topic: string,
 	{ command, operation }: Pick<CommandEventInfo, "command" | "operation">,
+	entity: JsonValue = entityJsonOf(event),
 ): PublishPayload {
 	const commandName = command.commandName;
-	const entity = entityJson(event);
 	const id = (entity as { id?: unknown } | null)?.id;
 	const values: Readonly<Record<string, string>> = {
 		event: event.name,

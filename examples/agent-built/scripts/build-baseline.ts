@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import {
+	BRIEFS_TEXT,
 	type BriefVersion,
 	CURRENT_BRIEF,
 	isBriefVersion,
@@ -108,7 +109,8 @@ if (import.meta.main) {
 	const brief = Number(values.brief);
 	if (!Number.isInteger(count) || count < 1)
 		throw new Error("--runs must be a positive integer.");
-	if (!isBriefVersion(brief)) throw new Error("--brief must be 1, 2 or 3.");
+	if (!isBriefVersion(brief))
+		throw new Error(`--brief must be ${BRIEFS_TEXT}.`);
 	if (!isDb(values.db)) throw new Error("--db must be memory or sqlite.");
 	const db = values.db;
 

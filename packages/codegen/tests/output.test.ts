@@ -418,3 +418,128 @@ export const Hand = applicationOf({
 		expect(domain.App.outputs.Api.build()).toEqual(Hand.outputs.Api.build());
 	});
 });
+
+describe("outputs: access.required (#270)", () => {
+	const closed = (change?: (copy: Draft) => void): Spec =>
+		edit((copy) => {
+			copy.outputs.Plain.access = { required: true };
+			change?.(copy);
+		});
+
+	test("an operation whose use case declares no access is an error, declared or derived (#270)", () => {
+		expect(codes(closed())).toEqual([
+			"access_required@outputs.Plain.commands.0",
+		]);
+	});
+
+	test("public or scoped use cases pass, and a pipe with a transform leaves it to the code (#270)", () => {
+		expect(
+			codes(
+				closed((c) => {
+					c.useCases.Publish.access = { public: true };
+				}),
+			),
+		).toEqual([]);
+		expect(
+			codes(
+				closed((c) => {
+					c.useCases.Publish.access = { scopes: ["posts:write"] };
+				}),
+			),
+		).toEqual([]);
+		expect(
+			codes(
+				closed((c) => {
+					c.outputs.Plain.pipe = [
+						{ transform: "select", options: { tags: ["public"] } },
+					];
+				}),
+			),
+		).toEqual([]);
+	});
+
+	test("a select keeps the check on what it keeps, and a stage that is code leaves it to the generated output (#270)", () => {
+		expect(
+			codes(
+				closed((c) => {
+					c.outputs.Plain.pipe = [
+						{ transform: "select", options: { tags: ["private"] } },
+					];
+				}),
+			),
+		).toEqual(["access_required@outputs.Plain.commands.0"]);
+		for (const stage of [
+			{ transform: "label", options: { tag: "x" } },
+			{ import: "../stages#keepAll" },
+		]) {
+			expect(
+				codes(
+					closed((c) => {
+						c.outputs.Plain.pipe = [stage];
+					}),
+				),
+			).toEqual([]);
+		}
+	});
+
+	test("a stage that is code adds no issue (#270)", () => {
+		const issues = validateSpec(
+			closed((c) => {
+				c.outputs.Plain.pipe = [{ import: "../stages#keepAll" }];
+			}),
+			{},
+			{ stages: STAGES },
+		);
+		expect(issues).toEqual([]);
+	});
+
+	test("the shape is checked and the schema has it (#270)", () => {
+		for (const access of [true, { required: "yes" }, { other: 1 }]) {
+			expect(
+				codes(
+					edit((c) => {
+						c.outputs.Plain.access = access;
+					}),
+				),
+			).toContain("invalid_output_access@outputs.Plain.access");
+		}
+		expect(Value.Check(specSchema, closed())).toBe(true);
+		expect(
+			Value.Check(
+				specSchema,
+				edit((c) => {
+					c.outputs.Plain.access = { required: "yes" };
+				}),
+			),
+		).toBe(false);
+	});
+
+	test("normalization keeps required: true and drops the rest (#270)", () => {
+		expect(canonical(closed()).outputs?.Plain?.access).toEqual({
+			required: true,
+		});
+		expect(
+			canonical(
+				edit((c) => {
+					c.outputs.Plain.access = { required: false };
+				}),
+			).outputs?.Plain?.access,
+		).toBeUndefined();
+	});
+
+	test("generate, build and extract give the same spec back (#270)", async () => {
+		const spec = closed((c) => {
+			c.useCases.Publish.access = { public: true };
+		});
+		const { files, domain } = await build(spec);
+		expect(
+			files
+				.find((f) => f.path.endsWith("outputs.ts"))
+				?.contents.replace(/\s+/g, " "),
+		).toContain("access: { required: true }");
+		expect(domain.App.outputs.Plain.access).toEqual({ required: true });
+		expect(canonical(extractSpec(domain.App, { imports: IMPORTS }))).toEqual(
+			canonical(spec),
+		);
+	});
+});

@@ -1,5 +1,24 @@
 # Changelog
 
+## 27.2.0-beta.2 — 2026-12-21
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- **`afora_schema` answers an outline;** `full: true` gives the JSON Schema it gave before (#466).
+- **`afora_catalog` with no arguments answers the names by section;** `section: "all"` gives the whole catalog (#466).
+- **`afora_docs` with `search` answers three pages with bounded excerpts,** and leaves the changelog out (#466).
+- `afora_project` gives the `queues` and `jobs` of a project that declares them, and `drift` compares them (#486).
+- `afora_project` gives the `schedules` of a project that declares them, and `drift` compares them (#198).
+- `mcpTools` takes `auth.jwt.tenants`, and the description of a tool says when its scopes are held per tenant (#363).
+- `afora_project` and the receipt show the tenant of an access, and the card `tenant-access` is new (#363).
+- `afora_from_contract` compiles the HTTP contract of a brief into a draft, and `afora_spec_upsert` takes `draft`, `answers` and `upserts` (#467).
+- A draft of `afora_from_contract` lists in `collisions` the declarations of the project it would replace, with what each would lose; `afora_spec_upsert` writes it only for the names given in `replace`. A draft keeps the sink and the provider it was compiled for (#467).
+- An upsert over a draft follows the same `replace` rule as the draft, and `replaced` lists it (#467).
+- The guide and the cards no longer show what a spec derives, and the guide no longer lists pages to read (#466).
+- `afora_project` gives the `subscriptions` of the project, when it has any, and `drift` compares them (#202).
+- `drift` no longer reports the repository and the entity that the top-level `delivery` generates as missing from `afora.json` (#202).
+- `afora_project` shows which operations are `idempotent`, and lists a difference with the application in `drift` (#371).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

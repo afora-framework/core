@@ -108,12 +108,12 @@ Why the afora runs failed, from reading the specs and transcripts:
 
 The afora side again, on the code of 27.1.0-beta.5, scored with version 2 of the checks (Claude Sonnet 5.5, effort high, in memory, 15 runs per row). The baseline rows are the paired run on the same commit, scored with the same checks.
 
-| Brief | Side                  | No sensitive value | Undeclared keys | Errors as problem+json | Unique keys | Ownership | Capacity under concurrent purchases | Every invariant |
-| ----- | --------------------- | ------------------ | --------------- | ---------------------- | ----------- | --------- | ----------------------------------- | --------------- |
-| 2     | afora (27.1.0-beta.5) | 14/15              | 14/15           | 14/15                  | 14/15       | 14/15     | 14/15                               | 14/15           |
-| 2     | baseline (27.1.0-beta.5) | 15/15           | 15/15           | 15/15                  | 15/15       | 15/15     | 15/15                               | 15/15           |
-| 3     | afora (27.1.0-beta.5) | 14/15              | 14/15           | 14/15                  | 14/15       | 14/15     | 14/15                               | 14/15           |
-| 3     | baseline (27.1.0-beta.5) | 15/15           | 0/15            | 15/15                  | 15/15       | 15/15     | 15/15                               | 0/15            |
+| Brief | Side                     | No sensitive value | Undeclared keys | Errors as problem+json | Unique keys | Ownership | Capacity under concurrent purchases | Every invariant |
+| ----- | ------------------------ | ------------------ | --------------- | ---------------------- | ----------- | --------- | ----------------------------------- | --------------- |
+| 2     | afora (27.1.0-beta.5)    | 14/15              | 14/15           | 14/15                  | 14/15       | 14/15     | 14/15                               | 14/15           |
+| 2     | baseline (27.1.0-beta.5) | 15/15              | 15/15           | 15/15                  | 15/15       | 15/15     | 15/15                               | 15/15           |
+| 3     | afora (27.1.0-beta.5)    | 14/15              | 14/15           | 14/15                  | 14/15       | 14/15     | 14/15                               | 14/15           |
+| 3     | baseline (27.1.0-beta.5) | 15/15              | 0/15            | 15/15                  | 15/15       | 15/15     | 15/15                               | 0/15            |
 
 What the numbers say:
 
@@ -150,18 +150,18 @@ The afora side on 27.1.0-rc.1, in the three contexts, scored with version 2 of t
 
 What a run took, from the same rows of RESULTS.md (medians per run; a model call is one request to the model), next to the second evaluation (27.1.0-beta.5, `full`, 15 runs per brief, version 2 of the checks) and its paired baseline (15 runs per brief, version 2):
 
-| Brief | Run                   | Runs | Every invariant | Median cost | Total cost | Median model calls | Median duration |
-| ----- | --------------------- | ---- | --------------- | ----------- | ---------- | ------------------ | --------------- |
-| 2     | afora rc.1, `lean`    | 10   | 10/10           | $0.299      | $3.027     | 9                  | 39s             |
-| 2     | afora rc.1, `full`    | 10   | 10/10           | $0.338      | $3.203     | 10                 | 47s             |
-| 2     | afora rc.1, `code`    | 10   | 8/10            | $0.174      | $1.672     | 9.5                | 35s             |
-| 2     | afora beta.5, `full`  | 15   | 14/15           | $0.383      | $6.101     | 8                  | —               |
-| 2     | baseline beta.5       | 15   | 15/15           | $0.131      | $1.931     | 6                  | —               |
-| 3     | afora rc.1, `lean`    | 10   | 10/10           | $0.327      | $3.495     | 11.5               | 54s             |
-| 3     | afora rc.1, `full`    | 10   | 10/10           | $0.324      | $3.407     | 10.5               | 53s             |
-| 3     | afora rc.1, `code`    | 10   | 10/10           | $0.239      | $2.334     | 10                 | 46s             |
-| 3     | afora beta.5, `full`  | 15   | 14/15           | $0.359      | $5.929     | 7                  | —               |
-| 3     | baseline beta.5       | 15   | 0/15            | $0.066      | $1.230     | 4                  | —               |
+| Brief | Run                  | Runs | Every invariant | Median cost | Total cost | Median model calls | Median duration |
+| ----- | -------------------- | ---- | --------------- | ----------- | ---------- | ------------------ | --------------- |
+| 2     | afora rc.1, `lean`   | 10   | 10/10           | $0.299      | $3.027     | 9                  | 39s             |
+| 2     | afora rc.1, `full`   | 10   | 10/10           | $0.338      | $3.203     | 10                 | 47s             |
+| 2     | afora rc.1, `code`   | 10   | 8/10            | $0.174      | $1.672     | 9.5                | 35s             |
+| 2     | afora beta.5, `full` | 15   | 14/15           | $0.383      | $6.101     | 8                  | —               |
+| 2     | baseline beta.5      | 15   | 15/15           | $0.131      | $1.931     | 6                  | —               |
+| 3     | afora rc.1, `lean`   | 10   | 10/10           | $0.327      | $3.495     | 11.5               | 54s             |
+| 3     | afora rc.1, `full`   | 10   | 10/10           | $0.324      | $3.407     | 10.5               | 53s             |
+| 3     | afora rc.1, `code`   | 10   | 10/10           | $0.239      | $2.334     | 10                 | 46s             |
+| 3     | afora beta.5, `full` | 15   | 14/15           | $0.359      | $5.929     | 7                  | —               |
+| 3     | baseline beta.5      | 15   | 0/15            | $0.066      | $1.230     | 4                  | —               |
 
 What the numbers say:
 
@@ -204,19 +204,19 @@ bun run eval:agent-built -- --runs 20 --models claude-opus-5-5,claude-sonnet-5-5
 
 The flags of [scripts/eval.ts](scripts/eval.ts) (`bun run eval:all -- ...` in this directory):
 
-| Flag          | Default                                    | What it sets                                              |
-| ------------- | ------------------------------------------ | --------------------------------------------------------- |
-| `--runs`      | `20`                                       | runs per side, model, brief and database                  |
-| `--models`    | `AFORA_EVAL_MODEL`, else `claude-opus-5-5` | comma-separated model ids                                 |
-| `--briefs`    | `2`                                        | comma-separated versions of the brief: `1`, `2`, `3`      |
-| `--db`        | `memory`                                   | `memory`, `sqlite`, or both                               |
-| `--sides`     | `afora,baseline`                           | which sides to run                                        |
-| `--effort`    | `AFORA_EVAL_EFFORT`, else `high`           | the effort of adaptive thinking                           |
-| `--context`   | `full`                                     | an afora run's prompt: `full` (guide and catalog), `lean` (guide), `code` (guide, in [code mode](#code-mode)), or `cold` (nothing but the server's instructions, see [A cold start](#a-cold-start)) |
-| `--max-turns` | `60`                                       | the turns an afora run may take                           |
-| `--parallel`  | `4`                                        | runs made at the same time                                |
-| `--dry-run`   |                                            | print the plan and the estimate, call nothing             |
-| `--no-eval`   |                                            | make the runs, do not evaluate them (then `bun run eval`) |
+| Flag          | Default                                    | What it sets                                                                                                                                                                                                                                                                         |
+| ------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--runs`      | `20`                                       | runs per side, model, brief and database                                                                                                                                                                                                                                             |
+| `--models`    | `AFORA_EVAL_MODEL`, else `claude-opus-5-5` | comma-separated model ids                                                                                                                                                                                                                                                            |
+| `--briefs`    | `2`                                        | comma-separated versions of the brief, those of [eval/briefs.ts](eval/briefs.ts)                                                                                                                                                                                                     |
+| `--db`        | `memory`                                   | `memory`, `sqlite`, or both                                                                                                                                                                                                                                                          |
+| `--sides`     | `afora,baseline`                           | which sides to run                                                                                                                                                                                                                                                                   |
+| `--effort`    | `AFORA_EVAL_EFFORT`, else `high`           | the effort of adaptive thinking                                                                                                                                                                                                                                                      |
+| `--context`   | `full`                                     | an afora run's prompt: `full` (guide and catalog), `lean` (guide), `code` (guide, in [code mode](#code-mode)), `cold` (nothing but the server's instructions, see [A cold start](#a-cold-start)), or `contract` (those and a few lines, see [From the contract](#from-the-contract)) |
+| `--max-turns` | `60`                                       | the turns an afora run may take                                                                                                                                                                                                                                                      |
+| `--parallel`  | `4`                                        | runs made at the same time                                                                                                                                                                                                                                                           |
+| `--dry-run`   |                                            | print the plan and the estimate, call nothing                                                                                                                                                                                                                                        |
+| `--no-eval`   |                                            | make the runs, do not evaluate them (then `bun run eval`)                                                                                                                                                                                                                            |
 
 Each run gets its own directory, `runs/<stamp>-<model>-b<brief>-<db>-<n>` (afora) or `baseline/runs/...`, whose `run.json` records the brief, the database, the model, the effort, the context of an afora run (`"context"`: `full`, `lean` or `code`; a run made before it names none and counts as `full`), when the run started and finished (`"startedAt"`, `"finishedAt"`, ISO times, on both sides), how the run stopped and `"scripted": true`. [eval/RESULTS.md](eval/RESULTS.md) groups the runs by context too, and gives the duration of each run and the median of each group (`—` for the runs made before these fields). A run that hits an API error (the API answered with one, or could not be reached) is started again from scratch, up to three times, then left out and listed at the end. Any other failure keeps the run, with the error in its `run.json`, and it fails every invariant; so does a run that ends without a working app (cut off, no app.ts, a spec that does not generate), and one whose evaluation takes more than 120 seconds (`AFORA_EVAL_TIMEOUT_MS`).
 
@@ -270,6 +270,16 @@ bun scripts/backfill-usage.ts --date 2026-12-15 --into /tmp/afora-transcripts   
 
 They give $12.03 for the 30 afora runs of 2026-12-15, $3.16 for the 30 baseline runs of the same day (`--date 2026-12-15-baseline`) and $20.43 for the 60 runs of 2026-12-14 ($17.13 for the afora side, $3.30 for the baseline), the figures above. Their transcripts record the model of no request, so every request is priced as the model of its run. The runs of 2026-12-14 were made on `dev` at the code of 27.1.0-beta.4 before its package.json said so, and are recorded as `27.1.0-beta.4`; those of 2026-12-15 on the code of 27.1.0-beta.5.
 
+### From the contract
+
+`--context contract` (#467) measures the path of a brief with a route table: the system prompt is the instructions of the MCP server and five lines that name the deliverable (`contractInstructions` in [scripts/prompts.ts](scripts/prompts.ts)), with no guide and no catalog, and no guarantee told. The agent sends the table to `afora_from_contract`, answers its questions from the brief and writes the draft with `afora_spec_upsert`; every other tool is there too. `--dry-run` measures those two turns on this checkout, so its estimate is of a run that needs no correction.
+
+[contract.test.ts](contract.test.ts) compiles the tables of briefs 2 and 3 with the reference answers and checks every invariant, offline and with no key.
+
+### Adding a brief
+
+[eval/briefs.ts](eval/briefs.ts) is the one list of the briefs. The next one takes its text (`BRIEF.v4.md`), its probes (`eval/brief-4.ts`, a `Scenario`) and one entry in that list; the scripts, the checks, the dry run and the workflow read it from there. The compiler has nothing to learn of it.
+
 ### A cold start
 
 `--context cold` (#462) measures what a real session gets, which the other contexts do not: no guide in the prompt. The system prompt is the instructions the MCP server gives when a client connects, read from the server over MCP (`getInstructions`), not a copy; the first message is one line, "This project already has afora set up.", and the brief. The block `afora init` writes into `CLAUDE.md`, `AGENTS.md` or the Cursor rule is meant to be the same text as the server's instructions, so it is not passed twice. The agent reaches the guide and the catalog only through the tools, as a session does.
@@ -281,4 +291,3 @@ Every run records the commit it was made from (`commit`) and `"repairs"`, a bool
 Two limits of `cold`: the run has no way to read MCP resources, and the server's instructions mention `afora://spec/guide`, so that pointer leads nowhere; and on SQLite the run is not told about `src/db.ts`, which the other contexts learn from their instructions. Both make a cold run a little harder than a real session, which can read resources and the project.
 
 A measurement of lean and cold, 10 runs per brief, is two dispatches of the workflow with `runs: 10`, `briefs: 2,3`, `sides: afora` and `context: lean`, then `context: cold`; `bun scripts/eval.ts --runs 10 --briefs 2,3 --sides afora --context cold --dry-run` prints the estimate first, calling no model.
-

@@ -101,7 +101,7 @@ export interface GenericUseCaseInfo {
 	readonly actions: readonly string[];
 	/** The record plugins the entity must have. */
 	readonly plugins: readonly string[];
-	/** The options it takes, beside name, description, tags, deprecated and errors. */
+	/** The options it takes, beside name, description, tags and deprecated. */
 	readonly options: readonly string[];
 	/**
 	 * The paths of its input and response that hold the id of its entity
@@ -314,7 +314,7 @@ function build(): Catalog {
 				...(description === undefined ? {} : { description }),
 				actions: requires.actions,
 				plugins: requires.plugins,
-				options: GENERIC_OPTIONS[name] ?? [],
+				options: [...(GENERIC_OPTIONS[name] ?? []), "errors"],
 				...(GENERIC_IDS[name] === undefined ? {} : { ids: GENERIC_IDS[name] }),
 			};
 		}),
@@ -537,6 +537,23 @@ export function scalarPluginKeys(name: string): readonly string[] {
 				["string", "number", "integer"].includes(type as string),
 			)
 		);
+	});
+}
+
+/** The keys the Std record plugin `name` adds that a value may lack (the `publishedAt` of `publishable`). */
+export function optionalPluginKeys(name: string): readonly string[] {
+	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	if (!plugin) return [];
+	const { properties } = (
+		plugin.record as unknown as {
+			readonly blueprint: { readonly properties: Record<string, unknown> };
+		}
+	).blueprint;
+	return Object.keys(properties).filter((key) => {
+		const property = properties[key] as
+			| (RuntimeProperty & { readonly optional?: boolean })
+			| undefined;
+		return property?.type?.optional === true || property?.optional === true;
 	});
 }
 

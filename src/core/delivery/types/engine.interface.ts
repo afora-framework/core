@@ -100,8 +100,14 @@ export interface DeliveryEngineSettings {
 	) => DeliveryTarget | undefined;
 	/** The milliseconds a finished delivery is kept. */
 	readonly retention: number;
-	/** Runs before each pass, with its time: what enqueues by date does it here. */
-	readonly beforeDrain?: (now: number) => Promise<void>;
+	/**
+	 * Runs before each pass, with its time: what enqueues by date does it here,
+	 * and gives `failed` each schedule whose tick the store did not take.
+	 */
+	readonly beforeDrain?: (
+		now: number,
+		failed: (error: unknown, schedule: string) => void,
+	) => Promise<void>;
 	readonly logger: ILogger;
 	readonly tracer?: ITracer;
 	/**

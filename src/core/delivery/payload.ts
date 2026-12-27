@@ -16,18 +16,28 @@ function isDeeper(value: JsonValue, levels: number): boolean {
 }
 
 /**
- * The payload of the delivery of an event, `{ topic, event }`, which a store
- * takes whenever it took the entity. Half of a surrogate pair, which is not
+ * `value` as the JSON a store keeps. Half of a surrogate pair, which is not
  * text and the JSON of Postgres refuses, becomes U+FFFD, as a text column
- * keeps it. An entity nested so deep that the payload around it would pass
+ * keeps it. @internal
+ */
+export function storedJsonOf(value: unknown): JsonValue {
+	return JSON.parse(
+		JSON.stringify(value).replace(LONE_SURROGATE, (found) =>
+			found === "\\\\" ? found : "\ufffd",
+		),
+	);
+}
+
+/**
+ * The payload of the delivery of an event, `{ topic, event }`, which a store
+ * takes whenever it took the entity. An entity nested so deep that the payload around it would pass
  * the limit of a value is kept as text, in `entity`. @internal
  */
 export function storedEventOf({ topic, event }: PublishPayload): JsonValue {
-	const payload = JSON.parse(
-		JSON.stringify({ topic, event }).replace(LONE_SURROGATE, (found) =>
-			found === "\\\\" ? found : "\ufffd",
-		),
-	) as { topic: string; event: { entity: JsonValue } };
+	const payload = storedJsonOf({ topic, event }) as unknown as {
+		topic: string;
+		event: { entity: JsonValue };
+	};
 	if (!isDeeper(payload as unknown as JsonValue, MAX_VALUE_DEPTH)) {
 		return payload as unknown as JsonValue;
 	}

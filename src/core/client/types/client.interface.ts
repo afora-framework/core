@@ -46,6 +46,8 @@ export interface ContractProblem {
 	readonly detail?: string;
 	readonly layer?: string;
 	readonly issues?: readonly unknown[];
+	/** The entity as stored now, when the call expected another version of it. Not checked. */
+	readonly current?: unknown;
 	readonly trace?: string;
 }
 
@@ -124,20 +126,36 @@ export type ClientResult<Contract extends AnyContract> =
 		: WithoutCookies<ContractResponse<Contract>, CookieKeysOf<Contract>>;
 
 /**
+ * The options of a call of a client made by `clientOf` (and of a remote
+ * service): the second argument of each of its functions.
+ */
+export interface ClientCallOptions {
+	/** Aborts the call: its promise rejects once the signal is aborted. */
+	readonly signal?: AbortSignal;
+	/**
+	 * The key of the call, for an `idempotent` contract: send the same one to
+	 * repeat a call whose answer was lost. A new one for each call by default.
+	 *
+	 * @experimental
+	 */
+	readonly idempotencyKey?: string;
+}
+
+/**
  * The function `clientOf` makes for `Contract`: it takes the input of the
- * contract, optional when no key of it is required, and the `signal` that
- * aborts the call, and resolves with its checked response.
+ * contract, optional when no key of it is required, and its options (the
+ * `signal` that aborts it), and resolves with its checked response.
  * @internal
  */
 export type ClientCall<Contract extends AnyContract> =
 	object extends ContractInput<Contract>
 		? (
 				input?: ContractInput<Contract>,
-				options?: { readonly signal?: AbortSignal },
+				options?: ClientCallOptions,
 			) => Promise<ClientResult<Contract>>
 		: (
 				input: ContractInput<Contract>,
-				options?: { readonly signal?: AbortSignal },
+				options?: ClientCallOptions,
 			) => Promise<ClientResult<Contract>>;
 
 /**

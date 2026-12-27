@@ -18,6 +18,7 @@ interface UseCaseFacts {
 	readonly implementation: string;
 	readonly route?: Json;
 	readonly access?: Json;
+	readonly idempotent?: true;
 	readonly input?: readonly string[];
 	readonly ids?: UseCaseIds;
 	/** Hand-written, depends on no repository, use case or service, and on an environment. */
@@ -51,17 +52,21 @@ function idViewOf(strategy: IdStrategy): EntityIdView {
 
 /** The declarations of a project the view is made of. */
 interface ProjectFacts {
+	readonly jobViews: Pick<ProjectView, "queues" | "jobs" | "schedules">;
 	readonly name?: string;
 	readonly entities: Readonly<Record<string, Json>>;
 	readonly repositories: Readonly<Record<string, Json>>;
 	readonly useCases: Readonly<Record<string, UseCaseFacts>>;
 	/** Command name -> operation name -> use case name. */
 	readonly commands: Readonly<Record<string, Readonly<Record<string, string>>>>;
+	readonly subscriptions: readonly SubscriptionView[];
 	readonly outputs: Readonly<
 		Record<
 			string,
 			{
 				readonly commands: readonly string[];
+				/** The output has `access: { required: true }`. */
+				readonly requiresAccess?: true;
 				readonly stages: readonly {
 					readonly kind: string;
 					readonly name?: string;
@@ -72,6 +77,16 @@ interface ProjectFacts {
 			}
 		>
 	>;
+}
+
+/** An operation that runs when an event is raised, as `subscriptions` declares it. */
+interface SubscriptionView {
+	readonly name: string;
+	readonly on: string;
+	readonly run: string;
+	readonly input?: Json;
+	readonly context?: Json;
+	readonly queue?: string;
 }
 
 /** One operation as an output serves it. */
@@ -101,6 +116,12 @@ interface AdviceView {
 	readonly message: string;
 }
 
+/** A declaration with its settings as they are written, such as a job. */
+interface NamedView {
+	readonly name: string;
+	readonly [setting: string]: unknown;
+}
+
 /** What `afora_project` gives: the project as a map. */
 export interface ProjectView {
 	readonly name?: string;
@@ -118,6 +139,12 @@ export interface ProjectView {
 		/** What keeps its tenants apart: the key of the entity and the context key giving it. */
 		readonly scope?: { readonly key: string; readonly context: string };
 	}[];
+	/** The queues of its jobs; left out when it declares none. */
+	readonly queues?: readonly NamedView[];
+	/** What runs later, and how; left out when it declares none. */
+	readonly jobs?: readonly NamedView[];
+	/** What enqueues its jobs by itself, and when; left out when it declares none. */
+	readonly schedules?: readonly NamedView[];
 	readonly operations: readonly {
 		readonly id: string;
 		readonly command: string;
@@ -133,6 +160,7 @@ export interface ProjectView {
 		readonly ids: UseCaseIds;
 		readonly route?: Json;
 		readonly access?: Json;
+		readonly idempotent?: true;
 	}[];
 	readonly outputs: readonly {
 		readonly name: string;
@@ -145,6 +173,8 @@ export interface ProjectView {
 		readonly hooks?: true;
 		readonly routes: readonly RouteView[];
 	}[];
+	/** The operations that run when an event is raised; left out when there are none. */
+	readonly subscriptions?: readonly SubscriptionView[];
 	/** What deserves a look: operations that are open, or closed for lack of an authenticator. */
 	readonly notes: readonly string[];
 	/** What the core has that the project does not use (see `AdviceView`); `[]` when nothing. */
@@ -204,9 +234,31 @@ function accessText(access: Json | undefined): string {
 	const parts = [
 		scopes.length > 0 ? `scopes: ${scopes.join(", ")}` : "authenticated",
 	];
+	if (isObject(access.tenant))
+		parts.push(`tenant: ${String(access.tenant.context)}`);
 	if (isObject(access.owner))
 		parts.push(`owner: ${String(access.owner.input)}`);
 	return parts.join("; ");
+}
+
+/** The `queues`, `jobs` and `schedules` of a spec or a description, when there are any. */
+function jobViewsOf(source: Json): ProjectFacts["jobViews"] {
+	const views = (declared: unknown): NamedView[] =>
+		Object.entries(isObject(declared) ? declared : {}).map(
+			([name, settings]) => {
+				// A description also says which application declares each.
+				const { from: _, ...own } = isObject(settings) ? settings : {};
+				return { name, ...own };
+			},
+		);
+	const queues = views(source.queues);
+	const jobs = views(source.jobs);
+	const schedules = views(source.schedules);
+	return {
+		...(queues.length > 0 ? { queues } : {}),
+		...(jobs.length > 0 ? { jobs } : {}),
+		...(schedules.length > 0 ? { schedules } : {}),
+	};
 }
 
 /** The scope of a repository, when it declares a whole one. */
@@ -218,6 +270,32 @@ function scopeViewOf(
 		typeof scope.context === "string"
 		? { scope: { key: scope.key, context: scope.context } }
 		: {};
+}
+
+/** The `subscriptions` of a spec or of a description, without what says nothing. */
+function subscriptionViewsOf(value: unknown): SubscriptionView[] {
+	return Object.entries(isObject(value) ? value : {}).flatMap(
+		([name, subscription]) => {
+			if (!isObject(subscription)) return [];
+			const { on, run, input, context, queue } = subscription;
+			const filled = (key: string, mapping: unknown) =>
+				isObject(mapping) && Object.keys(mapping).length > 0
+					? { [key]: mapping }
+					: {};
+			return [
+				{
+					name,
+					on: String(on),
+					run: String(run),
+					...filled("input", input),
+					...filled("context", context),
+					...(typeof queue === "string" && queue !== "default"
+						? { queue }
+						: {}),
+				},
+			];
+		},
+	);
 }
 
 /** The repository actions that list: they read many rows. */
@@ -284,6 +362,9 @@ export const HTTP_SINKS: readonly string[] = [
 	"openapi",
 ];
 
+/** What the note on operations with no access at all says: `afora_spec_write` leaves it out when `served_without_access` covers them. */
+export const NO_ACCESS_AT_ALL = "declare no access, so anyone may call them";
+
 function viewOf(facts: ProjectFacts): ProjectView {
 	const notes: string[] = [];
 	const operations: ProjectView["operations"][number][] = [];
@@ -300,6 +381,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				ids: known?.ids ?? { input: {}, response: {} },
 				...(known?.route ? { route: known.route } : {}),
 				...(known?.access ? { access: known.access } : {}),
+				...(known?.idempotent ? { idempotent: true as const } : {}),
 			});
 		}
 	}
@@ -351,10 +433,29 @@ function viewOf(facts: ProjectFacts): ProjectView {
 						: `Output "${name}": ${guarded.length} operation(s) declare an access and its sink options have no "auth". Unless the stage is given an authenticator in code (its hooks), they answer 401.`,
 				);
 			}
-			const open = routes.filter((route) => route.access === "open");
-			if (open.length > 0 && guarded.length > 0) {
+			// The operations a `select` removes are not served; one that picks by
+			// tag cannot be read here, so nothing is said of what it may keep.
+			const selects = output.stages.filter((stage) => stage.name === "select");
+			const byTag = selects.some((stage) => stage.options?.tags !== undefined);
+			const served = (id: string) =>
+				selects.every((stage) => {
+					const { operations, exclude } = stage.options ?? {};
+					return (
+						(!Array.isArray(operations) || operations.includes(id)) &&
+						!(Array.isArray(exclude) && exclude.includes(id))
+					);
+				});
+			const open = byTag
+				? []
+				: routes.filter(
+						(route) => route.access === "open" && served(route.operation),
+					);
+			if (open.length > 0 && !output.requiresAccess) {
+				const ids = open.map((route) => route.operation).join(", ");
 				notes.push(
-					`Output "${name}": ${open.map((route) => route.operation).join(", ")} declare no access beside operations that do; say { "public": true } where anyone may call.`,
+					guarded.length > 0
+						? `Output "${name}": ${ids} declare no access beside operations that do; say { "public": true } where anyone may call.`
+						: `Output "${name}": ${ids} ${NO_ACCESS_AT_ALL}; say { "public": true } where that is meant, or set access: { "required": true } on the output to refuse them.`,
 				);
 			}
 		}
@@ -410,8 +511,12 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				...scopeViewOf(repository.scope),
 			}),
 		),
+		...facts.jobViews,
 		operations,
 		outputs,
+		...(facts.subscriptions.length > 0
+			? { subscriptions: facts.subscriptions }
+			: {}),
 		notes,
 		advice: adviceOf(facts),
 	};
@@ -462,7 +567,8 @@ export function projectViewOfSpec(
 				(dep) =>
 					known("repositories", dep) ||
 					known("useCases", dep) ||
-					known("services", dep),
+					known("services", dep) ||
+					(typeof dep === "string" && dep.startsWith("jobs.")),
 			)
 				? { wrapsClient: true as const }
 				: {}),
@@ -471,6 +577,7 @@ export function projectViewOfSpec(
 				: {}),
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
+			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(fields ? { input: fields } : {}),
 			ids: useCaseIdsOf(spec, name),
 		};
@@ -492,6 +599,9 @@ export function projectViewOfSpec(
 								: "unknown",
 						...(isObject(useCase.route) ? { route: useCase.route } : {}),
 						...(isObject(useCase.access) ? { access: useCase.access } : {}),
+						...(useCase.idempotent === true
+							? { idempotent: true as const }
+							: {}),
 						ids: useCaseIdsOf(spec, useCase),
 					};
 				}
@@ -506,6 +616,9 @@ export function projectViewOfSpec(
 			commands: Array.isArray(value.commands)
 				? (value.commands as string[])
 				: [],
+			...(isObject(value.access) && value.access.required === true
+				? { requiresAccess: true as const }
+				: {}),
 			stages: (Array.isArray(value.pipe) ? value.pipe : []).map(
 				(stage, index) => {
 					const entry = isObject(stage) ? stage : {};
@@ -540,7 +653,9 @@ export function projectViewOfSpec(
 		repositories: collection("repositories") as Record<string, Json>,
 		useCases,
 		commands,
+		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
+		jobViews: jobViewsOf(source),
 	});
 }
 
@@ -653,9 +768,8 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...(kind === "opaque" &&
 			typeof generic !== "string" &&
 			kinds.includes("environment") &&
-			!kinds.some(
-				(each) =>
-					each === "repository" || each === "use-case" || each === "service",
+			!kinds.some((each) =>
+				["repository", "use-case", "service", "job"].includes(String(each)),
 			)
 				? { wrapsClient: true as const }
 				: {}),
@@ -664,6 +778,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 				: {}),
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
+			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(isObject(value.input) ? { input: Object.keys(value.input) } : {}),
 			ids: describedUseCaseIdsOf(source, value),
 		};
@@ -687,6 +802,9 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			commands: Array.isArray(value.commands)
 				? (value.commands as string[])
 				: [],
+			...(isObject(value.access) && value.access.required === true
+				? { requiresAccess: true as const }
+				: {}),
 			stages: (Array.isArray(value.pipe) ? value.pipe : []).map((stage) => {
 				const entry = isObject(stage) ? stage : {};
 				return {
@@ -725,7 +843,9 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 		repositories,
 		useCases,
 		commands,
+		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
+		jobViews: jobViewsOf(source),
 	});
 }
 
@@ -754,16 +874,18 @@ const shown = (value: unknown): string =>
 /**
  * Where the application and its `afora.json` say different things, one line
  * each; empty when they agree. Compared: which entities, repositories (and
- * their actions and scope), operations and outputs exist, how each operation is
+ * their actions and scope), queues, jobs and schedules, operations and outputs exist, how each operation is
  * implemented, the route and the access it declares, the route each
- * output serves it at, and the id strategy of each entity. Fields are not compared: a plugin adds keys the spec
+ * output serves it at, the subscriptions and the id strategy of each entity. Fields are not compared: a plugin adds keys the spec
  * does not list. What a spec inherits with `extends` is in the application
- * only, so with `inherits` those are not reported as missing from the file.
+ * only, so with `inherits` those are not reported as missing from the file;
+ * neither are the names in `generated`, which the file says another way.
  */
 export function projectDifferences(
 	application: ProjectView,
 	file: ProjectView,
 	inherits = false,
+	generated: readonly string[] = [],
 ): string[] {
 	const differences: string[] = [];
 	const names = <Item extends { readonly name: string }>(
@@ -777,7 +899,7 @@ export function projectDifferences(
 		for (const item of inApp) {
 			const other = fileNames.get(item.name);
 			if (other) both.push([item, other]);
-			else if (!inherits) {
+			else if (!inherits && !generated.includes(item.name)) {
 				differences.push(
 					`The ${kind} "${item.name}" is in the application and not in afora.json.`,
 				);
@@ -822,6 +944,23 @@ export function projectDifferences(
 			);
 		}
 	}
+	for (const [kind, key] of [
+		["queue", "queues"],
+		["job", "jobs"],
+		["schedule", "schedules"],
+		["subscription", "subscriptions"],
+	] as const) {
+		for (const [inApp, inFile] of names<{ readonly name: string }>(
+			kind,
+			application[key] ?? [],
+			file[key] ?? [],
+		)) {
+			if (canonical(inApp) === canonical(inFile)) continue;
+			differences.push(
+				`The ${kind} "${inApp?.name}" is ${shown(inApp)} in the application and ${shown(inFile)} in afora.json.`,
+			);
+		}
+	}
 	const operations = (view: ProjectView) =>
 		view.operations.map((operation) => ({ ...operation, name: operation.id }));
 	for (const [inApp, inFile] of names(
@@ -830,7 +969,12 @@ export function projectDifferences(
 		operations(file),
 	)) {
 		if (!inApp || !inFile) continue;
-		for (const key of ["implementation", "route", "access"] as const) {
+		for (const key of [
+			"implementation",
+			"route",
+			"access",
+			"idempotent",
+		] as const) {
 			if (canonical(inApp[key]) !== canonical(inFile[key])) {
 				differences.push(
 					`The ${key} of "${inApp.id}" is ${shown(inApp[key])} in the application and ${shown(inFile[key])} in afora.json.`,

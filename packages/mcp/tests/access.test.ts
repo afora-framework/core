@@ -71,6 +71,68 @@ describe("mcpTools sink: access", () => {
 		]);
 	});
 
+	test("a tool whose scopes are held per tenant says so, and checks it (#363)", async () => {
+		class Edit extends useCaseOf({
+			name: "Edit",
+			blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+			response: blueprintOf((ctx) => ({ id: ctx.string })),
+			context: blueprintOf((ctx) => ({ projectId: ctx.string })),
+			access: {
+				scopes: ["notes:write"],
+				context: { projectId: "claims.project" },
+				tenant: { context: "projectId" },
+			},
+		}) {
+			override async execute() {
+				return { id: this.input.id };
+			}
+		}
+		const called = async (project: string) => {
+			const token = await jwtOf({ secret }).sign({
+				subject: "u1",
+				claims: { project, projects: { a: ["notes:write"] } },
+			});
+			const mcp = outputOf({
+				name: "Edits",
+				commands: [commandOf({ name: "Edits", useCases: { edit: Edit } })],
+				pipe: [
+					mcpTools({
+						name: "edits",
+						version: "1.0.0",
+						auth: {
+							jwt: {
+								secret: { env: "AFORA_MCP_TEST_SECRET" },
+								tenants: "projects",
+							},
+						},
+					}),
+				],
+			}).build() as McpTools;
+			expect(mcp.tools[0]?.description).toBe(
+				'Edits.edit Requires an authenticated caller with the scopes: notes:write, held everywhere or in the tenant of the context key "projectId".',
+			);
+			const response = await mcp.fetch(
+				new Request("http://localhost/mcp", {
+					method: "POST",
+					headers: {
+						authorization: `Bearer ${token}`,
+						"content-type": "application/json",
+						accept: "application/json, text/event-stream",
+					},
+					body: JSON.stringify({
+						jsonrpc: "2.0",
+						id: 1,
+						method: "tools/call",
+						params: { name: "edits_edit", arguments: { id: "n1" } },
+					}),
+				}),
+			);
+			return response.text();
+		};
+		expect(await called("a")).toContain("n1");
+		expect(await called("b")).toContain("403");
+	});
+
 	test("without a caller, a tool with an access is closed; the others run", async () => {
 		const mcp = build();
 		expect(parse(await mcp.call("notes_read", { id: "n1" }))).toEqual({

@@ -2,7 +2,9 @@
 
 An event stored with [`outboxEvents`](recipes/outbox.md) is a row in your database until something hands it to its publisher. `app.deliveries` does that: it claims each stored delivery, runs it, tries again when it fails, and removes it some days after it was delivered. One that keeps failing stays stored until you decide what to do with it.
 
-You need it only for events stored that way. When losing an event now and then is fine, [`publishEvents`](commands.md#event-policies) publishes right after the commit, with nothing to store or run.
+The events a [subscription](subscriptions.md) listens to are stored and run the same way, an operation of the application taking the place of the publisher, and so are [jobs](jobs.md): a use case that runs later. What this page says of a delivery holds for the three. [Schedules](schedules.md) enqueue jobs while these run.
+
+For events, you need it only for those stored that way. When losing an event now and then is fine, [`publishEvents`](commands.md#event-policies) publishes right after the commit, with nothing to store or run.
 
 It is experimental: import from `@afora/core/experimental`, whose exports may change in any release (see [API tiers](api-tiers.md)).
 
@@ -30,6 +32,8 @@ The provider has to keep versions for the deliveries to run, and to have transac
 `Deliveries` belongs to no tenant and cannot have a `scope`: it holds the events of all of them, and the `scope` of your other repositories ([Tenants](repositories.md#tenants)) does not limit a read of it. A use case that depends on it reads the payloads of every tenant, so keep it to the code that runs the application.
 
 The table is created and migrated like that of any entity. The engine reads it through one index, `DeliveryIndexes` (`queue` and `status`, in the order of `dueAt`), and never by a scan. With `@afora/drizzle`, give the index to the table: `drizzleTableOf(Delivery, { dialect, indexes: DeliveryIndexes })`.
+
+**Give each application a table of its own.** Two unrelated applications on one table claim the deliveries of each other, and a key, or the tick of a schedule, that one stored is taken for the other. If they must share it, give their jobs, schedules, subscriptions, publishers and keys distinct names; each then puts off by a minute, with a warning, what it claims of the other. Several processes of one application share its table, as they should.
 
 ## Running them
 
@@ -74,7 +78,7 @@ A claimed delivery is held for **5 minutes**, its lease, which is not renewed. I
 
 ## Failing
 
-A delivery that fails waits 10 seconds, then 20, then 40, up to an hour between two attempts. After 10 attempts it is dead: it is logged as an error, stays stored with its last error, and nothing removes it.
+A delivery that fails waits 10 seconds, then 20, then 40, up to an hour between two attempts. A [job](jobs.md) may say otherwise. After 10 attempts it is dead: it is logged as an error, stays stored with its last error, and nothing removes it.
 
 <!-- docs:code continue -->
 ```ts
@@ -113,7 +117,7 @@ When the store fails to let the next one go, or cannot read it, the one before i
 
 Each queue runs up to 5 deliveries at once **in each process**: three processes run up to 15. `delivery: { repository, queues: { events: { concurrency: 2 } } }` sets another number for a queue. A queue whose places are all taken does not hold the others.
 
-An application works the queues `default` and `events` and those its event policies name. `queues` adds others and sets how many run at once:
+An application works the queues `default` and `events`, those its event policies and [subscriptions](subscriptions.md) name and those of its top-level [`queues`](jobs.md#queues). `delivery.queues` adds others and sets how many run at once:
 
 ```ts
 import type { DeliverySettings } from "@afora/core/experimental";
@@ -128,7 +132,7 @@ Give it in `delivery: { repository, queues }`. **To rename a queue**, declare th
 
 ## Keys and retention
 
-A delivery that is done is kept for `retention`, 7 days by default, one day at least and 100 years at most, then removed. A delivery stored with a `key` is stored once for as long as the row exists. A dead one exists until you `discard` it, so its key is held until then. The key of `info.deliveries.write` is global, one for the whole application: with [tenants](repositories.md#tenants), make the tenant a part of it (`` `${projectId}:${orderId}` ``).
+A delivery that is done is kept for `retention`, 7 days by default, one day at least and 100 years at most, then removed. A delivery stored with a `key` is stored once for as long as the row exists. A dead one exists until you `discard` it, so its key is held until then; that of a [tick](schedules.md#clocks) stays for the `retention` after it. The key of `info.deliveries.write` is global, one for the whole application: with [tenants](repositories.md#tenants), make the tenant a part of it (`` `${projectId}:${orderId}` ``).
 
 ## What you can see
 
@@ -146,4 +150,4 @@ import { deliveryContract } from "@afora/core/experimental";
 deliveryContract({ describe, it, expect }, () => inMemoryProvider());
 ```
 
-More: [Events that survive a crash](recipes/outbox.md), [Commands](commands.md#event-policies), [Applications](applications.md), [Logging](logging.md).
+More: [Subscriptions](subscriptions.md), [Jobs](jobs.md), [Events that survive a crash](recipes/outbox.md), [Commands](commands.md#event-policies), [Applications](applications.md), [Logging](logging.md).

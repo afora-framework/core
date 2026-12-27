@@ -142,10 +142,11 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `generic_requires_action`  | A standard use case needs an action the repository does not list (`restore` needs `exists` when the repository has a `scope`).                                                             |
 | `generic_requires_plugin`  | A standard use case needs a plugin the entity does not have.                                                                  |
 | `generic_unavailable`      | A standard use case cannot be built for this entity or repository; the message says why.                                      |
-| `invalid_access`           | The `access` of a route is not `{ public?, scopes?, owner?, context? }`, or one of them is malformed.                         |
+| `invalid_access`           | The `access` of a route is not `{ public?, scopes?, owner?, context?, tenant? }`, one of them is malformed, or `tenant` comes without `scopes`.                         |
 | `invalid_blueprint`        | An `input`, a `response` or a similar key is not the name of a blueprint or `{ "fields": {...} }`.                            |
 | `invalid_dependencies`     | `dependencies` is not an object of key to declaration name.                                                                   |
 | `invalid_generic_option`   | An option of a standard use case is not valid for it; the message says which.                                                 |
+| `invalid_idempotent`       | `idempotent` is not a boolean, or the use case cannot be: it reads with `get`, sets cookies, takes a sensitive value, or takes or gives a password or a token. |
 | `invalid_route`            | A `route` is not `{ method, path?, status?, statuses?, query?, headers?, cookie?, setCookie?, body? }` or one of its values is malformed. |
 | `missing_scope_context`    | A use case depends on a repository with a `scope`, directly, through its `relations` or through a use case it calls, or deletes the parent of one, and does not declare its context key as a required key. |
 | `unknown_blueprint`        | A name given as a blueprint is not a declared blueprint.                                                                      |
@@ -172,6 +173,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `undeclared_error`     | `ensure.error` names an exception that is not listed in the `errors` of the use case.                                            |
 | `unknown_action`       | A step calls an action the repository does not have, or `find` names an action that is not a read (including `forEachPage`, which cannot be a step); also an unknown action in `actions` of a repository. |
 | `unknown_dependency`   | A step names a repository, use case or environment that is not a dependency of the use case.                                     |
+| `unknown_job` | An `enqueue` step, or a schedule, names a job that is not in `jobs`. |
 | `unknown_key`          | A key is not valid where it stands (the message lists the valid ones), for any object of the spec; in a reference, the name is not declared by the input or the context. |
 | `unknown_step`         | A step is not an object or is of no known kind.                                                                                  |
 | `write_in_find`        | A `find` step calls a write action (such as `create` or `update`); `find` only reads.                                            |
@@ -182,15 +184,35 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `delivery_conflict`                   | The spec and one it extends, or two it extends, declare `delivery`: an application has one.                               |
 | `event_error_requires_after_commit`   | `onEventError` is set on a command whose `events` is not the `"after-commit"` policy.                                     |
+| `idempotency_conflict`                | The spec and one it extends, or two it extends, declare `idempotency`: an application has one.                            |
 | `invalid_delivery`                    | `delivery` is not `{ provider?, retention?, queues? }`, its `retention` is not a duration of at least one day, a queue has no name or a `concurrency` that is not a whole number of at least 1, or a command that stores deliveries uses repositories on another provider. |
 | `invalid_event_policy_options`        | The `options` of an event policy are not a JSON object, or the policy refuses them; the message carries the reason.       |
 | `invalid_events`                      | The `events` of a command are not `"after-commit"`, `"manual"`, `{ "policy", "options"? }` or an import; the `events` of an entity are not `{ onCreate?, onUpdate?, onDelete?, emits? }` of event names, or a cycle lists none. |
+| `invalid_idempotency`                 | `idempotency` is not `{ provider?, retention? }`, its `retention` is not a duration from one minute to 100 years, or a command in a transaction uses repositories on another provider. |
+| `invalid_job` | A job is not `{ run, queue?, maxAttempts?, lease?, backoff?, context? }`, one of those is malformed, or it gives a `context` that nothing uses, with a sensitive value, or taken from an optional key of the input. |
 | `invalid_operation`                   | An operation name in `useCases` is not an identifier.                                                                     |
+| `invalid_queue` | `queues` is not settings by name, or a `concurrency` is not a whole number of at least 1. |
+| `invalid_schedule` | A schedule is not `{ job, input? }` with either `every` or `cron`, its `every` is not from one minute to 365 days in whole seconds, or its `cron` cannot be read or never happens. |
+| `invalid_subscription` | A subscription is not `{ on, run, input?, context?, queue? }`, its `input` or `context` lacks a required key, or it takes from the event a sensitive value, or one it may lack for a required key. |
+| `job_conflict` | Two jobs have one name, across the spec and those it extends. |
 | `invalid_use_cases`                   | `useCases` is missing or is not a non-empty object of operation name to use case name.                                    |
-| `missing_delivery`                    | A command uses `outboxEvents` and neither the spec nor one it extends declares `delivery`.                                |
+| `job_conflict` | Two jobs have one name, across the spec and those it extends. |
+| `missing_delivery`                    | A command uses `outboxEvents`, or the spec has `jobs`, `queues` or `subscriptions`, and neither the spec nor one it extends declares `delivery`. |
+| `missing_idempotency`                 | A command has an `idempotent` use case and neither the spec nor one it extends declares `idempotency`.                    |
+| `missing_job_context` | A job runs with a context that requires a key its `context` does not give. |
+| `missing_schedule_input` | The job of a schedule requires an input key that its `input` does not give. |
 | `policy_requires_transaction`         | A command uses `outboxEvents` without `"transaction": true`.                                                              |
+| `queue_conflict` | A queue is in `queues` and in `delivery.queues` with another `concurrency`. |
+| `schedule_conflict` | Two schedules have one name, across the spec and those it extends. |
+| `sensitive_job_input` | A job runs a use case with a sensitive key in its input, which would be stored in clear. |
+| `subscription_conflict` | Two subscriptions have one name, across the spec and those it extends. |
+| `subscription_cycle` | The operations of some subscriptions, made of steps, always start one another. |
+| `subscription_requires_transaction` | A command may raise an event a subscription listens to, without `"transaction": true`. |
 | `unknown_event_policy`                | The policy of `events` is not an event policy of the catalog.                                                             |
-| `unknown_use_case`                    | A use case named in `useCases` is not a declared use case (`wrong_kind` when the name is another kind of declaration).    |
+| `unknown_event` | A subscription listens to an event its entity does not declare. |
+| `unknown_operation` | A subscription runs an operation its command does not have. |
+| `unknown_queue` | A job names a queue that is not declared. |
+| `unknown_use_case`                    | A use case named in `useCases`, or in the `run` of a job, is not a declared use case or operation (`wrong_kind` when the name is another kind of declaration).    |
 
 ## Publishers and services
 
@@ -210,6 +232,8 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | Code                  | When                                                                                                        |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `duplicate_command`   | A command is listed twice in the `commands` of an output.                                                   |
+| `access_required`     | The output has `access: { "required": true }` and a use case it serves declares no `access`. Say who may call it; `{ "public": true }` is anyone. The operations a `select` of the pipe removes do not count; with another transform or an `import` in the pipe nothing is refused here (see the note `access_decided_in_code`). |
+| `invalid_output_access` | The `access` of an output is not `{ "required": true }` or `{ "required": false }`. |
 | `invalid_commands`    | The `commands` of an output are not a non-empty list of command names, or are left out where no command can be derived. The message lists the declared commands. |
 | `invalid_pipe`        | `pipe` is missing or is not a list of stages (it may be empty).                                             |
 | `invalid_stage`       | A stage is not `{ "transform" }`, `{ "sink" }` or `{ "import" }` with `options?`.                           |
@@ -283,18 +307,22 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 | Code                                  | When                                                                                                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, itself or through a `call` to a use case of steps or a standard one, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
-| `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
+| `subscription_event_undeclared` | A subscription listens to an event that its entity, with a class written by hand, does not name in `events`. It is stored after the commit, and a misspelled one never runs. |
+| `holds_without_caller` | An output serves an operation whose own steps ask for a scope of the caller (`ensure: "holds"`), and its use case has no `access`, or a public one. No sink authenticates the call, so the step always fails. `"access": {}` is enough. |
+| `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace and its `access.tenant` does not check, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
 
 `afora_project` also gives advice, as `{ path, code, message }` apart from the warnings: `scans_allowed` (a repository that lists, with `scans: "allow"` and no `indexes`), `update_not_versioned` (a repository with `update` whose entity is not `versioned`) and `use_case_wraps_client` (a hand-written use case that only wraps a client, which a `serviceOf` fits better).
 
 ## Notes
 
-A note has the shape of an issue and is about the commands derived for an output that leaves `commands` out ([what you can leave out](../afora-json.md#what-you-can-leave-out)). It never makes a spec invalid. `afora check` prints notes with the warnings; the MCP tools give them as `notes`, only when there are any.
+A note has the shape of an issue and is about what the outputs serve: the commands derived for one that leaves `commands` out ([what you can leave out](../afora-json.md#what-you-can-leave-out)), or what no command holds when every output lists its own. It never makes a spec invalid. `afora check` prints notes with the warnings; the MCP tools give them as `notes`, only when there are any.
 
 | Code | When |
 | --- | --- |
 | `command_not_served` | A declared command is listed by no output. An output that leaves `commands` out serves the derived ones only. |
 | `derived_commands_shared` | Several outputs leave `commands` out, and each serves every derived command. List `commands` where they should differ. |
 | `derived_name_taken` | The spec, or one it extends, already uses the name a derived command would take (`PostCommands`), so the use cases it would hold are not served. Put them in a command of another name and list it in an output, or rename a declaration of yours. |
-| `internal_use_case` | A use case that others call has no `route`, so it is not served. Give it a `route` to serve it. |
-| `served_without_access` | An operation is served by a derived command with no `access`, so nothing checks who calls it. When some use case of the spec, or of one it extends, declares an `access`, or a sink has `options.auth`, there is a note for each, at its use case, or at the entry of `commands` for a derived command of an extended spec. When nothing speaks of access or auth there is one, at the output, naming the operations. Say the `access` of the use case: `{ "public": true }` where anyone may call it. |
+| `access_decided_in_code` | An output with `access: { "required": true }` has a stage in its pipe that the spec cannot read (a transform other than `select`, or an `import`) and serves a use case with no `access`. The generated `outputOf` decides when the application loads, and throws if the stage keeps it. |
+| `internal_use_case` | A use case that others call, or that a job runs by its name, has no `route`, so it is not served. Give it a `route` to serve it. Or only subscriptions run its command, which no output lists: list the command to serve it. |
+| `served_without_access` | An operation is served by a derived command with no `access`, so nothing checks who calls it (an output with `access.required` gets the error `access_required` instead). When some use case of the spec, or of one it extends, declares an `access`, or a sink has `options.auth`, there is a note for each, at its use case, or at the entry of `commands` for a derived command of an extended spec. When nothing speaks of access or auth there is one, at the output, naming the operations. Say the `access` of the use case: `{ "public": true }` where anyone may call it. |
+| `use_case_not_served` | A use case is in no command, and every output lists its `commands`, so nothing serves it: an output that lists commands serves only those, and none is derived for it. Put it in a command that an output lists. It is told of each use case that would be served if an output left `commands` out: not of one that others call, or that a job runs by its name, and that has no `route`, nor of one with no `implementation` (a contract). |

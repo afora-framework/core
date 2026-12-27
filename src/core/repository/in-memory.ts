@@ -295,7 +295,7 @@ function scopeOf(
 				table.set(id, copy(next));
 				return copy(next);
 			}),
-		remove: (context, id) =>
+		remove: (context, id, options = {}) =>
 			whenIdle(() => {
 				const table = tableOf(context);
 				const stored = table.get(id);
@@ -306,6 +306,19 @@ function scopeOf(
 					});
 				}
 				assertTenant(context, stored);
+				const { expectedVersion: expected } = options;
+				if (expected !== undefined && (stored.version ?? 1) !== expected) {
+					throw new RepositoryConcurrencyConflict({
+						source: context.name,
+						details: {
+							id,
+							expected,
+							...(typeof stored.version === "number"
+								? { actual: stored.version }
+								: {}),
+						},
+					});
+				}
 				table.delete(id);
 			}),
 		count: (context, query = {}) =>

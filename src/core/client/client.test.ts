@@ -674,6 +674,7 @@ describe("clientOf: the frozen surface", () => {
 				.map((name) => name.trim())
 				.filter(Boolean);
 			expect(names).toEqual([
+				"ClientCallOptions",
 				"ClientOf",
 				"ContractProblem",
 				"FetchTransportOptions",

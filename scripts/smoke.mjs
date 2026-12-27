@@ -26,6 +26,7 @@ import {
 	recordOf,
 	useCaseOf,
 } from "../dist/index.js";
+import { stepsOf } from "../dist/steps.js";
 import { providerContract } from "../dist/testing/index.js";
 
 // property
@@ -133,6 +134,23 @@ assert.equal(new TagRecord({ label: "a" }).label, "a");
 // adapters entry shares module state with the main one (records mask through it)
 assert.equal(outputValueOf({ user }).user.password, MASK);
 assert.ok(RESERVED_RECORD_KEYS.includes("toJSON"));
+
+// steps entry: the list of stepsOf runs on the step engine, with the same use case
+const Echo = useCaseOf({
+	name: "Echo",
+	blueprint: Tag,
+	response: Tag,
+	steps: stepsOf([
+		{
+			run: "upper",
+			fn: (text) => text.toUpperCase(),
+			args: ["$input.label"],
+			as: "upper",
+		},
+		{ return: { label: "$upper" } },
+	]),
+});
+assert.deepEqual(await Echo.run({ label: "a" }), { label: "A" });
 
 // testing entry shares module state with the main one (same exception classes)
 assert.equal(typeof providerContract, "function");

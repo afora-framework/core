@@ -233,8 +233,8 @@ function tenantProvider(
 			assertTenant(name, tenant, data);
 			return provider.update(scoped(context), data, options);
 		},
-		async remove(context, id) {
-			return provider.remove(scoped(context), id);
+		async remove(context, id, options) {
+			return provider.remove(scoped(context), id, options);
 		},
 		...(typeof increment === "function"
 			? {

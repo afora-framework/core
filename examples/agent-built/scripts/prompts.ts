@@ -65,9 +65,25 @@ export function agentInstructions(
 	}
 	let text = AGENT_INSTRUCTIONS;
 	if (db === "sqlite") text = text.replace(MEMORY_PROVIDER, SQLITE_PROVIDER);
-	if (brief === 3) text = text.replace(SINK_GUARANTEES, SINK_NEUTRAL);
+	if (brief >= 3) text = text.replace(SINK_GUARANTEES, SINK_NEUTRAL);
 	if (code) text = text.replace(TOOLS_LEAD, CODE_TOOLS_LEAD);
 	return text;
+}
+
+/**
+ * What a `contract` run is told after the instructions of the server: the
+ * deliverable, and that no one answers while it runs. The way to work is
+ * what the server says.
+ */
+export function contractInstructions(db: Db = "memory"): string {
+	return [
+		"You build the backend of the brief below with afora, only through the afora MCP tools. You cannot read or write files: afora.json and the generated code are the whole deliverable.",
+		"",
+		CONTRACT_LINE,
+		"- No one answers you during the run: take every answer from the brief.",
+		...(db === "sqlite" ? [SQLITE_PROVIDER] : []),
+		"- Finish with the code generated and no diagnostics, then say so in one sentence.",
+	].join("\n");
 }
 
 /** The tools of a baseline run, as its instructions name them. */

@@ -41,7 +41,8 @@ export const InvalidCommandEnvironment = exceptionOf({
 /**
  * An event handler failed after the call succeeded (and, with a
  * transaction, committed). `handled` events ran before the failure and
- * `remaining` events after it were not handled.
+ * `remaining` events after it were not handled. With `subscriptions`, what
+ * failed is storing the event for them: they will not run for this call.
  */
 export const CommandEventFailed = exceptionOf({
 	layer: ExceptionLayers.Command,
@@ -49,14 +50,19 @@ export const CommandEventFailed = exceptionOf({
 	message: ({
 		operation,
 		event,
+		subscriptions,
 	}: {
 		readonly operation: string;
 		/** The failed event; absent when a handler policy failed. */
 		readonly event?: string;
 		readonly handled: number;
 		readonly remaining: number;
+		/** The subscriptions whose deliveries could not be stored. */
+		readonly subscriptions?: readonly string[];
 	}) =>
-		event === undefined
-			? `The event handler of "${operation}" failed after the call succeeded.`
-			: `The event "${event}" of "${operation}" failed after the call succeeded.`,
+		subscriptions !== undefined
+			? `"${operation}" succeeded, but the deliveries of its subscriptions (${subscriptions.map((name) => `"${name}"`).join(", ")}) could not be stored, so they will not run for this call.`
+			: event === undefined
+				? `The event handler of "${operation}" failed after the call succeeded.`
+				: `The event "${event}" of "${operation}" failed after the call succeeded.`,
 });

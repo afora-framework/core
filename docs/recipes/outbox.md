@@ -48,7 +48,7 @@ export const appWith = (broker: IEventPublisher) =>
 	});
 ```
 
-`outboxEvents` stores each event in the transaction of the command, before it commits. A call that rolls back leaves no event, and one that commits cannot lose its events. Nothing is published during the call: each event is a row of `Deliveries`, and [`app.deliveries`](../deliveries.md) gives it to the publisher later, as `publish(topic, event, { id, attempt })`. Call `app.deliveries.start()` in a process that stays up, or `app.deliveries.drain()` from a cron; until one of them runs, the events wait.
+`outboxEvents` stores each event in the transaction of the command, before it commits. A call that rolls back leaves no event, and one that commits cannot lose its events. The publisher gets the order as it was saved, without what the use case changed after that. Nothing is published during the call: each event is a row of `Deliveries`, and [`app.deliveries`](../deliveries.md) gives it to the publisher later, as `publish(topic, event, { id, attempt })`. Call `app.deliveries.start()` in a process that stays up, or `app.deliveries.drain()` from a cron; until one of them runs, the events wait.
 
 The same event can arrive more than once: a process can stop after it published and before it wrote that down. `id` is the same on every attempt, so the consumer keeps the ids it has handled and skips the ones it knows. The events of one call arrive in the order they were raised; events of different calls have no order between them.
 
