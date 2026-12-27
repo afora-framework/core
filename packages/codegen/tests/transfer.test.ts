@@ -1,0 +1,259 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { Value } from "typebox/value";
+import {
+	extractSpec,
+	generate,
+	normalizeSpec,
+	type Spec,
+	specSchema,
+	validateSpec,
+} from "../src";
+import { makeProject, removeProject, run } from "./project";
+
+// #665: `export`, `import` and what runs and reads their jobs in afora.json.
+
+const projects: string[] = [];
+afterAll(async () => {
+	await Promise.all(projects.map(removeProject));
+});
+
+const owner = { context: "userId" };
+const columns = ["title", "count"];
+
+const spec: Spec = {
+	version: 1,
+	name: "notes",
+	output: { dir: "src/domain" },
+	provider: "inMemory",
+	entities: {
+		Note: {
+			fields: { title: "text", count: "integer", token: "text" },
+			unique: ["title"],
+			sensitive: ["token"],
+			plugins: ["ownable"],
+		},
+	},
+	repositories: {
+		Notes: {
+			entity: "Note",
+			actions: ["findById", "findByTitle", "create", "findCursor"],
+		},
+	},
+	services: { files: { import: "./files.ts#files" } },
+	delivery: {},
+	jobs: {
+		exportNotes: {
+			run: "RunExport",
+		},
+		importNotes: {
+			run: "RunImport",
+			context: { userId: "$input.userId" },
+		},
+	},
+	useCases: {
+		ExportNotes: {
+			generic: "export",
+			repository: "Notes",
+			options: {
+				owner,
+				columns,
+				orderBy: [{ key: "title" }],
+				inlineRows: 2,
+				job: "exportNotes",
+				storage: "files",
+			},
+		},
+		RunExport: {
+			generic: "exportRun",
+			repository: "Notes",
+			options: { storage: "files", orderBy: [{ key: "title" }] },
+		},
+		ImportNotes: {
+			generic: "import",
+			repository: "Notes",
+			options: {
+				owner,
+				columns,
+				omit: ["token"],
+				values: { token: "none-none-none" },
+				inlineRows: 2,
+				job: "importNotes",
+				storage: "files",
+			},
+		},
+		RunImport: {
+			generic: "importRun",
+			repository: "Notes",
+			options: {
+				owner,
+				columns,
+				omit: ["token"],
+				values: { token: "none-none-none" },
+				storage: "files",
+			},
+		},
+		NoteTransfer: {
+			generic: "transferStatus",
+			repository: "Notes",
+			options: { owner, storage: "files" },
+		},
+	},
+	commands: {
+		NoteFiles: {
+			useCases: {
+				export: "ExportNotes",
+				import: "ImportNotes",
+				status: "NoteTransfer",
+			},
+		},
+	},
+};
+
+// biome-ignore lint/suspicious/noExplicitAny: a JSON draft the tests mutate freely
+type Draft = any;
+const draft = (change: (spec: Draft) => void): Draft => {
+	const copy = JSON.parse(JSON.stringify(spec));
+	change(copy);
+	return copy;
+};
+const issuesOf = (value: unknown) =>
+	validateSpec(value).map((i) => `${i.code}@${i.path.join(".")}`);
+
+describe("files in afora.json (#665)", () => {
+	test("is valid, and fits the schema (#665)", () => {
+		expect(issuesOf(spec)).toEqual([]);
+		expect(Value.Check(specSchema, spec)).toBe(true);
+	});
+
+	test.each<[string, string, (c: Draft) => void]>([
+		[
+			"a sensitive column of an export",
+			"ExportNotes.options.columns",
+			(c) => {
+				c.useCases.ExportNotes.options.columns = ["title", "token"];
+			},
+		],
+		[
+			"no columns",
+			"ExportNotes.options.columns",
+			(c) => {
+				delete c.useCases.ExportNotes.options.columns;
+			},
+		],
+		[
+			"a storage that is not a service",
+			"ExportNotes.options.storage",
+			(c) => {
+				c.useCases.ExportNotes.options.storage = "nope";
+			},
+		],
+		[
+			"a job that runs something else",
+			"ImportNotes.options.job",
+			(c) => {
+				c.useCases.ImportNotes.options.job = "exportNotes";
+			},
+		],
+		[
+			"a status nobody owns",
+			"NoteTransfer.options",
+			(c) => {
+				delete c.useCases.NoteTransfer.options.owner;
+			},
+		],
+		[
+			"an unknown format",
+			"ExportNotes.options.format",
+			(c) => {
+				c.useCases.ExportNotes.options.format = "xlsx";
+			},
+		],
+		[
+			"a run with a route",
+			"RunExport.options",
+			(c) => {
+				c.useCases.RunExport.route = { method: "post", path: "/run" };
+				c.useCases.RunExport.access = { public: true };
+			},
+		],
+	])("refuses %s (#665)", (_, at, change) => {
+		expect(issuesOf(draft(change))).toContain(
+			`invalid_generic_option@useCases.${at}`,
+		);
+	});
+
+	test("generates, runs, and extracts back unchanged (#665)", async () => {
+		const files = generate(spec);
+		const store = `const held = new Map<string, Blob>();
+export const files = () => ({
+	put: async (key: string, body: Blob) => {
+		held.set(key, body);
+	},
+	get: async (key: string) => held.get(key),
+	delete: async (key: string) => {
+		held.delete(key);
+	},
+	url: async (key: string): Promise<string | undefined> =>
+		\`https://files.example/\${key}\`,
+});
+`;
+		const dir = await makeProject(files, {
+			"src/domain/files.ts": store,
+			"files.ts": `export * from "./src/domain/files";\n`,
+		});
+		projects.push(dir);
+		const { App } = await import(join(dir, "src/domain/index.ts"));
+		const { NoteFiles } = App.commands;
+		const context = { userId: "0198c0de-0000-7000-8000-000000000001" };
+		const stored = await NoteFiles.run(
+			"import",
+			{ content: "title,count\r\n=a,1\r\nb,2\r\nc,3\r\n" },
+			{ context },
+		);
+		await App.deliveries.drain();
+		const imported = await NoteFiles.run(
+			"status",
+			{ id: stored.id },
+			{ context },
+		);
+		expect(imported.status).toBe("done");
+		const asked = await NoteFiles.run("export", {}, { context });
+		await App.deliveries.drain();
+		const exported = await NoteFiles.run(
+			"status",
+			{ id: asked.id },
+			{ context },
+		);
+		expect(exported.status).toBe("done");
+		expect(exported.url).toStartWith("https://files.example/transfers/");
+
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.output).toBe("");
+		expect(
+			normalizeSpec(
+				extractSpec(App, { imports: { "services.files": "./files.ts#files" } }),
+			),
+		).toEqual(normalizeSpec(spec));
+	}, 120_000);
+});
+
+describe("an import is held by the rules of a create (#665)", () => {
+	test("refuses to go around the use cases of a team (#665)", () => {
+		const team = draft((c) => {
+			c.entities.Note.plugins = ["ownable", "teamMember"];
+		});
+		expect(issuesOf(team)).toContain(
+			"invalid_generic_option@useCases.ImportNotes.options",
+		);
+	});
+
+	test("takes no owner key in values (#665)", () => {
+		const both = draft((c) => {
+			c.useCases.ImportNotes.options.values.ownerId = "x";
+		});
+		expect(issuesOf(both)).toContain(
+			"invalid_generic_option@useCases.ImportNotes.options.values",
+		);
+	});
+});

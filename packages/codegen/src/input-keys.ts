@@ -3,6 +3,7 @@
  * `register` or `teamCreate` chooses: those its input takes, and those the entity derives
  * from them. The rules are those the core holds at declaration.
  */
+
 import { keysOfApiKey } from "./api-key";
 import { identityKeysOf } from "./catalog";
 import { fieldsOfDecl } from "./graph";
@@ -11,6 +12,7 @@ import type { Field } from "./model";
 import { deriveOf } from "./record-derive";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
+import { transfersSecret } from "./transfer";
 import { changeKeysOf, sensitiveKeysOf } from "./use-case";
 
 type Json = Record<string, unknown>;
@@ -25,9 +27,14 @@ const optionsOf = ({ options }: Json): Json =>
 
 /** Whether the standard use case makes an entity from its input. */
 export const makesEntity = ({ generic }: Json): boolean =>
-	["create", "register", "apiKeyCreate", "teamCreate"].includes(
-		String(generic),
-	);
+	[
+		"create",
+		"register",
+		"apiKeyCreate",
+		"teamCreate",
+		"import",
+		"importRun",
+	].includes(String(generic));
 
 /** The keys the options of a `create` or a `register` keep out of its input. */
 export function keptOut(spec: Json): string[] {
@@ -172,6 +179,8 @@ export function sensitiveInputOf(
 	const add = (key: string, path = key) => found.set(key, path);
 	const options = optionsOf(spec);
 	for (const key of OWN_SECRETS[generic] ?? []) add(key);
+	// The content of an import holds what its columns do.
+	if (generic === "import" && transfersSecret(spec, scope)) add("content");
 	if (generic === "logout" && options.sessions !== undefined) {
 		add("refreshToken");
 	}

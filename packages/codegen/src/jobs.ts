@@ -18,6 +18,7 @@ import { isOptional, unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { JobSpec, QueueSpec, ResolvedSpec, SpecIssue } from "./spec/types";
+import { enqueuesTransfer } from "./transfer";
 import {
 	isComputedValue,
 	isContractUseCase,
@@ -176,6 +177,7 @@ export function enqueuesJobs(
 		].filter((value): value is string => typeof value === "string");
 		return (
 			enqueuesLink(decl.spec) ||
+			enqueuesTransfer(decl.spec) ||
 			called.some((value) => jobNameOf(value) !== undefined) ||
 			everyStepOf(implementation).some(({ step }) =>
 				Object.hasOwn(step, "enqueue"),

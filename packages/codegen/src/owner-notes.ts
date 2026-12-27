@@ -18,6 +18,8 @@ const MAKING: ReadonlySet<unknown> = new Set([
 	"create",
 	"register",
 	"apiKeyCreate",
+	"import",
+	"importRun",
 ]);
 
 /** Who owns an entity: the key that says it, and the `owner` option that names the caller. */

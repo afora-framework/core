@@ -329,6 +329,7 @@ export function describedEncryption({
 /** The standard use cases that match the owner in the store; the others compare the entity they loaded. */
 const MATCHES_OWNER = [
 	"list",
+	"export",
 	"restore",
 	"sessionList",
 	"sessionRevoke",
@@ -358,7 +359,10 @@ export function checkEncryptedOptions(
 	if (isObject(owner) && MATCHES_OWNER.includes(String(generic))) {
 		refuse("owner", owner.key ?? "ownerId");
 	}
-	if (generic === "list" && Array.isArray(orderBy)) {
+	if (
+		["list", "export", "exportRun"].includes(String(generic)) &&
+		Array.isArray(orderBy)
+	) {
 		for (const order of orderBy)
 			if (isObject(order)) refuse("orderBy", order.key);
 	}

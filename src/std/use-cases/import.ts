@@ -168,14 +168,7 @@ function planOf(
 			);
 		}),
 	);
-	// `importRun` takes the options of its `import`, a name among them.
-	const meta = metaOf(
-		target,
-		verb === "ImportRun" && options.name !== undefined
-			? { ...options, name: `${options.name}Run` }
-			: options,
-		verb,
-	);
+	const meta = metaOf(target, options, verb);
 	// The steps of `create` are checked as those of any use case, once.
 	const scoped = withScopeContext(
 		created.context as never,
