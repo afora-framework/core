@@ -2800,41 +2800,93 @@ export function dynamoDbProvider(
 		patch: logged("patch", patch),
 
 		/**
-		 * What finds, among the rows of some ids, those with a value in clear of a
-		 * key that is encrypted by now, in the keys of an index or of a marker, and
-		 * with `apply` writes them without it. `app.migrate` calls it.
+		 * What finds, among some rows, those with a value in clear of a key that
+		 * is encrypted by now, in the keys of an index or of a marker, and with
+		 * `apply` takes those out of the item, and nothing else. An attribute with
+		 * the name of a GSI is afora's when it holds the key of an index of the
+		 * entity. `app.migrate` calls it.
 		 */
 		copiesInClear: async (context: RepositoryContext) => {
-			const holds = (item: EntityItem): boolean => {
-				if (isLegacy(context, item)) return false;
-				if (markersLeft(context, item).length > 0) return true;
+			const written = `I#${context.name}#`;
+			/** The attributes of the GSIs `item` is no longer in. */
+			const indexesLeft = (item: EntityItem): string[] => {
 				const expected = indexAttributesOf(context, item.data);
-				return (gsis === false ? DEFAULT_GSIS : gsis).some((gsi) => {
+				return (gsis === false ? DEFAULT_GSIS : gsis).flatMap((gsi) => {
 					const { pk, sk } = gsiAttributes(gsi);
-					return [pk, sk].some(
-						(name) => item[name] !== undefined && expected[name] === undefined,
-					);
+					const held = item[pk];
+					return expected[pk] === undefined &&
+						typeof held === "string" &&
+						held.startsWith(written)
+						? [pk, ...(item[sk] === undefined ? [] : [sk])]
+						: [];
 				});
 			};
-			return async (ids: readonly string[], apply: boolean) => {
+			/** Writes `item` without them; `false` when it changed meanwhile. */
+			const clear = async (item: EntityItem): Promise<boolean> => {
+				const attributes = indexesLeft(item);
+				const condition = unchanged(item.m, [[undefined, item.data]]);
+				const id = idOf(context, item.data);
+				const left = markersLeft(context, item).length > 0;
+				return writeSteps(context, [
+					[
+						{
+							Update: {
+								TableName,
+								Key: entityKey(context, id),
+								...condition,
+								UpdateExpression: [
+									...(left ? ["SET #m = :left"] : []),
+									...(attributes.length === 0
+										? []
+										: [
+												`REMOVE ${attributes.map((_, at) => `#gone${at}`).join(", ")}`,
+											]),
+								].join(" "),
+								ExpressionAttributeNames: {
+									...condition.ExpressionAttributeNames,
+									...Object.fromEntries(
+										attributes.map((name, at) => [`#gone${at}`, name]),
+									),
+								},
+								...(left
+									? {
+											ExpressionAttributeValues: {
+												...condition.ExpressionAttributeValues,
+												":left": markersIn(context, item.data),
+											},
+										}
+									: {}),
+							},
+						},
+						"entity",
+					],
+					...(await strayMarkers(context, item)).map(
+						(key): Step => [deleteOwnMarker(key, id), "entity"],
+					),
+				]);
+			};
+			const holds = (item: EntityItem): boolean =>
+				!isLegacy(context, item) &&
+				(markersLeft(context, item).length > 0 || indexesLeft(item).length > 0);
+			return async (
+				rows: readonly { readonly id: string }[],
+				{ apply }: { readonly apply: boolean },
+			) => {
 				const found = (
 					await batchGet(
 						context,
-						ids.map((id) => entityKey(context, id)),
+						rows.map(({ id }) => entityKey(context, id)),
 					)
 				).filter((item) => holds(item as EntityItem)) as EntityItem[];
-				if (!apply) return found.map(({ sk }) => sk);
-				for (const first of found) {
+				for (const first of apply ? found : []) {
 					let item: EntityItem | undefined = first;
 					for (let attempt = 1; item !== undefined && holds(item); attempt++) {
 						if (attempt > attempts) exhausted(context, "migrate");
-						// Of the data read: a patch leaves the markers as they are.
-						const equal: Equal[] = [[undefined, item.data]];
-						if (await replace(context, item, item.data, equal)) break;
+						if (await clear(item)) break;
 						item = await getItem(context, first.sk);
 					}
 				}
-				return found.map(({ sk }) => sk);
+				return { cleared: found.map(({ sk }) => sk), left: [], notes: [] };
 			};
 		},
 

@@ -86,3 +86,49 @@ for (const way of ["migrate", "patch", "delete", "scope"] as const) {
 		expect((await Patients.findById(id))?.notes).toBe("Canary");
 	});
 }
+
+test("an attribute of the application under the name of an index is left alone (SEC-141)", async () => {
+	const mini = miniDynamo();
+	class Patient extends entityOf(
+		blueprintOf((ctx) => ({ notes: ctx.string })),
+		{ name: "Patient", encrypted: ["notes"], acceptPlain: ["notes"] },
+	) {}
+	const app: Any = applicationOf({
+		name: "clinic",
+		runtime: { cipher },
+		provider: dynamoDbProvider({
+			table: "t",
+			client: mini.client,
+			indexes: false,
+		} as Any),
+		entities: { Patient },
+		repositories: {
+			Patients: repositoryOf({
+				entity: Patient,
+				actions: ["create", "findById"],
+			}),
+		},
+	});
+	const { id } = await app.repositories.Patients.create({ notes: "Canary" });
+	const [item] = mini.items("t") as Any[];
+	const own = { gsi1pk: "WARD#3", gsi1sk: "2026", ward: 3 };
+	const report = async (mode: "check" | "apply") =>
+		(await app.migrate({ mode })).entities.Patient;
+
+	mini.put("t", { ...item, ...own });
+	expect(await report("check")).toMatchObject({ upToDate: 1 });
+	await report("apply");
+	expect(mini.get("t", item.pk, item.sk)).toMatchObject(own);
+
+	// One of an index of the entity goes, and nothing beside it.
+	const partition = `I#${item.pk.slice("E#".length)}#byNotes#canary`;
+	const index = { gsi2pk: partition, gsi2sk: id };
+	mini.put("t", { ...item, ...own, ...index });
+	expect(await report("check")).toMatchObject({ upgraded: 1 });
+	expect(await report("apply")).toMatchObject({ upgraded: 1 });
+	const after = mini.get("t", item.pk, item.sk);
+	expect(after).toMatchObject(own);
+	expect(after).not.toHaveProperty("gsi2pk");
+	expect(after).not.toHaveProperty("gsi2sk");
+	expect(await report("check")).toMatchObject({ upToDate: 1 });
+});

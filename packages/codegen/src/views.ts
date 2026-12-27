@@ -585,7 +585,7 @@ export function resolveViews(decls: Map<string, Decl>): void {
  * declaration is read once, however often it is named, so nothing bounds the
  * walk and no key is left unread.
  */
-function holdsSensitive(field: Field, scope: Decls): boolean {
+export function holdsSensitive(field: Field, scope: Decls): boolean {
 	const seen = new Set<string>();
 	const pending: Field[] = [field];
 	for (let next = pending.pop(); next !== undefined; next = pending.pop()) {

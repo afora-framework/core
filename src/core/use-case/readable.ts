@@ -1,10 +1,14 @@
 import { fieldOf } from "../blueprint/callable";
 import { isBlueprintList } from "../blueprint/list";
 import { recordFieldOf } from "../blueprint/record-field";
-import type { BlueprintField } from "../blueprint/types/blueprint.interface";
+import type {
+	AnyBlueprint,
+	BlueprintField,
+} from "../blueprint/types/blueprint.interface";
 import { isEncryptedKey } from "../entity/encrypted";
 import { isEntityClass } from "../entity/entity";
 import { recordNameOf } from "../record/name";
+import { sensitivePathOf } from "../record/sensitive";
 import { isRepository } from "../repository/repository";
 import { inspectRepository } from "../repository/state";
 import type { AnyRepositoryEntity } from "../repository/types/repository.interface";
@@ -114,7 +118,8 @@ function namedBy(
 /**
  * Throws `UseCaseUnavailable` when a key that `requires.reads` names is
  * encrypted, as the store cannot match, order or add to it, and when one that
- * `requires.copies` names is sensitive or encrypted, as the copy is neither.
+ * `requires.copies` names is sensitive or encrypted, or holds something that
+ * is, as the copy is neither.
  */
 export function assertStoredKeys(
 	target: UseCaseTargetInfo,
@@ -140,10 +145,11 @@ export function assertStoredKeys(
 		target.unavailable(`${by} "${key}" is encrypted: the store cannot read it`);
 	});
 	each(copies, (entity, key) => {
-		// What is encrypted is sensitive too.
-		if (!entity.options.sensitive.includes(key)) return;
+		// What is encrypted is sensitive too, and the key may hold it further in.
+		const path = sensitivePathOf(entity as unknown as AnyBlueprint, [key]);
+		if (path === undefined) return;
 		target.unavailable(
-			`"${key}" of ${recordNameOf(entity)} is ${isEncryptedKey(entity, key) ? "encrypted" : "sensitive"}, and what it gives or stores would hold a copy in clear`,
+			`"${path}" of ${recordNameOf(entity)} is ${isEncryptedKey(entity, path) ? "encrypted" : "sensitive"}, and what it gives or stores would hold a copy in clear`,
 		);
 	});
 }

@@ -14,6 +14,7 @@ import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
 import { entityOf } from "./team";
 import { uniqueKeysOf } from "./unique-keys";
+import { holdsSensitive } from "./views";
 import { conditionsIn } from "./where-operators";
 
 type Json = Readonly<Record<string, unknown>>;
@@ -366,7 +367,7 @@ function namedBy(
 /**
  * Reports each key that the standard use case `generic`, or that of a formula
  * of a package, has the store read and is encrypted, and each it would copy
- * in clear and is masked, as the core refuses them (`requires.reads` and
+ * in clear and is masked, or has something masked in it, as the core refuses them (`requires.reads` and
  * `requires.copies` of its plugin).
  */
 export function checkStoredKeys(
@@ -382,8 +383,7 @@ export function checkStoredKeys(
 	const { reads = {}, copies = {} } = storedKeysOf(generic);
 	const each = (
 		stored: UseCaseStoredKeys,
-		keysOf: (spec: Json) => readonly string[],
-		why: (key: string, entity: string) => string,
+		why: (key: string, entity: Decl) => string | undefined,
 	): void => {
 		for (const [at, keys] of Object.entries(stored)) {
 			const [first = "", ...through] = at.split(".");
@@ -391,11 +391,11 @@ export function checkStoredKeys(
 				first === "repository" ? entity : entityOf(given[first], scope);
 			for (const key of through) held = held && heldBy(held, key, scope);
 			if (held === undefined) continue;
-			const masked = keysOf(held.spec);
 			for (const { key, option } of keys.flatMap((read) =>
 				namedBy(read, given),
 			)) {
-				if (!masked.includes(key)) continue;
+				const reason = why(key, held);
+				if (reason === undefined) continue;
 				const from = option ?? (first === "repository" ? undefined : first);
 				issues.push(
 					issue(
@@ -403,22 +403,28 @@ export function checkStoredKeys(
 							? [...path, "repository"]
 							: [...path, "options", from],
 						"invalid_generic_option",
-						why(key, held.name),
+						reason,
 					),
 				);
 			}
 		}
 	};
-	each(
-		reads,
-		encryptedKeysOf,
-		(key, name) =>
-			`"${key}" is encrypted in "${name}", and the store cannot read it, which "${generic}" needs.`,
+	each(reads, (key, { name, spec }) =>
+		encryptedKeysOf(spec).includes(key)
+			? `"${key}" is encrypted in "${name}", and the store cannot read it, which "${generic}" needs.`
+			: undefined,
 	);
-	each(
-		copies,
-		maskedKeysOf,
-		(key, name) =>
-			`"${key}" is ${encryptedKeysOf((scope.decls.get(name) as Decl).spec).includes(key) ? "encrypted" : "sensitive"} in "${name}", and what "${generic}" gives or stores would hold a copy in clear.`,
-	);
+	each(copies, (key, held) => {
+		const field = fieldsOfDecl(held)?.[key];
+		const how = encryptedKeysOf(held.spec).includes(key)
+			? "is encrypted"
+			: maskedKeysOf(held.spec).includes(key)
+				? "is sensitive"
+				: field !== undefined && holdsSensitive(field, scope)
+					? "has something sensitive in it"
+					: undefined;
+		return how === undefined
+			? undefined
+			: `"${key}" ${how} in "${held.name}", and what "${generic}" gives or stores would hold a copy in clear.`;
+	});
 }
