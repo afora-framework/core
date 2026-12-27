@@ -1,6 +1,6 @@
 # @afora/ws
 
-A WebSocket sink for [`@afora/core`](../../README.md) outputs. It serves the operations of an output over JSON messages, with the same validation, masked responses and RFC 9457 problems as the HTTP sink, and lets a connection subscribe to topics that [`publishEvents`](../../docs/commands.md#event-policies) fills with domain events. It depends on no runtime: the sink builds an endpoint, and a few lines of Bun, Hono or Workers feed it the messages of a socket.
+Real time for [`@afora/core`](../../README.md) outputs: clients call operations over a WebSocket and hear of changes as they are committed. The `websocket` sink serves the operations of an output over JSON messages, with the same validation, masked responses and RFC 9457 problems as the HTTP sink, and lets a connection subscribe to topics that [`publishEvents`](../../docs/commands.md#event-policies) fills with domain events. [Server-sent events](#server-sent-events), [live queries](#live-queries), [rooms](#rooms-and-presence) and the hub over [Redis](#redis) are experimental. The package depends on no runtime: the sink builds an endpoint, and a few lines of Bun, Hono or Workers feed it the messages of a socket.
 
 ```bash
 bun add @afora/core @afora/ws typebox
@@ -204,7 +204,7 @@ export const hub = redisHub({ client });
 // publishers: { realtime: hub }, and endpoint.session(ws, { hub })
 ```
 
-The package depends on no Redis library. `client` is two functions over the one you use, and over two connections, since one that subscribes usually takes no other command: `publish(channel, message)`, and `subscribe(channel, listener)`, which calls `listener(message)`. The hub calls `subscribe` again when it no longer hears the channel: open a new connection then, since one can stay open and carry nothing. Let the connection that publishes refuse a command while it is away, rather than queue it: what is queued goes out late, once the broker is back.
+The package depends on no Redis library. `client` is two functions over the one you use, and over two connections, since one that subscribes usually takes no other command: `publish(channel, message)`, and `subscribe(channel, listener)`, which calls `listener(message)`. The hub calls `subscribe` again when it no longer hears the channel: open a new connection then, since one can stay open and carry nothing. Let the connection that publishes refuse a command while it is away, rather than queue it: what is queued goes out late, once the broker is back. Of the three clients below, the tests run the one of Bun, on a Redis in a container; those of node-redis and ioredis are not run by them.
 
 **node-redis**
 

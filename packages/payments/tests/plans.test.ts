@@ -40,6 +40,15 @@ for (const database of databases) {
 			});
 		});
 
+		test("a team is not created with a plan its caller chooses (#658)", async () => {
+			const app = await opened();
+			const userId = await app.person("chooser");
+			const refused = await refusalOf(
+				app.run("create", { name: "one", plan: "pro" }, { userId }),
+			);
+			expect(statusOf(refused as Error)).toBe(400);
+		});
+
 		test("a rename beside the cancellation never brings the old plan back (#658)", async () => {
 			const app = await opened();
 			for (const index of many) {

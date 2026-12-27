@@ -612,7 +612,7 @@ It is not the option [`search`](#search) of `list`, which finds a part of a word
 
 ## Files: export and import
 
-A listing leaves as a file, and a file comes back as rows. Five use cases do it (experimental):
+Give a listing as a file a spreadsheet opens, and create entities from the rows of one. Five use cases do it, over CSV and JSON Lines (experimental):
 
 | Use case         | What it does                                              | The repository needs |
 | ---------------- | --------------------------------------------------------- | -------------------- |

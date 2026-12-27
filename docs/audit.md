@@ -1,6 +1,6 @@
 # Audit log
 
-With `audit: true`, a repository leaves an entry for each write of its entity: who made it, through which operation, and which keys changed. The entry is stored beside the change, in the same transaction, and nothing in afora can change it.
+An audit log answers who changed what, and when. With `audit: true`, a repository leaves an entry for each write of its entity: who made it, through which operation, and which keys changed. The entry is stored in the transaction of the change, [where the provider has one](#with-the-change-or-not-at-all), and nothing in afora can change it.
 
 It is experimental: the repository and its entity come from `@afora/core/experimental`, whose exports may change in any release (see [API tiers](api-tiers.md)).
 
@@ -70,7 +70,7 @@ These are refused when the application is declared:
 - an audited repository with a [`scope`](repositories.md#tenants), and a log that does not keep the same tenants apart;
 - an audited repository whose scope key is a number: the log keeps tenants apart by a text.
 
-A repository without `audit: true`, and an application without `audit`, work as before, with no read or write more.
+A repository without `audit: true`, and an application without `audit`, work as before, with no extra read or write.
 
 ## What an entry holds
 
@@ -225,6 +225,6 @@ const auditEntries = drizzleTableOf(AuditEntry, {
 });
 ```
 
-An audited write costs one read and one insert more, and a write over many rows an insert for each.
+An audited write costs one more insert, and one more read unless it is a `create` or an `increment`. A write over many rows costs an insert for each row.
 
 In a test, `testApplicationOf` gives the application a store of its own, log included. `app.with` does not replace the log, nor an audited repository by one that is not. `auditContract`, from `@afora/core/experimental`, runs these cases over a provider of your own. The in-memory provider and Drizzle (SQLite and Postgres) run it in their tests, and DynamoDB without the cases of a transaction.
