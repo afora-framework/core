@@ -92,6 +92,24 @@ const factored = (options: object = {}) => ({
 	],
 	missing: () => plains(),
 });
+class Identity extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.identity] },
+) {}
+const identities = repositoryOf({
+	entity: Identity,
+	actions: ["findByIdentity", "create"],
+	provider: inMemoryProvider(),
+});
+const oauth = {
+	provider: {
+		issuer: "https://login.example",
+		clientId: "contract",
+		redirectUri: "https://app.example/back",
+	},
+	token,
+};
+
 const byCaller = { owner: { key: "id", context: "userId" } };
 
 const ALL = [
@@ -141,6 +159,12 @@ const readers = () =>
 	repositoryOf({
 		entity: Reader,
 		actions: ["findByEmail"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
+const visitors = () =>
+	repositoryOf({
+		entity: Reader,
+		actions: ["findById"],
 		provider: inMemoryProvider(),
 	}) as unknown as AnyRepository;
 class Link extends entityOf(
@@ -310,6 +334,13 @@ const settings: Record<
 		options: [{ links: Links, mail: Mail, url: "https://app.example/enter" }],
 	},
 	emailLinkFinish: { target: readers, options: [{ links: Links, token }] },
+	oauthStart: { target: visitors, options: [oauth] },
+	oauthCallback: { target: visitors, options: [{ ...oauth, identities }] },
+	oauthLinkStart: { target: visitors, options: [{ ...oauth, ...byCaller }] },
+	oauthLink: {
+		target: visitors,
+		options: [{ ...oauth, ...byCaller, identities }],
+	},
 	passwordResetStart: {
 		target: holders,
 		options: [
