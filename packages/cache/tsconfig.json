@@ -1,0 +1,17 @@
+{
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"paths": {
+			"@afora/core": ["../../src/index.ts"],
+			"@afora/core/client": ["../../src/client.ts"],
+			"@afora/core/adapters": ["../../src/adapters.ts"],
+			"@afora/core/experimental": ["../../src/experimental.ts"],
+			"@afora/core/testing": ["../../src/testing/index.ts"],
+			"@afora/cache": ["./src/index.ts"],
+			"@afora/cache/testing": ["./src/testing.ts"],
+			"@afora/cache/std": ["./src/std.ts"]
+		}
+	},
+	"include": ["src", "tests"],
+	"exclude": ["node_modules", "dist"]
+}
