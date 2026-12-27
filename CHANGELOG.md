@@ -139,6 +139,7 @@ Formulas and their commands, `aggregate`, the writes over many rows, the new acc
 - **Write a formula out.** `afora eject <formula> --from <Entity>` replaces a formula in `afora.json` by the plugins, use cases and indexes it gave, and generates again; `--only publish` writes out one use case and keeps the rest. `describe()` is the same but for the origins. It names what a spec that extends this one no longer gets, and writes nothing when one in the same repository or workspace would not stay the same. Experimental (#688).
 - `publishable` and `archivable` leave `publishedAt` and `archivedAt` out of the input of `create`, `register` and `apiKeyCreate`, and `taggable` leaves `tags` out of `register`: the use cases of the formula set them. `without: ["create"]` puts the date back. The `omit` of several formulas add up.
 - A standard operation written by hand is compared with the options of every formula of the entity, and not only of the first.
+- A standard operation written by hand has to give the very functions and classes a formula adds to it, not ones that only look alike.
 - A resource that gives no access to several use cases of its formulas is refused once with all of them, also in `details.withoutAccess` of `InvalidFormula` (#687).
 - A standard use case written by hand with `owner: { key: "ownerId", context }` has the owner `ownable` adds, and is accepted (#655).
 - An application with a `provider` takes a command whose resource has options added by a formula: it was refused as written by hand (#655).

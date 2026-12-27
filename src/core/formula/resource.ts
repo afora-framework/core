@@ -6,7 +6,6 @@ import type { AccessDeclaration } from "../use-case/types/access.interface";
 import type { AnyUseCaseClass } from "../use-case/use-case";
 import { formulaPartsOf } from "./entity";
 import { FormulaConflict, InvalidFormula } from "./exceptions";
-import { textOf } from "./place";
 import type { FormulaOrigin, FormulaReplaced } from "./types/formula.interface";
 
 /**
@@ -121,13 +120,19 @@ export function servedAs(
 		: Object.keys(useCases).find((key) => useCases[key] === UseCase);
 }
 
-/** An option as it is compared: the key of an owner is `ownerId` when it says none. */
-const meaningOf = (option: string, value: unknown): string =>
-	textOf(
-		option === "owner" && isPlain(value)
-			? { key: "ownerId", ...definedOf(value) }
-			: value,
-	);
+/**
+ * Whether two values of an option say the same: data by what it holds, and a
+ * function or a class only when it is the very one. The key of an owner is
+ * `ownerId` when it says none.
+ */
+const sameMeaning = (option: string, one: unknown, other: unknown): boolean =>
+	sameOption(withKey(option, one), withKey(option, other));
+
+/** An owner with the key it has when it says none. */
+const withKey = (option: string, value: unknown): unknown =>
+	option === "owner" && isPlain(value)
+		? { key: "ownerId", ...definedOf(value) }
+		: value;
 
 /** `value` without what is `undefined`, which says nothing. */
 const definedOf = (value: Readonly<Record<string, unknown>>) =>
@@ -164,15 +169,9 @@ export function keepsFormulaOptions(
 				(option === "omit"
 					? leavesOut(value, given)
 					: Object.hasOwn(given, option) &&
-						meaningOf(option, given[option]) === meaningOf(option, value))),
+						sameMeaning(option, given[option], value))),
 	);
 }
-
-/** An owner with the key it has when it says none. */
-const withKey = (option: string, value: unknown): unknown =>
-	option === "owner" && isPlain(value)
-		? { key: "ownerId", ...definedOf(value) }
-		: value;
 
 /** The options the standard use cases of a file take from the formulas of their entity. @internal */
 export const TRANSFER_TAKES: Readonly<
@@ -273,7 +272,7 @@ export function joinedFormulaOptions(
 				options.values = values;
 			} else if (held === undefined) {
 				options[option] = added;
-			} else if (!sameOption(withKey(option, held), withKey(option, added))) {
+			} else if (!sameMeaning(option, held, added)) {
 				return differs(option);
 			}
 		}
