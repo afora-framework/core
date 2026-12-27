@@ -52,11 +52,15 @@ export interface RoomDeclaration {
 		readonly view: AnyBlueprint;
 		readonly of: (caller: RoomCaller) => unknown;
 	};
-	/** A member whose client, or whose process, says nothing for this long is out. @default 30 */
+	/**
+	 * A member whose client, or whose process, says nothing is out within this
+	 * time. It is put out a little before, so a client says something at least
+	 * every half of it. @default 30
+	 */
 	readonly leaveAfterSeconds?: number;
 	/** The most members, in every process. @default 100 */
 	readonly maxMembers?: number;
-	/** The most joins and updates a session sends to the rooms of this kind, each second. @default 20 */
+	/** The most joins, updates and reads (`presence`, `count`) a session sends to the rooms of this kind, each second. @default 20 */
 	readonly updatesPerSecond?: number;
 	/** The largest state, in bytes of JSON. @default 4096 */
 	readonly maxStateBytes?: number;
@@ -111,8 +115,6 @@ const OF_KIND = [
 	"maxStateBytes",
 ];
 const OF_ALL = ["hub", "rooms", "maxRooms", "checkSeconds"];
-/** The most rooms a process has open for one that was only read to stay so. */
-const MAX_LINGERING = 1000;
 const PARAMETER = /^\{([A-Za-z_$][\w$]*)\}$/;
 const encoder = new TextEncoder();
 
@@ -363,7 +365,7 @@ export async function roomMemberOf(
  *   session, if any, allows it. It is sent who is there, and from then on who
  *   joined, changed or left.
  * - The others see of a member what `member` declares, never the principal.
- * - A client says something at least every `leaveAfterSeconds`, or it is out:
+ * - A client says something at least every half of `leaveAfterSeconds`, or it is out:
  *   a socket closed without a goodbye leaves no ghost, nor does a process
  *   that dies.
  *
@@ -441,7 +443,6 @@ export function roomsOf(settings: RoomsSettings): Rooms {
 				name,
 				leaveAfterMs: kind.leaveAfterMs,
 				maxMembers: kind.maxMembers,
-				mayLinger: () => open.size <= MAX_LINGERING,
 				closed: () => open.delete(key),
 			});
 			open.set(key, room);
@@ -468,7 +469,7 @@ export function roomsOf(settings: RoomsSettings): Rooms {
 		}
 		const of = tenant === undefined ? null : String(tenant);
 		const room = host.open(kind, name, of);
-		const release = room.hold(true);
+		const release = room.hold();
 		try {
 			await room.ready;
 			return take(room);

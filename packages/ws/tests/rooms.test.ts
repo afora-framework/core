@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { blueprintOf, inMemoryProvider, outputOf } from "@afora/core";
-import { roomsOf, websocket, wsHub } from "../src/index";
+import {
+	blueprintOf,
+	inMemoryProvider,
+	outputOf,
+	variantOf,
+} from "@afora/core";
+import { roomsOf, type TopicAuthorizer, websocket, wsHub } from "../src/index";
+import { gateOf } from "../src/live";
 import { redisHub } from "../src/redis";
+import { roomSessionsOf } from "../src/room-session";
+import { type RoomsHost, roomsHostOf } from "../src/rooms";
 import { memoryBroker } from "./broker";
 import { Cursor, office, person, until } from "./rooms-fixture";
 
@@ -131,6 +139,21 @@ describe("joining a room", () => {
 		expect(await app.rooms.count(room)).toBe(0);
 	}, 15_000);
 
+	test("a session that is now of another person leaves (#672)", async () => {
+		let caller = ana;
+		const app = office({
+			settings: { checkSeconds: 1 },
+			hooks: { authenticator: () => caller },
+		});
+		await app.doc("ana", "north", "plan");
+		const client = app.connect(undefined);
+		await client.ask({ join: "shop/plan" });
+		caller = person("bia");
+		await until(() => client.pushes("shop/plan").some(({ end }) => end));
+		expect(client.pushes("shop/plan").at(-1).end).toBe("forbidden");
+		expect(await app.rooms.count("shop/plan", { tenant: "north" })).toBe(0);
+	});
+
 	test("rooms of the same name in two tenants are two rooms (#672)", async () => {
 		const app = office();
 		await app.doc("ana", "north", "plan");
@@ -173,6 +196,89 @@ describe("joining a room", () => {
 		expect(app.hub.size(topic)).toBe(1);
 		await session.message(JSON.stringify({ subscribe: topic }));
 		expect(sent[0]?.problem?.status).toBe(403);
+	});
+});
+
+describe("checks of access that hang", () => {
+	const roomsWith = (answerMs: number) => {
+		const rooms = roomsOf({
+			hub: wsHub(),
+			rooms: { "a/{id}": { access: { public: true } } },
+			checkSeconds: 1,
+		});
+		const host = roomsHostOf(rooms) as RoomsHost;
+		const sessions = roomSessionsOf(host, host.bind([]), {
+			answerMs,
+			principalOf: async () => null,
+			run: async () => null,
+			mapped: () => undefined,
+			problem: (error) => ({
+				type: "",
+				title: String(error),
+				status: 500,
+				detail: "",
+			}),
+			statuses: {},
+		});
+		return {
+			rooms,
+			open(authorize: TopicAuthorizer) {
+				// biome-ignore lint/suspicious/noExplicitAny: frames of any shape
+				const sent: any[] = [];
+				const session = sessions({
+					values: {},
+					known: undefined,
+					authorize,
+					signal: new AbortController().signal,
+					send: (frame) =>
+						sent.push(typeof frame === "string" ? JSON.parse(frame) : frame),
+				});
+				return { sent, session };
+			},
+		};
+	};
+	const never = () => new Promise<never>(() => {});
+
+	test("do not keep a member who lost access in its room, nor themselves (#672)", async () => {
+		const { rooms, open } = roomsWith(300);
+		let hangs = false;
+		let may = true;
+		const stuck = [0, 1, 2].map(() => open(() => (hangs ? never() : true)));
+		const other = open(() => may);
+		for (const { session } of stuck) {
+			for (let index = 0; index < 6; index++) {
+				await session.handle({ join: `a/${index}` }, null);
+			}
+		}
+		await other.session.handle({ join: "a/other" }, null);
+		hangs = true;
+		may = false;
+		const beats = setInterval(() => {
+			for (const { session } of [...stuck, other]) session.alive();
+		}, 200);
+		await until(() => other.sent.some(({ end }) => end), 5000);
+		expect(other.sent.at(-1)).toEqual({ room: "a/other", end: "forbidden" });
+		const ends = () =>
+			stuck.flatMap(({ sent }) => sent.filter(({ end }) => end));
+		await until(() => ends().length === 18, 12_000);
+		expect(ends().every(({ end }) => end === "failed")).toBe(true);
+		expect(await rooms.count("a/0")).toBe(0);
+		clearInterval(beats);
+	}, 20_000);
+
+	test("a check that never gets its turn is a failed one (#672)", async () => {
+		const gate = gateOf(1, 1000, 20);
+		const { signal } = new AbortController();
+		const first = gate(signal, () => Bun.sleep(100));
+		let ran = false;
+		const late = gate(new AbortController().signal, async () => {
+			ran = true;
+		});
+		expect(await late.catch(String)).toContain("too long");
+		await first;
+		await Bun.sleep(5);
+		expect(ran).toBe(false);
+		expect(await gate(signal, async () => 1)).toBe(1);
 	});
 });
 
@@ -307,6 +413,17 @@ describe("leaving", () => {
 		expect((await silent.ask({ stay: room })).problem.status).toBe(409);
 	});
 
+	test("a sign of life every half of the time is enough (#672)", async () => {
+		const app = office({ doc: { leaveAfterSeconds: 2 } });
+		const room = `docs/${await app.doc("ana")}`;
+		const client = app.connect(ana);
+		await client.ask({ join: room, state: { cursor: 1 } });
+		for (let times = 0; times < 4; times++) {
+			await Bun.sleep(1000);
+			expect(await client.ask({ stay: room })).toMatchObject({ stayed: room });
+		}
+	}, 10_000);
+
 	test("a leave, or a close, cancels a join that still waits (#672)", async () => {
 		const app = office();
 		const gates: (() => void)[] = [];
@@ -374,6 +491,24 @@ describe("the limits of rooms", () => {
 		);
 	});
 
+	test("reads spend the same rate, and leave no room open (#672)", async () => {
+		const app = office();
+		const client = app.connect(ana);
+		const replies = await Promise.all(
+			Array.from({ length: 200 }, (_, index) =>
+				client.ask({ [index % 2 ? "count" : "presence"]: "lobby" }),
+			),
+		);
+		const refused = replies.filter(({ problem }) => problem);
+		expect(refused.length).toBeGreaterThan(170);
+		expect(refused[0].problem).toMatchObject({
+			title: "RoomLimitReached",
+			status: 429,
+		});
+		await app.rooms.count("lobby");
+		expect(app.hub.size(`\0rooms/${JSON.stringify([null, "lobby"])}`)).toBe(0);
+	});
+
 	test("joins sent at once do not pass the limit together (#672)", async () => {
 		const app = office({ doc: { maxMembers: 3 }, settings: { maxRooms: 1 } });
 		const room = `docs/${await app.doc("ana")}`;
@@ -403,6 +538,17 @@ describe("the limits of rooms", () => {
 			[{ "a/{x}/{x}": open }, "a/{x}/{x}"],
 			[{ a: {} }, "access"],
 			[{ a: { ...open, state: secret } }, "sensitive"],
+			[
+				{
+					a: {
+						...open,
+						state: blueprintOf(() => ({
+							by: variantOf("kind", { key: secret, none: Cursor }),
+						})),
+					},
+				},
+				"sensitive",
+			],
 			[{ a: { ...open, leaveAfterSeconds: 0 } }, "leaveAfterSeconds"],
 			[{ a: { ...open, other: 1 } }, "other"],
 			[{ "a/{x}": open, "a/{y}": open }, "same rooms"],
@@ -498,6 +644,53 @@ describe("rooms over several processes", () => {
 		clearInterval(timer);
 		close();
 	}, 15_000);
+
+	test("a process that only asks keeps no member it lost (#672)", async () => {
+		const app = office({ doc: { leaveAfterSeconds: 1 } });
+		const room = `docs/${await app.doc("ana")}`;
+		const client = app.connect(ana);
+		await client.ask({ join: room, state: { cursor: 1 } });
+		const say = (message: object) =>
+			app.hub.publish(`\0rooms/${JSON.stringify([null, room])}`, {
+				name: "room",
+				command: "",
+				operation: "",
+				entity: { from: "other", ...message },
+			} as never);
+		say({ set: [{ id: "ghost", v: 1 }] });
+		await until(() => client.pushes(room).length === 1);
+		const asks = setInterval(() => {
+			client.session.alive();
+			say({ ask: true });
+		}, 50);
+		await until(() => client.pushes(room).some(({ left }) => left), 1300);
+		expect(client.pushes(room).at(-1).left).toEqual(["ghost"]);
+		clearInterval(asks);
+	});
+
+	test("what waits is said before a beat, so that nobody asks for it (#672)", async () => {
+		const app = office({
+			doc: { leaveAfterSeconds: 1, updatesPerSecond: 1000 },
+		});
+		const room = `docs/${await app.doc("ana")}`;
+		const said = new Map<string, number>();
+		let behind = 0;
+		app.hub.subscribe(`\0rooms/${JSON.stringify([null, room])}`, {
+			send(text) {
+				const { set, beat } = JSON.parse(text).event.entity;
+				for (const { id, v } of set ?? []) said.set(id, v);
+				for (const [id, v] of beat ?? []) if (said.get(id) !== v) behind += 1;
+			},
+		});
+		const client = app.connect(ana);
+		await client.ask({ join: room, state: { cursor: 0 } });
+		const end = performance.now() + 2500;
+		for (let cursor = 1; performance.now() < end; cursor++) {
+			await client.ask({ update: room, state: { cursor } });
+			await Bun.sleep(3);
+		}
+		expect(behind).toBe(0);
+	});
 
 	test("what is no message of a room is left out (#672)", async () => {
 		const app = office();

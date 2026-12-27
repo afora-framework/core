@@ -20,7 +20,6 @@ import type { WsValues } from "./sink";
 import { after } from "./timer";
 import type { TopicAuthorizer } from "./topics";
 
-/** What the application takes longer to answer has failed. */
 const ANSWER_MS = 30_000;
 /** The checks of access that read at once, in each process. */
 const MAX_CHECKS = 10;
@@ -58,6 +57,8 @@ export interface RoomCalls {
 		operation?: OperationDescriptor,
 	) => Problem;
 	readonly statuses: Parameters<typeof statusOf>[2];
+	/** What the application takes longer to answer has failed. @default 30,000 */
+	readonly answerMs?: number;
 }
 
 /** The rooms of one session. */
@@ -101,7 +102,10 @@ export function roomSessionsOf(
 	accesses: ReadonlyMap<RoomKind, RoomAccess>,
 	calls: RoomCalls,
 ) {
-	const gate = gateOf(MAX_CHECKS, ANSWER_MS);
+	const answerMs = calls.answerMs ?? ANSWER_MS;
+	// A check that gets no turn has failed too: whatever hangs, a member whose
+	// access cannot be asked is out after a bounded time.
+	const gate = gateOf(MAX_CHECKS, answerMs, answerMs);
 
 	return ({
 		values,
@@ -130,7 +134,7 @@ export function roomSessionsOf(
 				? calls.problem(error.error, error.operation)
 				: calls.problem(error);
 
-		/** Counts a join or an update, or refuses it. */
+		/** Counts a join, an update or a read, or refuses it. */
 		const spend = (kind: RoomKind) => {
 			const most = kind.updatesPerSecond;
 			const now = performance.now();
@@ -143,7 +147,7 @@ export function roomSessionsOf(
 			buckets.set(kind, { left: fits ? left - 1 : left, at: now });
 			if (!fits) {
 				throw limited(
-					`A session sends at most ${most} joins and updates a second to these rooms.`,
+					`A session sends at most ${most} joins, updates and reads a second to these rooms.`,
 				);
 			}
 		};
@@ -224,7 +228,10 @@ export function roomSessionsOf(
 			name: string,
 			place: Place,
 			input: Readonly<Record<string, string>>,
-			tenant: string | null,
+			first: {
+				readonly principal: Principal | null;
+				readonly tenant: string | null;
+			},
 		) => {
 			let failures = 0;
 			let stopTimer = () => {};
@@ -234,7 +241,12 @@ export function roomSessionsOf(
 					const now = await gate(signal, async () =>
 						stopped ? undefined : enter(place.kind, name, input, true),
 					);
-					if (now && now.tenant !== tenant) {
+					// The others were told of whoever joined, not of another person.
+					if (
+						now &&
+						(now.tenant !== first.tenant ||
+							now.principal?.subject !== first.principal?.subject)
+					) {
 						return end(name, place, "forbidden");
 					}
 					failures = 0;
@@ -272,12 +284,12 @@ export function roomSessionsOf(
 		) => {
 			const { kind } = place;
 			const { principal, tenant } = await within(
-				ANSWER_MS,
+				answerMs,
 				enter(kind, name, input, false),
 			);
 			const state = roomStateOf(kind, given);
 			const member = await within(
-				ANSWER_MS,
+				answerMs,
 				roomMemberOf(kind, { principal, values }),
 			);
 			const stays = () => {
@@ -286,7 +298,7 @@ export function roomSessionsOf(
 			};
 			stays();
 			const room = host.open(kind, name, tenant);
-			const release = room.hold(false);
+			const release = room.hold();
 			try {
 				await room.ready;
 				stays();
@@ -307,7 +319,7 @@ export function roomSessionsOf(
 				place.in = {
 					room,
 					id: you,
-					stop: recheck(name, place, input, tenant),
+					stop: recheck(name, place, input, { principal, tenant }),
 				};
 				// In the turn of the join: no push of the room comes before it.
 				joined(name, place.in, id);
@@ -361,12 +373,13 @@ export function roomSessionsOf(
 		const read = async <T>(name: string, take: (room: Room) => T) => {
 			const found = host.find(name);
 			if (!found) throw forbidden(name);
+			spend(found.kind);
 			const { tenant } = await within(
-				ANSWER_MS,
+				answerMs,
 				enter(found.kind, name, found.input, false),
 			);
 			const room = host.open(found.kind, name, tenant);
-			const release = room.hold(true);
+			const release = room.hold();
 			try {
 				await room.ready;
 				return take(room);

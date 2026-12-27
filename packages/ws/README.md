@@ -304,20 +304,29 @@ export function bunRedis(url: string): RedisHubClient & { close(): void } {
 
 ### Bun's `server.publish`
 
-One process, with Bun keeping who follows what. It takes only the sockets of `Bun.serve`:
+One process, with Bun keeping which socket follows what:
 
 ```ts
-import type { WsHub } from "@afora/ws";
+import { type WsHub, type WsSocket, wsHub } from "@afora/ws";
 import type { Server, ServerWebSocket } from "bun";
 
 export function bunHub<Data>(server: () => Server<Data>): WsHub {
+	/** What is no socket of Bun.serve: rooms, live queries and streams. */
+	const others = wsHub();
+	const isSocket = (socket: WsSocket): socket is ServerWebSocket<Data> =>
+		"subscribe" in socket;
 	return {
-		subscribe: (topic, socket) =>
-			(socket as ServerWebSocket<Data>).subscribe(topic),
-		unsubscribe: (topic, socket) =>
-			(socket as ServerWebSocket<Data>).unsubscribe(topic),
-		size: (topic) => server().subscriberCount(topic),
+		subscribe(topic, socket) {
+			if (isSocket(socket)) socket.subscribe(topic);
+			else others.subscribe(topic, socket);
+		},
+		unsubscribe(topic, socket) {
+			if (isSocket(socket)) socket.unsubscribe(topic);
+			else others.unsubscribe(topic, socket);
+		},
+		size: (topic) => server().subscriberCount(topic) + others.size(topic),
 		publish(topic, event) {
+			void others.publish(topic, event);
 			server().publish(topic, JSON.stringify({ topic, event }));
 		},
 	};
@@ -448,9 +457,9 @@ Without them, `GET {path}?live=ListTasks:{"status":"open"}` (encoded) follows a 
 | `tenant`            | The key of the context of that operation that holds the tenant, or `false`.                                  | that of its `access.tenant` |
 | `state`             | The blueprint of what each member says of itself.                                                            | none    |
 | `member`            | `{ view, of }`: what the others see of a member, given by `of({ principal, values })`.                       | its id  |
-| `leaveAfterSeconds` | A member whose client or process is silent for this long is out.                                             | 30      |
+| `leaveAfterSeconds` | A silent client or process is out within this time: say something every half of it.                                           | 30      |
 | `maxMembers`        | The most members, in every process.                                                                          | 100     |
-| `updatesPerSecond`  | The most joins and updates of a session in the rooms of this kind.                                           | 20      |
+| `updatesPerSecond`  | The most joins, updates and reads of a session in the rooms of this kind.                                         | 20      |
 | `maxStateBytes`     | The largest state, as JSON.                                                                                  | 4096    |
 
 `rooms.presence(name, { tenant }?)` and `rooms.count(name, { tenant }?)` read one in the process. Call `session.alive()` when a socket answers a ping. The guide has the rest: [Rooms and presence](../../docs/real-time.md#9-rooms-and-presence).

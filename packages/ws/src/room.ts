@@ -109,8 +109,8 @@ export interface Room {
 	join(seat: Seat, given: Omit<RoomMember, "id">): string | undefined;
 	update(id: string, state: unknown): void;
 	leave(id: string): void;
-	/** Keeps the room open until what it gives is called; one that was `read` may stay for the next read. */
-	hold(read: boolean): () => void;
+	/** Keeps the room open until what it gives is called. */
+	hold(): () => void;
 }
 
 /** Opens a room: `closed` is called when nobody of this process needs it. */
@@ -121,7 +121,6 @@ export function openRoom({
 	name,
 	leaveAfterMs,
 	maxMembers,
-	mayLinger,
 	closed,
 }: {
 	readonly hub: WsHub;
@@ -131,8 +130,6 @@ export function openRoom({
 	readonly name: string;
 	readonly leaveAfterMs: number;
 	readonly maxMembers: number;
-	/** Whether a room that was read may stay open for the next read. */
-	readonly mayLinger: () => boolean;
 	readonly closed: () => void;
 }): Room {
 	const topic = `${ROOM_TOPIC}${JSON.stringify([tenant, name])}`;
@@ -150,7 +147,6 @@ export function openRoom({
 	let answers = false;
 	let version = 0;
 	let held = 0;
-	let readAt = Number.NEGATIVE_INFINITY;
 	let parts = 0;
 	let over = false;
 	let next = 0;
@@ -264,7 +260,8 @@ export function openRoom({
 			peers.set(from, peer);
 		}
 		const { members } = peer;
-		peer.at = performance.now();
+		// An `ask` says nothing of its members: it keeps none of them here.
+		if (beat || given) peer.at = performance.now();
 		const drop = (id: string) => {
 			if (members.delete(id)) touched.add(id);
 		};
@@ -300,10 +297,9 @@ export function openRoom({
 		},
 	};
 
-	/** Closes the room when nobody here is in it, nor read it of late. */
+	/** Closes the room when nobody here is in it, nor reads it. */
 	const settle = () => {
 		if (over || locals.size > 0 || held > 0) return;
-		if (mayLinger() && performance.now() - readAt < leaveAfterMs) return;
 		if (left.size > 0) flush();
 		over = true;
 		stopTimer();
@@ -335,6 +331,8 @@ export function openRoom({
 		}
 		parts += 1;
 		if (parts % BEAT === 0 && locals.size > 0) {
+			// A beat ahead of what it lists would make every process ask for it.
+			if (set.size > 0 || left.size > 0) flush();
 			say({ beat: [...locals.values()].map(({ id, v }) => [id, v]) });
 		}
 		settle();
@@ -386,11 +384,10 @@ export function openRoom({
 			drop(id);
 			settle();
 		},
-		hold(read) {
+		hold() {
 			held += 1;
 			return () => {
 				held -= 1;
-				if (read) readAt = performance.now();
 				settle();
 			};
 		},

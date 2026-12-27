@@ -16,7 +16,7 @@ export type LiveOptions = {
 };
 
 const DEFAULTS = { everyMs: 1000, maxReads: 10 } as const;
-/** What the application takes longer to answer has failed. A read keeps its place until it settles. */
+/** What the application takes longer to answer has failed, and a read gives its place back. */
 const READ_TIMEOUT_MS = 30_000;
 /** The failed reads in a row that end a followed query: the client follows it again. */
 const MAX_FAILURES = 5;
@@ -80,14 +80,17 @@ interface Waiter {
 	readonly start: () => void;
 }
 
+const tooLong = () => new Error("The application took too long to answer.");
 const isGone = () => new Error("Whoever followed the query is gone.");
 
 /**
  * Runs at most `max` at once, the others in the order they came. Those of one
  * `signal` hold half of the places, and leave when it is aborted. One that
- * takes longer than `ms` rejects, and keeps its place until it settles.
+ * takes longer than `ms` rejects and gives its place back, so that what never
+ * settles keeps nobody waiting; one that waits longer than `waitMs` rejects
+ * without a turn.
  */
-export function gateOf(max: number, ms: number) {
+export function gateOf(max: number, ms: number, waitMs?: number) {
 	const most = Math.max(1, Math.floor(max / 2));
 	const waiting = new Set<Waiter>();
 	const held = new Map<AbortSignal, number>();
@@ -116,36 +119,41 @@ export function gateOf(max: number, ms: number) {
 		if (fits(signal)) take(signal);
 		else {
 			await new Promise<void>((resolve, reject) => {
-				const gone = () => {
+				let stopWait = () => {};
+				const leaveWith = (error: Error) => {
+					stopWait();
+					signal.removeEventListener("abort", gone);
 					waiting.delete(waiter);
-					reject(isGone());
+					reject(error);
 				};
+				const gone = () => leaveWith(isGone());
 				const waiter: Waiter = {
 					signal,
 					start() {
+						stopWait();
 						signal.removeEventListener("abort", gone);
 						resolve();
 					},
 				};
 				waiting.add(waiter);
 				signal.addEventListener("abort", gone, { once: true });
+				if (waitMs !== undefined) {
+					stopWait = after(waitMs, () => leaveWith(tooLong()));
+				}
 			});
 		}
-		const work = (async () => run())();
-		void work.then(
-			() => leave(signal),
-			() => leave(signal),
-		);
-		return within(ms, work);
+		try {
+			return await within(ms, (async () => run())());
+		} finally {
+			leave(signal);
+		}
 	};
 }
 
 /** What `work` gives, or a rejection when it takes longer than `ms`. */
 export function within<T>(ms: number, work: Promise<T>): Promise<T> {
 	return new Promise((resolve, reject) => {
-		const stop = after(ms, () =>
-			reject(new Error("The application took too long to answer.")),
-		);
+		const stop = after(ms, () => reject(tooLong()));
 		work.then(resolve, reject).finally(stop);
 	});
 }
