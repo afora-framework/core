@@ -10,6 +10,7 @@ import type {
 import {
 	appliedFormulasIn,
 	eventsWithFormulas,
+	storedByFormulas,
 	withFormulaConflicts,
 } from "../formula/entity";
 import { classModelOf } from "../formula/model";
@@ -265,6 +266,7 @@ export function entityBuilderOf<
 				schemaVersion: options.schemaVersion ?? 1,
 				upgrade: Object.freeze({ ...options.upgrade }),
 				previousNames: Object.freeze([...(options.previousNames ?? [])]),
+				...storedByFormulas(formulas),
 				...(encryption === undefined ? {} : { encryption }),
 			}),
 		});
