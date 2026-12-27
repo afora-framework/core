@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import type { OperationDescriptor } from "../../core/output";
+import type { OperationDescriptor } from "../../adapters";
 import { serviceOf } from "../../core/use-case/service";
 import {
 	Delivery,
