@@ -1,0 +1,209 @@
+# Audit log
+
+With `audit: true`, a repository leaves an entry for each write of its entity: who made it, through which operation, and which keys changed. The entry is stored beside the change, in the same transaction, and nothing in afora can change it.
+
+It is experimental: the repository and its entity come from `@afora/core/experimental`, whose exports may change in any release (see [API tiers](api-tiers.md)).
+
+## Declaring it
+
+Mark the repository, and say where the application keeps the entries:
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	repositoryOf,
+} from "@afora/core";
+import { AuditEntry, auditEntriesOf } from "@afora/core/experimental";
+
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, body: ctx.text })),
+	{ name: "Post", change: ["title", "body"] },
+) {}
+
+const Posts = repositoryOf({
+	entity: Post,
+	actions: ["findById", "create", "update"],
+	audit: true,
+});
+const AuditEntries = auditEntriesOf();
+
+const Blog = commandOf({
+	name: "Blog",
+	transaction: true,
+	useCases: (ctx) => ({
+		update: ctx.update(Posts),
+		history: ctx.auditOf(AuditEntries, {
+			entity: Post,
+			access: { scopes: ["audit:read"] },
+			route: { method: "get", path: "/posts/{id}/history" },
+		}),
+		log: ctx.auditLog(AuditEntries, {
+			access: { scopes: ["audit:read"] },
+			route: { method: "get", path: "/audit" },
+		}),
+	}),
+});
+
+export const App = applicationOf({
+	name: "blog",
+	entities: { Post, AuditEntry },
+	repositories: { Posts, AuditEntries },
+	commands: { Blog },
+	outputs: { Api: outputOf({ name: "Api", commands: [Blog] }) },
+	provider: inMemoryProvider(),
+	audit: { repository: AuditEntries, retention: { days: 365 } },
+});
+```
+
+In `afora.json`, both are keys: see [An audit log](afora-json.md#an-audit-log). An application that extends another one inherits its `audit`.
+
+These are refused when the application is declared:
+
+- a repository with `audit: true` in an application without `audit`;
+- an audited repository on another provider than the log, since the two are stored together;
+- another repository that writes the same entity without `audit: true`: its writes would leave no entry;
+- an audited repository with a [`scope`](repositories.md#tenants), and a log that does not keep the same tenants apart.
+
+A repository without `audit: true`, and an application without `audit`, work as before, with no read or write more.
+
+## What an entry holds
+
+| Key                    | Holds                                                                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `entity`, `entityId`   | The name of the entity, and its id as text.                                                                                       |
+| `action`               | `create`, `update`, `delete` or `restore`. A soft delete is a `delete`.                                                           |
+| `operation`, `useCase` | What was called, as `"Blog.update"`, and the use case that wrote. Neither for a write outside of one.                             |
+| `actor`                | `caller`, `anonymous` (a request without a principal) or `system` (a job, a script, a call inside the process).                   |
+| `principal`, `scopes`  | The `subject` of the caller, and the scopes it held, those of the tenant of the row included. No token, claim or email.           |
+| `name`                 | The name a script gave, see [Writes of a script](#writes-of-a-script).                                                            |
+| `tenant`               | The tenant of the row, as text; empty when its repository has no `scope`.                                                         |
+| `changes`              | One item for each key that changed: `{ key, before?, after?, by?, hidden? }`.                                                     |
+| `previous`             | How the values before the write are known, see [What is known of the values before](#what-is-known-of-the-values-before).          |
+| `createdAt`            | When.                                                                                                                             |
+
+The keys afora keeps by itself (`id`, `createdAt`, `updatedAt`, `deletedAt`, the version, the date of `expires`) are not in `changes`. An update that changes no key leaves no entry.
+
+### What is sensitive
+
+A sensitive or [encrypted](entities.md#encrypted-keys) key is told as changed and never with a value, neither before nor after, nor a digest or its length:
+
+```json
+{ "key": "profile", "after": { "city": "Recife" }, "hidden": ["profile.document"] }
+```
+
+`hidden` has the paths. This holds at any depth, in a nested record, a variant or a list; a list whose items hold something sensitive is hidden whole. A key the entity does not declare, found inside a stored value, is hidden too.
+
+afora knows what is sensitive by its declaration. A secret kept in a plain `ctx.string` is in the log as any other text.
+
+## Which writes leave one
+
+Every write through the repository, whoever makes it: a use case, a step of `afora.json`, a formula, a job, a subscription, a script.
+
+| Write                                        | Entry                                                                                                          |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `create`, `update`, `patch`                  | One, with the values before and after.                                                                         |
+| `delete`, soft or not, and `restore`         | One. A physical delete gives the last values; a soft one and `restore` have empty `changes`.                   |
+| `increment`                                  | One, with `after` and `by`, and no `before`. One that creates the row is a `create`.                           |
+| `patchMany`, `incrementMany`, `deleteMany`   | One for each row, up to 1,000 rows. Past that, `RepositoryLimitExceeded` (409), and nothing is written.        |
+| The children a `cascade` deletes             | One each, when their own repository has `audit: true`.                                                         |
+
+These are not changes somebody made, and leave none:
+
+- **`app.migrate` and the reading of [older rows](repositories.md#reading-older-rows).** They write what a row already meant in its current shape.
+- **A row that expires,** and one purged from the table by you.
+- **SQL of your own,** or anything else that does not go through the repository.
+
+## What is known of the values before
+
+An audited write reads the row first, unless it is a `create` or an `increment`. `previous` tells how sure the values before are:
+
+| `previous` | Means                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `held`     | The row was locked when it was read, or it was created by this write. The values are those the write replaced.                                                |
+| `read`     | The row was read just before, without a lock: another write may have come in between.                                                                          |
+| `none`     | It was not read, as for an `increment`, or could not be. `before` is left out: it does not mean the key was empty.                                             |
+
+A write over many rows reads and locks them, then writes only those. If one is gone by then, the write is undone with a `RepositoryConcurrencyConflict` (409).
+
+## With the change, or not at all
+
+| Where the write runs                                                                          | The change and its entry                                          |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| In a command with `transaction: true`                                                         | Both are kept, or neither. A call that is rolled back leaves none. |
+| Outside of one, on a provider that runs transactions: memory, `@afora/drizzle`                | The same, in a transaction of their own for each write.           |
+| On a provider that does not run one for a single write: `@afora/dynamodb`                     | The entry is stored right after the change, and can be lost.      |
+
+In the last case, a process that stops between the two leaves the change without its entry. If storing the entry fails, the call fails and the change stays. The writes over many rows, which need a transaction, are refused there.
+
+Entries are not sent through the [outbox](recipes/outbox.md): they are in the same store as the change, so they need no delivery. The events of the entity do not carry them either.
+
+## Reading it
+
+Two [standard use cases](std-use-cases.md) read the log, the last entry first, and answer `{ items, limit, next }`:
+
+- `ctx.auditOf(AuditEntries, { entity: Post, access })`: the history of one entity. Input `{ id, limit?, after? }`.
+- `ctx.auditLog(AuditEntries, { access })`: every entry. Input `{ principal?, entity?, operation?, action?, createdAt?, limit?, after? }`, where `createdAt` takes `gt`, `gte`, `lt` and `lte`. In a query string: `GET /audit?entity=Post&createdAt.gte=2027-01-01T00:00:00Z`.
+
+`after` takes the `next` of the page before. `limit` goes up to `maxLimit`, 100 by default.
+
+**Access to the log is access to the values.** An entry shows every key of the entity that is not sensitive, also those the operations of a caller leave out. So `access` is required in both, and a public one is refused. Give the log a scope of its own, held by those who may read the whole entity. To show less, write a use case that reads `AuditEntries` and answers only some keys.
+
+In code, `AuditEntries` has `findById`, `findMany`, `findCursor`, `count` and `explain`. It has no method that writes, in its types or at run time. A repository of `AuditEntry` that declares a write is refused, and a method of your own that calls its provider to write gets `AuditLogAppendOnly`. Who can write to the database can still change the table: give the application a database user that may only insert and select there, if you need more.
+
+## Tenants
+
+When the audited repositories have a [`scope`](repositories.md#tenants), give the log the same context key:
+
+<!-- docs:code context
+import { auditEntriesOf } from "@afora/core/experimental";
+-->
+```ts
+const AuditEntries = auditEntriesOf({ tenant: "projectId" });
+```
+
+Each entry carries the tenant of the row it tells of. A call reads the entries of its own tenant only, and needs `projectId` in its context, as for the other repositories. An audited repository without a scope leaves entries whose tenant is empty, which no tenant reads.
+
+For a screen of the operator, over every tenant, register a second `auditEntriesOf()` without `tenant`, and give the use cases that read it an access no customer has.
+
+## Writes of a script
+
+A write outside of a call has the actor `system`. `auditedAs` gives it a name:
+
+<!-- docs:code continue -->
+```ts
+import { auditedAs } from "@afora/core/experimental";
+
+const posts = auditedAs(App.repositories.Posts, "import-2027-01");
+await posts.create(new Post({ title: "Hello", body: "..." }));
+```
+
+`operation` and `useCase` are left out, and `name` is `import-2027-01`. An operation run without a request, as `App.commands.Blog.run(...)`, is `system` too, with its operation. So is a job: its entry names its use case, not who enqueued it.
+
+## How long it is kept
+
+For good, unless `audit` has a `retention`, from one day to 100 years. An entry past it is no longer read. As for other [records that expire](repositories.md#records-that-expire), the row stays in the table until you delete it: delete those whose `keptUntil` has passed. A new `retention` holds for the entries written from then on.
+
+The log holds personal data when the entity does. Deleting a row does not delete its history: set a `retention` with that in mind.
+
+## The table
+
+`AuditEntry` is an entity, and its table is created and migrated like that of any other. A table you declare takes the indexes of the log, `AuditIndexes`, or `TenantAuditIndexes` with `tenant`:
+
+```ts
+import { AuditEntry, AuditIndexes } from "@afora/core/experimental";
+import { drizzleTableOf } from "@afora/drizzle";
+
+const auditEntries = drizzleTableOf(AuditEntry, {
+	dialect: "postgres",
+	indexes: AuditIndexes,
+});
+```
+
+An audited write costs one read and one insert more, and a write over many rows an insert for each.
+
+In a test, `testApplicationOf` gives the application a store of its own, log included. `app.with` does not replace the log, nor an audited repository by one that is not. `auditContract`, from `@afora/core/experimental`, runs these cases over a provider of your own. The in-memory provider and Drizzle (SQLite and Postgres) run it in their tests, and DynamoDB without the cases of a transaction.

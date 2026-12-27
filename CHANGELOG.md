@@ -20,6 +20,14 @@
 - The secrets of a second factor are stored encrypted when the entity of the factors has `encrypted: ["secret", "pending"]` (#197).
 - `providerContract` has the cases of encrypted keys; `encryption: false` leaves them out (#197).
 
+### Audit log
+
+- **`audit: true` on a repository keeps who changed what,** experimental: each write of its entity leaves an entry with the operation, the caller (its `subject` and scopes), the tenant, the time, and the keys that changed with the values before and after. A sensitive or encrypted value is never in it, at any depth. It holds for every write through the repository: use cases, steps, formulas, jobs, scripts, cascades, and writes over many rows, with one entry for each, 1,000 at most (#367).
+- **An entry is stored with its change, in one transaction,** so a call that is rolled back leaves none. On `@afora/dynamodb`, which has no transaction for it, the entry is stored right after. `previous` tells how sure the values before are, and an `increment` says that it did not read them (#367).
+- **Nothing changes an entry:** the repository of `auditEntriesOf()` has no method that writes, in its types and at run time. `audit: { repository, retention }` of `applicationOf` says where entries are kept and for how long; without a `retention`, for good (#367).
+- The standard use cases `auditOf`, the history of one entity, and `auditLog`, filtered by principal, entity, operation, action and time, answer pages by a cursor. Both need an `access` that is not public, and with `tenant` a call reads the entries of its tenant only (#367).
+- `auditedAs(repository, name)` names a script in the entries of what it writes, and `auditContract` checks a provider of your own (#367).
+
 ### Accounts
 
 - **Sign in with an identity provider,** experimental: `oauthStart` and `oauthCallback` run the code flow of OpenID Connect, or of OAuth 2.0 with a user info address, with PKCE, `state` and `nonce` always on, and answer as `login` does, with its sessions and second factor. `oauthLinkStart` and `oauthLink` add a provider to the account of whoever is signed in. An account is found by the issuer and the subject, never by the email. A password reset removes those of the account: `passwordResetFinish` takes `identities`, and `changePassword` may. The plugin `identity` keeps them, `provider` is data in `afora.json`, and a provider that fails is an `IdentityProviderFailed` (502). See [An identity provider](docs/auth.md#an-identity-provider) (#340).

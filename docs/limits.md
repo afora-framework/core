@@ -57,6 +57,11 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **By default an event is handled after the commit, so a process that stops in between loses it.** Where an event must not be lost, use [`outboxEvents`](recipes/outbox.md) (experimental).
 - **What is delivered later runs at least once,** jobs and subscriptions included. Make it safe to repeat, with the id of the delivery. See [At least once](deliveries.md#at-least-once).
 - **A [queue with a backend](jobs.md#a-queue-outside-the-database) holds jobs only,** and `app.deliveries` has to run too, to send those of a transaction. `sqsQueue` has no `key`, no `delay` beyond 15 minutes, no order and no FIFO queue, and does not look up the role of a machine by itself: give it a `credentials` function.
+- **Access to the audit log is access to the values,** those that are not sensitive: afora does not hide from its reader a key that an operation hides. See [Reading it](audit.md#reading-it).
+- **On `@afora/dynamodb` an audit entry is stored after the change,** so a process that stops between the two loses the entry. See [With the change, or not at all](audit.md#with-the-change-or-not-at-all).
+- **The audit log does not see SQL of your own,** nor `app.migrate`, nor rows that expire. See [Which writes leave one](audit.md#which-writes-leave-one).
+- **An audited write reaches 1,000 rows at most,** and one entry does not know the value before an `increment`. See [Audit log](audit.md).
+- **The audit log is not sealed.** afora has no method that changes an entry, but who can write to the database can. See [Reading it](audit.md#reading-it).
 - **An idempotent call without a transaction can make its change twice,** if the process stops between the change and its answer. Anything outside the database is in the same case: give the other service a key of its own. See [Exactly once, or almost](idempotency.md#exactly-once-or-almost).
 - **`wsHub()` reaches the sockets of one process.** For several, use `redisHub` of `@afora/ws/redis` (experimental). See [More than one process](real-time.md#6-more-than-one-process).
 - **What a process misses while Redis is away is not sent to it later,** and events of two processes have no order between them. Send what must arrive through the [outbox](recipes/outbox.md). See [More than one process](real-time.md#6-more-than-one-process).
