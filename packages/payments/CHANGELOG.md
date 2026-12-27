@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.6 — 2026-12-27
 
 - `@afora/payments/plans`, experimental: the formulas `planned`, `seated`, `billable` and `metered`, and the use cases `subscribe`, `changePlan`, `manageBilling`, `billingEvent`, `meterUse` and `usageGet`. See [Plans, seats and meters](../../docs/plans-and-seats.md) (#658).
 - The use cases of the plans state the keys they read, so an entity that encrypts one is refused when it is declared.

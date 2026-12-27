@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.6 — 2026-12-27
 
 - `capabilities.many` is `false` on Cloudflare D1 and on Prisma over SQLite, which run no transaction, so a repository with a write over many rows is refused at declaration. It failed at the write before (#367).
 - `drizzleTableOf` makes the column of an `encrypted` key a text, whatever it holds, and refuses one in an index (#197).

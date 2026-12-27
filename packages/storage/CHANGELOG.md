@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.6 — 2026-12-27
 
 - `uploadUrl(key, { contentType, bytes, expiresIn? })`, experimental: what a browser needs to send one object straight to the storage, which refuses another size or type, and a second object under the key. `s3Storage` signs it; `memoryStorage` and `localStorage` give `undefined` (#487).
 - `stat(key)`, experimental: the size and content type of an object, without reading it on S3 (#487).

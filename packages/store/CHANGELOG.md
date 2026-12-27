@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.6 — 2026-12-27
 
 - The first version, experimental: the formulas `sellable`, `stocked`, `cart` and `orderable`, a store whose stock is taken by atomic conditional writes, whose totals are computed on the server and whose orders are paid through `@afora/payments` (#656).
 - `sellable` products with a sensitive or encrypted `name` or `price`, and `stocked` ones with an encrypted `stock`, are refused when the cart, the order or the use case is declared.
