@@ -129,8 +129,156 @@ describe("the messages of another system in a spec", () => {
 			`unknown_key@${AT}.context.none`,
 		],
 		[{ ...SINK, input: { import: "orders" } }, `invalid_import@${AT}.input`],
+		[
+			{ ...SINK, input: { ...SINK.input, total: "3" } },
+			`type_mismatch@${AT}.input.total`,
+		],
+		[
+			{ ...SINK, input: { ...SINK.input, total: null } },
+			`type_mismatch@${AT}.input.total`,
+		],
+		[
+			{ ...SINK, input: { ...SINK.input, orderId: { a: 1 } } },
+			`type_mismatch@${AT}.input.orderId`,
+		],
+		[{ ...SINK, context: { shopId: 1 } }, `type_mismatch@${AT}.context.shopId`],
 	])("%j is refused (#489)", (options, issue) => {
 		expect(issuesOf(specOf(options))).toContain(issue);
+	});
+
+	/** The spec with `useCase` and `command` over those it has. */
+	const declared = (
+		options: object,
+		useCase: object,
+		command: object = {},
+		more: object = {},
+	): Spec => {
+		const spec = specOf(options, more) as never as {
+			useCases: { Receive: object };
+			commands: { Orders: object };
+		};
+		return {
+			...spec,
+			useCases: { Receive: { ...spec.useCases.Receive, ...useCase } },
+			commands: { Orders: { ...spec.commands.Orders, ...command } },
+		} as never;
+	};
+
+	test("the context is the one of the use case when the command declares none (#489)", () => {
+		const command = { context: undefined };
+		expect(issuesOf(declared(SINK, {}, command))).toEqual([]);
+		expect(issuesOf(declared(without, {}, command))).toContain(
+			`missing_message_context@${AT}.context`,
+		);
+		expect(issuesOf(declared(SINK, { context: undefined }, command))).toContain(
+			`invalid_stage_options@${AT}.context`,
+		);
+		// One the command does not hand to the use case.
+		expect(
+			issuesOf(
+				declared(SINK, {
+					context: { fields: { shopId: "string", till: "integer" } },
+				}),
+			),
+		).toContain(`missing_message_context@${AT}.context`);
+	});
+
+	test("the context of a standard use case is checked with the application (#489)", () => {
+		const spec = specOf({
+			queue: "orders",
+			operation: "Orders.receive",
+			context: { shopId: "s1" },
+		}) as never as { useCases: object; commands: { Orders: object } };
+		const generic = {
+			...spec,
+			entities: { Order: { fields: { shopId: "string" } } },
+			repositories: { Orders_: { entity: "Order", actions: ["create"] } },
+			useCases: {
+				Receive: {
+					generic: "create",
+					repository: "Orders_",
+					options: { owner: { key: "shopId", context: "shopId" } },
+				},
+			},
+			commands: { Orders: { useCases: { receive: "Receive" } } },
+		} as never as Spec;
+		expect(issuesOf(generic).filter((one) => one.includes(AT))).toEqual([]);
+	});
+
+	test("a principal no message could run as is refused (#489)", () => {
+		const at = `missing_principal@${AT}.principal`;
+		const as = (principal: object, more: object = {}) => ({
+			...SINK,
+			...more,
+			principal: { subject: "erp", ...principal },
+		});
+		const verified = { access: { verified: true } };
+		expect(issuesOf(declared(as({}), verified))).toContain(at);
+		expect(issuesOf(declared(as({ emailVerified: true }), verified))).toEqual(
+			[],
+		);
+		const filled = { access: { context: { shopId: "claims.shop" } } };
+		expect(issuesOf(declared(as({}), filled))).toContain(at);
+		expect(issuesOf(declared(as({ claims: { shop: "s1" } }), filled))).toEqual(
+			[],
+		);
+		const owned = { access: { owner: { input: "orderId", claim: "order" } } };
+		expect(issuesOf(declared(as({}), owned))).toContain(at);
+		expect(issuesOf(declared(as({ claims: { order: "a" } }), owned))).toEqual(
+			[],
+		);
+		const tenant = {
+			access: { scopes: ["w"], tenant: { context: "shopId" } },
+		};
+		const held = { tenants: { s1: ["w"], s2: ["r"] } };
+		const constant = (shopId: string) => ({ context: { shopId } });
+		for (const options of [
+			as({}),
+			as({ tenants: { s2: ["r"] } }),
+			as(held, constant("s2")),
+			as({}, constant("s1")),
+		]) {
+			expect(issuesOf(declared(options, tenant))).toContain(at);
+		}
+		for (const options of [
+			as(held),
+			as({ scopes: ["w"] }),
+			as(held, constant("s1")),
+		]) {
+			expect(issuesOf(declared(options, tenant))).toEqual([]);
+		}
+	});
+
+	test("a constant is checked at any depth, a sensitive one refused and one beside it not (#489)", () => {
+		const Card = { fields: { token: "password?", holder: "string" } };
+		const issuesWith = (card: unknown, cards?: unknown) =>
+			issuesOf(
+				declared(
+					{ ...SINK, input: { card, ...(cards ? { cards } : {}) } },
+					{ input: { fields: { card: Card, cards: "Card[]?" } } },
+					{},
+					{ blueprints: { Card } },
+				),
+			).filter((one) => one.includes(`${AT}.input.card`));
+		const holder = "$message.holder";
+		const secret = `sensitive_message_value@${AT}.input.card.token`;
+		expect(issuesWith({ token: "s3cret", holder })).toEqual([secret]);
+		expect(issuesWith({ token: "s3cret", holder: "x" })).toEqual([secret]);
+		expect(issuesWith({ token: { literal: "$x" }, holder })).toEqual([secret]);
+		expect(issuesWith({ literal: { token: "$x", holder: "x" } })).toEqual([
+			`sensitive_message_value@${AT}.input.card.literal.token`,
+		]);
+		expect(issuesWith({ token: "$message.token", holder: "x" })).toEqual([]);
+		expect(issuesWith({ holder: "x" })).toEqual([]);
+		expect(issuesWith({ holder: 3 })).toEqual([
+			`type_mismatch@${AT}.input.card.holder`,
+		]);
+		expect(
+			issuesWith({ holder: "x" }, [{ holder }, { token: "s3cret", holder }]),
+		).toEqual([`sensitive_message_value@${AT}.input.cards.1.token`]);
+		expect(issuesWith({ token: "$message.token" })).toEqual([
+			`missing_message_input@${AT}.input.card`,
+		]);
 	});
 
 	test("a queue of the database, one of a job, and one two outputs read (#489)", () => {
@@ -276,6 +424,57 @@ describe("the messages of another system in a spec", () => {
 				},
 			},
 		] as never);
+	});
+
+	test("what applicationOf takes is extracted and valid, with the context of the use case alone (#489)", () => {
+		class Receive extends useCaseOf({
+			name: "Receive",
+			blueprint: blueprintOf((ctx) => ({ orderId: ctx.string })),
+			context: blueprintOf((ctx) => ({ shopId: ctx.string })),
+			response: blueprintOf(() => ({})),
+		}) {
+			async execute() {
+				return {};
+			}
+		}
+		const Orders = commandOf({
+			name: "Orders",
+			useCases: { receive: Receive },
+		});
+		const options = {
+			queue: "orders",
+			operation: "Orders.receive",
+			input: { orderId: "$message.id" },
+			context: { shopId: "s1" },
+		};
+		const App = applicationOf({
+			name: "shop",
+			useCases: { Receive },
+			commands: { Orders },
+			queues: {
+				orders: {
+					backend: queueBackendOf({
+						...memoryQueue(),
+						name: "pigeon",
+						opaque: false,
+					}),
+				},
+			},
+			outputs: {
+				Incoming: outputOf({
+					name: "Incoming",
+					commands: [Orders],
+					pipe: [messages(options)],
+				}),
+			},
+		});
+		const spec = extractSpec(App as never, {
+			imports: { "useCases.Receive": "./receive.ts#Receive" },
+		}) as never as Spec;
+		expect(spec.outputs?.Incoming?.pipe).toEqual([
+			{ sink: "messages", options },
+		] as never);
+		expect(issuesOf(spec)).toEqual([]);
 	});
 
 	test("normalizing keeps it (#489)", () => {

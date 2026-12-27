@@ -97,7 +97,7 @@ export const handler = lambdaQueueHandler(App);
 
 It answers with the messages that failed, and SQS delivers only those again. **Turn on `ReportBatchItemFailures` in the event source mapping** (`FunctionResponseTypes`). Without it Lambda reads the answer as a success and deletes the ones that failed too.
 
-Near the end of the invocation no message is started, and those left are given back. Lambda holds the messages, so set the visibility timeout of the queue to at least six times the timeout of the function. An invalid message is sent to the dead-letter queue of the queue at once, which takes `sqs:GetQueueAttributes` and `sqs:DeleteMessage` on the queue and `sqs:SendMessage` on the dead one.
+It answers before the invocation ends. Near the end no message is started, and those left are given back with those that still run, so a slow one does not bring the whole batch again. A message that still runs may finish, and then runs once more: that is what [at least once](../queue-messages.md#at-least-once) means. Give the function time for its slowest message. Lambda holds the messages, so set the visibility timeout of the queue to at least six times the timeout of the function. An invalid message is sent to the dead-letter queue of the queue at once, which takes `sqs:GetQueueAttributes` and `sqs:DeleteMessage` on the queue and `sqs:SendMessage` on the dead one.
 
 The jobs of a transaction are sent by `app.deliveries`, which a function has to run on a schedule: `App.deliveries.drain()`.
 

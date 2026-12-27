@@ -1,16 +1,22 @@
 import { type MessagesOptions, messages } from "@afora/core/experimental";
-import { flagOf } from "./graph";
+import { sensitiveInputOf } from "./input-keys";
 import { fieldsOfRef, isRequired, jobsInScope, specsOf } from "./jobs";
+import {
+	checkValues,
+	holdsConstant,
+	isTaken,
+	type Path,
+	type Report,
+} from "./message-values";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
+import { unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
-import { isGeneric, walkValue } from "./use-case";
+import { isGeneric, isLiteralEscape } from "./use-case";
 
 type Json = Readonly<Record<string, unknown>>;
-type Path = readonly (string | number)[];
-type Report = (at: Path, code: string, message: string) => void;
 
 /** The options of the `messages` sink an output of a spec ends in, with their place. */
 function messagesOf({
@@ -49,82 +55,133 @@ function shapeProblem(options: Json): string | undefined {
 	}
 }
 
-/** Checks a mapping by the fields it fills; `filled` are those something else gives. */
-function checkMapping(
-	what: "input" | "context",
-	mapping: Json,
-	fields: Readonly<Record<string, Field>>,
-	filled: readonly string[],
-	scope: Scope,
-	report: Report,
-): void {
-	for (const [key, value] of Object.entries(mapping)) {
-		const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
-		if (field === undefined) {
-			report(
-				[what, key],
-				"unknown_key",
-				`"${key}" is not a key of the ${what} of the operation.`,
-			);
-			continue;
-		}
-		let taken = false;
-		walkValue(
-			value,
-			() => {
-				taken = true;
-			},
-			() => {},
-		);
-		if (!taken && flagOf(field, "sensitive", scope)) {
-			report(
-				[what, key],
-				"sensitive_message_value",
-				`"${key}" is sensitive, and the spec would hold its value: take it from the message.`,
-			);
-		}
-	}
-	const missing = Object.entries(fields)
-		.filter(
-			([key, field]) =>
-				isRequired(field, scope) &&
-				!Object.hasOwn(mapping, key) &&
-				!filled.includes(key),
-		)
-		.map(([key]) => `"${key}"`);
-	if (missing.length > 0) {
-		report(
-			[what],
-			what === "input" ? "missing_message_input" : "missing_message_context",
-			`The operation requires ${missing.join(", ")} in its ${what}: set it to "$message.<path>", or to a constant.`,
-		);
-	}
-}
-
-/** Checks who the messages run as by the `access` of the use case. */
+/**
+ * Checks who the messages run as by the `access` of the use case: refused when
+ * the operation lets that principal in for no message.
+ */
 function checkPrincipal(
 	id: string,
 	access: Json,
 	principal: unknown,
+	context: Json,
+	contexts: Readonly<Record<string, Field>> | undefined,
+	scope: Scope,
 	report: Report,
 ): void {
 	if (access.public === true) return;
+	const refuse = (message: string) =>
+		report(["principal"], "missing_principal", message);
 	if (!isObject(principal)) {
-		report(
-			["principal"],
-			"missing_principal",
+		refuse(
 			`"${id}" has an access, and a message has no user: say who its messages run as, "principal": { "subject": "orders-queue", "scopes": [...] }.`,
 		);
 		return;
 	}
-	if (access.tenant !== undefined || !Array.isArray(access.scopes)) return;
-	const held = Array.isArray(principal.scopes) ? principal.scopes : [];
-	const missing = access.scopes.filter((scope) => !held.includes(scope));
-	if (missing.length > 0) {
+	const claims = isObject(principal.claims) ? principal.claims : {};
+	/** What `subject`, `scopes` or `claims.<name>` is of the principal. */
+	const saidOf = (path: string): unknown => {
+		if (path === "subject") return principal.subject;
+		if (path === "scopes") return principal.scopes ?? [];
+		const claim = path.slice("claims.".length);
+		return Object.hasOwn(claims, claim) ? claims[claim] : undefined;
+	};
+	if (access.verified === true && principal.emailVerified !== true) {
+		refuse(
+			`"${id}" is for a caller whose email is verified: say "emailVerified": true.`,
+		);
+	}
+	const { owner, tenant } = access;
+	if (
+		isObject(owner) &&
+		typeof owner.claim === "string" &&
+		!["string", "number", "boolean"].includes(
+			typeof saidOf(`claims.${owner.claim}`),
+		)
+	) {
+		refuse(
+			`"${id}" compares the owner with the claim "${owner.claim}", which the principal does not have.`,
+		);
+	}
+	const fills = isObject(access.context) ? access.context : {};
+	for (const [key, path] of Object.entries(fills)) {
+		const field =
+			contexts !== undefined && Object.hasOwn(contexts, key)
+				? contexts[key]
+				: undefined;
+		if (field === undefined || typeof path !== "string") continue;
+		const value = saidOf(path);
+		let fits = value !== undefined || !isRequired(field, scope);
+		// A text is read as what the key takes.
+		if (value !== undefined && typeof value !== "string") {
+			checkValues(
+				"context",
+				{ [key]: { literal: value } },
+				{ [key]: field },
+				{},
+				scope,
+				(_at, code) => {
+					// It says who calls: a sensitive one is shown on purpose.
+					if (code !== "sensitive_message_value") fits = false;
+				},
+			);
+		}
+		if (!fits) {
+			refuse(
+				`The access of "${id}" fills the context key "${key}" from "${path}", which the principal does not give it.`,
+			);
+		}
+	}
+	if (!Array.isArray(access.scopes)) return;
+	const everywhere = Array.isArray(principal.scopes) ? principal.scopes : [];
+	const missing = access.scopes.filter((scope) => !everywhere.includes(scope));
+	if (missing.length === 0) return;
+	const names = missing.map((scope) => `"${scope}"`).join(", ");
+	if (!isObject(tenant) || typeof tenant.context !== "string") {
+		refuse(`"${id}" asks for ${names}, which the principal does not have.`);
+		return;
+	}
+	const key = tenant.context;
+	const held = isObject(principal.tenants) ? principal.tenants : {};
+	const holds = (scopes: unknown) =>
+		Array.isArray(scopes) && missing.every((scope) => scopes.includes(scope));
+	const given = Object.hasOwn(fills, key)
+		? saidOf(String(fills[key]))
+		: context[key];
+	const value = isLiteralEscape(given)
+		? (given as { literal: unknown }).literal
+		: given;
+	const inOne =
+		given === value && !Object.hasOwn(fills, key) && isTaken(given)
+			? Object.values(held).some(holds)
+			: Object.hasOwn(held, String(value)) && holds(held[String(value)]);
+	if (!inOne) {
+		refuse(
+			`"${id}" asks for ${names} in the tenant "${key}" of the context names, where the principal does not have it.`,
+		);
+	}
+}
+
+/** Refuses a constant where the input of a standard use case takes a secret. */
+function checkSecrets(
+	useCase: Decl,
+	mapping: Json,
+	scope: Scope,
+	report: Report,
+): void {
+	for (const path of sensitiveInputOf(useCase.spec, scope).values()) {
+		let value: unknown = mapping;
+		for (const key of path.split(".")) {
+			if (isLiteralEscape(value)) break;
+			value =
+				typeof value === "object" && value !== null && Object.hasOwn(value, key)
+					? (value as Json)[key]
+					: undefined;
+		}
+		if (!holdsConstant(value)) continue;
 		report(
-			["principal"],
-			"missing_principal",
-			`"${id}" asks for ${missing.map((scope) => `"${scope}"`).join(", ")}, which the principal does not have.`,
+			["input", ...path.split(".")],
+			"sensitive_message_value",
+			`"${path}" is sensitive, and the spec would hold its value: take it from the message.`,
 		);
 	}
 }
@@ -234,33 +291,72 @@ export function checkMessages(
 		if (problem !== undefined) continue;
 		const { command, useCase } = target;
 		const access = isObject(useCase.spec.access) ? useCase.spec.access : {};
+		const declaredContext = command.spec.context ?? useCase.spec.context;
+		const contexts = fieldsOfRef(declaredContext, scope);
+		const givenContext = isObject(context) ? context : {};
 		if (useCase.spec.access !== undefined) {
-			checkPrincipal(id, access, principal, report);
-		}
-		const inputs = isGeneric(useCase.spec)
-			? undefined
-			: fieldsOfRef(useCase.spec.input, scope);
-		if (isObject(mapping) && !isImportObject(mapping) && inputs) {
-			checkMapping("input", mapping, inputs, [], scope, report);
-		}
-		const contexts = fieldsOfRef(command.spec.context, scope);
-		if (contexts !== undefined) {
-			const filled = isObject(access.context)
-				? Object.keys(access.context)
-				: [];
-			checkMapping(
-				"context",
-				isObject(context) ? context : {},
+			checkPrincipal(
+				id,
+				access,
+				principal,
+				givenContext,
 				contexts,
-				filled,
 				scope,
 				report,
 			);
-		} else if (command.spec.context === undefined && context !== undefined) {
+		}
+		if (isObject(mapping) && !isImportObject(mapping)) {
+			const inputs = isGeneric(useCase.spec)
+				? undefined
+				: fieldsOfRef(useCase.spec.input, scope);
+			if (inputs !== undefined) {
+				const needed = isObject(access.owner)
+					? [String(access.owner.input)]
+					: [];
+				checkValues("input", mapping, inputs, { needed }, scope, report);
+			} else if (isGeneric(useCase.spec)) {
+				checkSecrets(useCase, mapping, scope, report);
+			}
+		}
+		if (declaredContext === undefined) {
+			// The context of a standard use case follows its options.
+			if (context !== undefined && !isGeneric(useCase.spec)) {
+				report(
+					["context"],
+					"invalid_stage_options",
+					`"context" is not used: "${command.name}" declares none.`,
+				);
+			}
+			continue;
+		}
+		if (contexts === undefined) continue;
+		const filled = isObject(access.context) ? Object.keys(access.context) : [];
+		const needed = isObject(access.tenant)
+			? [String(access.tenant.context)]
+			: [];
+		checkValues(
+			"context",
+			givenContext,
+			contexts,
+			{ filled, needed },
+			scope,
+			report,
+		);
+		// The command hands its use case only the keys both declare.
+		const ofUseCase =
+			command.spec.context === undefined || isGeneric(useCase.spec)
+				? undefined
+				: fieldsOfRef(useCase.spec.context, scope);
+		if (ofUseCase === undefined) continue;
+		const handed = {
+			...givenContext,
+			...Object.fromEntries(filled.map((key) => [key, true])),
+		};
+		for (const key of unhandedContextKeys(ofUseCase, contexts, handed, scope)) {
 			report(
 				["context"],
-				"invalid_stage_options",
-				`"context" is not used: "${command.name}" declares none.`,
+				"missing_message_context",
+				`"${useCase.name}" requires the context key "${key}", which "${command.name}" does not give it: declare "${key}" as a required key of the context of "${command.name}".`,
 			);
 		}
 	}

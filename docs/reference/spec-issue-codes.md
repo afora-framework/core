@@ -193,7 +193,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`, or a `cases` has no list, or lists that do not go together, or an `each` has no steps, a `limit` that is not a positive integer, or `collect` without `as`, or a `catch` or a `retry` is malformed or out of its bounds, or a `try` has no steps, or an entry of its `catch` no `steps`, or one for every error is not the last. |
 | `invalid_step_name`    | The name a step binds (`as`, or the name of a `run`) is not an identifier, is reserved, or is bound twice.                       |
 | `invalid_value`        | A value of a step holds something other than JSON values and references.                                                         |
-| `type_mismatch` | A value of a step does not fit where it is given: it is of another type, it may be missing where a value is needed, or an object lacks a key. The message says what it is and what is taken. See [The types of the steps](../afora-json.md#the-types-of-the-steps). |
+| `type_mismatch` | A value of a step, or a constant of an output of messages, does not fit where it is given: it is of another type, it may be missing where a value is needed, or an object lacks a key. The message says what it is and what is taken. See [The types of the steps](../afora-json.md#the-types-of-the-steps). |
 | `unknown_method` | A `service` step names a method that the catalog entry of the service does not have in its `methods`, or an `invoke` one that its record does not have. |
 | `lock_without_transaction` | A `find` step with `lock` may be reached by a command without `"transaction": true`, or by a job that runs the use case with no command: nothing would hold the row. |
 | `misplaced_return`     | `return` is not the last step, or appears more than once without a `when`, or a step follows a `cases` or a `try` in which every list returns. |
@@ -233,9 +233,9 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `missing_delivery`                    | A command uses `outboxEvents`, or the spec has `jobs`, `subscriptions` or `queues` without a `backend`, and neither the spec nor one it extends declares `delivery`. |
 | `missing_idempotency`                 | A command has an `idempotent` use case and neither the spec nor one it extends declares `idempotency`.                    |
 | `missing_job_context` | A job runs with a context that requires a key its `context` does not give. |
-| `missing_message_context` | The operation the messages of a queue run requires a context key the output does not give. |
+| `missing_message_context` | The operation the messages of a queue run requires a context key the output does not give, or its command does not hand to the use case. |
 | `missing_message_input` | The operation the messages of a queue run requires an input key the mapping does not give. |
-| `missing_principal` | The messages of a queue run an operation with an `access`, and the output has no `principal`, or one without the scopes it asks for. |
+| `missing_principal` | The messages of a queue run an operation with an `access`, and the output has no `principal`, or one it lets in for no message: without the scopes, in no tenant either, without a claim it reads, or with no verified email where it asks for one. |
 | `missing_schedule_input` | The job of a schedule requires an input key that its `input` does not give. |
 | `policy_requires_transaction`         | A command uses `outboxEvents` without `"transaction": true`.                                                              |
 | `queue_backend_limit` | Something asks of a queue with a `backend` what it cannot do: a job sets its attempts, a step gives a `key` or a longer `delay`, an event would wait in it, or `delivery.queues` names it. |
@@ -243,7 +243,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `queue_without_backend` | An output reads the messages of a queue that waits in the database. |
 | `schedule_conflict` | Two schedules have one name, across the spec and those it extends. |
 | `sensitive_job_input` | A job runs a use case with a sensitive key in its input, which would be stored in clear. |
-| `sensitive_message_value` | The mapping of an output of messages has a constant for a sensitive key. |
+| `sensitive_message_value` | The mapping of an output of messages has a constant for a sensitive key, at any depth. |
 | `subscription_conflict` | Two subscriptions have one name, across the spec and those it extends. |
 | `subscription_cycle` | The operations of some subscriptions, made of steps, always start one another. |
 | `subscription_requires_transaction` | A command may raise an event a subscription listens to, without `"transaction": true`. |

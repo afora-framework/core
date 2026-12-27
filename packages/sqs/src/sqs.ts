@@ -417,19 +417,21 @@ export function sqsQueue(options: SqsQueueOptions): QueueBackend {
  */
 function sentAttributesOf(given: unknown): object | undefined {
 	if (!isObject(given)) return undefined;
-	const found = Object.entries(given).flatMap(([name, one]) => {
-		if (!isObject(one)) return [];
-		const DataType = one.DataType ?? one.dataType;
-		const StringValue = one.StringValue ?? one.stringValue;
-		const BinaryValue = one.BinaryValue ?? one.binaryValue;
-		if (typeof DataType !== "string") return [];
-		if (typeof StringValue === "string") {
-			return [[name, { DataType, StringValue }] as const];
-		}
-		return typeof BinaryValue === "string"
-			? [[name, { DataType, BinaryValue }] as const]
-			: [];
-	});
+	const found = Object.entries(given).flatMap(
+		([name, one]): [string, object][] => {
+			if (!isObject(one)) return [];
+			const DataType = one.DataType ?? one.dataType;
+			const StringValue = one.StringValue ?? one.stringValue;
+			const BinaryValue = one.BinaryValue ?? one.binaryValue;
+			if (typeof DataType !== "string") return [];
+			if (typeof StringValue === "string") {
+				return [[name, { DataType, StringValue }]];
+			}
+			return typeof BinaryValue === "string"
+				? [[name, { DataType, BinaryValue }]]
+				: [];
+		},
+	);
 	return found.length === 0 ? undefined : Object.fromEntries(found);
 }
 

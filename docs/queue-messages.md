@@ -70,7 +70,7 @@ export const App = applicationOf({
 | `context` | The context of the operation, in the same way, when its command declares one. |
 | `principal` | Who the messages run as: `{ subject, scopes?, tenants?, emailVerified?, claims? }`. |
 
-What cannot work is refused when the application is declared: an operation or a queue that is not there, a key the operation does not take, a context it requires and is not given. In an `afora.json`, the same is [a sink of the pipe](afora-json.md#messages-from-another-system).
+What cannot work is refused when the application is declared: an operation or a queue that is not there, a key the operation does not take or requires and is not given, a constant of the wrong type, in `input` and in `context`, and a principal its [`access`](auth.md) would let in for no message. A constant for a [sensitive](records.md) key is refused too, at any depth, since `app.describe()` would show it. In an `afora.json`, the same is [a sink of the pipe](afora-json.md#messages-from-another-system).
 
 An application that only receives needs no `delivery`: nothing is stored.
 
@@ -103,7 +103,7 @@ await App.start();
 App.queues.start();
 ```
 
-On AWS Lambda, [`lambdaQueueHandler`](recipes/lambda.md#messages-of-a-queue) of `@afora/lambda` takes the batch, and answers with the messages that failed.
+On AWS Lambda, [`lambdaQueueHandler`](recipes/lambda.md#messages-of-a-queue) of `@afora/lambda` takes the batch, and answers with the messages that failed. It answers before the invocation ends, with those that still run among them.
 
 ## What a message is trusted for
 
@@ -120,14 +120,16 @@ Nothing. Whoever may write to the queue wrote it.
 | It is not valid: not JSON, or an input or a context the operation refuses. | It goes to the dead messages at once. No attempt could run it. |
 | Anything else: the operation threw, or refused the call. | It stays in the queue, which gives it again, and moves it to the dead ones after the attempts it allows. |
 
-The line of an invalid message says which keys of the input were wrong and how, `orderId (required)`, and never a value, nor the name of a key the blueprint does not have. The line of one that failed has the names of the errors, not their text. A queue without dead messages keeps an invalid one, and gives it again until it expires: configure them.
+The line of an invalid message says which keys of the input were wrong and how, `orderId (required)`, and never a value, nor the name of a key the blueprint does not have. The `queue-failed` line of one that failed has the names of the errors, not their text. The `use-case-failed` line keeps the text of what the use case threw, as for any call, and so does `queue-rejected` when the operation itself throws `DeliveryRejected`: do not quote the input in an exception. A queue without dead messages keeps an invalid one, and gives it again until it expires: configure them.
+
+An operation with [`limits`](auth.md#limiting-calls) refuses the calls over them, and each refusal spends an attempt of the message: a burst sends valid messages to the dead ones. All of them run as one `principal`, so a limit per `subject` is one count for the whole queue. To slow a queue down, set its `concurrency`.
 
 ## At least once
 
-A message may be delivered twice, also after it ran. It is removed only after the operation ends, its commit included, so a process that stops in between runs it again.
+A message may be delivered twice, also after it ran. It is removed only after the operation ends, its commit included, so a process that stops in between runs it again. On Lambda, so does one that still ran when the batch was answered: it may finish all the same.
 
 - [`CurrentDelivery`](deliveries.md) gives the use case the `id` of the message, the same each time, and the `attempt`.
-- An [idempotent](idempotency.md) operation gets a key made of the queue and that id, so a message that comes again gets the answer of the first and changes nothing, for as long as the answers are kept.
+- An [idempotent](idempotency.md) operation gets a key made of the queue and that id (a digest, `message:<hex>`), so a message that comes again gets the answer of the first and changes nothing, for as long as the answers are kept.
 - Any other operation runs again: make it harmless to repeat.
 
 The id is the queue's. A system that sends the same order twice makes two messages with two ids: use a key of the business, such as the number of the order, to tell them.
@@ -148,6 +150,6 @@ await incoming.handle({
 });
 ```
 
-`handle` rejects with `DeliveryRejected` for a message that is not valid, and with what the operation throws otherwise. It also serves a broker that has no backend here.
+`handle` rejects with `DeliveryRejected` for a message that is not valid, and with what the operation throws otherwise. It also serves a broker that has no backend here: give it the `id` that broker keeps for the message, since one that is empty is refused.
 
 More: [Jobs](jobs.md), [Outputs](outputs.md), [Access](auth.md), [Running on AWS Lambda](recipes/lambda.md).

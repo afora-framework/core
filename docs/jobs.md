@@ -226,7 +226,7 @@ App.queues.start(); // runs the jobs of the queues with a backend
 | --- | --- |
 | `app.queues.start({ queues? })` | Receives messages in the background, never more than `concurrency` has room for. |
 | `app.queues.drain({ queues?, until? })` | Runs what is there now, and gives `{ done, failed, rejected }`. |
-| `app.queues.deliver(event, { until? })` | Runs the messages of an event a platform calls a function with, and gives the ids of those that `failed`. |
+| `app.queues.deliver(event, { until? })` | Runs the messages of an event a platform calls a function with, and gives the ids of those that `failed`. After `until` it starts none, and answers with those that still run among the failed: they may finish, and run again. |
 | `app.queues.stop({ grace? })` | Receives nothing more, gives back what it had not started, and waits up to 25 seconds for what runs. `app.stop()` does it too. |
 
 While a job runs its message is held again and again, halfway through each hold, and sooner after a try that failed. If the hold is lost all the same, the queue gives the message again: this process does not run it twice at once, and another one may.

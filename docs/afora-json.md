@@ -515,7 +515,7 @@ The sink `messages` (experimental) runs an operation for each message another sy
 }
 ```
 
-`input` and `context` hold `"$message.<path>"` or constants. When it takes more than copying fields, `"input": { "import": "./orders.ts#toOrder" }` names the function that makes the input out of the message. An operation with an `access` needs the `principal` (`missing_principal`). To extract an application that has such a function, give its import as `outputs.<Name>.pipe.<index>`.
+`input` and `context` hold `"$message.<path>"` or constants. When it takes more than copying fields, `"input": { "import": "./orders.ts#toOrder" }` names the function that makes the input out of the message. An operation with an `access` needs a `principal` it lets in (`missing_principal`). A constant is checked at any depth: one of another type is `type_mismatch`, and one of a sensitive key `sensitive_message_value`. To extract an application that has such a function, give its import as `outputs.<Name>.pipe.<index>`.
 
 ## Schedules
 
