@@ -119,7 +119,7 @@ The [deliveries](deliveries.md) of an application write one line per attempt, wi
 
 | Event                     | Level | More fields                | When                                                                                       |
 | ------------------------- | ----- | -------------------------- | ------------------------------------------------------------------------------------------ |
-| `delivery-done`           | debug |                            | It was delivered.                                                                          |
+| `delivery-done`           | debug | `sentTo`                   | It was delivered; with `sentTo`, to the backend of its queue, which runs it later.         |
 | `delivery-failed`         | warn  | `error`, `nextAt`          | It failed, and runs again at `nextAt`.                                                     |
 | `delivery-dead`           | error | `error`                    | It was given up on.                                                                        |
 | `delivery-lease-lost`     | warn  |                            | It took longer than its lease, and another worker had it meanwhile.                        |
@@ -128,6 +128,19 @@ The [deliveries](deliveries.md) of an application write one line per attempt, wi
 | `delivery-drain-failed`   | error | `queue`, `error`           | The store failed; only these, and `id` or `schedule` when it was of one.                      |
 | `delivery-unreadable`     | error | `queue`, `status`, `error` | A stored row cannot be read; once in each process, only these fields, and `id` when known. |
 | `delivery-stop-timeout`   | warn  | `running`                  | `stop` gave up waiting for that many deliveries; only this field.                          |
+
+The jobs of [a queue with a backend](jobs.md#a-queue-outside-the-database) write one line per message, with `queue`, `message` (what the queue calls it), `attempt` and `ms`, and the `id` and `target` of the job once it is read. The body is never written:
+
+| Event                  | Level | More fields     | When                                                                                |
+| ---------------------- | ----- | --------------- | ----------------------------------------------------------------------------------- |
+| `queue-done`           | debug |                 | The job ran.                                                                        |
+| `queue-failed`         | warn  | `error`         | It failed, and comes back when the queue gives it again.                            |
+| `queue-rejected`       | error | `error`, `kept` | No attempt can run it. `kept` is `false` when the queue has no dead messages.       |
+| `queue-unknown-target` | warn  |                 | It is for a job this queue does not have here.                                      |
+| `queue-extend-failed`  | warn  | `error`         | It could not be held for longer; only `queue` and `message` besides.                |
+| `queue-settle-failed`  | error | `error`         | It could not be removed, moved or given back: it may run again.                     |
+| `queue-receive-failed` | error | `error`         | The queue could not be asked; only `queue` besides.                                 |
+| `queue-stop-timeout`   | warn  | `running`       | `stop` gave up waiting for that many messages; only this field.                     |
 
 A failure is `warn` when it is a declared exception (one made by `exceptionOf`, such as a not found or a conflict) and `error` when it is unexpected (an `UnexpectedError`: anything else thrown, wrapped by [`guard`](exceptions.md)). `exception` is its `toJSON()`: the name, layer, source, message and details of the step where it surfaced, and its `trace`. The message of an error that holds a query with its bound parameters (a `query` and `params`, as the `DrizzleQueryError` of drizzle-orm, or a message that starts with `Failed query:`) is never copied: it reads `A database query failed; its SQL and parameters are not kept.`, here, in the `UnexpectedError` that wraps it and in `problemOf`.
 

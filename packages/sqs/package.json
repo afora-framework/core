@@ -4,7 +4,7 @@
 	"description": "Runs the jobs of an afora application on Amazon SQS: a queue backend over fetch, signed with SigV4, with no AWS SDK.",
 	"keywords": [
 		"afora",
-		"afora-queue",
+		"afora-service",
 		"aws",
 		"sqs",
 		"queue",

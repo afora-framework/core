@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The `backend` of a queue is validated, generated and extracted back, experimental: `{ "use", "options" }` of a package that lists it in the `queues` of its `"afora"` field, or `{ "import" }`. New issues `unknown_queue_backend`, `invalid_queue_options`, `queue_backend_limit` and `invalid_queue_catalog`, the option `queues` of `validateSpec` and `generate`, and `queues` in what `discoverCatalog` gives (#488).
+
 ## 27.2.0-beta.5 — 2026-12-25
 
 - **Behavior change:** a key of type `json` or a file in the `where` or the `filter` of the standard `list` is `invalid_generic_option`, as the use case refuses it when it is declared.

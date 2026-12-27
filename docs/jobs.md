@@ -1,6 +1,6 @@
 # Jobs
 
-A job is a use case, or an operation of a command, that runs later and outside the request that asked for it: a receipt by email, a report, a call to a slow API. It is stored in your database and run by the engine of the [deliveries](deliveries.md), so it survives a crash, is tried again when it fails, and is kept as dead, for you to retry or discard, when it keeps failing.
+A job is a use case, or an operation of a command, that runs later and outside the request that asked for it: a receipt by email, a report, a call to a slow API. It is stored in your database and run by the engine of the [deliveries](deliveries.md), or waits in [a queue such as SQS](#a-queue-outside-the-database), so it survives a crash, is tried again when it fails, and is kept as dead, for you to retry or discard, when it keeps failing.
 
 It is experimental: import from `@afora/core/experimental`, whose exports may change in any release (see [API tiers](api-tiers.md)).
 
@@ -169,9 +169,100 @@ Each queue runs up to `concurrency` jobs at once **in each process**, 5 unless i
 
 `queues` and `delivery.queues` declare the same thing, and an application may use both. A queue in both with another `concurrency` is refused. [Renaming a queue](deliveries.md#order-and-concurrency) needs the old name for a while.
 
+## A queue outside the database
+
+Experimental. A queue waits in the database of `delivery` unless it has a `backend`, chosen queue by queue. `@afora/sqs` has the one of Amazon SQS:
+
+<!-- docs:code skip: the queues and the jobs of an application, shown alone -->
+```ts
+import { sqsQueue } from "@afora/sqs";
+
+queues: {
+	reports: { concurrency: 5 }, // the database
+	emails: {
+		concurrency: 20,
+		backend: sqsQueue({
+			url: "https://sqs.us-east-1.amazonaws.com/123456789012/emails",
+		}),
+	},
+},
+jobs: { sendReceipt: { run: SendReceipt, queue: "emails" } },
+```
+
+The use case, its input and every `enqueue` stay as they are. What changes is who holds the job:
+
+| | The database | A backend |
+| --- | --- | --- |
+| Without a transaction, `enqueue` | Stores the job. | Sends it at once, and rejects when it cannot. |
+| In a transaction, `enqueue` | Stores it with what the call writes. | The same. `app.deliveries` sends it after the commit. |
+| What runs it | `app.deliveries` | `app.queues` |
+| Attempts and the wait between them | `maxAttempts` and `backoff` of the job | The settings of the queue |
+| A long job | Must end within its `lease`. | Its message is held for longer while it runs. |
+| Dead jobs | `app.deliveries.retry(id)` and `discard(id)` | The dead messages of the queue |
+
+`delivery` is still required: it keeps the job of a call until its commit. A call that rolls back sends nothing, and one that commits sends its job also when the process stops right after, since another process finds it stored. A [schedule](schedules.md) stores its jobs first too.
+
+The `id` that `enqueue` gives travels in the message, and `CurrentDelivery` gives it on every attempt. A job still runs **at least once**: a message may be sent or received twice.
+
+### Running its jobs
+
+Work both, in the same process or in two:
+
+<!-- docs:code skip: the start of a worker, shown alone -->
+```ts
+await App.start();
+App.deliveries.start(); // sends what was stored, and runs the jobs of the database
+App.queues.start(); // runs the jobs of the queues with a backend
+```
+
+| Method | What it does |
+| --- | --- |
+| `app.queues.start({ queues? })` | Receives messages in the background, never more than `concurrency` has room for. |
+| `app.queues.drain({ queues?, until? })` | Runs what is there now, and gives `{ done, failed, rejected }`. |
+| `app.queues.deliver(event, { until? })` | Runs the messages of an event a platform calls a function with, and gives the ids of those that `failed`. |
+| `app.queues.stop({ grace? })` | Receives nothing more, gives back what it had not started, and waits up to 25 seconds for what runs. `app.stop()` does it too. |
+
+While a job runs its message is held again and again, each time before the hold ends. One that fails is left, and comes back when its hold ends; the queue counts how often. After a `stop` that gave up waiting, it is no longer held.
+
+### What a message is trusted for
+
+Nothing. Anyone who may write to the queue wrote it, so its input is checked by the blueprint of the job as any other. A message that is no job, or whose input does not fit, goes to the dead messages at once; where the queue has none it stays, and is never removed without being kept. One for a job that this queue does not have, as while two versions run, goes back. The log names the queue and the message, never its body.
+
+A job in a message says nothing of who asked for it. [Whoever enqueues the job chooses the tenant](#who-it-runs-as), and so does whoever may write to the queue.
+
+### What it cannot do
+
+A backend declares what it can do, and the rest is refused, not ignored:
+
+- `maxAttempts`, `lease` and `backoff` on a job of its queue, when the application is declared.
+- A `key` where it has no unique keys, and a `delay` or an `at` beyond its longest delay: when the application is declared for what a step says, and with `InvalidDeliveryRequest` at `enqueue` otherwise, in a transaction or not.
+- An input that makes a message larger than it takes, with `InvalidDeliveryRequest` at `enqueue`: store it, and give the job its id.
+- Events. A [subscription](subscriptions.md) or an [`outboxEvents`](recipes/outbox.md) that names the queue is refused, and `events` takes no backend.
+
+`delivery.queues` cannot name it either.
+
+### Changing the backend of a queue
+
+- **From the database to a backend:** the jobs still stored are sent to it by `app.deliveries`.
+- **From a backend to the database:** no process receives what is still in the queue. Empty it first.
+
+### A backend of your own
+
+`queueBackendOf` makes one from functions that `send`, `receive`, `extend`, `release`, `reject` and say that a message is `done`; it carries text and knows nothing of jobs. `queueContract` checks it, with the same cases the database and SQS pass:
+
+<!-- docs:code skip: the test of a backend that does not exist -->
+```ts
+import { describe, expect, it } from "bun:test";
+import { queueContract } from "@afora/core/experimental";
+
+queueContract({ describe, it, expect }, { backend: () => myQueue(freshQueue()) });
+```
+
+A package lists its function in the `queues` of its [`"afora"` field](cli.md#catalogs), so that an `afora.json` can name it.
+
 ## Several applications
 
-`extends` inherits jobs and queues. An inherited job keeps its queue, also when the application has a `delivery` of its own. Two jobs with one name throw `ApplicationConflict`, and a queue of the application wins over an inherited one. A job keeps its `run`, so replacing what it depends on with `app.with` reaches it too.
+`extends` inherits jobs and queues. An inherited job keeps its queue, also when the application has a `delivery` of its own. Two jobs with one name throw `ApplicationConflict`, and a queue of the application wins over an inherited one, its `backend` included. A job keeps its `run`, so replacing what it depends on with `app.with` reaches it too.
 
 ## Testing
 
@@ -192,5 +283,7 @@ await test.deliveries.drain(); // { done: 0, ... }
 clock.advance({ minutes: 5 });
 await test.deliveries.drain(); // { done: 1, ... }
 ```
+
+A test application never reaches the `backend` of a queue. It has a queue in memory in its place, with the same limits: run its jobs with `test.queues.drain()`, after `test.deliveries.drain()` for those of a transaction. `memoryQueue()` is that queue, and shows what is `waiting` and `dead`.
 
 More: [Schedules](schedules.md), [Deliveries](deliveries.md), [Use cases](use-cases.md), [Commands](commands.md), [Applications](applications.md).

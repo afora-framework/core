@@ -222,7 +222,8 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_idempotency`                 | `idempotency` is not `{ provider?, retention? }`, its `retention` is not a duration from one minute to 100 years, or a command in a transaction uses repositories on another provider. |
 | `invalid_job` | A job is not `{ run, queue?, maxAttempts?, lease?, backoff?, context? }`, one of those is malformed, or it gives a `context` that nothing uses, with a sensitive value, or taken from an optional key of the input. |
 | `invalid_operation`                   | An operation name in `useCases` is not an identifier.                                                                     |
-| `invalid_queue` | `queues` is not settings by name, or a `concurrency` is not a whole number of at least 1. |
+| `invalid_queue` | `queues` is not settings by name, a `concurrency` is not a whole number of at least 1, or a `backend` is neither `{ use, options? }` nor `{ import }`. |
+| `invalid_queue_options` | The options of the `backend` of a queue do not fit the schema of its catalog entry. |
 | `invalid_schedule` | A schedule is not `{ job, input? }` with either `every` or `cron`, its `every` is not from one minute to 365 days in whole seconds, or its `cron` cannot be read or never happens. |
 | `invalid_subscription` | A subscription is not `{ on, run, input?, context?, queue? }`, its `input` or `context` lacks a required key, or it takes from the event a sensitive value, or one it may lack for a required key. |
 | `invalid_team` | A team is not `{ teams, members, accounts, context, roles, owner, manage, keys?, invitations?, verified? }`, a repository or the entity of its members, invitations or keys cannot keep its rules, the role that owns lacks a scope, or the entity has two teams. |
@@ -234,6 +235,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `missing_job_context` | A job runs with a context that requires a key its `context` does not give. |
 | `missing_schedule_input` | The job of a schedule requires an input key that its `input` does not give. |
 | `policy_requires_transaction`         | A command uses `outboxEvents` without `"transaction": true`.                                                              |
+| `queue_backend_limit` | Something asks of a queue with a `backend` what it cannot do: a job sets its attempts, a step gives a `key` or a longer `delay`, an event would wait in it, or `delivery.queues` names it. |
 | `queue_conflict` | A queue is in `queues` and in `delivery.queues` with another `concurrency`. |
 | `schedule_conflict` | Two schedules have one name, across the spec and those it extends. |
 | `sensitive_job_input` | A job runs a use case with a sensitive key in its input, which would be stored in clear. |
@@ -244,6 +246,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `unknown_event` | A subscription listens to an event its entity does not declare. |
 | `unknown_operation` | A subscription runs an operation its command does not have. |
 | `unknown_queue` | A job names a queue that is not declared. |
+| `unknown_queue_backend` | The `backend` of a queue is not one of a package of the project. |
 | `unknown_use_case`                    | A use case named in `useCases`, or in the `run` of a job, is not a declared use case or operation (`wrong_kind` when the name is another kind of declaration).    |
 
 ## Publishers and services
@@ -299,6 +302,7 @@ Catalogs are the lists of providers, stages, policies and services that packages
 | `invalid_afora_field`      | The `afora` field of a `package.json` is not an object, or the `package.json` is not a JSON object. |
 | `invalid_policy_catalog`   | An entry of `policies` of a catalog is malformed (`policies[index]: ...`).                    |
 | `invalid_provider_catalog` | An entry of `providers` of a catalog is malformed.                                            |
+| `invalid_queue_catalog`    | An entry of `queues` of a catalog is malformed.                                               |
 | `invalid_service_catalog`  | An entry of `services` of a catalog is malformed.                                             |
 | `invalid_stage_catalog`    | An entry of `stages` of a catalog is malformed.                                               |
 
