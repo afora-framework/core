@@ -76,7 +76,7 @@ import type {
 	Text,
 } from "../properties/primitives";
 import type { DateTime } from "../properties/time";
-import type { TransferStorage } from "./transfer";
+import type { issuesField, TransferStorage } from "./transfer";
 
 type EntityOf<Repository> = Repository extends {
 	readonly entity: infer Entity extends AnyRepositoryEntity;
@@ -2687,7 +2687,7 @@ type TransferReportFields = {
 	readonly rows: OptionalProperty<typeof Integer>;
 	readonly stored: OptionalProperty<typeof Integer>;
 	readonly failed: OptionalProperty<typeof Integer>;
-	readonly issues: OptionalProperty<typeof StringProperty>;
+	readonly issues: ReturnType<typeof issuesField>;
 	readonly truncated: OptionalProperty<typeof BooleanProperty>;
 };
 

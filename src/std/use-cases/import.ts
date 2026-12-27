@@ -50,6 +50,7 @@ import {
 	formatOf,
 	inputKeyOf,
 	inSeconds,
+	issuesField,
 	readState,
 	requesterOf,
 	storageOf,
@@ -503,16 +504,7 @@ const reportFields = () => ({
 	rows: optionalOf(Integer),
 	stored: optionalOf(Integer),
 	failed: optionalOf(Integer),
-	issues: optionalOf(
-		listOf(
-			fields(() => ({
-				row: Integer,
-				column: optionalOf(StringProperty),
-				code: StringProperty,
-				message: StringProperty,
-			})),
-		) as never,
-	),
+	issues: issuesField(),
 	truncated: optionalOf(BooleanProperty),
 });
 

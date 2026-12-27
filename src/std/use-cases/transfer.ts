@@ -2,6 +2,9 @@
  * What `export`, `import` and `transferStatus` share: the columns, the
  * storage and the state of a transfer that a job runs.
  */
+
+import { listOf } from "../../core/blueprint/list";
+import { optionalOf } from "../../core/blueprint/optional";
 import { currentTime } from "../../core/clock";
 import { isEncryptedKey } from "../../core/entity/encrypted";
 import { sensitivePathOf } from "../../core/record/sensitive";
@@ -12,8 +15,9 @@ import type {
 	UseCaseTargetInfo,
 } from "../../core/use-case/types/plugin.interface";
 import type { UseCaseDependency } from "../../core/use-case/use-case";
-import { StringProperty } from "../properties/primitives";
+import { Integer, StringProperty } from "../properties/primitives";
 import type { Options, Owner } from "./shared";
+import { fields } from "./shared";
 
 /** What the option `storage` needs of a service, as `Storage` of `@afora/storage` has. */
 export interface TransferStorage {
@@ -272,3 +276,16 @@ export async function readState(
 /** The time `seconds` from now, as ISO 8601 text. */
 export const inSeconds = (seconds: number): string =>
 	new Date(currentTime() + seconds * 1000).toISOString();
+
+/** The field `issues` of an import and of `transferStatus`. */
+export const issuesField = () =>
+	optionalOf(
+		listOf(
+			fields(() => ({
+				row: Integer,
+				column: optionalOf(StringProperty),
+				code: StringProperty,
+				message: StringProperty,
+			})),
+		),
+	);
