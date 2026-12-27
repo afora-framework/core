@@ -54,8 +54,8 @@ const OWES_NEXT = new Date(0).toISOString();
 const iso = (ms: number): string =>
 	new Date(Math.min(ms, MAX_DATE)).toISOString();
 
-/** What `read` gives, or `otherwise` when it throws: a publisher may reject with anything. */
-function safely<Value>(read: () => Value, otherwise: Value): Value {
+/** What `read` gives, or `otherwise` when it throws: a publisher may reject with anything. @internal */
+export function safely<Value>(read: () => Value, otherwise: Value): Value {
 	try {
 		return read();
 	} catch {
@@ -67,9 +67,9 @@ function safely<Value>(read: () => Value, otherwise: Value): Value {
  * The name and message of `error`, and `note` after them, as text any store
  * takes: no NUL, which
  * Postgres refuses, no broken character, and at most `MAX_ERROR` bytes. Never
- * throws, whatever `error` is.
+ * throws, whatever `error` is. @internal
  */
-function errorTextOf(error: unknown, note?: string): string {
+export function errorTextOf(error: unknown, note?: string): string {
 	const name = safely(
 		() => `${error instanceof Error ? error.name : "Error"}`,
 		"Error",
@@ -511,6 +511,7 @@ export function deliveryEngineOf(
 					queue: row.queue,
 					target: row.target,
 					payload: row.payload,
+					...(row.key === undefined ? {} : { key: row.key }),
 					attempt: row.attempts,
 					maxAttempts: target.maxAttempts,
 					createdAt: row.createdAt,
@@ -532,7 +533,13 @@ export function deliveryEngineOf(
 			if (!(await end(pass, row, "done", removableAt))) return lost();
 			warnOverdue(claimed);
 			report.done++;
-			log("debug", "delivery-done", row, started);
+			log(
+				"debug",
+				"delivery-done",
+				row,
+				started,
+				target.sentTo === undefined ? {} : { sentTo: target.sentTo },
+			);
 			return;
 		}
 		const { error } = failure;

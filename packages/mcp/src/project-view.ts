@@ -282,6 +282,13 @@ function accessText(access: Json | undefined): string {
 	return parts.join("; ");
 }
 
+/** The backend of a queue, the same from a spec and from a description: one of the catalog with its options, or written by hand. */
+function backendViewOf({ use, options, opaque }: Json): unknown {
+	if (use === undefined || opaque === true) return "written by hand";
+	const given = isObject(options) && Object.keys(options).length > 0;
+	return { use, ...(given ? { options } : {}) };
+}
+
 /** The `queues`, `jobs`, `schedules` and `teams` of a spec or a description, when there are any. */
 function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 	const views = (declared: unknown): NamedView[] =>
@@ -292,7 +299,11 @@ function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 				return { name, ...own };
 			},
 		);
-	const queues = views(source.queues);
+	const queues = views(source.queues).map(({ backend, ...queue }) =>
+		isObject(backend)
+			? { ...queue, name: queue.name, backend: backendViewOf(backend) }
+			: { ...queue, name: queue.name },
+	);
 	const jobs = views(source.jobs);
 	const schedules = views(source.schedules);
 	const teams = views(source.teams);

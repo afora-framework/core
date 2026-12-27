@@ -24,6 +24,7 @@ export const CATALOG_PACKAGES: Readonly<Record<string, string>> = {
 	store: "src/index.ts",
 	mail: "src/smtp.ts",
 	storage: "src/std.ts",
+	sqs: "src/index.ts",
 };
 
 const KEYS = [
@@ -32,6 +33,7 @@ const KEYS = [
 	"policies",
 	"services",
 	"formulas",
+	"queues",
 ] as const;
 
 /** The `"afora"` field of a package: the catalog arrays its module exports. */

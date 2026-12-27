@@ -171,7 +171,7 @@ created without providerOf ("provider", "repositories.<Name>.provider" or
 "providers.<key>"), a use case
 with a hand-written execute ("useCases.<Name>") or a run function of a steps use case
 ("useCases.<Name>.run.<name>"), a command handler ("commands.<Name>.events" or
-"commands.<Name>.onEventError"), a publisher ("publishers.<key>"), a service ("services.<name>"), a stage written by hand
+"commands.<Name>.onEventError"), a publisher ("publishers.<key>"), a service ("services.<name>"), the backend of a queue ("queues.<name>.backend"), a stage written by hand
 or a sink given hooks ("outputs.<Name>.pipe.<index>") or an upgrade step of an entity ("entities.<Name>.upgrade.<n>").
 validators writes one module per property, blueprint, record and entity (the JSON of a
 record or entity, as <Name>Json) and a runtime.ts they share; a declaration it cannot write
