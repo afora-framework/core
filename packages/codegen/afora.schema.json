@@ -370,6 +370,39 @@
 						"concurrency": {
 							"type": "integer",
 							"minimum": 1
+						},
+						"backend": {
+							"anyOf": [
+								{
+									"type": "object",
+									"required": ["import"],
+									"properties": {
+										"import": {
+											"type": "string",
+											"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+											"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
+										}
+									},
+									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"required": ["use"],
+									"properties": {
+										"use": {
+											"type": "string"
+										},
+										"options": {
+											"type": "object",
+											"patternProperties": {
+												"^.*$": {}
+											}
+										}
+									},
+									"additionalProperties": false
+								}
+							],
+							"description": "What holds its jobs; the database without one. { \"use\": \"sqs\", \"options\": { \"url\" } } of @afora/sqs. It owns the attempts: its jobs take no maxAttempts, lease or backoff."
 						}
 					},
 					"additionalProperties": false

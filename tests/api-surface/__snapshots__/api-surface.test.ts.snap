@@ -1068,6 +1068,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) Ordered": [
     "type Ordered = string | number | null | undefined;",
   ],
+  "(internal) OutgoingQueueMessage": [
+    "export interface OutgoingQueueMessage { readonly id: string; readonly body: string; readonly delay?: number; readonly key?: string; }",
+  ],
   "(internal) OutputDescription": [
     "export interface OutputDescription { readonly from: string; readonly name: string; readonly commands: readonly string[]; readonly statuses: Readonly<Record<string, number>>; readonly access?: { readonly required: true; }; readonly pipe: readonly StageDescription[]; }",
   ],
@@ -1264,11 +1267,44 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) QueryValue": [
     "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : unknown;",
   ],
+  "(internal) QueueBackend": [
+    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly address?: string; readonly capabilities: QueueCapabilities; }",
+  ],
+  "(internal) QueueBatchResult": [
+    "export interface QueueBatchResult { readonly failed: readonly string[]; }",
+  ],
+  "(internal) QueueCapabilities": [
+    "export interface QueueCapabilities { readonly maxDelay: number; readonly uniqueKeys: boolean; readonly ordering: boolean; readonly maxBytes: number; }",
+  ],
+  "(internal) QueueConsumer": [
+    "export interface QueueConsumer { start(options?: QueueStartOptions): void; stop(options?: { readonly grace?: number; }): Promise<void>; drain(options?: QueueDrainOptions): Promise<QueueReport>; deliver(event: unknown, options?: QueueDeliverOptions): Promise<QueueBatchResult>; }",
+  ],
+  "(internal) QueueDeliverOptions": [
+    "export interface QueueDeliverOptions { readonly until?: QueueDrainOptions["until"]; }",
+  ],
   "(internal) QueueDescription": [
-    "export interface QueueDescription extends QueueSettings { readonly from: string; }",
+    "export interface QueueDescription extends Omit<QueueSettings, "backend"> { readonly from: string; readonly backend?: { readonly use: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque?: true; readonly capabilities: QueueCapabilities; }; }",
+  ],
+  "(internal) QueueDrainOptions": [
+    "export interface QueueDrainOptions extends QueueStartOptions { readonly until?: Date | number | (() => boolean); }",
+  ],
+  "(internal) QueueMessage": [
+    "export interface QueueMessage { readonly id: string; readonly body: string; readonly attempt: number; readonly receipt: string; readonly heldFor: number; }",
+  ],
+  "(internal) QueueReceiveOptions": [
+    "export interface QueueReceiveOptions { readonly max: number; readonly wait: number; readonly signal: AbortSignal; }",
+  ],
+  "(internal) QueueReport": [
+    "export interface QueueReport { readonly done: number; readonly failed: number; readonly rejected: number; }",
   ],
   "(internal) QueueSettings": [
-    "export interface QueueSettings { readonly concurrency?: number; }",
+    "export interface QueueSettings { readonly concurrency?: number; readonly backend?: QueueBackend; }",
+  ],
+  "(internal) QueueStartOptions": [
+    "export interface QueueStartOptions { readonly queues?: readonly string[]; }",
+  ],
+  "(internal) QueueTransport": [
+    "export interface QueueTransport { send(message: OutgoingQueueMessage): Promise<string | undefined>; receive(options: QueueReceiveOptions): Promise<readonly QueueMessage[]>; extend(message: QueueMessage): Promise<void>; done(message: QueueMessage): Promise<void>; release(message: QueueMessage): Promise<void>; reject(message: QueueMessage): Promise<boolean>; messagesOf?(event: unknown): readonly QueueMessage[] | undefined; }",
   ],
   "(internal) RangeEnd": [
     "type RangeEnd = "gt" | "gte" | "lt" | "lte";",
@@ -2599,7 +2635,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface HealthCheckOptions { readonly name?: string; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; }",
   ],
   "IApplication": [
-    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories, Jobs = unknown, Schedules = unknown> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>, Jobs & InheritedJobs<Others>, Schedules & InheritedSchedules<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services, Jobs, Schedules>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services, Jobs, Schedules>>; readonly deliveries: DeliveryEngine; readonly jobs: Jobs; readonly schedules: Schedules; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
+    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories, Jobs = unknown, Schedules = unknown> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>, Jobs & InheritedJobs<Others>, Schedules & InheritedSchedules<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services, Jobs, Schedules>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services, Jobs, Schedules>>; readonly deliveries: DeliveryEngine; readonly queues: QueueConsumer; readonly jobs: Jobs; readonly schedules: Schedules; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
   ],
   "IBlueprint": [
     "export interface IBlueprint<Properties extends IBlueprintCollection, Optional extends boolean = false> { readonly [Kind]: "blueprint"; readonly plugins: readonly IBlueprintPlugin[]; readonly properties: Properties; readonly schema: ISchema<BlueprintSchema<Properties>, BlueprintData<Properties>>; readonly optional: Optional; safeParse(value: unknown): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>; parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>; readonly "~standard": StandardSchemaV1.Props<Optional extends true ? BlueprintInput<Properties> | undefined : BlueprintInput<Properties>, OptionalValue<BlueprintValue<Properties>, Optional>>; join<const Blueprints extends readonly AnyBlueprint[]>(...blueprints: Blueprints): IBlueprint<JoinedProperties<readonly [ { readonly properties: Properties; }, ...Blueprints ]>>; }",
@@ -5276,6 +5312,9 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) OptionalValue": [
     "type OptionalValue<Value, Optional extends boolean> = Optional extends true ? Value | undefined : Value;",
   ],
+  "(internal) OutgoingQueueMessage": [
+    "export interface OutgoingQueueMessage { readonly id: string; readonly body: string; readonly delay?: number; readonly key?: string; }",
+  ],
   "(internal) OutputStatuses": [
     "export type OutputStatuses = Readonly<Record<string, number>>;",
   ],
@@ -5330,11 +5369,26 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) QueryValueOf": [
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
   ],
+  "(internal) QueueBackend": [
+    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly address?: string; readonly capabilities: QueueCapabilities; }",
+  ],
+  "(internal) QueueCapabilities": [
+    "export interface QueueCapabilities { readonly maxDelay: number; readonly uniqueKeys: boolean; readonly ordering: boolean; readonly maxBytes: number; }",
+  ],
   "(internal) QueueDescription": [
-    "export interface QueueDescription extends QueueSettings { readonly from: string; }",
+    "export interface QueueDescription extends Omit<QueueSettings, "backend"> { readonly from: string; readonly backend?: { readonly use: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque?: true; readonly capabilities: QueueCapabilities; }; }",
+  ],
+  "(internal) QueueMessage": [
+    "export interface QueueMessage { readonly id: string; readonly body: string; readonly attempt: number; readonly receipt: string; readonly heldFor: number; }",
+  ],
+  "(internal) QueueReceiveOptions": [
+    "export interface QueueReceiveOptions { readonly max: number; readonly wait: number; readonly signal: AbortSignal; }",
   ],
   "(internal) QueueSettings": [
-    "export interface QueueSettings { readonly concurrency?: number; }",
+    "export interface QueueSettings { readonly concurrency?: number; readonly backend?: QueueBackend; }",
+  ],
+  "(internal) QueueTransport": [
+    "export interface QueueTransport { send(message: OutgoingQueueMessage): Promise<string | undefined>; receive(options: QueueReceiveOptions): Promise<readonly QueueMessage[]>; extend(message: QueueMessage): Promise<void>; done(message: QueueMessage): Promise<void>; release(message: QueueMessage): Promise<void>; reject(message: QueueMessage): Promise<boolean>; messagesOf?(event: unknown): readonly QueueMessage[] | undefined; }",
   ],
   "(internal) ReadWithIncludes": [
     "export type ReadWithIncludes<Entity, Includes> = 0 extends 1 & Includes ? any : WithIncludes<EntityInstanceOf<Entity>, Includes>;",
@@ -7782,11 +7836,20 @@ exports[`experimental entry (not contract) 1`] = `
   "MemoryCounterOptions": [
     "export interface MemoryCounterOptions { readonly maxKeys?: number; }",
   ],
+  "MemoryQueue": [
+    "export interface MemoryQueue extends QueueBackend { readonly waiting: readonly OutgoingQueueMessage[]; readonly dead: readonly OutgoingQueueMessage[]; }",
+  ],
+  "MemoryQueueOptions": [
+    "export interface MemoryQueueOptions extends Partial<QueueCapabilities> { readonly heldFor?: number; readonly maxAttempts?: number; }",
+  ],
   "OpaqueFormulaKey": [
     "OpaqueFormulaKey: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly key: string; }>",
   ],
   "OutboxEventsOptions": [
     "export interface OutboxEventsOptions { readonly publisher: string; readonly topic: string; readonly events?: readonly string[]; readonly handle?: boolean; readonly queue?: string; }",
+  ],
+  "OutgoingQueueMessage": [
+    "export interface OutgoingQueueMessage { readonly id: string; readonly body: string; readonly delay?: number; readonly key?: string; }",
   ],
   "PlacedFormulas": [
     "export interface PlacedFormulas { readonly useCases: readonly PlacedUseCase[]; readonly operations: Readonly<Partial<Record<FormulaOperation, PlacedOperation>>>; routeOf(operation: FormulaOperation): RouteSettings; accessOf(operation: string): AccessDeclaration | undefined; }",
@@ -7800,11 +7863,50 @@ exports[`experimental entry (not contract) 1`] = `
   "PublishedDelivery": [
     "export interface PublishedDelivery { readonly id: string; readonly attempt: number; }",
   ],
+  "QueueBackend": [
+    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly address?: string; readonly capabilities: QueueCapabilities; }",
+  ],
+  "QueueBackendSettings": [
+    "export interface QueueBackendSettings extends QueueTransport { readonly name: string; readonly options?: object; readonly opaque?: boolean; readonly address?: string; readonly capabilities: QueueCapabilities; }",
+  ],
+  "QueueBatchResult": [
+    "export interface QueueBatchResult { readonly failed: readonly string[]; }",
+  ],
+  "QueueCapabilities": [
+    "export interface QueueCapabilities { readonly maxDelay: number; readonly uniqueKeys: boolean; readonly ordering: boolean; readonly maxBytes: number; }",
+  ],
+  "QueueConsumer": [
+    "export interface QueueConsumer { start(options?: QueueStartOptions): void; stop(options?: { readonly grace?: number; }): Promise<void>; drain(options?: QueueDrainOptions): Promise<QueueReport>; deliver(event: unknown, options?: QueueDeliverOptions): Promise<QueueBatchResult>; }",
+  ],
+  "QueueContractOptions": [
+    "export interface QueueContractOptions { readonly backend?: () => QueueBackend | Promise<QueueBackend>; readonly provider?: () => IRepositoryProvider | Promise<IRepositoryProvider>; }",
+  ],
+  "QueueDeliverOptions": [
+    "export interface QueueDeliverOptions { readonly until?: QueueDrainOptions["until"]; }",
+  ],
   "QueueDescription": [
-    "export interface QueueDescription extends QueueSettings { readonly from: string; }",
+    "export interface QueueDescription extends Omit<QueueSettings, "backend"> { readonly from: string; readonly backend?: { readonly use: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque?: true; readonly capabilities: QueueCapabilities; }; }",
+  ],
+  "QueueDrainOptions": [
+    "export interface QueueDrainOptions extends QueueStartOptions { readonly until?: Date | number | (() => boolean); }",
+  ],
+  "QueueMessage": [
+    "export interface QueueMessage { readonly id: string; readonly body: string; readonly attempt: number; readonly receipt: string; readonly heldFor: number; }",
+  ],
+  "QueueReceiveOptions": [
+    "export interface QueueReceiveOptions { readonly max: number; readonly wait: number; readonly signal: AbortSignal; }",
+  ],
+  "QueueReport": [
+    "export interface QueueReport { readonly done: number; readonly failed: number; readonly rejected: number; }",
   ],
   "QueueSettings": [
-    "export interface QueueSettings { readonly concurrency?: number; }",
+    "export interface QueueSettings { readonly concurrency?: number; readonly backend?: QueueBackend; }",
+  ],
+  "QueueStartOptions": [
+    "export interface QueueStartOptions { readonly queues?: readonly string[]; }",
+  ],
+  "QueueTransport": [
+    "export interface QueueTransport { send(message: OutgoingQueueMessage): Promise<string | undefined>; receive(options: QueueReceiveOptions): Promise<readonly QueueMessage[]>; extend(message: QueueMessage): Promise<void>; done(message: QueueMessage): Promise<void>; release(message: QueueMessage): Promise<void>; reject(message: QueueMessage): Promise<boolean>; messagesOf?(event: unknown): readonly QueueMessage[] | undefined; }",
   ],
   "RecentRequest": [
     "export interface RecentRequest extends RecentSpan { readonly dropped: number; readonly from: string | undefined; toString(): string; }",
@@ -8118,6 +8220,9 @@ exports[`experimental entry (not contract) 1`] = `
   "memoryCounter": [
     "export declare function memoryCounter(options?: MemoryCounterOptions): LimitCounter;",
   ],
+  "memoryQueue": [
+    "export declare function memoryQueue(options?: MemoryQueueOptions): MemoryQueue;",
+  ],
   "opaqueFormulaKey": [
     "export declare function opaqueFormulaKey(Property: object): void;",
   ],
@@ -8129,6 +8234,12 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "placeFormulas": [
     "export declare function placeFormulas(plan: FormulaPlan, { source, path, access, entity, actions }: FormulaPlace): PlacedFormulas;",
+  ],
+  "queueBackendOf": [
+    "export declare function queueBackendOf(settings: QueueBackendSettings): QueueBackend;",
+  ],
+  "queueContract": [
+    "export declare function queueContract({ describe, it, expect }: ContractRunner, options?: QueueContractOptions): void;",
   ],
   "recentTracer": [
     "export declare function recentTracer(options?: RecentTracerOptions): RecentTracer;",
@@ -9308,7 +9419,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt?: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; readonly apiKey?: { readonly repository: string; readonly header?: string; readonly tenant?: string; }; readonly team?: { readonly repository: string; }; readonly verified?: { readonly repository: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "(internal) IApplication": [
-    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories, Jobs = unknown, Schedules = unknown> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>, Jobs & InheritedJobs<Others>, Schedules & InheritedSchedules<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services, Jobs, Schedules>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services, Jobs, Schedules>>; readonly deliveries: DeliveryEngine; readonly jobs: Jobs; readonly schedules: Schedules; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
+    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories, Jobs = unknown, Schedules = unknown> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>, Jobs & InheritedJobs<Others>, Schedules & InheritedSchedules<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services, Jobs, Schedules>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services, Jobs, Schedules>>; readonly deliveries: DeliveryEngine; readonly queues: QueueConsumer; readonly jobs: Jobs; readonly schedules: Schedules; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
   ],
   "(internal) IBlueprint": [
     "export interface IBlueprint<Properties extends IBlueprintCollection, Optional extends boolean = false> { readonly [Kind]: "blueprint"; readonly plugins: readonly IBlueprintPlugin[]; readonly properties: Properties; readonly schema: ISchema<BlueprintSchema<Properties>, BlueprintData<Properties>>; readonly optional: Optional; safeParse(value: unknown): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>; parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>; readonly "~standard": StandardSchemaV1.Props<Optional extends true ? BlueprintInput<Properties> | undefined : BlueprintInput<Properties>, OptionalValue<BlueprintValue<Properties>, Optional>>; join<const Blueprints extends readonly AnyBlueprint[]>(...blueprints: Blueprints): IBlueprint<JoinedProperties<readonly [ { readonly properties: Properties; }, ...Blueprints ]>>; }",
@@ -9537,6 +9648,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) OptionalValue": [
     "type OptionalValue<Value, Optional extends boolean> = Optional extends true ? Value | undefined : Value;",
   ],
+  "(internal) OutgoingQueueMessage": [
+    "export interface OutgoingQueueMessage { readonly id: string; readonly body: string; readonly delay?: number; readonly key?: string; }",
+  ],
   "(internal) OutputDescription": [
     "export interface OutputDescription { readonly from: string; readonly name: string; readonly commands: readonly string[]; readonly statuses: Readonly<Record<string, number>>; readonly access?: { readonly required: true; }; readonly pipe: readonly StageDescription[]; }",
   ],
@@ -9669,11 +9783,44 @@ exports[`testing entry (contract) 1`] = `
   "(internal) QueryValueOf": [
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
   ],
+  "(internal) QueueBackend": [
+    "export interface QueueBackend extends QueueTransport { readonly [Kind]: "queue-backend"; readonly name: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque: boolean; readonly address?: string; readonly capabilities: QueueCapabilities; }",
+  ],
+  "(internal) QueueBatchResult": [
+    "export interface QueueBatchResult { readonly failed: readonly string[]; }",
+  ],
+  "(internal) QueueCapabilities": [
+    "export interface QueueCapabilities { readonly maxDelay: number; readonly uniqueKeys: boolean; readonly ordering: boolean; readonly maxBytes: number; }",
+  ],
+  "(internal) QueueConsumer": [
+    "export interface QueueConsumer { start(options?: QueueStartOptions): void; stop(options?: { readonly grace?: number; }): Promise<void>; drain(options?: QueueDrainOptions): Promise<QueueReport>; deliver(event: unknown, options?: QueueDeliverOptions): Promise<QueueBatchResult>; }",
+  ],
+  "(internal) QueueDeliverOptions": [
+    "export interface QueueDeliverOptions { readonly until?: QueueDrainOptions["until"]; }",
+  ],
   "(internal) QueueDescription": [
-    "export interface QueueDescription extends QueueSettings { readonly from: string; }",
+    "export interface QueueDescription extends Omit<QueueSettings, "backend"> { readonly from: string; readonly backend?: { readonly use: string; readonly options: Readonly<Record<string, JsonValue>>; readonly opaque?: true; readonly capabilities: QueueCapabilities; }; }",
+  ],
+  "(internal) QueueDrainOptions": [
+    "export interface QueueDrainOptions extends QueueStartOptions { readonly until?: Date | number | (() => boolean); }",
+  ],
+  "(internal) QueueMessage": [
+    "export interface QueueMessage { readonly id: string; readonly body: string; readonly attempt: number; readonly receipt: string; readonly heldFor: number; }",
+  ],
+  "(internal) QueueReceiveOptions": [
+    "export interface QueueReceiveOptions { readonly max: number; readonly wait: number; readonly signal: AbortSignal; }",
+  ],
+  "(internal) QueueReport": [
+    "export interface QueueReport { readonly done: number; readonly failed: number; readonly rejected: number; }",
   ],
   "(internal) QueueSettings": [
-    "export interface QueueSettings { readonly concurrency?: number; }",
+    "export interface QueueSettings { readonly concurrency?: number; readonly backend?: QueueBackend; }",
+  ],
+  "(internal) QueueStartOptions": [
+    "export interface QueueStartOptions { readonly queues?: readonly string[]; }",
+  ],
+  "(internal) QueueTransport": [
+    "export interface QueueTransport { send(message: OutgoingQueueMessage): Promise<string | undefined>; receive(options: QueueReceiveOptions): Promise<readonly QueueMessage[]>; extend(message: QueueMessage): Promise<void>; done(message: QueueMessage): Promise<void>; release(message: QueueMessage): Promise<void>; reject(message: QueueMessage): Promise<boolean>; messagesOf?(event: unknown): readonly QueueMessage[] | undefined; }",
   ],
   "(internal) RandomSource": [
     "export type RandomSource = (bytes: Uint8Array) => void;",
@@ -13373,6 +13520,43 @@ exports[`afora.json schema 1`] = `
         "^.+$": {
           "additionalProperties": false,
           "properties": {
+            "backend": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "import": {
+                      "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
+                      "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "import",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "options": {
+                      "patternProperties": {
+                        "^.*$": {},
+                      },
+                      "type": "object",
+                    },
+                    "use": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "use",
+                  ],
+                  "type": "object",
+                },
+              ],
+              "description": "What holds its jobs; the database without one. { "use": "sqs", "options": { "url" } } of @afora/sqs. It owns the attempts: its jobs take no maxAttempts, lease or backoff.",
+            },
             "concurrency": {
               "minimum": 1,
               "type": "integer",

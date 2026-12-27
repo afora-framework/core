@@ -1,13 +1,14 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-/** The catalogs a module can give codegen, by the flag that names it. */
+/** The catalogs codegen takes: those a module gives by the flag that names it, and `queues`, which only packages give. */
 export type CatalogKey =
 	| "providers"
 	| "stages"
 	| "policies"
 	| "services"
-	| "formulas";
+	| "formulas"
+	| "queues";
 
 /**
  * The catalog a module exports, as `--providers`, `--stages`, `--policies`,

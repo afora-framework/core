@@ -81,6 +81,11 @@ export interface DeliveryTarget {
 	/** The milliseconds until the next attempt, given the one that failed. */
 	readonly backoff: (attempt: number) => number;
 	/**
+	 * The backend it hands its deliveries to, which runs them later: one that
+	 * is done was sent, not run.
+	 */
+	readonly sentTo?: string;
+	/**
 	 * Resolves: done. Rejects: failed; with `DeliveryRejected`, dead at once.
 	 * `span` is that of the attempt, the parent of what it runs. `"stored"`
 	 * says that it stored other deliveries that are due, for the same pass.
