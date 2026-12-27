@@ -230,6 +230,16 @@ export {
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
 } from "./core/output/exceptions";
+// promote when: an application has read a queue of another system with it for
+// one minor release without a change to its options.
+export {
+	type MessageEndpoint,
+	type MessageMapping,
+	type MessagesHooks,
+	type MessagesOptions,
+	type MessageToHandle,
+	messages,
+} from "./core/output/messages";
 // promote when: with `sse` of `@afora/ws`, what the `stream` of a stage takes
 // and gives.
 export type {

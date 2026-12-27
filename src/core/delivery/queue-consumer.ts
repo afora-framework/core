@@ -42,6 +42,8 @@ const MAX_TIMER = 2 ** 31 - 1;
 
 /** What a message asks for, once read. @internal */
 export interface QueueWork {
+	/** A job of the application, or a message of another system. */
+	readonly kind: "job" | "message";
 	/** The id of the delivery: the same on every attempt. */
 	readonly id: string;
 	readonly target: string;
@@ -182,9 +184,9 @@ export function queueConsumerOf(
 				? undefined
 				: startSpan(
 						tracer,
-						`delivery job ${work.target}`,
+						`delivery ${work.kind} ${work.target}`,
 						{
-							"afora.delivery.kind": "job",
+							"afora.delivery.kind": work.kind,
 							"afora.delivery.target": work.target,
 							"afora.delivery.queue": name,
 							"afora.delivery.attempt": attempt,

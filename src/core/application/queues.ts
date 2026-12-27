@@ -23,6 +23,9 @@ import { eventPolicyDescriptionOf } from "../event-policy/event-policy";
 import { EVENTS_QUEUE } from "../event-policy/outbox";
 import type { JsonValue } from "../json";
 import { silentLogger } from "../logger/logger";
+import { messageHandlerOf } from "../output/messages";
+import { stageDescriptionOf } from "../output/stage";
+import type { AnyOutput } from "../output/types/output.interface";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
 import { developmentTracer } from "../tracing/recent";
 import { type ITraceSpan, spanIdOf } from "../tracing/tracing";
@@ -135,6 +138,61 @@ export function describedQueue({
 					},
 				}),
 	};
+}
+
+/** What runs the messages of another system in a queue. */
+type MessageHandler = NonNullable<ReturnType<typeof messageHandlerOf>>;
+
+/** The queues the outputs of an application read, with what runs their messages. */
+export type MessageQueues = ReadonlyMap<
+	string,
+	{ readonly operation: string; readonly handle: MessageHandler }
+>;
+
+/** Finds the outputs that end in the `messages` sink, and refuses those whose queue cannot give them messages. */
+export function messageQueuesOf(
+	outputs: Iterable<readonly [string, AnyOutput]>,
+	queues: Queues,
+	jobs: Iterable<{ readonly name: string; readonly queue: string }>,
+	refuse: (reason: string) => never,
+): MessageQueues {
+	const found = new Map<
+		string,
+		{ operation: string; handle: MessageHandler; output: string }
+	>();
+	const waiting = new Map([...jobs].map(({ name, queue }) => [queue, name]));
+	for (const [name, output] of outputs) {
+		const sink = output.stages.at(-1);
+		if (sink?.kind !== "sink") continue;
+		const described = stageDescriptionOf(sink);
+		if (described.kind !== "sink" || described.name !== "messages") continue;
+		const endpoint = output.build();
+		const handle = messageHandlerOf(endpoint);
+		if (handle === undefined) continue;
+		const { queue, operation } = endpoint as {
+			readonly queue: string;
+			readonly operation: string;
+		};
+		if (backendOf(queues, queue) === undefined) {
+			refuse(
+				`The output "${name}" reads the queue "${queue}", which has no backend: another system cannot write to it. Declare it in \`queues\` with a backend, such as sqsQueue of @afora/sqs.`,
+			);
+		}
+		const job = waiting.get(queue);
+		if (job !== undefined) {
+			refuse(
+				`The output "${name}" reads the queue "${queue}", where the job "${job}" waits: whoever writes the messages could run the job. Give each a queue of its own.`,
+			);
+		}
+		const other = found.get(queue);
+		if (other !== undefined) {
+			refuse(
+				`The outputs "${other.output}" and "${name}" read the queue "${queue}", and only one gets each message: give each a queue of its own.`,
+			);
+		}
+		found.set(queue, { operation, handle, output: name });
+	}
+	return found;
 }
 
 // ---------------------------------------------------------------- sending
@@ -269,6 +327,8 @@ export interface ApplicationQueuesSettings
 				span: ITraceSpan | undefined,
 		  ) => Promise<unknown>)
 		| undefined;
+	/** What runs the messages of another system, by queue. */
+	readonly messages: MessageQueues;
 	readonly runtime: RuntimeServices | undefined;
 	/** Whether the application is stopping: nothing new runs until it stopped. */
 	readonly isStopping: () => boolean;
@@ -299,7 +359,32 @@ export function applicationQueuesOf(
 							],
 			),
 		),
-		workOf: (queue, { body }) => {
+		workOf: (queue, received) => {
+			const { body } = received;
+			const theirs = settings.messages.get(queue);
+			if (theirs !== undefined) {
+				const { operation, handle } = theirs;
+				const { id } = received;
+				return {
+					kind: "message",
+					id,
+					target: operation,
+					run: async (attempt, span) => {
+						const most = backendOf(settings.queues, queue)?.capabilities
+							.maxBytes;
+						const bytes = bytesOf(body);
+						if (most !== undefined && bytes > most) {
+							throw new DeliveryRejected({
+								source,
+								details: {
+									reason: `The message has ${bytes} bytes, and the queue takes ${most}.`,
+								},
+							});
+						}
+						await handle({ id, body, attempt }, span);
+					},
+				};
+			}
 			const message = jobMessageOf(body);
 			if (message === undefined) {
 				throw new DeliveryRejected({
@@ -312,6 +397,7 @@ export function applicationQueuesOf(
 			return run === undefined
 				? undefined
 				: {
+						kind: "job",
 						id,
 						target: job,
 						...(trace === undefined ? {} : { trace }),

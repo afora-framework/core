@@ -1,5 +1,6 @@
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
+import type { CurrentDeliveryInfo } from "../delivery/current";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { resolveLogger } from "../logger/logger";
 import { ApplicationRuntimeKey, type RuntimeHolder } from "../runtime-scope";
@@ -18,6 +19,7 @@ import { respondedWith } from "../use-case/response";
 import {
 	CallerSpanKey,
 	type CheckedTenant,
+	CurrentDeliveryKey,
 	OriginKey,
 	StatusKey,
 	TenantScopesKey,
@@ -163,6 +165,21 @@ function withOrigin(
 			...(tenant === undefined ? {} : { tenant }),
 		},
 	};
+}
+
+/** `run` with the delivery `options` were given for, when a queue made the call. */
+function withDeliveryOf(
+	run: KeyedRunOptions,
+	options: OperationCallOptions | undefined,
+): KeyedRunOptions {
+	const delivery = (
+		options as
+			| { readonly [CurrentDeliveryKey]?: CurrentDeliveryInfo }
+			| undefined
+	)?.[CurrentDeliveryKey];
+	return delivery === undefined
+		? run
+		: ({ ...run, [CurrentDeliveryKey]: delivery } as KeyedRunOptions);
 }
 
 /** `run` with the span the command is a child of, when there is one. */
@@ -351,7 +368,10 @@ function operationsOfCommand(
 								name,
 								input,
 								withSpanOf(
-									withOrigin(call.options, options, call.tenant),
+									withDeliveryOf(
+										withOrigin(call.options, options, call.tenant),
+										options,
+									),
 									span,
 								),
 							);
@@ -370,7 +390,10 @@ function operationsOfCommand(
 								withSpanOf(
 									options === undefined
 										? undefined
-										: withOrigin({ context: options.context }, options),
+										: withDeliveryOf(
+												withOrigin({ context: options.context }, options),
+												options,
+											),
 									span,
 								),
 							);
