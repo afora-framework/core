@@ -1,11 +1,19 @@
 import type { AnyEntityClass } from "../core/entity/event";
 import { Exception } from "../core/exception/exception";
-import { formulaPlanOf, formulasOf } from "../core/formula/entity";
+import {
+	eventNamesOf,
+	formulaPlanOf,
+	formulasOf,
+} from "../core/formula/entity";
 import {
 	FormulaConflict,
 	FormulaRequirementMissing,
 } from "../core/formula/exceptions";
-import { formulaOf, internalsOf } from "../core/formula/formula";
+import {
+	FORMULA_OPERATIONS,
+	formulaOf,
+	internalsOf,
+} from "../core/formula/formula";
 import type {
 	AnyFormula,
 	FormulaEntity,
@@ -56,6 +64,8 @@ export interface FormulaContractOptions {
 }
 
 const PATH = "/contract";
+/** The operations of `resourceOf` when it lists none. */
+const ACTIONS = ["create", "list", "get", "update", "delete"];
 const SCOPES = { scopes: ["contract"] };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -137,6 +147,9 @@ const dataOf = (plan: FormulaPlan | undefined): unknown =>
  *   `FormulaConflict`;
  * - `resourceOf` serves its use cases: each plugin of the package gives the
  *   class the name, the route and the access it is called with;
+ * - none of its use cases has the name of a standard operation, which the same
+ *   resource may serve;
+ * - the events of the entity of its case are those its data names;
  * - its options go through JSON and give the same parts.
  *
  * @experimental
@@ -229,13 +242,13 @@ export function formulaContract(
 	});
 
 	for (const formula of catalog.list) {
-		formulaCases(runner, catalog.context, formula, cases[formula.name]);
+		formulaCases(runner, catalog, formula, cases[formula.name]);
 	}
 }
 
 function formulaCases(
 	{ describe, it }: ContractRunner,
-	context: object,
+	catalog: { readonly list: readonly AnyFormula[]; readonly context: object },
 	formula: AnyFormula,
 	given: FormulaContractCase | undefined,
 ): void {
@@ -247,7 +260,9 @@ function formulaCases(
 		Object.keys(formula.options).length === 0
 			? formula
 			: ((
-					context as Readonly<Record<string, (options: unknown) => IFormulaUse>>
+					catalog.context as Readonly<
+						Record<string, (options: unknown) => IFormulaUse>
+					>
 				)[name]?.(options) ?? fail("the context of the catalog lacks it."));
 	const use = () => useOf(given?.options ?? {});
 	const caseOf = (): FormulaContractCase =>
@@ -388,6 +403,8 @@ function formulaCases(
 					`resourceOf does not serve it (${describeError(error)}); give its case the repository it needs.`,
 				);
 			}
+			const nameWith = (operation: string): string =>
+				`${operation.charAt(0).toUpperCase()}${operation.slice(1)}${recordNameOf(entity as AnyEntityClass)}`;
 			for (const part of plan?.parts ?? []) {
 				if (part.kind !== "useCase") continue;
 				const { plugin, route, access = SCOPES, options = {} } = part.value;
@@ -396,15 +413,29 @@ function formulaCases(
 					return fail(`resourceOf does not give "${part.name}".`);
 				}
 				const maker = pluginOf(plugin) as AnyUseCasePlugin;
-				const expected =
-					options.name ??
-					`${maker.name.charAt(0).toUpperCase()}${maker.name.slice(1)}${recordNameOf(entity as AnyEntityClass)}`;
+				// Made as a standard operation, it has the name of the part.
+				const base = (FORMULA_OPERATIONS as readonly string[]).includes(
+					maker.name,
+				)
+					? part.name
+					: maker.name;
+				const expected = options.name ?? nameWith(base);
 				const wrong = (what: string, has: unknown, asked: unknown) =>
 					fail(
 						`the plugin "${maker.name}" makes "${part.name}" with the ${what} ${show(has)}, where ${show(asked)} is expected: its compile must hand on the options name, route, access, description, tags and deprecated.`,
 					);
 				if (UseCase.useCaseName !== expected) {
 					wrong("name", UseCase.useCaseName, expected);
+				}
+				const standard = Object.keys(StdUseCases.plugins).find(
+					(operation) =>
+						ACTIONS.includes(operation) &&
+						nameWith(operation) === UseCase.useCaseName,
+				);
+				if (standard !== undefined) {
+					fail(
+						`"${part.name}" makes the use case "${UseCase.useCaseName}", the name "${standard}" of the same resource has: leave the option "name" out, or give another.`,
+					);
 				}
 				const path = route && `${PATH}${route.path ?? ""}`;
 				if (UseCase.route?.path !== path) {
@@ -420,6 +451,21 @@ function formulaCases(
 				if (renamed.useCaseName !== "ContractRenamed") {
 					wrong("name", renamed.useCaseName, "ContractRenamed");
 				}
+			}
+		});
+
+		it("raises the events its data names", () => {
+			const { events } = internalsOf(formula).parts;
+			if (events === undefined) return;
+			const entity = entityOfCase();
+			const entry = formulaEntriesOf(catalog, { export: "Formulas" }).find(
+				(each) => each.name === name,
+			);
+			const made = eventNamesOf(events, entity);
+			if (differenceOf(entry?.gives?.events, made) !== undefined) {
+				fail(
+					`it gives the entity of its case the events ${show(made)}, and its data says ${show(entry?.gives?.events)}: the names of its events cannot depend on the entity.`,
+				);
 			}
 		});
 

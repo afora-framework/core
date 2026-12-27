@@ -9376,6 +9376,9 @@ input stays the tests of its author.
   `FormulaConflict`;
 - `resourceOf` serves its use cases: each plugin of the package gives the
   class the name, the route and the access it is called with;
+- none of its use cases has the name of a standard operation, which the same
+  resource may serve;
+- the events of the entity of its case are those its data names;
 - its options go through JSON and give the same parts.
 
 **Example**

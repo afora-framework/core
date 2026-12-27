@@ -30,6 +30,8 @@ export interface InstalledFormulas {
 	readonly context: object;
 	/** Where each formula of a package comes from, by name. */
 	readonly exports: ReadonlyMap<string, PackageExport>;
+	/** What each of them says of itself, by name. */
+	readonly entries: ReadonlyMap<string, FormulaCatalogEntry>;
 	readonly recordPlugins: ReadonlyMap<
 		string,
 		PackageExport & { readonly plugin: AnyRecordPlugin }
@@ -45,16 +47,28 @@ export interface InstalledFormulas {
 	>;
 	/** What is wrong with the entries. */
 	readonly issues: readonly SpecIssue[];
+	/** The packages the project lists that were not read; present only for some. */
+	readonly unread?: readonly string[];
 }
 
 const NONE: InstalledFormulas = {
 	formulas: StdFormulas.formulas as unknown as InstalledFormulas["formulas"],
 	context: StdFormulas.context,
 	exports: new Map(),
+	entries: new Map(),
 	recordPlugins: new Map(),
 	useCasePlugins: new Map(),
 	issues: [],
 };
+
+/** The packages of a project that were not read, by the entries of those that were. */
+const unreadBy = new WeakMap<object, readonly string[]>();
+
+/** Says which packages were not read when `entries` were found, to tell with a formula nobody has. */
+export const keepUnread = (
+	entries: readonly FormulaCatalogEntry[],
+	unread: readonly string[],
+): void => void unreadBy.set(entries, unread);
 
 let current = NONE;
 const bySpec = new WeakMap<object, InstalledFormulas>();
@@ -80,7 +94,9 @@ export function useFormulasOf(
 		return;
 	}
 	const known = byEntries.get(entries);
-	current = known ?? (entries.length === 0 ? NONE : build(entries, NONE));
+	const unread = unreadBy.get(entries);
+	const built = () => (entries.length === 0 ? NONE : build(entries, NONE));
+	current = known ?? (unread ? { ...built(), unread } : built());
 	if (known === undefined) byEntries.set(entries, current);
 }
 

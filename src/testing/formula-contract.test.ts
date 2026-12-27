@@ -9,9 +9,14 @@ import {
 	blueprintBuilderOf,
 	blueprintOf,
 	entityOf,
+	eventOf,
 	useCasePluginOf,
 } from "../index";
-import { markReviewed, Reviews } from "../std/formulas/entries.fixtures";
+import {
+	markReviewed,
+	Requests,
+	Reviews,
+} from "../std/formulas/entries.fixtures";
 import {
 	type FormulaContractCase,
 	type FormulaContractOptions,
@@ -203,5 +208,57 @@ describe("formulaContract", () => {
 		expect(() =>
 			formulaContract(runner, Reviews, { entries } as never),
 		).toThrow("options.cases");
+	});
+
+	test("takes one with events, jobs, subscriptions, views and a use case made as list (#654)", async () => {
+		expect(
+			await failuresOf(Requests, {
+				entries: JSON.parse(
+					JSON.stringify(formulaEntriesOf(Requests, { export: "Requests" })),
+				),
+				cases: { requestable: { ...onTitle, options: { attempts: 3 } } },
+			}),
+		).toEqual([]);
+	});
+
+	test("catches a use case with the name of a standard operation (#654)", async () => {
+		const top = (options: Readonly<Record<string, unknown>>) =>
+			contractOf(
+				formulaOf("top", {
+					useCases: {
+						top: {
+							plugin: "list",
+							options,
+							route: { method: "get", path: "/top" },
+						},
+					},
+				}),
+			);
+		expect(await top({})).toEqual([]);
+		expect((await top({ name: "ListPost" })).join("\n")).toContain(
+			'"top" makes the use case "ListPost", the name "list" of the same resource has',
+		);
+	});
+
+	test("events are told by name: they need what is required, and are the same for every entity (#654)", async () => {
+		const named = formulaOf("named", {
+			events: (entity) => ({
+				onCreate: eventOf(
+					"title" in entity.prototype ? "titled" : "plain",
+					entity,
+				),
+			}),
+		});
+		expect((await contractOf(named)).join("\n")).toContain(
+			"the names of its events cannot depend on the entity",
+		);
+		const picky = formulaOf("picky", {
+			events: () => {
+				throw new Error("no title");
+			},
+		});
+		expect(() =>
+			formulaEntriesOf(formulaCatalogOf(picky), { export: "Formulas" }),
+		).toThrow("its events cannot be made");
 	});
 });

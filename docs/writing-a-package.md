@@ -185,7 +185,15 @@ export const ReviewFormulas = formulaCatalogOf(
 - A field of a record plugin that holds a record, an entity or a variant.
 - A formula, a record plugin or a use case plugin with the name of a standard one.
 
-The methods of a record plugin, its `derive` functions, the events, the views and the code of the use case plugins stay code. The data only names them.
+The methods of a record plugin, its `derive` functions, the events, the views and the code of the use case plugins stay code. The data only names them: each event by when it is raised, as `"events": { "onCreate": ["requested"] }`. To read those names, `formulaEntriesOf` makes the events for an entity with only what the formula applies and requires, so `requires` names every key they take, and their names are the same for every entity.
+
+**What a project checks.** The data is of the package, not of the project that installs it, so it is refused as `invalid_formula_catalog` when it cannot be trusted as it is:
+
+- Every name in it is an identifier: keys, plugins, options, parts and events.
+- The `module` of a formula is the package itself, or a path in it.
+- Two formulas of a catalog that bring one plugin describe it the same.
+
+The access that `afora add` shows for each operation is written in the generated code, so that one runs whatever the code of the package says. The rest of a package is code: read it as you would any dependency.
 
 **The kit** takes the catalog, the `formulas` of the `package.json`, and an entity that fits each formula:
 
@@ -206,7 +214,7 @@ formulaContract({ describe, it, expect }, ReviewFormulas, {
 });
 ```
 
-It checks that the `package.json` says what the code says; that each formula applies to its entity, and is refused by one without what it requires and beside a formula that gives the same; that `resourceOf` serves its use cases with the name, the route and the access they are given; and that its options survive JSON. What a use case does with real input stays a test of yours. A formula that requires `tenant` needs the `repository` of its case, one with a `scope`.
+It checks that the `package.json` says what the code says; that each formula applies to its entity, and is refused by one without what it requires and beside a formula that gives the same; that `resourceOf` serves its use cases with the name, the route and the access they are given, none with the name of a standard operation; that the events are those the data names; and that its options survive JSON. What a use case does with real input stays a test of yours. A formula that requires `tenant` needs the `repository` of its case, one with a `scope`.
 
 ## The rules
 

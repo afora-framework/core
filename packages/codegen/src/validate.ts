@@ -13,6 +13,7 @@ import { whyNoActions } from "./derive";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
+import { checkDeliveries } from "./formula-declarations";
 import { installedFormulas, resumeFormulasOf } from "./formula-installed";
 import { withFormulaIssues } from "./formulas";
 import {
@@ -26,7 +27,6 @@ import {
 } from "./graph";
 import { checkIdempotency } from "./idempotency";
 import { numericChangeKeysOf } from "./increment";
-import { checkJobs } from "./jobs";
 import { keeperOf } from "./kept-keys";
 import { isManyKind } from "./many-kinds";
 import { checkManyAction } from "./many-step";
@@ -90,7 +90,6 @@ import {
 	type SpecIssue,
 	type StageCatalogEntry,
 } from "./spec/types";
-import { checkSubscriptions } from "./subscriptions";
 import { checkTeams } from "./team";
 import { checkRepositoryText, startsWithProblem } from "./text";
 import { uniqueKeysOf } from "./unique-keys";
@@ -1785,10 +1784,9 @@ function check(
 	checkSharedCounters(input, scope, issues);
 	checkDelivery(input, scope, issues);
 	checkIdempotency(input, scope, issues);
-	checkJobs(input, scope, issues);
+	checkDeliveries(input, scope, issues);
 	checkSchedules(input, scope, issues);
 	checkTeams(input, scope, catalog().reservedDeclarationNames, issues);
-	checkSubscriptions(input, scope, issues);
 	checkRetriesInTransactions(scope, issues);
 	checkServiceCalls(scope, services, issues);
 	checkRemotes(

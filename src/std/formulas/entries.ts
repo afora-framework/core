@@ -6,11 +6,18 @@ import type {
 	BlueprintField,
 	IBlueprintCollection,
 } from "../../core/blueprint/types/blueprint.interface";
+import { eventNamesOf } from "../../core/formula/entity";
 import { InvalidFormula } from "../../core/formula/exceptions";
 import { internalsOf } from "../../core/formula/formula";
-import type { AnyFormula } from "../../core/formula/types/formula.interface";
+import type {
+	AnyFormula,
+	FormulaEntity,
+	FormulaKeyKind,
+	FormulaParts,
+} from "../../core/formula/types/formula.interface";
 import type {
 	FormulaCatalogEntry,
+	FormulaEventsData,
 	FormulaFieldData,
 	FormulaOptionData,
 	FormulaPartsData,
@@ -23,7 +30,9 @@ import { derivedSourcesOf } from "../../core/record/derived-keys";
 import type { AnyRecordPlugin } from "../../core/record/types/plugin.interface";
 import { isPlain } from "../../core/use-case/steps/references";
 import type { AnyUseCasePlugin } from "../../core/use-case/types/plugin.interface";
+import { blueprintOf } from "../blueprint";
 import { Std } from "../blueprint-plugin";
+import { entityOf } from "../entity";
 import { StdRecordPlugins } from "../record-plugins";
 import { StdUseCases } from "../use-cases/index";
 import { StdFormulas } from "./index";
@@ -264,6 +273,54 @@ function checkNames(
 	}
 }
 
+/** A property of each kind of key a formula may require. */
+const OF_KIND: Readonly<Partial<Record<FormulaKeyKind, BlueprintField>>> = {
+	text: Std.properties.text,
+	email: Std.properties.email,
+	integer: Std.properties.integer,
+	number: Std.properties.number,
+	boolean: Std.properties.boolean,
+	date: Std.properties.date,
+	dateTime: Std.properties.dateTime,
+};
+
+/**
+ * The names of the events `events` gives, read from those it makes for an
+ * entity with no more than the formula applies and requires.
+ */
+function eventsData(
+	{ plugins, requires = {} }: AnyFormula,
+	events: NonNullable<FormulaParts["events"]>,
+	refuse: Refuse,
+): FormulaEventsData {
+	const given = plugins.flatMap((plugin) => [plugin, ...plugin.requires]);
+	const all = new Map(given.map((plugin) => [plugin.name, plugin]));
+	const std = StdRecordPlugins.plugins as unknown as Readonly<
+		Record<string, AnyRecordPlugin>
+	>;
+	for (const name of requires.plugins ?? []) {
+		const plugin = Object.hasOwn(std, name) ? std[name] : undefined;
+		if (plugin !== undefined) all.set(name, plugin);
+	}
+	const taken = new Set([...all.values()].flatMap(({ keys }) => keys));
+	try {
+		const fields = Object.fromEntries(
+			Object.entries(requires.keys ?? {}).flatMap(([key, kind]) =>
+				taken.has(key) ? [] : [[key, OF_KIND[kind] ?? Std.properties.text]],
+			),
+		);
+		const probe = entityOf(
+			blueprintOf(() => fields),
+			{ name: "Entity", plugins: [...all.values()] } as never,
+		) as unknown as FormulaEntity;
+		return eventNamesOf(events, probe);
+	} catch (error) {
+		return refuse(
+			`its events cannot be made for an entity with only what it applies and requires (${error instanceof Error ? error.message.replace(/\.$/, "") : String(error)}): name in "requires" what they take`,
+		);
+	}
+}
+
 function entryOf(
 	formula: AnyFormula,
 	names: { readonly module?: string; readonly export: string },
@@ -332,7 +389,9 @@ function entryOf(
 					}),
 			...others,
 			...(views === undefined ? {} : { views: Object.keys(views) }),
-			...(events === undefined ? {} : { events: true }),
+			...(events === undefined
+				? {}
+				: { events: eventsData(formula, events, refuse) }),
 		},
 		"a part:",
 		refuse,

@@ -6457,6 +6457,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) FormulaContext": [
     "export type FormulaContext<Formulas, Properties = unknown> = { readonly [Name in keyof Formulas]: Formulas[Name] extends { readonly options: infer Options; } ? [ keyof Options ] extends [ never ] ? Formulas[Name] : (options: FormulaOptionInput<Options, Properties>) => IFormulaUse<Extract<Formulas[Name], AnyFormula>> : never; };",
   ],
+  "(internal) FormulaEventsData": [
+    "export type FormulaEventsData = Readonly<Partial<Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly string[]>>>;",
+  ],
   "(internal) FormulaGives": [
     "FormulaGives: unique symbol",
   ],
@@ -7475,10 +7478,10 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface FormulaParts { readonly useCases?: Readonly<Record<string, FormulaUseCase>>; readonly operations?: { readonly [Operation in FormulaOperation | FormulaChange]?: Readonly<Record<string, unknown>>; }; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly events?: (entity: FormulaEntity) => EntityEvents; readonly jobs?: Readonly<Record<string, Omit<JobSettings, "run"> & { readonly run: string; }>>; readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>; readonly views?: Readonly<Record<string, (entity: FormulaEntity) => AnyBlueprint>>; }",
   ],
   "FormulaPartsData": [
-    "export interface FormulaPartsData { readonly useCases?: Readonly<Record<string, FormulaUseCaseData>>; readonly operations?: PartsData; readonly indexes?: PartsData; readonly jobs?: PartsData; readonly subscriptions?: PartsData; readonly views?: readonly string[]; readonly events?: true; }",
+    "export interface FormulaPartsData { readonly useCases?: Readonly<Record<string, FormulaUseCaseData>>; readonly operations?: PartsData; readonly indexes?: PartsData; readonly jobs?: PartsData; readonly subscriptions?: PartsData; readonly views?: readonly string[]; readonly events?: FormulaEventsData; }",
   ],
   "FormulaPlace": [
-    "export interface FormulaPlace { readonly source: string; readonly path: string; readonly access?: unknown; readonly actions: readonly string[]; }",
+    "export interface FormulaPlace { readonly source: string; readonly path: string; readonly access?: unknown; readonly entity?: string; readonly actions: readonly string[]; }",
   ],
   "FormulaPlan": [
     "export interface FormulaPlan { readonly formulas: readonly FormulaDescriptor[]; readonly parts: readonly FormulaPart[]; readonly plugins: Readonly<Record<string, FormulaOrigin>>; readonly repository?: readonly { readonly formula: string; readonly tenant?: true; readonly deletion?: "soft"; }[]; readonly unchecked?: readonly { readonly formula: string; readonly key: string; }[]; }",
@@ -7889,7 +7892,7 @@ exports[`experimental entry (not contract) 1`] = `
     "outboxEvents: import("./types/event-policy.interface.js").EventPolicyFactory<OutboxEventsOptions>",
   ],
   "placeFormulas": [
-    "export declare function placeFormulas(plan: FormulaPlan, { source, path, access, actions }: FormulaPlace): PlacedFormulas;",
+    "export declare function placeFormulas(plan: FormulaPlan, { source, path, access, entity, actions }: FormulaPlace): PlacedFormulas;",
   ],
   "recentTracer": [
     "export declare function recentTracer(options?: RecentTracerOptions): RecentTracer;",

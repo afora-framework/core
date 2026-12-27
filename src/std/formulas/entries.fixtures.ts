@@ -4,10 +4,12 @@ import { formulaCatalogOf, formulaOf, formulaOption } from "../../experimental";
 import {
 	blueprintBuilderOf,
 	blueprintOf,
+	eventOf,
 	recordOf,
 	recordPluginOf,
 	UseCaseEntityNotFound,
 	useCasePluginOf,
+	viewOf,
 } from "../../index";
 
 const fields = blueprintBuilderOf();
@@ -63,5 +65,33 @@ export const Reviews = formulaCatalogOf(
 		},
 		operations: { create: { omit: ["reviewedAt"] } },
 		indexes: { byIt: { where: [formulaOption("by")] } },
+	}),
+);
+
+const Settings = blueprintOf((ctx) => ({ attempts: ctx.integer }));
+
+/** A formula with an event, a job, a subscription and a view, and a use case made as `list` (#654). */
+export const Requests = formulaCatalogOf(
+	formulaOf("requestable", {
+		requires: { keys: { title: "text" } },
+		options: {
+			attempts: { type: "value", field: Settings.properties.attempts },
+		},
+		useCases: {
+			mark: { plugin: "get", route: { method: "post", path: "/{id}/mark" } },
+			latest: { plugin: "list", route: { method: "get", path: "/latest" } },
+		},
+		events: (entity) => ({ onCreate: eventOf("requested", entity) }),
+		jobs: { nightly: { run: "mark", maxAttempts: formulaOption("attempts") } },
+		subscriptions: {
+			onRequest: {
+				on: "requested",
+				run: "mark",
+				input: { id: "$event.id" },
+			},
+		},
+		views: {
+			card: (entity) => viewOf(entity as never, { title: "$.title" } as never),
+		},
 	}),
 );

@@ -54,6 +54,13 @@ export interface FormulaUseCaseData {
 /** Parts by name, as JSON: `{ "$option": name }` stands for the value of an option. */
 type PartsData = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
+/** The names of the events a formula gives, by when they are raised. @experimental */
+export type FormulaEventsData = Readonly<
+	Partial<
+		Record<"onCreate" | "onUpdate" | "onDelete" | "emits", readonly string[]>
+	>
+>;
+
 /** What a formula of a package gives; its events and views are code, so only their names are here. @experimental */
 export interface FormulaPartsData {
 	readonly useCases?: Readonly<Record<string, FormulaUseCaseData>>;
@@ -62,7 +69,7 @@ export interface FormulaPartsData {
 	readonly jobs?: PartsData;
 	readonly subscriptions?: PartsData;
 	readonly views?: readonly string[];
-	readonly events?: true;
+	readonly events?: FormulaEventsData;
 }
 
 /**

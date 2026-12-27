@@ -115,7 +115,7 @@ describe("a formula of a package in afora.json", () => {
 			extractSpec(App, {
 				formulas: [{ ...entries[0], version: "2.0.0" }],
 			}),
-		).toThrow("at the version it tells");
+		).toThrow("nor what a package of the project tells");
 	}, 60_000);
 
 	test("ejected, it is the plugins of the package, and the same application (#654)", async () => {

@@ -12,8 +12,10 @@ import {
 } from "../entity-events";
 import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
+import { visible } from "../formula-data";
 import { installedFormulas, type PackageExport } from "../formula-installed";
 import { type FormulaComments, formulaCommentsOf } from "../formula-parts";
+import { resourceInCode } from "../formulas";
 import { fieldsOfDecl, orderOf } from "../graph";
 import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
 import { declaredBy, jobNameOf } from "../jobs";
@@ -163,8 +165,8 @@ export function literal(
 }
 
 /** Comments, each on a line of its own. */
-const commentsDoc = (comments: readonly string[]): Doc[] =>
-	comments.map((comment) => [`// ${comment}`, hardline]);
+export const commentsDoc = (comments: readonly string[]): Doc[] =>
+	comments.map((comment) => [`// ${visible(comment)}`, hardline]);
 
 export function objectDoc(
 	props: readonly (readonly [
@@ -853,6 +855,8 @@ function environmentDoc(decl: Decl, e: Emitter): Doc {
 interface Providers {
 	/** What the formulas give, for the comments of the code. */
 	readonly comments: FormulaComments;
+	/** The complete spec the code is of. */
+	readonly spec: object;
 	readonly catalog: ReadonlyMap<string, ProviderCatalogEntry>;
 	/** The stage factories supplied to codegen, by name. */
 	readonly stages: ReadonlyMap<string, StageCatalogEntry>;
@@ -1840,7 +1844,9 @@ function commandDoc(
 			callHuggingLast(
 				e.use("resourceOf"),
 				[e.ref(repository)],
-				Object.entries(resource).map(([key, value]) => [key, literal(value)]),
+				Object.entries(
+					resourceInCode(providers.spec, decl.name, repository, resource),
+				).map(([key, value]) => [key, literal(value as Json)]),
 			),
 			`(${e.use("StdUseCases")}.context)`,
 		],
@@ -2116,6 +2122,7 @@ export function generate(
 
 	const providers: Providers = {
 		comments: formulaCommentsOf(complete.spec as object),
+		spec: complete.spec as object,
 		catalog: new Map(
 			(options.providers ?? []).map((entry) => [entry.name, entry]),
 		),

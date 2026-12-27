@@ -5,6 +5,7 @@
  */
 import type { FormulaOrigin, FormulaPart } from "@afora/core/experimental";
 import { recordPlugin } from "./catalog";
+import { eventNamesOf } from "./formula-packages";
 import { expansionOf, type ServedOperation } from "./formulas";
 import { isObject } from "./spec/field";
 
@@ -114,8 +115,19 @@ export function givenPartsOf(spec: object, name: string): readonly GivenPart[] {
 					name: `${repository}.${part.name}`,
 					value: part.value as unknown as Json,
 				}));
-			case "events":
-				return [{ kind: "event", origin, name: EVENTS }];
+			case "events": {
+				const names = eventNamesOf(part.value);
+				return names === undefined
+					? [{ kind: "event", origin, name: EVENTS }]
+					: Object.entries(names).flatMap(([raised, list]) =>
+							list.map((name) => ({
+								kind: "event" as const,
+								origin,
+								name,
+								value: { raised },
+							})),
+						);
+			}
 			case "view":
 				return [{ kind, ...base }];
 			default:

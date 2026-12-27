@@ -8,10 +8,12 @@ import {
 } from "@afora/core/adapters";
 import {
 	type AnyFormula,
+	type FormulaCatalogEntry,
 	type FormulaRequirements,
 	StdFormulas,
 } from "@afora/core/experimental";
 import { ENSURE_KINDS, type EnsureKindInfo } from "./ensure-kinds";
+import { shortened } from "./formula-data";
 import { installedFormulas } from "./formula-installed";
 
 /** The key a versioned entity adds to its identity. */
@@ -113,6 +115,8 @@ export interface FormulaInfo {
 	readonly requires?: FormulaRequirements;
 	/** Why it uses each sensitive key it does; present only when it uses some. */
 	readonly sensitive?: Readonly<Record<string, string>>;
+	/** Those options with the type, the kinds of key or the field of each, and whether it can be left out; only of one of a package. */
+	readonly takes?: FormulaCatalogEntry["options"];
 	/** The package that exports it; a standard one has none. */
 	readonly package?: string;
 }
@@ -701,13 +705,26 @@ export function stdProperty(name: string): StdPropertyInfo | undefined {
 	return catalog().properties.find((property) => property.name === name);
 }
 
+/** The options of a formula of a package, as it tells them. */
+const takenBy = (
+	entry: FormulaCatalogEntry | undefined,
+): Pick<FormulaInfo, "takes"> =>
+	entry?.options === undefined
+		? {}
+		: {
+				takes: JSON.parse(JSON.stringify(entry.options), (_, value) =>
+					typeof value === "string" ? shortened(value) : value,
+				),
+			};
+
 /** The formulas the spec being read can list: the standard ones, then those of packages. */
 export function knownFormulas(): readonly FormulaInfo[] {
-	const { exports, formulas } = installedFormulas();
+	const { exports, entries, formulas } = installedFormulas();
 	return [
 		...catalog().formulas,
 		...[...exports].map(([name, { module }]) => ({
 			...formulaInfo(formulas[name] as AnyFormula),
+			...takenBy(entries.get(name)),
 			package: module,
 		})),
 	];

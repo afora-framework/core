@@ -21,7 +21,7 @@ import { chainedWith } from "./chained-with";
 import { isEmailLink } from "./email-link";
 import { describedPayload } from "./event-payload";
 import { installFormulas } from "./formula-packages";
-import { describedFormulas, ownFormulaOf } from "./formulas";
+import { accessInSpec, describedFormulas, ownFormulaOf } from "./formulas";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
@@ -561,6 +561,17 @@ function catalogServiceSpec(
 	};
 }
 
+/** The events an entity declares itself, by cycle: those of its formulas are of the formulas. */
+const ownEventsOf = (
+	events: ApplicationDescription["entities"][string]["events"],
+) =>
+	Object.fromEntries(
+		Object.entries(events ?? {}).flatMap(([cycle, list]) => {
+			const own = (list ?? []).filter(({ origin }) => origin === undefined);
+			return own.length === 0 ? [] : [[cycle, own]];
+		}),
+	);
+
 /** The use cases the resources of the commands give, over entities with formulas. */
 function resourceUseCasesOf(
 	description: ApplicationDescription,
@@ -594,15 +605,27 @@ function resourceOperationsOf(
 function describedOperations(
 	command: ApplicationDescription["commands"][string],
 	description: ApplicationDescription,
+	repositories: Readonly<Record<string, { readonly entity: unknown }>>,
 ): Json {
 	const given = resourceOperationsOf(command, description);
+	const resources = Object.fromEntries(
+		Object.entries(command.resources ?? {}).map(([repository, resource]) => {
+			const { access, ...rest } = resource;
+			const own = accessInSpec(
+				repositories[repository as keyof typeof repositories]?.entity,
+				access,
+			);
+			return [
+				repository,
+				structuredClone(own === undefined ? rest : { ...rest, access: own }),
+			];
+		}),
+	);
 	const useCases = Object.entries(command.operations)
 		.filter(([operation]) => !given.includes(operation))
 		.map(([operation, { ref }]) => [operation, ref]);
 	return {
-		...(command.resources === undefined
-			? {}
-			: { resources: structuredClone(command.resources) }),
+		...(command.resources === undefined ? {} : { resources }),
 		...(useCases.length === 0 && command.resources !== undefined
 			? {}
 			: { useCases: Object.fromEntries(useCases) }),
@@ -773,7 +796,7 @@ export function extractSpec(
 		const other = ownFormulaOf(app.entities[name]);
 		if (other === undefined) continue;
 		throw new ExtractionError(
-			`"${name}" has the formula "${other.name}", which is not ${other.namedAsStd ? "the one of that name in" : "one of"} @afora/core${other.namedAsStd ? "" : ", nor one of a package of the project, at the version it tells"}: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
+			`"${name}" has the formula "${other.name}", which is not ${other.namedAsStd ? "the one of that name in" : "one of"} @afora/core${other.namedAsStd ? "" : ", nor what a package of the project tells of the one it has of that name"}: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
 		);
 	}
 	const entities = entries(description.entities, (value, name) => ({
@@ -817,13 +840,13 @@ export function extractSpec(
 					},
 				}
 			: {}),
-		...(value.events === undefined
+		...(Object.keys(ownEventsOf(value.events)).length === 0
 			? {}
 			: {
 					events: Object.fromEntries(
-						Object.entries(value.events).map(([cycle, list]) => [
+						Object.entries(ownEventsOf(value.events)).map(([cycle, list]) => [
 							cycle,
-							(list ?? []).map((event) =>
+							list.map((event) =>
 								event.handler || event.payload !== undefined
 									? {
 											name: event.name,
@@ -1097,7 +1120,7 @@ export function extractSpec(
 						fields: extraction.json(value.context),
 					},
 				}),
-		...describedOperations(value, description),
+		...describedOperations(value, description, app.repositories as never),
 		...(value.transaction ? { transaction: true } : {}),
 		...(value.environments && value.environments.length > 0
 			? { environments: [...value.environments] }

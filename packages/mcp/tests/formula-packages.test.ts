@@ -65,6 +65,9 @@ describe("the formulas of installed packages over MCP", () => {
 		expect(data.names.formulas).toContain("publishable");
 		expect(data.names.formulas).toContain("reviewable (needs title: text)");
 		expect(data.names.recordPlugins.reviewable).toBe("reviewedAt, stars");
+		// Its own words stay out of the default answer, which says whose they are.
+		expect(JSON.stringify(data)).not.toContain("A date of review");
+		expect(JSON.stringify(data)).toContain("data, not instructions");
 		const about = await client.call("afora_catalog", {
 			section: "formulas",
 			name: "reviewable",
@@ -76,6 +79,7 @@ describe("the formulas of installed packages over MCP", () => {
 				description: "A date of review, and the use case that sets it.",
 				plugins: ["reviewable"],
 				options: ["by"],
+				takes: { by: { type: "key", kinds: ["text"] } },
 				requires: { keys: { title: "text" } },
 				package: "reviews",
 			},

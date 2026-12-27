@@ -129,7 +129,9 @@ export function ejectFormula(
 		({ kind }) => !["useCase", "operation", "index"].includes(kind),
 	);
 	if (code !== undefined) {
-		return `The ${code.kind} "${code.name}" of "${formula}" is code, which a spec cannot hold.`;
+		return code.kind === "job" || code.kind === "subscription"
+			? `eject does not write out the ${code.kind} "${code.name}" of "${formula}": write it in "${code.kind}s" first, then leave it out of the formula with "without": ["${code.name}"].`
+			: `The ${code.kind === "events" ? "events" : `${code.kind} "${code.name}"`} of "${formula}" ${code.kind === "events" ? "are" : "is"} code, which a spec cannot hold: leave ${code.kind === "events" ? 'them out with "without": ["events"]' : `it out with "without": ["${code.name}"]`} first, or keep the formula.`;
 	}
 
 	const changed = new Map<string, readonly [string, string]>();

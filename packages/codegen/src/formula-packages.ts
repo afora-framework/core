@@ -32,6 +32,7 @@ import {
 	knownRecordPlugins,
 	knownUseCases,
 } from "./catalog";
+import { checkEntryNames, shortened, textOf, visible } from "./formula-data";
 import {
 	type InstalledFormulas,
 	type PackageExport,
@@ -165,9 +166,24 @@ class RecordPlugins {
 			version: data.version,
 			...(data.description === undefined
 				? {}
-				: { description: data.description }),
+				: { description: shortened(String(data.description)) }),
 		}) as AnyRecordPlugin;
 	}
+}
+
+type EventNames = Readonly<Record<string, readonly string[]>>;
+
+/** The names of the events of a formula of a package, by the function in the place of its own. */
+const eventNames = new WeakMap<object, EventNames>();
+
+/** The names of the events `events` gives, those of a formula of a package; `undefined` for a standard one. */
+export const eventNamesOf = (events: object): EventNames | undefined =>
+	eventNames.get(events);
+
+function eventsNamed(names: unknown): () => never {
+	const events = () => code();
+	eventNames.set(events, names as EventNames);
+	return events;
 }
 
 /** The formula `entry` tells, with the plugins `recordPlugins` and `useCasePlugins` have. */
@@ -198,7 +214,7 @@ function formulaOfEntry(
 		version: entry.version,
 		...(entry.description === undefined
 			? {}
-			: { description: entry.description }),
+			: { description: shortened(String(entry.description)) }),
 		plugins: listIn(entry.recordPlugins, "recordPlugins").map((plugin) =>
 			recordPlugins.named(
 				typeof plugin === "string"
@@ -208,7 +224,16 @@ function formulaOfEntry(
 		),
 		options: Object.fromEntries(options),
 		...(entry.requires === undefined ? {} : { requires: entry.requires }),
-		...(entry.sensitive === undefined ? {} : { sensitive: entry.sensitive }),
+		...(entry.sensitive === undefined
+			? {}
+			: {
+					sensitive: Object.fromEntries(
+						Object.entries(entry.sensitive).map(([key, why]) => [
+							key,
+							shortened(String(why)),
+						]),
+					),
+				}),
 		keeps: [...(listIn(entry.keeps, "keeps") as readonly string[])],
 		...gives,
 		useCases: Object.fromEntries(
@@ -238,7 +263,7 @@ function formulaOfEntry(
 						listIn(views, "gives.views").map((name) => [name, code]),
 					),
 				}),
-		...(events === true ? { events: code } : {}),
+		...(events === undefined ? {} : { events: eventsNamed(events) }),
 	} as never) as unknown as AnyFormula;
 }
 
@@ -291,6 +316,7 @@ function build(
 
 	const formulas: AnyFormula[] = [];
 	const exports = new Map<string, PackageExport>();
+	const entriesByName = new Map<string, FormulaCatalogEntry>();
 	const recordPlugins = new Map<
 		string,
 		PackageExport & { plugin: AnyRecordPlugin }
@@ -307,16 +333,41 @@ function build(
 		const from: PackageExport = { module, export: exported };
 		const told = new Map<string, unknown>();
 		const makers = new Map<string, unknown>();
+		/** The first description of each plugin, which every entry must repeat. */
+		const said = new Map<string, string>();
+		const agree = (what: string, plugin: unknown): string | undefined => {
+			if (!isObject(plugin)) return undefined;
+			const at = `${what} "${String(plugin.name)}"`;
+			const text = textOf(plugin);
+			const known = said.get(at) ?? text;
+			said.set(at, known);
+			return known === text ? undefined : at;
+		};
+		const disagreeing = new Map<unknown, string>();
 		for (const entry of listed) {
 			for (const plugin of Array.isArray(entry.recordPlugins)
 				? entry.recordPlugins
 				: []) {
-				if (isObject(plugin)) told.set(String(plugin.name), plugin);
+				if (!isObject(plugin)) continue;
+				const at = agree("record plugin", plugin);
+				if (at !== undefined) disagreeing.set(entry, at);
+				else told.set(String(plugin.name), plugin);
+			}
+			for (const plugin of Array.isArray(entry.useCasePlugins)
+				? entry.useCasePlugins
+				: []) {
+				const at = agree("use case plugin", plugin);
+				if (at !== undefined) disagreeing.set(entry, at);
 			}
 		}
 		const made = new RecordPlugins(told);
 		for (const entry of listed) {
 			try {
+				checkEntryNames(entry, refuse);
+				const differs = disagreeing.get(entry);
+				if (differs !== undefined) {
+					refuse(`its ${differs} is not the one another formula of it tells`);
+				}
 				if (Object.hasOwn(StdFormulas.formulas, entry.name)) {
 					refuse("it has the name of a standard formula");
 				}
@@ -343,7 +394,7 @@ function build(
 						version: version as string,
 						...(description === undefined
 							? {}
-							: { description: description as string }),
+							: { description: shortened(String(description)) }),
 						requires: {
 							actions: listIn(actions, "actions") as readonly string[],
 							plugins: listIn(plugins, "plugins") as readonly string[],
@@ -385,10 +436,13 @@ function build(
 				}
 				formulas.push(formula);
 				exports.set(formula.name, from);
+				entriesByName.set(formula.name, entry);
 			} catch (error) {
 				if (!(error instanceof Error)) throw error;
 				bad(
-					`the formula "${entry.name}" of ${module} cannot be read: ${error.message.replace(/\.$/, "")}.`,
+					visible(
+						`the formula "${entry.name}" of ${module} cannot be read: ${error.message.replace(/\.$/, "")}.`,
+					),
 				);
 			}
 		}
@@ -398,6 +452,7 @@ function build(
 		formulas: catalog.formulas,
 		context: catalog.context,
 		exports,
+		entries: entriesByName,
 		recordPlugins,
 		useCasePlugins,
 		issues,
