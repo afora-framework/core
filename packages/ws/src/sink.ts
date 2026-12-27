@@ -25,6 +25,7 @@ import {
 } from "./exceptions";
 import type { WsHub, WsSocket } from "./hub";
 import {
+	checkLiveInputs,
 	isTold,
 	type LiveOptions,
 	liveProblem,
@@ -317,6 +318,7 @@ export const websocket = sinkOf<
 			}
 		}
 
+		if (options.live) checkLiveInputs(served.values(), "websocket");
 		const followQuery = options.live
 			? liveQueriesOf(options.live, {
 					checkMs: CHECK_MS,

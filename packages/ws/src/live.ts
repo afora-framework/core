@@ -1,5 +1,6 @@
+import { InvalidOutputStage } from "@afora/core";
 import { type OperationDescriptor, statusOf } from "@afora/core/adapters";
-import { liveTopicsOf } from "@afora/core/experimental";
+import { liveTopicsOf, sensitivePathOf } from "@afora/core/experimental";
 import { hears, type WsHub, type WsSocket } from "./hub";
 import { after } from "./timer";
 
@@ -44,6 +45,26 @@ export function liveProblem(live: unknown, stage: string): string | undefined {
 		)
 		? undefined
 		: `Expected ${stage}.live to be true or { everyMs?, maxReads? }, whole numbers from 1 to 86400000.`;
+}
+
+/**
+ * Refuses a live query whose input holds a secret, which a stream has in its
+ * URL: a record declared after the use case may have made a key one.
+ */
+export function checkLiveInputs(
+	operations: Iterable<OperationDescriptor>,
+	stage: string,
+): void {
+	for (const { id, input, live } of operations) {
+		const secret = live && sensitivePathOf(input);
+		if (secret === undefined) continue;
+		throw new InvalidOutputStage({
+			source: stage,
+			details: {
+				reason: `"${id}" is a live query, and "${secret}" of its input is sensitive.`,
+			},
+		});
+	}
 }
 
 /** A query to follow, for one caller. */

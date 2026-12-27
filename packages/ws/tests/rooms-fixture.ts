@@ -21,6 +21,7 @@ import {
 	websocket,
 	wsHub,
 } from "../src/index";
+import { type RoomsHost, roomsHostOf } from "../src/rooms";
 
 const NoDoc = exceptionOf({
 	layer: ExceptionLayers.UseCase,
@@ -135,6 +136,7 @@ export function office({
 		},
 	});
 	const rooms = roomsOf({
+		name: "office",
 		hub,
 		rooms: {
 			"docs/{id}": {
@@ -182,6 +184,14 @@ export function office({
 			const doc = await App.repositories.Docs.findById(id);
 			doc?.change.ownerId(ownerId);
 			await App.repositories.Docs.update(doc as Doc);
+		},
+		/** What the messages of a room with no tenant go through. */
+		topic(room: string) {
+			const host = roomsHostOf(rooms) as RoomsHost;
+			const { kind } = host.find(room) as NonNullable<
+				ReturnType<RoomsHost["find"]>
+			>;
+			return host.topicOf(kind, room, null);
 		},
 		remove: (id: string) => App.repositories.Docs.delete(id),
 		/** A client: what it was sent, and what it asks. */

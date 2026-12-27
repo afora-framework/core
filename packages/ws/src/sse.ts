@@ -21,6 +21,7 @@ import {
 } from "./exceptions";
 import { hears, type WsHub, type WsSocket } from "./hub";
 import {
+	checkLiveInputs,
 	isTold,
 	type LiveOptions,
 	liveProblem,
@@ -745,7 +746,10 @@ function streamOf(
 export const sse = transformOf<SseOptions, SseHooks>({
 	name: "sse",
 	validate,
-	apply: (operation) => operation,
+	apply: (operation, options) => {
+		if (options.live) checkLiveInputs([operation], "sse");
+		return operation;
+	},
 	stream: (options, { publishers, storedEvents, output }, hooks) => {
 		const invalid = (reason: string) =>
 			new InvalidOutputStage({ source: "sse", details: { reason } });
