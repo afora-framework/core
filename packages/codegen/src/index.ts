@@ -59,6 +59,7 @@ export {
 export { type EnvironmentVariable, environmentVariablesOf } from "./env";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
 export { aroundInSpec } from "./formula-around";
+export { checkFormulaLock, lockFileOf } from "./formula-lock";
 export { catalogOf } from "./formula-packages";
 export {
 	type ExplainedPart,
