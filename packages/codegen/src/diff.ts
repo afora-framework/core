@@ -8,6 +8,7 @@
 import { accessChangesOf } from "@afora/core/experimental";
 import { completeSpec } from "./complete";
 import { pipeIsCode, selectedBy } from "./derive";
+import { compareShown, type ShownNode } from "./diff-shown";
 import { encryptedKeysOf } from "./encrypted";
 import { entryAround } from "./formula-around";
 import { givenPartsOf } from "./formula-parts";
@@ -382,98 +383,63 @@ function maskedKeys(model: Model, name: string): ReadonlySet<string> {
 	return found;
 }
 
-/** The paths a caller sees, each with what holds it and what it is. */
-type Shown = Map<string, string>;
-
-/** Adds the paths `field` of a spec shows to a caller. */
+/** What `field` of a spec shows to a caller; `undefined` when it is masked. */
 function shownInSpec(
 	model: Model,
 	field: Field,
-	path: string,
-	found: Shown,
-	seen: ReadonlySet<string>,
-	holder = "",
-) {
+	holding = 0,
+): ShownNode | undefined {
 	const scope = model.scope as Scope;
-	if (flagOf(field, "sensitive", scope)) return;
-	const shape = field.list ? `${holder}[]` : holder;
-	const inside = (fields: Readonly<Record<string, Field>>, name?: string) => {
-		const masked = name ? maskedKeys(model, name) : new Set<string>();
-		for (const [key, item] of Object.entries(fields)) {
-			if (masked.has(key)) continue;
-			shownInSpec(
-				model,
-				item,
-				path ? `${path}.${key}` : key,
-				found,
-				name ? new Set([...seen, name]) : seen,
-				shape,
-			);
-		}
-	};
+	if (flagOf(field, "sensitive", scope)) return undefined;
+	const lists = holding + (field.list ? 1 : 0);
+	const inside = (fields: Readonly<Record<string, Field>>, name?: string) =>
+		visible(
+			Object.entries(fields),
+			name === undefined ? undefined : maskedKeys(model, name),
+			(item) => shownInSpec(model, item, lists),
+		);
 	if (field.kind === "inline") {
-		inside(field.fields);
-		return;
+		return { leaf: "", lists, fields: () => inside(field.fields) };
 	}
 	if (field.kind === "type") {
-		const decl = scope.decls.get(field.type);
-		const fields = decl && fieldsOfDecl(decl);
-		if (fields && !seen.has(field.type)) {
-			inside(fields, field.type);
-			return;
-		}
 		const { kind: _, type, list: __, optional, ...extra } = field;
 		const rest = { ...extra, ...(optional ? { optional } : {}) };
 		const more = Object.keys(rest).length > 0 ? ` ${text(rest)}` : "";
-		found.set(path, `${shape} ${type}${more}`.trim());
-		return;
+		const decl = scope.decls.get(type);
+		const fields = decl && fieldsOfDecl(decl);
+		return {
+			leaf: `${type}${more}`,
+			lists,
+			...(fields ? { type, fields: () => inside(fields, type) } : {}),
+		};
 	}
 	const { list: __, optional, ...what } = data(field);
-	const all = optional === true ? { ...what, optional } : what;
-	found.set(path, `${shape} ${text(all)}`.trim());
+	return {
+		leaf: text(optional === true ? { ...what, optional } : what),
+		lists,
+	};
 }
 
-/** Adds the paths a field of `describe()` shows to a caller. */
+/** What a field of `describe()` shows to a caller; `undefined` when it is masked. */
 function shownInDescription(
 	model: Model,
 	field: Data,
-	path: string,
-	found: Shown,
-	seen: ReadonlySet<string>,
-	holder = "",
-) {
-	if (field.sensitive === true) return;
-	const shape = field.kind === "list" ? `${holder}[]` : holder;
+	holding = 0,
+): ShownNode | undefined {
+	if (field.sensitive === true) return undefined;
+	const lists = holding + (field.kind === "list" ? 1 : 0);
 	const ref = typeof field.ref === "string" ? field.ref : undefined;
-	const target =
-		ref === undefined
-			? undefined
-			: ["entities", "records", "blueprints"]
-					.map((section) => data(model.root[section])[ref])
-					.find(isData);
 	const fields = isData(field.fields)
 		? field.fields
-		: ref !== undefined && !seen.has(ref)
-			? data(target).fields
-			: undefined;
-	if (isData(fields)) {
-		const masked = ref ? maskedKeys(model, ref) : new Set<string>();
-		for (const [key, item] of Object.entries(fields)) {
-			if (masked.has(key)) continue;
-			shownInDescription(
-				model,
-				data(item),
-				path ? `${path}.${key}` : key,
-				found,
-				ref ? new Set([...seen, ref]) : seen,
-				shape,
-			);
-		}
-		return;
-	}
-	if (isData(field.item)) {
-		shownInDescription(model, field.item, path, found, seen, shape);
-		return;
+		: ref === undefined
+			? undefined
+			: data(
+					["entities", "records", "blueprints"]
+						.map((section) => data(model.root[section])[ref])
+						.find(isData),
+				).fields;
+	if (!isData(fields) && isData(field.item)) {
+		return shownInDescription(model, field.item, lists);
 	}
 	const { optional, ...what } = field;
 	const rest = {
@@ -486,22 +452,61 @@ function shownInDescription(
 				: { schema: what.schema }),
 	};
 	const more = Object.keys(rest).length > 0 ? ` ${text(rest)}` : "";
-	const leaf =
-		field.kind === "property" ? `${String(field.name)}${more}` : text(field);
-	found.set(path, `${shape} ${leaf}`.trim());
+	return {
+		leaf:
+			field.kind === "property" ? `${String(field.name)}${more}` : text(field),
+		lists,
+		...(isData(fields)
+			? {
+					// One that has fields of its own is not all of the declaration.
+					...(ref === undefined || isData(field.fields) ? {} : { type: ref }),
+					fields: () =>
+						visible(
+							Object.entries(fields),
+							ref === undefined ? undefined : maskedKeys(model, ref),
+							(item) => shownInDescription(model, data(item), lists),
+						),
+				}
+			: {}),
+	};
 }
 
-/** The paths of the response of a use case that a caller sees, masked ones left out. */
-function shownBy(model: Model, useCase: Data): Shown {
-	const found: Shown = new Map();
+/** The nodes of `fields`, without the keys in `masked` and those `node` gives none for. */
+function visible<Item>(
+	fields: readonly (readonly [string, Item])[],
+	masked: ReadonlySet<string> | undefined,
+	node: (item: Item) => ShownNode | undefined,
+): ReadonlyMap<string, ShownNode> {
+	const found = new Map<string, ShownNode>();
+	for (const [key, item] of fields) {
+		const shown = masked?.has(key) ? undefined : node(item);
+		if (shown !== undefined) found.set(key, shown);
+	}
+	return found;
+}
+
+/** What the response of a use case shows to a caller, masked keys left out. */
+function shownBy(model: Model, useCase: Data): ShownNode | undefined {
+	const written = (fields: () => ReadonlyMap<string, ShownNode>) => ({
+		leaf: "",
+		lists: 0,
+		fields,
+	});
 	if (model.kind === "description") {
-		for (const [key, field] of Object.entries(data(useCase.response))) {
-			shownInDescription(model, data(field), key, found, new Set());
-		}
-		if (isData(useCase.responseList)) {
-			shownInDescription(model, useCase.responseList, "", found, new Set());
-		}
-		return found;
+		const items = isData(useCase.responseList)
+			? shownInDescription(model, useCase.responseList)
+			: undefined;
+		const fields = Object.entries(data(useCase.response));
+		if (items && fields.length === 0) return items;
+		return written(
+			() =>
+				new Map([
+					...visible(fields, undefined, (field) =>
+						shownInDescription(model, data(field)),
+					),
+					...(items ? [["", items] as const] : []),
+				]),
+		);
 	}
 	const parsed = (value: unknown) =>
 		parseFields({ response: value }, [], [])?.response;
@@ -514,16 +519,16 @@ function shownBy(model: Model, useCase: Data): Shown {
 		? parseFields(response.fields, [], [])
 		: undefined;
 	if (fields) {
-		for (const [key, field] of Object.entries(fields)) {
-			shownInSpec(model, field, key, found, new Set());
-		}
-		return found;
+		return written(() =>
+			visible(Object.entries(fields), undefined, (field) =>
+				shownInSpec(model, field),
+			),
+		);
 	}
 	const whole = entity ?? useCase.response;
 	const field = whole === undefined ? undefined : parsed(whole);
-	if (field) shownInSpec(model, field, "", found, new Set());
-	else if (whole !== undefined) found.set("", text(whole));
-	return found;
+	if (field) return shownInSpec(model, field);
+	return whole === undefined ? undefined : { leaf: text(whole), lists: 0 };
 }
 
 // ------------------------------------------------------------------- access
@@ -832,49 +837,6 @@ function compareResponse(
 	report("unknown", "changed", "operation", name, "the response changed");
 }
 
-function compareShown(
-	name: string,
-	before: Shown,
-	after: Shown,
-	masked: ReadonlySet<string>,
-	report: Report,
-) {
-	if ([...before.keys()].some((path) => !after.has(path))) {
-		report(
-			"neutral",
-			"changed",
-			"operation",
-			name,
-			"the response lost a field",
-		);
-	}
-	for (const [path, shape] of after) {
-		const old = before.get(path);
-		if (old !== undefined) {
-			if (old !== shape) {
-				report(
-					"unknown",
-					"changed",
-					"operation",
-					name,
-					`the shape of "${path || "the response"}" changed: ${old} -> ${shape}`,
-				);
-			}
-			continue;
-		}
-		const lost = masked.has(path.split(".").at(-1) ?? path);
-		report(
-			lost ? "weaker" : "unknown",
-			"changed",
-			"operation",
-			name,
-			lost
-				? `the response shows "${path}", masked before`
-				: `the response gained "${path || "a value"}"`,
-		);
-	}
-}
-
 /** The keys masked by any declaration of a model. */
 function everyMasked(model: Model): ReadonlySet<string> {
 	const found = new Set<string>();
@@ -1008,11 +970,10 @@ function compareOperations(before: Model, after: Model, report: Report) {
 		compareOperation(name, old, next, report);
 		const effects = said(report, (to) =>
 			compareShown(
-				name,
 				shownBy(before, old.useCase),
 				shownBy(after, next.useCase),
 				masked,
-				to,
+				(effect, detail) => to(effect, "changed", "operation", name, detail),
 			),
 		);
 		compareResponse(name, old.useCase, next.useCase, effects, report);
