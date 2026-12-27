@@ -83,7 +83,7 @@ class Product extends entityOf(
 
 ## `sellable`
 
-Requires `name`, a text, and `price`, a [money](std-properties.md#money). Adds `offeredAt`, and `compareAtPrice`, an earlier price to show beside the price. A new product is not for sale.
+Requires `name`, a text, and `price`, a [money](std-properties.md#money). A cart and an order copy both, so neither can be [encrypted](entities.md#encrypted-keys) or sensitive. Adds `offeredAt`, and `compareAtPrice`, an earlier price to show beside the price. A new product is not for sale.
 
 | Use case   | Route                 | Does                                                       |
 | ---------- | --------------------- | ---------------------------------------------------------- |

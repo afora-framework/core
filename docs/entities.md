@@ -440,11 +440,11 @@ const { id } = await App.repositories.Patients.create({
 The keys to encrypt with come from the variable `AFORA_ENCRYPTION_KEYS`, or from a cipher you give the runtime, never from the declaration: see [The cipher](runtime.md#the-cipher). With none, `app.start()` fails with `EncryptionKeyRequired`, and so does the first read or write of an application that was not started. Nothing is ever stored in clear for lack of a key.
 
 - **An encrypted key is `sensitive` too,** in the types and at run time: `toJSON()` masks it, so responses, events and logs never show it. Your code reads the value from the entity.
-- **The store cannot read it.** It cannot be `unique`, in an index, in `text`, the key of a `scope` or of a parent, nor the date the entity expires at: each is refused when it is declared. In a `where`, an `orderBy`, an `aggregate` or an `increment` it is refused when the call is made, and before that by `validateSpec` for a step of `afora.json`. `list` of the standard use cases refuses one in `orderBy`, and `list` and `restore` one that says who the owner is, when they are declared. Identity keys, sequences and keys that hold an entity are not encrypted either; encrypt the keys of the entity they hold.
+- **The store cannot read it.** It cannot be `unique`, in an index, in `text`, the key of a `scope` or of a parent, nor the date the entity expires at: each is refused when it is declared. In a `where`, an `orderBy`, an `aggregate` or an `increment` it is refused when the call is made, and before that by `validateSpec` for a step of `afora.json`. A standard use case, a formula or a team that finds, orders or counts rows by a key refuses it encrypted when it is declared: the `orderBy` and the owner of `list`, the `subject` of a session, the `teamId` of a member. A [plugin](use-cases.md#plugins) of yours says which keys it reads with `requires.reads`. Identity keys, sequences and keys that hold an entity are not encrypted either; encrypt the keys of the entity they hold.
 - **Any value that is JSON can be encrypted:** a number, a list or an object is stored as one text, so its column is a text. `drizzleTableOf` makes it so. A key without a value is stored without one, which anyone who reads the table can see, as they can see about how long a value is.
 - **`name` is required.** Each value is bound to the name of the entity and to its key, so one copied to another column, or to another table, does not open. It is not bound to the id of the row, which a `Serial` entity does not have before it is stored: who can write to the table can still move a value from one row to another of the same column.
 - **A value that does not open is an error,** `InvalidRepositoryData`, caused by `EncryptedValueUnreadable`. It says the key and why, never the value, what is stored or the encryption key.
-- **A key derived from an encrypted one** has to be in `encrypted` too, or `entityOf` throws `InvalidEncryptedKey`: a key of its own, one of an entity it holds (`"patient.document"`), and one that a record it holds derives, where the key to list is the one that holds the record. What a function of `derive` reads is not checked: list its key as well.
+- **A key derived from an encrypted one** has to be in `encrypted` too, or `entityOf` throws `InvalidEncryptedKey`: a key of its own, one of an entity it holds (`"patient.document"`), and one that a record it holds derives, where the key to list is the one that holds the record. What a function of `derive` reads is not checked: list its key as well. afora copies some keys itself: the `issuer` and `subject` of an identity, the `teamId` and `memberId` of a member, and the `teamId` and `email` of an invitation are in the unique key that finds the row. Those cannot be encrypted.
 
 ### To find a row by an encrypted value
 
@@ -495,9 +495,14 @@ entities.Patient?.upToDate; // every row, when the old key can go
 A value in clear under an encrypted key is refused, so that a row written around afora is not taken for a good one. To move a table, say so with `acceptPlain`, the keys that may still be in clear:
 
 1. If the column is not a text, change it to one with a migration of your own. `app.migrate` does not change the type of a column.
-2. Deploy with `encrypted: ["document"], acceptPlain: ["document"]`. Rows in clear are read, and every write encrypts. Where the key is a number, a list or an object, its text is read as JSON (`70.5`, `["x"]`). Text in any other form, such as a boolean that the column kept as `1`, is an invalid row: write it as JSON in the migration of step 1.
-3. Run `app.migrate({ mode: "apply" })`, which encrypts the rest, then `check` until every row is `upToDate`.
-4. Take `acceptPlain` out. Backups made before still have the values in clear, and so may the pages a database has not reused yet.
+2. Run `app.migrate({ mode: "check" })` of the new version, with `encrypted: ["document"], acceptPlain: ["document"]`, before you deploy it. A row it lists as `invalid` is one its reads would refuse, and so would the pages that have it. If the message says it may be a text somebody wrote in the form of an encrypted value, look at it and store the value again, with a `patch` for one. A text that only starts with `afora:enc:` is no such case: it is read and encrypted as any other.
+3. Deploy that version. Rows in clear are read, and every write encrypts. Where the key is a number, a list or an object, its text is read as JSON (`70.5`, `["x"]`). Text in any other form, such as a boolean that the column kept as `1`, is an invalid row: write it as JSON in the migration of step 1.
+4. Run `app.migrate({ mode: "apply" })`, which encrypts the rest, then `check` until every row is `upToDate`. Run it once more when no instance of the previous version is left.
+5. Take `acceptPlain` out. Backups made before still have the values in clear, and so may the pages a database has not reused yet.
+
+**While `acceptPlain` lists a key,** a value that has all an encrypted one does (a version, the id of a key and at least 28 bytes) and does not open is still refused. It may be a damaged value, or one whose encryption key is gone, and to take it for a text would hide that. Whoever can write to the table can put any value in clear there in the meantime, so take the key out as soon as the move is done.
+
+**What was kept to search by goes too.** A key that was in `text`, in an index or in `unique` left its text beside the value: the columns `<column>_folded` and `<column>_words` of `@afora/drizzle`, the keys of an index and the marker of a unique value of `@afora/dynamodb`. `app.migrate` empties them once the value is encrypted, and `check` counts a row that still has one as `upgraded`. A database migrated by drizzle-kit keeps the empty columns, and on SQLite the tables of the search: [drop them](../packages/drizzle/README.md#full-text-search) in the migration that takes the key out of the search.
 
 Taking a key out of `encrypted` does not decrypt its rows: write them in clear with a step of your own first.
 
@@ -518,6 +523,8 @@ Taking a key out of `encrypted` does not decrypt its rows: write them in clear w
 | The `payload` of an event | nothing of it: a path that copies it into a key that is not sensitive is refused, and into one that is, it is masked |
 | The input of a job, `limits` and an idempotent input | refused, as for any sensitive value |
 | A cursor | nothing: it cannot be ordered by |
+| The unique key afora derives from others, and the price and name an order of [`@afora/store`](store.md) copies | nothing: the key they come from is refused in `encrypted` |
+| An entry of the [audit log](audit.md), also one told under a previous name of the entity or of the key | that it changed, without its value |
 | A stored delivery | what it was given. List `payload` in the `encrypted` of a delivery entity of your own to encrypt it |
 | What your code copies: a function of a `payload` or of `derive`, the response of a use case that puts the value in another key | the value in clear: it is yours to look after |
 

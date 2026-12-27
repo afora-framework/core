@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A repository with an index with `search` is refused when it is declared: DynamoDB finds no word inside a text (#662).
+- `app.migrate`, an `update` and a `remove` delete the marker of a key that was unique and is encrypted by now, and `app.migrate` the keys of an index no longer declared, in the rows of an entity with encrypted keys.
 
 ## 27.2.0-beta.5 — 2026-12-25
 
