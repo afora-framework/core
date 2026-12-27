@@ -157,6 +157,16 @@ export type PropertySpec =
 			readonly import: string;
 	  };
 
+/** What runs before or after a use case of a formula: a declared use case, or an imported function or class. @experimental */
+export type FormulaHookSpec =
+	| string
+	| {
+			readonly use?: string;
+			readonly import?: string;
+			/** The sensitive keys it is given, each with why. */
+			readonly sensitive?: Readonly<Record<string, string>>;
+	  };
+
 /** One of the `formulas` of an entity: its name, or with the parts it leaves out and its options. @experimental */
 export type FormulaEntrySpec =
 	| string
@@ -164,6 +174,30 @@ export type FormulaEntrySpec =
 			readonly use: string;
 			/** The names of the parts to leave out. */
 			readonly without?: readonly string[];
+			/** The classes in the place of its use cases, by name. */
+			readonly replace?: Readonly<
+				Record<
+					string,
+					{
+						readonly import: string;
+						/** Who may call it, when that is not who may call the part. */
+						readonly access?: object;
+						/** What else is not as in the part. */
+						readonly differs?: readonly (
+							| "errors"
+							| "idempotent"
+							| "limits"
+							| "owner"
+							| "scope"
+							| "options"
+						)[];
+					}
+				>
+			>;
+			/** What runs before its use cases, by name. */
+			readonly before?: Readonly<Record<string, FormulaHookSpec>>;
+			/** What runs after its use cases, by name, in the transaction of the command. */
+			readonly after?: Readonly<Record<string, FormulaHookSpec>>;
 			readonly [option: string]: unknown;
 	  };
 

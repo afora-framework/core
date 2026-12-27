@@ -244,7 +244,16 @@ function formulaOfEntry(
 			? {}
 			: { drops: [...(listIn(entry.drops, "drops") as readonly string[])] }),
 		...(entry.upgrade === true ? { upgrade: code } : {}),
-		keeps: [...(listIn(entry.keeps, "keeps") as readonly string[])],
+		keeps: isObject(entry.keeps)
+			? Object.fromEntries(
+					Object.entries(entry.keeps).map(([part, said]) => [
+						part,
+						isObject(said)
+							? { reason: shortened(String(said.reason)), omittable: true }
+							: shortened(String(said)),
+					]),
+				)
+			: [...(listIn(entry.keeps, "keeps") as readonly string[])],
 		...gives,
 		useCases: Object.fromEntries(
 			Object.entries(objectIn(useCases, "gives.useCases")).map(

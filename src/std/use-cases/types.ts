@@ -24,7 +24,9 @@ import type {
 import type { IdStrategy } from "../../core/entity/types/id.interface";
 import type { EntityVersion } from "../../core/entity/version";
 import type {
+	FormulaHookFunction,
 	FormulaOptionsOf,
+	FormulaReplacing,
 	FormulaUseCasesOf,
 	UnknownFormulaOptions,
 } from "../../core/formula/types/formula.interface";
@@ -2921,4 +2923,14 @@ export interface ResourceOptions<
 	 * @experimental
 	 */
 	readonly names?: ResourceNames<ResourceAction | Given>;
+	/**
+	 * The use cases and the functions that `replace`, `before` and `after` of
+	 * the formulas of the entity name, by that name. An entity names one here
+	 * when the use case needs the repository of the entity itself.
+	 *
+	 * @experimental
+	 */
+	readonly useCases?: Readonly<
+		Record<string, AnyUseCaseClass | FormulaHookFunction | FormulaReplacing>
+	>;
 }

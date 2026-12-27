@@ -44,7 +44,15 @@
 - A use case that a formula makes with the plugin of a standard operation is named after its part, `TopPost` for `top` made by `"list"`, so a resource can serve both. Give it `options.name` to keep another name (#654).
 - **Versions of a formula,** experimental (#689). `afora.lock.json` records what each applied formula gave, `afora check` refuses another version until it is accepted, and `afora upgrade-formula` shows what it changes, access that widens first, and accepts it. A formula the lock does not have is only a warning. A formula says what became of its keys with `drops` and `upgrade`, besides `renamedFrom` and `fill`, so stored rows stay readable, and `formulaContract` refuses a breaking change in a minor, given the data of the last release in `previous`. The version of a standard formula is its own. See [Versions](docs/formulas.md#versions).
 - **`afora remove <formula> --from <Entity>`** takes a formula out, experimental (#689). Its use cases and routes go; its keys and their data stay, unless `--drop-keys`. It says first what lets more through without the formula. In a database with columns, those of the keys that went are dropped by a migration of yours, which the command asks for.
+- **A part of a formula can be replaced, or have code around it,** experimental (#690). `{ use: ctx.publishable, replace: { publish: MyPublish } }` serves your use case in the place of the one of the formula, and `before` and `after` run a function or a use case around it, in its transaction. A replacement declares what the part does, or each difference is said in the entry; one with a wider access is marked in `describe()`, `afora explain` and `afora_project`. In `afora.json` too, for standard formulas and those of a package. See [Replacing a part](docs/formulas.md#replacing-a-part).
+- `keeps` of `formulaOf` also takes the reason of each part, `{ login: "..." }`: such a part cannot be replaced. `authenticatable` protects `register`, `login`, `refresh` and `changePassword`, which can still be left out (#690).
 - `accessChangesOf(before, after)`, experimental: whether an access lets more callers through than another, as `afora diff` and `afora upgrade-formula` tell it. What it cannot compare is `unknown`, never nothing (#689).
+
+### A store
+
+- **`@afora/store`, a new package, is a store as formulas,** experimental (#656). `sellable` and `stocked` for a product, `cart` for its cart and `orderable` for its order, paid through `@afora/payments`. Buyers of the last unit at once get one order and 409s, a total is computed on the server and never read from a request, and a webhook sent twice marks an order paid once. See [A store](docs/store.md).
+- **`examples/store` is a store with no use case written by hand,** driven over HTTP from an anonymous cart to a refund (#656).
+- `formulaContract` serves a formula whose use cases hold a row with `lock: true`, in a command with a transaction. It refused them (#656).
 
 ### Queues
 

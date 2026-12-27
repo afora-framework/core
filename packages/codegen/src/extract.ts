@@ -22,6 +22,7 @@ import { chainedWith } from "./chained-with";
 import { isEmailLink } from "./email-link";
 import { describedEncryption } from "./encrypted";
 import { describedPayload } from "./event-payload";
+import { codeAroundOf } from "./formula-around";
 import { installFormulas } from "./formula-packages";
 import { accessInSpec, describedFormulas, ownFormulaOf } from "./formulas";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
@@ -615,7 +616,7 @@ function describedOperations(
 	const given = resourceOperationsOf(command, description);
 	const resources = Object.fromEntries(
 		Object.entries(command.resources ?? {}).map(([repository, resource]) => {
-			const { access, ...rest } = resource;
+			const { access, replaces: _, ...rest } = resource;
 			const own = accessInSpec(
 				repositories[repository as keyof typeof repositories]?.entity,
 				access,
@@ -803,6 +804,13 @@ export function extractSpec(
 		if (other === undefined) continue;
 		throw new ExtractionError(
 			`"${name}" has the formula "${other.name}", which is not ${other.namedAsStd ? "the one of that name in" : "one of"} @afora/core${other.namedAsStd ? "" : ", nor what a package of the project tells of the one it has of that name"}: a spec cannot name it, so it is not portable. Declare what it gives by hand, or keep this entity in TypeScript.`,
+		);
+	}
+	for (const [name] of own(description.entities)) {
+		const code = codeAroundOf(app.entities[name]);
+		if (code === undefined) continue;
+		throw new ExtractionError(
+			`"${name}" has code in "${code.key}" of "${code.part}" of the formula "${code.formula}", which a spec cannot say. Name it in the entity as a spec does, "./file.ts#exportName" from the output directory, and give it to resourceOf by that name in useCases; one with another route, input, response or context stays in TypeScript.`,
 		);
 	}
 	const entities = entries(description.entities, (value, name) => ({

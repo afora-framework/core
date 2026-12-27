@@ -10,6 +10,7 @@ import {
 	type AnyFormula,
 	checkRepositoryRequirements,
 	FormulaConflict,
+	type FormulaDescriptor,
 	type FormulaEntry,
 	type FormulaKeyKind,
 	type FormulaOrigin,
@@ -32,6 +33,18 @@ import {
 	withFormulaIndexes,
 } from "@afora/core/experimental";
 import { recordPlugin } from "./catalog";
+import {
+	AROUND_KEYS,
+	aroundInEntry,
+	aroundInSpec,
+	aroundLines,
+	aroundNamesOf,
+	aroundRefusal,
+	canonicalAround,
+	type ServedAround,
+	servedAround,
+	unsaidGuardsOf,
+} from "./formula-around";
 import { textOf } from "./formula-data";
 import { installedFormulas, keepFormulasOf } from "./formula-installed";
 import { useCaseNamesOf } from "./graph";
@@ -60,7 +73,7 @@ type ResourceAction = (typeof RESOURCE_ACTIONS)[number];
 const RESOURCE_KEYS = ["path", "actions", "access", "names"];
 
 /** The keys of an entry that are not options of its formula. */
-const ENTRY_KEYS = ["use", "without"];
+const ENTRY_KEYS = ["use", "without", ...AROUND_KEYS];
 
 /** The options of a standard use case that a spec writes beside `options`. */
 const BESIDE_OPTIONS = [
@@ -120,6 +133,8 @@ export interface ServedOperation {
 	readonly repository: string;
 	/** The formulas that give it, or that add options to it. */
 	readonly origins: readonly FormulaOrigin[];
+	/** What takes its place, or runs around it. */
+	readonly around?: ServedAround;
 }
 
 /** A use case of a formula that a resource serves with nothing said of who may call it. */
@@ -245,7 +260,17 @@ function entryOf(
 		known.length === 0
 			? formula
 			: (make as (options: Json) => AnyFormula)(options);
-	return without === undefined ? use : { use, without: without as string[] };
+	const around = aroundInEntry(given, path, (at, message) =>
+		refuse(at, "invalid_formula", message),
+	);
+	if (around === undefined) return undefined;
+	return without === undefined && Object.keys(around).length === 0
+		? use
+		: ({
+				use,
+				...(without === undefined ? {} : { without }),
+				...around,
+			} as FormulaEntry);
 }
 
 /** `value` with its first letter in capitals. */
@@ -734,6 +759,7 @@ class Expander {
 				continue;
 			}
 			try {
+				if (plan) this.around(plan, repository, resource, at);
 				this.serve(name, repository, resource, plan, at, operations);
 			} catch (error) {
 				this.expansion.unserved.add(repository);
@@ -851,6 +877,62 @@ class Expander {
 		};
 	}
 
+	/** Refuses what is around the use cases of `plan` that a spec can tell to be wrong. */
+	private around(
+		plan: FormulaPlan,
+		repository: string,
+		{ entity, ...resource }: NonNullable<ReturnType<Expander["resourceOf"]>>,
+		path: Path,
+	): void {
+		const names = aroundNamesOf(plan);
+		if (names.length === 0) return;
+		const decl = this.scope.decls.get(entity) as Decl;
+		const at = decl.via === undefined ? ["entities", entity, "formulas"] : path;
+		const refuse = (code: string, message: string, name?: string): void => {
+			this.expansion.issues.push(
+				issue(
+					at,
+					code,
+					message,
+					name === undefined
+						? undefined
+						: {
+								name,
+								among: ownOf(this.scope, "useCase").map((each) => each.name),
+							},
+				),
+			);
+		};
+		const imported = names.find((name) => name.includes("#"));
+		if (decl.via !== undefined && imported !== undefined) {
+			refuse(
+				"invalid_formula",
+				`"${entity}" of "${decl.via}" has "${imported}" around a use case, a file beside the code of that spec: serve the entity by a command there.`,
+			);
+			return;
+		}
+		for (const name of names) {
+			if (name.includes("#")) continue;
+			const kind = this.scope.decls.get(name)?.kind;
+			if (kind === "useCase") continue;
+			refuse(
+				kind === undefined ? "unknown_use_case" : "wrong_kind",
+				`"${name}", which runs around a use case of a formula of "${entity}", ${kind === undefined ? "is not a declared use case" : `is not a use case, but declared as: ${kind}`}.`,
+				name,
+			);
+			return;
+		}
+		const refusal = aroundRefusal(
+			plan,
+			this.builder.declaration(entity) as AnyRecordClass,
+			resource,
+			(this.scope.decls.get(repository) as Decl).spec,
+			this.scope,
+			this.builder,
+		);
+		if (refusal !== undefined) refuse("invalid_formula", refusal);
+	}
+
 	private serve(
 		command: string,
 		repository: string,
@@ -889,17 +971,31 @@ class Expander {
 					access: placed.accessOf(action),
 					origin: added?.origins[0],
 					origins: added?.origins ?? [],
+					around: undefined as ServedAround | undefined,
 				};
 			}),
-			...placed.useCases.map(({ name, plugin, options, ...place }) => ({
-				operation: name,
-				generic: typeof plugin === "string" ? plugin : plugin.name,
-				options,
-				route: place.route,
-				access: place.access,
-				origin: place.origin as FormulaOrigin | undefined,
-				origins: [place.origin],
-			})),
+			...placed.useCases.map((place) => {
+				const { name, plugin, options, origin } = place;
+				const unsaid = unsaidGuardsOf(place);
+				if (unsaid.length > 0) {
+					throw new InvalidFormula({
+						source: repository,
+						details: {
+							reason: `"${name}" of the formula "${origin.formula}" is replaced by code, and formulas add ${Object.keys(place.guards).join(", ")} to it, which nothing says that the code keeps: see that it does, and say so with "differs": ${JSON.stringify(unsaid)}`,
+						},
+					});
+				}
+				return {
+					operation: name,
+					generic: typeof plugin === "string" ? plugin : plugin.name,
+					options,
+					route: place.route,
+					access: place.around?.replace?.access ?? place.access,
+					origin: origin as FormulaOrigin | undefined,
+					origins: [origin],
+					around: servedAround(place),
+				};
+			}),
 		];
 		const operationOf = operationNamesOf(
 			resource.names,
@@ -978,6 +1074,7 @@ class Expander {
 				useCase: name as string,
 				repository,
 				origins: useCase.origins,
+				...(useCase.around === undefined ? {} : { around: useCase.around }),
 			});
 			if (origin !== undefined) this.route(command, operation, route, path);
 		}
@@ -1208,17 +1305,26 @@ export function canonicalFormulas(value: unknown): { formulas?: unknown } {
 	return {
 		formulas: value.map((entry) => {
 			if (!isObject(entry)) return entry;
-			const { use, without: left, ...options } = entry;
+			const { use, without: left, ...rest } = entry;
+			const around = canonicalAround(rest);
+			const options = Object.fromEntries(
+				Object.entries(rest).filter(
+					([key]) => !(AROUND_KEYS as readonly string[]).includes(key),
+				),
+			);
 			const names = Array.isArray(left) ? [...new Set(left)].sort() : [];
 			const given = Object.entries(options).sort(([a], [b]) =>
 				a < b ? -1 : 1,
 			);
-			return names.length === 0 && given.length === 0
+			return names.length === 0 &&
+				given.length === 0 &&
+				Object.keys(around).length === 0
 				? use
 				: {
 						use,
 						...Object.fromEntries(given),
 						...(names.length > 0 ? { without: names } : {}),
+						...around,
 					};
 		}),
 	};
@@ -1412,18 +1518,20 @@ export function ownFormulaOf(
 /** What `describe()` says of the formulas of an entity, as a spec lists them. */
 export const describedFormulas = (
 	described:
-		| readonly {
-				readonly name: string;
-				readonly options?: Readonly<Record<string, unknown>>;
-				readonly without?: readonly string[];
-		  }[]
+		| readonly Pick<
+				FormulaDescriptor,
+				"name" | "options" | "without" | (typeof AROUND_KEYS)[number]
+		  >[]
 		| undefined,
 ): { formulas?: unknown } =>
 	canonicalFormulas(
-		described?.map(({ name, options, without: left }) => ({
-			use: name,
-			...structuredClone(options),
-			...(left === undefined ? {} : { without: [...left] }),
+		described?.map((descriptor) => ({
+			use: descriptor.name,
+			...structuredClone(descriptor.options),
+			...(descriptor.without === undefined
+				? {}
+				: { without: [...descriptor.without] }),
+			...aroundInSpec(descriptor),
 		})),
 	);
 
@@ -1476,4 +1584,33 @@ export function formulaWarningsOf(
 		},
 	);
 	return [...unchecked, ...unserved];
+}
+
+/** What takes the place of a use case of a formula, or runs around it, for each operation of `spec`, complete, that has it. @experimental */
+export function aroundUseCases(spec: object): readonly {
+	readonly command: string;
+	readonly operation: string;
+	/** The name of the use case, which another command may have too. */
+	readonly useCase: string;
+	/** What it is, a line for each: `"replaced by ./publish.ts#MyPublish"`. */
+	readonly lines: readonly string[];
+	/** What lets more through there than the use case of the formula, or may. */
+	readonly wider: readonly string[];
+	readonly replaced: boolean;
+}[] {
+	return (expansionOf(spec)?.served ?? []).flatMap(
+		({ command, operation, useCase, around }) =>
+			around === undefined
+				? []
+				: [
+						{
+							command,
+							operation,
+							useCase,
+							lines: aroundLines(around),
+							wider: around.replace?.wider ?? [],
+							replaced: around.replace !== undefined,
+						},
+					],
+	);
 }

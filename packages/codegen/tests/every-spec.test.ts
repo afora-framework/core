@@ -21,17 +21,19 @@ import { makeProject, removeProject } from "./project";
 /**
  * Every afora.json under version control: the examples, the templates, the
  * conformance suite, the benchmark and the runs of the agent-built
- * evaluation. None has a formula.
+ * evaluation. None has a formula: the example of a store, which has nothing
+ * else, is in `roundtrip/store.test.ts`.
  */
 const root = join(import.meta.dir, "../../..");
 /** A run of an old beta the validator refuses now: `count` with a field for an option. */
 const REFUSED =
 	"examples/agent-built/runs/2026-12-15T18-49-58-claude-sonnet-5-5-b2-memory-10/afora.json";
+const STORE = "examples/store/afora.json";
 const PATHS = Bun.spawnSync(["git", "ls-files", "*afora.json"], { cwd: root })
 	.stdout.toString()
 	.trim()
 	.split("\n")
-	.filter((path) => path !== REFUSED);
+	.filter((path) => path !== REFUSED && path !== STORE);
 
 const catalogs = Bun.spawnSync(["git", "ls-files", "packages/*/package.json"], {
 	cwd: root,

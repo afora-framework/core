@@ -25,6 +25,7 @@ import {
 	type RunOptions,
 	recordVerifier,
 	refuseIdempotent,
+	secretAnswer,
 	signedInOf,
 	tokensOf,
 } from "./auth";
@@ -170,7 +171,10 @@ function ofCaller(
 			})),
 			[...(password ? ["currentPassword"] : []), "code"],
 		),
-		response: fields(() => response),
+		response: secretAnswer(
+			fields(() => response),
+			"done",
+		),
 		dependencies: {
 			repository: target.repository,
 			factors,

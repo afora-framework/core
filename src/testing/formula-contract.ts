@@ -427,9 +427,11 @@ function formulaCases(
 			const silent = names.filter(
 				(each) => useCases[each]?.access === undefined,
 			);
-			let served: Readonly<Record<string, AnyUseCaseClass>>;
-			try {
-				served = commandOf({
+			const serve = (
+				transaction: boolean,
+			): Readonly<Record<string, AnyUseCaseClass>> =>
+				commandOf({
+					transaction,
 					name: "Contract",
 					useCases: resourceOf(repository, {
 						path: PATH,
@@ -443,10 +445,18 @@ function formulaCases(
 								}),
 					} as never),
 				} as never).useCases as never;
-			} catch (error) {
-				return fail(
-					`resourceOf does not serve it (${describeError(error)}); give its case the repository it needs.`,
-				);
+			let served: ReturnType<typeof serve>;
+			try {
+				served = serve(false);
+			} catch {
+				// A use case that holds a row is only served in a transaction.
+				try {
+					served = serve(true);
+				} catch (error) {
+					return fail(
+						`resourceOf does not serve it (${describeError(error)}); give its case the repository it needs.`,
+					);
+				}
 			}
 			const nameWith = (operation: string): string =>
 				`${operation.charAt(0).toUpperCase()}${operation.slice(1)}${recordNameOf(entity as AnyEntityClass)}`;

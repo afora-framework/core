@@ -91,7 +91,8 @@ const BUDGET = {
 		// Raised from 25_000 with `names` of a resource (#652).
 		// Raised with the three use cases of a password reset and the plugin of their links (#666).
 		// Raised with the four use cases, the plugin and the card of a verified email (#667).
-		"afora://spec/schema": 25270,
+		// Raised with `replace`, `before` and `after` of a formula (#690).
+		"afora://spec/schema": 25_740,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
