@@ -830,6 +830,29 @@ const EntityExpires = Type.Union(
 	},
 );
 
+const FormulaHooks = (when: string, note: string) =>
+	Type.Record(
+		Type.String(),
+		Type.Union([
+			Type.String({ pattern: NAME }),
+			Type.Object(
+				{
+					use: Type.Optional(Type.String({ pattern: NAME })),
+					import: Type.Optional(Type.String({ pattern: IMPORT })),
+					sensitive: Type.Optional(
+						Type.Record(Type.String(), Type.String(), {
+							description: "Sensitive key it is given -> why.",
+						}),
+					),
+				},
+				{ additionalProperties: false },
+			),
+		]),
+		{
+			description: `Use case of the formula -> what runs ${when} it (${note}): a declared use case, or an imported function.`,
+		},
+	);
+
 const FormulaEntry = Type.Union([
 	Type.String({ minLength: 1 }),
 	Type.Object(
@@ -837,6 +860,37 @@ const FormulaEntry = Type.Union([
 			use: Type.String({ minLength: 1 }),
 			without: Type.Optional(
 				StringList("The parts of the formula to leave out."),
+			),
+			replace: Type.Optional(
+				Type.Record(
+					Type.String(),
+					Type.Object(
+						{
+							import: Type.String({ pattern: IMPORT }),
+							access: Type.Optional(
+								Type.Unsafe<object>({
+									type: "object",
+									description:
+										"Who may call it, when not who may call the part.",
+								}),
+							),
+							differs: Type.Optional(
+								StringList(
+									"errors, idempotent, limits, owner, scope or options.",
+								),
+							),
+						},
+						{ additionalProperties: false },
+					),
+					{
+						description:
+							'Use case of the formula -> the class in its place: { "publish": { "import": "./publish.ts#MyPublish" } }.',
+					},
+				),
+			),
+			before: Type.Optional(FormulaHooks("before", "a throw stops it")),
+			after: Type.Optional(
+				FormulaHooks("after", "in its transaction, a throw undoes it"),
 			),
 		},
 		{

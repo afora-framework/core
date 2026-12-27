@@ -11,6 +11,7 @@ import {
 } from "./catalog";
 import { type CheckedSpec, checkSpec } from "./check";
 import { type ApiChange, diffApi } from "./diff";
+import { aroundAttention, aroundLines } from "./formula-around";
 import { visible } from "./formula-data";
 import {
 	entityOfRepository,
@@ -125,7 +126,10 @@ function partText(
 			case "useCase":
 				return part.unserved
 					? "no command of this spec serves it"
-					: `${route ?? "no route"}, ${accessText(access)}`;
+					: [
+							`${route ?? "no route"}, ${accessText(access)}`,
+							...aroundLines(part.around),
+						].join("; ");
 			case "operation":
 				return `${route === undefined ? "" : `${route}, `}now with ${optionText(value ?? {}) || "its access"}; ${accessText(access)}`;
 			case "key":
@@ -275,7 +279,7 @@ export function previewFormulas(
 				Object.keys(plan.plugins).flatMap(requiredPluginKeys),
 			);
 			const attention: string[] = [];
-			for (const { kind, name, route, access, unserved } of own) {
+			for (const { kind, name, route, access, unserved, around } of own) {
 				if (kind !== "useCase" && kind !== "operation") continue;
 				const at = `${route ?? "a call"} (${name})`;
 				if (unserved) {
@@ -285,6 +289,7 @@ export function previewFormulas(
 					continue;
 				}
 				if (kind === "useCase") told.add(name);
+				attention.push(...aroundAttention(at, around));
 				if (needing.has(name)) {
 					attention.push(
 						`NEEDS AN ACCESS: ${at}. Say who may call it: nothing is written until then.`,
@@ -296,7 +301,9 @@ export function previewFormulas(
 				}
 			}
 			const rank = (line: string) =>
-				["OPEN", "NEEDS", "NOT"].findIndex((word) => line.startsWith(word));
+				["WIDER", "OPEN", "NEEDS", "REPLACED", "SENSITIVE", "NOT"].findIndex(
+					(word) => line.startsWith(word),
+				);
 			formulas.push({
 				entity,
 				formula,
@@ -505,7 +512,13 @@ export function explainEntity(
 								: `written in ${useCase.via}`,
 					...added,
 				].join("; "),
-				detail: `${routeText(useCase.spec.route) ?? "no route"}, ${accessText(useCase.spec.access)}`,
+				detail: [
+					`${routeText(useCase.spec.route) ?? "no route"}, ${accessText(useCase.spec.access)}`,
+					...aroundLines(made?.around),
+					...(made?.around?.replace?.wider ?? []).map(
+						(wider) => `wider than the part: ${wider}`,
+					),
+				].join("; "),
 			});
 		}
 	}

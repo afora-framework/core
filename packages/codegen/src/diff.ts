@@ -9,6 +9,7 @@ import { accessChangesOf } from "@afora/core/experimental";
 import { completeSpec } from "./complete";
 import { pipeIsCode, selectedBy } from "./derive";
 import { encryptedKeysOf } from "./encrypted";
+import { entryAround } from "./formula-around";
 import { givenPartsOf } from "./formula-parts";
 import { expansionOf, resourcesRead } from "./formulas";
 import { fieldsOfDecl, flagOf } from "./graph";
@@ -1441,7 +1442,21 @@ function compareFormulas(
 			if (!next.has(name)) {
 				report("unknown", "removed", "declaration", name_, "formula removed");
 			} else if (!same(entry, next.get(name))) {
-				report("unknown", "changed", "declaration", name_, "formula changed");
+				const were = entryAround(entry);
+				const are = entryAround(next.get(name));
+				const more = [
+					...are.filter((line) => !were.includes(line)),
+					...were
+						.filter((line) => !are.includes(line))
+						.map((line) => `no longer ${line}`),
+				];
+				report(
+					"unknown",
+					"changed",
+					"declaration",
+					name_,
+					`formula changed${more.length === 0 ? "" : `: ${more.join(", ")}`}`,
+				);
 			}
 		}
 	}

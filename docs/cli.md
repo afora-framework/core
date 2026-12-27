@@ -350,6 +350,7 @@ Experimental. Writes what a formula gives an entity as declarations of `afora.js
 
 - **Arguments.** `<formula> --from <Entity>`, and the spec (`afora.json` by default).
 - **`--only`.** One use case, or one standard operation, of the formula. The rest of it stays, with that part in `without`.
+- **Code around a part.** A part with something in `replace`, `before` or `after` is not written out: the command says what to take out first. See [Replacing a part](formulas.md#replacing-a-part).
 - **It goes one way.** What is written is yours, and a newer version of the formula no longer changes it. The command says so before it writes. Stored data is not touched.
 - **Specs that extend this one.** Before it asks, and with `--dry` and `--yes` too, it names what they no longer get in resources of their own. It reads each `afora.json` under the repository (else the workspace, else the current directory when the spec is in it, else the directory of the spec) that extends this one, at any depth, and writes nothing when one would not stay the same. A file that is a link is read where it points; a linked directory, `node_modules`, `dist`, `build`, `coverage` and directories that start with a dot are not read. A spec with a `.git` of its own, as in a submodule, is a repository by itself, so nothing above it is read. One it could not compare is only named, and for an application in TypeScript none is read.
 - **`--dry` and `--yes`.** As in `afora add`.
@@ -367,6 +368,7 @@ Experimental. Shows what the installed version of a formula changes in the appli
 
 - **Arguments.** `<formula>`, and the spec (`afora.json` by default).
 - **What it shows.** First what lets more through (`WEAKER`, `UNKNOWN`), as [`afora diff`](#afora-diff) tells it, and the rows that would not be read (`ROWS`). Then the keys, the indexes and what else changes in the formula, and the rest of the API.
+- **Code around a part.** `AROUND` names each [replacement or hook](formulas.md#replacing-a-part) of the application, to compare with the new version.
 - **What it writes.** Only the entry of that formula in the lock. `afora generate` writes the code. A formula with no entry is recorded as it is.
 - **`--lock`.** Another lock file; by default the one beside the spec, and in the current directory for an application in TypeScript.
 - **`--dry` and `--yes`.** As in `afora add`. A spec that is not valid with the new version is not accepted, and its issues are printed.
@@ -395,7 +397,7 @@ bunx afora remove publishable --from Post --dry
 
 ### afora explain
 
-Experimental. Lists each part of an entity, and of what serves it, with where it comes from: written here, a plugin, a resource, or a formula with its version and option.
+Experimental. Lists each part of an entity, and of what serves it, with where it comes from: written here, a plugin, a resource, or a formula with its version and option. A use case of a formula that is replaced, or has a hook, says so, with what is wider than the formula.
 
 - **Arguments.** `<Entity>`, and the spec or `<file.ts>#App`.
 - **`--format`.** `text` (the default) or `json`, `{ "entity", "parts": [{ "kind", "name", "from", "detail" }] }`.

@@ -330,7 +330,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type CollectionValue<Properties extends IBlueprintCollection, Mode extends FieldMode, Schemas = { [Key in keyof Properties]: FieldSchema<Properties[Key], Mode>; }, Values extends Record<PropertyKey, unknown> = { [Key in keyof Properties]: FieldValue<Properties[Key], Mode>; }, WithModifiers extends Record<PropertyKey, unknown> = Evaluate<Readonly<Partial<Pick<Values, ReadonlyOptionalKeys<Schemas>>>> & Readonly<Pick<Values, ReadonlyKeys<Schemas>>> & Partial<Pick<Values, OptionalKeys<Schemas>>> & Required<Pick<Values, RequiredKeys<Schemas>>>>, Result = keyof Properties extends never ? object : { [Key in keyof WithModifiers]: WithModifiers[Key]; }> = Result;",
   ],
   "(internal) CommandDescription": [
-    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
+    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; readonly replaces?: Readonly<Record<string, FormulaReplaced>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
   ],
   "(internal) CommandTransactionInfo": [
     "export interface CommandTransactionInfo extends CommandEventInfo { readonly deliveries: DeliveryWriter; }",
@@ -617,16 +617,28 @@ exports[`exports of the package and their declarations 1`] = `
     "export type FormulaContext<Formulas, Properties = unknown> = { readonly [Name in keyof Formulas]: Formulas[Name] extends { readonly options: infer Options; } ? [ keyof Options ] extends [ never ] ? Formulas[Name] : (options: FormulaOptionInput<Options, Properties>) => IFormulaUse<Extract<Formulas[Name], AnyFormula>> : never; };",
   ],
   "(internal) FormulaDescriptor": [
-    "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
+    "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly replace?: Readonly<Record<string, FormulaReplacementDescriptor>>; readonly before?: Readonly<Record<string, FormulaHookDescriptor>>; readonly after?: Readonly<Record<string, FormulaHookDescriptor>>; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
   ],
   "(internal) FormulaEntity": [
     "export type FormulaEntity = AnyEntityClass & AnyRecordClass;",
   ],
   "(internal) FormulaEntry": [
-    "export type FormulaEntry = AnyFormula | IFormulaUse | { readonly use: AnyFormula | IFormulaUse; readonly without?: readonly string[]; };",
+    "export type FormulaEntry = AnyFormula | IFormulaUse | { readonly use: AnyFormula | IFormulaUse; readonly without?: readonly string[]; readonly replace?: Readonly<Record<string, FormulaReplacement>>; readonly before?: Readonly<Record<string, FormulaHook>>; readonly after?: Readonly<Record<string, FormulaHook>>; };",
   ],
   "(internal) FormulaGives": [
     "FormulaGives: unique symbol",
+  ],
+  "(internal) FormulaHook": [
+    "export type FormulaHook = FormulaHookFunction | AnyUseCaseClass | string | { readonly use: FormulaHookFunction | AnyUseCaseClass | string; readonly sensitive?: Readonly<Record<string, string>>; };",
+  ],
+  "(internal) FormulaHookCall": [
+    "export interface FormulaHookCall { readonly input: any; readonly context: any; readonly result?: any; }",
+  ],
+  "(internal) FormulaHookDescriptor": [
+    "export interface FormulaHookDescriptor { readonly use: string; readonly code?: true; readonly sensitive?: Readonly<Record<string, string>>; }",
+  ],
+  "(internal) FormulaHookFunction": [
+    "export type FormulaHookFunction = (call: FormulaHookCall) => unknown;",
   ],
   "(internal) FormulaKeyKind": [
     "export type FormulaKeyKind = "text" | "email" | "integer" | "number" | "money" | "boolean" | "date" | "dateTime" | "object" | "list" | "record" | "entity" | "other";",
@@ -666,6 +678,18 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) FormulaRecordPlugins": [
     "export type FormulaRecordPlugins<Formulas> = { readonly [Plugin in PluginOfEntry<Formulas[keyof Formulas]> as Plugin["name"]]: Plugin; };",
+  ],
+  "(internal) FormulaReplaced": [
+    "export interface FormulaReplaced { readonly part: string; readonly differs?: readonly string[]; readonly wider?: readonly string[]; }",
+  ],
+  "(internal) FormulaReplacement": [
+    "export type FormulaReplacement = AnyUseCaseClass | FormulaReplacing | string | { readonly use: AnyUseCaseClass | FormulaReplacing | string; readonly access?: AccessDeclaration; readonly differs?: readonly string[]; };",
+  ],
+  "(internal) FormulaReplacementDescriptor": [
+    "export interface FormulaReplacementDescriptor { readonly use: string; readonly code?: true; readonly access?: AccessDeclaration; readonly differs?: readonly string[]; }",
+  ],
+  "(internal) FormulaReplacing": [
+    "export type FormulaReplacing = (part: any) => unknown;",
   ],
   "(internal) FormulaRequirements": [
     "export interface FormulaRequirements { readonly keys?: Readonly<Record<string, FormulaKeyKind>>; readonly plugins?: readonly string[]; readonly unique?: readonly string[]; readonly tenant?: true; readonly deletion?: "soft"; }",
@@ -728,7 +752,7 @@ exports[`exports of the package and their declarations 1`] = `
     "interface Hookable<Repository extends AnyRepository, Input extends IBlueprintCollection, Omitted, Values, Owner, Dependencies extends UseCaseCollection, Loaded extends boolean, Computes extends boolean = false> { readonly omit?: readonly Omitted[]; readonly computed?: Computes extends true ? readonly Omitted[] : never; readonly values?: Values; readonly owner?: Owner; readonly dependencies?: Dependencies; readonly throws?: readonly AnyExceptionClass[]; readonly before?: NoInfer<HookOptionsOf<Repository, Shape<Omitted, Values, Owner>, Input, Dependencies, Loaded, Given<Repository, Omitted>>["before"]>; readonly after?: NoInfer<HookOptionsOf<Repository, Shape<Omitted, Values, Owner>, Input, Dependencies, Loaded, Given<Repository, Omitted>>["after"]>; }",
   ],
   "(internal) IFormula": [
-    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; }",
+    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly protects?: Readonly<Record<string, string>>; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; }",
   ],
   "(internal) IFormulaCatalog": [
     "export interface IFormulaCatalog<Formulas = Readonly<Record<string, AnyFormula>>> { readonly [Kind]: "formula-catalog"; readonly formulas: Formulas; readonly list: readonly AnyFormula[]; readonly context: FormulaContext<Formulas>; readonly recordPlugins: FormulaRecordPlugins<Formulas>; readonly useCasePlugins: FormulaUseCasePlugins<Formulas>; }",
@@ -2032,7 +2056,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "job" | "service"; readonly ref: string; }",
   ],
   "(internal) UseCaseDescription": [
-    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly limits?: readonly UseCaseLimit[]; readonly live?: LiveDeclaration & { readonly derived?: true; }; readonly idempotent?: true; readonly versioned?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; readonly probe?: { readonly kind: "health" | "ready"; readonly timeoutMs?: number; }; readonly origin?: FormulaOrigin; }",
+    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly limits?: readonly UseCaseLimit[]; readonly live?: LiveDeclaration & { readonly derived?: true; }; readonly idempotent?: true; readonly versioned?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; readonly probe?: { readonly kind: "health" | "ready"; readonly timeoutMs?: number; }; readonly origin?: FormulaOrigin; readonly replaces?: FormulaReplaced; }",
   ],
   "(internal) UseCaseInstanceContext": [
     "type UseCaseInstanceContext<Context extends IBlueprintCollection | undefined> = { readonly context: Context extends IBlueprintCollection ? Readonly<BlueprintValue<Context>> : undefined; };",
@@ -3446,7 +3470,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ResourceAction = "create" | "get" | "list" | "update" | "delete";",
   ],
   "ResourceOptions": [
-    "export interface ResourceOptions<Actions extends readonly ResourceAction[] = readonly ResourceAction[], Given extends string = never> { readonly path: string; readonly actions?: Actions; readonly access?: AccessDeclaration | { readonly [Action in ResourceAction | Given]?: AccessDeclaration; }; readonly names?: ResourceNames<ResourceAction | Given>; }",
+    "export interface ResourceOptions<Actions extends readonly ResourceAction[] = readonly ResourceAction[], Given extends string = never> { readonly path: string; readonly actions?: Actions; readonly access?: AccessDeclaration | { readonly [Action in ResourceAction | Given]?: AccessDeclaration; }; readonly names?: ResourceNames<ResourceAction | Given>; readonly useCases?: Readonly<Record<string, AnyUseCaseClass | FormulaHookFunction | FormulaReplacing>>; }",
   ],
   "ResourceUseCases": [
     "export interface ResourceUseCases<Repository extends AnyRepository> { readonly create: EntityUseCase<Repository, None, CreateInput<Repository, None>>; readonly get: EntityUseCase<Repository, None, ById<Repository>>; readonly list: StepsUseCaseConstructor<{ readonly limit: OptionalProperty<typeof Integer>; readonly offset: OptionalProperty<typeof Integer>; }, { readonly items: IBlueprintList<EntityOf<Repository>>; readonly total: typeof Integer; readonly limit: typeof Integer; readonly offset: typeof Integer; }, { readonly repository: Repository; }>; readonly update: EntityUseCase<Repository, None, Expected<Repository, UpdateInput<Repository>>>; readonly delete: EntityUseCase<Repository, None, Expected<Repository, ById<Repository>>>; }",
@@ -5194,10 +5218,13 @@ exports[`adapters entry (contract) 1`] = `
     "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke";",
   ],
   "(internal) FormulaDescriptor": [
-    "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
+    "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly replace?: Readonly<Record<string, FormulaReplacementDescriptor>>; readonly before?: Readonly<Record<string, FormulaHookDescriptor>>; readonly after?: Readonly<Record<string, FormulaHookDescriptor>>; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
   ],
   "(internal) FormulaEntity": [
     "export type FormulaEntity = AnyEntityClass & AnyRecordClass;",
+  ],
+  "(internal) FormulaHookDescriptor": [
+    "export interface FormulaHookDescriptor { readonly use: string; readonly code?: true; readonly sensitive?: Readonly<Record<string, string>>; }",
   ],
   "(internal) FormulaOperation": [
     "export type FormulaOperation = "create" | "get" | "list" | "update" | "delete";",
@@ -5207,6 +5234,12 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) FormulaParts": [
     "export interface FormulaParts { readonly useCases?: Readonly<Record<string, FormulaUseCase>>; readonly operations?: { readonly [Operation in FormulaOperation | FormulaChange]?: Readonly<Record<string, unknown>>; }; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly events?: (entity: FormulaEntity) => EntityEvents; readonly jobs?: Readonly<Record<string, Omit<JobSettings, "run"> & { readonly run: string; }>>; readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>; readonly views?: Readonly<Record<string, (entity: FormulaEntity) => AnyBlueprint>>; }",
+  ],
+  "(internal) FormulaReplaced": [
+    "export interface FormulaReplaced { readonly part: string; readonly differs?: readonly string[]; readonly wider?: readonly string[]; }",
+  ],
+  "(internal) FormulaReplacementDescriptor": [
+    "export interface FormulaReplacementDescriptor { readonly use: string; readonly code?: true; readonly access?: AccessDeclaration; readonly differs?: readonly string[]; }",
   ],
   "(internal) FormulaUseCase": [
     "export interface FormulaUseCase { readonly plugin: AnyUseCasePlugin | string; readonly options?: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access?: AccessDeclaration; }",
@@ -5847,7 +5880,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type Authenticator = (request: AuthRequest) => Principal | null | Promise<Principal | null>;",
   ],
   "CommandDescription": [
-    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
+    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; readonly replaces?: Readonly<Record<string, FormulaReplaced>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
   ],
   "CompileRoutesSettings": [
     "export interface CompileRoutesSettings { readonly source: string; readonly authenticator?: Authenticator; readonly repositories?: Readonly<Record<string, unknown>>; readonly document?: (document: unknown) => unknown; readonly bytes?: boolean; readonly streams?: boolean; readonly bindings?: (request: HttpRequest) => Readonly<Record<string, unknown>> | undefined; }",
@@ -6111,7 +6144,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "job" | "service"; readonly ref: string; }",
   ],
   "UseCaseDescription": [
-    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly limits?: readonly UseCaseLimit[]; readonly live?: LiveDeclaration & { readonly derived?: true; }; readonly idempotent?: true; readonly versioned?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; readonly probe?: { readonly kind: "health" | "ready"; readonly timeoutMs?: number; }; readonly origin?: FormulaOrigin; }",
+    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly limits?: readonly UseCaseLimit[]; readonly live?: LiveDeclaration & { readonly derived?: true; }; readonly idempotent?: true; readonly versioned?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; readonly probe?: { readonly kind: "health" | "ready"; readonly timeoutMs?: number; }; readonly origin?: FormulaOrigin; readonly replaces?: FormulaReplaced; }",
   ],
   "ViewDescription": [
     "export interface ViewDescription { readonly of: string; readonly include?: Readonly<Record<string, string | { readonly count: true; }>>; readonly fields: Readonly<Record<string, string | { readonly view: string; readonly of: string; } | { readonly run: string; readonly args?: readonly unknown[]; readonly params?: FieldsDescription; readonly returns: FieldDescription; }>>; }",
@@ -7741,22 +7774,37 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface EventStreamFrame { readonly id?: string; readonly event?: string; readonly data?: string; readonly retry?: number; }",
   ],
   "FormulaCatalogEntry": [
-    "export interface FormulaCatalogEntry { readonly name: string; readonly module?: string; readonly export: string; readonly version: string; readonly description?: string; readonly options?: Readonly<Record<string, FormulaOptionData>>; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly keeps?: readonly string[]; readonly drops?: readonly string[]; readonly upgrade?: true; readonly recordPlugins?: readonly (string | FormulaRecordPluginData)[]; readonly requiredPlugins?: readonly FormulaRecordPluginData[]; readonly useCasePlugins?: readonly FormulaUseCasePluginData[]; readonly gives?: FormulaPartsData; }",
+    "export interface FormulaCatalogEntry { readonly name: string; readonly module?: string; readonly export: string; readonly version: string; readonly description?: string; readonly options?: Readonly<Record<string, FormulaOptionData>>; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly keeps?: FormulaKeeps; readonly drops?: readonly string[]; readonly upgrade?: true; readonly recordPlugins?: readonly (string | FormulaRecordPluginData)[]; readonly requiredPlugins?: readonly FormulaRecordPluginData[]; readonly useCasePlugins?: readonly FormulaUseCasePluginData[]; readonly gives?: FormulaPartsData; }",
   ],
   "FormulaConflict": [
     "FormulaConflict: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly part: string; readonly name: string; readonly owner: string; }>",
   ],
   "FormulaDescriptor": [
-    "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
+    "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly replace?: Readonly<Record<string, FormulaReplacementDescriptor>>; readonly before?: Readonly<Record<string, FormulaHookDescriptor>>; readonly after?: Readonly<Record<string, FormulaHookDescriptor>>; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
   ],
   "FormulaEntity": [
     "export type FormulaEntity = AnyEntityClass & AnyRecordClass;",
   ],
   "FormulaEntry": [
-    "export type FormulaEntry = AnyFormula | IFormulaUse | { readonly use: AnyFormula | IFormulaUse; readonly without?: readonly string[]; };",
+    "export type FormulaEntry = AnyFormula | IFormulaUse | { readonly use: AnyFormula | IFormulaUse; readonly without?: readonly string[]; readonly replace?: Readonly<Record<string, FormulaReplacement>>; readonly before?: Readonly<Record<string, FormulaHook>>; readonly after?: Readonly<Record<string, FormulaHook>>; };",
   ],
   "FormulaFieldData": [
     "export type FormulaFieldData = string | Readonly<Record<string, unknown>>;",
+  ],
+  "FormulaHook": [
+    "export type FormulaHook = FormulaHookFunction | AnyUseCaseClass | string | { readonly use: FormulaHookFunction | AnyUseCaseClass | string; readonly sensitive?: Readonly<Record<string, string>>; };",
+  ],
+  "FormulaHookCall": [
+    "export interface FormulaHookCall { readonly input: any; readonly context: any; readonly result?: any; }",
+  ],
+  "FormulaHookDescriptor": [
+    "export interface FormulaHookDescriptor { readonly use: string; readonly code?: true; readonly sensitive?: Readonly<Record<string, string>>; }",
+  ],
+  "FormulaHookFunction": [
+    "export type FormulaHookFunction = (call: FormulaHookCall) => unknown;",
+  ],
+  "FormulaKeeps": [
+    "export type FormulaKeeps = readonly string[] | Readonly<Record<string, string | { readonly reason: string; readonly omittable?: boolean; }>>;",
   ],
   "FormulaKeyKind": [
     "export type FormulaKeyKind = "text" | "email" | "integer" | "number" | "money" | "boolean" | "date" | "dateTime" | "object" | "list" | "record" | "entity" | "other";",
@@ -7783,7 +7831,10 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface FormulaOrigin { readonly formula: string; readonly version: string; readonly option?: string; }",
   ],
   "FormulaPart": [
-    "export type FormulaPart = { readonly [PartKind in keyof FormulaPartValues]: { readonly kind: PartKind; readonly name: string; readonly origin: FormulaOrigin; readonly kept: boolean; readonly value: FormulaPartValues[PartKind]; }; }[keyof FormulaPartValues];",
+    "export type FormulaPart = { readonly [PartKind in keyof FormulaPartValues]: { readonly kind: PartKind; readonly name: string; readonly origin: FormulaOrigin; readonly kept: boolean; readonly value: FormulaPartValues[PartKind]; readonly around?: FormulaPartAround; }; }[keyof FormulaPartValues];",
+  ],
+  "FormulaPartAround": [
+    "export interface FormulaPartAround { readonly replace?: { readonly use: AnyUseCaseClass | FormulaReplacing | string; readonly access?: AccessDeclaration; readonly differs: readonly string[]; }; readonly before?: { readonly use: AnyUseCaseClass | FormulaHookFunction | string; readonly sensitive: Readonly<Record<string, string>>; }; readonly after?: { readonly use: AnyUseCaseClass | FormulaHookFunction | string; readonly sensitive: Readonly<Record<string, string>>; }; }",
   ],
   "FormulaPartValues": [
     "export interface FormulaPartValues { readonly useCase: FormulaUseCase; readonly operation: Readonly<Record<string, unknown>>; readonly index: RepositoryIndex; readonly events: NonNullable<FormulaParts["events"]>; readonly job: Omit<JobSettings, "run"> & { readonly run: string; }; readonly subscription: SubscriptionSettings; readonly view: (entity: FormulaEntity, skip?: (key: string) => void) => AnyBlueprint; }",
@@ -7803,6 +7854,18 @@ exports[`experimental entry (not contract) 1`] = `
   "FormulaRecordPluginData": [
     "export interface FormulaRecordPluginData { readonly name: string; readonly version: string; readonly description?: string; readonly fields: Readonly<Record<string, FormulaFieldData>>; readonly sensitive?: readonly string[]; readonly unique?: readonly string[]; readonly change?: readonly string[]; readonly derive?: Readonly<Record<string, string | true>>; readonly members?: readonly string[]; readonly requires?: readonly string[]; }",
   ],
+  "FormulaReplaced": [
+    "export interface FormulaReplaced { readonly part: string; readonly differs?: readonly string[]; readonly wider?: readonly string[]; }",
+  ],
+  "FormulaReplacement": [
+    "export type FormulaReplacement = AnyUseCaseClass | FormulaReplacing | string | { readonly use: AnyUseCaseClass | FormulaReplacing | string; readonly access?: AccessDeclaration; readonly differs?: readonly string[]; };",
+  ],
+  "FormulaReplacementDescriptor": [
+    "export interface FormulaReplacementDescriptor { readonly use: string; readonly code?: true; readonly access?: AccessDeclaration; readonly differs?: readonly string[]; }",
+  ],
+  "FormulaReplacing": [
+    "export type FormulaReplacing = (part: any) => unknown;",
+  ],
   "FormulaRequirement": [
     "export type FormulaRequirement = { readonly kind: "key"; readonly name: string; readonly takes: FormulaKeyKind; readonly found?: FormulaKeyKind; } | { readonly kind: "plugin" | "unique"; readonly name: string; } | { readonly kind: "tenant" | "deletion"; };",
   ],
@@ -7816,7 +7879,7 @@ exports[`experimental entry (not contract) 1`] = `
     "FormulaSensitiveKey: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly key: string; readonly where: string; }>",
   ],
   "FormulaSettings": [
-    "export interface FormulaSettings<Plugins extends readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs, Given extends FormulaParts> extends FormulaParts { readonly version?: string; readonly description?: string; readonly plugins?: Plugins; readonly options?: Options; readonly keeps?: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; readonly give?: (model: FormulaModel, options: FormulaOptionValues<Options>) => Given; }",
+    "export interface FormulaSettings<Plugins extends readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs, Given extends FormulaParts> extends FormulaParts { readonly version?: string; readonly description?: string; readonly plugins?: Plugins; readonly options?: Options; readonly keeps?: FormulaKeeps; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; readonly give?: (model: FormulaModel, options: FormulaOptionValues<Options>) => Given; }",
   ],
   "FormulaUpgrade": [
     "export type FormulaUpgrade = (row: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;",
@@ -7837,7 +7900,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type FormulasByName<Formulas extends readonly AnyFormula[]> = { readonly [Formula in Formulas[number] as Formula["name"]]: Formula; };",
   ],
   "IFormula": [
-    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; }",
+    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly protects?: Readonly<Record<string, string>>; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; }",
   ],
   "IFormulaCatalog": [
     "export interface IFormulaCatalog<Formulas = Readonly<Record<string, AnyFormula>>> { readonly [Kind]: "formula-catalog"; readonly formulas: Formulas; readonly list: readonly AnyFormula[]; readonly context: FormulaContext<Formulas>; readonly recordPlugins: FormulaRecordPlugins<Formulas>; readonly useCasePlugins: FormulaUseCasePlugins<Formulas>; }",
@@ -7957,7 +8020,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface PlacedOperation { readonly options: Readonly<Record<string, unknown>>; readonly origins: readonly FormulaOrigin[]; }",
   ],
   "PlacedUseCase": [
-    "export interface PlacedUseCase { readonly name: string; readonly plugin: FormulaUseCase["plugin"]; readonly options: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access: AccessDeclaration; readonly origin: FormulaOrigin; }",
+    "export interface PlacedUseCase { readonly name: string; readonly plugin: FormulaUseCase["plugin"]; readonly options: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access: AccessDeclaration; readonly origin: FormulaOrigin; readonly around?: FormulaPartAround; readonly guards: Readonly<Record<string, unknown>>; }",
   ],
   "PublishedDelivery": [
     "export interface PublishedDelivery { readonly id: string; readonly attempt: number; }",
@@ -9293,7 +9356,7 @@ exports[`testing entry (contract) 1`] = `
     "type CollectionValue<Properties extends IBlueprintCollection, Mode extends FieldMode, Schemas = { [Key in keyof Properties]: FieldSchema<Properties[Key], Mode>; }, Values extends Record<PropertyKey, unknown> = { [Key in keyof Properties]: FieldValue<Properties[Key], Mode>; }, WithModifiers extends Record<PropertyKey, unknown> = Evaluate<Readonly<Partial<Pick<Values, ReadonlyOptionalKeys<Schemas>>>> & Readonly<Pick<Values, ReadonlyKeys<Schemas>>> & Partial<Pick<Values, OptionalKeys<Schemas>>> & Required<Pick<Values, RequiredKeys<Schemas>>>>, Result = keyof Properties extends never ? object : { [Key in keyof WithModifiers]: WithModifiers[Key]; }> = Result;",
   ],
   "(internal) CommandDescription": [
-    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
+    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; readonly replaces?: Readonly<Record<string, FormulaReplaced>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
   ],
   "(internal) CommandEnvOption": [
     "export type CommandEnvOption<Environment extends EnvironmentDependencies | undefined> = Environment extends undefined ? { readonly env?: undefined; } : { readonly env?: Partial<MergedEnvironment<Environment>>; };",
@@ -9497,16 +9560,28 @@ exports[`testing entry (contract) 1`] = `
     "export type FormulaChange = "restore" | "publish" | "unpublish" | "archive" | "unarchive" | "tag" | "untag" | "register" | "apiKeyCreate" | "apiKeyRevoke";",
   ],
   "(internal) FormulaDescriptor": [
-    "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
+    "export interface FormulaDescriptor { readonly name: string; readonly version: string; readonly options?: Readonly<Record<string, unknown>>; readonly without?: readonly string[]; readonly replace?: Readonly<Record<string, FormulaReplacementDescriptor>>; readonly before?: Readonly<Record<string, FormulaHookDescriptor>>; readonly after?: Readonly<Record<string, FormulaHookDescriptor>>; readonly operations?: FormulaParts["operations"]; readonly sensitive?: Readonly<Record<string, string>>; }",
   ],
   "(internal) FormulaEntity": [
     "export type FormulaEntity = AnyEntityClass & AnyRecordClass;",
   ],
   "(internal) FormulaEntry": [
-    "export type FormulaEntry = AnyFormula | IFormulaUse | { readonly use: AnyFormula | IFormulaUse; readonly without?: readonly string[]; };",
+    "export type FormulaEntry = AnyFormula | IFormulaUse | { readonly use: AnyFormula | IFormulaUse; readonly without?: readonly string[]; readonly replace?: Readonly<Record<string, FormulaReplacement>>; readonly before?: Readonly<Record<string, FormulaHook>>; readonly after?: Readonly<Record<string, FormulaHook>>; };",
   ],
   "(internal) FormulaGives": [
     "FormulaGives: unique symbol",
+  ],
+  "(internal) FormulaHook": [
+    "export type FormulaHook = FormulaHookFunction | AnyUseCaseClass | string | { readonly use: FormulaHookFunction | AnyUseCaseClass | string; readonly sensitive?: Readonly<Record<string, string>>; };",
+  ],
+  "(internal) FormulaHookCall": [
+    "export interface FormulaHookCall { readonly input: any; readonly context: any; readonly result?: any; }",
+  ],
+  "(internal) FormulaHookDescriptor": [
+    "export interface FormulaHookDescriptor { readonly use: string; readonly code?: true; readonly sensitive?: Readonly<Record<string, string>>; }",
+  ],
+  "(internal) FormulaHookFunction": [
+    "export type FormulaHookFunction = (call: FormulaHookCall) => unknown;",
   ],
   "(internal) FormulaKeyKind": [
     "export type FormulaKeyKind = "text" | "email" | "integer" | "number" | "money" | "boolean" | "date" | "dateTime" | "object" | "list" | "record" | "entity" | "other";",
@@ -9525,6 +9600,18 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) FormulaParts": [
     "export interface FormulaParts { readonly useCases?: Readonly<Record<string, FormulaUseCase>>; readonly operations?: { readonly [Operation in FormulaOperation | FormulaChange]?: Readonly<Record<string, unknown>>; }; readonly indexes?: Readonly<Record<string, RepositoryIndex>>; readonly events?: (entity: FormulaEntity) => EntityEvents; readonly jobs?: Readonly<Record<string, Omit<JobSettings, "run"> & { readonly run: string; }>>; readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>; readonly views?: Readonly<Record<string, (entity: FormulaEntity) => AnyBlueprint>>; }",
+  ],
+  "(internal) FormulaReplaced": [
+    "export interface FormulaReplaced { readonly part: string; readonly differs?: readonly string[]; readonly wider?: readonly string[]; }",
+  ],
+  "(internal) FormulaReplacement": [
+    "export type FormulaReplacement = AnyUseCaseClass | FormulaReplacing | string | { readonly use: AnyUseCaseClass | FormulaReplacing | string; readonly access?: AccessDeclaration; readonly differs?: readonly string[]; };",
+  ],
+  "(internal) FormulaReplacementDescriptor": [
+    "export interface FormulaReplacementDescriptor { readonly use: string; readonly code?: true; readonly access?: AccessDeclaration; readonly differs?: readonly string[]; }",
+  ],
+  "(internal) FormulaReplacing": [
+    "export type FormulaReplacing = (part: any) => unknown;",
   ],
   "(internal) FormulaRequirements": [
     "export interface FormulaRequirements { readonly keys?: Readonly<Record<string, FormulaKeyKind>>; readonly plugins?: readonly string[]; readonly unique?: readonly string[]; readonly tenant?: true; readonly deletion?: "soft"; }",
@@ -9566,7 +9653,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface IEventPublisher { publish(topic: string, event: PublishedEvent): void | Promise<void>; }",
   ],
   "(internal) IFormula": [
-    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; }",
+    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly protects?: Readonly<Record<string, string>>; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; }",
   ],
   "(internal) IFormulaUse": [
     "export interface IFormulaUse<Formula extends AnyFormula = AnyFormula> { readonly [Kind]: "formula-use"; readonly formula: Formula; readonly options: Readonly<Record<string, unknown>>; }",
@@ -10333,7 +10420,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "job" | "service"; readonly ref: string; }",
   ],
   "(internal) UseCaseDescription": [
-    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly limits?: readonly UseCaseLimit[]; readonly live?: LiveDeclaration & { readonly derived?: true; }; readonly idempotent?: true; readonly versioned?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; readonly probe?: { readonly kind: "health" | "ready"; readonly timeoutMs?: number; }; readonly origin?: FormulaOrigin; }",
+    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly limits?: readonly UseCaseLimit[]; readonly live?: LiveDeclaration & { readonly derived?: true; }; readonly idempotent?: true; readonly versioned?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; readonly probe?: { readonly kind: "health" | "ready"; readonly timeoutMs?: number; }; readonly origin?: FormulaOrigin; readonly replaces?: FormulaReplaced; }",
   ],
   "(internal) UseCaseInput": [
     "export type UseCaseInput<Class extends Declaration> = BlueprintInput<Class["blueprint"]["properties"]>;",
@@ -12756,6 +12843,110 @@ exports[`afora.json schema 1`] = `
                     "additionalProperties": true,
                     "description": "{ "use": "publishable", "without": ["unpublish"] }, with the options of the formula beside them.",
                     "properties": {
+                      "after": {
+                        "description": "Use case of the formula -> what runs after it (in its transaction, a throw undoes it): a declared use case, or an imported function.",
+                        "patternProperties": {
+                          "^.*$": {
+                            "anyOf": [
+                              {
+                                "pattern": "^[A-Z][A-Za-z0-9]*$",
+                                "type": "string",
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "import": {
+                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+                                    "type": "string",
+                                  },
+                                  "sensitive": {
+                                    "description": "Sensitive key it is given -> why.",
+                                    "patternProperties": {
+                                      "^.*$": {
+                                        "type": "string",
+                                      },
+                                    },
+                                    "type": "object",
+                                  },
+                                  "use": {
+                                    "pattern": "^[A-Z][A-Za-z0-9]*$",
+                                    "type": "string",
+                                  },
+                                },
+                                "type": "object",
+                              },
+                            ],
+                          },
+                        },
+                        "type": "object",
+                      },
+                      "before": {
+                        "description": "Use case of the formula -> what runs before it (a throw stops it): a declared use case, or an imported function.",
+                        "patternProperties": {
+                          "^.*$": {
+                            "anyOf": [
+                              {
+                                "pattern": "^[A-Z][A-Za-z0-9]*$",
+                                "type": "string",
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "import": {
+                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+                                    "type": "string",
+                                  },
+                                  "sensitive": {
+                                    "description": "Sensitive key it is given -> why.",
+                                    "patternProperties": {
+                                      "^.*$": {
+                                        "type": "string",
+                                      },
+                                    },
+                                    "type": "object",
+                                  },
+                                  "use": {
+                                    "pattern": "^[A-Z][A-Za-z0-9]*$",
+                                    "type": "string",
+                                  },
+                                },
+                                "type": "object",
+                              },
+                            ],
+                          },
+                        },
+                        "type": "object",
+                      },
+                      "replace": {
+                        "description": "Use case of the formula -> the class in its place: { "publish": { "import": "./publish.ts#MyPublish" } }.",
+                        "patternProperties": {
+                          "^.*$": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "access": {
+                                "description": "Who may call it, when not who may call the part.",
+                                "type": "object",
+                              },
+                              "differs": {
+                                "description": "errors, idempotent, limits, owner, scope or options.",
+                                "items": {
+                                  "type": "string",
+                                },
+                                "type": "array",
+                              },
+                              "import": {
+                                "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "import",
+                            ],
+                            "type": "object",
+                          },
+                        },
+                        "type": "object",
+                      },
                       "use": {
                         "minLength": 1,
                         "type": "string",
@@ -13867,6 +14058,110 @@ exports[`afora.json schema 1`] = `
                     "additionalProperties": true,
                     "description": "{ "use": "publishable", "without": ["unpublish"] }, with the options of the formula beside them.",
                     "properties": {
+                      "after": {
+                        "description": "Use case of the formula -> what runs after it (in its transaction, a throw undoes it): a declared use case, or an imported function.",
+                        "patternProperties": {
+                          "^.*$": {
+                            "anyOf": [
+                              {
+                                "pattern": "^[A-Z][A-Za-z0-9]*$",
+                                "type": "string",
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "import": {
+                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+                                    "type": "string",
+                                  },
+                                  "sensitive": {
+                                    "description": "Sensitive key it is given -> why.",
+                                    "patternProperties": {
+                                      "^.*$": {
+                                        "type": "string",
+                                      },
+                                    },
+                                    "type": "object",
+                                  },
+                                  "use": {
+                                    "pattern": "^[A-Z][A-Za-z0-9]*$",
+                                    "type": "string",
+                                  },
+                                },
+                                "type": "object",
+                              },
+                            ],
+                          },
+                        },
+                        "type": "object",
+                      },
+                      "before": {
+                        "description": "Use case of the formula -> what runs before it (a throw stops it): a declared use case, or an imported function.",
+                        "patternProperties": {
+                          "^.*$": {
+                            "anyOf": [
+                              {
+                                "pattern": "^[A-Z][A-Za-z0-9]*$",
+                                "type": "string",
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "import": {
+                                    "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+                                    "type": "string",
+                                  },
+                                  "sensitive": {
+                                    "description": "Sensitive key it is given -> why.",
+                                    "patternProperties": {
+                                      "^.*$": {
+                                        "type": "string",
+                                      },
+                                    },
+                                    "type": "object",
+                                  },
+                                  "use": {
+                                    "pattern": "^[A-Z][A-Za-z0-9]*$",
+                                    "type": "string",
+                                  },
+                                },
+                                "type": "object",
+                              },
+                            ],
+                          },
+                        },
+                        "type": "object",
+                      },
+                      "replace": {
+                        "description": "Use case of the formula -> the class in its place: { "publish": { "import": "./publish.ts#MyPublish" } }.",
+                        "patternProperties": {
+                          "^.*$": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "access": {
+                                "description": "Who may call it, when not who may call the part.",
+                                "type": "object",
+                              },
+                              "differs": {
+                                "description": "errors, idempotent, limits, owner, scope or options.",
+                                "items": {
+                                  "type": "string",
+                                },
+                                "type": "array",
+                              },
+                              "import": {
+                                "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "import",
+                            ],
+                            "type": "object",
+                          },
+                        },
+                        "type": "object",
+                      },
                       "use": {
                         "minLength": 1,
                         "type": "string",
