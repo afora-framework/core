@@ -12,7 +12,12 @@ import { deriveViewOf } from "./derive-view";
 import { encryptedViewOf } from "./encrypted-view";
 import { payloadsViewOf } from "./payloads-view";
 import { sequencesViewOf } from "./sequence-view";
-import { type StreamView, streamsViewOf } from "./streams-view";
+import {
+	type LiveView,
+	liveViewOf,
+	type StreamView,
+	streamsViewOf,
+} from "./streams-view";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
@@ -27,6 +32,7 @@ interface UseCaseFacts {
 	readonly access?: Json;
 	readonly idempotent?: true;
 	readonly limits?: readonly unknown[];
+	readonly live?: LiveView;
 	readonly input?: readonly string[];
 	readonly ids?: UseCaseIds;
 	/** What takes its place in a formula, or runs around it, a line for each. */
@@ -201,6 +207,7 @@ export interface ProjectView {
 		readonly limits?: readonly unknown[];
 		/** For a use case of a formula: what replaces it or runs around it; what it lets through that the formula would not is in `notes`. */
 		readonly around?: readonly string[];
+		readonly live?: LiveView;
 	}[];
 	readonly outputs: readonly {
 		readonly name: string;
@@ -290,6 +297,13 @@ function accessText(access: Json | undefined): string {
 	return parts.join("; ");
 }
 
+/** The backend of a queue, the same from a spec and from a description: one of the catalog with its options, or written by hand. */
+function backendViewOf({ use, options, opaque }: Json): unknown {
+	if (use === undefined || opaque === true) return "written by hand";
+	const given = isObject(options) && Object.keys(options).length > 0;
+	return { use, ...(given ? { options } : {}) };
+}
+
 /** The `queues`, `jobs`, `schedules` and `teams` of a spec or a description, when there are any. */
 function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 	const views = (declared: unknown): NamedView[] =>
@@ -300,7 +314,11 @@ function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 				return { name, ...own };
 			},
 		);
-	const queues = views(source.queues);
+	const queues = views(source.queues).map(({ backend, ...queue }) =>
+		isObject(backend)
+			? { ...queue, name: queue.name, backend: backendViewOf(backend) }
+			: { ...queue, name: queue.name },
+	);
 	const jobs = views(source.jobs);
 	const schedules = views(source.schedules);
 	const teams = views(source.teams);
@@ -474,6 +492,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				...(known?.idempotent ? { idempotent: true as const } : {}),
 				...(known?.limits ? { limits: known.limits } : {}),
 				...(known?.around ? { around: known.around } : {}),
+				...liveViewOf(known),
 			});
 			for (const detail of known?.wider ?? []) {
 				notes.push(
@@ -699,6 +718,7 @@ export function projectViewOfSpec(
 			...(isObject(value.access) ? { access: value.access } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
+			...liveViewOf(value),
 			...(fields ? { input: fields } : {}),
 			ids: useCaseIdsOf(spec, name),
 		};
@@ -736,6 +756,7 @@ export function projectViewOfSpec(
 						...(Array.isArray(useCase.limits)
 							? { limits: useCase.limits }
 							: {}),
+						...liveViewOf(useCase),
 						ids: useCaseIdsOf(spec, useCase),
 					};
 				}
@@ -976,6 +997,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...(isObject(value.access) ? { access: value.access } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
+			...liveViewOf(value),
 			...(isObject(value.input) ? { input: Object.keys(value.input) } : {}),
 			ids: describedUseCaseIdsOf(source, value),
 			...replacedViewOf(value.replaces),
@@ -1195,7 +1217,10 @@ export function projectDifferences(
 			"access",
 			"idempotent",
 			"limits",
+			"live",
 		] as const) {
+			// Topics an application derives are not in its file.
+			if (key === "live" && inApp.live?.derived) continue;
 			if (canonical(inApp[key]) !== canonical(inFile[key])) {
 				differences.push(
 					`The ${key} of "${inApp.id}" is ${shown(inApp[key])} in the application and ${shown(inFile[key])} in afora.json.`,

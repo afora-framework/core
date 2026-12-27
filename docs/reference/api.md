@@ -7400,7 +7400,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 244 exports.
+Tier: experimental (may change in any release). 269 exports.
 
 ### AbstractProperty
 
@@ -8146,11 +8146,45 @@ is rolled back, and its count has to stay.
 
 What {@link limitCounterContract} takes besides the counter.
 
+### LiveDeclaration
+
+*interface* · tier: experimental · `import type { LiveDeclaration } from "@afora/core/experimental"`
+
+What makes a query live: the topics whose events may change its answer. A
+client that follows the query is told when its own answer changed, and
+reads it again.
+
+### LiveLink
+
+*interface* · tier: experimental · `import type { LiveLink } from "@afora/core/experimental"`
+
+How a client hears that the answer of a live query changed:
+`eventStreamLink` or `webSocketLink` of `@afora/ws/client`, the option `live`
+of `clientOf`.
+
+### LiveLinkRequest
+
+*interface* · tier: experimental · `import type { LiveLinkRequest } from "@afora/core/experimental"`
+
+What `clientOf` asks of a {@link LiveLink}: to follow one live query.
+
 ### MemoryCounterOptions
 
 *interface* · tier: experimental · `import type { MemoryCounterOptions } from "@afora/core/experimental"`
 
 What {@link memoryCounter} takes.
+
+### MemoryQueue
+
+*interface* · tier: experimental · `import type { MemoryQueue } from "@afora/core/experimental"`
+
+A queue in the memory of the process, with what a test looks at.
+
+### MemoryQueueOptions
+
+*interface* · tier: experimental · `import type { MemoryQueueOptions } from "@afora/core/experimental"`
+
+What {@link memoryQueue} takes.
 
 ### OpaqueFormulaKey
 
@@ -8165,6 +8199,12 @@ has. `source` is the entity.
 *interface* · tier: experimental · `import type { OutboxEventsOptions } from "@afora/core/experimental"`
 
 The options of the `outboxEvents` policy.
+
+### OutgoingQueueMessage
+
+*interface* · tier: experimental · `import type { OutgoingQueueMessage } from "@afora/core/experimental"`
+
+A message to send.
 
 ### PlacedFormulas
 
@@ -8190,17 +8230,100 @@ A use case of a formula, as a resource serves it.
 
 The stored delivery an event is published from.
 
+### QueueBackend
+
+*interface* · tier: experimental · `import type { QueueBackend } from "@afora/core/experimental"`
+
+A queue outside the database, made by `queueBackendOf`: the `backend` of one of `queues`.
+
+### QueueBackendSettings
+
+*interface* · tier: experimental · `import type { QueueBackendSettings } from "@afora/core/experimental"`
+
+What `queueBackendOf` takes.
+
+### QueueBatchResult
+
+*interface* · tier: experimental · `import type { QueueBatchResult } from "@afora/core/experimental"`
+
+What became of the messages of an event of a platform.
+
+### QueueCapabilities
+
+*interface* · tier: experimental · `import type { QueueCapabilities } from "@afora/core/experimental"`
+
+What a queue backend can do. What it cannot is refused, never ignored: when
+the application is declared, or when the job is enqueued if it is only known
+then.
+
+### QueueConsumer
+
+*interface* · tier: experimental · `import type { QueueConsumer } from "@afora/core/experimental"`
+
+Runs the messages of the queues that have a `backend`: `app.queues`.
+
+### QueueContractOptions
+
+*interface* · tier: experimental · `import type { QueueContractOptions } from "@afora/core/experimental"`
+
+What {@link queueContract} takes.
+
+### QueueDeliverOptions
+
+*interface* · tier: experimental · `import type { QueueDeliverOptions } from "@afora/core/experimental"`
+
+What `app.queues.deliver` takes.
+
 ### QueueDescription
 
 *interface* · tier: experimental · `import type { QueueDescription } from "@afora/core/experimental"`
 
 How `describe` gives a queue of the top level `queues`.
 
+### QueueDrainOptions
+
+*interface* · tier: experimental · `import type { QueueDrainOptions } from "@afora/core/experimental"`
+
+What `app.queues.drain` takes.
+
+### QueueMessage
+
+*interface* · tier: experimental · `import type { QueueMessage } from "@afora/core/experimental"`
+
+A message a backend received, held for whoever received it.
+
+### QueueReceiveOptions
+
+*interface* · tier: experimental · `import type { QueueReceiveOptions } from "@afora/core/experimental"`
+
+What `receive` takes.
+
+### QueueReport
+
+*interface* · tier: experimental · `import type { QueueReport } from "@afora/core/experimental"`
+
+What a pass over the queues did.
+
 ### QueueSettings
 
 *interface* · tier: experimental · `import type { QueueSettings } from "@afora/core/experimental"`
 
-A queue: how many of its deliveries run at once in each process.
+A queue: how many of its deliveries run at once in each process, and where they wait.
+
+### QueueStartOptions
+
+*interface* · tier: experimental · `import type { QueueStartOptions } from "@afora/core/experimental"`
+
+What `app.queues.start` takes.
+
+### QueueTransport
+
+*interface* · tier: experimental · `import type { QueueTransport } from "@afora/core/experimental"`
+
+How messages travel through a queue outside the database. It carries text
+and knows nothing of jobs. It owns the attempts: a message that is neither
+`done` nor `reject`ed comes back when it is no longer held, and goes to the
+dead messages of the backend once it came back too often.
 
 ### RecentRequest
 
@@ -8616,6 +8739,12 @@ Reads again what an outbox gave a publisher.
 
 Who asked for a stream, as the sink authenticated them.
 
+### StreamOperation
+
+*interface* · tier: experimental · `import type { StreamOperation } from "@afora/core/experimental"`
+
+An operation of the output, called for the caller of a stream.
+
 ### StreamRequest
 
 *interface* · tier: experimental · `import type { StreamRequest } from "@afora/core/experimental"`
@@ -8831,7 +8960,7 @@ Refuses the repository `source` of an entity whose formulas, those of
 
 `UseCase`, a class written by hand, once it is known to declare what
 `declaration` does: the same `route`, `access`, `input`, `response`,
-`context`, `errors`, `idempotent` and `limits`. The application `@afora/codegen` generates calls it
+`context`, `errors`, `idempotent`, `limits` and `live`. The application `@afora/codegen` generates calls it
 for each use case whose `implementation` is an `import`, with the
 `<Name>Base` of the spec.
 
@@ -9084,6 +9213,13 @@ same count, and what `undo` and `reset` do. Pass the `describe`, `it` and
 `expect` of your runner and a factory of counters, which may share a store:
 every case counts under keys of its own.
 
+### liveTopicsOf
+
+*function* · tier: experimental · `import { liveTopicsOf } from "@afora/core/experimental"`
+
+The topics of a live operation for `input`: its `live.topics`, with the
+values the use case would get. An invalid input throws as the call does.
+
 ### memoryCounter
 
 *function* · tier: experimental · `import { memoryCounter } from "@afora/core/experimental"`
@@ -9092,6 +9228,14 @@ A counter in the memory of this process: the default one. Several instances
 each count on their own, so give them a shared counter instead.
 
 **Throws** {TypeError} when `maxKeys` is not a whole number above 0.
+
+### memoryQueue
+
+*function* · tier: experimental · `import { memoryQueue } from "@afora/core/experimental"`
+
+A queue backend in memory, for tests: it holds, gives again and buries
+messages as a broker does, by the clock of the application. Nothing of it
+survives the process.
 
 ### opaqueFormulaKey
 
@@ -9139,6 +9283,24 @@ over the one its formula gives the operation it is made as. One declaration
 for all of them that differs from that of a formula is refused, and so are
 two formulas that differ, over an operation or a use case made as it, since
 either could let in who the other does not.
+
+### queueBackendOf
+
+*function* · tier: experimental · `import { queueBackendOf } from "@afora/core/experimental"`
+
+A backend for the `queues` of an application, over the functions that send
+and receive. A package exports a function that calls it, and lists it in the
+`queues` of its `"afora"` field under the same `name`. `queueContract`
+checks one.
+
+### queueContract
+
+*function* · tier: experimental · `import { queueContract } from "@afora/core/experimental"`
+
+Registers the behavior the jobs of an application have over any queue: the
+same job, enqueued the same way, over the database or over a `backend`.
+Pass the `describe`, `it` and `expect` of your runner. The cases run in real
+time, a few seconds each at most.
 
 ### recentTracer
 
@@ -9221,6 +9383,15 @@ cannot rely on, for an owner that lacks a scope of another role or
 *function* · tier: experimental · `import { tracedDeliveriesOf } from "@afora/core/experimental"`
 
 The repository of `TracedDelivery`, used as the one `deliveriesOf` makes.
+
+### uncountedCallOf
+
+*const* · tier: experimental · `import { uncountedCallOf } from "@afora/core/experimental"`
+
+`options` for a call the server makes on its own of what it already called
+for the same caller, such as the reads of a live query after its first: it
+passes every check of the operation, and is not counted in its `limits`.
+For a sink or a stage, which bounds those calls itself.
 
 ### useCaseOriginOf
 

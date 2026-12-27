@@ -10,6 +10,7 @@ import type {
 	CodegenOptions,
 	EventPolicyCatalogEntry,
 	ProviderCatalogEntry,
+	QueueCatalogEntry,
 	ServiceCatalogEntry,
 	SpecIssue,
 	StageCatalogEntry,
@@ -34,6 +35,7 @@ export interface DiscoveredCatalog extends CodegenOptions {
 	readonly services: readonly (ServiceCatalogEntry & DiscoveredEntry)[];
 	/** The formulas of packages. @experimental */
 	readonly formulas: readonly (FormulaCatalogEntry & DiscoveredEntry)[];
+	readonly queues: readonly (QueueCatalogEntry & DiscoveredEntry)[];
 	readonly issues: readonly SpecIssue[];
 	/** The dependencies that are not installed, or are linked from outside the project, so not read. */
 	readonly unread?: readonly string[];
@@ -46,6 +48,7 @@ const CATALOG_KEYS: readonly CatalogKey[] = [
 	"policies",
 	"services",
 	"formulas",
+	"queues",
 ];
 
 /** The issue code of a problem of each catalog, as `validateSpec` gives it for a flag. */
@@ -55,15 +58,17 @@ const CODES: Readonly<Record<CatalogKey, string>> = {
 	policies: "invalid_policy_catalog",
 	services: "invalid_service_catalog",
 	formulas: "invalid_formula_catalog",
+	queues: "invalid_queue_catalog",
 };
 
-/** The flag that gives each catalog by hand. */
+/** What chooses between two packages that give one name; `queues` have no flag. */
 const CATALOG_FLAGS: Readonly<Record<CatalogKey, string>> = {
 	providers: "--providers",
 	stages: "--stages",
 	policies: "--policies",
 	services: "--services",
 	formulas: "--formulas",
+	queues: '{ "import": "<package>#<export>" }',
 };
 
 type Json = Record<string, unknown>;
@@ -173,7 +178,7 @@ function fieldOf(
 			issue(
 				[],
 				"invalid_afora_field",
-				`${pkg}: the "afora" field of its package.json must be an object: { "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...], "formulas"?: [...] }.`,
+				`${pkg}: the "afora" field of its package.json must be an object: { "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...], "formulas"?: [...], "queues"?: [...] }.`,
 			),
 		);
 		return undefined;
@@ -186,6 +191,7 @@ function fieldOf(
 			policies: [],
 			services: [],
 			formulas: [],
+			queues: [],
 		},
 	};
 	for (const key of CATALOG_KEYS) {
@@ -279,6 +285,7 @@ export async function discoverCatalog(
 		policies: [],
 		services: [],
 		formulas: [],
+		queues: [],
 		issues,
 	});
 	const realRoot = await realpath(root).catch(() => undefined);
@@ -326,6 +333,7 @@ export async function discoverCatalog(
 		policies: [] as Json[],
 		services: [] as Json[],
 		formulas: [] as Json[],
+		queues: [] as Json[],
 	};
 	for (const key of CATALOG_KEYS) {
 		const byName = new Map<string, Set<string>>();

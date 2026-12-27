@@ -136,17 +136,27 @@ function withFormulaEvents(
 	return { ...scope, decls };
 }
 
-/** Checks the jobs and the subscriptions of `input`, a complete spec, with those its formulas give. */
+/** Checks the jobs and the subscriptions of `input`, a complete spec, with those its formulas give; `more` checks each kind further. */
 export function checkDeliveries(
 	input: Json,
 	scope: Scope,
 	issues: SpecIssue[],
+	more: (
+		kind: "job" | "subscription",
+		input: Json,
+		scope: Scope,
+		issues: SpecIssue[],
+	) => void,
 ): void {
 	const check = (
 		kind: "job" | "subscription",
 		over: Scope,
-		rules: (input: Json, scope: Scope, issues: SpecIssue[]) => void,
+		basic: (input: Json, scope: Scope, issues: SpecIssue[]) => void,
 	): void => {
+		const rules: typeof basic = (...args) => {
+			basic(...args);
+			more(kind, ...args);
+		};
 		const key = `${kind}s`;
 		const given = givenOf(input, kind, issues);
 		const [first] = given.values();

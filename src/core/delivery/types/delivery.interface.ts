@@ -47,6 +47,8 @@ export interface DeliveryMessage {
 	readonly queue: string;
 	readonly target: string;
 	readonly payload: JsonValue;
+	/** The one it was stored with, when it has one. */
+	readonly key?: string;
 	/** 1 on the first. */
 	readonly attempt: number;
 	readonly maxAttempts: number;

@@ -1,12 +1,24 @@
 import type { JobHandle } from "../../delivery/job";
+import type {
+	QueueBackend,
+	QueueCapabilities,
+} from "../../delivery/types/queue.interface";
 import type { EntityDuration } from "../../entity/types/entity.interface";
 import type { FormulaOrigin } from "../../formula/types/formula.interface";
+import type { JsonValue } from "../../json";
 import type { AnyUseCaseClass, UseCaseInput } from "../../use-case/use-case";
 
-/** A queue: how many of its deliveries run at once in each process. @experimental */
+/** A queue: how many of its deliveries run at once in each process, and where they wait. @experimental */
 export interface QueueSettings {
 	/** @default 5 */
 	readonly concurrency?: number;
+	/**
+	 * What holds its jobs, such as `sqsQueue({ url })` of `@afora/sqs`; the
+	 * database of `delivery` without one. `app.queues` runs them. The backend
+	 * owns the attempts, so its jobs have no `maxAttempts`, `lease` or
+	 * `backoff`, and it holds jobs only: no event of a policy or a subscription.
+	 */
+	readonly backend?: QueueBackend;
 }
 
 /**
@@ -26,7 +38,8 @@ export interface JobSettings {
 	 */
 	readonly queue?: string;
 	/**
-	 * How many times it is tried before it is dead.
+	 * How many times it is tried before it is dead. Like `lease` and
+	 * `backoff`, not with a queue that has a `backend`.
 	 *
 	 * @default 10
 	 */
@@ -60,9 +73,18 @@ export interface JobSettings {
 export type JobCollection = Readonly<Record<string, JobSettings>>;
 
 /** How `describe` gives a queue of the top level `queues`. @experimental */
-export interface QueueDescription extends QueueSettings {
+export interface QueueDescription extends Omit<QueueSettings, "backend"> {
 	/** The application that declared it. */
 	readonly from: string;
+	/** Present only for a queue with a `backend`. */
+	readonly backend?: {
+		/** The name a catalog knows it by. */
+		readonly use: string;
+		readonly options: Readonly<Record<string, JsonValue>>;
+		/** Present when it was given what JSON cannot say. */
+		readonly opaque?: true;
+		readonly capabilities: QueueCapabilities;
+	};
 }
 
 /** How `describe` gives a job: what it runs by name, and only what it declares. @experimental */

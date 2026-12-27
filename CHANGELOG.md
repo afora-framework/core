@@ -28,6 +28,7 @@
 - **`redisHub({ client })`, from `@afora/ws/redis`, reaches the sockets of every process** (experimental). It is a `WsHub` over the publish and subscribe of Redis, with the client you already use and no Redis library as a dependency. While Redis is away, sockets keep their topics and events reach those of their own process; when it returns, no subscription is lost. See [More than one process](docs/real-time.md#6-more-than-one-process) (#673).
 - **`hubContract`, from `@afora/ws/testing`, checks a `WsHub` of your own** (experimental). The README of `@afora/ws` has a hub over Bun's `server.publish` and one for a Durable Object, both checked with it (#673).
 - **`sse`, from `@afora/ws`, adds a stream of server-sent events to an output** (experimental): `GET /events?topic=tasks/42` on Hono, Fastify, Express and Elysia, fed by the same hub as the sockets and behind the same access. It ends with the credentials of its caller, and with an outbox a client that reconnects gets what it missed ([Real time](docs/real-time.md#7-without-a-websocket-server-sent-events)) (#674).
+- **A live query gives a client its answer again each time it changes** (experimental): `for await (const page of api.ListTasks.live(input))`, over the stream of `sse` or a WebSocket, with `live: true` on the stage and a link from `@afora/ws/client`. A signal is sent only when the answer of that caller changed, by the access, owner and tenant of the query. A `list` or `get` follows the topics its events are published to; `live: { topics }` of `useCaseOf`, `contractOf` and `afora.json` names others, and a topic that no command publishes to is an issue ([Live queries](docs/real-time.md#8-live-queries)) (#369).
 - **A transform can add a stream to the sink that serves HTTP** (experimental): the `stream` of `transformOf`, and `eventStreamFrame` to write one, from `@afora/core/experimental` (#674).
 
 ### Formulas
@@ -40,6 +41,15 @@
 - **A part of a formula can be replaced, or have code around it,** experimental (#690). `{ use: ctx.publishable, replace: { publish: MyPublish } }` serves your use case in the place of the one of the formula, and `before` and `after` run a function or a use case around it, in its transaction. A replacement declares what the part does, or each difference is said in the entry; one with a wider access is marked in `describe()`, `afora explain` and `afora_project`. In `afora.json` too, for standard formulas and those of a package. See [Replacing a part](docs/formulas.md#replacing-a-part).
 - `keeps` of `formulaOf` also takes the reason of each part, `{ login: "..." }`: such a part cannot be replaced. `authenticatable` protects `register`, `login`, `refresh` and `changePassword`, which can still be left out (#690).
 - `accessChangesOf(before, after)`, experimental: whether an access lets more callers through than another, as `afora diff` and `afora upgrade-formula` tell it. What it cannot compare is `unknown`, never nothing (#689).
+
+### Queues
+
+- **A queue of jobs can live outside the database** (experimental). `queues: { emails: { backend: sqsQueue({ url }) } }` sends its jobs to Amazon SQS, and `app.queues` runs them; the use case, its input and `enqueue` do not change. A job of a transaction is stored with what the call writes and sent after the commit, with the same id. Queues without a `backend` stay in the database, as before. See [A queue outside the database](docs/jobs.md#a-queue-outside-the-database) (#488).
+- **`@afora/sqs`, a new package,** speaks to SQS over `fetch`, with no AWS SDK. The credentials come from the environment or from a function, never from the declaration (#488).
+- What a backend cannot do is refused: `maxAttempts`, `lease` and `backoff` on its jobs, a key it cannot keep unique and a delay beyond its longest, when the application is declared where that is known, and an input too large at `enqueue` (#488).
+- `queueBackendOf` makes a backend of your own, `queueContract` checks it with the cases the database and SQS pass, and `memoryQueue` is one for tests. `testApplicationOf` puts it in the place of every backend (#488).
+- `afora.json` takes the `backend` of a queue, `{ "use": "sqs", "options": { "url": "..." } }`, found through the new `queues` of the `"afora"` field of a package. It is checked, generated, extracted back and shown by `describe()` and `afora_project` (#488).
+- Nothing the sender of a message wrote is in the log or in a trace, two queues of an application cannot be the same one outside, and a message that is given again while it runs is not run twice in one process (#488).
 
 ## 27.2.0-beta.5 — 2026-12-25
 

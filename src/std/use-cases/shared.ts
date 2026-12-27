@@ -71,6 +71,7 @@ const COMMON = [
 	"access",
 	"idempotent",
 	"limits",
+	"live",
 ];
 
 /** The options of the use cases that write: `before`, `after`, `dependencies`, `throws`. */
@@ -150,7 +151,7 @@ function refuseInvitationRows(target: UseCaseTargetInfo, verb: string): void {
 	}
 }
 
-/** The name, description, tags, `deprecated`, route, access, `idempotent` and `limits` of the use case. */
+/** The name, description, tags, `deprecated`, route, access, `idempotent`, `limits` and `live` of the use case. */
 export function metaOf(
 	target: UseCaseTargetInfo,
 	options: Options,
@@ -165,6 +166,7 @@ export function metaOf(
 	| "access"
 	| "idempotent"
 	| "limits"
+	| "live"
 > {
 	const {
 		name,
@@ -175,6 +177,7 @@ export function metaOf(
 		access,
 		idempotent,
 		limits,
+		live,
 	} = options;
 	if (name !== undefined && (typeof name !== "string" || name === "")) {
 		target.unavailable("the option name must be a non-empty string");
@@ -198,6 +201,7 @@ export function metaOf(
 		...(limits === undefined
 			? {}
 			: { limits: limits as UseCaseCompilation["limits"] }),
+		...(live === undefined ? {} : { live: live as UseCaseCompilation["live"] }),
 	};
 }
 
