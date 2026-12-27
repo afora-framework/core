@@ -126,9 +126,10 @@ describe("CSV, over the four delimiters (#665)", () => {
 		return seed % most;
 	};
 	const word = () =>
-		Array.from({ length: next(10) }, () => alphabet[next(alphabet.length)]).join(
-			"",
-		);
+		Array.from(
+			{ length: next(10) },
+			() => alphabet[next(alphabet.length)],
+		).join("");
 
 	test("no cell starts a formula by any delimiter, and each is read back (#665)", () => {
 		for (let run = 0; run < 20_000; run++) {

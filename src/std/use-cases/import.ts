@@ -16,6 +16,7 @@ import { ownInputOf } from "../../core/record/mask";
 import { sensitivePathOf } from "../../core/record/sensitive";
 import { atomicOf } from "../../core/use-case/atomic";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
+import { compiledPairs } from "../../core/use-case/job-pair";
 import { useCasePluginOf } from "../../core/use-case/plugin";
 import { executeSteps } from "../../core/use-case/steps/run";
 import { withScopeContext } from "../../core/use-case/tenant";
@@ -45,20 +46,29 @@ import {
 	ownerOf,
 } from "./shared";
 import {
+	anyJsonKeysOf,
 	columnNamesOf,
 	countOf,
 	formatOf,
-	inputKeyOf,
-	inSeconds,
 	issuesField,
-	readState,
+	refuseAnyJson,
 	requesterOf,
 	storageOf,
+	type TransferStorage,
+} from "./transfer";
+import {
+	expire,
+	inputKeyOf,
+	inSeconds,
+	isCommitted,
+	isExpired,
+	KEPT,
+	readState,
+	saveRun,
 	type TransferIssue,
 	type TransferState,
-	type TransferStorage,
 	writeState,
-} from "./transfer";
+} from "./transfer-state";
 import type { ImportMaker, ImportRunMaker } from "./types";
 
 /** The rows between two writes of the progress. */
@@ -68,8 +78,8 @@ const MAX_ROWS = 10_000;
 const MAX_BYTES = 1_000_000;
 const MAX_CELL = 10_000;
 const MAX_ISSUES = 100;
-/** How long the state of a finished import is read, in seconds. */
-const KEPT = 86_400;
+/** The ids of stored rows a state keeps to tell that they were committed. */
+const PROOF = 10;
 
 /** The key of the input of a row with the id it is stored under. */
 const ID = "importedId";
@@ -132,6 +142,16 @@ function planOf(
 	for (const key of [...CREATE, "before", "dependencies", "throws", "errors"]) {
 		if (options[key] !== undefined) createOptions[key] = options[key];
 	}
+	const { before } = options;
+	if (typeof before === "function") {
+		// The id a job stores a row under is no input of the application's.
+		createOptions.before = (given: {
+			readonly input: Readonly<Record<string, unknown>>;
+		}) => {
+			const { [ID]: _, ...input } = given.input;
+			return before({ ...given, input });
+		};
+	}
 	const created = createCompilation(
 		target,
 		createOptions,
@@ -178,6 +198,10 @@ function planOf(
 			);
 		}),
 	);
+	const anyJson = anyJsonKeysOf(blueprint);
+	for (const column of columns) {
+		refuseAnyJson(target, format, column, anyJson);
+	}
 	const meta = metaOf(target, options, verb);
 	// The steps of `create` are checked as those of any use case, once.
 	const scoped = withScopeContext(
@@ -191,13 +215,27 @@ function planOf(
 		response: fields(() => ({ done: BooleanProperty })),
 		steps: [...created.steps.slice(0, -1), { return: { done: true } }],
 	} as never);
-	const steps = [...created.steps.slice(0, -1), { return: null }] as never[];
+	// A relation that is refused says which key it is of.
+	const named = created.steps.slice(0, -1).map((step) => {
+		const { ensure, value } = step as {
+			readonly ensure?: unknown;
+			readonly value?: unknown;
+		};
+		const key =
+			ensure === undefined
+				? undefined
+				: /^\$(\w+)Found\b/.exec(String(value))?.[1];
+		return key === undefined ? step : { ...step, details: { key } };
+	});
+	const written = (value: string) => [...named, { return: value }] as never[];
+	const { inlineRows: _, ...held } = limits;
 	const fingerprint = JSON.stringify([
 		columns,
 		mode,
 		format,
 		delimiter,
-		limits.maxCellLength,
+		held,
+		before !== undefined,
 		...CREATE.map((key) => options[key]),
 	]);
 	return {
@@ -211,11 +249,32 @@ function planOf(
 		owner,
 		ids,
 		context: created.context,
-		/** The steps of `create`, and the same ones without the write. */
-		steps,
-		checking: steps.filter(
+		/** The steps of `create`, giving the id of what they store. */
+		steps: written("$item.id"),
+		/** The same ones without the write, giving the entity they build. */
+		checking: written("$built").filter(
 			(step) => !Object.hasOwn(step as object, "create"),
 		) as never[],
+		/** What the job of `import` and its run must say alike. */
+		pair: {
+			entity: target.entity,
+			storage: options.storage,
+			columns,
+			mode,
+			format,
+			delimiter,
+			maxRows: limits.maxRows,
+			maxBytes: limits.maxBytes,
+			maxCellLength: limits.maxCellLength,
+			maxIssues: limits.maxIssues,
+			owner: owner && { context: owner.context, key: owner.plan.key },
+			omit: options.omit,
+			values: options.values,
+			relations: options.relations,
+			computed: options.computed,
+			before,
+			dependencies: options.dependencies,
+		},
 		dependencies: created.dependencies ?? {},
 		json: jsonColumnsOf(blueprint as never, columns),
 		blueprint,
@@ -255,6 +314,7 @@ function rowsOf(plan: Plan, source: string, text: string): FileRow[] {
 			plan.json,
 			plan.blueprint as never,
 			limits,
+			plan.secret.size > 0,
 		);
 	} catch (error) {
 		if (!(error instanceof CsvRefused)) throw error;
@@ -282,6 +342,12 @@ function issuesOf(
 	row: number,
 	error: unknown,
 ): TransferIssue[] {
+	// Nothing of the row is in the message: the database's may repeat it.
+	if (isRefusedByStore(error)) {
+		return [
+			{ row, code: "RowRefused", message: "the database refused the row" },
+		];
+	}
 	if (
 		!(error instanceof Exception) ||
 		error.name === UNEXPECTED_ERROR ||
@@ -336,6 +402,34 @@ function issuesOf(
 	return [issue(error.name, error.message, columnOf(details?.key))];
 }
 
+/**
+ * Whether the database refused the data of a row: SQLSTATE class 22 (data)
+ * or 23 (integrity), or a constraint of SQLite, as the driver gives it.
+ */
+function isRefusedByStore(error: unknown): boolean {
+	let at = error;
+	for (let depth = 0; depth < 6 && at instanceof Object; depth++) {
+		// A violation the repository names is told as it names it.
+		if ((at as Error).name === "RepositoryUniqueViolation") return false;
+		const { code, errno, cause } = at as {
+			readonly code?: unknown;
+			readonly errno?: unknown;
+			readonly cause?: unknown;
+		};
+		if (
+			[code, errno].some(
+				(value) =>
+					typeof value === "string" &&
+					/^(2[23][0-9A-Z]{3}$|SQLITE_CONSTRAINT)/.test(value),
+			)
+		) {
+			return true;
+		}
+		at = cause;
+	}
+	return false;
+}
+
 const isTakenId = (error: unknown): boolean =>
 	error instanceof Exception &&
 	error.name === "RepositoryUniqueViolation" &&
@@ -346,6 +440,8 @@ interface Outcome {
 	failed: number;
 	readonly issues: TransferIssue[];
 	truncated: boolean;
+	/** Ids of rows that were stored, the first of them. */
+	proof: unknown[];
 }
 
 interface Run {
@@ -373,6 +469,11 @@ async function storeRows(
 		failed: 0,
 		issues: [],
 		truncated: false,
+		proof: [],
+	};
+	const prove = (id: unknown): void => {
+		if (id !== undefined && outcome.proof.length < PROOF)
+			outcome.proof.push(id);
 	};
 	const atomic = atomicOf(dependencies, "repository");
 	const repository = dependencies.repository as Record<string, unknown>;
@@ -394,32 +495,43 @@ async function storeRows(
 		ids?.[at] !== undefined &&
 		(await (repository.findById as Call)(ids[at])) !== undefined;
 
-	/** One row, in a transaction of its own; `false` when it was refused. */
+	/**
+	 * One row, in a transaction of its own: what `call` gives, or `undefined`
+	 * when the row was refused.
+	 */
 	const write = async (
 		row: FileRow,
 		at: number,
 		call: Call,
-	): Promise<boolean> => {
+	): Promise<{ readonly given: unknown } | undefined> => {
 		if (row.issue) {
 			refuse([row.issue]);
-			return false;
+			return undefined;
 		}
 		try {
-			await atomic.run(() => call(inputOf(row, at)));
-			return true;
+			return { given: await atomic.run(() => call(inputOf(row, at))) };
 		} catch (error) {
-			// Stored by an earlier attempt, and deleted since.
-			if (again === true && isTakenId(error)) return true;
+			// Stored under its id by another run of this job, or by an earlier
+			// one and deleted since.
+			if (
+				ids?.[at] !== undefined &&
+				((again === true && isTakenId(error)) ||
+					(await (repository.findById as Call)?.(ids[at])) !== undefined)
+			) {
+				return { given: ids[at] };
+			}
 			refuse(issuesOf(target, plan, row.row, error));
-			return false;
+			return undefined;
 		}
 	};
 	const each = async (
 		run: (row: FileRow, at: number) => Promise<void>,
 	): Promise<void> => {
 		for (const [at, row] of rows.entries()) {
-			if (await isStored(at)) outcome.stored++;
-			else await run(row, at);
+			if (await isStored(at)) {
+				outcome.stored++;
+				prove(ids?.[at]);
+			} else await run(row, at);
 			if ((at + 1) % PROGRESS === 0) await progress?.(at + 1);
 		}
 	};
@@ -441,10 +553,17 @@ async function storeRows(
 		};
 	const create = rowCall(plan.steps);
 	const check = rowCall(plan.checking);
+	const store = async (row: FileRow, at: number): Promise<boolean> => {
+		const made = await write(row, at, create);
+		if (made === undefined) return false;
+		outcome.stored++;
+		prove(made.given);
+		return true;
+	};
 
 	if (plan.mode === "valid") {
 		await each(async (row, at) => {
-			if (await write(row, at, create)) outcome.stored++;
+			await store(row, at);
 		});
 		return outcome;
 	}
@@ -454,7 +573,7 @@ async function storeRows(
 		try {
 			await atomic.run(async () => {
 				await each(async (row, at) => {
-					if (await write(row, at, create)) outcome.stored++;
+					await store(row, at);
 				});
 				if (outcome.failed > 0) {
 					refused = true;
@@ -464,35 +583,52 @@ async function storeRows(
 		} catch (error) {
 			if (!refused) throw error;
 			outcome.stored = 0;
+			outcome.proof = [];
 		}
 		return outcome;
 	}
 
-	// No transaction: every row is checked before any is stored.
-	const unique = target.fields.filter(
-		(field) =>
-			target.uniqueKeys.includes(field.key) &&
-			plan.columns.includes(field.input.key),
+	// No transaction: every row is checked before any is stored, by the keys
+	// of the entity it would be, which a value of the file may not be yet.
+	const seen = new Map(
+		target.uniqueKeys.map((key) => [key, new Set<string>()]),
 	);
-	const seen = new Map(unique.map((field) => [field.key, new Set<unknown>()]));
 	const pending: [FileRow, number][] = [];
 	await each(async (row, at) => {
-		if (!(await write(row, at, check))) return;
+		const checked = await write(row, at, check);
+		if (checked === undefined) return;
+		const built = checked.given as Readonly<Record<string, unknown>>;
 		const taken: TransferIssue[] = [];
-		for (const { key, input } of unique) {
-			const value = row.values[input.key];
-			if (value === undefined) continue;
-			const find = repository[`findBy${capitalize(key)}`] as Call | undefined;
-			const known = seen.get(key) as Set<unknown>;
-			if (known.has(value) || (await find?.(value)) !== undefined) {
+		for (const [key, known] of seen) {
+			const held = built[key];
+			const value =
+				target.fields.find((field) => field.key === key)?.kind === "entity"
+					? (held as { readonly id?: unknown } | undefined)?.id
+					: held;
+			if (value === undefined || value === null) continue;
+			const find = repository[
+				key === "id" ? "findById" : `findBy${capitalize(key)}`
+			] as Call | undefined;
+			const other = (await find?.(value)) as
+				| { readonly id?: unknown }
+				| undefined;
+			const text = JSON.stringify(value);
+			const column = target.fields.find((field) => field.key === key)?.input
+				.key;
+			if (
+				known.has(text) ||
+				(other !== undefined && !(ids && other.id === ids[at]))
+			) {
 				taken.push({
 					row: row.row,
-					column: input.key,
+					...(column !== undefined && plan.columns.includes(column)
+						? { column }
+						: {}),
 					code: "RepositoryUniqueViolation",
 					message: "is taken",
 				});
 			}
-			known.add(value);
+			known.add(text);
 		}
 		if (taken.length > 0) refuse(taken);
 		else pending.push([row, at]);
@@ -500,8 +636,7 @@ async function storeRows(
 	if (outcome.failed === 0) {
 		for (const [row, at] of pending) {
 			// A row refused now was taken since it was checked: it stops here.
-			if (!(await write(row, at, create))) break;
-			outcome.stored++;
+			if (!(await store(row, at))) break;
 		}
 	}
 	return outcome;
@@ -543,9 +678,9 @@ export const import_ = useCasePluginOf<"import", ImportMaker>("import", {
 					`column "${[...plan.secret][0]}" is sensitive, and a job would keep the file as it is: leave out job`,
 				);
 			}
-			if (plan.ids && !target.actions.includes("findById")) {
+			if (!target.actions.includes("findById")) {
 				target.unavailable(
-					"a job needs findById, to store no row twice when it is tried again",
+					"a job needs findById, to tell which rows are stored when it is tried again",
 				);
 			}
 		}
@@ -556,7 +691,7 @@ export const import_ = useCasePluginOf<"import", ImportMaker>("import", {
 		) => {
 			const rows = rowsOf(plan, source, content);
 			if (rows.length <= limits.inlineRows) {
-				const outcome = await storeRows(target, plan, rows, {
+				const { proof: _, ...outcome } = await storeRows(target, plan, rows, {
 					dependencies,
 					context,
 				});
@@ -585,8 +720,10 @@ export const import_ = useCasePluginOf<"import", ImportMaker>("import", {
 				kind: "import",
 				entity: target.entityName,
 				requester: known[requester.context],
+				...(owner ? { owner: known[owner.context] } : {}),
 				...(target.scope ? { tenant } : {}),
 				status: "queued",
+				expiresAt: inSeconds(KEPT),
 				rows: 0,
 				total: rows.length,
 				fingerprint: plan.fingerprint,
@@ -607,7 +744,7 @@ export const import_ = useCasePluginOf<"import", ImportMaker>("import", {
 				?.properties ?? {}),
 			...(requester ? { [requester.context]: requester.field } : {}),
 		} as Record<string, never>;
-		return {
+		const compiled = {
 			...meta,
 			// The content may hold anything, so no job and no limit keeps it.
 			blueprint: ownInputOf(
@@ -638,6 +775,13 @@ export const import_ = useCasePluginOf<"import", ImportMaker>("import", {
 				{ return: "$plan.answer" },
 			],
 		} satisfies UseCaseCompilation;
+		compiledPairs.set(compiled, {
+			kind: "import",
+			side: "ask",
+			job: job as string | undefined,
+			options: plan.pair,
+		});
+		return compiled;
 	},
 });
 
@@ -658,9 +802,9 @@ export const importRun = useCasePluginOf<"importRun", ImportRunMaker>(
 					`column "${[...plan.secret][0]}" is sensitive, and a job would keep the file as it is`,
 				);
 			}
-			if (plan.ids && !target.actions.includes("findById")) {
+			if (!target.actions.includes("findById")) {
 				target.unavailable(
-					"a job needs findById, to store no row twice when it is tried again",
+					"a job needs findById, to tell which rows are stored when it is tried again",
 				);
 			}
 			const notFound = errorOf(
@@ -677,54 +821,84 @@ export const importRun = useCasePluginOf<"importRun", ImportRunMaker>(
 				const files = dependencies.files as TransferStorage;
 				const state = await readState(files, transfer);
 				const known = (context ?? {}) as Readonly<Record<string, unknown>>;
+				const refused = () => new notFound({ source });
 				if (
 					state?.kind !== "import" ||
 					state.entity !== target.entityName ||
 					(target.scope && state.tenant !== known[target.scope.context]) ||
-					(owner && state.requester !== known[owner.context]) ||
-					state.fingerprint !== plan.fingerprint
+					(owner &&
+						(state.owner === undefined || state.owner !== known[owner.context]))
 				) {
-					throw new notFound({ source });
+					throw refused();
 				}
-				if (state.status === "done") return;
-				const input = await files.get(inputKeyOf(state.id));
-				if (input === undefined) throw new notFound({ source });
-				const again = (state.attempts ?? 0) > 0;
+				if (isExpired(state)) {
+					if (state.status !== "expired") await expire(files, state);
+					return;
+				}
+				const { repository } = dependencies;
+				const stands = (found: TransferState) => isCommitted(repository, found);
+				// The command of the run that said done may not have committed.
+				if (state.status === "done" && (await stands(state))) return;
 				const running: TransferState = {
 					...state,
 					status: "running",
 					attempts: (state.attempts ?? 0) + 1,
+					rows: 0,
+					stored: undefined,
+					failed: undefined,
+					issues: undefined,
+					truncated: undefined,
+					error: undefined,
+					proof: undefined,
+					confirmed: undefined,
+					expiresAt: inSeconds(KEPT),
 				};
-				await writeState(files, running);
+				if (state.fingerprint !== plan.fingerprint) {
+					await saveRun(
+						files,
+						{
+							...running,
+							status: "failed",
+							error: "the job was declared with other options than the import",
+						},
+						stands,
+					);
+					throw refused();
+				}
+				const input = await files.get(inputKeyOf(state.id));
+				if (input === undefined || (plan.ids && !state.ids)) throw refused();
+				await saveRun(files, running, stands);
 				try {
 					const rows = rowsOf(plan, source, await input.text());
 					const outcome = await storeRows(target, plan, rows, {
 						dependencies,
 						context,
 						ids: state.ids,
-						again,
+						again: running.attempts !== 1,
 						progress: async (read) => {
 							running.rows = read;
-							await writeState(files, running);
+							await saveRun(files, running, stands);
 						},
 					});
-					await writeState(files, {
-						...running,
-						status: "done",
-						rows: rows.length,
-						...outcome,
-						ids: undefined,
-						expiresAt: inSeconds(KEPT),
-					});
+					await saveRun(
+						files,
+						{
+							...running,
+							status: "done",
+							rows: rows.length,
+							...outcome,
+							expiresAt: inSeconds(KEPT),
+						},
+						stands,
+					);
 				} catch (error) {
-					await writeState(files, {
-						...running,
-						status: "failed",
-						error: "the job failed",
-					});
+					await saveRun(
+						files,
+						{ ...running, status: "failed", error: "the job failed" },
+						stands,
+					);
 					throw error;
 				}
-				await files.delete(inputKeyOf(state.id));
 			};
 
 			const compiled = runCompilation(
@@ -735,10 +909,16 @@ export const importRun = useCasePluginOf<"importRun", ImportRunMaker>(
 				run,
 				owner ? { [owner.context]: owner.field } : {},
 			);
-			return {
+			const paired = {
 				...compiled,
 				dependencies: { ...plan.dependencies, files: storage },
 			};
+			compiledPairs.set(paired, {
+				kind: "import",
+				side: "run",
+				options: plan.pair,
+			});
+			return paired;
 		},
 	},
 );

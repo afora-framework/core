@@ -3,8 +3,10 @@
  * a large one, and the walk they share.
  */
 import { optionalOf } from "../../core/blueprint/optional";
+import { isEncryptedKey } from "../../core/entity/encrypted";
 import { ownInputOf } from "../../core/record/mask";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
+import { compiledPairs } from "../../core/use-case/job-pair";
 import { useCasePluginOf } from "../../core/use-case/plugin";
 import { isPlain } from "../../core/use-case/steps/references";
 import type {
@@ -23,23 +25,32 @@ import { encodeRow } from "./csv";
 import { matchedOf } from "./list-filter";
 import { checkOptions, errorOf, fields, metaOf, type Options } from "./shared";
 import {
+	anyJsonKeysOf,
 	CONTENT_TYPES,
 	type Column,
 	columnNamesOf,
 	columnValueOf,
 	countOf,
 	exportColumnOf,
-	fileKeyOf,
 	formatOf,
-	inSeconds,
-	readState,
+	refuseAnyJson,
 	requesterOf,
 	scopeFieldOf,
 	storageOf,
 	type TransferFormat,
 	type TransferStorage,
-	writeState,
 } from "./transfer";
+import {
+	expire,
+	fileKeyOf,
+	inSeconds,
+	isExpired,
+	KEPT,
+	readState,
+	saveRun,
+	type TransferState,
+	writeState,
+} from "./transfer-state";
 import type { ExportMaker, ExportRunMaker } from "./types";
 
 /** The rows read at once. */
@@ -134,6 +145,13 @@ async function linesOf(
 	return written;
 }
 
+/** The orders as they take effect, to compare those of the two halves. */
+const ordersOf = (orderBy: unknown): unknown =>
+	(orderBy as readonly Readonly<Record<string, unknown>>[]).map((order) => ({
+		...order,
+		direction: order.direction ?? "asc",
+	}));
+
 const nameOfFile = (entity: string, format: TransferFormat): string =>
 	`${entity.replace(/[^A-Za-z0-9_-]/g, "")}.${format}`;
 
@@ -175,6 +193,15 @@ export const export_ = useCasePluginOf<"export", ExportMaker>("export", {
 			exportColumnOf(target, name),
 		);
 		const { format, delimiter } = formatOf(target, options);
+		const anyJson = anyJsonKeysOf(target.entity.blueprint);
+		for (const { name, plan } of columns) {
+			refuseAnyJson(
+				target,
+				format,
+				name,
+				new Set(anyJson.has(plan.key) ? [name] : []),
+			);
+		}
 		const inlineRows = countOf(target, options, "inlineRows", INLINE_ROWS);
 		const { job } = options;
 		if (job !== undefined && (typeof job !== "string" || job === "")) {
@@ -246,9 +273,12 @@ export const export_ = useCasePluginOf<"export", ExportMaker>("export", {
 				kind: "export",
 				entity: target.entityName,
 				requester: known[requester.context],
+				...(owner ? { owner: known[owner.context] } : {}),
 				...(target.scope ? { tenant } : {}),
 				status: "queued",
 				rows: 0,
+				expiresAt: inSeconds(KEPT),
+				fingerprint: JSON.stringify([format, delimiter]),
 				where,
 				columns: columns.map((column) => column.name),
 			});
@@ -264,7 +294,7 @@ export const export_ = useCasePluginOf<"export", ExportMaker>("export", {
 		const contextKeys: Record<string, never> = {};
 		if (owner) contextKeys[owner.context] = owner.field as never;
 		if (requester) contextKeys[requester.context] = requester.field as never;
-		return {
+		const compiled = {
 			...meta,
 			blueprint: ownInputOf(
 				fields(() => ({
@@ -304,6 +334,19 @@ export const export_ = useCasePluginOf<"export", ExportMaker>("export", {
 				{ return: "$plan.answer" },
 			],
 		} satisfies UseCaseCompilation;
+		compiledPairs.set(compiled, {
+			kind: "export",
+			side: "ask",
+			job: job as string | undefined,
+			options: {
+				entity: target.entity,
+				storage: options.storage,
+				format,
+				delimiter,
+				orderBy: ordersOf(orderBy),
+			},
+		});
+		return compiled;
 	},
 });
 
@@ -340,6 +383,12 @@ export const exportRun = useCasePluginOf<"exportRun", ExportRunMaker>(
 			if (!Array.isArray(orderBy) || orderBy.some((order) => !isPlain(order))) {
 				target.unavailable("the option orderBy must be a list of orders");
 			}
+			const encrypted = (orderBy as readonly { readonly key: string }[]).find(
+				({ key }) => isEncryptedKey(target.entity, key),
+			);
+			if (encrypted) {
+				target.unavailable(`orderBy "${encrypted.key}" is encrypted`);
+			}
 			const meta = metaOf(target, options, "ExportRun");
 			const notFound = errorOf(
 				target,
@@ -353,23 +402,48 @@ export const exportRun = useCasePluginOf<"exportRun", ExportRunMaker>(
 				{ context, dependencies }: RunOptions & { readonly context?: unknown },
 			) => {
 				const files = dependencies.storage as TransferStorage;
-				const state = await readState(files, transfer);
+				const found = await readState(files, transfer);
 				const known = (context ?? {}) as Readonly<Record<string, unknown>>;
+				const refused = () => new notFound({ source: String(meta.name) });
 				if (
-					state?.kind !== "export" ||
-					state.entity !== target.entityName ||
-					(target.scope && state.tenant !== known[target.scope.context])
+					found?.kind !== "export" ||
+					found.entity !== target.entityName ||
+					(target.scope && found.tenant !== known[target.scope.context])
 				) {
-					throw new notFound({ source: String(meta.name) });
+					throw refused();
 				}
-				if (state.status === "done") return;
-				const columns = (state.columns ?? []).map((name) =>
-					exportColumnOf(target, name),
-				);
+				if (isExpired(found)) {
+					if (found.status !== "expired") await expire(files, found);
+					return;
+				}
+				if (found.status === "done") return;
+				// A filter that is not there is never read as no filter.
+				if (
+					!isPlain(found.where) ||
+					found.requester === undefined ||
+					!found.columns?.length
+				) {
+					throw refused();
+				}
+				const state: TransferState = {
+					...found,
+					status: "running",
+					rows: 0,
+					error: undefined,
+					attempts: (found.attempts ?? 0) + 1,
+					expiresAt: inSeconds(KEPT),
+				};
+				if (found.fingerprint !== JSON.stringify([format, delimiter])) {
+					await saveRun(files, {
+						...state,
+						status: "failed",
+						error: "the job was declared with other options than the export",
+					});
+					throw refused();
+				}
 				const progress = async (rows: number): Promise<void> => {
-					state.status = "running";
 					state.rows = rows;
-					await writeState(files, state);
+					await saveRun(files, state);
 				};
 				try {
 					await progress(0);
@@ -377,13 +451,14 @@ export const exportRun = useCasePluginOf<"exportRun", ExportRunMaker>(
 						dependencies.repository as Cursor,
 						state.where,
 						orderBy,
-						columns,
+						(state.columns ?? []).map((name) => exportColumnOf(target, name)),
 						format,
 						delimiter,
 						{ maxRows, maxBytes },
 						progress,
 					);
 					state.rows = written.rows;
+					state.expiresAt = inSeconds(expiresIn);
 					if (written.over) {
 						state.status = "failed";
 						state.error =
@@ -391,6 +466,8 @@ export const exportRun = useCasePluginOf<"exportRun", ExportRunMaker>(
 								? `more than ${maxRows} rows match`
 								: `the file would be larger than ${maxBytes} characters`;
 					} else {
+						// Another run of this transfer ended first: its file stays.
+						if ((await readState(files, state.id))?.status === "done") return;
 						const contentType = CONTENT_TYPES[format];
 						await files.put(
 							fileKeyOf(state.id),
@@ -403,19 +480,32 @@ export const exportRun = useCasePluginOf<"exportRun", ExportRunMaker>(
 							contentType,
 						};
 					}
-					state.expiresAt = inSeconds(expiresIn);
-					await writeState(files, state);
+					await saveRun(files, state);
 				} catch (error) {
 					// The job is tried again, and says so until it is.
-					state.status = "failed";
-					state.error = "the job failed";
-					state.expiresAt = undefined;
-					await writeState(files, state);
+					await saveRun(files, {
+						...state,
+						status: "failed",
+						error: "the job failed",
+						expiresAt: inSeconds(KEPT),
+					});
 					throw error;
 				}
 			};
 
-			return runCompilation(target, meta, notFound, storage, run);
+			const compiled = runCompilation(target, meta, notFound, storage, run);
+			compiledPairs.set(compiled, {
+				kind: "export",
+				side: "run",
+				options: {
+					entity: target.entity,
+					storage: options.storage,
+					format,
+					delimiter,
+					orderBy: ordersOf(orderBy),
+				},
+			});
+			return compiled;
 		},
 	},
 );

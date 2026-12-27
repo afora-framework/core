@@ -5,7 +5,8 @@ import { toOpenAPI } from "../../core/openapi/openapi";
 import { coerceTextValues } from "../../core/output/coerce";
 import { isPlain } from "../../core/use-case/steps/references";
 import { CsvRefused, decodeCell, readCsv } from "./csv";
-import type { TransferFormat, TransferIssue } from "./transfer";
+import type { TransferFormat } from "./transfer";
+import type { TransferIssue } from "./transfer-state";
 
 export interface FileLimits {
 	readonly maxRows: number;
@@ -45,10 +46,14 @@ const bad = (row: number, message: string): FileRow => ({
 	issue: { row, code: "invalid_row", message },
 });
 
-/** What makes the header of a CSV unusable. */
+/**
+ * What makes the header of a CSV unusable. With `hidden`, a name of the file
+ * is told by its position: it may be a value that no message repeats.
+ */
 function headerRefusal(
 	names: readonly string[],
 	columns: ReadonlySet<string>,
+	hidden: boolean,
 ): string | undefined {
 	const seen = new Set<string>();
 	for (const [at, name] of names.entries()) {
@@ -56,6 +61,7 @@ function headerRefusal(
 		if (seen.has(name)) return `the column "${name}" is there twice`;
 		// The name comes from the file: told only up to a length.
 		if (!columns.has(name)) {
+			if (hidden) return `column ${at + 1} is not one of this import`;
 			return `the column "${name.slice(0, 50)}" is not one of this import`;
 		}
 		seen.add(name);
@@ -70,6 +76,7 @@ function* csvRows(
 	json: ReadonlySet<string>,
 	blueprint: AnyBlueprint,
 	{ maxRows, maxCellLength }: FileLimits,
+	hidden: boolean,
 ): Generator<FileRow> {
 	let header: string[] | undefined;
 	for (const { row, cells } of readCsv(text, delimiter, {
@@ -79,7 +86,7 @@ function* csvRows(
 	})) {
 		if (header === undefined) {
 			header = cells.map((cell) => decodeCell(cell.value));
-			const refusal = headerRefusal(header, columns);
+			const refusal = headerRefusal(header, columns, hidden);
 			if (refusal !== undefined) throw new CsvRefused(row, refusal);
 			continue;
 		}
@@ -114,6 +121,7 @@ function* jsonRows(
 	text: string,
 	columns: ReadonlySet<string>,
 	{ maxRows, maxCellLength }: FileLimits,
+	hidden: boolean,
 ): Generator<FileRow> {
 	let at = text.charCodeAt(0) === 0xfeff ? 1 : 0;
 	let row = 0;
@@ -145,12 +153,12 @@ function* jsonRows(
 			continue;
 		}
 		const entries = Object.entries(given);
-		const unknown = entries.find(([name]) => !columns.has(name));
-		if (unknown) {
-			yield bad(
-				row,
-				`"${unknown[0].slice(0, 50)}" is not a column of this import`,
-			);
+		const unknown = entries.findIndex(([name]) => !columns.has(name));
+		if (unknown >= 0) {
+			const name = hidden
+				? `key ${unknown + 1}`
+				: `"${entries[unknown]?.[0].slice(0, 50)}"`;
+			yield bad(row, `${name} is not a column of this import`);
 			continue;
 		}
 		if (
@@ -182,10 +190,11 @@ export function readRows(
 	json: ReadonlySet<string>,
 	blueprint: AnyBlueprint,
 	limits: FileLimits,
+	hidden: boolean,
 ): FileRow[] {
 	return [
 		...(format === "csv"
-			? csvRows(text, delimiter, columns, json, blueprint, limits)
-			: jsonRows(text, columns, limits)),
+			? csvRows(text, delimiter, columns, json, blueprint, limits, hidden)
+			: jsonRows(text, columns, limits, hidden)),
 	];
 }

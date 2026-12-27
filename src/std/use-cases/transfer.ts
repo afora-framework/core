@@ -5,8 +5,9 @@
 
 import { listOf } from "../../core/blueprint/list";
 import { optionalOf } from "../../core/blueprint/optional";
-import { currentTime } from "../../core/clock";
+import type { AnyBlueprint } from "../../core/blueprint/types/blueprint.interface";
 import { isEncryptedKey } from "../../core/entity/encrypted";
+import { toOpenAPI } from "../../core/openapi/openapi";
 import { sensitivePathOf } from "../../core/record/sensitive";
 import { isService } from "../../core/use-case/service";
 import { isPlain } from "../../core/use-case/steps/references";
@@ -150,6 +151,35 @@ export function columnValueOf(
 	return (value as { readonly id?: unknown } | null | undefined)?.id;
 }
 
+/** The keys of `blueprint` that hold any JSON value, which a cell of CSV cannot say. */
+export function anyJsonKeysOf(blueprint: unknown): ReadonlySet<string> {
+	const { properties = {} } = toOpenAPI(blueprint as AnyBlueprint) as {
+		readonly properties?: Readonly<Record<string, object>>;
+	};
+	return new Set(
+		Object.keys(properties).filter(
+			(key) =>
+				!["type", "enum", "const", "anyOf", "oneOf", "allOf", "$ref"].some(
+					(word) => Object.hasOwn(properties[key] as object, word),
+				),
+		),
+	);
+}
+
+/** The refusal of a column of any JSON value in a CSV file. */
+export function refuseAnyJson(
+	target: UseCaseTargetInfo,
+	format: TransferFormat,
+	column: string,
+	keys: ReadonlySet<string>,
+): void {
+	if (format === "csv" && keys.has(column)) {
+		target.unavailable(
+			`column "${column}" holds any JSON value, which a cell of CSV cannot say: format "jsonl" takes it`,
+		);
+	}
+}
+
 /** The option `storage`, a service with `put`, `get`, `delete` and `url`. */
 export function storageOf(
 	target: UseCaseTargetInfo,
@@ -205,77 +235,6 @@ export function scopeFieldOf(target: UseCaseTargetInfo): unknown {
 		? plan.related?.blueprint.properties.id
 		: plan.input.field;
 }
-
-/** A row of the file that was refused. */
-export interface TransferIssue {
-	/** The row as a person counts it in the file: the header of a CSV is 1. */
-	readonly row: number;
-	readonly column?: string;
-	readonly code: string;
-	readonly message: string;
-}
-
-export interface TransferState {
-	readonly id: string;
-	readonly kind: "export" | "import";
-	readonly entity: string;
-	readonly requester: unknown;
-	readonly tenant?: unknown;
-	status: "queued" | "running" | "done" | "failed";
-	/** The rows read so far. */
-	rows: number;
-	/** Those of the file, for an import. */
-	total?: number;
-	stored?: number;
-	failed?: number;
-	issues?: readonly TransferIssue[];
-	truncated?: boolean;
-	/** Why it failed, when it did. */
-	error?: string;
-	/** The name of the file of an export, once it is there. */
-	file?: { readonly name: string; readonly contentType: string };
-	expiresAt?: string;
-	/** What an export matches, as it was asked: nothing the job does widens it. */
-	where?: unknown;
-	/** The columns of the file. */
-	columns?: readonly string[];
-	/** The options of an import, so that its job runs by the same ones. */
-	fingerprint?: string;
-	/** The id of each row, decided before any is stored, so that a retry stores none twice. */
-	ids?: readonly unknown[];
-	/** How often the job began. */
-	attempts?: number;
-}
-
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-const stateKeyOf = (id: string): string => `transfers/${id}/state.json`;
-export const inputKeyOf = (id: string): string => `transfers/${id}/input`;
-export const fileKeyOf = (id: string): string => `transfers/${id}/file`;
-
-export async function writeState(
-	storage: TransferStorage,
-	state: TransferState,
-): Promise<void> {
-	await storage.put(stateKeyOf(state.id), new Blob([JSON.stringify(state)]), {
-		contentType: "application/json",
-	});
-}
-
-/** The state of the transfer `id`, or `undefined` when there is none. */
-export async function readState(
-	storage: TransferStorage,
-	id: unknown,
-): Promise<TransferState | undefined> {
-	// Checked before it is a key.
-	if (typeof id !== "string" || !ID.test(id)) return undefined;
-	const found = await storage.get(stateKeyOf(id));
-	return found && (JSON.parse(await found.text()) as TransferState);
-}
-
-/** The time `seconds` from now, as ISO 8601 text. */
-export const inSeconds = (seconds: number): string =>
-	new Date(currentTime() + seconds * 1000).toISOString();
 
 /** The field `issues` of an import and of `transferStatus`. */
 export const issuesField = () =>

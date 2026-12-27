@@ -19,8 +19,7 @@ const QUOTED = /[",;\t\r\n]|^ | $/;
 const guardCell = (value: string): string => value.replace(TOLD, "'");
 
 /** The string a guarded cell stands for. */
-export const decodeCell = (value: string): string =>
-	value.replace(GUARDED, "");
+export const decodeCell = (value: string): string => value.replace(GUARDED, "");
 
 /**
  * One cell of a row. No value is an empty cell, and an empty string `""`. A

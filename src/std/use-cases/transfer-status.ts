@@ -1,6 +1,5 @@
 /** `transferStatus`: the state of an export or an import that a job runs. */
 import { optionalOf } from "../../core/blueprint/optional";
-import { currentTime } from "../../core/clock";
 import { ownInputOf } from "../../core/record/mask";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
 import { useCasePluginOf } from "../../core/use-case/plugin";
@@ -13,16 +12,21 @@ import type { RunOptions } from "./auth";
 import { Secret } from "./sent-link";
 import { checkOptions, errorOf, fields, metaOf, ownerOf } from "./shared";
 import {
-	fileKeyOf,
-	inputKeyOf,
 	issuesField,
-	readState,
 	requesterOf,
 	storageOf,
-	type TransferState,
 	type TransferStorage,
-	writeState,
 } from "./transfer";
+import {
+	expire,
+	fileKeyOf,
+	isCommitted,
+	isExpired,
+	readState,
+	secondsLeft,
+	type TransferState,
+	writeState,
+} from "./transfer-state";
 import type { TransferStatusMaker } from "./types";
 
 /** The state, and the link of the file of an export, for who asked for it. */
@@ -66,7 +70,7 @@ export const transferStatus = useCasePluginOf<
 			) {
 				throw new notFound({ source: String(meta.name) });
 			}
-			return answerOf(files, state);
+			return answerOf(files, state, dependencies.repository);
 		};
 
 		return {
@@ -90,7 +94,9 @@ export const transferStatus = useCasePluginOf<
 				content: optionalOf(StringProperty),
 				expiresAt: optionalOf(StringProperty),
 			})),
+			// The owner too: a caller gives the context the import takes.
 			context: fields(() => ({
+				...(owner ? { [owner.context]: owner.field as never } : {}),
 				[requester.context]: requester.field as never,
 			})),
 			dependencies: { repository: target.repository, storage },
@@ -104,7 +110,11 @@ export const transferStatus = useCasePluginOf<
 });
 
 /** What the caller is told of `state`; a file past its time is removed. */
-async function answerOf(files: TransferStorage, state: TransferState) {
+async function answerOf(
+	files: TransferStorage,
+	state: TransferState,
+	repository: unknown,
+) {
 	const {
 		id,
 		kind,
@@ -118,6 +128,17 @@ async function answerOf(files: TransferStorage, state: TransferState) {
 		file,
 		expiresAt,
 	} = state;
+	if (isExpired(state)) {
+		if (state.status !== "expired") await expire(files, state);
+		return { id, kind, status: "expired", rows, expiresAt };
+	}
+	if (kind === "import" && state.status === "done" && !state.confirmed) {
+		// Not told as done before the rows are there to be read.
+		if (!(await isCommitted(repository, state))) {
+			return { id, kind, status: "running", rows, total, expiresAt };
+		}
+		await writeState(files, { ...state, confirmed: true });
+	}
 	const answer = {
 		id,
 		kind,
@@ -130,16 +151,10 @@ async function answerOf(files: TransferStorage, state: TransferState) {
 		truncated,
 		error,
 	};
-	if (expiresAt === undefined) return answer;
-	const left = Math.floor((Date.parse(expiresAt) - currentTime()) / 1000);
-	if (left < 1) {
-		if (file) await files.delete(fileKeyOf(id));
-		await files.delete(inputKeyOf(id));
-		await writeState(files, { ...state, file: undefined, where: undefined });
-		return { id, kind, status: "expired", rows, expiresAt };
-	}
 	if (!file) return { ...answer, expiresAt };
-	const url = await files.url(fileKeyOf(id), { expiresIn: left });
+	const url = await files.url(fileKeyOf(id), {
+		expiresIn: secondsLeft(state),
+	});
 	return {
 		...answer,
 		expiresAt,
