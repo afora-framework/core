@@ -1312,9 +1312,24 @@ function compareRepositories(before: Data, after: Data, report: Report) {
 			continue;
 		}
 		requirement("the scope", data(old).scope, data(next).scope, say);
+		const audited = data(next).audit === true;
+		if ((data(old).audit === true) !== audited) {
+			say(
+				audited ? "neutral" : "weaker",
+				audited
+					? "its writes now leave an entry in the audit log"
+					: "its writes no longer leave an entry in the audit log",
+			);
+		}
 		// What may be done opens nothing until an operation does it.
-		const { scope: _, actions: __, indexes: had, ...a } = data(old);
-		const { scope: ___, actions: ____, indexes: has, ...b } = data(next);
+		const { scope: _, actions: __, audit: _a, indexes: had, ...a } = data(old);
+		const {
+			scope: ___,
+			actions: ____,
+			audit: _b,
+			indexes: has,
+			...b
+		} = data(next);
 		const indexesKept = Object.entries(data(had)).every(([key, index]) =>
 			same(data(has)[key], index),
 		);

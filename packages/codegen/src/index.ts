@@ -102,6 +102,7 @@ export { repairSpec } from "./repair";
 export { declarationSchemas, fieldDefinition, specSchema } from "./spec/schema";
 export type {
 	AccessSpec,
+	AuditSpec,
 	BlueprintRefSpec,
 	BlueprintSpec,
 	CodegenOptions,

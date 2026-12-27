@@ -1,5 +1,11 @@
 import { posix } from "node:path";
 import { ExceptionLayers } from "@afora/core";
+import {
+	AUDIT_ENTRIES,
+	AUDIT_ENTRY,
+	AUDIT_INDEXES,
+	TENANT_AUDIT_INDEXES,
+} from "../audit";
 import { catalog, stdProperty } from "../catalog";
 import { completeSpec } from "../complete";
 import { DELIVERIES, DELIVERY, DELIVERY_INDEXES } from "../delivery";
@@ -343,6 +349,12 @@ class Emitter {
 
 	ref(name: string): string {
 		const decl = this.scope.decls.get(name) as Decl;
+		if (decl.builtIn === "core") {
+			return this.bind(EXPERIMENTAL, name, this.taken);
+		}
+		if (decl.builtIn === "generated") {
+			return this.generated("repositories.ts", name);
+		}
 		const written = decl.via === undefined ? this.classes.get(name) : undefined;
 		if (written !== undefined) {
 			// The class written by hand, imported under the entity's name when free.
@@ -1016,6 +1028,7 @@ function repositoryDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	if (spec.scans === "warn" || spec.scans === "reject") {
 		props.push(["scans", literal(spec.scans)]);
 	}
+	if (spec.audit === true) props.push(["audit", "true"]);
 	const parents = spec.parents;
 	if (
 		typeof parents === "object" &&
@@ -1382,6 +1395,7 @@ function genericUseCaseDoc(
 		if (
 			key === "sessions" ||
 			key === "links" ||
+			(key === "entity" && spec.generic === "auditOf") ||
 			key === "factors" ||
 			key === "identities"
 		) {
@@ -2181,6 +2195,7 @@ export function generate(
 			...takenNames,
 			...(spec.delivery === undefined ? [] : [DELIVERIES]),
 			...(spec.idempotency === undefined ? [] : [IDEMPOTENCY_KEYS]),
+			...(spec.audit === undefined ? [] : [AUDIT_ENTRIES]),
 			...own
 				.filter(
 					(decl) =>
@@ -2274,24 +2289,30 @@ export function generate(
 		}
 	}
 
-	// The repositories of `delivery` and `idempotency`, beside those the spec declares.
+	// The repositories of `delivery`, `idempotency` and `audit`, beside those the spec declares.
 	for (const [name, factory, setting] of [
 		[DELIVERIES, "deliveriesOf", spec.delivery],
 		[IDEMPOTENCY_KEYS, "idempotencyKeysOf", spec.idempotency],
+		[AUDIT_ENTRIES, "auditEntriesOf", spec.audit],
 	] as const) {
 		if (setting === undefined) continue;
 		const e = emitters.get("repositories.ts") ?? emitterOf("repositories.ts");
 		emitters.set("repositories.ts", e);
 		const { provider } = setting;
+		const tenant = setting === spec.audit ? spec.audit?.tenant : undefined;
+		const given: (readonly [string, Doc])[] = [
+			...(provider === undefined
+				? []
+				: [["provider", providerDoc(provider, e, providers)] as const]),
+			...(tenant === undefined ? [] : [["tenant", literal(tenant)] as const]),
+		];
 		bodies.set("repositories.ts", [
 			...(bodies.get("repositories.ts") ?? []),
 			[
 				`export const ${name} = `,
 				e.bind(EXPERIMENTAL, factory, providers.taken),
 				"(",
-				provider === undefined
-					? ""
-					: objectDoc([["provider", providerDoc(provider, e, providers)]]),
+				given.length === 0 ? "" : objectDoc(given),
 				");",
 			],
 		]);
@@ -2340,6 +2361,7 @@ export function generate(
 		...repositoriesDecls.map((decl) => decl.spec.provider),
 		spec.delivery?.provider,
 		spec.idempotency?.provider,
+		spec.audit?.provider,
 	]) {
 		const entry = tablesEntryOf(value);
 		if (entry) tableEntries.add(entry);
@@ -2375,6 +2397,17 @@ export function generate(
 			tablesEntryOf(spec.idempotency.provider ?? spec.provider) === entry
 		) {
 			stored.set(IDEMPOTENCY_KEY, {});
+		}
+		if (
+			spec.audit !== undefined &&
+			tablesEntryOf(spec.audit.provider ?? spec.provider) === entry
+		) {
+			const { tenant } = spec.audit;
+			stored.set(
+				AUDIT_ENTRY,
+				tenant === undefined ? AUDIT_INDEXES : TENANT_AUDIT_INDEXES,
+			);
+			if (tenant !== undefined) scopeKeys.set(AUDIT_ENTRY, "tenant");
 		}
 		const dialects = dialectsOf(tables);
 		for (const dialect of dialects) {
@@ -2602,6 +2635,19 @@ export function generate(
 			]),
 		]);
 	}
+	if (spec.audit !== undefined) {
+		app.generated("repositories.ts", AUDIT_ENTRIES);
+		const { retention } = spec.audit;
+		props.push([
+			"audit",
+			objectDoc([
+				["repository", AUDIT_ENTRIES],
+				...(retention === undefined
+					? []
+					: [["retention", literal(retention)] as const]),
+			]),
+		]);
+	}
 	if (spec.queues !== undefined && Object.keys(spec.queues).length > 0) {
 		props.push([
 			"queues",
@@ -2711,6 +2757,7 @@ export function generate(
 		for (const [setting, entity, repository] of [
 			[spec.delivery, DELIVERY, DELIVERIES],
 			[spec.idempotency, IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS],
+			[spec.audit, AUDIT_ENTRY, AUDIT_ENTRIES],
 		] as const) {
 			if (setting === undefined) continue;
 			if (kind === "entity") {
@@ -2741,7 +2788,7 @@ export function generate(
 	}
 	const inheritedByRef = new Map<string, string[]>();
 	for (const decl of scope.decls.values()) {
-		if (decl.via === undefined) continue;
+		if (decl.via === undefined || decl.builtIn !== undefined) continue;
 		inheritedByRef.set(decl.via, [
 			...(inheritedByRef.get(decl.via) ?? []),
 			decl.name,

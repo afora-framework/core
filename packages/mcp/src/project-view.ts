@@ -172,6 +172,8 @@ export interface ProjectView {
 		readonly actions: readonly string[];
 		/** What keeps its tenants apart: the key of the entity and the context key giving it. */
 		readonly scope?: { readonly key: string; readonly context: string };
+		/** Whether each of its writes leaves an entry in the audit log. */
+		readonly audit?: true;
 	}[];
 	/** The queues of its jobs; left out when it declares none. */
 	readonly queues?: readonly NamedView[];
@@ -597,6 +599,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 					? (repository.actions as string[])
 					: [],
 				...scopeViewOf(repository.scope),
+				...(repository.audit === true ? { audit: true as const } : {}),
 			}),
 		),
 		...facts.namedViews,
@@ -1000,6 +1003,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...(value.text === undefined ? {} : { text: value.text }),
 			indexes: value.indexes,
 			scope: value.scope,
+			audit: value.audit,
 		};
 	}
 	return viewOf({
@@ -1121,6 +1125,11 @@ export function projectDifferences(
 		if (canonical(inApp?.scope) !== canonical(inFile?.scope)) {
 			differences.push(
 				`The repository "${inApp?.name}" has the scope ${shown(inApp?.scope)} in the application and ${shown(inFile?.scope)} in afora.json.`,
+			);
+		}
+		if (inApp?.audit !== inFile?.audit) {
+			differences.push(
+				`The repository "${inApp?.name}" is audited only in ${inApp?.audit ? "the application" : "afora.json"}.`,
 			);
 		}
 	}

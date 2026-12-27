@@ -1278,11 +1278,12 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 		...objects(spec.outputs)
 			.filter(([, { access }]) => isObject(access) && access.required === true)
 			.map(([name]) => `access: ${name} requires one of every operation`),
-		...objects(spec.repositories).flatMap(([name, { scope }]) =>
-			isObject(scope)
+		...objects(spec.repositories).flatMap(([name, { scope, audit }]) => [
+			...(isObject(scope)
 				? [`tenant: ${name} by ${shown(scope.key)} = ${shown(scope.context)}`]
-				: [],
-		),
+				: []),
+			...(audit === true ? [`audit: ${name}`] : []),
+		]),
 		...objects(spec.teams).flatMap(([name, team]) => teamLines(name, team)),
 		...objects(spec.commands)
 			.filter(([, { transaction }]) => transaction === true)
