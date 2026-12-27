@@ -60,7 +60,7 @@ import { App } from "./app";
 export const handler = lambdaHandler(App.outputs.Http.build(), { start: App });
 ```
 
-The handler detects the source from the event: a REST API (payload 1.0), an HTTP API (payload 2.0), a function URL or an ALB target. One function can sit behind all four. Any other event throws `UnsupportedLambdaEvent`.
+The handler detects the source from the event: a REST API (payload 1.0), an HTTP API (payload 2.0), a function URL or an ALB target. One function can sit behind all four. Any other event throws `UnsupportedLambdaEvent`; a batch of SQS has [a handler of its own](#messages-of-a-queue).
 
 `start: App` runs `App.start()` before the first request: the environments are validated and the providers made once per cold start, not on every invocation. If it fails (a variable is missing, the database does not answer), that invocation fails and the next one tries again. To start during the init phase instead, leave `start` out and `await App.start()` at the top of the module.
 
@@ -83,6 +83,23 @@ const claimsOf = (scope: ServiceScope) => {
 ```
 
 The request id of the output (`requestId: true`, the `x-request-id` header) is the `awsRequestId` of the invocation unless the client sent one, so a response and its CloudWatch logs share an id. Give `lambdaHandler` the same `requestId` as the output when it names another header.
+
+## Messages of a queue
+
+`lambdaQueueHandler` runs a batch of Amazon SQS: the [jobs](../jobs.md#a-queue-outside-the-database) of a queue on `sqsQueue`, or the [messages of another system](../queue-messages.md). Give it a function of its own, beside the one that serves HTTP:
+
+<!-- docs:code skip: the handler of an application with a queue on SQS, shown alone -->
+```ts
+import { lambdaQueueHandler } from "@afora/lambda";
+
+export const handler = lambdaQueueHandler(App);
+```
+
+It answers with the messages that failed, and SQS delivers only those again. **Turn on `ReportBatchItemFailures` in the event source mapping** (`FunctionResponseTypes`). Without it Lambda reads the answer as a success and deletes the ones that failed too.
+
+It answers before the invocation ends. Near the end no message is started, and those left are given back with those that still run, so a slow one does not bring the whole batch again. A message that still runs may finish, and then runs once more: that is what [at least once](../queue-messages.md#at-least-once) means. Give the function time for its slowest message. Lambda holds the messages, so set the visibility timeout of the queue to at least six times the timeout of the function. An invalid message is sent to the dead-letter queue of the queue at once, which takes `sqs:GetQueueAttributes` and `sqs:DeleteMessage` on the queue and `sqs:SendMessage` on the dead one.
+
+The jobs of a transaction are sent by `app.deliveries`, which a function has to run on a schedule: `App.deliveries.drain()`.
 
 ## Variables
 
@@ -115,7 +132,7 @@ A cold start loads the bundle, starts the application and handles the first requ
 
 ## Not covered
 
-Streaming responses (one of `text/event-stream`, such as that of [`sse`](../real-time.md#7-without-a-websocket-server-sent-events), is answered with a 501 `StreamNotSupported` problem), the WebSocket API of API Gateway, and events that are not HTTP requests (queues, schedules), which a handler of their own serves.
+Streaming responses (one of `text/event-stream`, such as that of [`sse`](../real-time.md#7-without-a-websocket-server-sent-events), is answered with a 501 `StreamNotSupported` problem), the WebSocket API of API Gateway, and events that are neither an HTTP request nor an SQS batch (schedules, notifications), which a handler of their own serves.
 
 `@afora/lambda` is experimental. It becomes stable once CI checks the handler against events recorded from each of the four sources and this recipe has been deployed by a maintainer. The tests of the package replay events recorded from a real deploy of the template on the four sources; an ALB without multi-value headers was not recorded and is covered by synthetic events.
 

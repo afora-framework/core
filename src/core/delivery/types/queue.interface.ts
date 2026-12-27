@@ -136,7 +136,11 @@ export interface QueueDrainOptions extends QueueStartOptions {
 
 /** What `app.queues.deliver` takes. */
 export interface QueueDeliverOptions {
-	/** Starts no message from then on, and gives those as failed. */
+	/**
+	 * Answers then: starts no more messages, and gives as failed those not
+	 * started and those that still run. One of these may end well, and runs
+	 * again.
+	 */
 	readonly until?: QueueDrainOptions["until"];
 }
 

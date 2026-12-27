@@ -81,4 +81,6 @@ Both backends are experimental for now; see [File storage](../storage.md#the-bac
 
 Two more things to know. An entity cannot hold a file (`EntityHoldsFile`): store the key on the entity, and the response gives what was made of the file, since a `Blob` serializes as `{}`. And the size of the whole body is the server's limit to set (Fastify's `bodyLimit`, a limit in front of Hono or Express); `maxBytes` checks each file once it is read.
 
+For large files, or a platform that limits the body of a request, the browser can send [straight to the storage](direct-upload.md).
+
 More: [File storage](../storage.md), [Files](../std-properties.md#files), [Outputs](../outputs.md) (how a multipart body is read), [Services](../use-cases.md#services), [Troubleshooting](../troubleshooting.md#uploads-415-413-invalidfilecontent).

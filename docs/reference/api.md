@@ -7403,7 +7403,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 275 exports.
+Tier: experimental (may change in any release). 281 exports.
 
 ### AbstractProperty
 
@@ -8197,6 +8197,36 @@ A queue in the memory of the process, with what a test looks at.
 *interface* · tier: experimental · `import type { MemoryQueueOptions } from "@afora/core/experimental"`
 
 What {@link memoryQueue} takes.
+
+### MessageEndpoint
+
+*interface* · tier: experimental · `import type { MessageEndpoint } from "@afora/core/experimental"`
+
+What the `messages` sink builds. The application runs it over its queue, with `app.queues`.
+
+### MessageMapping
+
+*type* · tier: experimental · `import type { MessageMapping } from "@afora/core/experimental"`
+
+Values by key: constants, and `"$message.<path>"` for what the message has there.
+
+### MessageToHandle
+
+*interface* · tier: experimental · `import type { MessageToHandle } from "@afora/core/experimental"`
+
+A message to handle: what the queue calls it, and its text.
+
+### MessagesHooks
+
+*interface* · tier: experimental · `import type { MessagesHooks } from "@afora/core/experimental"`
+
+What the `messages` sink takes that JSON cannot hold: `messages(options, hooks)`.
+
+### MessagesOptions
+
+*interface* · tier: experimental · `import type { MessagesOptions } from "@afora/core/experimental"`
+
+The options of the `messages` sink. JSON, so the stage can live in an `afora.json`.
 
 ### OpaqueFormulaKey
 
@@ -9283,6 +9313,23 @@ each count on their own, so give them a shared counter instead.
 A queue backend in memory, for tests: it holds, gives again and buries
 messages as a broker does, by the clock of the application. Nothing of it
 survives the process.
+
+### messages
+
+*const* · tier: experimental · `import { messages } from "@afora/core/experimental"`
+
+Runs an operation for each message another system puts in a queue of the
+application: `app.queues` receives them, and gives them to it.
+
+- The body is JSON. `input` maps its fields to the input of the operation,
+  whose blueprint checks it; a hook converts what a mapping cannot.
+- A message that is not valid goes to the dead messages of the queue at
+  once, and the log says what is wrong without its values. Any other
+  failure leaves it in the queue, which gives it again.
+- `CurrentDelivery` is the id of the message, the same each time it is
+  delivered, and the key of the call to an `idempotent` operation.
+- An operation with an `access` needs a `principal`, who every message runs
+  as: `applicationOf` refuses one without it.
 
 ### opaqueFormulaKey
 

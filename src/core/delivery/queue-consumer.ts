@@ -40,11 +40,15 @@ const FIRST_WAIT = 1000;
 const LONGEST_WAIT = 60_000;
 /** After how many holds a message that still runs is told, once. */
 const OVERDUE = 10;
+/** How often a batch that runs asks whether its time is over, in milliseconds. */
+const LOOK = 100;
 /** The longest wait a timer takes. */
 const MAX_TIMER = 2 ** 31 - 1;
 
 /** What a message asks for, once read. @internal */
 export interface QueueWork {
+	/** A job of the application, or a message of another system. */
+	readonly kind: "job" | "message";
 	/** The id of the delivery: the same on every attempt. */
 	readonly id: string;
 	readonly target: string;
@@ -99,6 +103,25 @@ interface Lane {
 	readonly running: Set<Promise<unknown>>;
 	/** Those that run, by the id the backend gives them. */
 	readonly held: Map<string, Held>;
+}
+
+/** The name of `error`, and of what it all came from: nothing of its text. */
+function errorNamesOf(error: unknown): string {
+	const nameOf = (one: unknown) =>
+		safely(() => (one instanceof Error ? `${one.name}` : "Error"), "Error");
+	let origin = error;
+	// Each layer it crossed may have wrapped it; a cycle ends.
+	for (let depth = 0; depth < 20; depth++) {
+		const cause = safely(
+			() => (origin instanceof Error ? origin.cause : undefined),
+			undefined,
+		);
+		if (cause === undefined) break;
+		origin = cause;
+	}
+	return origin === error
+		? nameOf(error)
+		: `${nameOf(error)}: ${nameOf(origin)}`;
 }
 
 /**
@@ -222,9 +245,9 @@ export function queueConsumerOf(
 				? undefined
 				: startSpan(
 						tracer,
-						`delivery job ${work.target}`,
+						`delivery ${work.kind} ${work.target}`,
 						{
-							"afora.delivery.kind": "job",
+							"afora.delivery.kind": work.kind,
 							"afora.delivery.target": work.target,
 							"afora.delivery.queue": name,
 							"afora.delivery.attempt": attempt,
@@ -313,7 +336,10 @@ export function queueConsumerOf(
 					false,
 				);
 				if (!rejected) {
-					log("warn", "queue-failed", { error: text });
+					log("warn", "queue-failed", {
+						// The text may quote what another system wrote.
+						error: work?.kind === "message" ? errorNamesOf(error) : text,
+					});
 					return "failed";
 				}
 				const moved = await settle(() => backend.reject(held.message));
@@ -498,30 +524,49 @@ export function queueConsumerOf(
 			for (const lane of lanes.values()) {
 				const messages = lane.backend.messagesOf?.(event);
 				if (messages === undefined) continue;
-				const failed: string[] = [];
+				/** Those to deliver again: all but the ones that ended well. */
+				const failed = new Set(messages.map(({ id }) => id));
+				const own = new Set<Promise<unknown>>();
+				/** Resolves when a message ends, or soon, to ask again whether the time is over. */
+				const next = async (running: ReadonlySet<Promise<unknown>>) => {
+					const ended = new AbortController();
+					await Promise.race([
+						...running,
+						...(options.until === undefined ? [] : [wait(LOOK, ended.signal)]),
+					]);
+					ended.abort();
+				};
 				for (const message of messages) {
 					while (
 						lane.running.size >= lane.limit &&
 						!signal.aborted &&
 						!over()
 					) {
-						await nextFree(lane, signal);
+						await (options.until === undefined
+							? nextFree(lane, signal)
+							: next(lane.running));
 					}
-					if (signal.aborted || over()) {
-						failed.push(message.id);
-						continue;
-					}
+					if (signal.aborted || over()) break;
 					track(
 						handle(lane, message, false).then((outcome) => {
-							if (outcome === "failed" || outcome === "running")
-								failed.push(message.id);
+							if (outcome === "done" || outcome === "rejected") {
+								failed.delete(message.id);
+							}
 						}),
 						active,
 						lane.running,
+						own,
 					);
 				}
-				await Promise.all(lane.running);
-				return Object.freeze({ failed: Object.freeze(failed) });
+				while (own.size > 0) {
+					await next(own);
+					if (over()) break;
+				}
+				// The platform would take no answer for a failure of them all. What
+				// still runs goes on if the process does, and leaves its place to
+				// the next batch, which may be all that is left to run here.
+				for (const one of own) lane.running.delete(one);
+				return Object.freeze({ failed: Object.freeze([...failed]) });
 			}
 			return fail("The event is not of a queue of the application.");
 		},

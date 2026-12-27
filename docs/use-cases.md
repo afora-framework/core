@@ -427,7 +427,7 @@ To show the state of each call in a view (`pending`, the response, the error), [
 
 ## Services
 
-What is not a repository, an environment or another use case (a cache, a file storage, a client of another API, the `waitUntil` of a Worker) is a service: a name and the type of its value, made by `serviceOf`. A use case declares it among its `dependencies`, and an application gives its value per call with `services`, by the same name:
+What is not a repository, an environment or another use case (a cache, a file storage, a client of another API, the `waitUntil` of a Worker) is a service: a name and the type of its value, made by `serviceOf`. A use case declares it among its `dependencies`, and an application gives its value per call with `services`, by the same name. (For a cache, [`@afora/cache`](cache.md) has the service `Cache` and its contract; the example below writes one by hand to show how a service is made.)
 
 ```ts
 import {

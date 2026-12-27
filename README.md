@@ -366,6 +366,7 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 | [`@afora/mail`](packages/mail/README.md)                   | Sends mail in memory or over SMTP, with a test kit.               |
 | [`@afora/storage`](packages/storage/README.md)             | File storage in memory, on a disk or on S3, with a test kit.      |
 | [`@afora/sqs`](packages/sqs/README.md)                     | Runs jobs on Amazon SQS, with no AWS SDK (experimental).          |
+| [`@afora/cache`](packages/cache/README.md)                 | A cache in memory or on Redis, with a test kit (experimental).    |
 | [`@afora/lambda`](packages/lambda/README.md)               | Runs the application on AWS Lambda (experimental).                |
 
 ## Performance

@@ -275,7 +275,13 @@ export function checkJobs(
 
 	if (queues !== undefined) {
 		checkQueues(queues, ["queues"], "invalid_queue", issues, ["backend"]);
-		needsDelivery("queues");
+		// One with a backend is stored nowhere: an output may only read it.
+		const stores =
+			!isObject(queues) ||
+			!Object.values(queues).every(
+				(queue) => isObject(queue) && queue.backend !== undefined,
+			);
+		if (stores) needsDelivery("queues");
 		for (const [name, queue] of Object.entries(
 			isObject(queues) ? queues : {},
 		)) {

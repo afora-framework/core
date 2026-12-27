@@ -156,7 +156,8 @@ export async function authorizationOf(input: SignatureInput): Promise<string> {
  * A presigned URL: the query of SigV4 (`X-Amz-Algorithm`, `X-Amz-Credential`,
  * `X-Amz-Date`, `X-Amz-Expires`, `X-Amz-SignedHeaders`, and
  * `X-Amz-Security-Token` for temporary credentials) and its signature, the
- * body unsigned. Only `host` is signed.
+ * body unsigned. `host` is signed, and each of `headers`: the request must
+ * then carry them with the same values, or the storage refuses it.
  */
 export async function presignedUrlOf(settings: {
 	readonly method: string;
@@ -166,6 +167,8 @@ export async function presignedUrlOf(settings: {
 	readonly credentials: AwsCredentials;
 	readonly date: Date;
 	readonly expiresIn: number;
+	/** The headers to sign besides `host`; names in any case. None by default. */
+	readonly headers?: Readonly<Record<string, string>>;
 }): Promise<string> {
 	const { amzDate, dateStamp } = amzDateOf(settings.date);
 	const url = new URL(settings.url);
@@ -183,11 +186,17 @@ export async function presignedUrlOf(settings: {
 			settings.credentials.sessionToken,
 		);
 	}
-	url.searchParams.set("X-Amz-SignedHeaders", "host");
+	const headers = settings.headers ?? {};
+	url.searchParams.set(
+		"X-Amz-SignedHeaders",
+		["host", ...Object.keys(headers).map((name) => name.toLowerCase())]
+			.sort()
+			.join(";"),
+	);
 	const { signature } = await signatureOf({
 		method: settings.method,
 		url,
-		headers: {},
+		headers,
 		payloadHash: UNSIGNED_PAYLOAD,
 		region: settings.region,
 		service: settings.service,

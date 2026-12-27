@@ -8,7 +8,8 @@
 			"@afora/core/experimental": ["../../src/experimental.ts"],
 			"@afora/core/testing": ["../../src/testing/index.ts"],
 			"@afora/hono": ["../hono/src/index.ts"],
-			"@afora/lambda": ["./src/index.ts"]
+			"@afora/lambda": ["./src/index.ts"],
+			"@afora/sqs": ["../sqs/src/index.ts"]
 		}
 	},
 	"include": ["src", "tests", "scripts"],

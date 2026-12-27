@@ -1,5 +1,6 @@
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
+import type { CurrentDeliveryInfo } from "../delivery/current";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { resolveLogger } from "../logger/logger";
 import { ApplicationRuntimeKey, type RuntimeHolder } from "../runtime-scope";
@@ -19,6 +20,7 @@ import { respondedWith } from "../use-case/response";
 import {
 	CallerSpanKey,
 	type CheckedTenant,
+	CurrentDeliveryKey,
 	OriginKey,
 	StatusKey,
 	TenantScopesKey,
@@ -29,7 +31,7 @@ import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
 import type { LiveDeclaration } from "../use-case/types/live.interface";
 import type { AnyUseCaseClass } from "../use-case/use-case";
-import { accessGuardOf, guardedInvoke } from "./access";
+import { accessGuardOf, guardedInvoke, handedContext } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
 import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
 import { limitGuardOf } from "./limits";
@@ -166,6 +168,21 @@ function withOrigin(
 			...(tenant === undefined ? {} : { tenant }),
 		},
 	};
+}
+
+/** `run` with the delivery `options` were given for, when a queue made the call. */
+function withDeliveryOf(
+	run: KeyedRunOptions,
+	options: OperationCallOptions | undefined,
+): KeyedRunOptions {
+	const delivery = (
+		options as
+			| { readonly [CurrentDeliveryKey]?: CurrentDeliveryInfo }
+			| undefined
+	)?.[CurrentDeliveryKey];
+	return delivery === undefined
+		? run
+		: ({ ...run, [CurrentDeliveryKey]: delivery } as KeyedRunOptions);
 }
 
 /** `run` with the span the command is a child of, when there is one. */
@@ -374,7 +391,10 @@ function operationsOfCommand(
 								name,
 								input,
 								withSpanOf(
-									withOrigin(call.options, options, call.tenant),
+									withDeliveryOf(
+										withOrigin(call.options, options, call.tenant),
+										options,
+									),
 									span,
 								),
 							);
@@ -393,7 +413,10 @@ function operationsOfCommand(
 								withSpanOf(
 									options === undefined
 										? undefined
-										: withOrigin({ context: options.context }, options),
+										: withDeliveryOf(
+												withOrigin({ context: options.context }, options),
+												options,
+											),
 									span,
 								),
 							);
@@ -402,6 +425,9 @@ function operationsOfCommand(
 		});
 		if (UseCase.access !== undefined && !isPublicAccess(UseCase.access)) {
 			guardedInvoke.add(described.invoke);
+		}
+		if (command.context !== undefined && UseCase.context !== undefined) {
+			handedContext.set(described.invoke, UseCase.context);
 		}
 		return described;
 	});
