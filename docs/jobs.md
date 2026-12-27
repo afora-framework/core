@@ -297,4 +297,4 @@ await test.deliveries.drain(); // { done: 1, ... }
 
 A test application never reaches the `backend` of a queue. It has a queue in memory in its place, with the same limits: run its jobs with `test.queues.drain()`, after `test.deliveries.drain()` for those of a transaction. `memoryQueue()` is that queue, and shows what is `waiting` and `dead`.
 
-More: [Schedules](schedules.md), [Deliveries](deliveries.md), [Use cases](use-cases.md), [Commands](commands.md), [Applications](applications.md).
+More: [Messages from another system](queue-messages.md), [Schedules](schedules.md), [Deliveries](deliveries.md), [Use cases](use-cases.md), [Commands](commands.md), [Applications](applications.md).

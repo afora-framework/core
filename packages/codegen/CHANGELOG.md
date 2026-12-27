@@ -10,6 +10,7 @@
 - `encrypted` and `acceptPlain` of an entity, experimental: checked (`invalid_encrypted`), generated and extracted back. `afora-codegen env` lists `AFORA_ENCRYPTION_KEYS` for a spec that has them, and `diff` ranks a key that stops being encrypted as `weaker` (#197).
 - The formula `searchable`, an index with `search` and `language`, and a `find` step of the action `search` are validated, generated and extracted back; the generated tables of `@afora/drizzle` get the index (#662).
 - The `backend` of a queue is validated, generated and extracted back, experimental: `{ "use", "options" }` of a package that lists it in the `queues` of its `"afora"` field, or `{ "import" }`. New issues `unknown_queue_backend`, `invalid_queue_options`, `queue_backend_limit` and `invalid_queue_catalog`, the option `queues` of `validateSpec` and `generate`, and `queues` in what `discoverCatalog` gives (#488).
+- The sink `messages` is validated, generated and extracted back, experimental, with a function that makes the input as `"input": { "import" }`. New issues `missing_principal`, `missing_message_input`, `missing_message_context`, `sensitive_message_value` and `queue_without_backend`. `queues` that all have a `backend` need no `delivery` (#489).
 
 ## 27.2.0-beta.5 — 2026-12-25
 

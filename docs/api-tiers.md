@@ -357,6 +357,12 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `memoryQueue` | value | experimental | `@afora/core/experimental` | A backend in memory, for tests. |
 | `MemoryQueue` | type | experimental | `@afora/core/experimental` | What `memoryQueue` gives. |
 | `MemoryQueueOptions` | type | experimental | `@afora/core/experimental` | Options of `memoryQueue`. |
+| `messages` | value | experimental | `@afora/core/experimental` | The sink that runs an operation for each message of a queue. |
+| `MessagesOptions` | type | experimental | `@afora/core/experimental` | Options of `messages`. |
+| `MessageMapping` | type | experimental | `@afora/core/experimental` | Input or context keys taken from a message. |
+| `MessagesHooks` | type | experimental | `@afora/core/experimental` | The function `messages` takes to make the input. |
+| `MessageEndpoint` | type | experimental | `@afora/core/experimental` | What the `messages` sink builds. |
+| `MessageToHandle` | type | experimental | `@afora/core/experimental` | A message given to `handle`. |
 | `queueContract` | value | experimental | `@afora/core/experimental` | Contract kit of the jobs over the database or a backend. |
 | `QueueContractOptions` | type | experimental | `@afora/core/experimental` | Options of `queueContract`. |
 | `scheduleProblemOf` | value | experimental | `@afora/core/experimental` | Says why an `every` or a `cron` cannot tick, for a tool that checks a declaration. |
@@ -946,6 +952,12 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `memoryQueue` | value | A backend in memory, for tests. | With `queueBackendOf`. |
 | `MemoryQueue` | type | What `memoryQueue` gives. | With `queueBackendOf`. |
 | `MemoryQueueOptions` | type | Options of `memoryQueue`. | With `queueBackendOf`. |
+| `messages` | value | The sink that runs an operation for each message of a queue. | An application has read a queue of another system with it for one minor release without a change to its options. |
+| `MessagesOptions` | type | Options of `messages`. | With `messages`. |
+| `MessageMapping` | type | Input or context keys taken from a message. | With `messages`. |
+| `MessagesHooks` | type | The function `messages` takes to make the input. | With `messages`. |
+| `MessageEndpoint` | type | What the `messages` sink builds. | With `messages`. |
+| `MessageToHandle` | type | A message given to `handle`. | With `messages`. |
 | `queueContract` | value | Contract kit of the jobs over the database or a backend. | With `queueBackendOf`, to `@afora/core/testing`. |
 | `QueueContractOptions` | type | Options of `queueContract`. | With `queueContract`. |
 | `scheduleProblemOf` | value | Says why an `every` or a `cron` cannot tick, for a tool that checks a declaration. | With `jobOf`. |

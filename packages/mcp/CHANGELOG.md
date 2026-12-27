@@ -8,6 +8,7 @@
 - `afora_project` gives the `encrypted` keys of an entity, and the ones that may still be in clear (`acceptPlain`). The guarantees and the receipt of a write count them as masked (#197).
 - `afora_catalog` has the action `search`, the standard use case of that name and the formula `searchable`, and `afora_docs` the card `searchable` (#662).
 - `afora_project` shows the `backend` of a queue, and `afora_catalog` the queue backends of the packages of the project, in the section `queues` (#488).
+- `afora_project` shows the queue an output of messages reads, what each message runs and who it runs as (#489).
 
 ## 27.2.0-beta.5 — 2026-12-25
 

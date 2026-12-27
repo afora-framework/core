@@ -230,22 +230,27 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `job_conflict` | Two jobs have one name, across the spec and those it extends. |
 | `invalid_use_cases`                   | `useCases` is missing or is not a non-empty object of operation name to use case name.                                    |
 | `job_conflict` | Two jobs have one name, across the spec and those it extends. |
-| `missing_delivery`                    | A command uses `outboxEvents`, or the spec has `jobs`, `queues` or `subscriptions`, and neither the spec nor one it extends declares `delivery`. |
+| `missing_delivery`                    | A command uses `outboxEvents`, or the spec has `jobs`, `subscriptions` or `queues` without a `backend`, and neither the spec nor one it extends declares `delivery`. |
 | `missing_idempotency`                 | A command has an `idempotent` use case and neither the spec nor one it extends declares `idempotency`.                    |
 | `missing_job_context` | A job runs with a context that requires a key its `context` does not give. |
+| `missing_message_context` | The operation the messages of a queue run requires a context key the output does not give. |
+| `missing_message_input` | The operation the messages of a queue run requires an input key the mapping does not give. |
+| `missing_principal` | The messages of a queue run an operation with an `access`, and the output has no `principal`, or one without the scopes it asks for. |
 | `missing_schedule_input` | The job of a schedule requires an input key that its `input` does not give. |
 | `policy_requires_transaction`         | A command uses `outboxEvents` without `"transaction": true`.                                                              |
 | `queue_backend_limit` | Something asks of a queue with a `backend` what it cannot do: a job sets its attempts, a step gives a `key` or a longer `delay`, an event would wait in it, or `delivery.queues` names it. |
-| `queue_conflict` | A queue is in `queues` and in `delivery.queues` with another `concurrency`, or two of `queues` have the same `backend`. |
+| `queue_conflict` | A queue is in `queues` and in `delivery.queues` with another `concurrency`, two of `queues` have the same `backend`, or an output of messages reads a queue that a job or another output uses. |
+| `queue_without_backend` | An output reads the messages of a queue that waits in the database. |
 | `schedule_conflict` | Two schedules have one name, across the spec and those it extends. |
 | `sensitive_job_input` | A job runs a use case with a sensitive key in its input, which would be stored in clear. |
+| `sensitive_message_value` | The mapping of an output of messages has a constant for a sensitive key. |
 | `subscription_conflict` | Two subscriptions have one name, across the spec and those it extends. |
 | `subscription_cycle` | The operations of some subscriptions, made of steps, always start one another. |
 | `subscription_requires_transaction` | A command may raise an event a subscription listens to, without `"transaction": true`. |
 | `unknown_event_policy`                | The policy of `events` is not an event policy of the catalog.                                                             |
 | `unknown_event` | A subscription listens to an event its entity does not declare. |
-| `unknown_operation` | A subscription runs an operation its command does not have. |
-| `unknown_queue` | A job names a queue that is not declared. |
+| `unknown_operation` | A subscription, or an output of messages, runs an operation its command does not have. |
+| `unknown_queue` | A job, or an output of messages, names a queue that is not declared. |
 | `unknown_queue_backend` | The `backend` of a queue is not one of a package of the project. |
 | `unknown_use_case`                    | A use case named in `useCases`, or in the `run` of a job, is not a declared use case or operation (`wrong_kind` when the name is another kind of declaration).    |
 
