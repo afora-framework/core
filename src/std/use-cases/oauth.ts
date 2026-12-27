@@ -395,7 +395,7 @@ export const oauthStart = useCasePluginOf<"oauthStart", OAuthStartMaker>(
 	"oauthStart",
 	{
 		description:
-			"Gives the address where to sign in with an identity provider, by the code flow with PKCE, and sets the cookie of the browser. Experimental.",
+			"Gives the address where to sign in with an identity provider, and sets the cookie of the browser. Experimental.",
 		compile: (target, options) => {
 			checkOptions(target, options, ["provider", "token"]);
 			const meta = metaOf(target, options, "OauthStart");
@@ -422,7 +422,7 @@ export const oauthCallback = useCasePluginOf<
 	OAuthCallbackMaker
 >("oauthCallback", {
 	description:
-		"Takes the code and the state a provider gave, with the cookie of the browser that asked, and answers as login for the account linked to that of the provider, or a new one with create. Experimental.",
+		"Takes what the provider of oauthStart gave, with that cookie, and answers as login for the account linked to it, or a new one with create. Experimental.",
 	requires: { actions: ["findById"] },
 	compile: (target, options) => {
 		checkOptions(target, options, [
@@ -614,7 +614,7 @@ export const oauthLinkStart = useCasePluginOf<
 	OAuthLinkStartMaker
 >("oauthLinkStart", {
 	description:
-		"Gives the caller the address of an identity provider whose account oauthLink then links to its own, for the password when the account has one. Experimental.",
+		"As oauthStart, for a caller that adds a provider to its account; asks for its password when it has one. Experimental.",
 	requires: { actions: ["findById"] },
 	compile: (target, options) => {
 		checkOptions(target, options, ["provider", "token", "owner", "attempts"]);
@@ -702,7 +702,7 @@ export const oauthLink = useCasePluginOf<"oauthLink", OAuthLinkMaker>(
 	"oauthLink",
 	{
 		description:
-			"Links the account of an identity provider to that of the caller, who asked for it with oauthLinkStart in the same browser: it then signs in to it. Experimental.",
+			"Links what the provider of oauthLinkStart gave to the account of the caller. Experimental.",
 		requires: { actions: ["findById"] },
 		compile: (target, options) => {
 			checkOptions(target, options, [

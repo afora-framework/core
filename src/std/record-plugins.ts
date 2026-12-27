@@ -601,7 +601,10 @@ export type StdPluginKey =
 	| "prefix"
 	| "scopes"
 	| "createdBy"
-	| "revokedAt";
+	| "revokedAt"
+	| "issuer"
+	| "userId"
+	| "identity";
 
 /**
  * The standard plugins, by name, for `options.plugins` to pick from, as

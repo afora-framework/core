@@ -983,6 +983,119 @@ It holds the email and not a yes or no, so an account that changes its email is 
 
 **What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration, for the accounts and for the links. The entity of `links` cannot declare `expires`, because its row is used again by the next link of the email: remove old rows yourself, by `expiresAt`. A row has the email of whoever asked, when an email was sent. There is no HTML body and no code to type in place of the link.
 
+### An identity provider
+
+**Experimental.** Four standard use cases sign a person in with an account of an identity provider, by the authorization code flow of OpenID Connect:
+
+1. **`oauthStart`** answers `{ url }`, the page of the provider, and sets a cookie in the browser.
+2. The provider sends the browser back to `redirectUri`, **a page of yours**, with a `code` and a `state`.
+3. **`oauthCallback`** takes both from that page, with the cookie, and answers `{ item, token, refreshToken? }`, as `login` does.
+
+**`oauthLinkStart`** and **`oauthLink`** are the same two steps for a caller that is signed in, to add a provider to its account.
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+} from "@afora/core";
+
+class Reader extends entityOf(
+	blueprintOf((ctx) => ({ email: ctx.optional.email, plan: ctx.string })),
+	{ name: "Reader", unique: ["email"] },
+) {}
+const Readers = repositoryOf({
+	entity: Reader,
+	actions: ["findById", "create", "delete"],
+});
+
+// One row for each account of a provider, and whose it is here.
+class Identity extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "Identity", plugins: (ctx) => [ctx.identity] },
+) {}
+const Identities = repositoryOf({
+	entity: Identity,
+	actions: ["findByIdentity", "create"],
+});
+
+const google = {
+	issuer: "https://accounts.google.com",
+	hosts: ["oauth2.googleapis.com", "www.googleapis.com"],
+	clientId: { env: "GOOGLE_CLIENT_ID" },
+	clientSecret: { env: "GOOGLE_CLIENT_SECRET" },
+	redirectUri: "https://app.example/auth/google",
+} as const;
+const token = { secret: { env: "JWT_SECRET" } } as const;
+
+const Entrance = commandOf({
+	name: "Entrance",
+	useCases: (ctx) => ({
+		start: ctx.oauthStart(Readers, {
+			provider: google,
+			token,
+			route: { method: "post", path: "/auth/google/start" },
+			access: { public: true },
+		}),
+		finish: ctx.oauthCallback(Readers, {
+			provider: google,
+			identities: Identities,
+			token,
+			create: { values: { plan: "free" } },
+			route: { method: "post", path: "/auth/google/finish" },
+			access: { public: true },
+		}),
+	}),
+});
+
+export const App = applicationOf({
+	name: "library",
+	provider: inMemoryProvider(),
+	entities: { Reader, Identity },
+	repositories: { Readers, Identities },
+	commands: { Entrance },
+});
+```
+
+The page of `redirectUri` posts what it was given, from the same site as the API so that the browser sends the cookie:
+
+<!-- docs:code skip: the script of a page -->
+```ts
+const given = Object.fromEntries(new URLSearchParams(location.search));
+history.replaceState(null, "", location.pathname);
+const { code, state, iss } = given;
+await fetch("/auth/google/finish", {
+	method: "POST",
+	headers: { "content-type": "application/json" },
+	body: JSON.stringify({ code, state, iss }),
+});
+```
+
+The provider:
+
+| Key | What it is |
+| --- | --- |
+| `issuer` | the address of an OpenID Connect provider. Its configuration is read from `/.well-known/openid-configuration` |
+| `hosts?` | the other hosts its addresses may be at. Those of another host than the issuer are refused without it, as Google needs above |
+| `authorizationUrl`, `tokenUrl`, `userInfoUrl`, `subject` | in place of `issuer`, a provider with OAuth 2.0 alone. `subject` is the key of the user info with the id of the account, as `"id"` for GitHub: one that never changes, never a name or an email |
+| `clientId`, `clientSecret?` | the id, or `{ env }`, and the name of the variable with the secret |
+| `redirectUri` | your page, or `{ env }`. It is configuration, never the host of a request |
+| `scopes?` | `["openid", "email"]` by default, and none without `issuer` |
+| `allowLoopback?` | takes `http` addresses of this machine, for a test |
+
+- **An account is who the provider says, never an email.** It is found by the pair of the issuer and the subject. An email that has an account here gives a 409, verified or not: whoever made that account may not be who reads the mailbox. The person signs in as before and links the provider with `oauthLinkStart` and `oauthLink`.
+- **`create` makes an account for a person it does not know.** Without it they get a 401. It keeps the email only when the provider says that it is verified, and otherwise leaves it out, or answers 401 when the entity requires one. The provider gives nothing else: no scope, no role. `emailVerifiedAt` stays empty. `create` needs the actions `create` and `delete`, and is refused for an entity that keeps a password and for a token made from the email.
+- **PKCE, `state` and `nonce` are always on,** and no option turns them off. The cookie is `__Host-oauth`, `HttpOnly`, `Secure`, `SameSite=Lax`, signed with the secret of `token`, for ten minutes and one provider. A browser has one flow at a time. A cookie that was copied can be sent again, but the code in it works once at the provider, so it gives nothing.
+- **The ID token is checked whole:** its signature, with RS256 or ES256 and the keys of the issuer, `iss`, `aud`, `azp`, `exp`, `iat` and `nonce`, with a minute between clocks. A provider with OAuth 2.0 alone has none: who the person is comes from `userInfoUrl`.
+- **A second factor is still asked for.** Give `factors` the same repository as `login`, and it answers the same challenge. Without it, the declaration is refused while another use case of the entity has one. `verified: true`, `sessions` and `device` are those of `login` too.
+- **To link, the caller proves it is there.** `oauthLinkStart` takes `{ currentPassword }` when the entity is `Authenticatable`, and then needs `attempts`. The flow is of that account: another one cannot finish it, nor the same one after its password or email changed. An account of a provider that is of another account here gives a 409.
+- **Two providers need a page each.** Two with the same `redirectUri` are refused for one entity, so that the code of one is never sent to the other. `iss` is checked when the provider sends it.
+- **A provider that fails is a 502,** `IdentityProviderFailed`, whose `reason` says what it did and never what it was sent. Each request to it takes at most 5 seconds and 256 KB, and follows no redirect. In a command with a `transaction`, the connection is held meanwhile, so keep these in a command without one.
+- **The routes are POST,** with the input in the body, so no code is in a URL of the API. The repository of the accounts has no `scope`, as a provider does not say a tenant.
+
 ### A forgotten password
 
 **Experimental.** Three standard use cases let a person who forgot their password choose another, with a link sent to their email. They are made as those of [the sign-in link](#a-link-sent-by-email) are:

@@ -98,6 +98,7 @@ describe("@afora/core/experimental", () => {
 			"IdempotencyKey",
 			"IdempotencyKeyInUse",
 			"IdempotencyKeyReused",
+			"IdentityProviderFailed",
 			"InvalidDeliveryRequest",
 			"InvalidEncryptedKey",
 			"InvalidEncryptionKeys",

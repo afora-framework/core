@@ -148,6 +148,13 @@ export function sensitiveInputOf(
 	const repository = scope.decls.get(String(spec.repository));
 	const entity = scope.decls.get(String(repository?.spec.entity));
 	if (entity?.kind !== "entity") return found;
+	if (
+		generic === "oauthLinkStart" &&
+		Array.isArray(entity.spec.plugins) &&
+		entity.spec.plugins.includes("authenticatable")
+	) {
+		add("currentPassword");
+	}
 	const sensitive = sensitiveKeysOf(entity, scope);
 	const makes = makesEntity(spec);
 	for (const key of [

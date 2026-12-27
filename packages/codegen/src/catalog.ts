@@ -800,6 +800,7 @@ export function scalarPluginKeys(name: string): readonly string[] {
 const DERIVED: Readonly<Record<string, readonly string[]>> = {
 	accountLink: ["slot"],
 	teamInvitation: ["invitation"],
+	identity: ["identity"],
 	teamMember: ["membership"],
 };
 

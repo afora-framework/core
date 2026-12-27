@@ -320,7 +320,8 @@ describe("afora_catalog answers the names (#466)", () => {
 		// Raised from 1_050 with the use cases of a password reset (#666) of a verified email (#667) of the sessions of a caller (#669) and of a second factor (#668).
 		// Raised from 1_375 with the actions that write many rows (#664).
 		// Raised from 1_390 with the action, the use case and the formula of full-text search (#662).
-		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_395);
+		// Raised with the four use cases of a sign-in with a provider and their plugin (#340).
+		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_475);
 	});
 
 	test('section "all" gives what {} gave, and takes no name (#466)', async () => {

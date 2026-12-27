@@ -18,6 +18,10 @@
 - The secrets of a second factor are stored encrypted when the entity of the factors has `encrypted: ["secret", "pending"]` (#197).
 - `providerContract` has the cases of encrypted keys; `encryption: false` leaves them out (#197).
 
+### Accounts
+
+- **Sign in with an identity provider,** experimental: `oauthStart` and `oauthCallback` run the code flow of OpenID Connect, or of OAuth 2.0 with a user info address, with PKCE, `state` and `nonce` always on, and answer as `login` does, with its sessions and second factor. `oauthLinkStart` and `oauthLink` add a provider to the account of whoever is signed in. An account is found by the issuer and the subject, never by the email. The plugin `identity` keeps them, `provider` is data in `afora.json`, and a provider that fails is an `IdentityProviderFailed` (502). See [An identity provider](docs/auth.md#an-identity-provider) (#340).
+
 ### Repositories
 
 - `repositoryOf` takes the action `search` and an index `{ where: [], search: [keys], language? }`: `search(text, { where, limit, offset, excerpts })` keeps the tenant, soft deletion, expiry and conditions of a listing. Nothing in the text is an operator. A `find` step and the standard use case `search` read it. Experimental. See [Full-text search](docs/repositories.md#full-text-search) (#662).

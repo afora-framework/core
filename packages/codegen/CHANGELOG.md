@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `oauthStart`, `oauthCallback`, `oauthLinkStart` and `oauthLink`, with `provider` as data and `identities` as the name of a repository, are validated, generated and extracted back (#340).
 - `encrypted` and `acceptPlain` of an entity, experimental: checked (`invalid_encrypted`), generated and extracted back. `afora-codegen env` lists `AFORA_ENCRYPTION_KEYS` for a spec that has them, and `diff` ranks a key that stops being encrypted as `weaker` (#197).
 - The formula `searchable`, an index with `search` and `language`, and a `find` step of the action `search` are validated, generated and extracted back; the generated tables of `@afora/drizzle` get the index (#662).
 
