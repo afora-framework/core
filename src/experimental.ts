@@ -466,7 +466,12 @@ export {
 // minor release without a change to the stored shape.
 export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";
 // promote when: `search` went one minor release without a change.
-export type { StdSearchOptions } from "./std/use-cases/types";
+export type { TransferIssue, TransferStorage } from "./std/use-cases/transfer";
+export type {
+	StdExportOptions,
+	StdImportOptions,
+	StdSearchOptions,
+} from "./std/use-cases/types";
 // promote when: an application has sent webhooks through the outbox for one
 // minor release without a change of shape.
 export {

@@ -1,0 +1,160 @@
+/** `transferStatus`: the state of an export or an import that a job runs. */
+import { listOf } from "../../core/blueprint/list";
+import { optionalOf } from "../../core/blueprint/optional";
+import { currentTime } from "../../core/clock";
+import { ownInputOf } from "../../core/record/mask";
+import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
+import { useCasePluginOf } from "../../core/use-case/plugin";
+import {
+	BooleanProperty,
+	Integer,
+	StringProperty,
+} from "../properties/primitives";
+import type { RunOptions } from "./auth";
+import { checkOptions, errorOf, fields, metaOf, ownerOf } from "./shared";
+import {
+	fileKeyOf,
+	inputKeyOf,
+	readState,
+	requesterOf,
+	storageOf,
+	type TransferState,
+	type TransferStorage,
+	writeState,
+} from "./transfer";
+import type { TransferStatusMaker } from "./types";
+
+/** The state, and the link of the file of an export, for who asked for it. */
+export const transferStatus = useCasePluginOf<
+	"transferStatus",
+	TransferStatusMaker
+>("transferStatus", {
+	description:
+		"Gives the state of an export or an import that a job runs, to who asked for it: the rows done, the refused ones, and a link to the file that expires. Experimental.",
+	compile: (target, options) => {
+		checkOptions(target, options, ["owner", "requester", "storage"]);
+		const owner = ownerOf(target, options);
+		const requester =
+			requesterOf(target, options, owner) ??
+			target.unavailable(
+				"a transfer is read by who asked for it: give the option owner, or requester: { context }",
+			);
+		const storage = storageOf(target, options);
+		const meta = metaOf(target, options, "TransferStatus");
+		const notFound = errorOf(
+			target,
+			options,
+			"notFound",
+			UseCaseEntityNotFound,
+		);
+
+		const run = async (
+			{ id }: Readonly<{ id: string }>,
+			{ context, dependencies }: RunOptions & { readonly context?: unknown },
+		) => {
+			const files = dependencies.storage as TransferStorage;
+			const known = (context ?? {}) as Readonly<Record<string, unknown>>;
+			const state = await readState(files, id);
+			// Another caller, another tenant and no transfer are told alike.
+			if (
+				state === undefined ||
+				state.entity !== target.entityName ||
+				state.requester === undefined ||
+				state.requester !== known[requester.context] ||
+				(target.scope && state.tenant !== known[target.scope.context])
+			) {
+				throw new notFound({ source: String(meta.name) });
+			}
+			return answerOf(files, state);
+		};
+
+		return {
+			...meta,
+			blueprint: ownInputOf(fields(() => ({ id: StringProperty }))),
+			response: fields(() => ({
+				id: StringProperty,
+				kind: StringProperty,
+				status: StringProperty,
+				rows: Integer,
+				total: optionalOf(Integer),
+				stored: optionalOf(Integer),
+				failed: optionalOf(Integer),
+				issues: optionalOf(
+					listOf(
+						fields(() => ({
+							row: Integer,
+							column: optionalOf(StringProperty),
+							code: StringProperty,
+							message: StringProperty,
+						})),
+					) as never,
+				),
+				truncated: optionalOf(BooleanProperty),
+				error: optionalOf(StringProperty),
+				filename: optionalOf(StringProperty),
+				contentType: optionalOf(StringProperty),
+				url: optionalOf(StringProperty),
+				content: optionalOf(StringProperty),
+				expiresAt: optionalOf(StringProperty),
+			})),
+			context: fields(() => ({
+				[requester.context]: requester.field as never,
+			})),
+			dependencies: { repository: target.repository, storage },
+			errors: [notFound],
+			steps: [
+				{ run: "readTransfer", fn: run, args: ["$input"], as: "answer" },
+				{ return: "$answer" },
+			],
+		};
+	},
+});
+
+/** What the caller is told of `state`; a file past its time is removed. */
+async function answerOf(files: TransferStorage, state: TransferState) {
+	const {
+		id,
+		kind,
+		rows,
+		total,
+		stored,
+		failed,
+		issues,
+		truncated,
+		error,
+		file,
+		expiresAt,
+	} = state;
+	const answer = {
+		id,
+		kind,
+		status: state.status as string,
+		rows,
+		total,
+		stored,
+		failed,
+		issues,
+		truncated,
+		error,
+	};
+	if (expiresAt === undefined) return answer;
+	const left = Math.floor((Date.parse(expiresAt) - currentTime()) / 1000);
+	if (left < 1) {
+		if (file) await files.delete(fileKeyOf(id));
+		await files.delete(inputKeyOf(id));
+		await writeState(files, { ...state, file: undefined, where: undefined });
+		return { id, kind, status: "expired", rows, expiresAt };
+	}
+	if (!file) return { ...answer, expiresAt };
+	const url = await files.url(fileKeyOf(id), { expiresIn: left });
+	return {
+		...answer,
+		expiresAt,
+		filename: file.name,
+		contentType: file.contentType,
+		// A storage with no link of its own gives the file itself.
+		...(url === undefined
+			? { content: await (await files.get(fileKeyOf(id)))?.text() }
+			: { url }),
+	};
+}

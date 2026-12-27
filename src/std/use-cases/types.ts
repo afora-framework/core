@@ -76,6 +76,7 @@ import type {
 	Text,
 } from "../properties/primitives";
 import type { DateTime } from "../properties/time";
+import type { TransferStorage } from "./transfer";
 
 type EntityOf<Repository> = Repository extends {
 	readonly entity: infer Entity extends AnyRepositoryEntity;
@@ -2548,6 +2549,197 @@ export type TeamRemoveMaker = <
 	TeamContext<Repository, Options>
 >;
 
+/** The options of `export`: those of `list` that say what it matches, and the file. @experimental */
+export interface StdExportOptions<Repository>
+	extends Omit<StdListOptions<Repository>, "maxLimit">,
+		TransferFileOptions {
+	/**
+	 * The columns of the file, in order: keys of the entity, or their names in
+	 * an input (`authorId` for an entity held as `author`). The caller chooses
+	 * none. A sensitive or encrypted key, or one that holds such a value, is
+	 * refused.
+	 */
+	readonly columns: readonly (KeyOf<Repository> | `${string}Id`)[];
+	/**
+	 * The rows of a file that is answered at once; above it the file is made
+	 * by the job `job`, and without one the call is refused.
+	 *
+	 * @default 1000
+	 */
+	readonly inlineRows?: number;
+	/** The job of the application that runs `exportRun`. */
+	readonly job?: string;
+	/** A storage, as `Storage` of `@afora/storage`: needed with `job`. */
+	readonly storage?: ServiceDeclaration<TransferStorage>;
+	/** Who a file belongs to, when it is not the `owner`: a context key with the id of the caller. */
+	readonly requester?: { readonly context: string };
+}
+
+/** The format of the file of `export` and `import`. */
+interface TransferFileOptions {
+	/** `"csv"` (RFC 4180, UTF-8) or `"jsonl"`, one JSON object a line. Defaults to `"csv"`. */
+	readonly format?: "csv" | "jsonl";
+	/** What separates the cells of a CSV. Defaults to `","`. */
+	readonly delimiter?: "," | ";" | "\t" | "|";
+}
+
+type TransferContext<Repository, Options> = Options extends {
+	readonly requester: { readonly context: infer Name extends string };
+}
+	? (OwnerContext<Repository, Options> extends infer Context extends object
+			? Context
+			: unknown) & { readonly [Key in Name]: typeof StringProperty }
+	: OwnerContext<Repository, Options>;
+
+type ExportInput<Repository, Options> = ([WhereKeys<Options>] extends [never]
+	? unknown
+	: {
+			readonly [Key in WhereKeys<Options> & KeyOf<Repository>]: FieldAt<
+				Props<Repository>,
+				Key
+			>;
+		}) &
+	FilterInput<Repository, Options> &
+	SearchInput<Options> &
+	IBlueprintCollection;
+
+/** `export`: for a repository with `findCursor`. @experimental */
+export type ExportMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdExportOptions<Repository> & StdNoHookOptions,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findCursor">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	ExportInput<Repository, Options>,
+	{
+		readonly status: typeof StringProperty;
+		readonly id: OptionalProperty<typeof StringProperty>;
+		readonly filename: OptionalProperty<typeof StringProperty>;
+		readonly contentType: OptionalProperty<typeof StringProperty>;
+		readonly content: OptionalProperty<typeof StringProperty>;
+		readonly rows: OptionalProperty<typeof Integer>;
+	},
+	{ readonly repository: Repository },
+	TransferContext<Repository, Options>
+>;
+
+type TransferRunUseCase<Repository extends AnyRepository> =
+	StepsUseCaseConstructor<
+		{ readonly transfer: typeof StringProperty },
+		{ readonly done: typeof BooleanProperty },
+		{ readonly repository: Repository }
+	>;
+
+/** `exportRun`: the run of the job of `export`. @experimental */
+export type ExportRunMaker = <Repository extends AnyRepository>(
+	repository: Repository & UseCaseTarget<Repository, "findCursor">,
+	options: Omit<StdUseCaseOptions, "route"> &
+		TransferFileOptions & {
+			readonly storage: ServiceDeclaration<TransferStorage>;
+			/** The order of the rows; newest first by default, as `export`. */
+			readonly orderBy?: StdListOptions<Repository>["orderBy"];
+			/** A file of more rows is not made. Defaults to 100 000. */
+			readonly maxRows?: number;
+			/** Nor one of more characters. Defaults to 50 million. */
+			readonly maxBytes?: number;
+			/** For how many seconds the file and its link are given. Defaults to 3600. */
+			readonly expiresIn?: number;
+			readonly route?: never;
+		} & StdNoHookOptions,
+) => TransferRunUseCase<Repository>;
+
+/**
+ * The options of `import` and of `importRun`, which takes the same ones: the
+ * file, and those of `create` that each row is created by. @experimental
+ */
+export type StdImportOptions<Repository> = Omit<
+	StdCreateOptions<Repository>,
+	"as" | "after"
+> &
+	StdComputedOption<Repository> &
+	TransferFileOptions & {
+		/** The keys of the input of `create` a file may give. */
+		readonly columns: readonly (KeyOf<Repository> | `${string}Id`)[];
+		/** `"all"` stores nothing when a row is refused; `"valid"` stores the others. Defaults to `"all"`. */
+		readonly mode?: "all" | "valid";
+		/** The rows stored at once; above it they are stored by the job `job`, and without one the file is refused. Defaults to 1000. */
+		readonly inlineRows?: number;
+		/** The most rows of a file. Defaults to 10 000. */
+		readonly maxRows?: number;
+		/** The most bytes of a file. Defaults to 1 000 000. */
+		readonly maxBytes?: number;
+		/** The most characters of a cell. Defaults to 10 000. */
+		readonly maxCellLength?: number;
+		/** The most refused rows told. Defaults to 100. */
+		readonly maxIssues?: number;
+		/** The job of the application that runs `importRun`. */
+		readonly job?: string;
+		/** A storage, as `Storage` of `@afora/storage`: needed with `job`. */
+		readonly storage?: ServiceDeclaration<TransferStorage>;
+		/** Who an import belongs to, when it is not the `owner`. */
+		readonly requester?: { readonly context: string };
+	};
+
+type TransferReportFields = {
+	readonly status: typeof StringProperty;
+	readonly id: OptionalProperty<typeof StringProperty>;
+	readonly rows: OptionalProperty<typeof Integer>;
+	readonly stored: OptionalProperty<typeof Integer>;
+	readonly failed: OptionalProperty<typeof Integer>;
+	readonly issues: OptionalProperty<typeof StringProperty>;
+	readonly truncated: OptionalProperty<typeof BooleanProperty>;
+};
+
+/** `import`: for a repository with `create`. @experimental */
+export type ImportMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdImportOptions<Repository>,
+>(
+	repository: Repository & UseCaseTarget<Repository, "create">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	{ readonly content: typeof StringProperty },
+	TransferReportFields,
+	{ readonly repository: Repository },
+	TransferContext<Repository, Options>
+>;
+
+/** `importRun`: the run of the job of `import`. @experimental */
+export type ImportRunMaker = <Repository extends AnyRepository>(
+	repository: Repository & UseCaseTarget<Repository, "create">,
+	options: StdImportOptions<Repository> & {
+		readonly storage: ServiceDeclaration<TransferStorage>;
+		readonly route?: never;
+	},
+) => TransferRunUseCase<Repository>;
+
+/** `transferStatus`: the state of a transfer, for who asked for it. @experimental */
+export type TransferStatusMaker = <
+	Repository extends AnyRepository,
+	const Options extends Omit<StdUseCaseOptions, "idempotent"> &
+		StdOwnerOption<Repository> & {
+			readonly storage: ServiceDeclaration<TransferStorage>;
+			readonly requester?: { readonly context: string };
+		} & StdNoHookOptions,
+>(
+	repository: Repository,
+	options: Options,
+) => StepsUseCaseConstructor<
+	{ readonly id: typeof StringProperty },
+	{
+		readonly id: typeof StringProperty;
+		readonly kind: typeof StringProperty;
+		readonly status: typeof StringProperty;
+		readonly rows: typeof Integer;
+		readonly url: OptionalProperty<typeof StringProperty>;
+		readonly content: OptionalProperty<typeof StringProperty>;
+		readonly expiresAt: OptionalProperty<typeof StringProperty>;
+	},
+	{ readonly repository: Repository },
+	TransferContext<Repository, Options>
+>;
+
 /**
  * The standard use cases, by name: what the `useCases` of `commandOf` gets
  * to pick from, each called with a repository and its options.
@@ -2561,6 +2753,11 @@ export interface StdUseCaseContext {
 	readonly restore: RestoreMaker;
 	/** @experimental */
 	readonly search: SearchMaker;
+	readonly export: ExportMaker;
+	readonly exportRun: ExportRunMaker;
+	readonly import: ImportMaker;
+	readonly importRun: ImportRunMaker;
+	readonly transferStatus: TransferStatusMaker;
 	readonly publish: PublishMaker;
 	readonly unpublish: PublishMaker;
 	readonly archive: ArchiveMaker;

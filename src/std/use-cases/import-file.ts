@@ -1,0 +1,191 @@
+/** The rows of the file an import reads, each limit refused as it is passed. */
+
+import type { AnyBlueprint } from "../../core/blueprint/types/blueprint.interface";
+import { toOpenAPI } from "../../core/openapi/openapi";
+import { coerceTextValues } from "../../core/output/coerce";
+import { isPlain } from "../../core/use-case/steps/references";
+import { CsvRefused, decodeCell, readCsv } from "./csv";
+import type { TransferFormat, TransferIssue } from "./transfer";
+
+export interface FileLimits {
+	readonly maxRows: number;
+	readonly maxCellLength: number;
+}
+
+export interface FileRow {
+	/** As a person counts it: the header of a CSV is 1. */
+	readonly row: number;
+	/** The input of the row, unless `issue` says why there is none. */
+	readonly values: Readonly<Record<string, unknown>>;
+	readonly issue?: TransferIssue;
+}
+
+/** The names of the columns a row gives as JSON: those that hold an object or a list. */
+export function jsonColumnsOf(
+	blueprint: AnyBlueprint,
+	columns: readonly string[],
+): ReadonlySet<string> {
+	const { properties = {} } = toOpenAPI(blueprint) as {
+		readonly properties?: Readonly<
+			Record<string, { readonly type?: string | readonly string[] }>
+		>;
+	};
+	return new Set(
+		columns.filter((column) =>
+			[properties[column]?.type ?? []]
+				.flat()
+				.some((type) => type === "object" || type === "array"),
+		),
+	);
+}
+
+const bad = (row: number, message: string): FileRow => ({
+	row,
+	values: {},
+	issue: { row, code: "invalid_row", message },
+});
+
+/** What makes the header of a CSV unusable. */
+function headerRefusal(
+	names: readonly string[],
+	columns: ReadonlySet<string>,
+): string | undefined {
+	const seen = new Set<string>();
+	for (const [at, name] of names.entries()) {
+		if (name === "") return `column ${at + 1} has no name`;
+		if (seen.has(name)) return `the column "${name}" is there twice`;
+		// The name comes from the file: told only up to a length.
+		if (!columns.has(name)) {
+			return `the column "${name.slice(0, 50)}" is not one of this import`;
+		}
+		seen.add(name);
+	}
+	return undefined;
+}
+
+function* csvRows(
+	text: string,
+	delimiter: string,
+	columns: ReadonlySet<string>,
+	json: ReadonlySet<string>,
+	blueprint: AnyBlueprint,
+	{ maxRows, maxCellLength }: FileLimits,
+): Generator<FileRow> {
+	let header: string[] | undefined;
+	for (const { row, cells } of readCsv(text, delimiter, {
+		maxColumns: columns.size,
+		maxCellLength,
+		maxRows,
+	})) {
+		if (header === undefined) {
+			header = cells.map((cell) => decodeCell(cell.value));
+			const refusal = headerRefusal(header, columns);
+			if (refusal !== undefined) throw new CsvRefused(row, refusal);
+			continue;
+		}
+		if (cells.length !== header.length) {
+			yield bad(
+				row,
+				`the row has ${cells.length > header.length ? "more" : "fewer"} cells than the header`,
+			);
+			continue;
+		}
+		const texts: [string, string][] = [];
+		for (const [at, { value, quoted }] of cells.entries()) {
+			// An empty cell is no value, and "" is an empty text.
+			if (value === "" && !quoted) continue;
+			texts.push([header[at] as string, decodeCell(value)]);
+		}
+		const values = coerceTextValues(blueprint, Object.fromEntries(texts));
+		for (const name of json) {
+			const given = values[name];
+			if (typeof given !== "string") continue;
+			try {
+				values[name] = JSON.parse(given);
+			} catch {
+				// Left as text, which the blueprint refuses.
+			}
+		}
+		yield { row, values };
+	}
+}
+
+function* jsonRows(
+	text: string,
+	columns: ReadonlySet<string>,
+	{ maxRows, maxCellLength }: FileLimits,
+): Generator<FileRow> {
+	let at = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+	let row = 0;
+	let read = 0;
+	// The longest line: every column at its longest, with room for its name.
+	const maxLine = columns.size * (maxCellLength + 300);
+	while (at < text.length) {
+		row++;
+		const end = text.indexOf("\n", at);
+		const stop = end < 0 ? text.length : end;
+		if (stop - at > maxLine) {
+			throw new CsvRefused(row, `a line has more than ${maxLine} characters`);
+		}
+		const line = text.slice(at, stop).trim();
+		at = stop + 1;
+		if (line === "") continue;
+		if (++read > maxRows) {
+			throw new CsvRefused(row, `more than ${maxRows} rows`);
+		}
+		let given: unknown;
+		try {
+			given = JSON.parse(line);
+		} catch {
+			yield bad(row, "the line is not JSON");
+			continue;
+		}
+		if (!isPlain(given)) {
+			yield bad(row, "the line is not a JSON object");
+			continue;
+		}
+		const entries = Object.entries(given);
+		const unknown = entries.find(([name]) => !columns.has(name));
+		if (unknown) {
+			yield bad(
+				row,
+				`"${unknown[0].slice(0, 50)}" is not a column of this import`,
+			);
+			continue;
+		}
+		if (
+			entries.some(
+				([, value]) =>
+					(typeof value === "object" && value !== null
+						? JSON.stringify(value).length
+						: String(value).length) > maxCellLength,
+			)
+		) {
+			throw new CsvRefused(
+				row,
+				`a value has more than ${maxCellLength} characters`,
+			);
+		}
+		yield {
+			row,
+			values: Object.fromEntries(entries.filter(([, value]) => value !== null)),
+		};
+	}
+}
+
+/** The rows of `text`; a `CsvRefused` for a file that cannot be read as a whole. */
+export function readRows(
+	text: string,
+	format: TransferFormat,
+	delimiter: string,
+	columns: ReadonlySet<string>,
+	json: ReadonlySet<string>,
+	blueprint: AnyBlueprint,
+	limits: FileLimits,
+): FileRow[] {
+	return [
+		...(format === "csv"
+			? csvRows(text, delimiter, columns, json, blueprint, limits)
+			: jsonRows(text, columns, limits)),
+	];
+}
