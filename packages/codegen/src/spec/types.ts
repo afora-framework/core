@@ -188,6 +188,7 @@ export type FormulaEntrySpec =
 							| "idempotent"
 							| "limits"
 							| "owner"
+							| "scope"
 							| "options"
 						)[];
 					}

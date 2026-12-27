@@ -1586,31 +1586,31 @@ export function formulaWarningsOf(
 	return [...unchecked, ...unserved];
 }
 
-/** What takes the place of a use case of a formula, or runs around it, by the name of the use case in `spec`, complete. @experimental */
-export function aroundUseCases(spec: object): ReadonlyMap<
-	string,
-	{
-		/** What it is, a line for each: `"replaced by ./publish.ts#MyPublish"`. */
-		readonly lines: readonly string[];
-		/** What lets more through than the use case of the formula, or may. */
-		readonly wider: readonly string[];
-		readonly replaced: boolean;
-	}
-> {
-	return new Map(
-		(expansionOf(spec)?.served ?? []).flatMap(({ useCase, around }) =>
+/** What takes the place of a use case of a formula, or runs around it, for each operation of `spec`, complete, that has it. @experimental */
+export function aroundUseCases(spec: object): readonly {
+	readonly command: string;
+	readonly operation: string;
+	/** The name of the use case, which another command may have too. */
+	readonly useCase: string;
+	/** What it is, a line for each: `"replaced by ./publish.ts#MyPublish"`. */
+	readonly lines: readonly string[];
+	/** What lets more through there than the use case of the formula, or may. */
+	readonly wider: readonly string[];
+	readonly replaced: boolean;
+}[] {
+	return (expansionOf(spec)?.served ?? []).flatMap(
+		({ command, operation, useCase, around }) =>
 			around === undefined
 				? []
 				: [
-						[
+						{
+							command,
+							operation,
 							useCase,
-							{
-								lines: aroundLines(around),
-								wider: around.replace?.wider ?? [],
-								replaced: around.replace !== undefined,
-							},
-						] as const,
+							lines: aroundLines(around),
+							wider: around.replace?.wider ?? [],
+							replaced: around.replace !== undefined,
+						},
 					],
-		),
 	);
 }

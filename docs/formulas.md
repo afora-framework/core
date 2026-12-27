@@ -703,16 +703,18 @@ A use case that needs the repository is written after the entity, so the entity 
 - `{ use: MyPublish, access: { public: true } }` says who may call it, and has to be exactly what the class declares.
 - `{ use: MyPublish, differs: ["input", "errors"] }` names the rest: `route`, `input`, `response`, `context`, `errors`, `idempotent`, `limits`.
 - When another formula adds options to the part, as `ownable` adds the `owner`, a class of your own does not have them. It says `differs: ["owner"]`, or `["options"]` for any other.
+- When the repository has a [`scope`](repositories.md#tenants), a class that depends on a repository of the same entity without it, itself or by a use case it calls, reaches every tenant. It says `differs: ["scope"]`.
 
-`describe()` marks the use case with `replaces: { part, differs?, wider? }`. `wider` lists what lets more through than the part would, and an access that cannot be compared counts as wider. What the class does inside is not compared.
+`describe()` marks the use case with `replaces: { part, differs?, wider? }`. `wider` lists what lets more through than the part would, or may: another access, an owner, a scope or a limit that is not the one of the part, a key of the context it does not take, and another input or answer, with each sensitive key the answer shows. What cannot be compared counts as wider. A class that several commands serve has in `wider` what is so in any of them, and `commands.<name>.resources.<repository>.replaces` tells each command apart. What the class does inside is not compared.
 
 **`before` and `after`** run around the use case of the formula, which keeps its checks. Each is a function or a use case class (or the name of one in `useCases`):
 
 - `before` runs once access and input were checked, and after the first `find` and `ensure` steps, such as the check of the owner. If it throws, the use case stops and nothing is written.
 - `after` runs before the answer is given, in the transaction of the command. If it throws, a command with `transaction: true` undoes what was written; without a transaction, the write stays.
-- A function gets `{ input, context }`, and `result` in `after`, as frozen copies. What it returns is ignored, so neither one can change the caller, the input or the answer.
+- A function gets `{ input, context }`, and `result` in `after`, as deep frozen copies. What it returns is ignored, so neither one can change the caller, the input or the answer.
 - A use case takes the keys its input declares: in `after`, those of the answer and of the one record in it, then those of the input. Register it in the application, as any use case another one runs.
-- Sensitive values come masked, and a use case that asks for one is refused, until the entry says why: `{ use: Audit, sensitive: { email: "the audit log names the account" } }`. `describe()` shows the reason.
+- Sensitive values come masked, and a use case that asks for one is refused, until the entry says why: `{ use: Audit, sensitive: { email: "the audit log names the account" } }`. `describe()` shows the reason. The tokens, keys and codes a standard use case answers are sensitive here, though its caller gets them.
+- A record that `sensitive` names is given to a function as plain data, its values in clear, and not as the instance.
 
 **What cannot be replaced.** A formula names in `keeps` the parts its guarantees rest on, and replacing one is refused with the reason. In `authenticatable` those are `register`, `login`, `refresh` and `changePassword`: leave one out with `without` to write your own. They still take a hook, but for a `refresh` with `sessions`, which keeps what it wrote when it refuses.
 

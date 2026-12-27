@@ -117,6 +117,16 @@ test("afora_project reports a replacement that is wider than the use case of the
 					},
 				},
 			},
+			// Public here before it is replaced: it is not wider in this one.
+			Open: {
+				resources: {
+					Posts: {
+						path: "/posts",
+						actions: [],
+						access: { publish: { public: true } },
+					},
+				},
+			},
 		},
 	} as unknown as Spec;
 	const dir = await makeProject();
@@ -125,20 +135,21 @@ test("afora_project reports a replacement that is wider than the use case of the
 		...generate(replaced),
 		{
 			path: "src/domain/publish.ts",
-			contents: `import { useCaseOf } from "@afora/core";
-export const MyPublish = (Part: any) =>
-	class extends useCaseOf({
-		name: "MyPublish",
-		blueprint: Part.blueprint,
-		response: Part.response,
-		route: Part.route,
-		errors: Part.errors,
-		access: { public: true },
-	}) {
-		override async execute(): Promise<any> {
-			throw new Error("not run");
-		}
-	};
+			contents: `import { blueprintOf, UseCaseEntityNotFound, useCaseOf } from "@afora/core";
+import { Post } from "./entities";
+
+export class MyPublish extends useCaseOf({
+	name: "MyPublish",
+	blueprint: blueprintOf((ctx) => ({ id: ctx.id })),
+	response: blueprintOf(() => ({ item: Post })),
+	route: { method: "post", path: "/posts/{id}/publish" },
+	errors: [UseCaseEntityNotFound],
+	access: { public: true },
+}) {
+	override async execute(): Promise<any> {
+		throw new Error("not run");
+	}
+}
 `,
 		},
 	]) {
@@ -162,6 +173,10 @@ export const MyPublish = (Part: any) =>
 				(note) =>
 					note.includes('"Blog.publish" replaces') && note.includes("wider"),
 			),
+		).toHaveLength(1);
+		expect(view.notes.join()).not.toContain('"Open.publish" replaces');
+		expect(
+			view.operations.find(({ id }) => id === "Open.publish")?.around,
 		).toHaveLength(1);
 	}
 });

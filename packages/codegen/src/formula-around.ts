@@ -36,7 +36,14 @@ export const AROUND_KEYS = ["replace", "before", "after"] as const;
 type AroundKey = (typeof AROUND_KEYS)[number];
 
 /** What a spec can say of a replacement; how another input or answer is, it cannot. */
-const DIFFERENCES = ["errors", "idempotent", "limits", "owner", "options"];
+const DIFFERENCES = [
+	"errors",
+	"idempotent",
+	"limits",
+	"owner",
+	"scope",
+	"options",
+];
 
 const IMPORT =
 	'{ "import": "./file.ts#exportName" }: the module, relative to the output directory or a package, "#" and the exported name';
@@ -315,6 +322,8 @@ export function servedAround({
 const WIDER: Readonly<Record<string, string>> = {
 	owner: "the formula keeps the part for the owner, and this use case may not",
 	options: "it may not keep the options formulas add to the part",
+	scope:
+		"it depends on a repository of the entity without the scope that keeps the tenants of the part apart, or may",
 	limits: "it has other limits",
 };
 

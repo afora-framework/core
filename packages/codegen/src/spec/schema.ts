@@ -875,7 +875,9 @@ const FormulaEntry = Type.Union([
 								}),
 							),
 							differs: Type.Optional(
-								StringList("errors, idempotent, limits, owner or options."),
+								StringList(
+									"errors, idempotent, limits, owner, scope or options.",
+								),
 							),
 						},
 						{ additionalProperties: false },

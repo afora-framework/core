@@ -1056,7 +1056,7 @@
 																"items": {
 																	"type": "string"
 																},
-																"description": "errors, idempotent, limits, owner or options."
+																"description": "errors, idempotent, limits, owner, scope or options."
 															}
 														},
 														"additionalProperties": false
@@ -1444,7 +1444,7 @@
 																"items": {
 																	"type": "string"
 																},
-																"description": "errors, idempotent, limits, owner or options."
+																"description": "errors, idempotent, limits, owner, scope or options."
 															}
 														},
 														"additionalProperties": false

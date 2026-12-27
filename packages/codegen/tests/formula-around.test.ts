@@ -282,6 +282,68 @@ describe("what replaces a use case of a formula", () => {
 		expect(messagesOf(spec).join("\n")).toContain('"note"');
 	});
 
+	test("a hook that takes the tokens of a sign in has to say why (#690)", () => {
+		const open = { public: true };
+		const access = { register: open, login: open, refresh: open, logout: open };
+		const accounts = (more: object): Any => ({
+			version: 1,
+			name: "accounts",
+			provider: "inMemory",
+			entities: {
+				User: {
+					fields: { name: "text" },
+					formulas: [
+						{
+							use: "authenticatable",
+							token: {
+								secret: { env: "JWT_SECRET" },
+								refresh: { expiresIn: 100 },
+							},
+							...more,
+						},
+					],
+				},
+			},
+			repositories: { Users: { entity: "User" } },
+			useCases: {
+				Audit: {
+					input: { fields: { token: "string", refreshToken: "string" } },
+					response: { fields: { ok: "boolean" } },
+					implementation: { steps: [{ return: { ok: true } }] },
+				},
+			},
+			commands: {
+				Door: {
+					resources: { Users: { path: "/users", actions: [], access } },
+					useCases: { audit: "Audit" },
+				},
+			},
+		});
+		for (const part of ["login", "refresh"]) {
+			expect(messagesOf(accounts({ after: { [part]: "Audit" } }))).toEqual([
+				expect.stringContaining('takes "token", which is sensitive'),
+			]);
+		}
+		const sensitive = { token: "It is kept.", refreshToken: "It is kept." };
+		const said = accounts({ after: { login: { use: "Audit", sensitive } } });
+		expect(messagesOf(said)).toEqual([]);
+		expect(
+			previewFormulas(accounts({}), said, { before: {}, after: {} } as Any)
+				.formulas[0]?.attention,
+		).toContainEqual(expect.stringContaining('SENSITIVE: Audit reads "token"'));
+	});
+
+	test("one that may lose the scope of the tenants says so, and is told as wider (#690)", () => {
+		const said = publishable({
+			replace: { publish: { ...PUBLISH, differs: ["scope"] } },
+		});
+		expect(messagesOf(said)).toEqual([]);
+		expect(
+			previewFormulas(publishable({}), said, { before: {}, after: {} } as Any)
+				.formulas[0]?.attention,
+		).toContainEqual(expect.stringMatching(/^WIDER: .*scope/));
+	});
+
 	test("works for the formulas of a package (#690)", () => {
 		const options = {
 			formulas: JSON.parse(

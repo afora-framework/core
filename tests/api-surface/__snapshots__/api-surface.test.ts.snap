@@ -330,7 +330,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type CollectionValue<Properties extends IBlueprintCollection, Mode extends FieldMode, Schemas = { [Key in keyof Properties]: FieldSchema<Properties[Key], Mode>; }, Values extends Record<PropertyKey, unknown> = { [Key in keyof Properties]: FieldValue<Properties[Key], Mode>; }, WithModifiers extends Record<PropertyKey, unknown> = Evaluate<Readonly<Partial<Pick<Values, ReadonlyOptionalKeys<Schemas>>>> & Readonly<Pick<Values, ReadonlyKeys<Schemas>>> & Partial<Pick<Values, OptionalKeys<Schemas>>> & Required<Pick<Values, RequiredKeys<Schemas>>>>, Result = keyof Properties extends never ? object : { [Key in keyof WithModifiers]: WithModifiers[Key]; }> = Result;",
   ],
   "(internal) CommandDescription": [
-    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
+    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; readonly replaces?: Readonly<Record<string, FormulaReplaced>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
   ],
   "(internal) CommandTransactionInfo": [
     "export interface CommandTransactionInfo extends CommandEventInfo { readonly deliveries: DeliveryWriter; }",
@@ -5880,7 +5880,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type Authenticator = (request: AuthRequest) => Principal | null | Promise<Principal | null>;",
   ],
   "CommandDescription": [
-    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
+    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; readonly replaces?: Readonly<Record<string, FormulaReplaced>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
   ],
   "CompileRoutesSettings": [
     "export interface CompileRoutesSettings { readonly source: string; readonly authenticator?: Authenticator; readonly repositories?: Readonly<Record<string, unknown>>; readonly document?: (document: unknown) => unknown; readonly bytes?: boolean; readonly streams?: boolean; readonly bindings?: (request: HttpRequest) => Readonly<Record<string, unknown>> | undefined; }",
@@ -9347,7 +9347,7 @@ exports[`testing entry (contract) 1`] = `
     "type CollectionValue<Properties extends IBlueprintCollection, Mode extends FieldMode, Schemas = { [Key in keyof Properties]: FieldSchema<Properties[Key], Mode>; }, Values extends Record<PropertyKey, unknown> = { [Key in keyof Properties]: FieldValue<Properties[Key], Mode>; }, WithModifiers extends Record<PropertyKey, unknown> = Evaluate<Readonly<Partial<Pick<Values, ReadonlyOptionalKeys<Schemas>>>> & Readonly<Pick<Values, ReadonlyKeys<Schemas>>> & Partial<Pick<Values, OptionalKeys<Schemas>>> & Required<Pick<Values, RequiredKeys<Schemas>>>>, Result = keyof Properties extends never ? object : { [Key in keyof WithModifiers]: WithModifiers[Key]; }> = Result;",
   ],
   "(internal) CommandDescription": [
-    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
+    "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly resources?: Readonly<Record<string, { readonly path: string; readonly actions: readonly string[]; readonly access?: AccessDeclaration | Readonly<Record<string, AccessDeclaration | undefined>>; readonly names?: Readonly<Record<string, string>>; readonly replaces?: Readonly<Record<string, FormulaReplaced>>; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
   ],
   "(internal) CommandEnvOption": [
     "export type CommandEnvOption<Environment extends EnvironmentDependencies | undefined> = Environment extends undefined ? { readonly env?: undefined; } : { readonly env?: Partial<MergedEnvironment<Environment>>; };",
@@ -12919,7 +12919,7 @@ exports[`afora.json schema 1`] = `
                                 "type": "object",
                               },
                               "differs": {
-                                "description": "errors, idempotent, limits, owner or options.",
+                                "description": "errors, idempotent, limits, owner, scope or options.",
                                 "items": {
                                   "type": "string",
                                 },
@@ -14134,7 +14134,7 @@ exports[`afora.json schema 1`] = `
                                 "type": "object",
                               },
                               "differs": {
-                                "description": "errors, idempotent, limits, owner or options.",
+                                "description": "errors, idempotent, limits, owner, scope or options.",
                                 "items": {
                                   "type": "string",
                                 },

@@ -24,6 +24,13 @@ const isObject = (value: unknown): value is Json =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** What a use case says of itself, whatever it was read from. */
+interface AroundFacts {
+	/** What takes its place in a formula, or runs around it, a line for each. */
+	readonly around: readonly string[];
+	/** What it lets through that the use case of the formula it replaces would not, or may. */
+	readonly wider: readonly string[];
+}
+
 interface UseCaseFacts {
 	readonly description?: string;
 	/** `steps`, `code` (a hand-written execute) or `standard:<name>`. */
@@ -35,10 +42,6 @@ interface UseCaseFacts {
 	readonly live?: LiveView;
 	readonly input?: readonly string[];
 	readonly ids?: UseCaseIds;
-	/** What takes its place in a formula, or runs around it, a line for each. */
-	readonly around?: readonly string[];
-	/** What it lets through that the use case of the formula it replaces would not, or may. */
-	readonly wider?: readonly string[];
 	/** Hand-written, depends on no repository, use case or service, and on an environment. */
 	readonly wrapsClient?: true;
 }
@@ -82,6 +85,8 @@ interface ProjectFacts {
 	readonly useCases: Readonly<Record<string, UseCaseFacts>>;
 	/** Command name -> operation name -> use case name. */
 	readonly commands: Readonly<Record<string, Readonly<Record<string, string>>>>;
+	/** What is around the operations that are of a formula, by id: one use case may be wider in a command and not in another. */
+	readonly around: Readonly<Record<string, AroundFacts>>;
 	readonly subscriptions: readonly SubscriptionView[];
 	readonly outputs: Readonly<
 		Record<
@@ -479,6 +484,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 	for (const [command, entries] of Object.entries(facts.commands)) {
 		for (const [name, useCase] of Object.entries(entries)) {
 			const known = facts.useCases[useCase];
+			const around = facts.around[`${command}.${name}`];
 			operations.push({
 				id: `${command}.${name}`,
 				command,
@@ -491,10 +497,10 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				...(known?.access ? { access: known.access } : {}),
 				...(known?.idempotent ? { idempotent: true as const } : {}),
 				...(known?.limits ? { limits: known.limits } : {}),
-				...(known?.around ? { around: known.around } : {}),
+				...(around ? { around: around.around } : {}),
 				...liveViewOf(known),
 			});
-			for (const detail of known?.wider ?? []) {
+			for (const detail of around?.wider ?? []) {
 				notes.push(
 					`Operation "${command}.${name}" replaces a use case of a formula and is wider than it: ${detail}. See that it is meant.`,
 				);
@@ -723,15 +729,14 @@ export function projectViewOfSpec(
 			ids: useCaseIdsOf(spec, name),
 		};
 	}
-	for (const [name, { lines, wider, replaced }] of aroundUseCases(spec)) {
-		const known = useCases[name];
-		if (known === undefined) continue;
-		useCases[name] = {
-			...known,
-			...(replaced ? { implementation: "code" } : {}),
-			around: lines,
-			...(wider.length > 0 ? { wider } : {}),
-		};
+	const around: Record<string, AroundFacts> = {};
+	for (const each of aroundUseCases(spec)) {
+		const { command, operation, useCase, lines, wider, replaced } = each;
+		around[`${command}.${operation}`] = { around: lines, wider };
+		const known = useCases[useCase];
+		if (replaced && known !== undefined) {
+			useCases[useCase] = { ...known, implementation: "code" };
+		}
 	}
 	const commands: Record<string, Record<string, string>> = {};
 	for (const [name, value] of Object.entries(collection("commands"))) {
@@ -809,6 +814,7 @@ export function projectViewOfSpec(
 		repositories: collection("repositories") as Record<string, Json>,
 		useCases,
 		commands,
+		around,
 		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
 		namedViews: namedViewsOf(source),
@@ -939,18 +945,16 @@ function describedUseCaseIdsOf(source: Json, useCase: Json): UseCaseIds {
 	};
 }
 
-/** `replaces` of a use case of a description, as the view says it. */
-function replacedViewOf(
-	replaces: unknown,
-): Pick<UseCaseFacts, "around" | "wider"> {
-	if (!isObject(replaces)) return {};
+/** `replaces` of an operation of a description, as the view says it. */
+function replacedViewOf(replaces: unknown): AroundFacts | undefined {
+	if (!isObject(replaces)) return undefined;
 	const { part, differs, wider } = replaces;
 	const other = Array.isArray(differs) ? differs.join(", ") : "";
 	return {
 		around: [
 			`replaces "${String(part)}"${other === "" ? "" : `, with another ${other}`}`,
 		],
-		...(Array.isArray(wider) ? { wider: wider.map(String) } : {}),
+		wider: Array.isArray(wider) ? wider.map(String) : [],
 	};
 }
 
@@ -1000,16 +1004,28 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...liveViewOf(value),
 			...(isObject(value.input) ? { input: Object.keys(value.input) } : {}),
 			ids: describedUseCaseIdsOf(source, value),
-			...replacedViewOf(value.replaces),
 		};
 	}
 	const commands: Record<string, Record<string, string>> = {};
+	const around: Record<string, AroundFacts> = {};
 	for (const [name, value] of Object.entries(collection("commands"))) {
 		const entries: Record<string, string> = {};
 		if (isObject(value) && isObject(value.operations)) {
 			for (const [operation, target] of Object.entries(value.operations)) {
 				if (isObject(target) && typeof target.ref === "string") {
 					entries[operation] = target.ref;
+					const useCase = collection("useCases")[target.ref];
+					const view = replacedViewOf(
+						(isObject(value.resources) ? Object.values(value.resources) : [])
+							.map((each) =>
+								isObject(each) && isObject(each.replaces)
+									? each.replaces[operation]
+									: undefined,
+							)
+							.find(isObject) ??
+							(isObject(useCase) ? useCase.replaces : undefined),
+					);
+					if (view !== undefined) around[`${name}.${operation}`] = view;
 				}
 			}
 		}
@@ -1074,6 +1090,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 		repositories,
 		useCases,
 		commands,
+		around,
 		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
 		namedViews: namedViewsOf(source),

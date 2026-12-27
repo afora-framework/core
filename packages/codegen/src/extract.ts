@@ -615,7 +615,7 @@ function describedOperations(
 	const given = resourceOperationsOf(command, description);
 	const resources = Object.fromEntries(
 		Object.entries(command.resources ?? {}).map(([repository, resource]) => {
-			const { access, ...rest } = resource;
+			const { access, replaces: _, ...rest } = resource;
 			const own = accessInSpec(
 				repositories[repository as keyof typeof repositories]?.entity,
 				access,
