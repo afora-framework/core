@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,11 +55,42 @@ function cases(
 	store: string,
 	open: () => Promise<ReturnType<typeof drizzleProvider>>,
 ) {
-	async function setUp(transaction: boolean) {
-		const provider = await open();
+	async function setUp(transaction: boolean, mode: "all" | "valid" = "all") {
+		const opened = await open();
+		/** Makes the next commit after a state that says done fail. */
+		const fault = { commit: false, done: false };
+		const provider = new Proxy(opened, {
+			get: (target, key, receiver) => {
+				const value = Reflect.get(target, key, receiver);
+				if (key !== "transaction") return value;
+				return (run: (tx: unknown) => Promise<unknown>) =>
+					(value as (run: unknown) => Promise<unknown>).call(
+						target,
+						async (tx: unknown) => {
+							const result = await run(tx);
+							if (fault.commit && fault.done) {
+								fault.commit = false;
+								throw new Error("commit refused");
+							}
+							return result;
+						},
+					);
+			},
+		});
 		const directory = await mkdtemp(join(tmpdir(), "afora-transfer-"));
 		directories.push(directory);
-		const files = localStorage({ directory });
+		const disk = localStorage({ directory });
+		const files: StorageService = {
+			...disk,
+			put: async (name, body, options) => {
+				if (name.endsWith("/state.json")) {
+					fault.done = (await (body as Blob).text()).includes(
+						'"status":"done"',
+					);
+				}
+				return disk.put(name, body, options);
+			},
+		};
 		const Notes = repositoryOf({
 			entity: Note,
 			provider,
@@ -72,6 +103,7 @@ function cases(
 		const importing = {
 			owner,
 			columns,
+			mode,
 			job: "importNotes",
 			storage,
 			inlineRows: 5,
@@ -122,7 +154,7 @@ function cases(
 			app.commands.Notebook.run(name, input, { context });
 		const rows = async () =>
 			(await app.repositories.Notes.findCursor({ limit: 1000 })).items.length;
-		return { app, run, rows };
+		return { app, run, rows, fault };
 	}
 
 	const csv = (from: number, to: number) =>
@@ -135,6 +167,40 @@ function cases(
 		].join("\n");
 
 	describe(`files over ${store} (#665)`, () => {
+		test("a commit that fails after done loses no row (#665)", async () => {
+			const { app, run, rows, fault } = await setUp(true);
+			const stored = await run("import", { content: csv(0, 20) });
+			fault.commit = true;
+			await app.deliveries.drain();
+			expect(await rows()).toBe(0);
+			expect(await run("status", { id: stored.id })).toMatchObject({
+				status: "running",
+			});
+			setSystemTime(new Date(Date.now() + 120_000));
+			await app.deliveries.drain();
+			setSystemTime();
+			expect(await rows()).toBe(20);
+			expect(await run("status", { id: stored.id })).toMatchObject({
+				status: "done",
+				stored: 20,
+			});
+		});
+
+		for (const transaction of [true, false]) {
+			test(`in valid, a row with a NUL is an issue or a row, never the end of the import (${transaction}) (#665)`, async () => {
+				const { run, rows } = await setUp(transaction, "valid");
+				const result = await run("import", {
+					content: "title,rank\na,1\nb\u0000,2\nc,3\n",
+				});
+				// Postgres refuses the character, SQLite keeps it.
+				const refused = store === "Postgres" ? 1 : 0;
+				expect(result).toMatchObject({
+					stored: 3 - refused,
+					failed: refused,
+				});
+				expect(await rows()).toBe(3 - refused);
+			});
+		}
 		for (const transaction of [true, false]) {
 			const how = transaction
 				? "in the transaction of the command"
