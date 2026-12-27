@@ -4,7 +4,7 @@ import {
 	StorageTransportFailed,
 } from "../exceptions";
 import { storageOf } from "../storage";
-import type { StorageService } from "../types";
+import type { StorageWithUploads } from "../types";
 import {
 	type AwsCredentials,
 	amzDateOf,
@@ -158,7 +158,7 @@ function originOf(endpoint: string, insecure: boolean): URL {
  * region that is not one, an endpoint that is not an http(s) origin, or an
  * http endpoint off loopback without `insecure: true`.
  */
-export function s3Storage(options: S3StorageOptions): StorageService {
+export function s3Storage(options: S3StorageOptions): StorageWithUploads {
 	const { bucket, region } = options ?? ({} as S3StorageOptions);
 	if (
 		typeof bucket !== "string" ||

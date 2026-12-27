@@ -24,6 +24,7 @@ import {
 	Storage,
 	type StorageService,
 	StorageTransportFailed,
+	type StorageWithUploads,
 	storageOf,
 } from "@afora/storage";
 import { localStorage, s3Storage } from "@afora/storage/std";
@@ -250,14 +251,59 @@ describe("a backend without signed uploads", () => {
 	});
 });
 
-// A storage from before #487, made without storageOf: it has neither method.
+/**
+ * A storage as an application wrote it against 27.1, without `storageOf`: its
+ * type needs no method that came later.
+ */
+const writtenFor271 = () => {
+	const inner = memoryStorage();
+	const storage: StorageService = {
+		backend: "own",
+		put: (key, body, options) => inner.put(key, body, options),
+		get: (key) => inner.get(key),
+		delete: (key) => inner.delete(key),
+		exists: (key) => inner.exists(key),
+		url: (key, options) => inner.url(key, options),
+	};
+	return storage;
+};
+
 storageContract(
 	{ describe, it, expect },
 	{
 		name: "a storage without uploadUrl and stat (#487)",
-		create: () => {
-			const { uploadUrl: _, stat: __, ...before } = memoryStorage();
-			return before as unknown as StorageService;
-		},
+		create: writtenFor271,
 	},
 );
+
+test("execute takes a fake written against 27.1, and what storageOf gives has both methods (#487)", async () => {
+	class Save extends useCaseOf({
+		name: "Save",
+		blueprint: blueprintOf(() => ({})),
+		response: blueprintOf((ctx) => ({ saved: ctx.boolean })),
+		dependencies: { storage: Storage },
+	}) {
+		override async execute({ storage } = this.dependencies) {
+			await storage.put("a.txt", new Blob(["a"]));
+			return { saved: await storage.exists("a.txt") };
+		}
+	}
+	const inner = memoryStorage();
+	const { saved } = await new Save({}).execute({
+		storage: {
+			backend: "own",
+			put: inner.put,
+			get: inner.get,
+			delete: inner.delete,
+			exists: inner.exists,
+			url: inner.url,
+		},
+	});
+	expect(saved).toBe(true);
+
+	const wide: StorageWithUploads = inner;
+	expect(await wide.stat("a.txt")).toBeDefined();
+	// @ts-expect-error a storage may lack the method: a use case has to ask first
+	const unchecked = () => writtenFor271().stat("a.txt");
+	expect(unchecked).toThrow(TypeError);
+});

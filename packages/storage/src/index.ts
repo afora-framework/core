@@ -39,6 +39,7 @@ export type {
 	SignedUpload,
 	StorageBackend,
 	StorageService,
+	StorageWithUploads,
 	StoredObject,
 	UploadUrlOptions,
 	UrlOptions,

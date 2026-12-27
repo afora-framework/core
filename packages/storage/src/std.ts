@@ -8,7 +8,7 @@ import { blueprintOf, environmentOf, type ServiceFactory } from "@afora/core";
 import { serviceFactoryOf } from "@afora/core/adapters";
 import { localStorage } from "./std/local";
 import { s3Storage } from "./std/s3";
-import type { StorageService } from "./types";
+import type { StorageWithUploads } from "./types";
 
 export { type LocalStorageOptions, localStorage } from "./std/local";
 export { type Fetch, type S3StorageOptions, s3Storage } from "./std/s3";
@@ -49,7 +49,7 @@ export interface S3StorageServiceOptions {
  */
 export function localStorageService(
 	options: LocalStorageServiceOptions,
-): ServiceFactory<StorageService> {
+): ServiceFactory<StorageWithUploads> {
 	return serviceFactoryOf({
 		name: "localStorage",
 		options,
@@ -66,7 +66,7 @@ export function localStorageService(
  */
 export function s3StorageService(
 	options: S3StorageServiceOptions,
-): ServiceFactory<StorageService> {
+): ServiceFactory<StorageWithUploads> {
 	return serviceFactoryOf({
 		name: "s3Storage",
 		options,

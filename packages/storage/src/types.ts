@@ -81,17 +81,31 @@ export interface StorageService {
 	 * What a client needs to send one object of this size and type straight to
 	 * the storage, or `undefined` when the backend has no signed uploads. The
 	 * storage refuses any other size or type, and never replaces an object
-	 * that is already under the key. Experimental.
+	 * that is already under the key. Absent from a storage written before it,
+	 * without `storageOf`. Experimental.
 	 */
-	uploadUrl(
+	uploadUrl?(
 		key: string,
 		options: UploadUrlOptions,
 	): Promise<SignedUpload | undefined>;
 	/**
 	 * The size and content type of the object under `key`, or `undefined` when
 	 * there is none. A backend without `stat` reads the object to tell.
-	 * Experimental.
+	 * Absent as `uploadUrl` may be. Experimental.
 	 */
+	stat?(key: string): Promise<ObjectStat | undefined>;
+}
+
+/**
+ * A storage that has `uploadUrl` and `stat`: what `storageOf` and the
+ * backends of the package give. `uploadUrl` still gives `undefined` when the
+ * backend signs no upload. Experimental.
+ */
+export interface StorageWithUploads extends StorageService {
+	uploadUrl(
+		key: string,
+		options: UploadUrlOptions,
+	): Promise<SignedUpload | undefined>;
 	stat(key: string): Promise<ObjectStat | undefined>;
 }
 

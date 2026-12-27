@@ -7,7 +7,7 @@ import {
 } from "./exceptions";
 import { essenceOf, keyOf } from "./key";
 import { getOrThrow } from "./storage";
-import type { StorageService } from "./types";
+import type { StorageService, StorageWithUploads } from "./types";
 
 /** What {@link storageContract} takes besides the runner. */
 export interface StorageContractSettings<
@@ -92,7 +92,7 @@ const typeOf = (blob: Blob | undefined): string | undefined =>
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
 /** Whether the storage has `uploadUrl` and `stat`: one written without `storageOf` before them has not. */
-const hasUploads = (storage: Partial<StorageService>): boolean =>
+const hasUploads = (storage: StorageService): storage is StorageWithUploads =>
 	storage.uploadUrl !== undefined && storage.stat !== undefined;
 
 /** Every byte value, twice, so an encoding that changes a byte is seen. */

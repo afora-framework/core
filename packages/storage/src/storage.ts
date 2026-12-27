@@ -12,6 +12,7 @@ import type {
 	SignedUpload,
 	StorageBackend,
 	StorageService,
+	StorageWithUploads,
 	StoredObject,
 	UploadUrlOptions,
 	UrlOptions,
@@ -73,7 +74,7 @@ function transportError(backend: string, error: unknown): Exception {
  * @throws {@link InvalidStorageDeclaration} for a name that is not an
  * identifier or a method missing.
  */
-export function storageOf(backend: StorageBackend): StorageService {
+export function storageOf(backend: StorageBackend): StorageWithUploads {
 	const name = backend?.name;
 	if (typeof name !== "string" || !BACKEND_NAME.test(name)) {
 		throw new InvalidStorageDeclaration({

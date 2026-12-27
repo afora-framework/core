@@ -96,9 +96,9 @@ keyOf("raw"); // "raw/<uuid>"
 Experimental. `uploadUrl` signs the upload of one object, so that a browser sends it to the storage and not through your application:
 
 ```ts
-import { keyOf, type StorageService } from "@afora/storage";
+import { keyOf, type StorageWithUploads } from "@afora/storage";
 
-declare const storage: StorageService;
+declare const storage: StorageWithUploads; // what storageOf and s3Storage give
 
 const key = keyOf("uploads", "image/png");
 const upload = await storage.uploadUrl(key, {
@@ -113,6 +113,7 @@ const arrived = await storage.stat(key); // later: { key, bytes, contentType }, 
 
 The recipe [Uploading from the browser straight to the storage](recipes/direct-upload.md) has the whole of it: the use cases, the browser, the CORS rules of the bucket and the cleanup.
 
+- **A storage may lack the two methods.** They are optional in `StorageService`, the type of the dependency `Storage`, since a storage written by hand before them has neither. In a use case, throw an error of your own when `storage.uploadUrl` or `storage.stat` is `undefined`, as the recipe does. In a use case of steps written in TypeScript, depend on `serviceOf<StorageWithUploads>("storage")`; a call to a method that is not there is an `InvalidUseCaseStep`.
 - **Only that object.** The key, the exact size and the content type are signed, so the storage refuses any other. Choose the three on the server.
 - **Once.** `If-None-Match: *` is signed too: when the key holds an object, the storage answers 412 and keeps it. So the URL cannot replace what you confirmed, though it may still be valid, and of several uploads at once one is stored. After a `delete` the key is free again, until the URL expires.
 - **The URL is a secret** until it expires: whoever has it can send the object. afora writes it in no log, error or span. Do the same, and do not make the use case that answers it [idempotent](idempotency.md), which stores the answer.
@@ -130,6 +131,8 @@ The recipe [Uploading from the browser straight to the storage](recipes/direct-u
 For another service, run [`storageContract`](#testing) with `fetchUrls: true` first: one that ignores `If-None-Match` would let the object be replaced.
 
 **A copy in place of an upload.** S3 refuses a request with an `x-amz-*` header its URL did not sign. Some services take it, and `x-amz-copy-source` then stores a copy of another object of the bucket, whose key the client has to know. For an endpoint that is not Amazon's, `headers` therefore has `x-amz-copy-source-if-match`, a condition no object meets: a copy is refused, and an upload is not concerned. List it in the CORS rules of the bucket. Where you can, also keep these uploads in a bucket of their own.
+
+**Tags and dates of an upload.** On such a service (MinIO is one), the client can also set the tags, the storage class and the modification date of its own object. Let no lifecycle rule or policy of that bucket rely on tags or on age: the recipe reads the date of its row instead. A proxy in front of the storage can drop the `x-amz-*` headers that `headers` does not have.
 
 ## The backends
 

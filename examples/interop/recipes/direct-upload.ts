@@ -81,6 +81,9 @@ export class RequestUpload extends useCaseOf({
 	dependencies: { uploads: MyUploads, storage: Storage },
 }) {
 	override async execute({ uploads, storage } = this.dependencies) {
+		if (storage.uploadUrl === undefined) {
+			throw new DirectUploadUnavailable({ source: "RequestUpload" });
+		}
 		const { contentType, bytes } = this.input;
 		const key = keyOf("uploads", contentType); // a new key: the caller chooses none
 		const signed = await storage.uploadUrl(key, { contentType, bytes });
@@ -108,6 +111,9 @@ export class ConfirmUpload extends useCaseOf({
 	dependencies: { uploads: MyUploads, storage: Storage },
 }) {
 	override async execute({ uploads, storage } = this.dependencies) {
+		if (storage.stat === undefined) {
+			throw new DirectUploadUnavailable({ source: "ConfirmUpload" });
+		}
 		const { id } = this.input;
 		const upload = await uploads.findById(id); // only one of the caller
 		if (upload === undefined || upload.status === "removing") {
