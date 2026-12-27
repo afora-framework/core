@@ -2,6 +2,7 @@ import {
 	catalog,
 	type EventPolicyCatalogEntry,
 	type ProviderCatalogEntry,
+	printed,
 	type ServiceCatalogEntry,
 	type StageCatalogEntry,
 	specSchema,
@@ -158,7 +159,10 @@ export async function createServer(
 					error instanceof ToolError || error instanceof Error
 						? error.message
 						: String(error);
-				return { isError: true, content: [{ type: "text", text: message }] };
+				return {
+					isError: true,
+					content: [{ type: "text", text: printed(message) }],
+				};
 			}
 		},
 	);

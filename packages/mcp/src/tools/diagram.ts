@@ -74,6 +74,8 @@ export const aforaDiagramTool: ToolDefinition = {
 			const { issues, extended, complete } = await validateInProject(
 				project,
 				spec,
+				undefined,
+				{ lock: false },
 			);
 			if (issues.length > 0) {
 				return {

@@ -7,6 +7,8 @@
 - `afora upgrade-formula` and `afora remove`, and `--lock` in `check`, `generate`, `add` and `eject`, experimental (#689).
 - `afora new package` refuses the name `messages` for a sink, which is built in (#489).
 - `afora explain`, `add`, `upgrade-formula`, `remove` and `eject` tell the code an application has in the place of a part of a formula, or around it, experimental (#690).
+- `afora add` and `afora explain` show the options of the use cases a formula gives, first those that give rights (#687).
+- Every command prints the characters that show nothing or change the direction of a line as `\uXXXX`, `--json` included, where the value stays the same.
 
 ## 27.2.0-beta.5 — 2026-12-25
 

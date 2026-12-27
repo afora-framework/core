@@ -33,6 +33,8 @@ export interface FormulaVersionChange {
 	readonly detail: string;
 	/** Why rows stored under the version before cannot be read; absent when they can. */
 	readonly unreadable?: string;
+	/** Whether the data of the version before says nothing of it, so that nobody can tell if it changed. */
+	readonly untold?: true;
 }
 
 type Json = Readonly<Record<string, unknown>>;
@@ -130,9 +132,54 @@ function keysIn(entry: FormulaCatalogEntry): ReadonlyMap<string, Key> {
 const NOTES = ["fill", "renamedFrom"];
 const DESCRIBES = ["title", "description", "examples", "deprecated", "default"];
 
+/** What a field says of the value a key gets when it is left out. */
+const STARTS = ["default", "noDefault"];
+
+/** `"a default of "member""`, or that there is none. */
+const startOf = (field: Json): string =>
+	field.default === undefined
+		? "no default"
+		: `a default of ${text(field.default)}`;
+
+/**
+ * `next` without the defaults of which `before`, data of a version of afora
+ * that did not tell them, says nothing, each given to `untold` with its path.
+ */
+function settled(
+	before: unknown,
+	next: unknown,
+	untold: (path: string, field: Json) => void,
+	path = "",
+): unknown {
+	if (!isObject(before) || !isObject(next)) return next;
+	const says = (field: Json) => STARTS.some((key) => Object.hasOwn(field, key));
+	if (isObject(next.schema)) {
+		if (!isObject(before.schema) || says(before) || !says(next)) return next;
+		untold(path, next);
+		return omit(next, ...STARTS);
+	}
+	return Object.fromEntries(
+		Object.entries(next).map(([key, value]) => [
+			key,
+			settled(
+				before[key],
+				value,
+				untold,
+				// `fields` holds the names, and is none.
+				key === "fields" ? path : `${path}${path === "" ? "" : "."}${key}`,
+			),
+		]),
+	);
+}
+
 /** The shape of the values of a field, without what describes it. */
 const shapeOf = (field: Json): Json => {
-	const { with: refined, ...rest } = omit(field, "optional", ...NOTES);
+	const { with: refined, ...rest } = omit(
+		field,
+		"optional",
+		...STARTS,
+		...NOTES,
+	);
 	const kept = omit(plain(refined), ...DESCRIBES, ...NOTES);
 	return Object.keys(kept).length === 0 ? rest : { ...rest, with: kept };
 };
@@ -171,7 +218,14 @@ function compareKeys(
 	}
 	for (const [name, key] of old) {
 		const to = moved.get(name) ?? name;
-		const now = next.get(to);
+		const found = next.get(to);
+		const starts: string[] = [];
+		const now = found && {
+			...found,
+			field: settled(key.field, found.field, (path, field) =>
+				starts.push(`${path === "" ? "" : `"${path}" `}has ${startOf(field)}`),
+			) as Json,
+		};
 		const names = namesBefore(key.field).filter((from) => !next.has(from));
 		if (now === undefined) {
 			const stored = [name, ...names].filter(
@@ -224,6 +278,20 @@ function compareKeys(
 					? undefined
 					: `a value "${to}" had may be refused: give "upgrade"`,
 			);
+		}
+		const [began, begins] = [startOf(key.field), startOf(now.field)];
+		if (began !== begins) {
+			say(`has ${begins} when it is left out, and had ${began}`, true);
+		}
+		for (const start of starts) {
+			report({
+				kind: "key",
+				name: to,
+				change: "changed",
+				breaking: false,
+				detail: `${start}, which the version before did not say`,
+				untold: true,
+			});
 		}
 		if (isRequired(now) && !isRequired(key)) {
 			say(
@@ -588,7 +656,18 @@ function compareAsked(
 	const old = plain(before.options);
 	const next = plain(after.options);
 	for (const name of keysOf(old, next)) {
-		const [was, is] = [old[name], next[name]];
+		const was = old[name];
+		const is = settled(was, next[name], (path, field) =>
+			report({
+				kind: "option",
+				name,
+				change: "changed",
+				breaking: false,
+				// The first of the path is the "field" of the option.
+				detail: `${path.includes(".") ? `"${path.slice(path.indexOf(".") + 1)}" ` : ""}has ${startOf(field)}, which the version before did not say`,
+				untold: true,
+			}),
+		);
 		if (same(was, is)) continue;
 		const optional = plain(is).optional === true;
 		report({
@@ -727,7 +806,10 @@ export function formulaVersionProblemOf(
 	before: FormulaCatalogEntry,
 	after: FormulaCatalogEntry,
 ): string | undefined {
-	const changes = formulaChangesOf(before, after);
+	// What the data before did not say is no change of the formula.
+	const changes = formulaChangesOf(before, after).filter(
+		({ untold }) => untold !== true,
+	);
 	const lost = changes.flatMap(({ unreadable }) => unreadable ?? []);
 	if (lost.length > 0) {
 		return `rows stored under ${before.version} cannot be read under ${after.version}: ${lost.join("; ")}`;
