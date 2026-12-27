@@ -486,6 +486,41 @@ Code written by hand names the job in its `dependencies`, `{ "receipts": "jobs.s
 
 When an output leaves `commands` out, a use case that a job runs by its name is not served, unless it has a `route`. Put it in a command to serve it.
 
+## Messages from another system
+
+The sink `messages` (experimental) runs an operation for each message another system puts in a queue ([Messages from another system](queue-messages.md)). The queue has a `backend`, and the spec needs no `delivery` for it:
+
+```json
+{
+	"queues": {
+		"orders": {
+			"backend": {
+				"use": "sqs",
+				"options": { "url": "https://sqs.us-east-1.amazonaws.com/123456789012/orders" }
+			}
+		}
+	},
+	"outputs": {
+		"Incoming": {
+			"commands": ["Orders"],
+			"pipe": [
+				{
+					"sink": "messages",
+					"options": {
+						"queue": "orders",
+						"operation": "Orders.receive",
+						"input": { "orderId": "$message.order.id", "total": "$message.order.total" },
+						"principal": { "subject": "orders-queue", "scopes": ["orders:write"] }
+					}
+				}
+			]
+		}
+	}
+}
+```
+
+`input` and `context` hold `"$message.<path>"` or constants. When it takes more than copying fields, `"input": { "import": "./orders.ts#toOrder" }` names the function that makes the input out of the message. An operation with an `access` needs a `principal` it lets in (`missing_principal`). A constant is checked at any depth: one of another type is `type_mismatch`, and one of a sensitive key `sensitive_message_value`. To extract an application that has such a function, give its import as `outputs.<Name>.pipe.<index>`.
+
 ## Schedules
 
 `schedules` (experimental) enqueues a job of `jobs` by itself ([Schedules](schedules.md)), `every` so often or by a `cron` expression, in UTC:

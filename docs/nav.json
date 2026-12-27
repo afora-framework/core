@@ -213,6 +213,11 @@
 				},
 				{ "title": "Jobs", "path": "docs/jobs.md", "type": "concept" },
 				{
+					"title": "Messages from another system",
+					"path": "docs/queue-messages.md",
+					"type": "concept"
+				},
+				{
 					"title": "Schedules",
 					"path": "docs/schedules.md",
 					"type": "concept"
@@ -278,6 +283,11 @@
 				{
 					"title": "Uploading a file to a storage",
 					"path": "docs/recipes/file-upload.md",
+					"type": "recipe"
+				},
+				{
+					"title": "Uploading from the browser straight to the storage",
+					"path": "docs/recipes/direct-upload.md",
 					"type": "recipe"
 				},
 				{

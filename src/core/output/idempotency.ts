@@ -57,7 +57,8 @@ async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
 		.join("");
 }
 
-const digestOf = (value: unknown) =>
+/** The SHA-256 of `value` as JSON, in hexadecimal. @internal */
+export const digestOf = (value: unknown): Promise<string> =>
 	sha256(encoder.encode(JSON.stringify(value)));
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>

@@ -14,6 +14,7 @@
 			"@afora/express": ["../../packages/express/src/index.ts"],
 			"@afora/storage": ["../../packages/storage/src/index.ts"],
 			"@afora/storage/testing": ["../../packages/storage/src/testing.ts"],
+			"@afora/storage/std": ["../../packages/storage/src/std.ts"],
 			"@afora/drizzle": ["../../packages/drizzle/src/index.ts"],
 			"drizzle-orm": ["./node_modules/drizzle-orm"],
 			"drizzle-orm/*": ["./node_modules/drizzle-orm/*"]

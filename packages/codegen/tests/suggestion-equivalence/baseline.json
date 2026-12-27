@@ -278,7 +278,7 @@
 		{
 			"code": "unknown_stage",
 			"path": ["outputs", "Api", "pipe", 0, "sink"],
-			"message": "\"openap\" is not a stage of the catalog. Available: openapi, select. External stages are supplied to codegen as the `stages` option."
+			"message": "\"openap\" is not a stage of the catalog. Available: messages, openapi, select. External stages are supplied to codegen as the `stages` option."
 		},
 		{
 			"code": "unknown_provider",

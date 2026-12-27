@@ -10,6 +10,11 @@ import {
 } from "@afora/codegen";
 import { deriveViewOf } from "./derive-view";
 import { encryptedViewOf } from "./encrypted-view";
+import {
+	type MessagesView,
+	messagesCallerOf,
+	messagesViewOf,
+} from "./messages-view";
 import { payloadsViewOf } from "./payloads-view";
 import { sequencesViewOf } from "./sequence-view";
 import {
@@ -223,6 +228,8 @@ export interface ProjectView {
 		readonly docs?: string;
 		/** `auth.jwt`, `auth.apiKey` or both, when the sink options hold them; hooks are code, which this view cannot see into. */
 		readonly authentication: string;
+		/** The queue it reads and what each message runs; only with the `messages` sink, which has no routes. */
+		readonly messages?: MessagesView;
 		readonly streams?: readonly StreamView[];
 		/** The sink was given hooks in code (an authenticator, middlewares): read from an application only. */
 		readonly hooks?: true;
@@ -582,6 +589,15 @@ function viewOf(facts: ProjectFacts): ProjectView {
 						: `Output "${name}": ${ids} ${NO_ACCESS_AT_ALL}; say { "public": true } where that is meant, or set access: { "required": true } on the output to refuse them.`,
 				);
 			}
+		}
+		if (sink?.name === "messages") {
+			return {
+				name,
+				sink: sink.name,
+				authentication: messagesCallerOf(options),
+				messages: messagesViewOf(options, sink.hooks === true),
+				routes: [],
+			};
 		}
 		return {
 			name,

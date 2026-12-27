@@ -3233,6 +3233,70 @@
 								"anyOf": [
 									{
 										"type": "object",
+										"required": ["sink", "options"],
+										"properties": {
+											"sink": {
+												"type": "string",
+												"const": "messages",
+												"description": "Runs the messages another system puts in a queue."
+											},
+											"options": {
+												"type": "object",
+												"required": ["queue", "operation"],
+												"properties": {
+													"queue": {
+														"type": "string",
+														"description": "A queue with a backend, and no jobs."
+													},
+													"operation": {
+														"type": "string",
+														"description": "What each message runs: \"Orders.receive\"."
+													},
+													"input": {
+														"anyOf": [
+															{
+																"type": "object",
+																"required": ["import"],
+																"properties": {
+																	"import": {
+																		"type": "string",
+																		"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+																		"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
+																	}
+																},
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"patternProperties": {
+																	"^.*$": {}
+																}
+															}
+														],
+														"description": "Input keys: \"$message.order.id\" or a constant; or the function that makes the input. Without it, the message is the input."
+													},
+													"context": {
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {}
+														},
+														"description": "Context keys, as in input."
+													},
+													"principal": {
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {}
+														},
+														"description": "Who the messages run as, required by an access: { \"subject\", \"scopes\"? }."
+													}
+												},
+												"additionalProperties": false
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
 										"required": ["transform"],
 										"properties": {
 											"transform": {

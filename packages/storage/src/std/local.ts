@@ -4,7 +4,7 @@ import {
 	StorageTransportFailed,
 } from "../exceptions";
 import { storageOf } from "../storage";
-import type { StorageService } from "../types";
+import type { StorageWithUploads } from "../types";
 import { sha256Hex } from "./sigv4";
 
 /** What {@link localStorage} takes. */
@@ -141,7 +141,7 @@ const temporaryName = (): string =>
  * @throws {@link InvalidStorageDeclaration} for a directory that is not a
  * non-empty string.
  */
-export function localStorage(options: LocalStorageOptions): StorageService {
+export function localStorage(options: LocalStorageOptions): StorageWithUploads {
 	const directory = options?.directory;
 	if (
 		typeof directory !== "string" ||

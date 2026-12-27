@@ -35,6 +35,7 @@ import { numericChangeKeysOf } from "./increment";
 import { keeperOf } from "./kept-keys";
 import { isManyKind } from "./many-kinds";
 import { checkManyAction } from "./many-step";
+import { checkMessages } from "./messages";
 import {
 	checkEnum,
 	checkFile,
@@ -1836,6 +1837,7 @@ function check(
 	checkDeliveries(input, scope, issues, (kind, all, over, found) =>
 		checkQueueBackends(kind, all, over, queues, found),
 	);
+	checkMessages(input, scope, issues);
 	checkSchedules(input, scope, issues);
 	checkTeams(input, scope, catalog().reservedDeclarationNames, issues);
 	checkRetriesInTransactions(scope, issues);

@@ -63,9 +63,17 @@
 - `queueBackendOf` makes a backend of your own, `queueContract` checks it with the cases the database and SQS pass, and `memoryQueue` is one for tests. `testApplicationOf` puts it in the place of every backend (#488).
 - `afora.json` takes the `backend` of a queue, `{ "use": "sqs", "options": { "url": "..." } }`, found through the new `queues` of the `"afora"` field of a package. It is checked, generated, extracted back and shown by `describe()` and `afora_project` (#488).
 - Nothing the sender of a message wrote is in the log or in a trace, two queues of an application cannot be the same one outside, and a message that is given again while it runs is not run twice in one process (#488).
+- **The messages another system puts in a queue run an operation** (experimental). `messages({ queue, operation, input })` is a sink, as the HTTP ones: it maps each message to the input, and the blueprint checks it. An invalid message goes to the dead messages at once, without its values in the log; any other failure is delivered again. An operation with an `access` is refused until the output says who its messages run as. See [Messages from another system](docs/queue-messages.md) (#489).
+- `lambdaQueueHandler` of `@afora/lambda` runs a batch of SQS and answers with the messages that failed, before the invocation ends (#489).
+- `memoryQueue` gives random ids, and the dead-letter queue of `sqsQueue` keeps the attributes of a message it is given (#489).
+- `queues` that all have a `backend` need no `delivery` (#489).
 
 ### Data and files
 
+- **A browser can send a file straight to the storage** (experimental). `uploadUrl(key, { contentType, bytes })` of `@afora/storage` signs one upload to S3, R2 or MinIO: the storage refuses another size or type, and never replaces an object already there. A signed upload is valid for an hour at most (#487).
+- `stat(key)` of `@afora/storage` gives the size and content type of an object without downloading it from S3 (experimental, #487).
+- Both methods are optional in `StorageService`, so a storage written by hand keeps working and type-checking. What `storageOf` and the backends of the package give is a `StorageWithUploads`, which has them (#487).
+- The recipe [Uploading from the browser straight to the storage](docs/recipes/direct-upload.md): the use cases, the browser, the CORS rules of the bucket, and a schedule that removes the uploads never finished (#487).
 - **`@afora/cache`,** a new package, experimental: one contract for `get`, `set`, `delete`, `has` and `remember`, with JSON values that expire, `memoryCache`, `redisCache` over `fetch` or over your own client, the catalog entries `memoryCache` and `redisCache` for `afora.json`, and `cacheContract`. See [Cache](docs/cache.md) (#336).
 
 ### Presentation

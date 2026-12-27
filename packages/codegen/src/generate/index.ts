@@ -21,6 +21,7 @@ import { expansionOf, resourceInCode } from "../formulas";
 import { fieldsOfDecl, orderOf } from "../graph";
 import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
 import { declaredBy, jobNameOf } from "../jobs";
+import { messagesOptionsOf } from "../messages";
 import { type Field, parseField, parseFields } from "../model";
 import { listsOf } from "../nested-steps";
 import { defaultMessageOf, writtenForm } from "../normalize";
@@ -2019,9 +2020,21 @@ function stageDoc(
 	const supplied = providers.stages.get(name);
 	const factory = supplied
 		? e.bind(supplied.module, supplied.export, providers.taken)
-		: e.use(name);
-	const options = entry.options as Record<string, unknown> | undefined;
-	return options && Object.keys(options).length > 0
+		: name === "messages"
+			? e.bind("@afora/core/experimental", name, providers.taken)
+			: e.use(name);
+	const { options, convert } = messagesOptionsOf(entry);
+	if (convert !== undefined) {
+		return [
+			factory,
+			"(",
+			literal(options),
+			", { input: ",
+			importedDoc(convert, e, providers),
+			" })",
+		];
+	}
+	return Object.keys(options).length > 0
 		? callWithObject(factory, literal(options))
 		: `${factory}()`;
 }
