@@ -86,3 +86,70 @@ describe("CSV", () => {
 		expect(row?.cells.length).toBe(2);
 	});
 });
+
+/** Reads as a spreadsheet does: a quote opens at the start of a field, and what follows its end is kept. */
+function lenient(text: string, delimiter: string): string[] {
+	const cells: string[] = [];
+	let cell = "";
+	let quoted = false;
+	let start = true;
+	for (let at = 0; at < text.length; at++) {
+		const char = text[at] as string;
+		if (quoted) {
+			if (char !== '"') cell += char;
+			else if (text[at + 1] === '"') {
+				cell += char;
+				at++;
+			} else quoted = false;
+		} else if (char === '"' && start) {
+			quoted = true;
+			start = false;
+		} else if (char === delimiter || char === "\n" || char === "\r") {
+			cells.push(cell);
+			cell = "";
+			start = true;
+		} else {
+			cell += char;
+			start = false;
+		}
+	}
+	return [...cells, cell];
+}
+
+describe("CSV, over the four delimiters (#665)", () => {
+	const delimiters = [",", ";", "\t", "|"];
+	const alphabet = [..."ab \"'=+-@,;|\t\r\n＝"];
+	// A fixed sequence, so that a failure repeats.
+	let seed = 7;
+	const next = (most: number) => {
+		seed = (seed * 48271) % 2147483647;
+		return seed % most;
+	};
+	const word = () =>
+		Array.from({ length: next(10) }, () => alphabet[next(alphabet.length)]).join(
+			"",
+		);
+
+	test("no cell starts a formula by any delimiter, and each is read back (#665)", () => {
+		for (let run = 0; run < 20_000; run++) {
+			const delimiter = delimiters[run % 4] as string;
+			const row = [word(), word(), word()];
+			const written = encodeRow(row, delimiter);
+			const [read] = readCsv(written, delimiter, {
+				maxColumns: 3,
+				maxCellLength: 100,
+				maxRows: 1,
+			});
+			// A row of three empty cells is told apart from a blank line by its quotes.
+			expect(read?.cells.map(({ value }) => decodeCell(value))).toEqual(row);
+			for (const other of delimiters) {
+				const bad = lenient(written, other).find((cell) =>
+					/^[=+\-@＝]/.test(cell),
+				);
+				if (bad !== undefined) {
+					expect({ row, delimiter, other, bad }).toBeUndefined();
+				}
+			}
+		}
+	});
+});

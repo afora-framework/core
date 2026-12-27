@@ -1,21 +1,26 @@
 /** CSV of RFC 4180, as an export writes it and an import reads it. */
 
-/** A cell that was guarded, or whose own apostrophes are before such a start. */
-const GUARDED = /^'+[=+\-@\t\r\n＝＋－＠]/;
-const TOLD = /^'*[=+\-@\t\r\n＝＋－＠]/;
-/** Every delimiter is quoted, as a spreadsheet of another locale splits by another. */
+/**
+ * Where a spreadsheet may start a cell: the start of the text, and after any
+ * delimiter or line break inside it, as one of another locale splits by
+ * another delimiter than the file's. Quotes there do not keep it apart.
+ */
+const AT_START = "(?<=^|[,;\\t|\\r\\n])";
+/** A start a spreadsheet would run, behind the quotes that may be before it. */
+const RUNS = "[\"']*[=+\\-@\\t\\r\\n＝＋－＠]";
+const TOLD = new RegExp(`${AT_START}(?=${RUNS})`, "g");
+const GUARDED = new RegExp(`${AT_START}'(?=${RUNS})`, "g");
 const QUOTED = /[",;\t\r\n]|^ | $/;
 
 /**
- * The text of a string cell: one a spreadsheet would run gets an apostrophe,
- * which `decodeCell` takes away again.
+ * The text of a string cell: each start a spreadsheet would run gets an
+ * apostrophe, which `decodeCell` takes away again.
  */
-const guardCell = (value: string): string =>
-	TOLD.test(value) ? `'${value}` : value;
+const guardCell = (value: string): string => value.replace(TOLD, "'");
 
 /** The string a guarded cell stands for. */
 export const decodeCell = (value: string): string =>
-	GUARDED.test(value) ? value.slice(1) : value;
+	value.replace(GUARDED, "");
 
 /**
  * One cell of a row. No value is an empty cell, and an empty string `""`. A
