@@ -173,3 +173,28 @@ describe("SEC-126: a spec is refused where the core refuses the declaration", ()
 		]);
 	});
 });
+
+describe("SEC-128: a key that a derived one copies is not encrypted", () => {
+	test("in a spec, as the core refuses it (SEC-128)", () => {
+		for (const [plugin, key, refused] of [
+			["identity", "issuer", true],
+			["identity", "subject", true],
+			["accountLink", "subject", true],
+			["accountLink", "email", false],
+			["teamMember", "memberId", true],
+			["teamInvitation", "email", true],
+			["teamInvitation", "role", false],
+		] as const) {
+			expect(
+				issuesOf((spec) => {
+					spec.entities.Row = {
+						fields: {},
+						versioned: true,
+						plugins: [plugin],
+						encrypted: [key],
+					};
+				}),
+			).toEqual(refused ? ["invalid_encrypted@entities.Row.encrypted.0"] : []);
+		}
+	});
+});

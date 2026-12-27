@@ -11,6 +11,7 @@ import { InvalidEncryptedKey } from "../encryption/exceptions";
 import { isProperty } from "../property/is-property";
 import { derivedKeysOf } from "../record/derived-keys";
 import { EntitySettings, EntityUniqueKeys } from "./abstract-entity";
+import { copiedBy } from "./derivation";
 import { EntityClassBrand } from "./event";
 import type { EntityStorageSettings } from "./types/entity.interface";
 
@@ -77,9 +78,21 @@ function heldBy(field: BlueprintField | undefined): Holder | undefined {
 function copyOf(
 	Class: Holder,
 	keys: ReadonlySet<string>,
-): { readonly key: string; readonly from: string } | undefined {
-	for (const { key, path = [] } of derivedKeysOf(Class)?.steps ?? []) {
+):
+	| {
+			readonly key: string;
+			readonly from: string;
+			/** The derived key is one of afora's own, unique. */
+			readonly unique?: true;
+	  }
+	| undefined {
+	const derived = derivedKeysOf(Class);
+	for (const { key, path = [] } of derived?.steps ?? []) {
 		if (keys.has(key)) continue;
+		const from = copiedBy(derived?.sources.get(key)).find((read) =>
+			keys.has(read),
+		);
+		if (from !== undefined) return { key, from, unique: true };
 		let held: Holder | undefined = Class;
 		let encrypted: ReadonlySet<string> | undefined = keys;
 		for (const segment of path) {
@@ -127,6 +140,12 @@ function assertCopiesEncrypted(
 			`"${copy}" is derived from "${from}", which is encrypted, and would hold it in clear: list "${key}" in encrypted too.`,
 		);
 	const own = copyOf(Entity, keys);
+	if (own?.unique) {
+		invalid(
+			source,
+			`"${own.key}" holds a copy of "${own.from}", in clear and unique, for the store to find the row by: take "${own.from}" out of encrypted.`,
+		);
+	}
 	if (own !== undefined) refuse(own.key, own.key, own.from);
 	for (const [key, field] of Object.entries(Entity.blueprint.properties)) {
 		const copy = keys.has(key) ? undefined : copyIn(field as BlueprintField);

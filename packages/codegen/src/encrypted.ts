@@ -5,7 +5,7 @@
  * cannot read it.
  */
 import type { UseCaseKeyRead, UseCaseStoredKeys } from "@afora/core";
-import { identityKeysOf, storedKeysOf } from "./catalog";
+import { identityKeysOf, pluginCopyOf, storedKeysOf } from "./catalog";
 import { fieldsOfDecl, typesIn } from "./graph";
 import type { Field } from "./model";
 import { type Decl, issue, type Scope } from "./scope";
@@ -70,6 +70,11 @@ export function checkEncrypted(
 	/** Why the store has to read `key`, if it has to. */
 	const refusal = (key: string): string | undefined => {
 		const field = fields[key];
+		const copy = stringsIn(decl.spec.plugins)
+			.map((plugin) => pluginCopyOf(plugin, key))
+			.find((found) => found !== undefined);
+		if (copy !== undefined)
+			return `"${copy}" holds a copy of "${key}", in clear and unique, for the store to find the row by: it cannot be encrypted.`;
 		if (assigned.includes(key))
 			return `"${key}" is assigned by afora, which reads it stored: it cannot be encrypted.`;
 		if (unique.has(key))
