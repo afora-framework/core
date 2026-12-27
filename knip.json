@@ -139,6 +139,15 @@
 				"tests/fixtures/**/*.ts"
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/cache": {
+			"entry": [
+				"src/index.ts",
+				"src/testing.ts",
+				"src/std.ts",
+				"tests/**/*.test.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		}
 	}
 }

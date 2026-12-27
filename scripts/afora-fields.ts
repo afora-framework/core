@@ -23,6 +23,7 @@ export const CATALOG_PACKAGES: Readonly<Record<string, string>> = {
 	payments: "src/std.ts",
 	mail: "src/smtp.ts",
 	storage: "src/std.ts",
+	cache: "src/std.ts",
 };
 
 const KEYS = [
