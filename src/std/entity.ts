@@ -7,7 +7,11 @@ import type { StoredFields } from "../core/property/types/property-options.inter
 import { StdFormulas, type StdFormulasByName } from "./formulas/index";
 import { Id } from "./properties/identity";
 import { CreatedAt, DeletedAt, ExpiresAt, UpdatedAt } from "./properties/time";
-import { type StdPlugins, StdRecordPlugins } from "./record-plugins";
+import {
+	type StdPluginKey,
+	type StdPlugins,
+	StdRecordPlugins,
+} from "./record-plugins";
 import { generateId, makesDefaultIds, uuidv7 } from "./runtime";
 
 /** The identity of every `std` entity. */
@@ -86,7 +90,8 @@ function idNow(): string {
 export const entityOf: EntityBuilder<
 	StdIdentity,
 	StdPlugins,
-	StdFormulasByName
+	StdFormulasByName,
+	StdPluginKey
 > = entityBuilderOf(
 	vouching(
 		{

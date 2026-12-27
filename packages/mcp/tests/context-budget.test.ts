@@ -175,7 +175,8 @@ const BUDGET = {
 	// Raised with the action `aggregate` (#663).
 	// Raised with the writes over many rows (#664).
 	// Raised with full-text search: its action, use case and formula (#662).
-	firstCall: 14_890,
+	// Raised with `encrypted` and full-text search together (#197, #662).
+	firstCall: 14_896,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -382,7 +383,8 @@ const SAMPLE_BUDGET = {
 		// Raised with the writes over many rows (#664).
 		// Raised with full-text search: its action, use case and formula (#662).
 		// Raised with the stage `sse` (#674).
-		'afora_catalog {"section":"all"}': 10_545,
+		// Raised with `encrypted` beside the stage `sse` (#197).
+		'afora_catalog {"section":"all"}': 10_550,
 		'afora_catalog {"section":"index"}': 270,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,

@@ -837,6 +837,20 @@ export interface RecordDescription {
 		readonly unique: readonly string[];
 		readonly change: readonly string[];
 	};
+	/**
+	 * The keys an entity stores encrypted, which are masked as well; present
+	 * only when it has some.
+	 *
+	 * @experimental
+	 */
+	readonly encrypted?: readonly string[];
+	/**
+	 * Those of `encrypted` that may still be stored in clear; present only when
+	 * it has some.
+	 *
+	 * @experimental
+	 */
+	readonly acceptPlain?: readonly string[];
 	readonly plugins: readonly (RecordPluginDescriptor & {
 		/** The formula of the entity that applies it; present only for one of a formula. @experimental */
 		readonly origin?: FormulaOrigin;

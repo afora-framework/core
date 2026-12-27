@@ -2,6 +2,7 @@ import * as core from "@afora/core";
 import { type FormulaEntry, opaqueFormulaKey } from "@afora/core/experimental";
 import { Type } from "typebox";
 import { stdProperty } from "../catalog";
+import { maskedKeysOf } from "../encrypted";
 import { installedFormulas } from "../formula-installed";
 import { fieldsOfDecl } from "../graph";
 import type { Field } from "../model";
@@ -101,11 +102,13 @@ export class DeclarationBuilder {
 			case "entity": {
 				const blueprint = this.blueprint(fieldsOfDecl(decl) ?? {});
 				const options: Record<string, unknown> = { name: decl.name };
-				for (const key of ["unique", "change", "sensitive"] as const) {
+				for (const key of ["unique", "change"] as const) {
 					if (Array.isArray(spec[key]) && spec[key].length > 0) {
 						options[key] = [...(spec[key] as string[])];
 					}
 				}
+				const masked = maskedKeysOf(spec);
+				if (masked.length > 0) options.sensitive = masked;
 				options.derive = canonicalDerive(spec).derive;
 				const plugins = spec.plugins;
 				if (Array.isArray(plugins) && plugins.length > 0) {

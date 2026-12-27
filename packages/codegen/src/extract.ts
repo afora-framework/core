@@ -19,6 +19,7 @@ import type { FormulaCatalogEntry } from "@afora/core/experimental";
 import { genericUseCase, stdProperty } from "./catalog";
 import { chainedWith } from "./chained-with";
 import { isEmailLink } from "./email-link";
+import { describedEncryption } from "./encrypted";
 import { describedPayload } from "./event-payload";
 import { installFormulas } from "./formula-packages";
 import { accessInSpec, describedFormulas, ownFormulaOf } from "./formulas";
@@ -697,9 +698,7 @@ export function extractSpec(
 			value,
 			{
 				fields: extraction.json(value.fields),
-				...(value.options.sensitive.length > 0
-					? { sensitive: [...value.options.sensitive] }
-					: {}),
+				...describedEncryption(value),
 				...(value.options.unique.length > 0
 					? { unique: [...value.options.unique] }
 					: {}),

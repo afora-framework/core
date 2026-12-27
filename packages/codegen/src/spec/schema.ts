@@ -833,6 +833,16 @@ const RecordDeclaration = Type.Object(
 				"Keys always masked by toJSON(); `password` properties already are.",
 			),
 		),
+		encrypted: Type.Optional(
+			StringList(
+				"Entities only: keys stored encrypted (AFORA_ENCRYPTION_KEYS), masked as sensitive; never unique, matched, ordered by, indexed or incremented. Experimental.",
+			),
+		),
+		acceptPlain: Type.Optional(
+			StringList(
+				"Entities only: those of encrypted still stored in clear, until app.migrate. Experimental.",
+			),
+		),
 		unique: Type.Optional(
 			StringList(
 				"Keys that are unique (repositories get findBy<Key>); `slug` properties already are.",
