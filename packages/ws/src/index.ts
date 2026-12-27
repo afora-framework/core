@@ -1,7 +1,12 @@
 export {
 	InvalidLiveQuery,
+	InvalidRoomState,
+	InvalidRooms,
 	InvalidSseRequest,
 	InvalidWsMessage,
+	NotInRoom,
+	RoomForbidden,
+	RoomLimitReached,
 	SseStreamLimit,
 	SseStreamsFull,
 	WsSubscriptionsUnavailable,
@@ -15,7 +20,17 @@ export type {
 	WsReply,
 	WsRequest,
 	WsRequestId,
+	WsRoomEnd,
 } from "./protocol";
+export type { RoomMember, RoomPresence, RoomPush } from "./room";
+export {
+	type RoomCaller,
+	type RoomDeclaration,
+	type RoomQuery,
+	type Rooms,
+	type RoomsSettings,
+	roomsOf,
+} from "./rooms";
 export {
 	stages,
 	type WebSocketEndpoint,
