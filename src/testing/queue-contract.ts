@@ -237,14 +237,15 @@ export function queueContract(
 
 		it("holds a job back for its delay", async () => {
 			const one = await fixture();
-			const from = clock();
+			// The clock a delay is counted by: it goes on while the machine sleeps.
+			const from = currentTime();
 			await one.enqueue("ana", { delay: { seconds: 3 } });
 			await settled(one);
 			expect(one.ran).toEqual([]);
 			await one.work(() => one.ran.length > 0);
 			expect(one.ran.length).toBe(1);
 			// A queue may count in whole seconds, from the one before.
-			expect(clock() - from > 2900).toBe(true);
+			expect(currentTime() - from > 2900).toBe(true);
 		});
 	});
 
