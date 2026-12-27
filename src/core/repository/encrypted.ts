@@ -37,6 +37,7 @@ import {
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryQuery,
 } from "./exceptions";
+import { type Operations, overlaid } from "./overlay";
 import { findState, isBoundState, type RepositoryState } from "./state";
 import { ExpectedRow, expectedRowOf } from "./stored-row";
 import type { ProviderQuery, RepositoryIndex } from "./types/query.interface";
@@ -387,8 +388,6 @@ const cipherOf = (state: RepositoryState): Cipher =>
 		? withApplicationRuntime(state.runtime ?? NO_SERVICES, currentCipher)
 		: currentCipher();
 
-type Operations = Partial<Record<keyof IRepositoryProvider, unknown>>;
-
 /** The operations of `provider` that read or write values, over the rows as the entity has them. */
 function sealedOperations(
 	state: RepositoryState,
@@ -576,8 +575,7 @@ function sealedOperations(
 
 /**
  * `provider` with the encrypted values of `state` sealed as they are written
- * and opened as they are read. Its other members are its own, read live: what
- * a provider made on start can do is known only then.
+ * and opened as they are read.
  */
 function wrapped(
 	state: RepositoryState,
@@ -585,29 +583,7 @@ function wrapped(
 	provider: IRepositoryProvider,
 	rows: MigratedRows | undefined,
 ): IRepositoryProvider {
-	const inner = provider as unknown as Record<PropertyKey, unknown>;
-	const operations = sealedOperations(state, sealing, provider, rows);
-	const bound = new Map<PropertyKey, unknown>();
-	return new Proxy(
-		{},
-		{
-			get(_target, member) {
-				if (Object.hasOwn(operations, member)) {
-					return operations[member as keyof Operations];
-				}
-				const value = inner[member];
-				if (typeof value !== "function" || member === "constructor") {
-					return value;
-				}
-				if (!bound.has(member)) bound.set(member, value.bind(provider));
-				return bound.get(member);
-			},
-			has: (_target, member) => member in provider,
-			getPrototypeOf: () => provider,
-			set: () => false,
-			defineProperty: () => false,
-		},
-	) as unknown as IRepositoryProvider;
+	return overlaid(provider, sealedOperations(state, sealing, provider, rows));
 }
 
 /** Whether the entity of `state` has a key to encrypt. */

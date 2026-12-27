@@ -1,3 +1,4 @@
+import { canonicalAudit } from "./audit";
 import { catalog, identityKeysOf, recordPlugin } from "./catalog";
 import { completeSpec } from "./complete";
 import { canonicalDelivery } from "./delivery";
@@ -677,6 +678,8 @@ export function normalizeComplete(
 	if (delivery !== undefined) out.delivery = delivery;
 	const idempotency = canonicalIdempotency(spec.idempotency);
 	if (idempotency !== undefined) out.idempotency = idempotency;
+	const audit = canonicalAudit(spec.audit);
+	if (audit !== undefined) out.audit = audit;
 	Object.assign(
 		out,
 		canonicalJobs(spec),
@@ -763,6 +766,7 @@ export function normalizeComplete(
 									: {}),
 								...canonicalParents(value.parents),
 								...canonicalScope(value.scope),
+								...(value.audit === true ? { audit: true } : {}),
 							},
 						];
 					}

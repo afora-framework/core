@@ -11,6 +11,8 @@
 export { checkedUseCase } from "./core/application/checked";
 // promote when: with `jobOf`, what a tool checks an `every` or a `cron` by.
 export { scheduleProblemOf } from "./core/application/schedules";
+// promote when: with `AuditEntry`, the `audit` of an application and how
+// `describe` gives it.
 // promote when: with `outboxEvents`, the `delivery` of an application and how
 // `describe` gives it.
 // promote when: with the `delivery` of an application, once the declared
@@ -18,6 +20,8 @@ export { scheduleProblemOf } from "./core/application/schedules";
 // promote when: with `idempotent`, the `idempotency` of an application and
 // how `describe` gives it.
 export type {
+	AuditDescription,
+	AuditSettings,
 	DeliveryDescription,
 	DeliverySettings,
 	IdempotencyDescription,
@@ -43,6 +47,17 @@ export type {
 	ScheduleSettings,
 	ScheduleTiming,
 } from "./core/application/types/schedules.interface";
+// promote when: with `AuditEntry`, what a write without a log, or one of the
+// log itself, is refused with.
+export { AuditLogAppendOnly, AuditLogRequired } from "./core/audit/exceptions";
+// promote when: with `AuditEntry`, how a script gives its name.
+export { auditedAs } from "./core/audit/named";
+// promote when: with `AuditEntry`, what its `changes` hold.
+export type {
+	AuditAction,
+	AuditChange,
+	AuditPrevious,
+} from "./core/audit/types/audit.interface";
 // promote when: with `apiKeyCreate` and the `auth.apiKey` of the HTTP sinks,
 // once an application has run on them for one minor release without a change.
 export { apiKeysOf } from "./core/auth/api-key";
@@ -445,6 +460,15 @@ export {
 	type AccessChange,
 	accessChangesOf,
 } from "./core/use-case/access-change";
+// promote when: an application has kept its log for one minor release without a
+// change to the stored shape.
+export {
+	type AuditEntriesOptions,
+	AuditEntry,
+	AuditIndexes,
+	auditEntriesOf,
+	TenantAuditIndexes,
+} from "./std/audit";
 // promote when: the outbox, jobs and schedules run on it, and a test with two
 // instances on a Postgres server has run in CI for one minor release without
 // a change to the stored shape.
@@ -510,6 +534,12 @@ export type {
 	WebhookPublisherOptions,
 	WebhookTarget,
 } from "./std/webhooks/types/webhooks.interface";
+// promote when: with `AuditEntry`, to `@afora/core/testing`.
+export {
+	type AuditContractOptions,
+	auditContract,
+	auditContractEntities,
+} from "./testing/audit-contract";
 // promote when: with `Delivery`, to `@afora/core/testing`, once a provider
 // outside this repository runs it.
 export {

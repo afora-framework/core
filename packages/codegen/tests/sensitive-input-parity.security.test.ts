@@ -8,7 +8,7 @@ import {
 } from "../../../src";
 import { recordFieldOf } from "../../../src/core/blueprint/record-field";
 import { sensitivePathOf } from "../../../src/core/record/sensitive";
-import { teamOf } from "../../../src/experimental";
+import { auditEntriesOf, teamOf } from "../../../src/experimental";
 import { sensitiveInputOf } from "../src/input-keys";
 import { scopeOf } from "../src/scope";
 
@@ -230,6 +230,8 @@ const OWN: Record<string, readonly string[]> = {
 	importRun: ["transfer"],
 	transferStatus: ["id"],
 };
+/** They read the audit log, whose entity is afora's own and has no sensitive key. */
+const READS_LOG = ["auditOf", "auditLog"];
 const isKeys = (name: string) => name.startsWith("apiKey");
 const isTotp = (name: string) => name.startsWith("totp");
 const isSessions = (name: string) => name.startsWith("session");
@@ -358,6 +360,13 @@ function classOf(name: string, key: string, more: object = {}): Any {
 			manage: "manage",
 		});
 	}
+	if (READS_LOG.includes(name)) {
+		return std[name](auditEntriesOf(), {
+			name: "Work",
+			access: { scopes: ["manage"] },
+			...(name === "auditOf" ? { entity: Thing } : {}),
+		});
+	}
 	return std[name](Things, {
 		name: "Work",
 		...Object.fromEntries(
@@ -421,7 +430,27 @@ function inSpec(name: string, key: string): string[] {
 
 describe("SEC-96: the core and the validator find the same in a standard input", () => {
 	test("SEC-96: every standard use case is here", () => {
-		expect(Object.keys(OPTIONS).sort()).toEqual(Object.keys(std).sort());
+		expect([...Object.keys(OPTIONS), ...READS_LOG].sort()).toEqual(
+			Object.keys(std).sort(),
+		);
+	});
+
+	test.each(READS_LOG)("%s takes no sensitive key (#367)", (name) => {
+		expect(inCore(name, "title").sensitive).toEqual([]);
+		const work = {
+			generic: name,
+			repository: "AuditEntries",
+			options: name === "auditOf" ? { entity: "Thing" } : {},
+			access: { scopes: ["manage"] },
+		};
+		const spec = {
+			version: 1,
+			name: "parity",
+			audit: {},
+			entities: { Thing: { fields: FIELDS, sensitive: ["title", ...KEPT] } },
+			useCases: { Work: work },
+		};
+		expect([...sensitiveInputOf(work, scopeOf(spec, {}, []))]).toEqual([]);
 	});
 
 	// `note` stays open: a list filters by it and an update changes it.
@@ -495,6 +524,8 @@ const OPEN: Record<string, readonly string[]> = {
 		...ISSUE_KEYS,
 		...["error", "filename", "contentType", "content", "expiresAt"],
 	],
+	auditOf: ["limit", "next"],
+	auditLog: ["limit", "next"],
 };
 /** The secrets each one answers, with the options by which it answers them all. */
 const ISSUED: Record<string, readonly [readonly string[], object?]> = {

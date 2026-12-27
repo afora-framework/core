@@ -68,6 +68,7 @@ const SETTINGS = [
 	"provider",
 	"delivery",
 	"idempotency",
+	"audit",
 	"log",
 	"trace",
 ] as const;

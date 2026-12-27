@@ -3373,9 +3373,7 @@ The plugins of `StdUseCases`, by name.
 The standard use cases, by name, for the `useCases` of `commandOf` to
 pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 `list`, `update`, `delete` and `restore` for any entity; `search` for one
-whose repository has an index with `search`; `export` and `import` for a
-listing as a CSV or JSON Lines file, with `exportRun`, `importRun` and
-`transferStatus` for the large ones that a job runs; `publish`,
+whose repository has an index with `search`; `publish`,
 `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
@@ -3388,7 +3386,7 @@ for a password that was forgotten; `emailVerifyStart`, `emailVerifySend`,
 `emailVerifyFinish` and `changeEmail` for an email that is proven; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
 `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
 `teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin` for who is
-invited to one.
+invited to one; `auditOf` and `auditLog` for the audit log.
 `StdUseCases.context` is that `ctx`.
 
 ### StepArgs
@@ -7403,7 +7401,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 281 exports.
+Tier: experimental (may change in any release). 293 exports.
 
 ### AbstractProperty
 
@@ -7487,6 +7485,81 @@ Reads the API keys `apiKeyCreate` makes (see `apiKeysOf`).
 *interface* · tier: experimental · `import type { ApiKeysOptions } from "@afora/core/experimental"`
 
 Where the keys of `apiKeyCreate` are, for {@link ApiKeys}.
+
+### AuditAction
+
+*type* · tier: experimental · `import type { AuditAction } from "@afora/core/experimental"`
+
+What a write did to the entity.
+
+### AuditChange
+
+*interface* · tier: experimental · `import type { AuditChange } from "@afora/core/experimental"`
+
+What an audit entry says of one key of the entity that was written.
+
+### AuditContractOptions
+
+*interface* · tier: experimental · `import type { AuditContractOptions } from "@afora/core/experimental"`
+
+What {@link auditContract} takes besides the provider.
+
+### AuditDescription
+
+*interface* · tier: experimental · `import type { AuditDescription } from "@afora/core/experimental"`
+
+How `describe` gives the `audit` of an application.
+
+### AuditEntriesOptions
+
+*interface* · tier: experimental · `import type { AuditEntriesOptions } from "@afora/core/experimental"`
+
+What `auditEntriesOf` takes.
+
+### AuditEntry
+
+*class* · tier: experimental · `import { AuditEntry } from "@afora/core/experimental"`
+
+One write of one entity of a repository with `audit: true`: who did what to
+which, when (`createdAt`), and the keys that changed. No sensitive or
+encrypted value is in it. Only afora adds one, and nothing changes it.
+
+### AuditIndexes
+
+*const* · tier: experimental · `import { AuditIndexes } from "@afora/core/experimental"`
+
+The indexes of a log that is not kept apart by tenant, for a table that
+declares its own:
+`drizzleTableOf(AuditEntry, { dialect, indexes: AuditIndexes })`.
+
+### AuditLogAppendOnly
+
+*const* · tier: experimental · `import { AuditLogAppendOnly } from "@afora/core/experimental"`
+
+Something tried to change or remove an entry of the audit log, or to add
+one by hand; `source` is the repository name.
+
+### AuditLogRequired
+
+*const* · tier: experimental · `import { AuditLogRequired } from "@afora/core/experimental"`
+
+A repository with `audit: true` was asked to write and has nowhere to keep
+the entry, as no application bound it to its `audit`; it wrote nothing.
+`source` is the repository name.
+
+### AuditPrevious
+
+*type* · tier: experimental · `import type { AuditPrevious } from "@afora/core/experimental"`
+
+How the values before a write are known: `held`, the row was read while
+nothing else could write it; `read`, it was read just before, and another
+write may have come between; `none`, it was not read.
+
+### AuditSettings
+
+*interface* · tier: experimental · `import type { AuditSettings } from "@afora/core/experimental"`
+
+The `audit` of an application.
 
 ### Callable
 
@@ -8667,12 +8740,6 @@ The option `attempts` of `login`, `emailLinkStart` and `passwordResetStart`: how
 may make in a window of time, before a 429 (`UseCaseLimitReached`).
 Experimental: it may change in any release.
 
-### StdExportOptions
-
-*interface* · tier: experimental · `import type { StdExportOptions } from "@afora/core/experimental"`
-
-The options of `export`: those of `list` that say what it matches, and the file.
-
 ### StdFormulaContext
 
 *type* · tier: experimental · `import type { StdFormulaContext } from "@afora/core/experimental"`
@@ -8692,13 +8759,6 @@ The standard formulas, which `formulas` of `entityOf` picks from, as
 
 The standard formulas, by name: a written interface, so that one costs a
 type check only when it is used.
-
-### StdImportOptions
-
-*type* · tier: experimental · `import type { StdImportOptions } from "@afora/core/experimental"`
-
-The options of `import` and of `importRun`, which takes the same ones: the
-file, and those of `create` that each row is created by.
 
 ### StdOAuthProvider
 
@@ -8866,6 +8926,12 @@ The roles of a team: the scopes each one holds, by the name the application give
 
 What `teamOf` takes.
 
+### TenantAuditIndexes
+
+*const* · tier: experimental · `import { TenantAuditIndexes } from "@afora/core/experimental"`
+
+The indexes of a log with a `tenant`, as `AuditIndexes`.
+
 ### TracedDelivery
 
 *class* · tier: experimental · `import { TracedDelivery } from "@afora/core/experimental"`
@@ -8876,18 +8942,6 @@ column before, from a statement of your own (`app.migrate` does not add it);
 until then, keep `Delivery`. Register it in the
 place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
 `entities: { Delivery: TracedDelivery }`.
-
-### TransferIssue
-
-*interface* · tier: experimental · `import type { TransferIssue } from "@afora/core/experimental"`
-
-A row of the file that was refused.
-
-### TransferStorage
-
-*interface* · tier: experimental · `import type { TransferStorage } from "@afora/core/experimental"`
-
-What the option `storage` needs of a service, as `Storage` of `@afora/storage` has.
 
 ### UseCaseLimit
 
@@ -9022,6 +9076,42 @@ mcpTools({}, { authenticator: keys.authenticator({ otherwise: jwt.authenticator(
 
 A key is read on each call, so one that was revoked stops at once. Throws
 `InvalidOutputStage` for a repository it cannot read keys from.
+
+### auditContract
+
+*function* · tier: experimental · `import { auditContract } from "@afora/core/experimental"`
+
+Registers the behavior of the audit log over a provider: that each way to
+write an entity of a repository with `audit: true` leaves one entry per
+row, with no sensitive value at any depth, and that a write undone leaves
+none. Pass the `describe`, `it` and `expect` of your runner and a factory
+of fresh, empty providers (called once per case), which store
+`auditContractEntities`.
+
+### auditContractEntities
+
+*const* · tier: experimental · `import { auditContractEntities } from "@afora/core/experimental"`
+
+The entities the provider of {@link auditContract} stores.
+
+### auditEntriesOf
+
+*function* · tier: experimental · `import { auditEntriesOf } from "@afora/core/experimental"`
+
+The repository of the audit log of an application, which registers it and
+names it in `audit`:
+`applicationOf({ entities: { AuditEntry }, repositories: { AuditEntries }, audit: { repository: AuditEntries } })`.
+It only reads: the entries are added by the writes they tell of. Without
+`provider`, it reads through the one of the application.
+
+### auditedAs
+
+*function* · tier: experimental · `import { auditedAs } from "@afora/core/experimental"`
+
+`repository`, one with `audit: true` that an application bound
+(`app.repositories.<key>`), for a script or a console: the entries of what
+is written through it say `name`, beside the actor `system`. A use case
+tells who called it, and needs none.
 
 ### checkRepositoryRequirements
 
