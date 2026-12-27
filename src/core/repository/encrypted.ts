@@ -649,6 +649,14 @@ export function migratingProviderOf(
 		: wrapped(state, sealing, state.provider, migrated);
 }
 
+/** The keys `entity` encrypts, by the names its rows have or had them under. */
+export function sealedKeysOf(entity: object): readonly string[] {
+	const sealing = sealingOf(entity);
+	return sealing === undefined
+		? []
+		: [...sealing.keys, ...sealing.previousKeys.keys()];
+}
+
 /**
  * Throws `InvalidRepositoryDeclaration` when the repository `name` names an
  * encrypted key of `entity` where the store would have to read it.

@@ -15,14 +15,16 @@ import {
 	getTableName,
 	isNotNull,
 	isNull,
+	or,
 	type SQL,
 	sql,
 } from "drizzle-orm";
 import { columnNameOf, type DdlDialect, schemaOf } from "./create-table";
-import { existingColumns } from "./migrate";
+import { existingColumns, snakeCaseOf } from "./migrate";
 import { storedNameOf } from "./names";
 import type { Mapping } from "./provider";
 import { searchOfTable, textOfTable } from "./scope-registry";
+import { wordsNameOf } from "./words";
 
 /** The column that keeps the folded text of a key. */
 interface FoldedColumn {
@@ -236,6 +238,91 @@ export async function assertFilled(
 		}
 		if (!transaction) known.add(property);
 	}
+}
+
+/** Of the rows of `ids`, those with a copy in clear of an encrypted key, set to null with `apply`. */
+export type CopiesInClear = (
+	ids: readonly unknown[],
+	apply: boolean,
+) => Promise<readonly unknown[]>;
+
+/**
+ * The names the columns with the folded text and the words of `keys` have, as
+ * `drizzleTableOf` and the option `text` ask for them: none that holds a key
+ * of the entity. One of `keys` may be of a key that was renamed.
+ */
+export const copyNamesOf = (
+	{ entity, columns }: Pick<Mapping, "entity" | "columns">,
+	keys: readonly string[],
+	dialect: DdlDialect,
+): string[] => {
+	const own = new Set(
+		Object.keys(
+			(entity as Partial<RepositoryContext["entity"]>).blueprint?.properties ??
+				{},
+		).map((key) => {
+			const column = columns[key];
+			return column === undefined ? key : columnNameOf(column, dialect);
+		}),
+	);
+	return [
+		...new Set(
+			keys.flatMap((key) => {
+				const column = Object.hasOwn(columns, key) ? columns[key] : undefined;
+				return column === undefined
+					? [key, snakeCaseOf(key)]
+					: [columnNameOf(column, dialect)];
+			}),
+		),
+	]
+		.flatMap((name) => [foldedNameOf(name), wordsNameOf(name)])
+		.filter((name) => !own.has(name));
+};
+
+/** What finds the copies in clear of `keys`, encrypted by now, a table was left with; `undefined` when it has no column of them. */
+export async function copiesInClearOf(
+	mapping: Mapping,
+	dialect: DdlDialect,
+	run: <Result>(work: (exec: Executor) => Promise<Result>) => Promise<Result>,
+	among: (ids: readonly unknown[]) => SQL,
+	keys: readonly string[],
+): Promise<CopiesInClear | undefined> {
+	const { table, postgres } = mapping;
+	const there = new Set(
+		await run((exec) =>
+			existingColumns(
+				exec,
+				getTableName(table),
+				postgres,
+				schemaOf(table, postgres),
+			),
+		),
+	);
+	const names = copyNamesOf(mapping, keys, dialect)
+		.map((name) => storedNameOf(name, postgres))
+		.filter((name) => there.has(name))
+		.map((name) => sql.identifier(name));
+	if (names.length === 0) return undefined;
+	return (ids, apply) =>
+		run(async (exec) => {
+			const where = and(
+				among(ids),
+				or(...names.map((name) => sql`${name} IS NOT NULL`)),
+			);
+			const id = mapping.columns.id as Column;
+			const found = (await exec
+				.select({ id })
+				.from(table)
+				.where(where)) as readonly { readonly id: unknown }[];
+			if (apply && found.length > 0) {
+				const cleared = sql`UPDATE ${table} SET ${sql.join(
+					names.map((name) => sql`${name} = NULL`),
+					sql`, `,
+				)} WHERE ${where}`;
+				await (postgres ? exec.execute(cleared) : exec.run(cleared));
+			}
+			return found.map((row) => row.id);
+		});
 }
 
 export interface FillOptions {
