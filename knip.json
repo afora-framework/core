@@ -120,6 +120,10 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/store": {
+			"entry": ["src/index.ts", "tests/**/*.test.ts"],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
 		"packages/mail": {
 			"entry": [
 				"src/index.ts",

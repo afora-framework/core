@@ -1,0 +1,806 @@
+{
+	"name": "@afora/store",
+	"version": "27.2.0-beta.5",
+	"description": "A store for afora as formulas: products with a price and stock, carts, orders and their payment, with stock reserved atomically and totals computed on the server.",
+	"keywords": [
+		"afora",
+		"afora-formula",
+		"store",
+		"ecommerce",
+		"cart",
+		"orders",
+		"stock"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/store#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/store"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"afora": {
+		"formulas": [
+			{
+				"name": "sellable",
+				"module": "@afora/store",
+				"export": "StoreFormulas",
+				"version": "1.0.0",
+				"description": "A product with a price: put on sale and taken off it, with an earlier price to show.",
+				"requires": {
+					"keys": {
+						"name": "text",
+						"price": "money"
+					}
+				},
+				"recordPlugins": [
+					{
+						"name": "sellable",
+						"version": "1.0.0",
+						"description": "Since when it is for sale, and an earlier price to show.",
+						"fields": {
+							"compareAtPrice": {
+								"type": "integer",
+								"with": {
+									"min": 0
+								},
+								"optional": true
+							},
+							"offeredAt": {
+								"type": "dateTime",
+								"optional": true
+							}
+						},
+						"change": [
+							"compareAtPrice"
+						],
+						"members": [
+							"offer",
+							"withdraw"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "offer",
+						"version": "1.0.0",
+						"description": "Puts the product of an id on sale.",
+						"actions": [
+							"findById",
+							"update"
+						],
+						"plugins": [
+							"sellable"
+						]
+					},
+					{
+						"name": "withdraw",
+						"version": "1.0.0",
+						"description": "Takes the product of an id off sale.",
+						"actions": [
+							"findById",
+							"update"
+						],
+						"plugins": [
+							"sellable"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"offer": {
+							"plugin": "offer",
+							"route": {
+								"method": "post",
+								"path": "/{id}/offer"
+							}
+						},
+						"withdraw": {
+							"plugin": "withdraw",
+							"route": {
+								"method": "post",
+								"path": "/{id}/withdraw"
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"offeredAt"
+							]
+						}
+					}
+				}
+			},
+			{
+				"name": "stocked",
+				"module": "@afora/store",
+				"export": "StoreFormulas",
+				"version": "1.0.0",
+				"description": "A stock taken and given back by atomic conditional writes, never below zero.",
+				"requires": {
+					"keys": {
+						"stock": "integer"
+					}
+				},
+				"recordPlugins": [
+					{
+						"name": "stocked",
+						"version": "1.0.0",
+						"description": "Its stock is taken and given back by atomic writes.",
+						"fields": {}
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "reserve",
+						"version": "1.0.0",
+						"description": "Takes units of a product out of its stock in one atomic write; more than there is, is a conflict.",
+						"actions": [
+							"findById",
+							"incrementMany"
+						],
+						"plugins": [
+							"stocked"
+						]
+					},
+					{
+						"name": "release",
+						"version": "1.0.0",
+						"description": "Puts units of a product in its stock, in one atomic write.",
+						"actions": [
+							"findById",
+							"incrementMany"
+						],
+						"plugins": [
+							"stocked"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"reserve": {
+							"plugin": "reserve",
+							"route": {
+								"method": "post",
+								"path": "/{id}/reserve"
+							}
+						},
+						"release": {
+							"plugin": "release",
+							"route": {
+								"method": "post",
+								"path": "/{id}/release"
+							}
+						}
+					}
+				}
+			},
+			{
+				"name": "cart",
+				"module": "@afora/store",
+				"export": "StoreFormulas",
+				"version": "1.0.0",
+				"description": "The cart of a caller, or of an anonymous key the store makes, which a caller can take over.",
+				"requires": {
+					"keys": {
+						"product": "entity"
+					}
+				},
+				"sensitive": {
+					"holder": "Finds the cart of a caller or of a key; no answer shows it."
+				},
+				"keeps": [
+					"create"
+				],
+				"recordPlugins": [
+					{
+						"name": "cart",
+						"version": "1.0.0",
+						"description": "Who holds the cart, and its products with how many of each.",
+						"fields": {
+							"holder": "string",
+							"lines": {
+								"fields": {
+									"productId": "string",
+									"quantity": {
+										"type": "integer",
+										"with": {
+											"min": 1,
+											"max": 9999
+										}
+									}
+								},
+								"list": {
+									"maxItems": 100
+								}
+							}
+						},
+						"sensitive": [
+							"holder"
+						],
+						"unique": [
+							"holder"
+						],
+						"members": [
+							"put",
+							"merge",
+							"empty"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "cartGet",
+						"version": "1.0.0",
+						"description": "The cart of the caller, with the prices of now.",
+						"actions": [
+							"findByHolder"
+						],
+						"plugins": [
+							"cart"
+						]
+					},
+					{
+						"name": "cartPut",
+						"version": "1.0.0",
+						"description": "Sets how many of a product the cart of the caller has; 0 takes it out.",
+						"actions": [
+							"findByHolder",
+							"create",
+							"update"
+						],
+						"plugins": [
+							"cart"
+						]
+					},
+					{
+						"name": "cartOpen",
+						"version": "1.0.0",
+						"description": "Opens an anonymous cart and gives its key, 32 random bytes the store keeps only the hash of.",
+						"actions": [
+							"create"
+						],
+						"plugins": [
+							"cart"
+						]
+					},
+					{
+						"name": "cartGuestGet",
+						"version": "1.0.0",
+						"description": "The cart of an anonymous key, with the prices of now.",
+						"actions": [
+							"findByHolder"
+						],
+						"plugins": [
+							"cart"
+						]
+					},
+					{
+						"name": "cartGuestPut",
+						"version": "1.0.0",
+						"description": "Sets how many of a product the cart of an anonymous key has; 0 takes it out.",
+						"actions": [
+							"findByHolder",
+							"create",
+							"update"
+						],
+						"plugins": [
+							"cart"
+						]
+					},
+					{
+						"name": "cartClaim",
+						"version": "1.0.0",
+						"description": "Adds the anonymous cart of a key to the one of the caller and removes it, so the key opens nothing after.",
+						"actions": [
+							"findByHolder",
+							"create",
+							"update",
+							"delete"
+						],
+						"plugins": [
+							"cart"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"cartGet": {
+							"plugin": "cartGet",
+							"route": {
+								"method": "get",
+								"path": "/"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"cartPut": {
+							"plugin": "cartPut",
+							"route": {
+								"method": "put",
+								"path": "/items/{productId}"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"cartOpen": {
+							"plugin": "cartOpen",
+							"route": {
+								"method": "post",
+								"path": "/guest",
+								"status": 201
+							}
+						},
+						"cartGuestGet": {
+							"plugin": "cartGuestGet",
+							"route": {
+								"method": "get",
+								"path": "/guest",
+								"headers": {
+									"key": "cart-key"
+								}
+							}
+						},
+						"cartGuestPut": {
+							"plugin": "cartGuestPut",
+							"route": {
+								"method": "put",
+								"path": "/guest/items/{productId}",
+								"headers": {
+									"key": "cart-key"
+								}
+							}
+						},
+						"cartClaim": {
+							"plugin": "cartClaim",
+							"route": {
+								"method": "post",
+								"path": "/claim",
+								"headers": {
+									"key": "cart-key"
+								}
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"holder",
+								"lines"
+							]
+						}
+					}
+				}
+			},
+			{
+				"name": "orderable",
+				"module": "@afora/store",
+				"export": "StoreFormulas",
+				"version": "1.0.0",
+				"description": "An order made of the cart of the caller in one transaction, paid through @afora/payments, and cancelled when its time to pay is over.",
+				"options": {
+					"returnUrl": {
+						"type": "value",
+						"field": "string",
+						"optional": true
+					},
+					"method": {
+						"type": "value",
+						"field": {
+							"enum": [
+								"card",
+								"pix"
+							]
+						},
+						"optional": true
+					},
+					"expiresIn": {
+						"type": "value",
+						"field": {
+							"type": "integer",
+							"with": {
+								"min": 1,
+								"max": 43200
+							}
+						},
+						"optional": true
+					},
+					"webhook": {
+						"type": "value",
+						"field": {
+							"type": "string",
+							"list": {
+								"minItems": 1
+							}
+						},
+						"optional": true
+					},
+					"jobContext": {
+						"type": "value",
+						"field": "json",
+						"optional": true
+					}
+				},
+				"requires": {
+					"keys": {
+						"cart": "entity"
+					}
+				},
+				"sensitive": {
+					"instructions": "Given to the caller who pays the order, and to nobody else."
+				},
+				"keeps": [
+					"create",
+					"orderExpire",
+					"expire"
+				],
+				"recordPlugins": [
+					{
+						"name": "orderable",
+						"version": "1.0.0",
+						"description": "The lines with their prices as they were, the total and the status of an order.",
+						"fields": {
+							"customerId": "string",
+							"status": {
+								"enum": [
+									"pending",
+									"paid",
+									"cancelled",
+									"refunded"
+								]
+							},
+							"lines": {
+								"fields": {
+									"productId": "string",
+									"name": "string",
+									"unitPrice": {
+										"type": "integer",
+										"with": {
+											"min": 0
+										}
+									},
+									"quantity": {
+										"type": "integer",
+										"with": {
+											"min": 1,
+											"max": 9999
+										}
+									},
+									"amount": {
+										"type": "integer",
+										"with": {
+											"min": 0
+										}
+									}
+								},
+								"list": {
+									"minItems": 1,
+									"maxItems": 100
+								}
+							},
+							"total": {
+								"type": "integer",
+								"with": {
+									"min": 0
+								}
+							},
+							"currency": "string",
+							"expiresAt": "dateTime",
+							"paymentId": {
+								"type": "string",
+								"optional": true
+							},
+							"instructions": {
+								"type": "json",
+								"optional": true
+							},
+							"paymentIssue": {
+								"type": "string",
+								"optional": true
+							},
+							"paidAt": {
+								"type": "dateTime",
+								"optional": true
+							},
+							"cancelledAt": {
+								"type": "dateTime",
+								"optional": true
+							},
+							"refundedAt": {
+								"type": "dateTime",
+								"optional": true
+							}
+						},
+						"sensitive": [
+							"instructions"
+						],
+						"members": [
+							"charged",
+							"pay",
+							"cancel",
+							"refund",
+							"flag",
+							"from"
+						]
+					}
+				],
+				"useCasePlugins": [
+					{
+						"name": "orderPlace",
+						"version": "1.0.0",
+						"description": "Turns the cart of the caller into an order in one transaction: takes the stock, copies the prices, numbers the order and empties the cart.",
+						"actions": [
+							"create"
+						],
+						"plugins": [
+							"orderable"
+						]
+					},
+					{
+						"name": "orderMine",
+						"version": "1.0.0",
+						"description": "The last 100 orders of the caller, the newest first.",
+						"actions": [
+							"findMany"
+						],
+						"plugins": [
+							"orderable"
+						]
+					},
+					{
+						"name": "orderMineGet",
+						"version": "1.0.0",
+						"description": "The order of an id, for the caller who placed it.",
+						"actions": [
+							"findById"
+						],
+						"plugins": [
+							"orderable"
+						]
+					},
+					{
+						"name": "orderPay",
+						"version": "1.0.0",
+						"description": "Charges the total of an order of the caller at the gateway, and gives what the payer does next; again, it gives the same.",
+						"actions": [
+							"findById",
+							"update"
+						],
+						"plugins": [
+							"orderable"
+						]
+					},
+					{
+						"name": "orderCancel",
+						"version": "1.0.0",
+						"description": "Cancels an order of the caller that is not paid, and gives its stock back.",
+						"actions": [
+							"findById",
+							"update"
+						],
+						"plugins": [
+							"orderable"
+						]
+					},
+					{
+						"name": "orderPaid",
+						"version": "1.0.0",
+						"description": "The webhook of the gateway: reads which payments it is about, asks the gateway for each, and marks its order paid once.",
+						"actions": [
+							"findById",
+							"findMany",
+							"update"
+						],
+						"plugins": [
+							"orderable"
+						]
+					},
+					{
+						"name": "orderRefund",
+						"version": "1.0.0",
+						"description": "Refunds a paid order at the gateway, whole; with restock, its products go back to the stock.",
+						"actions": [
+							"findById",
+							"update"
+						],
+						"plugins": [
+							"orderable"
+						]
+					},
+					{
+						"name": "orderExpire",
+						"version": "1.0.0",
+						"description": "Cancels an order whose time to pay is over and gives its stock back: the run of its job, refused when called otherwise.",
+						"actions": [
+							"findById",
+							"update"
+						],
+						"plugins": [
+							"orderable"
+						]
+					}
+				],
+				"gives": {
+					"useCases": {
+						"orderPlace": {
+							"plugin": "orderPlace",
+							"options": {
+								"expiresIn": {
+									"$option": "expiresIn"
+								}
+							},
+							"route": {
+								"method": "post",
+								"path": "/",
+								"status": 201
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"orderMine": {
+							"plugin": "orderMine",
+							"route": {
+								"method": "get",
+								"path": "/mine"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"orderMineGet": {
+							"plugin": "orderMineGet",
+							"route": {
+								"method": "get",
+								"path": "/mine/{id}"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"orderPay": {
+							"plugin": "orderPay",
+							"options": {
+								"method": {
+									"$option": "method"
+								},
+								"returnUrl": {
+									"$option": "returnUrl"
+								}
+							},
+							"route": {
+								"method": "post",
+								"path": "/{id}/pay"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"orderCancel": {
+							"plugin": "orderCancel",
+							"route": {
+								"method": "post",
+								"path": "/{id}/cancel"
+							},
+							"access": {
+								"context": {
+									"userId": "subject"
+								}
+							}
+						},
+						"orderPaid": {
+							"plugin": "orderPaid",
+							"options": {
+								"webhook": {
+									"$option": "webhook"
+								}
+							},
+							"route": {
+								"method": "post",
+								"path": "/webhook"
+							}
+						},
+						"orderRefund": {
+							"plugin": "orderRefund",
+							"route": {
+								"method": "post",
+								"path": "/{id}/refund"
+							}
+						},
+						"orderExpire": {
+							"plugin": "orderExpire",
+							"access": {
+								"public": true
+							}
+						}
+					},
+					"operations": {
+						"create": {
+							"omit": [
+								"customerId",
+								"status",
+								"lines",
+								"total",
+								"currency",
+								"expiresAt",
+								"paymentId",
+								"instructions",
+								"paymentIssue",
+								"paidAt",
+								"cancelledAt",
+								"refundedAt"
+							]
+						}
+					},
+					"jobs": {
+						"expire": {
+							"run": "orderExpire",
+							"context": {
+								"$option": "jobContext"
+							}
+						}
+					}
+				}
+			}
+		]
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"catalog": "bun ../../scripts/afora-fields.ts",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.4"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.2.0-beta.5",
+		"@afora/payments": ">=27.2.0-beta.5",
+		"typebox": "^1"
+	}
+}

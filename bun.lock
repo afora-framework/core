@@ -273,6 +273,18 @@
         "typebox": "^1",
       },
     },
+    "packages/store": {
+      "name": "@afora/store",
+      "version": "27.2.0-beta.5",
+      "devDependencies": {
+        "@types/bun": "^1.4.4",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.2.0-beta.5",
+        "@afora/payments": ">=27.2.0-beta.5",
+        "typebox": "^1",
+      },
+    },
     "packages/ws": {
       "name": "@afora/ws",
       "version": "27.2.0-beta.5",
@@ -323,6 +335,8 @@
     "@afora/payments": ["@afora/payments@workspace:packages/payments"],
 
     "@afora/storage": ["@afora/storage@workspace:packages/storage"],
+
+    "@afora/store": ["@afora/store@workspace:packages/store"],
 
     "@afora/ws": ["@afora/ws@workspace:packages/ws"],
 
