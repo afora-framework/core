@@ -35,6 +35,7 @@
 - **`hubContract`, from `@afora/ws/testing`, checks a `WsHub` of your own** (experimental). The README of `@afora/ws` has a hub over Bun's `server.publish` and one for a Durable Object, both checked with it (#673).
 - **`sse`, from `@afora/ws`, adds a stream of server-sent events to an output** (experimental): `GET /events?topic=tasks/42` on Hono, Fastify, Express and Elysia, fed by the same hub as the sockets and behind the same access. It ends with the credentials of its caller, and with an outbox a client that reconnects gets what it missed ([Real time](docs/real-time.md#7-without-a-websocket-server-sent-events)) (#674).
 - **A live query gives a client its answer again each time it changes** (experimental): `for await (const page of api.ListTasks.live(input))`, over the stream of `sse` or a WebSocket, with `live: true` on the stage and a link from `@afora/ws/client`. A signal is sent only when the answer of that caller changed, by the access, owner and tenant of the query. A `list` or `get` follows the topics its events are published to; `live: { topics }` of `useCaseOf`, `contractOf` and `afora.json` names others, and a topic that no command publishes to is an issue ([Live queries](docs/real-time.md#8-live-queries)) (#369).
+- **Rooms, with who is in them** (experimental): `roomsOf`, from `@afora/ws`, declares rooms such as `docs/{id}`, which a caller joins over a WebSocket when an operation of yours answers them. Each member has a state that passes a blueprint, and the others see of it only the view you declare. A socket or a process that dies is out within the declared time ([Real time](docs/real-time.md#9-rooms-and-presence), #672).
 - **A transform can add a stream to the sink that serves HTTP** (experimental): the `stream` of `transformOf`, and `eventStreamFrame` to write one, from `@afora/core/experimental` (#674).
 
 ### Formulas
@@ -70,6 +71,10 @@
 - `queueBackendOf` makes a backend of your own, `queueContract` checks it with the cases the database and SQS pass, and `memoryQueue` is one for tests. `testApplicationOf` puts it in the place of every backend (#488).
 - `afora.json` takes the `backend` of a queue, `{ "use": "sqs", "options": { "url": "..." } }`, found through the new `queues` of the `"afora"` field of a package. It is checked, generated, extracted back and shown by `describe()` and `afora_project` (#488).
 - Nothing the sender of a message wrote is in the log or in a trace, two queues of an application cannot be the same one outside, and a message that is given again while it runs is not run twice in one process (#488).
+
+### Data and files
+
+- **`@afora/cache`,** a new package, experimental: one contract for `get`, `set`, `delete`, `has` and `remember`, with JSON values that expire, `memoryCache`, `redisCache` over `fetch` or over your own client, the catalog entries `memoryCache` and `redisCache` for `afora.json`, and `cacheContract`. See [Cache](docs/cache.md) (#336).
 
 ## 27.2.0-beta.5 — 2026-12-25
 

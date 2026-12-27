@@ -81,6 +81,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [Plans, seats and meters](plans-and-seats.md)        | The plan, the seats, the subscription and the limits of a tenant as formulas, with `@afora/payments/plans`. |
 | [Mail](mail.md)                                     | Sending mail through one contract, in memory or over SMTP, with `@afora/mail`.     |
 | [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.       |
+| [Cache](cache.md)                                   | Caching JSON values in memory or Redis, with `@afora/cache`.                       |
 | [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database.   |
 | [Conformance suite](conformance.md)                 | Cases, as data, for what a spec gives: values and issues, readable by any runner.  |
 | [Guarantees by provider](guarantees.md)            | What holds on each provider with calls at once, and when a process stops halfway. |
