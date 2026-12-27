@@ -9,12 +9,14 @@ import type {
 } from "../../entity/abstract-entity";
 import type { AnyEntityClass } from "../../entity/event";
 import type { IdValue } from "../../entity/types/id.interface";
-import type {
-	CountedSequence,
-	SequenceSettings,
-} from "../../property/types/property-type.interface";
+import type { CountedSequence } from "../../property/types/property-type.interface";
 import type { RecordSettings } from "../../record/types/record.interface";
 import type { AbstractRepository } from "../repository";
+import type {
+	ReadWithIncludes,
+	RepositoryIncludeOptions,
+	RepositoryIncludes,
+} from "./include.interface";
 import type {
 	ProviderCapabilities,
 	ProviderQuery,
@@ -26,6 +28,7 @@ import type {
 	RepositoryForEachPage,
 	RepositoryIndex,
 	RepositoryQuery,
+	RepositoryWhere,
 } from "./query.interface";
 import type { MigrationJournal, SchemaPlan } from "./schema.interface";
 
@@ -170,6 +173,48 @@ export interface RepositoryIncrement<Entity> {
 }
 
 /**
+ * What `patch` stores, by key of the `change` list of `Entity`: a key left
+ * out keeps its value, and `null` clears an optional one.
+ */
+export type RepositoryPatchSet<Entity> = {
+	readonly [Key in ChangeKeyOf<Entity>]?: undefined extends ValueAt<Entity, Key>
+		? ValueAt<Entity, Key> | null
+		: ValueAt<Entity, Key> | undefined;
+};
+
+/** The options of `patch`. */
+export interface RepositoryPatchOptions<Entity> {
+	/**
+	 * What the stored entity must hold for the write to happen: equality or
+	 * `{ in }`, as in `findMany`, and `undefined` or `null` for a key that must
+	 * have no value.
+	 */
+	readonly where?: {
+		readonly [Key in keyof RepositoryWhere<Entity>]?:
+			| RepositoryWhere<Entity>[Key]
+			| null
+			| undefined;
+	};
+}
+
+/**
+ * `patch`: stores `set` in the entity of the id (or the one given) in one
+ * atomic write that does not read it first, and gives the entity as stored;
+ * `undefined`, with nothing written, when none has the id or it does not
+ * match `where`. Deleted and expired entities, and those of another tenant,
+ * never match.
+ *
+ * @throws {@link InvalidRepositoryPatch} when a key of `set` is not a change key, or its property refuses the value.
+ */
+export interface RepositoryPatch<Entity> {
+	patch(
+		entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>,
+		set: RepositoryPatchSet<Entity>,
+		options?: RepositoryPatchOptions<Entity>,
+	): Promise<EntityInstanceOf<Entity> | undefined>;
+}
+
+/**
  * `delete`: destroys the entity (or the one of the id), removes it and gives
  * it. With `version`, for a versioned entity, only the one stored at that
  * version: any other is a `RepositoryConcurrencyConflict`.
@@ -199,13 +244,31 @@ export interface RepositoryCount<Entity = unknown> {
 	count(query?: RepositoryQuery<Entity>): Promise<number>;
 }
 
+/** The options of `findBy<Key>`. */
+export interface RepositoryFindByOptions {
+	/**
+	 * Holds the row until the transaction of the call ends, so that no other
+	 * call that locks or writes it goes on meanwhile; the entity is read once
+	 * the row is held. Only in a command with `transaction: true`, over a
+	 * provider with `capabilities.locks`.
+	 */
+	readonly lock?: boolean;
+}
+
 /** The `findBy<Key>` of `Actions`, one for each unique key: the entity, or `undefined`. */
 export type RepositoryFindBy<Entity, Actions extends string = string> = {
 	readonly [Key in EntityUniqueKeyOf<Entity> as `findBy${Capitalize<Key>}` extends Actions
 		? `findBy${Capitalize<Key>}`
-		: never]: (
-		value: QueryValueOf<NonNullable<ValueAt<Entity, Key>>>,
-	) => Promise<EntityInstanceOf<Entity> | undefined>;
+		: never]: {
+		<const Includes extends RepositoryIncludes>(
+			value: QueryValueOf<NonNullable<ValueAt<Entity, Key>>>,
+			options: RepositoryIncludeOptions<Includes> & RepositoryFindByOptions,
+		): Promise<ReadWithIncludes<Entity, Includes> | undefined>;
+		(
+			value: QueryValueOf<NonNullable<ValueAt<Entity, Key>>>,
+			options?: RepositoryFindByOptions,
+		): Promise<EntityInstanceOf<Entity> | undefined>;
+	};
 };
 
 /**
@@ -224,9 +287,15 @@ export type EntityNonUniqueKeyOf<Entity> =
 export type RepositoryFindManyBy<Entity, Actions extends string = string> = {
 	readonly [Key in EntityNonUniqueKeyOf<Entity> as `findManyBy${Capitalize<Key>}` extends Actions
 		? `findManyBy${Capitalize<Key>}`
-		: never]: (
-		value: QueryValueOf<ValueAt<Entity, Key>>,
-	) => Promise<EntityInstanceOf<Entity>[]>;
+		: never]: {
+		<const Includes extends RepositoryIncludes>(
+			value: QueryValueOf<ValueAt<Entity, Key>>,
+			options: RepositoryIncludeOptions<Includes>,
+		): Promise<ReadWithIncludes<Entity, Includes>[]>;
+		(
+			value: QueryValueOf<ValueAt<Entity, Key>>,
+		): Promise<EntityInstanceOf<Entity>[]>;
+	};
 };
 
 /**
@@ -244,6 +313,7 @@ export type RepositoryMethods<
 	("delete" extends Actions ? RepositoryDelete<Entity> : unknown) &
 	("restore" extends Actions ? RepositoryRestore<Entity> : unknown) &
 	("increment" extends Actions ? RepositoryIncrement<Entity> : unknown) &
+	("patch" extends Actions ? RepositoryPatch<Entity> : unknown) &
 	("count" extends Actions ? RepositoryCount<Entity> : unknown) &
 	("findMany" extends Actions ? RepositoryFindMany<Entity> : unknown) &
 	("exists" extends Actions ? RepositoryExists<Entity> : unknown) &
@@ -261,6 +331,7 @@ export type RepositoryAction<Entity> =
 	| "delete"
 	| "restore"
 	| "increment"
+	| "patch"
 	| "count"
 	| "findMany"
 	| "exists"
@@ -401,6 +472,20 @@ export interface ProviderUpdateOptions {
 export interface ProviderRemoveOptions {
 	/** The `version` the stored row must hold for it to be removed. */
 	readonly expectedVersion?: number;
+}
+
+/** What `patch` of a provider gets after the values to store. */
+export interface ProviderPatchOptions {
+	/** What the stored row must hold: equality or `{ in }`, as in a query. */
+	readonly where?: ProviderQuery["where"];
+	/** The keys the stored row must have no value for (missing, or null). */
+	readonly absent?: readonly string[];
+	/** The keys the write leaves with no value. */
+	readonly clear?: readonly string[];
+	/** Adds 1 to the stored `version`; a row with none counts as 1. */
+	readonly versioned?: boolean;
+	/** As the `now` of `increment`: a row that expired by then does not match. */
+	readonly now?: string;
 }
 
 /** What `increment` of a provider gets after the deltas. */
@@ -584,6 +669,23 @@ export interface IRepositoryProvider<Environment = unknown> {
 		deltas: Readonly<Record<string, number>>,
 		options?: ProviderIncrementOptions,
 	): Promise<RepositoryData>;
+	/**
+	 * Stores `set` in the row of the id, clearing the keys of `options.clear`,
+	 * in one atomic write, and gives the row as stored. Only a row that is not
+	 * soft-deleted, nor expired (`context.expiry`, at `options.now`), that is
+	 * of the tenant of `context.scope`, and that matches `options.where` and
+	 * `options.absent` is written; without one it writes nothing and gives
+	 * `undefined`. The conditions are part of the write, so that of two calls
+	 * that ask for the same value and replace it, one gets `undefined`. A
+	 * value of a unique key another row holds is a `RepositoryUniqueViolation`.
+	 * Advertised by `capabilities.patch`.
+	 */
+	patch?(
+		context: RepositoryContext<Environment>,
+		id: IdValue,
+		set: RepositoryData,
+		options?: ProviderPatchOptions,
+	): Promise<RepositoryData | undefined>;
 	count(
 		context: RepositoryContext<Environment>,
 		query?: ProviderQuery,

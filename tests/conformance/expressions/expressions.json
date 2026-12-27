@@ -3138,6 +3138,535 @@
 					}
 				]
 			}
+		},
+		{
+			"id": "concat/texts",
+			"expression": {
+				"concat": ["$entry.id", ":", "x"]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": "e1:x"
+			}
+		},
+		{
+			"id": "concat/text-and-number",
+			"description": "A number is written as in JSON.",
+			"expression": {
+				"concat": ["$entry.id", "-", "$entry.version", 1.5]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": "e1-31.5"
+			}
+		},
+		{
+			"id": "concat/numbers",
+			"description": "Always a text: nothing is added.",
+			"expression": {
+				"concat": [1, 2]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": "12"
+			}
+		},
+		{
+			"id": "concat/one",
+			"expression": {
+				"concat": ["$entry.version"]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": "3"
+			}
+		},
+		{
+			"id": "concat/empty-text",
+			"expression": {
+				"concat": ["", "$entry.id"]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": "e1"
+			}
+		},
+		{
+			"id": "concat/missing",
+			"description": "Never a text with a missing part.",
+			"expression": {
+				"concat": ["$entry.id", ":", "$entry.nope"]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"absent": true
+			}
+		},
+		{
+			"id": "concat/null",
+			"expression": {
+				"concat": ["$entry.id", "$entry.title"]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"absent": true
+			}
+		},
+		{
+			"id": "concat/boolean",
+			"expression": {
+				"concat": ["$entry.id", "$entry.paid"]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"absent": true
+			}
+		},
+		{
+			"id": "concat/list",
+			"expression": {
+				"concat": ["$entry.id", "$entry.tags"]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"absent": true
+			}
+		},
+		{
+			"id": "concat/object",
+			"expression": {
+				"concat": ["$entry.id", "$entry"]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"absent": true
+			}
+		},
+		{
+			"id": "concat/nested",
+			"expression": {
+				"concat": [
+					{
+						"coalesce": ["$entry.title", "none"]
+					},
+					"/",
+					{
+						"concat": ["$entry.id", "!"]
+					}
+				]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": "none/e1!"
+			}
+		},
+		{
+			"id": "concat/literal",
+			"expression": {
+				"concat": [
+					{
+						"literal": "$"
+					},
+					"$entry.version"
+				]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": "$3"
+			}
+		},
+		{
+			"id": "shape/concat-of-one-operand",
+			"expression": {
+				"concat": "$entry.id"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/concat"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/concat-of-nothing",
+			"expression": {
+				"concat": []
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/concat"
+					}
+				]
+			}
+		}
+	],
+	"values": [
+		{
+			"id": "value/computed",
+			"value": {
+				"expr": {
+					"coalesce": ["$entry.title", "none"]
+				}
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": "none"
+			}
+		},
+		{
+			"id": "value/boolean",
+			"value": {
+				"expr": {
+					"not": "$entry.paid"
+				}
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "value/undefined",
+			"value": {
+				"expr": {
+					"concat": ["$entry.id", "$entry.nope"]
+				}
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"absent": true
+			}
+		},
+		{
+			"id": "value/in-a-mapping",
+			"value": {
+				"id": {
+					"expr": {
+						"concat": ["$entry.id", ":", "$entry.version"]
+					}
+				},
+				"tags": [
+					"x",
+					{
+						"expr": {
+							"exists": "$entry.title"
+						}
+					}
+				]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": {
+					"id": "e1:3",
+					"tags": ["x", false]
+				}
+			}
+		},
+		{
+			"id": "value/expression-without-the-mark",
+			"description": "Only `expr` marks an expression: this is a mapping.",
+			"value": {
+				"coalesce": ["$entry.title", "none"]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": {
+					"coalesce": [null, "none"]
+				}
+			}
+		},
+		{
+			"id": "value/other-keys",
+			"description": "A mapping: `expr` is not its only key.",
+			"value": {
+				"expr": {
+					"not": true
+				},
+				"unit": "x"
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": {
+					"expr": {
+						"not": true
+					},
+					"unit": "x"
+				}
+			}
+		},
+		{
+			"id": "value/expr-of-a-reference",
+			"description": "A mapping: `expr` holds no object.",
+			"value": {
+				"expr": "$entry.id"
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": {
+					"expr": "e1"
+				}
+			}
+		},
+		{
+			"id": "value/expr-of-a-list",
+			"value": {
+				"expr": ["$entry.id"]
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": {
+					"expr": ["e1"]
+				}
+			}
+		},
+		{
+			"id": "value/expr-of-a-literal",
+			"description": "A mapping: a literal is data.",
+			"value": {
+				"expr": {
+					"literal": "$5"
+				}
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": {
+					"expr": "$5"
+				}
+			}
+		},
+		{
+			"id": "value/inside-a-literal",
+			"value": {
+				"literal": {
+					"expr": {
+						"not": true
+					}
+				}
+			},
+			"names": {
+				"entry": {
+					"id": "e1",
+					"version": 3,
+					"title": null,
+					"tags": ["a"],
+					"paid": true
+				}
+			},
+			"expect": {
+				"value": {
+					"expr": {
+						"not": true
+					}
+				}
+			}
+		},
+		{
+			"id": "value/unknown-operator",
+			"value": {
+				"total": {
+					"expr": {
+						"add": [1, 2]
+					}
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/total/expr"
+					}
+				]
+			}
+		},
+		{
+			"id": "value/malformed-reference",
+			"value": [
+				{
+					"expr": {
+						"concat": ["x", "$entry..id"]
+					}
+				}
+			],
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_reference",
+						"pointer": "/0/expr/concat/1"
+					}
+				]
+			}
 		}
 	]
 }

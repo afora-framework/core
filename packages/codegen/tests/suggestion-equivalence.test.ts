@@ -73,13 +73,13 @@ const SUGGESTIONS: Readonly<Record<string, readonly string[]>> = {
 		"unknown_exception @ useCases.Get.implementation.steps.1.error -> UserMissing",
 	],
 	"$reference: a binding misspelled": [
-		"unbound_reference @ useCases.Get.implementation.steps.1.return -> $user",
+		"unbound_reference @ useCases.Get.implementation.steps.1.return.user -> $user",
 	],
 	"$reference: input misspelled": [
-		"unbound_reference @ useCases.Get.implementation.steps.0.args -> $input.id",
+		"unbound_reference @ useCases.Get.implementation.steps.0.args.0 -> $input.id",
 	],
 	"$reference: an environment misspelled": [
-		"unknown_dependency @ useCases.Get.implementation.steps.1.return -> $env.mail.URL",
+		"unknown_dependency @ useCases.Get.implementation.steps.1.return.url -> $env.mail.URL",
 	],
 	"layer: misspelled": [
 		"invalid_layer @ exceptions.UserMissing.layer -> use-case",

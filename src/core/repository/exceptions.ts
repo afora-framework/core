@@ -194,6 +194,18 @@ export const RepositoryConcurrencyConflict = exceptionOf({
 });
 
 /**
+ * The database ended this call because it and another waited for rows the
+ * other held. Nothing of its transaction is stored: run it again. `source`
+ * is the repository name, or that of the provider when a transaction ended.
+ */
+export const RepositoryDeadlock = exceptionOf({
+	layer: ExceptionLayers.Repository,
+	name: "RepositoryDeadlock",
+	message: (_details: { readonly operation: string }) =>
+		"The database ended this call: it and another waited for rows the other held.",
+});
+
+/**
  * `delete` found entities of a repository that declares the deleted entity
  * its parent with `onDelete: "restrict"` (directly, or under a parent it
  * cascades to), so it deleted nothing. `id` is the parent they hold,
@@ -227,6 +239,22 @@ export const RepositoryDeleteRestricted = exceptionOf({
 export const InvalidRepositoryIncrement = exceptionOf({
 	layer: ExceptionLayers.Repository,
 	name: "InvalidRepositoryIncrement",
+	message: ({
+		reason,
+	}: {
+		readonly reason: string;
+		readonly issues: readonly Issue[];
+	}) => reason,
+});
+
+/**
+ * `patch` got values it cannot store: none, a key out of the `change` list of
+ * the entity, or a value its property refuses. Its `issues` name each, so an
+ * output answers it as invalid input.
+ */
+export const InvalidRepositoryPatch = exceptionOf({
+	layer: ExceptionLayers.Repository,
+	name: "InvalidRepositoryPatch",
 	message: ({
 		reason,
 	}: {

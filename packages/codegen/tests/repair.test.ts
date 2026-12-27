@@ -31,7 +31,7 @@ const colliding = () => ({
 		CreateBlog: { generic: "create", repository: "Blogs" },
 		CountUsers: {
 			input: { fields: { id: "id" } },
-			response: { fields: { name: "text" } },
+			response: { fields: { name: "text?" } },
 			dependencies: { Users: "Users", posts: "Posts" },
 			implementation: {
 				steps: [
@@ -164,6 +164,28 @@ describe("the fix of name_collision", () => {
 		expect(fixed.outputs.Api.pipe[0].options).toEqual({
 			auth: { check: { repository: "PostsRepository", versionFrom: "v" } },
 			docs: { info: { title: "Posts" } },
+		});
+	});
+
+	test("the repository of auth.apiKey follows the rename (#642)", () => {
+		const spec = small({
+			outputs: {
+				Api: {
+					commands: ["Posts"],
+					pipe: [
+						{
+							sink: "http",
+							options: { auth: { apiKey: { repository: "Posts" } } },
+						},
+					],
+				},
+			},
+		});
+		expect(safetyOf(spec)).toBe("review");
+		const fixed = repairSpec(anySpec(spec), asSafe(validateSpec(spec)))
+			.spec as JsonObject;
+		expect(fixed.outputs.Api.pipe[0].options).toEqual({
+			auth: { apiKey: { repository: "PostsRepository" } },
 		});
 	});
 

@@ -26,6 +26,18 @@ export interface OpenAPIComponents<Name extends PropertyKey = string> {
 	readonly schemas: { readonly [Key in Name]: OpenAPISchema };
 }
 
+/** What `toOpenAPI` takes after a field: which side of it the schema is of. */
+export interface OpenAPIFieldOptions {
+	/**
+	 * Whether the schema is of what is given, as the input of a use case, and
+	 * not of the whole value: a key that a record derives (`options.derive`)
+	 * is not `required`.
+	 *
+	 * @default false
+	 */
+	readonly input?: boolean;
+}
+
 /**
  * What `toOpenAPI` takes after the models: how a record named among them is
  * referenced.

@@ -1,3 +1,4 @@
+import { isServiceOption } from "./email-link";
 import {
 	applied,
 	PatchError,
@@ -154,10 +155,17 @@ function* repositoryPositions(
 			yield [[...path, "options", option], at(useCase, "options", option)];
 		}
 	}
+	for (const [name, team] of entriesOf(spec.teams)) {
+		for (const key of ["teams", "members", "accounts", "keys", "invitations"]) {
+			yield [["teams", name, key], at(team, key)];
+		}
+	}
 	for (const [name, output] of entriesOf(spec.outputs)) {
 		for (const [index, stage] of itemsOf(at(output, "pipe"))) {
-			const check = ["options", "auth", "check", "repository"];
-			yield [["outputs", name, "pipe", index, ...check], at(stage, ...check)];
+			for (const option of ["check", "apiKey", "team"]) {
+				const named = ["options", "auth", option, "repository"];
+				yield [["outputs", name, "pipe", index, ...named], at(stage, ...named)];
+			}
 		}
 	}
 }
@@ -172,7 +180,7 @@ function* dependencyPositions(
 				yield [["useCases", name, ...keys, key], held];
 			}
 		}
-		if (at(useCase, "generic") === "emailLinkSend") {
+		if (isServiceOption(at(useCase, "generic"), "mail")) {
 			yield [
 				["useCases", name, "options", "mail"],
 				at(useCase, "options", "mail"),

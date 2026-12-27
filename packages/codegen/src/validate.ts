@@ -2,9 +2,9 @@ import {
 	catalog,
 	identityKeysOf,
 	KEYLESS_REPOSITORY_ACTIONS,
-	numericPluginChangeKeys,
 	recordPlugin,
 } from "./catalog";
+import { checkNotClearable } from "./clearable";
 import { checkCommand } from "./command";
 import { type CompleteSpec, completeSpec, issuesOnRaw } from "./complete";
 import { checkDelivery } from "./delivery";
@@ -22,16 +22,20 @@ import {
 	rootOf,
 } from "./graph";
 import { checkIdempotency } from "./idempotency";
+import { numericChangeKeysOf } from "./increment";
 import { checkJobs } from "./jobs";
+import { keeperOf } from "./kept-keys";
 import {
 	checkEnum,
 	checkFile,
 	checkMoney,
 	type Field,
+	isScalarField,
 	parseFields,
 	targetOf,
 } from "./model";
 import { checkOutput, checkStageCatalog, stageEntries } from "./output";
+import { checkPatchAction } from "./patch-step";
 import {
 	checkPolicyCatalog,
 	checkPublishers,
@@ -48,6 +52,7 @@ import {
 	checkTrace,
 	isImportObject,
 } from "./provider";
+import { checkRecordDerive } from "./record-derive";
 import { checkRemotes } from "./remotes";
 import { checkRepositoryScope } from "./repository-scope";
 import { checkRetriesInTransactions } from "./retry";
@@ -67,13 +72,13 @@ import {
 	checkSharedCounters,
 	misplacedSequence,
 } from "./sequence";
+import { checkServiceCalls } from "./service-step";
 import { isIdentifier, isObject } from "./spec/field";
 import {
 	COLLECTIONS,
 	type CodegenOptions,
 	DEFAULT_OUTPUT_DIR,
 	type EventPolicyCatalogEntry,
-	KIND_OF,
 	type ProviderCatalogEntry,
 	type ResolvedSpec,
 	type ServiceCatalogEntry,
@@ -81,6 +86,8 @@ import {
 	type StageCatalogEntry,
 } from "./spec/types";
 import { checkSubscriptions } from "./subscriptions";
+import { checkTeams } from "./team";
+import { urlOptionProblem } from "./url-options";
 import { checkException, checkUseCase } from "./use-case";
 import {
 	classFileIssues,
@@ -90,6 +97,7 @@ import {
 	useCaseFileIssues,
 	useCaseFiles,
 } from "./use-case-files";
+import { checkView, collectionOfDecl } from "./views";
 
 const TOP_LEVEL_KEYS = [
 	"$schema",
@@ -107,6 +115,7 @@ const TOP_LEVEL_KEYS = [
 	"queues",
 	"jobs",
 	"schedules",
+	"teams",
 	"subscriptions",
 	"services",
 	"remotes",
@@ -228,6 +237,9 @@ function checkWith(
 					),
 				);
 			}
+		} else {
+			const problem = urlOptionProblem(key, value);
+			if (problem) issues.push(issue(here, "invalid_with", problem));
 		}
 		// "default" is the demo value of the property: any JSON value.
 	}
@@ -560,30 +572,6 @@ function keysOf(decl: Decl): string[] {
 }
 
 /** The unique keys of an entity: `id`, `unique`, unique properties and unique keys of plugins. */
-/** The keys of the `change` list of `decl` that hold a number (not a list), which `increment` takes. */
-function numericChangeKeysOf(decl: Decl, scope: Scope): string[] {
-	const fields = fieldsOfDecl(decl) ?? {};
-	const change = Array.isArray(decl.spec.change) ? decl.spec.change : [];
-	const own = change.filter((key): key is string => {
-		if (typeof key !== "string") return false;
-		const field = fields[key];
-		if (field?.kind !== "type" || field.list) return false;
-		const root = rootOf(field.type, scope);
-		return (
-			root?.kind === "std" &&
-			(root.info.schemaType === "number" || root.info.schemaType === "integer")
-		);
-	});
-	// A plugin's numeric change keys count too (the `generation` of `session`).
-	const plugins = Array.isArray(decl.spec.plugins) ? decl.spec.plugins : [];
-	return [
-		...own,
-		...plugins.flatMap((name) =>
-			typeof name === "string" ? numericPluginChangeKeys(name) : [],
-		),
-	];
-}
-
 function uniqueKeysOf(decl: Decl, scope: Scope): Set<string> {
 	const unique = new Set<string>(["id"]);
 	if (Array.isArray(decl.spec.unique)) {
@@ -801,6 +789,7 @@ function checkFieldsOf(
 					"sensitive",
 					"unique",
 					"change",
+					"derive",
 					"plugins",
 					"events",
 					"id",
@@ -817,6 +806,7 @@ function checkFieldsOf(
 						"sensitive",
 						"unique",
 						"change",
+						"derive",
 						"plugins",
 						"implementation",
 					]
@@ -842,6 +832,9 @@ function checkFieldsOf(
 		issues,
 		owner === "entity" ? identityKeysOf(decl.spec) : undefined,
 	);
+	if (owner !== "blueprint") {
+		checkNotClearable(fields, [...path, "fields"], scope, issues);
+	}
 	for (const [key, field] of Object.entries(fields)) {
 		checkField(field, [...path, "fields", key], scope, owner, issues);
 	}
@@ -926,6 +919,7 @@ function checkRecord(
 		checkEntitySchema(decl.name, decl.spec, path, issues);
 		if (fields) checkEntitySequences(decl, fields, path, scope, issues);
 	}
+	if (fields) checkRecordDerive(decl, fields, path, scope, issues);
 
 	if (
 		(owner === "entity" || owner === "record") &&
@@ -1017,12 +1011,22 @@ function checkRecord(
 		const keys = checkStringList(decl.spec[option], [...path, option], issues);
 		for (const [index, key] of (keys ?? []).entries()) {
 			const here = [...path, option, index];
+			const keeper =
+				option === "change" ? keeperOf(key, seenPlugins) : undefined;
 			if (option === "change" && owner === "entity" && identity.has(key)) {
 				issues.push(
 					issue(
 						here,
 						"change_identity",
 						`"${key}" is part of the identity of an entity and cannot be changed (no change.${key}).`,
+					),
+				);
+			} else if (keeper !== undefined) {
+				issues.push(
+					issue(
+						here,
+						"plugin_conflict",
+						`"${key}" is a key of the plugin "${keeper}", which no input may give: it cannot be in the "change" of "${decl.name}".`,
 					),
 				);
 			} else if (
@@ -1169,25 +1173,6 @@ function checkIndexes(
 		}
 		seen.set(signature, name);
 	}
-}
-
-/** Whether `field` holds one scalar: not a list, an inline object, a variant, or a blueprint, record or entity. */
-function isScalarField(field: Field, scope: Scope): boolean {
-	if (
-		field.list ||
-		field.kind === "inline" ||
-		field.kind === "variant" ||
-		(field.kind === "money" && typeof field.currency !== "string")
-	)
-		return false;
-	if (field.kind !== "type" || !/^[A-Z]/.test(field.type)) return true;
-	const decl = scope.decls.get(field.type);
-	return (
-		decl === undefined ||
-		(decl.kind !== "blueprint" &&
-			decl.kind !== "record" &&
-			decl.kind !== "entity")
-	);
 }
 
 function checkRepository(
@@ -1340,6 +1325,10 @@ function checkRepository(
 						'"restore" needs "deletion": "soft" on the repository.',
 					),
 				);
+				continue;
+			}
+			if (action === "patch") {
+				checkPatchAction(decl, target, here, issues);
 				continue;
 			}
 			if (action !== "increment" && KEYLESS_REPOSITORY_ACTIONS.includes(action))
@@ -1774,8 +1763,10 @@ function check(
 	checkIdempotency(input, scope, issues);
 	checkJobs(input, scope, issues);
 	checkSchedules(input, scope, issues);
+	checkTeams(input, scope, catalog().reservedDeclarationNames, issues);
 	checkSubscriptions(input, scope, issues);
 	checkRetriesInTransactions(scope, issues);
+	checkServiceCalls(scope, services, issues);
 	checkRemotes(
 		input.remotes,
 		(name) => scope.decls.has(name),
@@ -1809,6 +1800,15 @@ function check(
 				checkProperty(decl, scope, issues);
 				break;
 			case "blueprint":
+				if (decl.view !== undefined) {
+					checkView(decl, {
+						scope,
+						issues,
+						inline: checkInline,
+						importOf: (value, path) => checkImport(value, path, issues),
+					});
+					break;
+				}
 				checkFieldsOf(decl, "blueprints", "blueprint", scope, issues);
 				break;
 			case "record":
@@ -1839,9 +1839,7 @@ function check(
 	}
 	for (const cycle of orderOf(own, scope).cycles) {
 		const first = scope.decls.get(cycle[0] as string);
-		const collection = COLLECTIONS.find(
-			(key) => first && KIND_OF[key] === first.kind,
-		);
+		const collection = first && collectionOfDecl(first);
 		issues.push(
 			issue(
 				collection ? [collection, cycle[0] as string] : [],

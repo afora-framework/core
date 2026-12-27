@@ -89,7 +89,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | Page                                                 | What it covers                                                                                             |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | [Properties](properties.md)                          | `propertyOf`, `Property.with`, the `preHandle -> validation -> afterHandle` pipeline, enums, unions, JSON. |
-| [Standard properties and plugins](std-properties.md) | Every standard property (`Id`, `Email`, `Password`, dates...) and the five record plugins.                 |
+| [Standard properties and plugins](std-properties.md) | Every standard property (`Id`, `Email`, `Password`, dates...) and the record plugins.                      |
 | [Blueprints](blueprints.md)                          | Object shapes, `listOf`, `optionalOf`, `variantOf`, `join`, plugins that extend the context.               |
 | [Records](records.md)                                | `recordOf`, `sensitive`, `unique`, `change`, record plugins, experimental slicing.                         |
 | [Entities](entities.md)                              | Identity, timestamps, `destroy()`, domain events.                                                          |
@@ -100,7 +100,8 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Standard use cases](std-use-cases.md)               | `ctx.create(Posts)` and the others: what each needs, takes and does, their options, ownership.             |
 | [Outputs](outputs.md)                                | Stages, the `select` and `openapi` ones, `statusOf` and `problemOf`, catalogs of stages.                   |
 | [HTTP providers](providers.md)                       | Hono, Fastify, Express, Elysia: the same options and hooks, one behavior; writing a provider.              |
-| [Access](auth.md)                                    | `access` and `@Access`: scopes, owner, context from the caller; `Unauthenticated` and `Forbidden`.         |
+| [Access](auth.md)                                    | `access` and `@Access`: scopes, owner, context from the caller; `Unauthenticated` and `Forbidden`; limits and API keys, experimental. |
+| [Teams](teams.md) | The people of a tenant: `teamOf`, roles and their scopes, invitations, the API keys of a team. Experimental. |
 | [Applications](applications.md)                      | The manifest of declarations, composition, bound providers, `describe()`.                                  |
 | [Environments](environments.md)                      | Validated environment variables.                                                                           |
 | [Exceptions](exceptions.md)                          | Layers, `trace`, `guard`.                                                                                  |

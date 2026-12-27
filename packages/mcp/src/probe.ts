@@ -132,6 +132,8 @@ export async function probeProject(project: Project): Promise<ProbeReport> {
 			entry,
 			`export { App } from "./${DIR}/index";\nexport { testApplicationOf } from "@afora/core/testing";\n`,
 		);
+		// It runs its own copy: the next write need not wait for it.
+		project.leaveTurn?.();
 		const child = await run(
 			bunCommand(),
 			[NO_INSTALL, childPath("probe-child"), entry],

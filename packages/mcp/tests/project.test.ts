@@ -69,6 +69,7 @@ export class WritePost extends useCaseOf({
 	blueprint: blueprintOf((ctx) => ({ slug: ctx.slug, title: ctx.text })),
 	response: blueprintOf(() => ({ post: Post })),
 	context: blueprintOf((ctx) => ({ userId: ctx.string })),
+	limits: [{ max: 5, per: "subject", window: { minutes: 1 } }],
 	dependencies: { posts: Posts },
 }) {
 	override async execute() {
@@ -177,6 +178,10 @@ describe("afora_project", () => {
 		]);
 		expect(data.operations[0].description).toBe("One post, by slug.");
 		expect(data.operations[0].input).toEqual(["slug"]);
+		// The limits of an operation (#276).
+		expect(data.operations[1].limits).toEqual([
+			{ max: 5, per: "subject", window: { minutes: 1 } },
+		]);
 		expect(data.outputs).toEqual([
 			{
 				name: "Docs",
@@ -539,6 +544,7 @@ export const App`,
 				WritePost: {
 					route: { method: "post", path: "/posts", status: 201 },
 					access: { context: { userId: "subject" }, scopes: ["posts:write"] },
+					limits: [{ max: 5, per: "subject", window: { minutes: 1 } }],
 					input: { fields: { slug: "slug", title: "text" } },
 					response: { fields: { post: "Post" } },
 					context: { fields: { userId: "string" } },

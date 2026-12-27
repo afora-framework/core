@@ -97,6 +97,32 @@ export interface OptionalRecord<Record extends AnyRecordClass> {
 /** Any record made optional by `optionalOf`. */
 export type AnyOptionalRecord = OptionalRecord<AnyRecordClass>;
 
+/** The field a clearable one takes besides `null`. Declared only. */
+declare const Cleared: unique symbol;
+
+/** Any field made by `clearableOf`. */
+interface AnyClearableField {
+	// biome-ignore lint/suspicious/noExplicitAny: whatever the field takes besides null
+	readonly [Cleared]: any;
+	// biome-ignore lint/suspicious/noExplicitAny: whatever the field takes and gives
+	readonly "~standard": StandardSchemaV1.Props<any, any>;
+	safeParse?(value: unknown): ParseResult<unknown>;
+}
+
+/**
+ * `Field` as `clearableOf` makes it: an optional field that takes `null` too.
+ *
+ * @experimental
+ */
+export interface ClearableField<Field extends BlueprintField>
+	extends AnyClearableField {
+	readonly [Cleared]: Field;
+	readonly "~standard": StandardSchemaV1.Props<
+		FieldValue<Field, "input"> | null | undefined,
+		FieldValue<Field, "value"> | null | undefined
+	>;
+}
+
 /**
  * What a blueprint key holds: a property, a blueprint for a nested object, a
  * record, a list of any of them, or one of several blueprints told apart by a
@@ -108,7 +134,8 @@ export type BlueprintField =
 	| AnyBlueprintList
 	| AnyRecordClass
 	| AnyOptionalRecord
-	| AnyBlueprintVariant;
+	| AnyBlueprintVariant
+	| AnyClearableField;
 
 /** Fields by key, e.g. `{ name: Name, address: Address }`. */
 export type IBlueprintCollection = Record<string, BlueprintField>;
@@ -169,7 +196,9 @@ type VariantSchema<Field, Mode extends FieldMode> = Field extends {
 	? Optional extends true
 		? TOptional<TUnsafe<VariantValue<Key, Variants, Mode>>>
 		: TUnsafe<VariantValue<Key, Variants, Mode>>
-	: never;
+	: Field extends { readonly [Cleared]: infer Inner }
+		? TOptional<TUnsafe<FieldValue<Inner, Mode> | null>>
+		: never;
 
 /** Declares the records a field of a record class takes besides its own. */
 export declare const RecordAccepts: unique symbol;
@@ -253,7 +282,9 @@ type FieldValue<Field, Mode extends FieldMode> = 0 extends 1 & Field
 									readonly variants: infer Variants;
 								}
 							? VariantValue<Key, Variants, Mode>
-							: never;
+							: Field extends { readonly [Cleared]: infer Inner }
+								? FieldValue<Inner, Mode> | null
+								: never;
 
 /**
  * The value of a variant field: for each variant, its own value with `Key`

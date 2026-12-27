@@ -211,7 +211,7 @@ function tenantProvider(
 		const where = tenantWhere(query?.where, tenant);
 		return where === undefined ? undefined : ({ ...query, where } as Query);
 	};
-	const { increment, transaction } = provider;
+	const { increment, patch, transaction } = provider;
 	const target: Partial<IRepositoryProvider> = {
 		async findOne(context, query) {
 			const own = narrowed(query);
@@ -257,6 +257,25 @@ function tenantProvider(
 							deltas,
 							options,
 						);
+					},
+				}
+			: {}),
+		...(typeof patch === "function"
+			? {
+					async patch(context, id, set, options) {
+						const cleared = options?.clear?.includes(tenant.key) === true;
+						if (cleared || Object.hasOwn(set, tenant.key)) {
+							throw new TenantMismatch({
+								source: name,
+								details: { key: tenant.key, id },
+							});
+						}
+						const where = tenantWhere(options?.where, tenant);
+						if (where === undefined) return undefined;
+						return patch.call(provider, scoped(context), id, set, {
+							...options,
+							where,
+						});
 					},
 				}
 			: {}),

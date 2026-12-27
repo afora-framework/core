@@ -81,14 +81,57 @@ A `sensitive` key is masked as `********` by `toJSON` at any depth, so a respons
 				"label": "text",
 				"apiToken": "text"
 			},
-			"sensitive": [
-				"apiToken"
-			]
+			"sensitive": ["apiToken"]
 		}
 	}
 }
 ```
 <!-- /card -->
+
+## Derived keys
+
+A key whose value usually follows another one, such as the slug of a title, is named in `derive`. When a new record is given no value for it, the record fills it:
+
+```ts
+import { blueprintOf, recordOf } from "@afora/core";
+
+class Page extends recordOf(
+	blueprintOf((ctx) => ({
+		title: ctx.text,
+		slug: ctx.slug,
+		path: ctx.text,
+		address: blueprintOf((ctx) => ({ city: ctx.text })),
+		city: ctx.slug,
+		label: ctx.text,
+	})),
+	{
+		derive: {
+			slug: "title", // copied from another key
+			path: "slug", // which may be a derived one
+			city: "address.city", // or be inside an object
+			label: (value) => `${value.city}: ${value.title}`, // or made by a function
+		},
+	},
+) {}
+
+const page = new Page({ title: "Olá Mundo", address: { city: "São Paulo" } });
+page.slug; // "ola-mundo"
+page.path; // "ola-mundo"
+page.label; // "sao-paulo: Olá Mundo"
+
+new Page({ title: "Olá Mundo", slug: "custom", address: { city: "Rio" } }).slug; // "custom"
+```
+
+- **Only an absent key is filled**, by the constructor, `safeParse` and `~standard.validate`, at any depth: a record inside another, or in a list, fills its own keys. A given value wins, and `null` is a given value. The key is optional in the type of the input, in the input of the standard [`create`](std-use-cases.md#options) and in the OpenAPI schema of an input.
+- **The value goes through its own field.** What is copied is the value of the source once it is handled, and the target handles it again, so a `Slug` is slugified. A value the target rejects is an issue at the derived key, beside every other issue. When the source is invalid or missing, only the source has an issue.
+- **The order of the keys does not matter for a copy.** Copies run in the order they depend on each other. Functions run after them, in the order of the blueprint, only when every other value is valid. A function gets a frozen object of the keys handled so far, without the identity of an entity. What it throws is an issue at its key.
+- **Its own keys only.** `derive` names keys of the blueprint, as the copied one and as the source. A key that a [plugin](#plugins) adds is neither, and `InvalidRecordDeclaration` says so: the record class of the plugin declares what it derives. A function may read those keys.
+- **It happens once.** Changing the source later does not fill the key again, and what a repository reads is never derived: a stored row without the key fails as it does without `derive`. That holds for the row and the records in it: a record of another class that the constructor or a field of the class builds derives its keys, on a read too, and one of the same class does not. To give the key to rows already stored, use an [upgrade](schema-evolution.md).
+- **Checked at declaration.** A key the record does not have throws `UndeclaredRecordProperty`. A key derived from itself, a cycle, a path through a list or a variant, and a key that the entity or its repository makes (`id`, `createdAt`, `version`, a sequence...) throw `InvalidRecordDeclaration`.
+- **What it fills from an input is chosen by whoever sends it.** A standard `create` or `register` that leaves a derived key out with `omit` still takes it from the key it follows. So a key that a token or a proven email is read from is refused there, as if the input took it ([`register`](auth.md)). A function counts as reading the whole input. Set the key with `values`, or with `computed` in `create`: a key the use case sets is never derived, even when `before` gives it back absent. A record of another class that the constructor of the entity builds still derives its own keys.
+- **A sensitive value stays masked.** Copying a sensitive key, or an object that holds one, into a key that is not `sensitive` throws `InvalidRecordDeclaration`: list the derived key in `sensitive` too. What a function reads is not checked, so mind what it returns.
+
+A copy is data, so it can be written in an [`afora.json`](afora-json.md#derived-keys) and `app.describe()` shows it. A function is code: `describe()` shows it as `{ kind: "opaque" }`, and extracting a spec from the application says that the record is not portable.
 
 ## The blueprint of toJSON
 
@@ -108,7 +151,7 @@ const wire = JSON.parse(
 AccountJson.safeParse(wire).issues; // undefined
 ```
 
-- **Each key keeps its field**, except what `toJSON` masks: a key of `options.sensitive` and a property declared `sensitive` (`Password`) become their mask, text for a property and any value for an object or a list. A nested record or entity is the blueprint of its own `toJSON`, at any depth of blueprints, lists, `optionalOf` and variants.
+- **Each key keeps its field**, except what `toJSON` masks: a key of `options.sensitive` and a property declared `sensitive` (`Password`) become their mask: text for a property that holds one scalar (`email`, an enum, a number), and any value for the rest (an object, a list, a `json`), whose mask keeps its shape. A nested record or entity is the blueprint of its own `toJSON`, at any depth of blueprints, lists, `optionalOf` and variants.
 - **Its value is plain**: a frozen object, never an instance, typed as `toJSON()` is (`RecordJsonBlueprint`), so a client parses a response with it.
 - **The masks are `sensitive`**: a use case whose response holds the blueprint and that returns the record itself, rather than its `toJSON()`, is still sent masked by every output.
 - **One class, one blueprint**: `recordJsonOf(Account)` gives the same object each time. It throws `InvalidRecordJson` for what is not a class made by `recordOf` or `entityOf`.
@@ -181,6 +224,9 @@ class Article extends entityOf(
 | `taggable`        | `tags?` (strings)                        | `tag(...tags)`, `untag(...tags)`, `hasTag(tag)`  |
 | `ownable`         | `ownerId` (an `OwnerId`)                 | `isOwnedBy(id)`, `transferTo(id)`                |
 | `authenticatable` | `email` (unique), `password` (sensitive) | `change.password(hash)`, `verifyPassword(plain)` |
+| `teamMember`      | `teamId`, `memberId`, `role`, `membership` (unique, derived) | `assignRole(role)`; experimental, see [Teams](teams.md) |
+| `teamInvitation`  | `teamId`, `email`, `role`, `invitedBy`, `expiresAt`, `digest?` (sensitive), `invitation` (unique, derived) | `seal(digest)`; experimental, see [Teams](teams.md#inviting) |
+| `apiKey` (experimental) | `digest` (sensitive), `prefix`, `scopes`, `createdBy`, `expiresAt?`, `revokedAt?` | `revoke(at?)`, `isRevoked` |
 
 Your own catalog is `recordPluginCatalogOf(Slugged, ...StdRecordPlugins.list)`, given to `recordBuilderOf(catalog)` or to `entityBuilderOf({ ..., plugins: [catalog] })`. A later catalog replaces a plugin of an earlier one that has the same name.
 

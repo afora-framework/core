@@ -1,5 +1,5 @@
-import { recordBuilderOf } from "../core/record/record";
-import { StdRecordPlugins } from "./record-plugins";
+import { type RecordBuilder, recordBuilderOf } from "../core/record/record";
+import { type StdPlugins, StdRecordPlugins } from "./record-plugins";
 
 /**
  * A record of `blueprint`, e.g. `class User extends recordOf(UserBlueprint) {}`,
@@ -25,4 +25,5 @@ import { StdRecordPlugins } from "./record-plugins";
  * JSON.stringify(account); // the token is masked
  * ```
  */
-export const recordOf = recordBuilderOf(StdRecordPlugins);
+export const recordOf: RecordBuilder<StdPlugins> =
+	recordBuilderOf(StdRecordPlugins);

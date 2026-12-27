@@ -36,7 +36,7 @@ export interface ElysiaHooks {
 	 */
 	readonly authenticator?: Authenticator;
 	/**
-	 * Repositories by name, for `auth.check` to read the one it names;
+	 * Repositories by name, for `auth.check` and `auth.apiKey` to read the one each names;
 	 * they come before the repositories of the application that serves the
 	 * output (an output served outside an application needs them).
 	 */
@@ -185,7 +185,7 @@ function elysiaPath(path: string): string {
  * The routes carry no Elysia schema: the blueprint of each use case
  * validates, once, and the body reaches the table as the text that was
  * sent. `hooks` (the second argument) holds what is not JSON:
- * `authenticator`, `repositories` (for `auth.check`), `middlewares` (Elysia plugins) and an `app` to add the
+ * `authenticator`, `repositories` (for `auth.check` and `auth.apiKey`), `middlewares` (Elysia plugins) and an `app` to add the
  * routes to.
  */
 export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({

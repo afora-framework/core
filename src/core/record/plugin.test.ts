@@ -382,3 +382,22 @@ describe("serialization", () => {
 		).toBeInstanceOf(InvalidRecordPlugin);
 	});
 });
+
+test("the written type of the standard plugins names those of the catalog", () => {
+	// `StdPlugins` is written by hand, so that a plugin costs the type check of
+	// an entity only when the entity uses it: a new one goes in both.
+	const written: Readonly<Record<keyof typeof StdRecordPlugins.plugins, true>> =
+		{
+			publishable: true,
+			archivable: true,
+			taggable: true,
+			ownable: true,
+			authenticatable: true,
+			session: true,
+			emailLink: true,
+			teamMember: true,
+			teamInvitation: true,
+			apiKey: true,
+		};
+	expect(Object.keys(StdRecordPlugins.plugins)).toEqual(Object.keys(written));
+});

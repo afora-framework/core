@@ -1,5 +1,31 @@
 # Changelog
 
+## 27.2.0-beta.4 — 2026-12-22
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- A call that writes and is cancelled while it waits writes nothing. A type check and a probe do not hold the line, a `dryRun` takes no turn, and a command that times out ends then.
+- `mcpTools` refuses `auth.team`: give the `tenants` of the caller in an `authenticator` (#643).
+- `afora_project` gives the `teams` of an application, the `guarantees` of a change tell who owns a team, what manages it and what each role cannot do, and `afora_docs` has the cards `team-members` and `team-invitations` (#643).
+- `mcpTools` refuses `auth.apiKey`, as it does `auth.check`: give the authenticator of `apiKeysOf` in the hooks. `auth.jwt` stays required in its `auth` (#642).
+- `guarantees` tells a check of a key together with the earlier step that set it, so adding such a step before a check is told. The rows a use case holds are read from its steps only, not from a value written as one.
+- `guarantees` tells an entity that a use case, an operation, a team, a job, a subscription or the `relations` of a repository reached only by a `scope` and now reaches by another or by none, a call of a use case that reads its caller, and an operation that runs one that asks less of its caller (SEC-101).
+- `guarantees` tells a check apart after a stored `build`, or a use case that is called, sets its key, and so a condition of a `find` or a `patch` on a key set before (SEC-102).
+- `guarantees` tells a 409 that a `try` takes away, and a check in a use case called inside one that goes on (SEC-103).
+- `guarantees` counts the rows a use case holds, so removing one of two equal `lock` finds is told.
+- `guarantees` tells what a `patch` step takes of the caller and the errors it catches, and `afora_catalog` lists the action (#608).
+- The `guarantees` of a change have the keys that a `create` or a `register` keeps from its caller, so one that a new `derive` fills from the input is told as lost (SEC-82).
+- `afora_project` gives what an entity derives in `derive`, and says when the application and `afora.json` differ on it. The input schema of a tool does not require a derived key (#416).
+- `afora_project` and `afora_spec_validate` give the note `owner_not_declared`, for an operation that may lack an owner. The receipt gives it too, unless it already says that the operation has no `owner` beside others that do (#271).
+- The `guarantees` of a change to a spec have the rows a use case holds (`"lock": true` of a `find` step), so removing one is told as lost (#606).
+- The `guarantees` of a change have the `attempts` of `login` and `emailLinkStart`: taking them out, a larger `max` or a shorter `window` is a loss (#272). So do the `limits` of a use case (#276).
+- The `guarantees` have how long an API key may live (`maxLife` of `apiKeyCreate`): a longer one, or none, is a loss. `afora_project` says whether an output reads tokens, API keys or either (#642).
+- The operations of `afora_project` have their `limits` (#276).
+- A tool refused by a limit answers a problem of status 429, with `code` and `retryAfter` (#272).
+- `view` is a kind of declaration of `afora_spec_upsert`, `afora_spec_remove` and `afora_schema`, and `afora_project` lists the `views` with their keys (#354).
+- `guarantees` tells the condition an `include` takes from the caller (#355).
+- The tools that validate give the issues of the types of the steps, such as `type_mismatch`, with what is taken in the message, and the `guarantees` of a change have the `returns` of a `run` (#295).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

@@ -18,7 +18,7 @@ const MAX_DAYS = 36_500;
 
 const KEYS = ["provider", "retention"];
 
-/** The standard use cases that answer tokens, or take a password or a token. */
+/** The standard use cases that answer tokens or a key, or take a password or a token. */
 const CREDENTIALS: ReadonlySet<unknown> = new Set([
 	"register",
 	"login",
@@ -28,6 +28,9 @@ const CREDENTIALS: ReadonlySet<unknown> = new Set([
 	"emailLinkStart",
 	"emailLinkSend",
 	"emailLinkFinish",
+	"apiKeyCreate",
+	"teamInviteSend",
+	"teamJoin",
 ]);
 
 /** The labels of the extended specs that declare `idempotency`, at any depth, each once. */
@@ -236,6 +239,8 @@ export function checkIdempotent(
 	scope: Scope,
 	stored: readonly (Readonly<Record<string, Field>> | undefined)[],
 	issues: SpecIssue[],
+	/** The first sensitive key of an input the spec does not tell. */
+	secret?: string,
 ): void {
 	const { idempotent, route, generic } = spec;
 	if (idempotent === undefined) return;
@@ -266,12 +271,15 @@ export function checkIdempotent(
 			);
 		}
 	}
-	const sensitive = stored
-		.flatMap((fields) => Object.entries(fields ?? {}))
-		.find(([, field]) => flagOf(field, "sensitive", scope));
+	const sensitive = CREDENTIALS.has(generic)
+		? undefined
+		: (secret ??
+			stored
+				.flatMap((fields) => Object.entries(fields ?? {}))
+				.find(([, field]) => flagOf(field, "sensitive", scope))?.[0]);
 	if (sensitive !== undefined) {
 		invalid(
-			`A digest of the input and the context is stored, and "${sensitive[0]}" is sensitive.`,
+			`A digest of the input and the context is stored, and "${sensitive}" is sensitive.`,
 		);
 	}
 }

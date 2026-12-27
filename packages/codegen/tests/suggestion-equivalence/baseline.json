@@ -55,7 +55,7 @@
 		{
 			"code": "unknown_key",
 			"path": ["entities", "User", "uniqe"],
-			"message": "\"uniqe\" is not valid here. Valid keys: fields, sensitive, unique, change, plugins, events, id, versioned, expires, schemaVersion, upgrade, previousNames, implementation."
+			"message": "\"uniqe\" is not valid here. Valid keys: fields, sensitive, unique, change, derive, plugins, events, id, versioned, expires, schemaVersion, upgrade, previousNames, implementation."
 		}
 	],
 	"unique: a field misspelled": [
@@ -102,14 +102,14 @@
 		{
 			"code": "unknown_action",
 			"path": ["repositories", "Users", "actions", 1],
-			"message": "\"craete\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+			"message": "\"craete\" is not an action. Use create, update, delete, restore, increment, patch, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
 		}
 	],
 	"actions: findBy of a key that is not unique": [
 		{
 			"code": "unknown_action",
 			"path": ["repositories", "Users", "actions", 0],
-			"message": "\"fndByName\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+			"message": "\"fndByName\" is not an action. Use create, update, delete, restore, increment, patch, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
 		},
 		{
 			"code": "action_unknown_key",
@@ -133,12 +133,12 @@
 		{
 			"code": "unknown_action",
 			"path": ["repositories", "Users", "actions", 0],
-			"message": "\"findBy\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+			"message": "\"findBy\" is not an action. Use create, update, delete, restore, increment, patch, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
 		},
 		{
 			"code": "unknown_action",
 			"path": ["repositories", "Users", "actions", 1],
-			"message": "\"findManyBy\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+			"message": "\"findManyBy\" is not an action. Use create, update, delete, restore, increment, patch, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
 		}
 	],
 	"errors: an exception misspelled": [
@@ -181,11 +181,19 @@
 		{
 			"code": "unknown_step",
 			"path": ["useCases", "Get", "implementation", "steps", 0],
-			"message": "Unknown step; expected one of find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each, return."
+			"message": "Unknown step; expected one of find, ensure, build, change, invoke, create, update, delete, restore, increment, patch, call, service, enqueue, run, cases, each, try, return."
 		},
 		{
 			"code": "unbound_reference",
-			"path": ["useCases", "Get", "implementation", "steps", 1, "return"],
+			"path": [
+				"useCases",
+				"Get",
+				"implementation",
+				"steps",
+				1,
+				"return",
+				"user"
+			],
 			"message": "\"$user\" uses \"user\", which no earlier step binds."
 		}
 	],
@@ -213,21 +221,37 @@
 	"$reference: a binding misspelled": [
 		{
 			"code": "unbound_reference",
-			"path": ["useCases", "Get", "implementation", "steps", 1, "return"],
+			"path": [
+				"useCases",
+				"Get",
+				"implementation",
+				"steps",
+				1,
+				"return",
+				"user"
+			],
 			"message": "\"$usr\" uses \"usr\", which no earlier step binds."
 		}
 	],
 	"$reference: input misspelled": [
 		{
 			"code": "unbound_reference",
-			"path": ["useCases", "Get", "implementation", "steps", 0, "args"],
+			"path": ["useCases", "Get", "implementation", "steps", 0, "args", 0],
 			"message": "\"$inptu.id\" uses \"inptu\", which no earlier step binds."
 		}
 	],
 	"$reference: an environment misspelled": [
 		{
 			"code": "unknown_dependency",
-			"path": ["useCases", "Get", "implementation", "steps", 1, "return"],
+			"path": [
+				"useCases",
+				"Get",
+				"implementation",
+				"steps",
+				1,
+				"return",
+				"url"
+			],
 			"message": "\"$env.mial.URL\" must name an environment dependency."
 		}
 	],

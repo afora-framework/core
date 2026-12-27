@@ -2,6 +2,7 @@ import type { TSchema } from "typebox";
 import { rawTypeOf, schemaOf } from "../schema/schema";
 import { Demo } from "../symbols/demo";
 import type { AbstractDefineProperty } from "./define-property";
+import { demoValueOf } from "./demo-value";
 import { recordPropertyLineage } from "./lineage";
 import type { AnyPropertyConstructor } from "./types/property-collection.type";
 import type { PropertyOptions } from "./types/property-options.interface";
@@ -56,6 +57,30 @@ export function derivePropertyOf(
 
 	Object.defineProperty(Derived, "name", { value: Property.name });
 	return Derived as unknown as AnyPropertyConstructor;
+}
+
+/** The options that can reject a demo value. */
+const CONSTRAINT_KEYS = [
+	"min",
+	"max",
+	"exclusiveMin",
+	"exclusiveMax",
+	"multipleOf",
+	"pattern",
+] as const;
+
+/**
+ * `base` with the members of `overrides`. A getter is copied as a getter, so
+ * that the demo value of a refined property stays unresolved until asked for.
+ */
+export function retypePropertyOf<SchemaType extends TSchema>(
+	base: IPropertyType<TSchema>,
+	overrides: Partial<IPropertyType<SchemaType>>,
+): IPropertyType<SchemaType> {
+	return Object.defineProperties({}, {
+		...Object.getOwnPropertyDescriptors(base),
+		...Object.getOwnPropertyDescriptors(overrides),
+	} as PropertyDescriptorMap) as IPropertyType<SchemaType>;
 }
 
 /** A copy of `schema`, its hidden TypeBox keys (`~kind`, `~optional`) included. */
@@ -117,7 +142,9 @@ function refinedSchemaOf(
  * A subclass of `Property` narrowed and documented by `options`: its metadata
  * (`description`, `examples`, ...) goes to the schema, and its constraints
  * (`min`, `max`, `pattern`, ...) are checked along with the property's own.
- * The demo value is `options.default`, or the first of `options.examples`.
+ * The demo value is `options.default`, or the first of `options.examples` it
+ * accepts, or that of `Property`, brought within the new bounds when they
+ * reject it.
  */
 export function refinePropertyOf<Property extends AnyPropertyConstructor>(
 	Property: Property,
@@ -129,17 +156,42 @@ export function refinePropertyOf<Property extends AnyPropertyConstructor>(
 	const SchemaConstructor = schemaOf(base.name, schema);
 	const examples = settings.examples as readonly unknown[] | undefined;
 
-	const type: IPropertyType<TSchema> = {
-		...base,
-		[Demo]: settings.default ?? examples?.[0] ?? base[Demo],
+	const type = retypePropertyOf<TSchema>(base, {
 		schema: new SchemaConstructor(),
-		...(settings.fill !== undefined && { fill: settings.fill }),
+		...(settings.default !== undefined && { [Demo]: settings.default }),
+		...(settings.fill !== undefined && {
+			fill: settings.fill as IPropertyType<TSchema>["fill"],
+		}),
 		...(typeof settings.renamedFrom === "string" && {
 			renamedFrom: settings.renamedFrom,
 		}),
-	};
+	});
 
 	const Refined = derivePropertyOf(Property, type) as Property;
+	if (
+		settings.default === undefined &&
+		(examples !== undefined ||
+			CONSTRAINT_KEYS.some((key) => settings[key] !== undefined))
+	) {
+		// Resolved when first read: checking a value compiles the schema, which
+		// `with`, called as modules load, does not pay for.
+		let resolved: { readonly value: unknown } | undefined;
+		Object.defineProperty(type, Demo, {
+			enumerable: true,
+			configurable: true,
+			get: () => {
+				resolved ??= {
+					value: demoValueOf(
+						schema,
+						base[Demo],
+						examples,
+						(value) => Refined.safeParse(value).issues === undefined,
+					),
+				};
+				return resolved.value;
+			},
+		});
+	}
 	recordPropertyLineage(Refined, {
 		kind: "refined",
 		base: Property,

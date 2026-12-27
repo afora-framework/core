@@ -50,13 +50,15 @@ export const Unauthenticated = exceptionOf({
  * scope the `access` of the operation asks for (`details.reason` is
  * `"scope"`, with the missing `scopes`), the call names no tenant to hold it
  * in, or a use case it runs would work in another one than the one checked
- * (`"tenant"`), or is not the owner (`"owner"`). A 403.
+ * (`"tenant"`), or is not the owner (`"owner"`), or
+ * nothing says whose count a `limits` of the operation is (`"limit"`), or is
+ * an API key that asks for another one (`"apiKey"`). A 403.
  */
 export const Forbidden = exceptionOf({
 	layer: ExceptionLayers.Output,
 	name: "Forbidden",
 	message: (_details: {
-		readonly reason: "scope" | "owner" | "tenant";
+		readonly reason: "scope" | "owner" | "tenant" | "limit" | "apiKey";
 		readonly scopes?: readonly string[];
 	}) => "The caller may not do this.",
 });

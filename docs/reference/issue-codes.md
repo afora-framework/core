@@ -19,6 +19,7 @@
 | `required`       | A field that is not optional got `undefined`, or is missing.                              | `is required`                                  |
 | `invalid_type`   | Not an object where a blueprint expects one, or not an array where a list expects one.    | `must be an object`, `must be an array`        |
 | `invalid_value`  | A property rejected the value: its type, its schema or one of its handlers.               | `must match format "email"`, `must be integer` |
+| `private_host`   | A URL whose host is not public, where `Url.with({ hosts: "public" })` asks for one.       | `must have a public host`                      |
 | `undeclared_key` | A key the blueprint does not declare, at any depth. The value is rejected, never trimmed. | `is not declared`                              |
 | `too_few_items`  | A list with fewer items than its `minItems`.                                              | `must have at least 1 items`                   |
 | `too_many_items` | A list with more items than its `maxItems`.                                               | `must have at most 2 items`                    |

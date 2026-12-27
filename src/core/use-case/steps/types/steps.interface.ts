@@ -1,9 +1,15 @@
-import type { FieldsDescription } from "../../../application/types/application.interface";
+import type {
+	FieldDescription,
+	FieldsDescription,
+} from "../../../application/types/application.interface";
 import type {
 	AnyBlueprint,
 	AnyRecordClass,
+	BlueprintField,
 } from "../../../blueprint/types/blueprint.interface";
 import type { AnyRepository } from "../../../repository/types/repository.interface";
+import type { AnyView } from "../../../view/types/view.interface";
+import type { AnyService, ServiceDeclaration } from "../../service";
 import type {
 	AnyExceptionClass,
 	AnyUseCaseClass,
@@ -11,12 +17,13 @@ import type {
 } from "../../use-case";
 import type { StepExpression } from "./expression.interface";
 
-/** A reference to a value: `$input.email`, `$context.userId`, `$env.mail`, `$saved.tags.0`. */
+/** A reference to a value: `$input.email`, `$context.userId`, `$env.mail`, `$now`, `$saved.tags.0`. */
 export type StepReference = `$${string}`;
 
 /**
  * A value of a step: a reference, a JSON literal (`{ literal: x }` for a
- * string that starts with `$`) or a mapping of values. Checked at execution.
+ * string that starts with `$`), a mapping of values, or one computed from
+ * others (`{ expr: <expression> }`, experimental). Checked at execution.
  */
 export type StepValue =
 	| StepReference
@@ -25,10 +32,22 @@ export type StepValue =
 	| boolean
 	| null
 	| readonly StepValue[]
+	| { readonly expr: StepExpression }
 	| { readonly [key: string]: StepValue };
 
 /**
- * The arguments of a `find`, `invoke` or `run`: a list of values, or one
+ * The value of a `return`: a value, or, in its place or in one of its fields,
+ * a view of the value `of` references, or of each item of a list
+ * (`{ view: PostView, of: "$post" }`, experimental).
+ */
+export type StepReturnValue =
+	| StepValue
+	| { readonly view: AnyView; readonly of: StepReference }
+	| readonly StepReturnValue[]
+	| { readonly [key: string]: StepReturnValue };
+
+/**
+ * The arguments of a `find`, `invoke`, `service` or `run`: a list of values, or one
  * reference to a list, which is spread (`args: "$input.tags"`).
  */
 export type StepArgs = readonly StepValue[] | StepReference;
@@ -64,6 +83,43 @@ type ActionsOf<Repository> = Repository extends {
 export type StepFindTarget<Dependencies> = {
 	[Key in RepositoryKeys<Dependencies>]: `${Key}.${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}`;
 }[RepositoryKeys<Dependencies>];
+
+/** The names of the methods of a service; any name when the type of its value is not known. */
+type MethodsOf<Value> = unknown extends Value
+	? string
+	: {
+			[Key in keyof Value & string]: Value[Key] extends (
+				...args: never[]
+			) => unknown
+				? Key
+				: never;
+		}[keyof Value & string];
+
+/** `"search.index"`: a service dependency and one of its methods. */
+type StepServiceTarget<Dependencies> = {
+	[Key in keyof Dependencies & string]: Dependencies[Key] extends AnyService
+		? Dependencies[Key] extends ServiceDeclaration<infer Value>
+			? `${Key}.${MethodsOf<Value>}`
+			: never
+		: never;
+}[keyof Dependencies & string];
+
+/**
+ * An include of a `find` step: the children of each entity it gives, or, with
+ * `count`, their number.
+ *
+ * @experimental
+ */
+export interface StepInclude {
+	/** Only the children that match. */
+	readonly where?: StepValue;
+	readonly orderBy?: StepValue;
+	/** At most this many children of each entity. */
+	readonly limit?: StepValue;
+	readonly count?: true;
+	/** The key of the children that holds the id, when their `parents` name the repository read by more than one. */
+	readonly by?: string;
+}
 
 /** The repository dependencies that have the action `Action`. */
 export type StepRepositoryWith<Dependencies, Action extends string> = {
@@ -101,6 +157,15 @@ export type StepEnsureKind =
 	| StepCompareKind;
 
 /**
+ * The value a `change` step reads as none, which clears an optional key: a
+ * `null`, or with `empty` (what a form sends for a field left blank) an empty
+ * text too. A required key refuses it, as any value it does not take.
+ *
+ * @experimental
+ */
+export type StepClear = "null" | "empty";
+
+/**
  * What the errors of a step become, by the name of the exception: each a
  * class made by `exceptionOf`, listed in `errors`, whose message needs no
  * `details`. The original is its `cause`.
@@ -123,6 +188,25 @@ export interface StepRetry {
 }
 
 /**
+ * One entry of the `catch` of a `try`: the steps that follow an error it is
+ * for. The first entry whose `on` and `when` match runs, and an entry with
+ * neither is for every error.
+ *
+ * @experimental
+ */
+export interface StepHandler<
+	Dependencies extends UseCaseCollection = UseCaseCollection,
+> {
+	/** The names of the errors it is for, as `catch` and `retry.when` know them. */
+	readonly on?: readonly string[];
+	/** Read in the scope around the `try`: what its list bound is not there. */
+	readonly when?: StepExpression;
+	/** Binds `{ name }`, the name of the error, in `steps` only. */
+	readonly as?: string;
+	readonly steps: readonly UseCaseStep<Dependencies>[];
+}
+
+/**
  * One step of `useCaseOf({ steps })`: plain data, the same in TypeScript and
  * in JSON but for the classes of `build` and `ensure.error` and the function
  * of `run`. TypeScript checks the names of dependencies and actions; the
@@ -137,6 +221,12 @@ export type UseCaseStep<
 			/** `"<repository>.<read action>"`. */
 			readonly find: StepFindTarget<Dependencies>;
 			readonly args?: StepArgs;
+			/** What to load with each entity, by the repository dependency that holds it: `as` is then `{ entity, <include> }`. Experimental. */
+			readonly include?: {
+				readonly [Key in RepositoryKeys<Dependencies>]?: StepInclude;
+			};
+			/** Holds the row until the transaction of the call ends; only for `findBy<Key>`. */
+			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatch;
 			readonly retry?: StepRetry;
@@ -181,6 +271,24 @@ export type UseCaseStep<
 			readonly value: StepValue;
 			/** Skips the step when `value` resolves to `undefined`: a partial update. */
 			readonly ifPresent?: boolean;
+			/** The value that clears an optional key. Experimental. */
+			readonly clear?: StepClear;
+			/** Trims a text before it is read. Experimental. */
+			readonly trim?: boolean;
+			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** A reference to a record or entity. */
+			readonly change: StepReference;
+			/** An object, or a reference to one, with a value for some of `keys`; the others stay as they are. Experimental. */
+			readonly from: StepValue;
+			/** The change keys taken from `from`. */
+			readonly keys: readonly string[];
+			/** The value that clears an optional key. */
+			readonly clear?: StepClear;
+			/** Trims each text before it is read. */
+			readonly trim?: boolean;
 			readonly as?: string;
 			readonly when?: StepExpression;
 	  }
@@ -226,8 +334,45 @@ export type UseCaseStep<
 			readonly when?: StepExpression;
 	  }
 	| {
+			/** Adds to number keys of a stored entity in one atomic write. Experimental. */
+			readonly increment: StepRepositoryWith<Dependencies, "increment">;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValue;
+			/** What to add to each key: a number, or a reference to one. */
+			readonly by: { readonly [key: string]: StepValue };
+			/** The entity to create when the id holds none; without it, that is `RepositoryEntityNotFound`. */
+			readonly create?: StepValue;
+			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Stores keys of an entity in one atomic write that does not read it first. Experimental. */
+			readonly patch: StepRepositoryWith<Dependencies, "patch">;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValue;
+			/** The value of each change key it stores: an absent one is left as it is, and `null` clears an optional key. */
+			readonly set: { readonly [key: string]: StepValue };
+			/** What the stored entity must hold, as in `findMany`, and `null` for a key with no value; when it does not match, nothing is written and `as` is `undefined`. */
+			readonly where?: { readonly [key: string]: StepValue };
+			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
 			readonly call: UseCaseKeys<Dependencies>;
 			readonly input: StepValue;
+			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** `"<service>.<method>"`. Experimental. */
+			readonly service: StepServiceTarget<Dependencies>;
+			readonly args?: StepArgs;
 			readonly as?: string;
 			readonly catch?: StepCatch;
 			readonly retry?: StepRetry;
@@ -257,12 +402,17 @@ export type UseCaseStep<
 			 * at its position; `fn` gets the values as the keys handled them.
 			 */
 			readonly params?: AnyBlueprint;
+			/**
+			 * The field the result is, as in a blueprint: a property, a blueprint,
+			 * a record or a list. `as` gets the value as it handled it.
+			 */
+			readonly returns?: BlueprintField;
 			readonly as?: string;
 			readonly catch?: StepCatch;
 			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
-	| { readonly return: StepValue; readonly when?: StepExpression }
+	| { readonly return: StepReturnValue; readonly when?: StepExpression }
 	| {
 			/** A reference to the list whose items `steps` run for, in order, one at a time. Experimental. */
 			readonly each: StepReference;
@@ -274,6 +424,13 @@ export type UseCaseStep<
 			/** The most items: with more, the step throws before it runs any. */
 			readonly limit?: number;
 			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Steps that may fail. In a transaction, what they did is undone when they do. Experimental. */
+			readonly try: readonly UseCaseStep<Dependencies>[];
+			/** What follows a failure: the first entry that is for the error. */
+			readonly catch: readonly StepHandler<Dependencies>[];
 			readonly when?: StepExpression;
 	  }
 	| {
@@ -301,15 +458,20 @@ export type UseCaseStep<
 export type StepErrorDescription = string | { readonly core: string };
 
 /** The `catch` of a step as `describe()` gives it: the exceptions by name. */
-type StepCatchDescription = Readonly<
-	Record<string, StepErrorDescription>
->;
+type StepCatchDescription = Readonly<Record<string, StepErrorDescription>>;
+
+/** A `StepHandler` as `describe()` gives it. */
+type StepHandlerDescription = Omit<StepHandler, "steps"> & {
+	readonly steps: readonly UseCaseStepDescription[];
+};
 
 /** A `UseCaseStep` as `describe()` gives it: classes by name, functions as `opaque`. */
 export type UseCaseStepDescription =
 	| {
 			readonly find: string;
 			readonly args?: StepArgs;
+			readonly include?: Readonly<Record<string, StepInclude>>;
+			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;
 			readonly retry?: StepRetry;
@@ -342,6 +504,17 @@ export type UseCaseStepDescription =
 			readonly key: string;
 			readonly value: StepValue;
 			readonly ifPresent?: boolean;
+			readonly clear?: StepClear;
+			readonly trim?: boolean;
+			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
+	| {
+			readonly change: string;
+			readonly from: StepValue;
+			readonly keys: readonly string[];
+			readonly clear?: StepClear;
+			readonly trim?: boolean;
 			readonly as?: string;
 			readonly when?: StepExpression;
 	  }
@@ -385,8 +558,40 @@ export type UseCaseStepDescription =
 			readonly when?: StepExpression;
 	  }
 	| {
+			readonly increment: string;
+			readonly id: StepValue;
+			readonly by: { readonly [key: string]: StepValue };
+			readonly create?: StepValue;
+			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Stores keys of an entity in one atomic write that does not read it first. Experimental. */
+			readonly patch: string;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValue;
+			/** The value of each change key it stores: an absent one is left as it is, and `null` clears an optional key. */
+			readonly set: { readonly [key: string]: StepValue };
+			/** What the stored entity must hold, as in `findMany`, and `null` for a key with no value; when it does not match, nothing is written and `as` is `undefined`. */
+			readonly where?: { readonly [key: string]: StepValue };
+			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
 			readonly call: string;
 			readonly input: StepValue;
+			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			readonly service: string;
+			readonly args?: StepArgs;
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;
 			readonly retry?: StepRetry;
@@ -406,6 +611,7 @@ export type UseCaseStepDescription =
 			readonly fn: { readonly kind: "opaque" };
 			readonly args?: StepArgs;
 			readonly params?: FieldsDescription;
+			readonly returns?: FieldDescription;
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;
 			readonly retry?: StepRetry;
@@ -423,6 +629,13 @@ export type UseCaseStepDescription =
 			/** The most items: with more, the step throws before it runs any. */
 			readonly limit?: number;
 			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Steps that may fail. In a transaction, what they did is undone when they do. Experimental. */
+			readonly try: readonly UseCaseStepDescription[];
+			/** What follows a failure: the first entry that is for the error. */
+			readonly catch: readonly StepHandlerDescription[];
 			readonly when?: StepExpression;
 	  }
 	| {

@@ -374,6 +374,37 @@ describe.each(RUNNERS)("one trace per request, on %s", (_, runner) => {
 		]);
 	});
 
+	test("a change of several keys is named by its keys (#357)", async () => {
+		const tracer = memoryTracer();
+		class Draft extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string, note: ctx.string })),
+			{ change: ["title", "note"] },
+		) {}
+		const app = served(
+			useCaseOf({
+				...settings,
+				dependencies: {},
+				steps: [
+					{ build: Draft, values: { title: "a", note: "b" }, as: "draft" },
+					{ change: "$draft", from: "$input", keys: ["title"] },
+					{
+						change: "$draft",
+						from: { title: "c", note: "d" },
+						keys: ["title", "note"],
+					},
+					{ return: { count: 0 } },
+				],
+			} as never) as never,
+			tracer,
+			{ entities: { Draft } },
+		);
+		expect((await app.post(body)).status).toBe(200);
+		expect(treeOf(tracer.spans).slice(4, 6)).toEqual([
+			"      step $draft.title (change) ok",
+			"      step $draft.title,note (change) ok",
+		]);
+	});
+
 	test("whether a change was skipped is known from the step, and its value is read once (#490)", async () => {
 		const tracer = memoryTracer();
 		let reads = 0;

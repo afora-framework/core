@@ -1,6 +1,6 @@
 import * as core from "@afora/core";
 import { catalog, genericUseCase } from "./catalog";
-import { listsOf, MAX_LISTS } from "./nested-steps";
+import { isStepOf, listsOf, MAX_LISTS } from "./nested-steps";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./retry-bounds";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -17,11 +17,22 @@ export const CALLING_STEPS: ReadonlySet<string> = new Set([
 	"update",
 	"delete",
 	"restore",
+	"increment",
+	"patch",
 	"call",
+	"service",
 	"run",
 ]);
 
-const WRITE_STEPS = ["create", "update", "delete", "restore", "enqueue"];
+const WRITE_STEPS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+	"patch",
+	"enqueue",
+];
 
 /** Whether the message of an exception of the core reads its details, which a `catch` does not give. */
 function readsDetails(name: string): boolean {
@@ -145,6 +156,10 @@ function alwaysReturns(steps: readonly unknown[]): boolean {
 	return steps.some((step) => {
 		if (!isObject(step) || step.when !== undefined) return false;
 		if (Object.hasOwn(step, "return")) return true;
+		if (Object.hasOwn(step, "try")) {
+			// An error that no entry is for ends the use case too.
+			return listsOf(step).every(([, list]) => alwaysReturns(list));
+		}
 		if (!Object.hasOwn(step, "cases")) return false;
 		const whole =
 			step.of === undefined
@@ -230,7 +245,7 @@ export function checkRetriesInTransactions(
 					if (typeof step.call === "string" && isObject(dependencies)) {
 						wrote = visitUseCase(dependencies[step.call], wrote);
 					}
-					wrote ||= WRITE_STEPS.some((kind) => Object.hasOwn(step, kind));
+					wrote ||= WRITE_STEPS.some((kind) => isStepOf(step, kind));
 				}
 				return wrote;
 			};
@@ -243,7 +258,7 @@ export function checkRetriesInTransactions(
 	}
 }
 
-/** The names of the exceptions the `catch` of a step maps to. */
+/** The names of the exceptions the `catch` of a step maps to; that of a `try` is a list, and maps to none. */
 export function caughtAs(step: Json): string[] {
 	return Object.values(isObject(step.catch) ? step.catch : {})
 		.map(errorNameOf)

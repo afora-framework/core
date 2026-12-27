@@ -76,6 +76,38 @@ export const tables = { User: userTable, Post: postTable };
 		expect(fileOf(files, "index.ts")).not.toContain("./schema");
 	});
 
+	test("an entity with a scoped repository and one without has one table, unique within the scope (#643)", () => {
+		const given = (names: readonly string[]) => {
+			const base = spec();
+			const all = {
+				All: { entity: "User", actions: ["create", "findMany"] },
+				OfTeam: {
+					entity: "User",
+					actions: ["findMany"],
+					scope: { key: "name", context: "team" },
+				},
+			};
+			return {
+				...base,
+				entities: { User: base.entities?.User },
+				repositories: Object.fromEntries(
+					names.map((name) => [name, all[name as keyof typeof all]]),
+				),
+			} as unknown as Spec;
+		};
+		for (const names of [
+			["All", "OfTeam"],
+			["OfTeam", "All"],
+		]) {
+			const input = given(names);
+			const providers = drizzle("sqlite");
+			expect(validateSpec(input, {}, { providers })).toEqual([]);
+			expect(fileOf(generate(input, {}, { providers }), "schema.ts")).toContain(
+				'drizzleTableOf(User, {\n\tdialect: "sqlite",\n\tscope: "name",\n});',
+			);
+		}
+	});
+
 	test("two dialects: schema.sqlite.ts and schema.pg.ts, and tables of your choice", () => {
 		const providers = drizzle(["sqlite", "postgres"]);
 		const issues = validateSpec(spec(), {}, { providers });

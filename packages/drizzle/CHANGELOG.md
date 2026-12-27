@@ -1,5 +1,23 @@
 # Changelog
 
+## 27.2.0-beta.4 — 2026-12-22
+
+- Postgres: a number out of the range of a `smallint`, `integer`, `bigint` or serial column, in a `where` or as the id of a read, an `update`, an `increment`, a `patch` or a `remove`, finds no row, and one in a cursor (`after`) has every row on one side. The query failed before.
+- A repository whose `scope` key is a JSON column (an `OwnerId`) finds the rows of its tenant, on Postgres and SQLite.
+- Synchronous SQLite: when a transaction ends, a nested one still open is rejected and rolled back, and the operations nobody waited for end first, as on the other drivers.
+- `capabilities.groups` is `true`: an `include` reads the children of many parents in one query on SQLite and Postgres, with a window function for a `limit` per parent (#355).
+- `patch`: `capabilities.patch` is `true`. One conditional `UPDATE ... RETURNING`, on SQLite and Postgres (#608).
+- A transaction takes its connection at its first query on asynchronous drivers, and one without a query sends no `BEGIN`. A nested one makes its savepoint at its own first query. `transactions: "eager"` begins before anything runs, as before. Synchronous SQLite does not change (#604).
+- An operation that the work of a transaction started and did not wait for now ends before the commit or the rollback. Once the connection of a transaction is lost, its next operations fail with the same error and send nothing (#604).
+- A nested transaction that is still open when the one around it ends is rejected with "The transaction has ended", and rolls back before the commit or the rollback of that one, on asynchronous drivers (#604).
+- `capabilities.locks` is `true` on Postgres, where a read with `lock: true` is `FOR UPDATE`, and on synchronous SQLite, where it is the plain read. It is `false` on asynchronous SQLite drivers and on those that run no transaction (`neon-http`, `xata-http`, `pg-proxy`, `durable-sqlite`, `prisma/pg`) (#606).
+- A deadlock on Postgres is thrown as `RepositoryDeadlock` of `@afora/core` (#606).
+- The backfill of `app.migrate` rewrites each row in a transaction that holds it (`FOR NO KEY UPDATE` on Postgres) and compares it with the row that was read, on Postgres and synchronous SQLite. On SQLite that transaction begins with `BEGIN IMMEDIATE`, so beside another process that writes the file it waits up to `busy_timeout`. An asynchronous SQLite driver, or one that runs no transaction, has no locks and rewrites as before: make the entity `versioned`, or stop the writes meanwhile ([what stays unseen](../../docs/schema-evolution.md#while-the-application-writes)).
+- `migrate`, `createTables` and the journal work on `sqlite-proxy`, whose rows are arrays: a table that exists is found with its columns and indexes, and a plan is applied once.
+- SQLite: a `numeric` column with `mode: "bigint"` is read with all its digits, and a read by id costs less.
+- A query over a table that lacks a column says to add it first, also in `app.migrate({ mode: "check" })`, which on SQLite could report rows as up to date before 27.2.0-beta.3.
+- An `increment` with `create` on an entity that expires works with a `casing`.
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 - Sequences (#353): `capabilities.sequences` is `true`, with consecutive numbers across connections, also when a transaction rolls back. The counters are in the table `afora_sequences`, which `drizzleSequencesTable(dialect)` gives and a database whose entities have a sequence needs; `migrations` creates it, and `drizzleCatalogOf` has codegen write it. See [Sequences](README.md#sequences).

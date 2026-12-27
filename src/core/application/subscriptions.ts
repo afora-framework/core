@@ -35,6 +35,7 @@ import { sensitiveKeysOf } from "../record/mask";
 import { isRepository } from "../repository/repository";
 import { findState, type RepositoryState } from "../repository/state";
 import { CallerSpanKey, CurrentDeliveryKey } from "../use-case/scope";
+import { isStepOf } from "../use-case/steps/kind";
 import { everyStep } from "../use-case/steps/nested";
 import {
 	followPath,
@@ -109,16 +110,24 @@ const READING_STEPS = [
 	"enqueue",
 	"cases",
 	"each",
+	"try",
 ];
 /** The actions of a repository that write: one with none of them raises no event. */
-const WRITING_ACTIONS = ["create", "update", "delete", "restore", "increment"];
+const WRITING_ACTIONS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+	"patch",
+];
 /** The steps that cannot stop a use case by a rule of its own. */
 const CERTAIN_STEPS = ["find", "build", "change", "create", "update", "return"];
 
-const isStepOf =
+const isOneOf =
 	(kinds: readonly string[]) =>
 	(step: object): boolean =>
-		kinds.some((kind) => Object.hasOwn(step, kind));
+		kinds.some((kind) => isStepOf(step, kind));
 
 /** `text` cut at its first dot, or `undefined` when a part is missing. */
 function partsOf(text: unknown): readonly [string, string] | undefined {
@@ -549,7 +558,7 @@ function certainEventsOf(
 	const steps = interpretedStepsOf(UseCase);
 	if (
 		steps === undefined ||
-		!steps.every(isStepOf(CERTAIN_STEPS)) ||
+		!steps.every(isOneOf(CERTAIN_STEPS)) ||
 		steps.some((step) => step.when !== undefined)
 	) {
 		return [];
@@ -557,7 +566,10 @@ function certainEventsOf(
 	const changed = new Set<unknown>();
 	return steps.flatMap((step) => {
 		if (Object.hasOwn(step, "change")) {
-			if (step.ifPresent !== true) changed.add(step.change);
+			// A change of several keys may find none of them.
+			if (step.ifPresent !== true && step.keys === undefined) {
+				changed.add(step.change);
+			}
 			return [];
 		}
 		const cycle = Object.hasOwn(step, "create")
@@ -739,7 +751,7 @@ function entitiesRaisedBy(command: AnyCommand): ReadonlySet<object> {
 		seen.add(UseCase);
 		const steps = interpretedStepsOf(UseCase);
 		const every = everyStep(steps ?? []).map(([, step]) => step);
-		const reads = steps !== undefined && every.every(isStepOf(READING_STEPS));
+		const reads = steps !== undefined && every.every(isOneOf(READING_STEPS));
 		for (const step of every) {
 			if (Object.hasOwn(step, "build")) found.add(step.build as object);
 		}

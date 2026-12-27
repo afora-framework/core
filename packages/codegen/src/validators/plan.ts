@@ -15,6 +15,8 @@ export interface Planned {
 export interface PlanContext {
 	readonly steps: FactorySteps;
 	readonly opaque: WeakMap<object, string>;
+	/** What each clearable field takes besides `null`. */
+	readonly clearable: WeakMap<object, unknown>;
 }
 
 type Path = readonly (string | number)[];
@@ -65,8 +67,16 @@ let known:
 			readonly safeParse: unknown;
 			readonly steps: ReadonlyMap<unknown, Step>;
 			readonly schema: unknown;
+			readonly publicHosts: unknown;
 	  }
 	| undefined;
+
+/** The `afterHandle` of a property that takes only public hosts, of this @afora/core. */
+function publicHostsStep(plain: Definition): unknown {
+	const Url = coreExports.Url as { with(options: object): object };
+	const step = definitionOf(Url.with({ hosts: "public" })).afterHandle;
+	return step === plain.afterHandle ? undefined : step;
+}
 
 /**
  * What the Std properties do before their schema, by the function that does
@@ -100,6 +110,7 @@ function knownSteps(): NonNullable<typeof known> {
 		safeParse: (coreExports.StringProperty as PropertyClass).safeParse,
 		steps,
 		schema: definitionOf(coreExports.SchemaProperty as object).preHandle,
+		publicHosts: publicHostsStep(plain),
 	};
 	return known;
 }
@@ -161,7 +172,9 @@ function propertyPlan(
 		}
 	}
 	let post: Step | undefined;
-	if (definition.afterHandle !== plain.afterHandle) {
+	const hosts = knownSteps().publicHosts;
+	const publicHosts = hosts !== undefined && definition.afterHandle === hosts;
+	if (!publicHosts && definition.afterHandle !== plain.afterHandle) {
 		post = factory?.post;
 		if (post === undefined) {
 			fail(
@@ -189,6 +202,7 @@ function propertyPlan(
 		...(shape ? { shape } : {}),
 		...(pre !== undefined ? { pre } : {}),
 		...(post !== undefined ? { post } : {}),
+		...(publicHosts ? { publicHosts } : {}),
 		...(union ? { union } : {}),
 	};
 	// The runtime's types, as each validator module imports them (aliased, so
@@ -611,6 +625,11 @@ export function plan(
 	path: Path,
 	context: PlanContext,
 ): Planned {
+	const cleared = context.clearable.get(field as object);
+	if (cleared !== undefined) {
+		const { node, type } = plan(cleared, path, context);
+		return { node: { ...node, clearable: true }, type: `null | ${type}` };
+	}
 	const planned = planOf(field, path, context);
 	// An optional field gives `undefined` for `undefined`, alone or as an item.
 	return planned.node.optional

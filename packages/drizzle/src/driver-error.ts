@@ -1,7 +1,10 @@
-import { Exception, ExceptionLayers } from "@afora/core";
+import { Exception, ExceptionLayers, RepositoryDeadlock } from "@afora/core";
 
 /** The name `@afora/core` gives an error that is not an exception once wrapped. */
 const UNEXPECTED_ERROR = "UnexpectedError";
+
+/** The SQLSTATE of a call the database ended to break a deadlock. */
+const DEADLOCK = "40P01";
 
 /** What a failed query of a driver keeps: the fields that name the schema, never data. */
 interface DriverFailure {
@@ -105,7 +108,7 @@ function codeOf(fields: Record<string, unknown>): string | undefined {
  * only the message of the database (with any value it quotes replaced), its
  * code and the fields naming the schema: never the SQL, the bound
  * parameters or the `detail` of Postgres, which can hold the values of the
- * row. Its cause is a copy with the same message and code and the stack
+ * row. A deadlock is a `RepositoryDeadlock`. Its cause is a copy with the same message and code and the stack
  * frames of the driver error, never the driver error. An exception, and an
  * error that is neither a query nor of a driver (no `code`, no `errno`),
  * pass as they are.
@@ -157,6 +160,12 @@ export function driverFailure(
 		.split("\n")
 		.filter((line) => /^\s+at /.test(line));
 	cause.stack = [`${cause.name}: ${reason}`, ...frames].join("\n");
+	if (code === DEADLOCK)
+		return new RepositoryDeadlock({
+			source,
+			details: { operation },
+			cause,
+		});
 	return new Exception<DriverFailure>({
 		layer: ExceptionLayers.Repository,
 		name: UNEXPECTED_ERROR,

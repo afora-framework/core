@@ -19,6 +19,12 @@ export declare const RecordUniqueKeys: unique symbol;
  */
 export declare const RecordSensitiveKeys: unique symbol;
 
+/**
+ * Where the type of the keys a record class derives (`options.derive`) is
+ * kept: those its input may leave out. Type only.
+ */
+export declare const RecordDerivedKeys: unique symbol;
+
 /** What `recordPluginOf` takes, after the record class. */
 export interface RecordPluginOptions {
 	/** A semantic version, e.g. `1.2.0`; `1.0.0` when left out. */
@@ -212,6 +218,16 @@ export type PluginSensitiveKey<Plugins extends readonly AnyRecordPlugin[]> =
 	Plugins[number] extends infer Plugin
 		? Plugin extends {
 				readonly record: { readonly [RecordSensitiveKeys]?: infer Key };
+			}
+			? Extract<Key, string>
+			: never
+		: never;
+
+/** The keys the record classes of the plugins derive (`options.derive`). */
+export type PluginDerivedKey<Plugins extends readonly AnyRecordPlugin[]> =
+	Plugins[number] extends infer Plugin
+		? Plugin extends {
+				readonly record: { readonly [RecordDerivedKeys]?: infer Key };
 			}
 			? Extract<Key, string>
 			: never

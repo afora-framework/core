@@ -18,11 +18,11 @@ hover L57:51 async function signUp({ plainPassword, ...data }: ‸SignUpData) {
   type SignUpData = {
       slug: string;
       email: string;
-      tags: string[];
       address: {
           street: string;
           zip: string;
       };
+      tags: string[];
       plainPassword: string;
   }
 hover L59:24 return users.save(new ‸User({ ...data, password: password.value }));
@@ -30,11 +30,11 @@ hover L59:24 return users.save(new ‸User({ ...data, password: password.value }
       slug: string;
       email: string;
       password: string;
-      tags: string[];
       address: {
           street: string;
           zip: string;
       };
+      tags: string[];
   }): User
 hover L67:17 user.change.‸password(value),
   (property) password: (value: string) => User
@@ -43,11 +43,11 @@ hover L72:7 const ‸json = new User({
       readonly slug: string;
       readonly email: string;
       readonly password: string;
-      readonly tags: string[];
       readonly address: {
           readonly street: string;
           readonly zip: string;
       };
+      readonly tags: string[];
   }
 diagnostics (0)"
 `;
@@ -382,7 +382,7 @@ diagnostics (3)
 
 exports[`source mode experience completions: records and repositories 1`] = `
 "signature L6:23 const user = new User(‸{ name: "a", email: "a@b.co", slug: "a" });
-  * User(value: EntityInput<StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>, StoredFields<{ name: CallableProperty<PropertyClass<TString, string>>; email: CallableProperty<...>; slug: CallableProperty<...>; }>>): User  [arg 0]
+  * User(value: EntityInput<StoredFields<{ id: typeof Id; createdAt: typeof CreatedAt; updatedAt: typeof UpdatedAt; deletedAt: typeof DeletedAt; }>, StoredFields<...>>): User  [arg 0]
 complete L7:6 user.‸;
   change (property)
   createdAt (property)
@@ -432,6 +432,7 @@ complete L10:55 const Users = repositoryOf({ entity: User, actions: ["‸"] });
   findPage (string)
   forEachPage (string)
   increment (string)
+  patch (string)
   restore (string)
   update (string)
 diagnostics (4)
@@ -578,8 +579,8 @@ exports[`package mode experience quick start 1`] = `
   }>>[]
 hover L57:51 async function signUp({ plainPassword, ...data }: ‸SignUpData) {
   type SignUpData = {
-      email: string;
       slug: string;
+      email: string;
       address: {
           street: string;
           zip: string;
@@ -589,9 +590,9 @@ hover L57:51 async function signUp({ plainPassword, ...data }: ‸SignUpData) {
   }
 hover L59:24 return users.save(new ‸User({ ...data, password: password.value }));
   constructor User(value: {
-      password: string;
-      email: string;
       slug: string;
+      email: string;
+      password: string;
       address: {
           street: string;
           zip: string;
@@ -602,9 +603,9 @@ hover L67:17 user.change.‸password(value),
   (property) password: (value: string) => User
 hover L72:7 const ‸json = new User({
   const json: {
-      readonly password: string;
-      readonly email: string;
       readonly slug: string;
+      readonly email: string;
+      readonly password: string;
       readonly address: {
           readonly street: string;
           readonly zip: string;
@@ -990,6 +991,7 @@ complete L10:55 const Users = repositoryOf({ entity: User, actions: ["‸"] });
   findPage (string)
   forEachPage (string)
   increment (string)
+  patch (string)
   restore (string)
   update (string)
 diagnostics (4)

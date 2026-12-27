@@ -15,7 +15,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   "blueprints":   { "Address": { "fields": { "street": "string", "zip": "string" } } },
   "records":      { "Money": { "fields": { "amount": "number", "currency": "string" } } },
   "entities":     { "User": { "fields": { "name": "text", "email": "email", "password": "password",
-                                          "age": "Age?", "address": "Address", "tags": "string[]" },
+                                          "age": "Age?", "address": "Address?", "tags": "string[]" },
                               "unique": ["email"], "change": ["name"] },
                     "Post": { "fields": { "title": "text", "status": "Status",
                                           "author": "User", "coauthors": "User[]" } } },
@@ -66,10 +66,10 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   which needs a provider that assigns ids (in memory, Drizzle; not DynamoDB).
 - `unique`, `sensitive`, `change` must name fields (or keys of its plugins); `change` cannot name an identity key.
   `password` is always sensitive and `slug` always unique; `id` is always unique.
-- `plugins`: Std record plugins (publishable, archivable, taggable, ownable (adds `ownerId`), authenticatable, session); their keys cannot be declared again.
+- `plugins`: Std record plugins (publishable, archivable, taggable, ownable (adds `ownerId`), authenticatable, session, emailLink, apiKey); their keys cannot be declared again.
 - Repository actions: `findById`; `findBy<Key>` only for unique keys (id, `unique`, slug fields, unique plugin keys such as
   `email` of authenticatable); `findManyBy<Key>` only for keys that are not unique; `create`, `update`, `delete`, `restore` (only with `"deletion": "soft"`),
-  `increment` (atomic `increment(id, { views: 1 }, { create? })`, for the number keys of the entity's `change`; not a step), `count`, and the
+  `increment` (atomic `increment(id, { views: 1 }, { create? })`, for the number keys of the entity's `change`), `patch` (atomic `patch(id, { status: "running" }, { where? })` of change keys, without reading; gives the entity, or undefined when none matched), `count`, and the
   queries `findMany`, `exists`, `findPage` (no key needed; `where`, `orderBy`, `limit`, `offset` at runtime) and
   `findCursor` (pages by position: `after` is the `next` of the page before, no `offset`), and `forEachPage`
   (walks every page with a function, stops with `until` and resumes from `next`; called from TypeScript, never a step).
@@ -116,7 +116,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
         { "find": "users.findByEmail", "args": ["$input.email"], "as": "existing" },
         { "ensure": "absent", "value": "$existing", "error": "UserAlreadyExists" },
         { "run": "hashPassword", "fn": { "import": "../hash#hashPassword" }, "args": ["$input.plainPassword"], "params": { "fields": { "plain": "string" } }, "as": "hash" },
-        { "build": "User", "values": { "name": "$input.name", "email": "$input.email", "password": "$hash" }, "as": "user" },
+        { "build": "User", "values": { "name": "$input.name", "email": "$input.email", "password": "$hash", "tags": [] }, "as": "user" },
         { "create": "users", "value": "$user", "as": "saved" },
         { "return": { "user": "$saved" } }
       ] }
@@ -131,31 +131,47 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   or environment, to `"Logger"` for the logger of the application (an `ILogger`; no step reads it), or to a key of the top-level
   `"services": { "cache": { "import": "../services.ts#cache" } }`: a factory written by hand, `(scope: ServiceScope) => value`, run once per call,
   or `{ "mail": { "use": "smtpMail", "options": {...} } }`: a builder from the `services` of `afora_catalog` (given with `--services`), its options checked
-  against the schema of its entry (no step reads it; a hand-written `execute` gets `this.dependencies.cache`, typed by what the factory returns). `errors` are declared exceptions or exceptions exported by @afora/core (`coreExceptions` of `afora_catalog`).
+  against the schema of its entry (a `service` step calls a method of it; a hand-written `execute` gets `this.dependencies.cache`, typed by what the factory returns). `errors` are declared exceptions or exceptions exported by @afora/core (`coreExceptions` of `afora_catalog`).
 - `implementation` is `{ "steps": [...] }` (generated complete, no hand-written file) or `{ "import": "../handlers/x.ts#Name" }`:
   `afora_generate` writes `abstract class <Name>Base` in `<kebab-name>.use-case.ts` of output.dir (`RegisterUser` -> `register-user.use-case.ts`);
   write `class Name extends <Name>Base` with `execute` at that path, importing the base from that file. Any use case can list an imported one
   as a dependency; two hand-written classes in one module that depend on each other are an `import_cycle` (give each a module), and an import of
   a file the generator writes in output.dir (`./greet.use-case`, `./use-cases`) is a `generated_file` (keep handlers outside, e.g. ../handlers).
-- Steps run in order and `return` is last, exactly once (but for `when`, `cases` and `each`, below): `find` ("<repo>.<read action>"), `ensure` (exists | absent | true | false | holds |
+- Steps run in order and `return` is last, exactly once (but for `when`, `cases`, `each` and `try`, below): `find` ("<repo>.<read action>"), `ensure` (exists | absent | true | false | holds |
   equals | notEquals | lessThan | atMost | atLeast | greaterThan; `other` for the comparisons, required by them and refused by the rest;
   lessThan (<), atMost (<=), atLeast (>=) and greaterThan (>) take two finite numbers or two Dates, else InvalidUseCaseStep `invalid_comparison`;
   a count guard is `find <repo>.count` + `ensure lessThan` the capacity, which keeps refusing past it where notEquals would not;
   `holds` passes when the caller has the scope `value`, in the tenant of `access.tenant` or everywhere, and needs a non-public `access` (`{}` is enough);
   `error` a declared exception name or a core one, listed in `errors`; optional `details`; experimental: in place of a kind, a condition
-  `{ "and": [{ "eq": ["$a.status", "x"] }, { "not": "$b" }] }` with eq ne lt lte gt gte in and or not exists coalesce, and no `value`), `build` (a record or
+  `{ "and": [{ "eq": ["$a.status", "x"] }, { "not": "$b" }] }` with eq ne lt lte gt gte in and or not exists coalesce concat, and no `value`), `build` (a record or
   entity name, `values`, `as`), `change` ($ref, `key` in the class's change keys, `value`), `invoke` ($ref, `method`, `args`),
-  `create` / `update` / `delete` / `restore` (repository key, `value`), `call` (use case key, `input`) and `run` (a unique name, `fn` is
-  `{ "import": "../x.ts#fn" }`, `args`; the function gets (...args, { context })). `as` binds the result.
+  `create` / `update` / `delete` / `restore` (repository key, `value`), experimental `increment` (repository key, `id`, `by` `{ "used": 1 }`,
+  optional `create` with the values when the id holds none; atomic, so a quota is `increment` + `ensure atMost` on its `as`),
+  experimental `patch` (repository key, `id`, `set`, `where?`; bind it with `as` and check it `"exists"`), `call` (use case key, `input`) and `run` (a unique name, `fn` is
+  `{ "import": "../x.ts#fn" }`, `args` with `params`; the function gets (...args, { context, dependencies }), so give every parameter its arg; `returns`, a field, types and checks its result). `as` binds the result.
+- Experimental: `find` takes `include`, the children to load with each entity, by repository dependency whose `parents` name the repository read:
+  `{ "find": "projects.findById", "args": ["$input.id"], "include": { "languages": { "limit": 20 }, "versions": { "count": true } }, "as": "project" }`, then
+  `$project.entity.name`, `$project.languages`. One query each, `limit` per entity; also `where`, `orderBy`, `by`. Not over `dynamodb`.
+- Experimental: `"views": { "PostView": { "of": "Post", "fields": { "title": "$.title", "author": { "view": "AuthorView", "of": "$.author" } } } }` is what a response shows.
+  Name it as `response` or as a field (`"PostView[]"`), and make it with `{ "return": { "view": "PostView", "of": "$posts" } }`, of a value or a list. Of a `find`
+  with `include`, add `"include": { "languages": "Language" }` to the view: its paths start at `$.entity` and `$.languages`. Sensitive keys stay masked.
 - Experimental: any step takes `when`, a condition as above; skipped, its `as` is undefined. `{ "when": ..., "return": ... }` ends early and commits.
   `{ "cases": "$ref", "present": [steps], "absent": [steps] }` (absent: undefined or null) or `{ "cases": "$ref", "of": { "draft": [steps] }, "default": [steps] }`
   runs one list. A name bound in a list is in scope after it only when every list that does not return binds it, `default` (or both `present` and `absent`) included.
   `{ "each": "$list", "item": "one", "steps": [steps], "collect": "$saved", "limit": 100, "as": "all" }` runs the steps per item, in order; `collect` and `as`
   go together, and `limit` throws before running. The item and what the steps bind are not in scope after it.
-- Experimental: `find`, `create`, `update`, `delete`, `restore`, `call` and `run` take `"catch": { "<exception name>": "<one of errors>" }` (rethrows, the original as cause)
+- Experimental: `find`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `call`, `service` and `run` take `"catch": { "<exception name>": "<one of errors>" }` (rethrows, the original as cause)
   and `"retry": { "times": 3, "delay": 50, "when": ["<exception name>"] }` (`times` 1 to 10 more, `delay` in ms). In a command with a transaction, no `retry` after a write.
-- Values: `"$input.key"`, `"$context.key"`, `"$env.<dependency>.VAR"`, `"$name.path.0"` (a bound result); a literal; `{ "literal": "$5" }` for a string that
-  starts with $; or an object/array of values. No expressions in a value: compute with `run`.
+- Experimental: `{ "service": "search.index", "args": ["$saved"], "as": "indexed" }` calls a method of a service of `services` (its dependency is derived), with `catch` and `retry`.
+  A transaction does not undo it: call it before the first query where you can.
+- Experimental: `{ "try": [steps], "catch": [{ "on": ["<exception name>"], "when": {...}, "as": "error", "steps": [steps] }] }` goes on after an error: the first entry
+  whose `on` and `when` match runs (one with neither is for every error, last), `$error.name` is all it gets, and an error no entry is for passes through.
+  Prefer `on`: an entry with neither also handles a refusal of access or of the tenant.
+  With `"transaction": true` what the `try` wrote is undone first, and the entities it changed are as before it; without it, both stay.
+- Values: `"$input.key"`, `"$context.key"`, `"$env.<dependency>.VAR"`, `"$name.path.0"` (a bound result); `"$now"` (the time of the call, ISO in UTC); a literal;
+  `{ "literal": "$5" }` for a string that starts with $; an object/array of values; or, experimental, `{ "expr": <condition as above> }`:
+  a default `{ "expr": { "coalesce": ["$input.status", "open"] } }`, an id `{ "expr": { "concat": ["$a.id", ":", "$b.id"] } }`
+  (undefined when a part is no text or number). Anything else is computed with `run`.
 - A standard use case needs none of that: `{ "generic": "create", "repository": "Posts", "options": {...} }` is a use case made for a
   declared repository, its input, response and steps following the entity. Prefer it for create, get, list, update, delete, restore
   (soft deletion), publish/unpublish, archive/unarchive, tag/untag (entities with those plugins), register, login and changePassword
@@ -209,10 +225,10 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   (the provider is unknown then). A use case that reads and then writes on what it read (seats sold against a capacity, a count against a
   limit, a balance) is not safe under concurrent calls unless the command that holds it sets `transaction: true` (the flag is per command:
   set it on each command that holds the use case), and even then only as far as the provider isolates: in memory and synchronous SQLite
-  (`bun:sqlite`, `better-sqlite3`) run transactions one at a time, so the read and the write cannot interleave; Postgres and MySQL (Drizzle)
-  run them at the database's default isolation, which lets two calls read the same count, so there the race must hit a unique key (one row
-  per seat) or the use case goes in code; an asynchronous SQLite driver (libsql) goes through the driver's `db.transaction`, which the
-  provider does not run one at a time, so hold a limit there as on Postgres and MySQL; DynamoDB has no transactions and refuses the flag.
+  (`bun:sqlite`, `better-sqlite3`) run transactions one at a time, so the read and the write cannot interleave; Postgres (Drizzle)
+  runs them at the database's default isolation, which lets two calls read the same count, so there the `find` of the row the
+  limit belongs to takes `"lock": true` (on a `findBy<Key>`), or the race must hit a unique key (one row per seat); an asynchronous SQLite driver (libsql) goes through the driver's `db.transaction`, which the
+  provider does not run one at a time, so hold a limit there with a unique key; DynamoDB has no transactions and refuses the flag.
   The validator warns about it: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`,
   and not an `equals`/`notEquals` owner check against `$context`; a limit from `$context` counts) and then writes, itself or through a `call`, held by a command without `transaction: true`, comes back in `warnings` beside `issues`
   (`read_then_write_without_transaction`, path `commands.<Name>.useCases.<op>`); `valid` stays true and the spec is written. `events` is `"after-commit"` (default), `"manual"`, a policy of the catalog or `{ "import": "./events.ts#dispatch" }` (a handler);
@@ -301,23 +317,23 @@ A contract holds at most 20,000 characters, 60 routes, 40 keys in an object and 
 A use case is implemented by `steps` or by code, and both keep the same declared input, response, context and errors.
 
 **Steps are for a rule that is a sequence.** They read, check, build, change, store and return, in order: `find`, `ensure`, `build`, `change`,
-`invoke`, `create`, `update`, `delete`, `restore`, `call`, `run`, `return`. The spec then governs the whole rule: the validator checks every
+`invoke`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `call`, `run`, `return`. The spec then governs the whole rule: the validator checks every
 reference, and the rule round-trips as data. Use steps when the rule reads as "find this, make sure of that, write, return".
 
-**Steps loop only with `each`**, have conditions only in `ensure`, `when` and `cases`, and no expressions in values: a rule that is data must stay readable as a list. So:
+**Steps loop only with `each`**, have conditions only in `ensure`, `when` and `cases`, and only `{ "expr" }` as a computed value: a rule that is data must stay readable as a list. So:
 
-- One value computed from others (a hash, a total, a slug): keep the steps and add a `run` step with an imported function,
+- One value computed from others by more than an `expr` (a hash, a total, a slug): keep the steps and add a `run` step with an imported function,
   `{ "run": "total", "fn": { "import": "./pricing.ts#total" }, "args": ["$input.price", "$input.quantity"], "params": { "fields": { "price": "integer", "quantity": "integer" } }, "as": "total" }`.
   The function is code; the flow stays data. A `run` with `"args"` must declare `"params"` (fields matching the args by position, or a blueprint
   by name), or validation fails with `run_without_params`: the args are checked before the function runs, and a wrong one is an
   `InvalidUseCaseStep` naming the field, instead of the function running on a value of the wrong type. A `run` without `"args"` needs none.
-- A rule that **branches** once or twice (if the stock is short, back-order, else reserve) fits `when` and `cases`, and one that **loops** over a list with effects fits `each`. One that branches at every turn, needs several `run` steps
+- A rule that **branches** once or twice (if the stock is short, back-order, else reserve) fits `when` and `cases`, one that **loops** over a list with effects fits `each`, and one that **goes on after an error** fits `try`. One that branches at every turn, needs several `run` steps
   in a row, or reads better as five lines of code than as fifteen steps: write it in code,
   `"implementation": { "import": "../handlers/reserve#Reserve" }`. The spec still declares its input, response, context, dependencies,
-  errors, route and access; only `execute` is hand-written.
+  errors, route and access; only `execute` is hand-written. A class that declares another of these than the spec is refused when the application loads.
 
 - A rule that **reads and then writes** on what it read (a count against a limit, stock against an order): steps or code, the command that
-  holds it sets `transaction: true`, and on Postgres or MySQL a unique key or code holds the limit (see `commands` above).
+  holds it sets `transaction: true`, and on Postgres the `find` of the parent row takes `"lock": true` (see `commands` above).
 
 Do not bend a rule into steps with flags and `ensure` tricks to avoid code: an `import` use case is the supported way out, not a failure.
 With `import`, `afora_generate` writes `export abstract class <Name>Base extends useCaseOf({...})` in `<kebab-name>.use-case.ts`

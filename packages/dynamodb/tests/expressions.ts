@@ -1,7 +1,7 @@
 /*
  * The part of the expressions of DynamoDB the provider writes, evaluated over
  * plain items: conditions (`AND`, `OR`, `NOT`, parentheses, `=`, `>`, `<`,
- * `attribute_exists`, `attribute_not_exists`, `attribute_type` of `NULL`, `begins_with`) and
+ * `attribute_exists`, `attribute_not_exists`, `attribute_type` of `NULL`, `begins_with`, `IN`) and
  * updates (`SET` with `+` and `if_not_exists`, `REMOVE`). Anything else throws.
  */
 
@@ -128,6 +128,17 @@ export function meets(
 		}
 		const left = operand();
 		const operator = reader.next();
+		if (operator === "IN") {
+			reader.expect("(");
+			const list = [operand()];
+			while (reader.peek() === ",") {
+				reader.next();
+				list.push(operand());
+			}
+			reader.expect(")");
+			if (list.length > 100) throw new Error("IN takes 100 values.");
+			return list.some((value) => equal(left, value));
+		}
 		const right = operand();
 		if (operator === "=") return equal(left, right);
 		if (operator === ">") return greater(left, right);

@@ -67,6 +67,10 @@ for (const [kind, { id, rank, beyond }] of Object.entries(KINDS)) {
 			indexes: {},
 			env: {},
 		} as unknown as RepositoryContext;
+		const scoped = {
+			...context,
+			scope: { key: "rank", value: 1 },
+		} as unknown as RepositoryContext;
 		const createdAt = "2026-01-01T00:00:00.000Z";
 		const ready = client.exec(
 			`CREATE TABLE ${name} (id ${type} PRIMARY KEY, "createdAt" text, "updatedAt" text, title text, rank ${type}); INSERT INTO ${name} VALUES (1, '${createdAt}', NULL, 'a', 1)`,
@@ -87,20 +91,33 @@ for (const [kind, { id, rank, beyond }] of Object.entries(KINDS)) {
 		it("in the id of a write", async () => {
 			await ready;
 			for (const value of beyond) {
-				for (const write of [
-					() => provider.increment?.(context, value, { rank: 1 }),
-					() =>
-						provider.update(context, {
-							id: value,
-							createdAt,
-							title: "b",
-							rank: 1,
-						}),
-					() => provider.remove(context, value),
-				])
-					await expect(write()).rejects.toBeInstanceOf(
-						RepositoryEntityNotFound,
-					);
+				for (const at of [context, scoped]) {
+					expect(
+						await provider.patch?.(at, value, { title: "b" }),
+					).toBeUndefined();
+					for (const write of [
+						() => provider.increment?.(at, value, { rank: 1 }),
+						() =>
+							provider.update(at, {
+								id: value,
+								createdAt,
+								title: "b",
+								rank: 1,
+							}),
+						() => provider.remove(at, value),
+					])
+						await expect(write()).rejects.toBeInstanceOf(
+							RepositoryEntityNotFound,
+						);
+				}
+				expect(
+					await provider.patch?.(
+						context,
+						1,
+						{ title: "b" },
+						{ where: { rank: value } },
+					),
+				).toBeUndefined();
 			}
 			expect(await provider.findMany(context)).toMatchObject([{ title: "a" }]);
 		});
@@ -130,6 +147,22 @@ for (const [kind, { id, rank, beyond }] of Object.entries(KINDS)) {
 					after: [value, 0],
 				}),
 			).toEqual([]);
+		});
+
+		it("as the tenant of a call", async () => {
+			await ready;
+			for (const value of beyond) {
+				const other = {
+					...context,
+					scope: { key: "rank", value },
+				} as unknown as RepositoryContext;
+				expect(
+					await provider.findMany(other, { where: { rank: value } }),
+				).toEqual([]);
+				expect(
+					await provider.patch?.(other, 1, { title: "b" }),
+				).toBeUndefined();
+			}
 		});
 	});
 }

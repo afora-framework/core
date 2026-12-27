@@ -11,6 +11,29 @@ export function rememberCaller(useCase: object, principal: unknown): void {
 	if (isPrincipal(principal)) callers.set(useCase, principal);
 }
 
+/** Who calls `useCase`; `undefined` for a job or a call in process. */
+export const callerOf = (useCase: object): Principal | undefined =>
+	callers.get(useCase);
+
+/** The functions of `run` steps that get who calls, as `principal`. */
+const readers = new WeakSet<object>();
+
+/** What the function of a `run` step gets after its args, when it reads who calls. */
+export interface CallerOptions {
+	readonly context: unknown;
+	readonly dependencies: Readonly<Record<string, unknown>>;
+	readonly principal: Principal | undefined;
+}
+
+/** Marks `fn`, the function of a `run` step of a standard use case, to get who calls. */
+export function readsCaller<Fn extends object>(fn: Fn): Fn {
+	readers.add(fn);
+	return fn;
+}
+
+/** Whether `readsCaller` marked `fn`. */
+export const isCallerReader = (fn: object): boolean => readers.has(fn);
+
 /**
  * Throws `Forbidden` when `context`, the one a use case of the call parsed,
  * gives another tenant than `checked`, the one its caller was checked in: a

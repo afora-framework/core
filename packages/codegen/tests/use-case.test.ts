@@ -352,27 +352,27 @@ describe("validation", () => {
 		[
 			"invalid_reference",
 			(c) => (steps(c)[0].args = ["$input..email"]),
-			"invalid_reference@useCases.Register.implementation.steps.0.args",
+			"invalid_reference@useCases.Register.implementation.steps.0.args.0",
 		],
 		[
 			"unbound_reference",
 			(c) => (steps(c)[0].args = ["$later"]),
-			"unbound_reference@useCases.Register.implementation.steps.0.args",
+			"unbound_reference@useCases.Register.implementation.steps.0.args.0",
 		],
 		[
 			"unknown_key",
 			(c) => (steps(c)[0].args = ["$input.nope"]),
-			"unknown_key@useCases.Register.implementation.steps.0.args",
+			"unknown_key@useCases.Register.implementation.steps.0.args.0",
 		],
 		[
 			"context without declaration",
 			(c) => (steps(c)[0].args = ["$context.x"]),
-			"invalid_reference@useCases.Register.implementation.steps.0.args",
+			"invalid_reference@useCases.Register.implementation.steps.0.args.0",
 		],
 		[
 			"unknown env dependency",
 			(c) => (steps(c)[0].args = ["$env.users"]),
-			"unknown_dependency@useCases.Register.implementation.steps.0.args",
+			"unknown_dependency@useCases.Register.implementation.steps.0.args.0",
 		],
 		[
 			"unknown_dependency",
@@ -479,8 +479,8 @@ describe("validation", () => {
 		],
 		[
 			"invalid_value",
-			(c) => (steps(c)[4].value = { a: undefined, b: new Date(0) }),
-			"invalid_value@useCases.Register.implementation.steps.4.value",
+			(c) => (steps(c)[4].value = { name: undefined, email: new Date(0) }),
+			"invalid_value@useCases.Register.implementation.steps.4.value.name",
 		],
 		[
 			"invalid_step field",
@@ -579,7 +579,7 @@ describe("validation", () => {
 		expect(withMoney(["$input.total.amount"])).toEqual([]);
 		expect(withMoney(["$input.total.currency"])).toEqual([]);
 		expect(withMoney(["$input.price"])).toEqual([]);
-		const at = "unknown_key@useCases.Register.implementation.steps.0.args";
+		const at = "unknown_key@useCases.Register.implementation.steps.0.args.0";
 		expect(withMoney(["$input.total.cents"])).toEqual([at]);
 		expect(withMoney(["$input.price.amount"])).toEqual([at]);
 	});
@@ -648,7 +648,7 @@ describe("validation", () => {
 			"$input.by.body.x",
 		]) {
 			expect(reference(invalid)).toEqual([
-				"unknown_key@useCases.Register.implementation.steps.1.details",
+				"unknown_key@useCases.Register.implementation.steps.1.details.at",
 			]);
 		}
 	});

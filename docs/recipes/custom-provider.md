@@ -38,7 +38,7 @@ export function countingProvider(
 }
 ```
 
-A provider is an object with `findOne`, `findMany`, `insert`, `update`, `remove` and `count`, each called with the `context` of the repository (its entity, `unique` keys, name) and the query; `capabilities` says what else it does (`transactions`, `keyset`, `indexes`, `versioning`, `atomic`, `expiry`). `providerOf` gives it a name and JSON options, so the application can describe it.
+A provider is an object with `findOne`, `findMany`, `insert`, `update`, `remove` and `count`, each called with the `context` of the repository (its entity, `unique` keys, name) and the query; `capabilities` says what else it does (`transactions`, `keyset`, `indexes`, `versioning`, `atomic`, `patch`, `expiry`). `providerOf` gives it a name and JSON options, so the application can describe it.
 
 This one delegates to `inMemoryProvider()`. A real provider turns each method into a query of its store, throws `RepositoryUniqueViolation` for a unique key already held and `RepositoryEntityNotFound` for an unknown id on `update` and `remove`, and keeps one table per `recordNameOf(context.entity)`. To check it, run `providerContract` of `@afora/core/testing` against it, as `recipes.test.ts` does for this one.
 

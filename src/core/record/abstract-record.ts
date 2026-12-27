@@ -14,11 +14,19 @@ import {
 } from "../blueprint/variant";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
-import { type Complete, collectionParserOf, parseField } from "../parse/parse";
+import {
+	type Complete,
+	collectionParserOf,
+	derivingParserOf,
+	parseField,
+} from "../parse/parse";
+import { isStored } from "../parse/stored";
 import type { Issue, ParseResult } from "../parse/types/parse.interface";
 import { standardOfClass } from "../standard/standard";
 import type { StandardSchemaV1 } from "../standard/standard-schema";
 import { Meta } from "../symbols/meta";
+import { noteChange } from "./changes";
+import { derivedKeysOf, withheldKeysOf } from "./derived-keys";
 import {
 	InvalidRecordValue,
 	ReservedRecordKey,
@@ -153,11 +161,15 @@ export function vouchFor(keys: readonly string[], complete?: Complete): void {
 interface Construction {
 	/** The name of the class, the `source` of its issues. */
 	readonly source: string;
-	/** Its values handled by its blueprint; the keys of `vouched` are kept as they are. */
+	/**
+	 * Its values handled by its blueprint; the keys of `vouched` are kept as
+	 * they are, and nothing is derived from a value that is `stored`.
+	 */
 	parse(
 		value: unknown,
 		vouched?: readonly string[],
 		complete?: Complete,
+		stored?: boolean,
 	): ParseResult<Readonly<Record<string, unknown>>>;
 }
 
@@ -179,10 +191,20 @@ function constructionOf(record: {
 		const { properties } = record[Meta].blueprint;
 		checkMembers(record, properties);
 		const source = recordNameOf(Class);
-		construction = {
-			source,
-			parse: collectionParserOf(properties, source, true),
-		};
+		const parse = collectionParserOf(properties, source, true);
+		const derived = derivedKeysOf(Class);
+		construction = { source, parse };
+		if (derived !== undefined) {
+			const deriving = derivingParserOf(properties, source, derived, true, () =>
+				withheldKeysOf(Class),
+			);
+			construction = {
+				source,
+				// What a store holds is read as it is: only input is derived.
+				parse: (value, made, complete, stored) =>
+					(stored ? parse : deriving)(value, made, complete, stored),
+			};
+		}
 		constructions.set(Class, construction);
 	}
 	return construction;
@@ -357,6 +379,21 @@ function parseRecord(
 	}
 }
 
+/** The values of `held`, frozen, when it is a record. @internal */
+export function recordStateOf(
+	held: object,
+): Readonly<Record<string, unknown>> | undefined {
+	return values.get(held);
+}
+
+/** Puts back what `recordStateOf` gave for `record`, with no side effect. @internal */
+export function putRecordState(
+	record: object,
+	state: Readonly<Record<string, unknown>>,
+): void {
+	values.set(record, state);
+}
+
 /** The value of `record`. */
 function recordValue<Properties extends IBlueprintCollection>(
 	// biome-ignore lint/suspicious/noExplicitAny: whatever its sensitive keys
@@ -492,6 +529,7 @@ export function storeRecordValue(
 	if (result.issues) throw exceptionOfIssues(result.issues, source);
 	const next = result.value;
 
+	noteChange(record);
 	const { [key]: _, ...rest } = current;
 	values.set(
 		record,
@@ -579,8 +617,9 @@ export abstract class AbstractRecord<
 		vouched = undefined;
 		vouchedComplete = undefined;
 
+		const stored = isStored(this);
 		const { source, parse } = constructionOf(this);
-		const result = parse(value, made, complete);
+		const result = parse(value, made, complete, stored);
 		if (result.issues) {
 			if (asked === undefined) throw exceptionOfIssues(result.issues, source);
 			asked.issues = result.issues;

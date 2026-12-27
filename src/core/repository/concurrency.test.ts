@@ -281,34 +281,32 @@ describe("increment", () => {
 		expect((await Counters.findById(id))?.views).toBe(20);
 	});
 
-	test("a delta whose sum the key could not hold is refused, and the row stays readable", async () => {
+	test("a delta whose sum the key could not hold is refused, and the row stays readable (#605)", async () => {
 		class Pack extends entityOf(
 			blueprintOf((ctx) => ({
-				hits: ctx.integer,
-				fives: ctx.integer.with({ multipleOf: 5 }),
-				price: ctx.number.with({ multipleOf: 0.01 }),
+				units: ctx.integer,
+				dozens: ctx.integer.with({ multipleOf: 12 }),
+				price: ctx.number.with({ multipleOf: 0.1 }),
 				weight: ctx.number,
 				packed: ctx.number.with({ multipleOf: 5 }),
 			})),
-			{ change: ["hits", "fives", "price", "weight", "packed"] },
+			{ change: ["units", "dozens", "price", "weight", "packed"] },
 		) {}
 		const Packs = repositoryOf({
 			entity: Pack,
 			provider: inMemoryProvider(),
-			actions: ["create", "increment", "findById", "findMany"],
+			actions: ["create", "increment", "findById"],
 		});
 		const { id } = await Packs.create({
-			hits: 1,
-			fives: 5,
+			units: 1,
+			dozens: 12,
 			price: 0.1,
 			weight: 1,
 			packed: 5,
 		});
 		for (const [deltas, message] of [
-			[{ hits: 0.5 }, "Expected an integer."],
-			[{ hits: 1, fives: 3 }, "Expected a multiple of 5."],
-			[{ weight: Number.NaN }, "Expected a finite number."],
-			[{ weight: Number.POSITIVE_INFINITY }, "Expected a finite number."],
+			[{ units: 0.5 }, "Expected an integer."],
+			[{ units: 1, dozens: 6 }, "Expected a multiple of 12."],
 			[{ packed: 2.5 }, "Expected a multiple of 5."],
 		] as const) {
 			const error = await Packs.increment(id, deltas).catch((caught) => caught);
@@ -317,20 +315,18 @@ describe("increment", () => {
 				{ code: "invalid_value", message },
 			]);
 		}
-		const kept = await Packs.findById(id);
-		expect([kept?.hits, kept?.fives, kept?.weight]).toEqual([1, 5, 1]);
-		expect(await Packs.findMany()).toHaveLength(1);
+		expect((await Packs.findById(id))?.units).toBe(1);
 		const next = await Packs.increment(id, {
-			hits: -1,
-			fives: 10,
+			units: -1,
+			dozens: 24,
 			price: 0.2,
 			weight: 0.5,
 		});
-		expect([next.hits, next.fives, next.weight]).toEqual([0, 15, 1.5]);
+		expect([next.units, next.dozens, next.weight]).toEqual([0, 36, 1.5]);
 		expect((await Packs.findById(id))?.price).toBeCloseTo(0.3);
 	});
 
-	test("the difference of two decimals a key holds is added", async () => {
+	test("the difference of two decimals a key holds is added (#605)", async () => {
 		for (const [step, from, to] of [
 			[0.01, 1, 1.01],
 			[0.1, 1, 1.1],

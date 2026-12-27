@@ -6,8 +6,10 @@ import {
 } from "../entity/abstract-entity";
 import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import { Exception } from "../exception/exception";
+import { safeParseStored } from "../parse/stored";
 import type { Issue } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
+import { hasPlugin } from "../record/plugin";
 import {
 	InvalidRepositoryData,
 	InvalidRepositoryDeclaration,
@@ -58,6 +60,8 @@ export interface RepositoryMigration {
 	 * is not called, the rows are walked as usual.
 	 */
 	readonly alreadyApplied?: boolean;
+	/** Throws for the rows `grantsLeftUnder` finds, which would stay under that name. */
+	readonly refuseLeft?: (previous: string) => never;
 }
 
 /** The entity class `entity` as named `name`, for a provider that names tables by it. */
@@ -93,6 +97,45 @@ function previousContextOf(
 		entity: aliasOf(context.entity, name) as RepositoryContext["entity"],
 		name: `${name}Repository`,
 	});
+}
+
+/** The names under which the rows of `state` may still be, other than its own. */
+function previousNamesOf(state: RepositoryState): readonly string[] {
+	// A previous name that is the entity's own is its own table: moving its
+	// rows to itself, then removing them, would delete them all.
+	const own = recordNameOf(state.entity);
+	const { name } = contextOf(state);
+	return (
+		(state.entity as { readonly [EntitySettings]?: EntityStorageSettings })[
+			EntitySettings
+		]?.previousNames ?? []
+	).filter((previous) => previous !== own && `${previous}Repository` !== name);
+}
+
+/** The plugins of rows that say what someone may do: one that was deleted must not come back. */
+const GRANTING = ["teamMember", "teamInvitation", "apiKey"];
+
+/**
+ * The previous name under which `state` still has rows, when they grant
+ * something to someone: moved without being removed there, each one deleted
+ * later would be moved again by the next migration.
+ */
+export async function grantsLeftUnder(
+	state: RepositoryState,
+): Promise<string | undefined> {
+	if (!GRANTING.some((plugin) => hasPlugin(state.entity, plugin))) {
+		return undefined;
+	}
+	for (const previous of previousNamesOf(state)) {
+		const context = previousContextOf(contextOf(state), previous);
+		const rows = await state.provider.findMany(context, {
+			withDeleted: true,
+			...(context.expiry === undefined ? {} : { withExpired: true }),
+			limit: 1,
+		});
+		if (rows.length > 0) return previous;
+	}
+	return undefined;
 }
 
 /**
@@ -208,9 +251,14 @@ async function upcastPage(
 			return { row, invalid: issuesOf(state.name, error) };
 		}
 	});
-	const valid = brought.filter((item): item is Brought => "current" in item);
-	const parse = (data: RepositoryData) => state.entity.safeParse(data);
-	const resolvedOf = async (items: readonly Brought[]) =>
+	const valid = brought.filter(
+		(item): item is Extract<Upcasted, { current: RepositoryData }> =>
+			"current" in item,
+	);
+	const parse = (data: RepositoryData) => safeParseStored(state.entity, data);
+	const resolvedOf = async (
+		items: readonly Extract<Upcasted, { current: RepositoryData }>[],
+	) =>
 		resolveReferences(
 			state,
 			items.map((item) => item.current),
@@ -277,6 +325,9 @@ const REWRITE_ATTEMPTS = 100;
 /** A row that needs nothing more. */
 const SETTLED = Symbol("settled");
 
+/** What became of a row to rewrite: written, or the row stored now, if any. */
+type Stored = typeof SETTLED | RepositoryData | undefined;
+
 /**
  * How a row of `context` is rewritten: only while it is still the one that
  * was read, as the application may be writing. Gives `SETTLED` once written;
@@ -295,42 +346,43 @@ function rewriteOf(
 	context: RepositoryContext,
 	versioned: boolean,
 ) {
-	const { transaction } = provider as {
-		transaction?<Result>(
-			run: (tx: IRepositoryProvider) => Promise<Result>,
-			options: { readonly [HeldRow]: true },
-		): Promise<Result>;
-	};
-	const asked = provider.capabilities as
-		| { readonly [ExpectedRow]?: boolean; readonly [HeldRow]?: boolean }
-		| undefined;
-	const compares = asked?.[ExpectedRow] === true;
-	const hold =
-		asked?.[HeldRow] === true ? transaction?.bind(provider) : undefined;
+	const { capabilities } = provider;
+	const compares =
+		(capabilities as { readonly [ExpectedRow]?: boolean } | undefined)?.[
+			ExpectedRow
+		] === true;
+	const holds =
+		capabilities?.transactions === true &&
+		capabilities.locks === true &&
+		typeof provider.transaction === "function";
 	const read = (from: IRepositoryProvider, id: unknown, lock: boolean) =>
 		from.findOne(context, {
 			where: { id },
 			withDeleted: true,
 			...(context.expiry === undefined ? {} : { withExpired: true }),
-			...(lock ? { [HeldRow]: true } : {}),
+			...(lock ? { lock, [HeldRow]: true } : {}),
 		});
 	return async (
 		row: RepositoryData,
 		write: (row: RepositoryData) => RepositoryData,
-	): Promise<typeof SETTLED | RepositoryData | undefined> => {
+	): Promise<Stored> => {
 		const byVersion = versioned && typeof row.version === "number";
 		try {
-			const compared = compares && (!hold || canCompare(row));
-			if (!byVersion && !compared && hold) {
-				return await hold(
-					async (tx) => {
-						const now = await read(tx, row.id, true);
-						if (now === undefined || !sameStored(now, row, true)) return now;
-						await tx.update(context, write(now));
-						return SETTLED;
-					},
-					{ [HeldRow]: true },
-				);
+			const compared = compares && (!holds || canCompare(row));
+			if (!byVersion && !compared && holds) {
+				const transaction = provider.transaction as (
+					run: (tx: IRepositoryProvider) => Promise<Stored>,
+					options: object,
+				) => Promise<Stored>;
+				const hold = async (tx: IRepositoryProvider): Promise<Stored> => {
+					const now = await read(tx, row.id, true);
+					if (now === undefined || !sameStored(now, row, true)) return now;
+					await tx.update(context, write(now));
+					return SETTLED;
+				};
+				return await transaction.call(provider, hold, {
+					[HeldRow]: true,
+				});
 			}
 			await provider.update(
 				context,
@@ -407,16 +459,7 @@ export async function migrateRepository(
 	const versioned =
 		isVersionedEntityClass(state.entity) &&
 		provider.capabilities?.versioning === true;
-	// A previous name that is the entity's own is its own table: moving its
-	// rows to itself, then removing them, would delete them all.
-	const own = recordNameOf(state.entity);
-	const previousNames = (
-		(state.entity as { readonly [EntitySettings]?: EntityStorageSettings })[
-			EntitySettings
-		]?.previousNames ?? []
-	).filter(
-		(previous) => previous !== own && `${previous}Repository` !== context.name,
-	);
+	const previousNames = previousNamesOf(state);
 	const needs: (keyof IRepositoryProvider)[] = ["findMany"];
 	if (apply) needs.push("update");
 	if (apply && previousNames.length > 0) needs.push("insert");
@@ -459,6 +502,12 @@ export async function migrateRepository(
 				...notes,
 			};
 		}
+	}
+
+	// Again, now that the tables are there to be read.
+	if (apply && !destructive && options.refuseLeft !== undefined) {
+		const previous = await grantsLeftUnder(state);
+		if (previous !== undefined) options.refuseLeft(previous);
 	}
 
 	const rewrite = rewriteOf(provider, context, versioned);

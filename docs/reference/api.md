@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 630 exports.
+Tier: stable. 659 exports.
 
 ### Access
 
@@ -175,6 +175,12 @@ Any use case plugin.
 *type* · tier: stable · `import type { AnyUseCaseResponse } from "@afora/core"`
 
 The `response` of a use case: an object blueprint or a list.
+
+### AnyView
+
+*type* · tier: stable · `import type { AnyView } from "@afora/core"`
+
+Any view, whatever it takes and gives.
 
 ### ApplicationAlreadyStarted
 
@@ -545,6 +551,12 @@ The use cases of a command, by operation name.
 The `useCases` of a command made by a builder: the object, or a function
 of the use case plugins of its catalogs that gives it.
 
+### ComputedViewField
+
+*interface* · tier: stable · `import type { ComputedViewField } from "@afora/core"`
+
+A field of a view that a function computes from values of the source.
+
 ### ContractCallFailed
 
 *const* · tier: stable · `import { ContractCallFailed } from "@afora/core"`
@@ -698,6 +710,12 @@ value of a service.
 What `execute` takes to replace dependencies: a function for a use case,
 some of the methods of a repository, the variables of an environment, or
 the value of a service.
+
+### DerivedInput
+
+*type* · tier: stable · `import type { DerivedInput } from "@afora/core"`
+
+`Input`, with the keys of `Derived` optional.
 
 ### DuplicateApplicationDeclaration
 
@@ -1107,7 +1125,9 @@ The caller is authenticated but may not call the operation: it lacks a
 scope the `access` of the operation asks for (`details.reason` is
 `"scope"`, with the missing `scopes`), the call names no tenant to hold it
 in, or a use case it runs would work in another one than the one checked
-(`"tenant"`), or is not the owner (`"owner"`). A 403.
+(`"tenant"`), or is not the owner (`"owner"`), or
+nothing says whose count a `limits` of the operation is (`"limit"`), or is
+an API key that asks for another one (`"apiKey"`). A 403.
 
 ### GetMaker
 
@@ -1365,7 +1385,8 @@ A key of the identity of an entity is changed by `set`, or listed in
 
 *type* · tier: stable · `import type { InMemoryProvider } from "@afora/core"`
 
-The provider of `inMemoryProvider`: it runs transactions, reads by cursor,
+The provider of `inMemoryProvider`: it runs transactions, reads by cursor
+and by group,
 honors expected versions, increments atomically, leaves expired records
 out, assigns `Serial` ids and the numbers of sequences, and keeps the
 tenants of scoped repositories apart.
@@ -1629,6 +1650,14 @@ A method of a repository got a value that is not an entity of it.
 `change` list of the entity, or a value that is not a finite number. Its
 `issues` name each, so an output answers it as invalid input.
 
+### InvalidRepositoryPatch
+
+*const* · tier: stable · `import { InvalidRepositoryPatch } from "@afora/core"`
+
+`patch` got values it cannot store: none, a key out of the `change` list of
+the entity, or a value its property refuses. Its `issues` name each, so an
+output answers it as invalid input.
+
 ### InvalidRepositoryQuery
 
 *const* · tier: stable · `import { InvalidRepositoryQuery } from "@afora/core"`
@@ -1706,8 +1735,22 @@ or with options that are not a plain object. `source` is the plugin name.
 
 A step of a use case is invalid: at declaration (`useCaseOf({ steps })`),
 or while the steps run (a `change` or `invoke` on something that is not a
-record or has no such member, or `args` that a `run`'s `params` reject).
+record or has no such member, `args` that a `run`'s `params` reject, or a
+result its `returns` does).
 `details.index` is the position of the step.
+
+### InvalidViewDeclaration
+
+*const* · tier: stable · `import { InvalidViewDeclaration } from "@afora/core"`
+
+`viewOf` was given something it cannot make a view of: `field` is the field
+of the view that is wrong, when one is, and `reason` says what.
+
+### InvalidViewValue
+
+*const* · tier: stable · `import { InvalidViewValue } from "@afora/core"`
+
+A view was given a value that is not of what it was declared over, or a function of it gave what it cannot use.
 
 ### InvalidWebhookSignature
 
@@ -1910,6 +1953,12 @@ What `moneyOf` takes. An optional amount is `optionalOf(moneyOf(...))`
 
 An amount of money that carries its currency, as `moneyOf()` holds it.
 
+### NestedView
+
+*interface* · tier: stable · `import type { NestedView } from "@afora/core"`
+
+A field of a view that is another view, of a value of the source or of each item of a list.
+
 ### NumberConstraints
 
 *interface* · tier: stable · `import type { NumberConstraints } from "@afora/core"`
@@ -1935,6 +1984,12 @@ document, a schema per name, e.g. `{ schemas: { User: {...} } }`.
 *interface* · tier: stable · `import type { OpenAPIDocument } from "@afora/core"`
 
 An OpenAPI 3.1 document.
+
+### OpenAPIFieldOptions
+
+*interface* · tier: stable · `import type { OpenAPIFieldOptions } from "@afora/core"`
+
+What `toOpenAPI` takes after a field: which side of it the schema is of.
 
 ### OpenAPIMethod
 
@@ -2324,6 +2379,21 @@ What `recordOf` returns: a class built from the value of the blueprint;
 `Unique` are the keys of `options.unique`, and `Members` what its plugins
 add to its records.
 
+### RecordDeriveOption
+
+*interface* · tier: stable · `import type { RecordDeriveOption } from "@afora/core"`
+
+The `derive` option of a record whose derived keys are `Derived`.
+
+### RecordDeriveSource
+
+*type* · tier: stable · `import type { RecordDeriveSource } from "@afora/core"`
+
+What fills the key `Key` of a record when its input leaves it out: another
+key, or a path through nested objects (`"address.city"`), whose handled
+value is copied; or a function of the other keys, already handled. A key a
+later function derives is still absent when an earlier one reads it.
+
 ### RecordEffect
 
 *type* · tier: stable · `import type { RecordEffect } from "@afora/core"`
@@ -2498,6 +2568,14 @@ The query of `findCursor`: as `RepositoryQuery`, with the `next` of the
 previous page as `after` in place of `offset`. `where`, `orderBy`,
 `withDeleted` and `withExpired` must stay the same from one page to the next.
 
+### RepositoryDeadlock
+
+*const* · tier: stable · `import { RepositoryDeadlock } from "@afora/core"`
+
+The database ended this call because it and another waited for rows the
+other held. Nothing of its transaction is stored: run it again. `source`
+is the repository name, or that of the provider when a transaction ended.
+
 ### RepositoryDeleteRestricted
 
 *const* · tier: stable · `import { RepositoryDeleteRestricted } from "@afora/core"`
@@ -2521,12 +2599,32 @@ No entity of the id was found; `source` is the repository name.
 
 The `findBy<Key>` of `Actions`, one for each unique key: the entity, or `undefined`.
 
+### RepositoryFindByOptions
+
+*interface* · tier: stable · `import type { RepositoryFindByOptions } from "@afora/core"`
+
+The options of `findBy<Key>`.
+
 ### RepositoryFindManyBy
 
 *type* · tier: stable · `import type { RepositoryFindManyBy } from "@afora/core"`
 
 The `findManyBy<Key>` of `Actions`, one for each key that is not unique
 (a unique key has `findBy<Key>`): every entity holding the value.
+
+### RepositoryInclude
+
+*interface* · tier: stable · `import type { RepositoryInclude } from "@afora/core"`
+
+An include of a read: the children of each entity it gives, held by
+`repository`, whose `parents` name the repository read. With `count`, their
+number.
+
+### RepositoryIncludes
+
+*type* · tier: stable · `import type { RepositoryIncludes } from "@afora/core"`
+
+The includes of a read, by the name each one has in what it gives; `entity` is taken.
 
 ### RepositoryIncrementDeltas
 
@@ -2595,6 +2693,19 @@ holds the id of the parent: the repository of the parent, and what its
 `delete` does to them, once an application registers both: delete them
 with it (`"cascade"`, hard or soft as their repository deletes), or
 refuse with `RepositoryDeleteRestricted` while any is left (`"restrict"`).
+
+### RepositoryPatchOptions
+
+*interface* · tier: stable · `import type { RepositoryPatchOptions } from "@afora/core"`
+
+The options of `patch`.
+
+### RepositoryPatchSet
+
+*type* · tier: stable · `import type { RepositoryPatchSet } from "@afora/core"`
+
+What `patch` stores, by key of the `change` list of `Entity`: a key left
+out keeps its value, and `null` clears an optional one.
 
 ### RepositoryPlan
 
@@ -3168,13 +3279,17 @@ pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
-email. `StdUseCases.context` is that `ctx`.
+email; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
+`teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
+`teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin` for who is
+invited to one.
+`StdUseCases.context` is that `ctx`.
 
 ### StepArgs
 
 *type* · tier: stable · `import type { StepArgs } from "@afora/core"`
 
-The arguments of a `find`, `invoke` or `run`: a list of values, or one
+The arguments of a `find`, `invoke`, `service` or `run`: a list of values, or one
 reference to a list, which is spread (`args: "$input.tags"`).
 
 ### StepCompareKind
@@ -3205,6 +3320,13 @@ A core exception or one registered in the application, by name.
 
 `"users.findByEmail"`: a repository dependency and one of its read actions.
 
+### StepInclude
+
+*interface* · tier: stable · `import type { StepInclude } from "@afora/core"`
+
+An include of a `find` step: the children of each entity it gives, or, with
+`count`, their number.
+
 ### StepReadAction
 
 *type* · tier: stable · `import type { StepReadAction } from "@afora/core"`
@@ -3215,7 +3337,7 @@ The actions of a repository that only read.
 
 *type* · tier: stable · `import type { StepReference } from "@afora/core"`
 
-A reference to a value: `$input.email`, `$context.userId`, `$env.mail`, `$saved.tags.0`.
+A reference to a value: `$input.email`, `$context.userId`, `$env.mail`, `$now`, `$saved.tags.0`.
 
 ### StepReferenceType
 
@@ -3235,12 +3357,21 @@ Every reference of `Scope` whose value fits `Expected` (three keys deep at most)
 
 The repository dependencies that have the action `Action`.
 
+### StepReturnValue
+
+*type* · tier: stable · `import type { StepReturnValue } from "@afora/core"`
+
+The value of a `return`: a value, or, in its place or in one of its fields,
+a view of the value `of` references, or of each item of a list
+(`{ view: PostView, of: "$post" }`, experimental).
+
 ### StepValue
 
 *type* · tier: stable · `import type { StepValue } from "@afora/core"`
 
 A value of a step: a reference, a JSON literal (`{ literal: x }` for a
-string that starts with `$`) or a mapping of values. Checked at execution.
+string that starts with `$`), a mapping of values, or one computed from
+others (`{ expr: <expression> }`, experimental). Checked at execution.
 
 ### StepValueCheck
 
@@ -3248,7 +3379,8 @@ string that starts with `$`) or a mapping of values. Checked at execution.
 
 What the step value `Value` must be where `Expected` is taken: itself when
 it fits; else, for a reference, the references that would fit, and for a
-literal, `Expected`. A mapping is checked key by key, a list item by item.
+literal, `Expected`. A mapping is checked key by key, a list item by item,
+and `{ expr }` by its operands and by what it gives.
 
 ### StepsInitialScope
 
@@ -3510,13 +3642,14 @@ When a record was last updated; absent until it is.
 A URL of up to 2048 characters, trimmed, of any protocol but `javascript:`,
 `data:`, `vbscript:` and `file:` (in any case, however written).
 `Url.with({ protocols: ["https:", "mailto:"] })` accepts only the
-protocols it lists, instead.
+protocols it lists, instead, and `Url.with({ hosts: "public" })` rejects
+the hosts that are written as not public.
 
 ### UrlOptions
 
 *type* · tier: stable · `import type { UrlOptions } from "@afora/core"`
 
-What `Url.with` takes: the options of any string property, and `protocols`.
+What `Url.with` takes: the options of any string property, `protocols` and `hosts`.
 
 ### UseCaseAlreadyExecuted
 
@@ -3630,6 +3763,16 @@ The input of a use case class, as its constructor takes it: the input of its
 *const* · tier: stable · `import { UseCaseInvalidCredentials } from "@afora/core"`
 
 What a use case made by a plugin throws for credentials that do not match, unless given another error.
+
+### UseCaseLimitReached
+
+*const* · tier: stable · `import { UseCaseLimitReached } from "@afora/core"`
+
+A limit was reached: too many failed attempts to sign in, or too many
+requests for a link (`attempts`), or too many calls of a use case
+(`limits`). A 429 with `Retry-After`. `details.code` is
+`"too_many_attempts"` or `"limit_reached"`, and `details.retryAfter` the
+seconds until the window ends. It never says whether an account exists.
 
 ### UseCaseMaker
 
@@ -3779,11 +3922,62 @@ A UUID of any version, in lower case.
 
 `Identity`, with `version` when `Versioned` is `true`.
 
+### View
+
+*interface* · tier: stable · `import type { View } from "@afora/core"`
+
+A view, made by `viewOf`: the blueprint of what it gives, with `present`,
+which makes it. `Source` is the value it takes.
+
+### ViewField
+
+*type* · tier: stable · `import type { ViewField } from "@afora/core"`
+
+What gives a field of a view its value.
+
+### ViewFields
+
+*type* · tier: stable · `import type { ViewFields } from "@afora/core"`
+
+The fields of a view, by the key each has in what it gives.
+
+### ViewIncludes
+
+*type* · tier: stable · `import type { ViewIncludes } from "@afora/core"`
+
+The children of a view whose source is the result of a read with `include`,
+by the name of each include: the class of the children, or `{ count: true }`
+for their number.
+
+### ViewPath
+
+*type* · tier: stable · `import type { ViewPath } from "@afora/core"`
+
+A path of the source of a view: `$.name`, `$.author.name`, or `$` for the source itself.
+
+### ViewSource
+
+*type* · tier: stable · `import type { ViewSource } from "@afora/core"`
+
+What a view is declared over: a record, an entity or a blueprint.
+
+### ViewSourceOf
+
+*type* · tier: stable · `import type { ViewSourceOf } from "@afora/core"`
+
+The value `Viewed` takes.
+
 ### WebhookSecretMissing
 
 *const* · tier: stable · `import { WebhookSecretMissing } from "@afora/core"`
 
 None of the variables that hold a webhook secret is set (500: configuration).
+
+### WithIncludes
+
+*type* · tier: stable · `import type { WithIncludes } from "@afora/core"`
+
+An entity read with `Includes`: `{ entity, <include>: children or their number }`.
 
 ### applicationOf
 
@@ -3892,6 +4086,15 @@ what is checked in the issues and the exception, e.g. the content type.
 The value is typed by a schema whose type is known (`Static`), else as
 `JsonValue`, as for a schema loaded at runtime. See `jsonSchemaIssues`.
 
+### clearableOf
+
+*function* · tier: stable · `import { clearableOf } from "@afora/core"`
+
+The version of `field` that takes `null` too, and gives it as `null`: the
+field of an input that changes something, where a key left out keeps what
+is stored and `null` clears it. It is always optional. A record or an entity
+has no such field: there, a key with no value is absent.
+
 ### clientOf
 
 *function* · tier: stable · `import { clientOf } from "@afora/core"`
@@ -3969,8 +4172,8 @@ an object of use case classes, or a function of the standard use cases
 
 *function* · tier: stable · `import { configure } from "@afora/core"`
 
-Replaces the password hasher, the id generator, the random source and/or
-the clock of the process; `withRuntime` and the `runtime` of an application come first.
+Replaces the password hasher, the id generator, the random source, the clock
+and/or the counter of the limits of the process; `withRuntime` and the `runtime` of an application come first.
 
 ### consoleLogProvider
 
@@ -4757,7 +4960,7 @@ identity (`id`, `createdAt`, `updatedAt`, `deletedAt`...) included: the
 value a use case responding with the record sends, as a client reads it.
 Each key keeps its property, except a key the record declares `sensitive`
 and a property declared `sensitive` (a `Password`), which are their mask
-(text, or any value for an object or a list); a nested record is the
+(text, or any value for what may be an object or a list); a nested record is the
 blueprint of its own `toJSON`, at any depth of blueprints, lists and
 variants. Its value is a plain frozen object, not an instance, so it fits
 the `response` of a contract a client imports. One class always gives the
@@ -4928,7 +5131,7 @@ const Shop = applicationOf({
 A repository of `entity` with the methods of `actions`: `findBy<Key>` for a
 unique key (`id`, `options.unique`, a `unique` property), giving the entity
 or `undefined`; `findManyBy<Key>` for any other key, giving a list;
-`create`, `update`, `delete`, `restore` (soft deletion only), `increment`, `count`, and the queries `findMany`,
+`create`, `update`, `delete`, `restore` (soft deletion only), `increment`, `patch`, `count`, and the queries `findMany`,
 `exists`, `findPage` and `findCursor`, and `forEachPage`, which walks the
 pages of a cursor query, resumably. Every method is async and reads and writes through `provider`
 (a new {@link inMemoryProvider } by default), which gets the variables of
@@ -5079,7 +5282,8 @@ record or entity, every nested record inline. Each `description`,
 `examples`... given with `Property.with` is kept; sensitive keys are
 `writeOnly`, the identity of an entity (`id`, `createdAt`, ...) `readOnly`,
 optional keys left out of `required`, and objects closed with
-`additionalProperties: false`.
+`additionalProperties: false`. With `input: true` it is the schema of what
+is given: a key that a record derives can be left out.
 The `components` of an OpenAPI document for `models`, by name, e.g.
 `toOpenAPI({ User, Post })`: a record named among them is a `$ref` wherever
 another model holds it, as `{ $ref: "#/components/schemas/User" }`.
@@ -5168,6 +5372,42 @@ class (an entity too): the value is then an instance of it, told apart by
 its class, and the key is only in what is given, in `toJSON` and in what is
 stored.
 
+### viewOf
+
+*function* · tier: stable · `import { viewOf } from "@afora/core"`
+
+A view: what a response shows of a record, an entity or a blueprint, or of
+what a read with `include` gives. Each field is a path of the source
+(`"$.author.name"`), another view of a value or of each item of a list
+(`{ view: AuthorView, of: "$.author" }`), or what a function computes from
+values of the source (`{ run, fn, args, params, returns }`).
+
+It is a blueprint, so it is the `response` of a use case, or a field of
+one, as it is; `present` makes the view of a value, and so does
+`{ return: { view: PostView, of: "$post" } }` in steps. A field is optional
+when something on its path is. What the source declares sensitive is
+masked, and cannot be given to a function, also when the record that
+declares it so comes after the view: a field that is refused for it then
+throws where the view is first used, by `applicationOf` or by `present`.
+`join` and `sliceOf` copy the fields the view has at that moment.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, viewOf } from "@afora/core";
+
+class Author extends entityOf(blueprintOf((ctx) => ({ name: ctx.text }))) {}
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, author: Author })),
+) {}
+
+const PostView = viewOf(Post, { title: "$.title", author: "$.author.name" });
+const author = new Author({ name: "Ana" });
+PostView.present(new Post({ title: "Hi", author })); // { title: "Hi", author: "Ana" }
+```
+
 ### withRuntime
 
 *function* · tier: stable · `import { withRuntime } from "@afora/core"`
@@ -5183,7 +5423,7 @@ Where the runtime has `AsyncLocalStorage` (Bun, Node, Deno, Workers with
 `nodejs_compat`), the services follow `fn` across awaits; elsewhere they
 cover only its synchronous part, up to its first `await`.
 
-**Throws** {TypeError} when `services` holds something other than a hasher, an id generator, a random source or a clock.
+**Throws** {TypeError} when `services` holds something other than a hasher, an id generator, a random source, a clock or a counter.
 
 **Example**
 
@@ -5276,7 +5516,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 46 exports.
+Tier: stable. 47 exports.
 
 ### AnyContract
 
@@ -5555,6 +5795,15 @@ const parsed = Signup.safeParse({
 if (!parsed.issues) parsed.value.email; // "ana@example.com"
 ```
 
+### clearableOf
+
+*function* · tier: stable · `import { clearableOf } from "@afora/core/client"`
+
+The version of `field` that takes `null` too, and gives it as `null`: the
+field of an input that changes something, where a key left out keeps what
+is stored and `null` clears it. It is always optional. A record or an entity
+has no such field: there, a key with no value is absent.
+
 ### clientOf
 
 *function* · tier: stable · `import { clientOf } from "@afora/core/client"`
@@ -5782,7 +6031,7 @@ identity (`id`, `createdAt`, `updatedAt`, `deletedAt`...) included: the
 value a use case responding with the record sends, as a client reads it.
 Each key keeps its property, except a key the record declares `sensitive`
 and a property declared `sensitive` (a `Password`), which are their mask
-(text, or any value for an object or a list); a nested record is the
+(text, or any value for what may be an object or a list); a nested record is the
 blueprint of its own `toJSON`, at any depth of blueprints, lists and
 variants. Its value is a plain frozen object, not an instance, so it fits
 the `response` of a contract a client imports. One class always gives the
@@ -5817,7 +6066,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 112 exports.
+Tier: adapters. 114 exports.
 
 ### ApplicationDescription
 
@@ -5894,7 +6143,8 @@ An exception: its layer and, when declared as a string, its message.
 
 *type* · tier: adapters · `import type { FieldDescription } from "@afora/core/adapters"`
 
-What a key of a blueprint, record or environment holds.
+What a key of a blueprint, record or environment holds. `clearable` when it
+takes `null` too, as `clearableOf` makes it.
 
 ### FieldsDescription
 
@@ -6120,6 +6370,12 @@ apply the plan to the store (it wrote it to a file to be run later):
 `app.migrate` skips the backfill of the entity and reports it `deferred`.
 `notes` says what of the plan it left undone, for the report.
 
+### ProviderPatchOptions
+
+*interface* · tier: adapters · `import type { ProviderPatchOptions } from "@afora/core/adapters"`
+
+What `patch` of a provider gets after the values to store.
+
 ### ProviderQuery
 
 *interface* · tier: adapters · `import type { ProviderQuery } from "@afora/core/adapters"`
@@ -6318,6 +6574,12 @@ What a use case depends on, by the name it has in the application.
 
 A use case: its metadata, fields and what it depends on.
 
+### ViewDescription
+
+*interface* · tier: adapters · `import type { ViewDescription } from "@afora/core/adapters"`
+
+What a view of `viewOf` was declared with.
+
 ### WEBHOOK_SCHEMES
 
 *const* · tier: adapters · `import { WEBHOOK_SCHEMES } from "@afora/core/adapters"`
@@ -6406,7 +6668,8 @@ only reads, coerces and runs:
   that status, when the route declares it (its status or one of its
   `statuses`); any other is an `UndeclaredStatus`, a masked 500.
   Errors are `application/problem+json`, with the status of `statusOf`
-  (the output `statuses` first). `requestId` puts the request id on every
+  (the output `statuses` first), and `Retry-After` when a limit was
+  reached. `requestId` puts the request id on every
   result, `notFound` and `failure` included.
 - `docs.path` serves the `openapi` document of the same operations, and
   `contracts.path` their contracts (`contractsDocumentOf`).
@@ -6571,7 +6834,8 @@ is masked and has no `issues` at any status, even one `statuses` chose,
 unless `debug` is set. `current` is the stored entity, masked, when the
 standard update, delete or restore the operation invokes expected another
 version of it (not one of its dependencies, nor a repository call written
-by hand), unless a transform replaced the `invoke` of `operation`.
+by hand), unless a transform replaced the `invoke` of `operation`. `code`
+and `retryAfter` are those of a `UseCaseLimitReached`.
 
 ### propertyLineageOf
 
@@ -6734,7 +6998,7 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -6767,7 +7031,19 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 91 exports.
+Tier: experimental (may change in any release). 116 exports.
+
+### ApiKeys
+
+*interface* · tier: experimental · `import type { ApiKeys } from "@afora/core/experimental"`
+
+Reads the API keys `apiKeyCreate` makes (see `apiKeysOf`).
+
+### ApiKeysOptions
+
+*interface* · tier: experimental · `import type { ApiKeysOptions } from "@afora/core/experimental"`
+
+Where the keys of `apiKeyCreate` are, for {@link ApiKeys}.
 
 ### CommandTransactionInfo
 
@@ -6976,6 +7252,14 @@ not dead, an invalid option; `details.reason` says what.
 
 An idempotency key that cannot be one: empty, too long, or too short for a caller nobody authenticated. A 400.
 
+### InvalidTeamDeclaration
+
+*const* · tier: experimental · `import { InvalidTeamDeclaration } from "@afora/core/experimental"`
+
+`teamOf` was given what cannot be a team: a repository it cannot use, an
+entity without the record plugin, or roles that contradict each other.
+`source` is the name of the team.
+
 ### JobCollection
 
 *type* · tier: experimental · `import type { JobCollection } from "@afora/core/experimental"`
@@ -7012,6 +7296,35 @@ A job a use case depends on, made by {@link jobOf}.
 
 A job of `applicationOf({ jobs })`: a use case, or an operation of a
 command, run outside the request.
+
+### LimitCount
+
+*interface* · tier: experimental · `import type { LimitCount } from "@afora/core/experimental"`
+
+What a {@link LimitCounter} answers after it counted one more.
+
+### LimitCounter
+
+*interface* · tier: experimental · `import type { LimitCounter } from "@afora/core/experimental"`
+
+Where the counts of a limit live. A key is counted in a fixed window: the
+first count opens it, and the next ones do not extend it. The keys hold a
+digest of what is counted, never an email or a token.
+
+It must not write in the transaction of the call it limits: a refused call
+is rolled back, and its count has to stay.
+
+### LimitCounterContractOptions
+
+*interface* · tier: experimental · `import type { LimitCounterContractOptions } from "@afora/core/experimental"`
+
+What {@link limitCounterContract} takes besides the counter.
+
+### MemoryCounterOptions
+
+*interface* · tier: experimental · `import type { MemoryCounterOptions } from "@afora/core/experimental"`
+
+What {@link memoryCounter} takes.
 
 ### OutboxEventsOptions
 
@@ -7128,6 +7441,18 @@ The `forEachPage` method of a repository, for the actions that list it.
 `increment`: adds the deltas to the numeric keys of the entity of the id
 (or the one given) in one atomic write, and gives the entity as stored.
 
+### RepositoryPatch
+
+*interface* · tier: experimental · `import type { RepositoryPatch } from "@afora/core/experimental"`
+
+`patch`: stores `set` in the entity of the id (or the one given) in one
+atomic write that does not read it first, and gives the entity as stored;
+`undefined`, with nothing written, when none has the id or it does not
+match `where`. Deleted and expired entities, and those of another tenant,
+never match.
+
+**Throws** {
+
 ### RepositoryRestore
 
 *interface* · tier: experimental · `import type { RepositoryRestore } from "@afora/core/experimental"`
@@ -7198,6 +7523,20 @@ The blueprint of `Properties` that keeps only the keys of `Mask`.
 `Value` with only the keys of `Mask`, in objects, records (by `toJSON`, with
 the keys their blueprint requires) and lists.
 
+### StdApiKeyOptions
+
+*interface* · tier: experimental · `import type { StdApiKeyOptions } from "@afora/core/experimental"`
+
+What `apiKeyCreate` takes besides the options of `create`. Experimental.
+
+### StdAttemptOptions
+
+*interface* · tier: experimental · `import type { StdAttemptOptions } from "@afora/core/experimental"`
+
+The option `attempts` of `login` and `emailLinkStart`: how many a caller
+may make in a window of time, before a 429 (`UseCaseLimitReached`).
+Experimental: it may change in any release.
+
 ### StdTokenOptions
 
 *interface* · tier: experimental · `import type { StdTokenOptions } from "@afora/core/experimental"`
@@ -7215,6 +7554,14 @@ What the errors of a step become, by the name of the exception: each a
 class made by `exceptionOf`, listed in `errors`, whose message needs no
 `details`. The original is its `cause`.
 
+### StepClear
+
+*type* · tier: experimental · `import type { StepClear } from "@afora/core/experimental"`
+
+The value a `change` step reads as none, which clears an optional key: a
+`null`, or with `empty` (what a form sends for a field left blank) an empty
+text too. A required key refuses it, as any value it does not take.
+
 ### StepExpression
 
 *type* · tier: experimental · `import type { StepExpression } from "@afora/core/experimental"`
@@ -7228,6 +7575,14 @@ operator per object: `{ and: [{ eq: ["$entry.status", "published"] }, { not:
 *type* · tier: experimental · `import type { StepExpressionOperator } from "@afora/core/experimental"`
 
 The operators of a {@link StepExpression}.
+
+### StepHandler
+
+*interface* · tier: experimental · `import type { StepHandler } from "@afora/core/experimental"`
+
+One entry of the `catch` of a `try`: the steps that follow an error it is
+for. The first entry whose `on` and `when` match runs, and an entry with
+neither is for every error.
 
 ### StepOperand
 
@@ -7257,6 +7612,44 @@ How `describe` gives one of the `subscriptions` of an application.
 
 One of the `subscriptions` of an application.
 
+### Team
+
+*interface* · tier: experimental · `import type { Team } from "@afora/core/experimental"`
+
+A team declared by `teamOf`: its repositories, its roles and who owns.
+
+### TeamDescription
+
+*interface* · tier: experimental · `import type { TeamDescription } from "@afora/core/experimental"`
+
+A team as `describe` gives it: its repositories by name.
+
+### TeamInviteNotSent
+
+*const* · tier: experimental · `import { TeamInviteNotSent } from "@afora/core/experimental"`
+
+The mail service failed to send an invitation (`teamInviteSend`), and the
+job tries again. As in `EmailLinkNotSent`, `details.failure` is the name of
+its error and never its message, which may quote the link.
+
+### TeamNeedsOwner
+
+*const* · tier: experimental · `import { TeamNeedsOwner } from "@afora/core/experimental"`
+
+The change would leave a team with no owner (`teamRole`, `teamRemove`). A 409.
+
+### TeamRoles
+
+*type* · tier: experimental · `import type { TeamRoles } from "@afora/core/experimental"`
+
+The roles of a team: the scopes each one holds, by the name the application gives it.
+
+### TeamSettings
+
+*interface* · tier: experimental · `import type { TeamSettings } from "@afora/core/experimental"`
+
+What `teamOf` takes.
+
 ### TracedDelivery
 
 *class* · tier: experimental · `import { TracedDelivery } from "@afora/core/experimental"`
@@ -7267,6 +7660,20 @@ column before, from a statement of your own (`app.migrate` does not add it);
 until then, keep `Delivery`. Register it in the
 place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
 `entities: { Delivery: TracedDelivery }`.
+
+### UseCaseLimit
+
+*interface* · tier: experimental · `import type { UseCaseLimit } from "@afora/core/experimental"`
+
+How many times a use case may be called through an output in a window of
+time, before a 429 (`UseCaseLimitReached`).
+
+### UseCaseLimitKey
+
+*type* · tier: experimental · `import type { UseCaseLimitKey } from "@afora/core/experimental"`
+
+One thing a limit counts by: the `subject` of the caller, one of their
+claims, a key of the context or a key of the input.
 
 ### UseCaseOriginInfo
 
@@ -7279,6 +7686,41 @@ Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives i
 *interface* · tier: experimental · `import type { ValueMask } from "@afora/core/experimental"`
 
 A mask for values, which have no blueprint to check its keys against.
+
+### apiKeysOf
+
+*function* · tier: experimental · `import { apiKeysOf } from "@afora/core/experimental"`
+
+Reads the API keys `apiKeyCreate` makes, where a sink has no option
+`auth.apiKey`:
+
+```ts
+const keys = apiKeysOf({ repository: app.repositories.Keys });
+mcpTools({}, { authenticator: keys.authenticator({ otherwise: jwt.authenticator() }) });
+```
+
+A key is read on each call, so one that was revoked stops at once. Throws
+`InvalidOutputStage` for a repository it cannot read keys from.
+
+### checkedUseCase
+
+*function* · tier: experimental · `import { checkedUseCase } from "@afora/core/experimental"`
+
+`UseCase`, a class written by hand, once it is known to declare what
+`declaration` does: the same `route`, `access`, `input`, `response`,
+`context`, `errors`, `idempotent` and `limits`. The application `@afora/codegen` generates calls it
+for each use case whose `implementation` is an `import`, with the
+`<Name>Base` of the spec.
+
+A class that extends the base and overrides none of them passes with no
+work. Any other is compared by what it means, not by reference, so a class
+made by a plugin of a package passes when it matches: documentation, the
+names of properties, the order of keys, scopes, errors and limits, and a
+default that is written out make no difference. A record or an entity must be the
+same class.
+
+Throws {@link InvalidApplicationDeclaration }, naming the use case and the
+keys that differ.
 
 ### deliveriesOf
 
@@ -7335,6 +7777,25 @@ A dependency on the job `name` of the application, which runs `useCase`:
 `receipts.enqueue(input, { delay, at, key })` store the job, in the
 transaction of the call when it has one. `applicationOf` refuses a name
 that is not in its `jobs`, or a job that runs another use case.
+
+### limitCounterContract
+
+*function* · tier: experimental · `import { limitCounterContract } from "@afora/core/experimental"`
+
+Registers the behavior of a `LimitCounter`: that a key counts from 1 in a
+window its first count opens, that no two calls at the same time get the
+same count, and what `undo` and `reset` do. Pass the `describe`, `it` and
+`expect` of your runner and a factory of counters, which may share a store:
+every case counts under keys of its own.
+
+### memoryCounter
+
+*function* · tier: experimental · `import { memoryCounter } from "@afora/core/experimental"`
+
+A counter in the memory of this process: the default one. Several instances
+each count on their own, so give them a shared counter instead.
+
+**Throws** {TypeError} when `maxKeys` is not a whole number above 0.
 
 ### outboxEvents
 
@@ -7404,6 +7865,24 @@ lists, without validating it. A record instance is read by its `toJSON`, so
 what is sensitive stays masked; a plain object is copied as it is. A key
 missing from `value` is left out. `selector` is a mask or a blueprint or
 record class, as for `sliceOf`.
+
+### teamOf
+
+*function* · tier: experimental · `import { teamOf } from "@afora/core/experimental"`
+
+Declares a team, for the option `team` of the standard use cases of a team
+and of `apiKeyCreate`, and for `auth.team` of an output: the repositories of the
+tenant, of its members and of the accounts, the scopes of each role, which
+one owns and the scope that manages. Experimental.
+
+Its repositories have no `scope`: joining a team, or creating one, happens
+before a call is in it, and the use cases name the team in every read. To
+list the members of a team, declare another repository of the same entity
+with one.
+
+Throws `InvalidTeamDeclaration` for a repository or an entity the use cases
+cannot rely on, for an owner that lacks a scope of another role or
+`manage`, and for a second team over the same entity of members.
 
 ### tracedDeliveriesOf
 
@@ -7698,7 +8177,9 @@ an entity are left out, so the entity makes them, and each unique key the
 class declares gets a numbered sample on each build (`demo1@example.com`,
 `demo-slug-2`), so that two builds do not collide. That number counts the
 builds of every factory of the class, so two factories of it do not collide
-either; a sequence counts the builds of its own factory.
+either; a sequence counts the builds of its own factory. A key the class
+derives (`options.derive`) is left out too, so the class fills it, and a
+unique one gets its number from the key it is copied from.
 
 **Throws** {
 

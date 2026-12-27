@@ -18,6 +18,7 @@ import {
 	parseFields,
 	type VariantTarget,
 } from "./model";
+import { deriveOf, holdsDerived } from "./record-derive";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isDeclarationName, isListResponseSpec, isObject } from "./spec/field";
 import type {
@@ -27,6 +28,7 @@ import type {
 	SpecIssue,
 } from "./spec/types";
 import { issuesOfComplete } from "./validate";
+import { maskTypeOf } from "./views";
 
 /** What `generateClient` takes besides the spec: the catalogs it is validated with, and where it writes. */
 export interface GenerateClientOptions extends CodegenOptions {
@@ -190,6 +192,10 @@ class ClientWriter {
 	readonly issues: SpecIssue[] = [];
 	/** The declarations already written, or being written. */
 	private readonly written = new Set<string>();
+	/** The name of what is given for a declaration whose input differs from its JSON. */
+	private readonly inputs = new Map<string, string>();
+	/** Whether what is being written is the input of a use case. */
+	private asInput = false;
 
 	constructor(private readonly scope: Scope) {}
 
@@ -209,12 +215,16 @@ class ClientWriter {
 		const props: [string, Doc][] = [
 			["name", literal(name)],
 			["route", literal(spec.route as AnyJson)],
-			["blueprint", this.blueprintRef(spec.input)],
+			["blueprint", this.input(spec.input)],
 			["response", response],
 		];
-		const errors = Array.isArray(spec.errors)
-			? (spec.errors as string[]).map((error) => this.exception(error))
-			: [];
+		const thrown = Array.isArray(spec.errors) ? (spec.errors as string[]) : [];
+		// The server answers it for a use case with `limits`.
+		const errors = [
+			...new Set(
+				spec.limits === undefined ? thrown : [...thrown, "UseCaseLimitReached"],
+			),
+		].map((error) => this.exception(error));
 		// The errors are the classes, by name.
 		if (errors.length > 0)
 			props.push(["errors", ["[", join(", ", errors), "]"]]);
@@ -235,7 +245,31 @@ class ClientWriter {
 		return true;
 	}
 
-	/** `input`: a blueprint by name, or in place. */
+	/** `input`: as `blueprintRef`, a key a record derives optional. */
+	input(ref: unknown): Doc {
+		this.asInput = true;
+		try {
+			return this.blueprintRef(ref);
+		} finally {
+			this.asInput = false;
+		}
+	}
+
+	/** The name `<Name>Input` a declaration has as an input, free in the spec. */
+	inputName(name: string): string {
+		const known = this.inputs.get(name);
+		if (known !== undefined) return known;
+		const taken = new Set([
+			...this.scope.decls.keys(),
+			...this.inputs.values(),
+		]);
+		let free = `${name}Input`;
+		for (let n = 2; taken.has(free); n++) free = `${name}Input${n}`;
+		this.inputs.set(name, free);
+		return free;
+	}
+
+	/** A blueprint by name, or in place. */
 	blueprintRef(ref: unknown): Doc {
 		if (typeof ref === "string") return this.declaration(ref);
 		const fields = parseFields((ref as Json).fields, [], []) ?? {};
@@ -302,10 +336,13 @@ class ClientWriter {
 		];
 	}
 
-	/** A field: its item, then `listOf` and `optionalOf` as it says. */
+	/** A field: its item, then `listOf` and `optionalOf` (or `clearableOf`) as it says. */
 	field(field: Field, used: { ctx: boolean }): Doc {
 		if (field.kind === "type" && STD_NAME.test(field.type)) {
-			const plain = !field.with && Object.keys(field.list ?? {}).length === 0;
+			const plain =
+				!field.with &&
+				!field.clearable &&
+				Object.keys(field.list ?? {}).length === 0;
 			if (plain) {
 				used.ctx = true;
 				return [
@@ -318,6 +355,7 @@ class ClientWriter {
 		}
 		let item = this.item(field, used);
 		if (field.list) item = this.list(item, field);
+		if (field.clearable) return call(this.use("clearableOf"), [item]);
 		return field.optional ? call(this.use("optionalOf"), [item]) : item;
 	}
 
@@ -439,8 +477,12 @@ class ClientWriter {
 	 */
 	declaration(name: string): Doc {
 		checkedName(name);
-		if (this.written.has(name)) return name;
-		this.written.add(name);
+		// A key a record derives is in what is received, and may be left out of
+		// what is given: two blueprints.
+		const input = this.asInput && holdsDerived(name, this.scope);
+		const written = input ? this.inputName(name) : name;
+		if (this.written.has(written)) return written;
+		this.written.add(written);
 		const decl = this.scope.decls.get(name);
 		const fields = isObject(decl?.spec)
 			? (parseFields(decl.spec.fields, [], []) ?? {})
@@ -452,15 +494,15 @@ class ClientWriter {
 		this.declarations.push([
 			record
 				? [
-						`/** The JSON of the ${decl?.kind} ${name}, as a client receives it. */`,
+						`/** The JSON of the ${decl?.kind} ${name}, as a client ${input ? "gives" : "receives"} it. */`,
 						hardline,
 					]
 				: "",
-			`export const ${name} = `,
+			`export const ${written} = `,
 			value,
 			";",
 		]);
-		return name;
+		return written;
 	}
 
 	/** The blueprint of what `toJSON` of a record or an entity gives. */
@@ -500,24 +542,20 @@ class ClientWriter {
 			}
 		}
 		const used = { ctx: props.length > 0 };
-		for (const [key, field] of Object.entries(fields)) {
+		const derived = this.asInput ? deriveOf(spec) : {};
+		for (const [key, declared] of Object.entries(fields)) {
+			const field = Object.hasOwn(derived, key)
+				? { ...declared, optional: true }
+				: declared;
 			if (!sensitive.has(key)) {
 				props.push([key, this.field(field, used)]);
 				continue;
 			}
 			// The mask: text, or any value for an object or a list.
-			const kind =
-				field.kind === "type" ? this.scope.decls.get(field.type)?.kind : "";
-			const scalar =
-				!field.list &&
-				field.kind !== "inline" &&
-				field.kind !== "variant" &&
-				!(field.kind === "money" && typeof field.currency !== "string") &&
-				(kind === undefined || kind === "" || kind === "property");
 			used.ctx = true;
 			props.push([
 				key,
-				`ctx.${field.optional ? "optional." : ""}${scalar ? "string" : "json"}`,
+				`ctx.${field.optional ? "optional." : ""}${maskTypeOf(field, this.scope)}`,
 			]);
 		}
 		return this.blueprintOf(props, used.ctx);

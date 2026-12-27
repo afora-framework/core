@@ -11,12 +11,13 @@ import { MASK } from "../record/mask";
 import { recordOf } from "../record/record";
 import type { RecordValue } from "../record/types/record.interface";
 import { AbstractEntity } from "./abstract-entity";
-import { isEntity, isEntityClass } from "./entity";
+import { isEntityClass } from "./entity";
 import {
 	DeletedEntity,
 	ImmutableEntityKey,
 	ReservedEntityKey,
 } from "./exceptions";
+import { isEntity } from "./is-entity";
 
 const UUID_V7 =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

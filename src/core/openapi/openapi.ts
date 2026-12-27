@@ -6,6 +6,7 @@ import type {
 import { InvalidOpenAPIModel } from "./exceptions";
 import type {
 	OpenAPIComponents,
+	OpenAPIFieldOptions,
 	OpenAPIOptions,
 	OpenAPISchema,
 } from "./types/openapi.interface";
@@ -17,9 +18,13 @@ import { isField, recordSchemaOf, type Scope, schemaOf } from "./walker";
  * `examples`... given with `Property.with` is kept; sensitive keys are
  * `writeOnly`, the identity of an entity (`id`, `createdAt`, ...) `readOnly`,
  * optional keys left out of `required`, and objects closed with
- * `additionalProperties: false`.
+ * `additionalProperties: false`. With `input: true` it is the schema of what
+ * is given: a key that a record derives can be left out.
  */
-export function toOpenAPI(field: BlueprintField): OpenAPISchema;
+export function toOpenAPI(
+	field: BlueprintField,
+	options?: OpenAPIFieldOptions,
+): OpenAPISchema;
 /**
  * The `components` of an OpenAPI document for `models`, by name, e.g.
  * `toOpenAPI({ User, Post })`: a record named among them is a `$ref` wherever
@@ -31,23 +36,31 @@ export function toOpenAPI<const Models extends Record<string, BlueprintField>>(
 ): OpenAPIComponents<keyof Models & string>;
 export function toOpenAPI(
 	modelOrModels: BlueprintField | Record<string, BlueprintField>,
-	{ refPrefix = "#/components/schemas/" }: OpenAPIOptions = {},
+	{
+		refPrefix = "#/components/schemas/",
+		input = false,
+	}: OpenAPIOptions & OpenAPIFieldOptions = {},
 ): OpenAPISchema | OpenAPIComponents {
 	if (isField(modelOrModels)) {
-		return schemaOf(modelOrModels, openAPIScope(new Map(), refPrefix));
+		return schemaOf(modelOrModels, {
+			...openAPIScope(new Map(), refPrefix),
+			input,
+		});
 	}
 	return componentsOf(modelOrModels, refPrefix);
 }
 
 /**
  * `toOpenAPI(models)`, the models `masked` tells described as sent masked,
- * as a use case response is (see `Scope.masked`).
+ * as a use case response is (see `Scope.masked`), and those `input` tells as
+ * what is given (see `Scope.input`).
  * @internal
  */
 export function componentsOf(
 	modelOrModels: Record<string, BlueprintField>,
 	refPrefix: string,
 	masked: (name: string) => boolean = () => false,
+	input: (name: string) => boolean = () => false,
 ): OpenAPIComponents {
 	if (typeof modelOrModels !== "object" || modelOrModels === null) {
 		throw new InvalidOpenAPIModel({
@@ -74,7 +87,14 @@ export function componentsOf(
 		schemas[name] =
 			record && names.get(record.record) === name
 				? recordSchemaOf(record.record, scope)
-				: schemaOf(model, masked(name) ? maskedScope : scope);
+				: schemaOf(
+						model,
+						masked(name)
+							? maskedScope
+							: input(name)
+								? { ...scope, input: true }
+								: scope,
+					);
 	}
 	return { schemas };
 }

@@ -1,5 +1,10 @@
 import { Type } from "typebox";
-import { applicationOf, describeApp, ToolError } from "../extract";
+import {
+	applicationOf,
+	describeApp,
+	extractFromApp,
+	ToolError,
+} from "../extract";
 import {
 	projectDifferences,
 	projectViewOfDescription,
@@ -79,12 +84,28 @@ export const aforaProjectTool: ToolDefinition = {
 			spec && app && args.compare !== false && hasImportedStage
 				? await describedApp().catch(() => undefined)
 				: undefined;
-		const fromFile = spec
-			? projectViewOfSpec(
-					(await validateInProject(project, spec)).complete,
-					knownApplication,
-				)
+		const checked = spec ? await validateInProject(project, spec) : undefined;
+		const fromFile = checked
+			? projectViewOfSpec(checked.complete, knownApplication)
 			: undefined;
+		/**
+		 * `view` with the operations that may lack an owner among its notes, as
+		 * `afora_spec_validate` tells them: of afora.json, else of the spec the
+		 * application gives, when it gives one (code needs `imports`).
+		 */
+		const withOwnerNotes = async <View extends { notes: readonly string[] }>(
+			view: View,
+		): Promise<View> => {
+			const found =
+				checked ??
+				(await extractFromApp(project.root, app as string)
+					.then((extracted) => validateInProject(project, extracted))
+					.catch(() => undefined));
+			const missing = (found?.notes ?? [])
+				.filter(({ code }) => code === "owner_not_declared")
+				.map(({ message }) => message);
+			return { ...view, notes: [...view.notes, ...missing] };
+		};
 		/** The differences between the two, when the project has both and they can be read. */
 		const driftOf = async (
 			application?: ReturnType<typeof projectViewOfDescription>,
@@ -118,7 +139,12 @@ export const aforaProjectTool: ToolDefinition = {
 		};
 		if (app && source !== "file") {
 			const view = projectViewOfDescription(await describedApp());
-			return { source: "app", app, ...view, ...(await driftOf(view)) };
+			return {
+				source: "app",
+				app,
+				...(await withOwnerNotes(view)),
+				...(await driftOf(view)),
+			};
 		}
 		if (!spec) {
 			throw new ToolError(
@@ -129,7 +155,7 @@ export const aforaProjectTool: ToolDefinition = {
 		}
 		return {
 			source: "file",
-			...(fromFile as NonNullable<typeof fromFile>),
+			...(await withOwnerNotes(fromFile as NonNullable<typeof fromFile>)),
 			...(await driftOf()),
 		};
 	},

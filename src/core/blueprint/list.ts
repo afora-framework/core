@@ -4,6 +4,7 @@ import type { StoredField } from "../property/types/property-options.interface";
 import { withStandard } from "../standard/standard";
 import { Kind } from "../symbols/kind";
 import { fieldOf } from "./callable";
+import { clearedFieldOf } from "./cleared";
 import { withParse } from "./parse";
 import type {
 	AnyBlueprintList,
@@ -22,7 +23,8 @@ export function listOf<Item extends BlueprintField>(
 ): IBlueprintList<StoredField<Item>> {
 	return standardListOf({
 		[Kind]: "list" as const,
-		item: fieldOf(item),
+		// An item is not a key: it has nothing for `null` to clear.
+		item: clearedFieldOf(item) ?? fieldOf(item),
 		optional: false,
 		minItems,
 		maxItems,

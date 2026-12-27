@@ -9,6 +9,8 @@ import {
 import type { LogSettings } from "../logger/logger";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import { Kind } from "../symbols/kind";
+import type { StepInclude } from "../use-case/steps/includes";
+import type { StepLock } from "../use-case/steps/locks";
 import {
 	ApplicationNotStarted,
 	InvalidApplicationDeclaration,
@@ -194,7 +196,7 @@ export function deferredProvider(
 		return provider;
 	};
 	const proxy: Record<string, unknown> = {};
-	for (const method of [...METHODS, "increment"]) {
+	for (const method of [...METHODS, "increment", "patch"]) {
 		proxy[method] = (...args: unknown[]) =>
 			(
 				real(method) as unknown as Record<
@@ -236,6 +238,8 @@ export function deferredProvider(
 		get: () => state.provider?.journal,
 		enumerable: true,
 	});
+	// What it can do is known on start.
+	Object.defineProperty(proxy, Kind, { value: "provider-deferred" });
 	Object.freeze(proxy);
 	deferred.set(proxy, state);
 	return proxy as unknown as IRepositoryProvider;
@@ -349,6 +353,47 @@ export function checkTransactions(
 			},
 		});
 	}
+}
+
+/**
+ * Throws `InvalidApplicationDeclaration` when `provider` does not hold a row
+ * until its transaction ends (`capabilities.locks`) and some of `finds`, the
+ * steps over it with `lock`, need it.
+ * @internal
+ */
+export function checkLocks(
+	source: string,
+	provider: IRepositoryProvider,
+	finds: readonly StepLock[],
+): void {
+	const [first] = finds;
+	if (first === undefined || provider.capabilities?.locks === true) return;
+	throw new InvalidApplicationDeclaration({
+		source,
+		details: {
+			reason: `The provider made on start does not hold a row until the transaction ends (capabilities.locks), which the lock of "${first.find}" in ${first.useCase} needs.`,
+		},
+	});
+}
+
+/**
+ * Throws `InvalidApplicationDeclaration` when `provider` does not read by
+ * group (`capabilities.groups`) and some of `includes`, those of the steps
+ * over it, need it.
+ * @internal
+ */
+export function checkIncludes(
+	source: string,
+	provider: IRepositoryProvider,
+	[first]: readonly StepInclude[],
+): void {
+	if (first === undefined || provider.capabilities?.groups === true) return;
+	throw new InvalidApplicationDeclaration({
+		source,
+		details: {
+			reason: `The provider made on start cannot read the children of many parents in one query (capabilities.groups), which the include "${first.name}" of ${first.useCase} needs.`,
+		},
+	});
 }
 
 /**

@@ -8,6 +8,7 @@ import {
 	InvalidOutputStage,
 	outputOf,
 	recordOf,
+	UseCaseLimitReached,
 	useCaseOf,
 	withStatus,
 } from "../index";
@@ -89,6 +90,12 @@ function operations() {
 		override async execute() {
 			if (this.input.title === "reject") throw new Rejected({ source: "x" });
 			if (this.input.title === "crash") throw new Error("internal detail");
+			if (this.input.title === "limited") {
+				throw new UseCaseLimitReached({
+					source: "x",
+					details: { code: "limit_reached", retryAfter: 42 },
+				});
+			}
 			if (this.input.title === "upstream") throw new Upstream({ source: "x" });
 			return { ...this.input, tenant: this.context.tenant };
 		}
@@ -640,6 +647,18 @@ export function httpProviderContract<Server>(
 					"sid=t%201; Path=/; HttpOnly; SameSite=Lax",
 					"rid=; Path=/refresh; HttpOnly; SameSite=Lax; Max-Age=0",
 				]);
+			});
+		});
+
+		it("answers a limit that was reached with a 429 and Retry-After", async () => {
+			await withServer({}, async (send) => {
+				const limited = await send("PUT", "/items/a?page=1", {
+					body: { title: "limited" },
+				});
+				expect(limited.status).toBe(429);
+				expect(limited.type).toBe("application/problem+json");
+				expect(limited.headers.get("retry-after")).toBe("42");
+				expect((limited.json as { retryAfter: number }).retryAfter).toBe(42);
 			});
 		});
 

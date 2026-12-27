@@ -9,13 +9,13 @@ import type {
 } from "../blueprint/types/blueprint.interface";
 import { isBlueprintVariant } from "../blueprint/variant";
 import { isMarked } from "./marks";
-import { sensitiveKeysOf } from "./mask";
+import { secretKeysOf, sensitiveKeysOf } from "./mask";
 
 /**
  * The path of the first sensitive key of `blueprint`, at any depth of
  * blueprints, lists, variants and records; `undefined` when it has none.
- * Sensitive is what a record or a response of it would mask. With `only`,
- * looks below those keys of `blueprint` alone. @internal
+ * Sensitive is what a record or a response of it would mask, and what the
+ * input of a standard use case takes as a secret. With `only`, looks below those keys of `blueprint` alone. @internal
  */
 export function sensitivePathOf(
 	blueprint: AnyBlueprint,
@@ -60,9 +60,43 @@ export function sensitivePathOf(
 				?.options?.sensitive ?? [];
 		return inCollection(
 			held.properties,
-			[...declared, ...sensitiveKeysOf(held)],
+			[...declared, ...sensitiveKeysOf(held), ...secretKeysOf(held)],
 			path,
 		);
 	};
 	return inField(blueprint as BlueprintField, []);
+}
+
+/**
+ * A text of the sensitive keys of the blueprints `field` holds, at any depth,
+ * by a record or by their property: another one when one of them gets more.
+ * @internal
+ */
+export function sensitiveMarksOf(field: BlueprintField): string {
+	const seen = new Set<object>();
+	const marks: (readonly string[])[] = [];
+	const visit = (held: BlueprintField): void => {
+		if (isBlueprintList(held)) {
+			visit(held.item);
+			return;
+		}
+		if (isBlueprintVariant(held)) {
+			for (const variant of Object.values(held.variants as BlueprintVariants)) {
+				visit(variant as BlueprintField);
+			}
+			return;
+		}
+		const blueprint = recordFieldOf(held)?.record.blueprint ?? held;
+		if (!isBlueprint(blueprint) || seen.has(blueprint)) return;
+		seen.add(blueprint);
+		const fields = Object.entries(blueprint.properties as IBlueprintCollection);
+		// A view masks a key by its property.
+		const marked = fields.filter(([, child]) =>
+			isMarked(child, "sensitive", { lists: true }),
+		);
+		marks.push([...sensitiveKeysOf(blueprint), ...marked.map(([key]) => key)]);
+		for (const [, child] of fields) visit(child);
+	};
+	visit(field);
+	return JSON.stringify(marks);
 }

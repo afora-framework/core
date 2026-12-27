@@ -221,6 +221,7 @@ export const services = [
 		name: "smtpMail",
 		module: "@afora/mail/smtp",
 		export: "smtpMail",
+		methods: { send: 1 },
 		description:
 			"A mail service over SMTP with TLS required, implicit or by STARTTLS (experimental). The user and password are read from the process variables auth names.",
 		options: {

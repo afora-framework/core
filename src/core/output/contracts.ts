@@ -1,4 +1,5 @@
 import { fieldOf } from "../blueprint/callable";
+import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { recordFieldOf } from "../blueprint/record-field";
@@ -21,6 +22,7 @@ import { isExportedException } from "../exception/exported";
 import type { JsonValue } from "../json";
 import { isProperty } from "../property/is-property";
 import { propertyLineageOf } from "../property/lineage";
+import { derivedSourcesOf } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
 import { rawTypeOf } from "../schema/schema";
 import type { ISchema } from "../schema/types/schema.interface";
@@ -74,7 +76,7 @@ const ID_SPECS: Readonly<Record<string, string>> = {
  * (`reservedDeclarationNames` of the codegen catalog, kept equal by a test).
  */
 export const RESERVED_NAMES: ReadonlySet<string> = new Set(
-	"Access App ApplicationAlreadyStarted ApplicationConflict ApplicationNotStarted Archivable Authenticatable BooleanProperty CommandEventFailed ContractCallFailed CreatedAt DateProperty DateTime DeletedAt DeletedEntity DuplicateApplicationDeclaration DuplicateOperation Email EntityHoldsFile EntityIdStrategy EntitySettings EntityUniqueKeys EntityVersion EventDefinition Exception ExceptionLayers ExpiresAt FileProperty Forbidden Id ImmutableEntityKey IncompatibleRecordPlugin IncompatibleUseCasePlugin Integer InvalidApplicationDeclaration InvalidApplicationEnvironment InvalidBlueprintValue InvalidBlueprintVariant InvalidClientDeclaration InvalidCommandContext InvalidCommandDeclaration InvalidCommandEnvironment InvalidContractDeclaration InvalidEntityExpiry InvalidEntitySchemaVersion InvalidEnvironment InvalidEventPolicy InvalidFile InvalidFileOptions InvalidIdStrategy InvalidJsonData InvalidJsonSchema InvalidLogDeclaration InvalidMoneyAmount InvalidMoneyOptions InvalidOpenAPIModel InvalidOutputStage InvalidPropertyValue InvalidRecordDeclaration InvalidRecordJson InvalidRecordPlugin InvalidRecordValue InvalidRepositoryCursor InvalidRepositoryData InvalidRepositoryDeclaration InvalidRepositoryEntity InvalidRepositoryIncrement InvalidRepositoryQuery InvalidSchemaMigration InvalidSequence InvalidStoredSchemaVersion InvalidTraceDeclaration InvalidUrlOptions InvalidUseCaseDeclaration InvalidUseCaseDependencies InvalidUseCasePlugin InvalidUseCaseStep InvalidWebhookSignature Ip JsonProperty Key LogLevels Logger MASK Meta NumberProperty Ownable OwnerId Password PasswordHasherRequired Phone PlainPassword PropertyInput PropertyRequired ProviderNotBound Providers Publishable PublisherNotBound RandomSourceRequired RecordPluginConflict RepositoryConcurrencyConflict RepositoryDeleteRestricted RepositoryEntityNotFound RepositoryIsFrozen RepositoryOf RepositoryScopeRequired RepositoryUniqueViolation RepositoryUsedOutsideApplication RepositoryWrittenOutsideApplication ReservedBlueprintKey ReservedEntityKey ReservedRecordKey Route SchemaLockMismatch SchemaProperty Serial SerialKey ServiceNotBound ServiceOf ServiceOutsideExecution Slug State Std StdEventPolicies StdRecordPlugins StdStages StdUseCases StringProperty SyncVerifyUnsupported Taggable TenantMismatch Text TextKey Unauthenticated UndeclaredBlueprintProperty UndeclaredRecordProperty UndeclaredStatus UnknownCommandOperation UnknownRecordPlugin UnknownUseCasePlugin UnregisteredApplicationReference UnregisteredRepositoryDependency UnregisteredUseCaseDependency UnstoredEntity UnsupportedIdentity UnsupportedSequence UnusedUseCaseReplacement UpdatedAt Url UseCaseAlreadyExecuted UseCaseEntityConflict UseCaseEntityNotFound UseCaseInvalidCredentials UseCaseUnavailable Uuid UuidKey WebhookSecretMissing".split(
+	"Access App ApplicationAlreadyStarted ApplicationConflict ApplicationNotStarted Archivable Authenticatable BooleanProperty CommandEventFailed ContractCallFailed CreatedAt DateProperty DateTime DeletedAt DeletedEntity DuplicateApplicationDeclaration DuplicateOperation Email EntityHoldsFile EntityIdStrategy EntitySettings EntityUniqueKeys EntityVersion EventDefinition Exception ExceptionLayers ExpiresAt FileProperty Forbidden Id ImmutableEntityKey IncompatibleRecordPlugin IncompatibleUseCasePlugin Integer InvalidApplicationDeclaration InvalidApplicationEnvironment InvalidBlueprintValue InvalidBlueprintVariant InvalidClientDeclaration InvalidCommandContext InvalidCommandDeclaration InvalidCommandEnvironment InvalidContractDeclaration InvalidEntityExpiry InvalidEntitySchemaVersion InvalidEnvironment InvalidEventPolicy InvalidFile InvalidFileOptions InvalidIdStrategy InvalidJsonData InvalidJsonSchema InvalidLogDeclaration InvalidMoneyAmount InvalidMoneyOptions InvalidOpenAPIModel InvalidOutputStage InvalidPropertyValue InvalidRecordDeclaration InvalidRecordJson InvalidRecordPlugin InvalidRecordValue InvalidRepositoryCursor InvalidRepositoryData InvalidRepositoryDeclaration InvalidRepositoryEntity InvalidRepositoryIncrement InvalidRepositoryPatch InvalidRepositoryQuery InvalidSchemaMigration InvalidSequence InvalidStoredSchemaVersion InvalidTraceDeclaration InvalidUrlOptions InvalidUseCaseDeclaration InvalidUseCaseDependencies InvalidUseCasePlugin InvalidUseCaseStep InvalidViewDeclaration InvalidViewValue InvalidWebhookSignature Ip JsonProperty Key LogLevels Logger MASK Meta NumberProperty Ownable OwnerId Password PasswordHasherRequired Phone PlainPassword PropertyInput PropertyRequired ProviderNotBound Providers Publishable PublisherNotBound RandomSourceRequired RecordPluginConflict RepositoryConcurrencyConflict RepositoryDeadlock RepositoryDeleteRestricted RepositoryEntityNotFound RepositoryIsFrozen RepositoryOf RepositoryScopeRequired RepositoryUniqueViolation RepositoryUsedOutsideApplication RepositoryWrittenOutsideApplication ReservedBlueprintKey ReservedEntityKey ReservedRecordKey Route SchemaLockMismatch SchemaProperty Serial SerialKey ServiceNotBound ServiceOf ServiceOutsideExecution Slug State Std StdEventPolicies StdRecordPlugins StdStages StdUseCases StringProperty SyncVerifyUnsupported Taggable TenantMismatch Text TextKey Unauthenticated UndeclaredBlueprintProperty UndeclaredRecordProperty UndeclaredStatus UnknownCommandOperation UnknownRecordPlugin UnknownUseCasePlugin UnregisteredApplicationReference UnregisteredRepositoryDependency UnregisteredUseCaseDependency UnstoredEntity UnsupportedIdentity UnsupportedSequence UnusedUseCaseReplacement UpdatedAt Url UseCaseAlreadyExecuted UseCaseEntityConflict UseCaseEntityNotFound UseCaseInvalidCredentials UseCaseLimitReached UseCaseUnavailable Uuid UuidKey WebhookSecretMissing".split(
 		" ",
 	),
 );
@@ -325,9 +327,19 @@ class ContractsWriter {
 				? this.masked(field)
 				: this.field(field);
 		}
+		// A function cannot be written, nor a path through a key described masked.
+		const derive = [...derivedSourcesOf(Record)].filter(
+			([, source]) =>
+				typeof source === "string" &&
+				(Object.hasOwn(properties, source) ||
+					!sensitive.includes(source.split(".")[0] as string)),
+		);
 		const description: Json = {
 			fields,
 			...(sensitive.length > 0 ? { sensitive: [...sensitive] } : {}),
+			...(derive.length > 0
+				? { derive: Object.fromEntries(derive) as Json }
+				: {}),
 		};
 		if (entity) {
 			const id = this.id(Record, name);
@@ -409,6 +421,16 @@ class ContractsWriter {
 
 	/** A field of a blueprint, a record or a list, as the spec writes it. */
 	field(field: unknown): JsonValue {
+		const cleared = clearedFieldOf(field);
+		if (cleared !== undefined) {
+			const described = this.field(cleared);
+			return {
+				...(typeof described === "string"
+					? expanded(described)
+					: (described as Json)),
+				clearable: true,
+			};
+		}
 		if (isProperty(field)) return compact(propertyField(fieldOf(field)));
 		if (isBlueprintList(field)) {
 			const bounds = {
@@ -482,6 +504,16 @@ class ContractsWriter {
 		}
 		return Thrown.name;
 	}
+}
+
+/** The object form of the shorthand `compact` gives. */
+function expanded(field: string): Json {
+	const [, type, list, optional] = /^(.*?)(\[\])?(\?)?$/.exec(field) ?? [];
+	return {
+		type: type as string,
+		...(list ? { list: true } : {}),
+		...(optional ? { optional: true } : {}),
+	};
 }
 
 /** `field` without `optional`: a response is never absent. */

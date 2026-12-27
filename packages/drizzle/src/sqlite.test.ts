@@ -1751,3 +1751,73 @@ describe("sequences on SQLite", () => {
 		expect(() => drizzleSequencesTable("mysql" as never)).toThrow();
 	});
 });
+
+describe("a savepoint SQLite cannot undo", () => {
+	class Mark extends entityOf(
+		blueprintOf((ctx) => ({ title: ctx.string })),
+		{ name: "Mark" },
+	) {}
+
+	/** Marks of unique titles, where the same one twice ends the whole transaction. */
+	function marksOf(caught: readonly string[]) {
+		const client = new Database(":memory:");
+		client.run(
+			`CREATE TABLE marks (id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, title text UNIQUE ON CONFLICT ROLLBACK)`,
+		);
+		const Marks = repositoryOf({
+			entity: Mark,
+			provider: drizzleProvider({
+				db: drizzle(client),
+				tables: {
+					Mark: sqliteTable("marks", {
+						id: text("id").primaryKey(),
+						createdAt: text("createdAt"),
+						updatedAt: text("updatedAt"),
+						deletedAt: text("deletedAt"),
+						title: text("title"),
+					}),
+				},
+			}),
+			actions: ["create", "findMany"],
+		});
+		const create = (title: string) =>
+			({ create: "marks", value: { title } }) as const;
+		class Put extends useCaseOf({
+			name: "Put",
+			blueprint: blueprintOf(() => ({})),
+			response: blueprintOf(() => ({})),
+			dependencies: { marks: Marks },
+			steps: [
+				create("before"),
+				{ try: [create("taken")], catch: [{ steps: caught.map(create) }] },
+				{ return: {} },
+			],
+		}) {}
+		const Putting = commandOf({
+			name: "Putting",
+			transaction: true,
+			useCases: { put: Put },
+		});
+		return { Marks, put: () => Putting.run("put", {}) };
+	}
+
+	it("ends every scope of the transaction: nothing is written outside of it (#607)", async () => {
+		for (const [caught, name] of [
+			[["caught"], "InvalidRepositoryDeclaration"],
+			[[], "RepositoryUniqueViolation"],
+		] as const) {
+			const { Marks, put } = marksOf(caught);
+			await Marks.create(new Mark({ title: "taken" }));
+			const failure = await put().then(
+				() => undefined,
+				(error: Error) => error,
+			);
+			expect(failure?.name).toBe(name);
+			// The provider goes on: the next operation has a transaction of its own.
+			await Marks.create(new Mark({ title: "later" }));
+			expect((await Marks.findMany()).map(({ title }) => title).sort()).toEqual(
+				["later", "taken"],
+			);
+		}
+	});
+});

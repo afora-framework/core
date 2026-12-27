@@ -12,4 +12,5 @@ export const EXPRESSION_OPERATORS = Object.freeze({
 	not: "one",
 	exists: "one",
 	coalesce: "list",
+	concat: "list",
 });

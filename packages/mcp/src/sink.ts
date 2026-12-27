@@ -48,7 +48,7 @@ export interface McpToolsOptions {
 	 * `header`), which `register` fills from the HTTP headers and the
 	 * request `_meta`. An `authenticator` given in the hooks replaces it.
 	 */
-	readonly auth?: Omit<NonNullable<HttpOptions["auth"]>, "check">;
+	readonly auth?: Required<Pick<NonNullable<HttpOptions["auth"]>, "jwt">>;
 	/**
 	 * Scopes the caller must hold to reach `fetch` at all: without every one
 	 * the endpoint answers 403 before the handshake. Needs an authenticator
@@ -209,6 +209,12 @@ function validate(options: McpToolsOptions): string | undefined {
 		// than ignored, so a token is never taken as checked when it is not.
 		if (isObject(given.auth) && given.auth.check !== undefined) {
 			return "mcpTools has no option auth.check: check the token in an authenticator given in the hooks.";
+		}
+		if (isObject(given.auth) && given.auth.team !== undefined) {
+			return "mcpTools has no option auth.team: give tenants to the caller in an authenticator given in the hooks.";
+		}
+		if (isObject(given.auth) && given.auth.apiKey !== undefined) {
+			return "mcpTools has no option auth.apiKey: give the authenticator of apiKeysOf({ repository }) in the hooks.";
 		}
 	}
 	const { requiredScopes } = given;
@@ -677,7 +683,7 @@ export const mcpTools = sinkOf<McpTools, McpToolsOptions, McpToolsHooks>({
 					},
 				});
 			}
-			const schema = toOpenAPI(operation.input) as Obj;
+			const schema = toOpenAPI(operation.input, { input: true }) as Obj;
 			const description = [
 				operation.description ?? `${operation.command}.${operation.name}`,
 				operation.deprecated ? "Deprecated." : undefined,

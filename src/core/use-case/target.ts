@@ -1,5 +1,6 @@
 import { fieldOf } from "../blueprint/callable";
 import { isBlueprint } from "../blueprint/is-blueprint";
+import { isOptionalField } from "../blueprint/is-optional";
 import { isBlueprintList } from "../blueprint/list";
 import { optionalOf } from "../blueprint/optional";
 import { recordFieldOf } from "../blueprint/record-field";
@@ -8,7 +9,6 @@ import { isBlueprintVariant } from "../blueprint/variant";
 import { assignedKeysOf } from "../entity/abstract-entity";
 import { isEntityClass } from "../entity/entity";
 import { propertyInputOf } from "../property/input";
-import { isProperty } from "../property/is-property";
 import { recordNameOf } from "../record/name";
 import { pluginsOf } from "../record/plugin";
 import { findState, relatedRepositoryOf } from "../repository/state";
@@ -22,13 +22,7 @@ import type {
 	UseCaseTargetInfo,
 } from "./types/plugin.interface";
 
-/** Whether a field accepts `undefined`. @internal */
-export function isOptionalField(field: BlueprintField): boolean {
-	if (isProperty(field)) return field.type.optional === true;
-	const record = recordFieldOf(field);
-	if (record) return record.optional;
-	return (field as { readonly optional?: boolean }).optional === true;
-}
+export { isOptionalField };
 
 /** The plan of one key of `entity`. */
 function planOf(

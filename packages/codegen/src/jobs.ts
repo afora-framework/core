@@ -10,13 +10,16 @@ import {
 } from "./delivery";
 import { enqueuesLink } from "./email-link";
 import { fieldsOfDecl, flagOf } from "./graph";
+import { sensitiveInputOf } from "./input-keys";
 import { type Field, parseFields } from "./model";
 import { everyStepOf } from "./nested-steps";
+import { lockOf } from "./read-lock";
 import { isOptional, unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { JobSpec, QueueSpec, ResolvedSpec, SpecIssue } from "./spec/types";
 import {
+	isComputedValue,
 	isContractUseCase,
 	isGeneric,
 	isLiteralEscape,
@@ -194,27 +197,23 @@ export function fieldsOfRef(
 	return isObject(ref) ? parseFields(ref.fields, [], []) : undefined;
 }
 
-/** The path of the first sensitive value `fields` hold, at any depth. */
-function sensitivePathIn(
+/** The path of the first sensitive value `fields` hold, at any depth. Each type is read once: `seen` is shared by the whole walk. */
+export function sensitivePathIn(
 	fields: Readonly<Record<string, Field>>,
 	scope: Scope,
-	seen: ReadonlySet<string> = new Set(),
+	seen: Set<string> = new Set(),
 ): string | undefined {
-	const inType = (
-		type: string,
-		optionsSeen: ReadonlySet<string>,
-	): string | undefined => {
+	const inType = (type: string): string | undefined => {
 		const decl = scope.decls.get(type);
-		if (decl === undefined || optionsSeen.has(type)) return undefined;
+		if (decl === undefined || seen.has(type)) return undefined;
+		seen.add(type);
 		const [marked] =
 			decl.kind === "record" || decl.kind === "entity"
 				? sensitiveKeysOf(decl, scope)
 				: [];
 		if (marked !== undefined) return marked;
 		const held = fieldsOfDecl(decl);
-		return (
-			held && sensitivePathIn(held, scope, new Set([...optionsSeen, type]))
-		);
+		return held && sensitivePathIn(held, scope, seen);
 	};
 	for (const [key, field] of Object.entries(fields)) {
 		if (flagOf(field, "sensitive", scope)) return key;
@@ -222,12 +221,12 @@ function sensitivePathIn(
 			field.kind === "inline"
 				? [sensitivePathIn(field.fields, scope, seen)]
 				: field.kind === "type"
-					? [inType(field.type, seen)]
+					? [inType(field.type)]
 					: field.kind === "variant"
 						? Object.values(field.variants).map((variant) =>
 								"fields" in variant
 									? sensitivePathIn(variant.fields, scope, seen)
-									: inType(variant.type, seen),
+									: inType(variant.type),
 							)
 						: [];
 		const found = held.find((path) => path !== undefined);
@@ -486,10 +485,21 @@ function checkJob(
 		);
 		return;
 	}
+	const lock = command === undefined ? lockOf(run, scope) : undefined;
+	if (lock !== undefined) {
+		report(
+			["run"],
+			"lock_without_transaction",
+			`The lock of "${lock.find}" in "${lock.useCase}" holds a row until the transaction ends, and a job that runs a use case has none: run "<Command>.<operation>", of a command with "transaction": true.`,
+		);
+	}
 	const fields = isGeneric(useCase.spec)
 		? undefined
 		: fieldsOfRef(useCase.spec.input, scope);
-	const secret = fields && sensitivePathIn(fields, scope);
+	const secret =
+		fields === undefined
+			? [...sensitiveInputOf(useCase.spec, scope).values()][0]
+			: sensitivePathIn(fields, scope);
 	if (secret !== undefined) {
 		report(
 			["run"],
@@ -606,10 +616,12 @@ function checkContext(
 	}
 }
 
+/** Whether a reference or an expression gives a value of a step. */
 const isReference = (value: unknown): boolean =>
-	typeof value === "string" && value.startsWith("$");
+	(typeof value === "string" && value.startsWith("$")) ||
+	isComputedValue(value);
 
-/** The value written for a field of a step; `undefined` when a reference gives it. */
+/** The value written for a field of a step; `undefined` when it is known only when it runs. */
 const writtenOf = (value: unknown): unknown =>
 	isReference(value)
 		? undefined

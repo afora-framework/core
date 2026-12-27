@@ -64,8 +64,8 @@ export const compareLimitOf = (
  */
 export const SIZE_LIMITS: Record<string, { gzip: number; why: string }> = {
 	"afora-client": {
-		gzip: 59_000,
-		why: "`@afora/core/client` validating the flat object: 57.4 kB gzipped (December 2026, from 60.0 kB once `Slug` stopped using slugify and `ctx.schema` held only the draft 2020-12 meta-schema, #235), most of it TypeBox and its formats; the limit is that plus about 1.6 kB. A module only a server runs (records, entities, repositories, use cases, outputs) is kept out by `src/client.test.ts`, not by this limit.",
+		gzip: 60_000,
+		why: "`@afora/core/client` validating the flat object: 57.4 kB gzipped (December 2026, from 60.0 kB once `Slug` stopped using slugify and `ctx.schema` held only the draft 2020-12 meta-schema, #235), most of it TypeBox and its formats; the limit is that plus about 1.6 kB. A module only a server runs (records, entities, repositories, use cases, outputs) is kept out by `src/client.test.ts`, not by this limit. Raised from 59 kB for the host check of `Url.with({ hosts: \"public\" })`, which is part of `Url` (about 0.8 kB, #275): 59.6 kB measured.",
 	},
 	"afora-aot": {
 		gzip: 8_000,
@@ -76,7 +76,7 @@ export const SIZE_LIMITS: Record<string, { gzip: number; why: string }> = {
 		why: "The validator of a realistic form, `Everything` of the codegen fixtures (forty fields: every Std property, money, files, enums, lists with bounds, a nested blueprint, a variant and a list of variants; `bench/aot/realistic`), with the runtime: 8.3 kB gzipped (December 2026, #301), the runtime's 7 kB and 1.1 kB for the validator. The limit is the 10 kB #301 sets for a client entry.",
 	},
 	"afora-blueprint": {
-		gzip: 58_500,
-		why: "`blueprintOf` from `@afora/core` with `ctx.string` and nothing else: 57.4 kB gzipped (December 2026, from 60.4 kB), with no byte of slugify or of TypeBox's six meta-schemas (#235); the limit is that plus about 1.1 kB. What is left is mostly TypeBox's compiler and the formats its registry loads with it (the URI and IDNA ones included), which any compiled validator takes. `tests/bundle-size` checks the same on `dist/`, for the browser.",
+		gzip: 60_000,
+		why: "`blueprintOf` from `@afora/core` with `ctx.string` and nothing else: 57.4 kB gzipped (December 2026, from 60.4 kB), with no byte of slugify or of TypeBox's six meta-schemas (#235); the limit is that plus about 1.1 kB. What is left is mostly TypeBox's compiler and the formats its registry loads with it (the URI and IDNA ones included), which any compiled validator takes. `tests/bundle-size` checks the same on `dist/`, for the browser. Raised from 58.5 kB for the demo value `Property.with` brings within the new constraints (about 0.6 kB, #381): 58.7 kB measured. Raised from 59 kB for the host check of `Url.with({ hosts: \"public\" })` (about 0.8 kB, #275): 59.5 kB measured.",
 	},
 };

@@ -13,12 +13,11 @@ export const ExpectedRow: unique symbol = Symbol.for(
 ) as never;
 
 /**
- * What `app.migrate` asks of the `findOne` of a provider that compares no row
- * in its `update`: under this key, `capabilities` says that a `transaction` can
- * hold a row, and the query of a `findOne` in one asks for it, so that no other
- * call writes the row before the transaction ends. The options of that
- * `transaction` have it too: one that will write what it reads. `Symbol.for`,
- * as `@afora/drizzle` names it too.
+ * What `app.migrate` adds, under this key, to the options of a `transaction`
+ * and to the query of the `findOne` with `lock` in it: that it writes the row it
+ * reads. `@afora/drizzle` then takes the write lock of
+ * a SQLite file before it reads, and on Postgres lets rows that refer to the
+ * one it holds be inserted. `Symbol.for`, as `@afora/drizzle` names it too.
  */
 export const HeldRow: unique symbol = Symbol.for(
 	"afora.repository.heldRow",

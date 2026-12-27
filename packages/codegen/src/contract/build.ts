@@ -150,7 +150,13 @@ class Steps {
 	readonly context: Record<string, string> = {};
 	/** Where each context key comes from in the token. */
 	readonly claims: Record<string, string> = {};
-	private readonly names = new Set(["input", "context", "env", "literal"]);
+	private readonly names = new Set([
+		"input",
+		"context",
+		"env",
+		"now",
+		"literal",
+	]);
 
 	constructor(
 		private readonly model: Model,
@@ -885,8 +891,12 @@ function list(context: Context): Made {
 		steps,
 		{
 			...parentInput(operation.parents),
-			limit: { type: "integer", with: { min: 1, max: 100 }, optional: true },
-			offset: { type: "integer", with: { min: 0 }, optional: true },
+			limit: { type: "integer", with: { min: 0, max: 100 }, optional: true },
+			offset: {
+				type: "integer",
+				with: { min: 0, max: Number.MAX_SAFE_INTEGER },
+				optional: true,
+			},
 		},
 		bare
 			? `${entity.name}[]`

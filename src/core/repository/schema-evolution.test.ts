@@ -505,7 +505,7 @@ describe("app.migrate", () => {
 		expect(await provider.count(current)).toBe(3);
 	});
 
-	describe("a previous name that is another entity of the application", () => {
+	describe("a previous name that is another entity of the application (#642)", () => {
 		const blueprint = blueprintOf((ctx) => ({ title: ctx.text }));
 		const User = entityOf(blueprint, { name: "User" });
 		const Member = entityOf(blueprint, {
@@ -541,9 +541,12 @@ describe("app.migrate", () => {
 			}
 			expect(await app.repositories.Users.findMany()).toHaveLength(1);
 			expect(await app.repositories.Members.findMany()).toHaveLength(0);
-			// A check writes nothing, and counts the rows that would move.
+			// A check writes nothing, and says so.
 			const check = await app.migrate({ mode: "check" });
 			expect(check.entities.Member?.movedFromPreviousNames).toBe(1);
+			expect(check.entities.Member?.notes).toEqual([
+				expect.stringContaining('its rows would move to "Member"'),
+			]);
 			// Nor does the migration of another entity move them.
 			await app.migrate({ mode: "apply", entities: ["User"] });
 			await app.stop();

@@ -40,11 +40,11 @@ const spec = {
 		CreatePost: { generic: "create", repository: "Posts" },
 		Reassign: {
 			input: { fields: { post: "Post", author: "Author" } },
-			response: { fields: { item: "Post" } },
+			response: { fields: { item: "Post?" } },
 			dependencies: { posts: "Posts" },
 			implementation: {
 				steps: [
-					{ find: "posts.findById", args: ["$input.post"], as: "item" },
+					{ find: "posts.findById", args: ["$input.post.id"], as: "item" },
 					{ return: { item: "$item" } },
 				],
 			},

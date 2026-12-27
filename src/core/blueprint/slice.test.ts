@@ -4,6 +4,7 @@ import { entityOf } from "../../std/entity";
 import { toOpenAPI } from "../openapi/openapi";
 import { MASK } from "../record/mask";
 import { recordOf } from "../record/record";
+import { clearableOf } from "./clearable";
 import { listOf } from "./list";
 import { optionalOf } from "./optional";
 import { sliceOf, sliceValue } from "./slice";
@@ -227,4 +228,28 @@ test("sliceValue keeps required keys required, optional ones optional", () => {
 
 	const list = sliceValue([profile], { name: true, nick: true });
 	expectTypeOf(list).toEqualTypeOf<{ name: string; nick?: string }[]>();
+});
+
+test("a clearable object, list or record keeps null when its keys are sliced", () => {
+	const Changes = blueprintOf(() => ({
+		address: clearableOf(Address),
+		places: clearableOf(listOf(Address)),
+		tag: clearableOf(Tag),
+	}));
+	// The types do not offer the keys of a clearable field.
+	const mask = {
+		address: { city: true },
+		places: { city: true },
+		tag: { label: true },
+	} as never;
+	const Sliced = sliceOf(Changes, mask) as unknown as typeof Changes;
+	const cleared = { address: null, places: null, tag: null };
+	expect(Sliced.safeParse(cleared)).toEqual({ value: cleared });
+	expect(Sliced.safeParse({})).toEqual({ value: {} });
+	expect(Sliced.safeParse({ address: { city: "Rio" } } as never)).toEqual({
+		value: { address: { city: "Rio" } },
+	} as never);
+	expect(
+		Sliced.safeParse({ address: { city: "Rio", street: "x" } }).issues,
+	).toMatchObject([{ path: ["address", "street"] }]);
 });

@@ -2,6 +2,7 @@ import { currentTime, setClock } from "../core/clock";
 import { ExceptionLayers } from "../core/exception/enums/exception-layers";
 import { exceptionOf } from "../core/exception/exception";
 import { markExported } from "../core/exception/exported-mark";
+import { setCounter } from "../core/limits/counter";
 import {
 	activeRuntime,
 	type IdGenerator,
@@ -374,8 +375,8 @@ const defaultIdGenerator: IdGenerator = () => uuidv7();
 let idGenerator: IdGenerator = defaultIdGenerator;
 
 /**
- * Replaces the password hasher, the id generator, the random source and/or
- * the clock of the process; `withRuntime` and the `runtime` of an application come first.
+ * Replaces the password hasher, the id generator, the random source, the clock
+ * and/or the counter of the limits of the process; `withRuntime` and the `runtime` of an application come first.
  */
 export function configure(services: RuntimeServices): void {
 	if (services.hasher) hasher = services.hasher;
@@ -385,6 +386,7 @@ export function configure(services: RuntimeServices): void {
 		randomAt = randomPool.length;
 	}
 	if (services.clock) setClock(services.clock);
+	if (services.counter) setCounter(services.counter);
 }
 
 /** Puts the services back to their defaults and restarts the id clock. */
@@ -394,6 +396,7 @@ export function resetRuntime(): void {
 	configuredRandom = undefined;
 	randomAt = randomPool.length;
 	setClock(undefined);
+	setCounter(undefined);
 	lastTimestamp = 0;
 	sequence = 0;
 }

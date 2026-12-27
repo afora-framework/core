@@ -165,6 +165,11 @@ export function entityBuilderOf<
 			"entity",
 			ENTITY_MEMBERS,
 			context,
+			[
+				...ENTITY_IDENTITY_KEYS,
+				...added,
+				...(sequences === undefined ? [] : Object.keys(sequences)),
+			],
 		);
 		assertOwnSequences(
 			options.name ?? "entity",
@@ -294,13 +299,6 @@ export function declaresOwnMembers(Class: object): boolean {
 		current = Object.getPrototypeOf(current);
 	}
 	return false;
-}
-
-/** Whether `value` is an entity, an instance of a class made by `entityOf`. */
-export function isEntity(
-	value: unknown,
-): value is AbstractEntity<IBlueprintCollection> {
-	return value instanceof AbstractEntity;
 }
 
 /**

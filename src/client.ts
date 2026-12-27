@@ -8,6 +8,7 @@
  * See `docs/api-tiers.md`.
  */
 
+export { clearableOf } from "./core/blueprint/clearable";
 export { InvalidBlueprintValue } from "./core/blueprint/exceptions";
 export { listOf } from "./core/blueprint/list";
 export { optionalOf } from "./core/blueprint/optional";

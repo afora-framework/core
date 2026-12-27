@@ -330,6 +330,14 @@ describe("the email link in afora.json (#560)", () => {
 		expect(issuesOf(counted)).toEqual([]);
 	});
 
+	test("create asks for no value of a key the entity derives (#416)", () => {
+		const derived = draft((c) => {
+			c.entities.Reader.fields.handle = "slug";
+			c.entities.Reader.derive = { handle: "email" };
+		});
+		expect(issuesOf(derived)).toEqual([]);
+	});
+
 	test("generates, runs, and extracts back unchanged (#560)", async () => {
 		const files = generate(spec);
 		const dir = await makeProject(files, {

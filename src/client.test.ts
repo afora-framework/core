@@ -94,6 +94,7 @@ test("the client entry exports the objects of the main entry (#306)", () => {
 		"InvalidContractDeclaration",
 		"InvalidRecordJson",
 		"blueprintOf",
+		"clearableOf",
 		"clientOf",
 		"contractOf",
 		"enumOf",

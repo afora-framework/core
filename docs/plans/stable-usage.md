@@ -11,25 +11,25 @@ Every name exported by `src/index.ts` (values and types) is looked up as a whole
 
 Cells show file counts (examples and packages by example or package name). **Referenced by** lists the used stable exports whose declaration names the export (from the `apiSurface` declaration text), so moving it out of stable would break code naming it; `(transitive)` means it is reached only through a chain of declarations (including non-exported ones) starting at a used export. "Used" means at least one file in Examples, Packages or Docs; a name is matched by identifier, not by import, so a common word may be over-counted.
 
-**Summary**: 611 stable exports, 328 used, 283 unused (13 unused and not referenced by a used export, 270 unused but referenced by a used export).
+**Summary**: 631 stable exports, 347 used, 284 unused (1 unused and not referenced by a used export, 283 unused but referenced by a used export).
 
 | Export | Kind | Examples | Packages | Docs | Tests | Referenced by |
 | --- | --- | --- | --- | --- | --- | --- |
-| `Access` | function | interop 1 | codegen 1, mcp 1 | 10 | 4 | - |
+| `Access` | function | agent-built 80, interop 2 | codegen 2 | 14 | 7 | - |
 | `AccessDeclaration` | type | - | - | - | - | Access, AnyUseCaseClass |
-| `AnyApplication` | type | - | codegen 1 | 3 | - | RegisteredApplication, ServiceOf, applicationOf |
+| `AnyApplication` | type | - | codegen 2 | 3 | - | RegisteredApplication, ServiceOf, applicationOf |
 | `AnyBlueprint` | type | - | - | - | - | AnyUseCaseClass, optionalOf, stripUndeclared |
 | `AnyBlueprintList` | type | - | - | - | - | optionalOf |
 | `AnyBlueprintVariant` | interface | - | - | - | - | optionalOf |
 | `AnyCommand` | type | - | - | 1 | - | isCommand |
-| `AnyContract` | type | - | - | 1 | - | ContractInput, ContractMethod, ContractPath, +3 |
+| `AnyContract` | type | - | mvc 1 | 1 | - | ClientOf, ContractInput, ContractMethod, +6 |
 | `AnyEntityClass` | type | - | - | - | - | eventOf, isEntityClass |
 | `AnyEnvironment` | type | - | - | - | - | ApplicationContext, CommandOf, ServiceScope |
 | `AnyExceptionClass` | type | - | - | - | - | AnyUseCaseClass, UseCaseContract |
 | `AnyOptionalRecord` | type | - | - | - | - | (transitive) |
 | `AnyOutput` | type | - | - | - | - | isOutput |
-| `AnyParsable` | interface | - | - | 1 | - | - |
-| `AnyPropertyConstructor` | type | - | - | - | - | IdStrategy, Url, idOf, +1 |
+| `AnyParsable` | interface | - | payments 2 | 1 | - | - |
+| `AnyPropertyConstructor` | type | - | - | - | - | IdStrategy, PropertyClass, Url, +2 |
 | `AnyRecordClass` | interface | - | - | - | - | RecordJsonBlueprint, isEntityClass, optionalOf, +3 |
 | `AnyRecordPlugin` | type | - | - | - | - | hasPlugin, pluginsOf, recordPluginCatalogOf |
 | `AnyRepository` | type | - | - | 1 | - | GetMaker, ReplacementOf, RepositoryInstance, +2 |
@@ -38,20 +38,20 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `AnyUseCaseClass` | interface | - | - | 1 | - | CommandOptions, isUseCaseClass |
 | `AnyUseCasePlugin` | type | - | - | - | - | isUseCasePlugin, useCaseCatalogOf |
 | `AnyUseCaseResponse` | type | - | - | - | - | AnyUseCaseClass |
-| `ApplicationAlreadyStarted` | const | - | - | 3 | - | - |
+| `ApplicationAlreadyStarted` | const | agent-built 80 | - | 3 | 1 | - |
 | `ApplicationCollections` | interface | - | - | - | - | ApplicationReplacementOptions, ApplicationReplacementSettings, applicationOf |
-| `ApplicationConflict` | const | - | - | 2 | - | - |
+| `ApplicationConflict` | const | agent-built 80 | - | 5 | - | - |
 | `ApplicationContext` | interface | - | - | 1 | - | logFrom, providerFrom |
-| `ApplicationNotStarted` | const | - | - | 2 | - | - |
+| `ApplicationNotStarted` | const | agent-built 80 | - | 2 | - | - |
 | `ApplicationReplacementOptions` | interface | - | - | 1 | - | (transitive) |
 | `ApplicationReplacementSettings` | interface | - | - | 2 | - | (transitive) |
 | `ApplicationRunArgs` | type | - | - | - | - | (transitive) |
 | `ApplicationRunOptions` | type | - | - | - | - | (transitive) |
 | `ApplicationSettings` | interface | - | - | - | - | applicationOf |
 | `ApplicationStartOptions` | interface | - | - | - | - | (transitive) |
-| `Archivable` | const | - | - | 3 | - | - |
+| `Archivable` | const | agent-built 80 | - | 3 | - | - |
 | `ArchiveMaker` | type | - | - | - | - | (transitive) |
-| `Authenticatable` | const | - | - | 2 | - | (transitive) |
+| `Authenticatable` | const | agent-built 80 | - | 2 | - | (transitive) |
 | `BlueprintBuilder` | interface | - | - | - | - | blueprintBuilderOf, blueprintOf |
 | `BlueprintContext` | type | - | - | - | - | (transitive) |
 | `BlueprintData` | type | - | - | - | - | (transitive) |
@@ -67,16 +67,17 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `BlueprintSource` | type | - | - | - | - | blueprintBuilderOf |
 | `BlueprintValue` | type | - | - | 1 | - | UseCaseContext |
 | `BlueprintVariants` | type | - | - | - | - | variantOf |
-| `BooleanProperty` | const | - | - | 1 | - | - |
+| `BooleanProperty` | const | agent-built 80 | - | 1 | - | (transitive) |
 | `CallableProperty` | type | - | - | - | - | (transitive) |
 | `CheckedSteps` | type | - | - | - | - | UseCaseDeclaration |
-| `ClientOf` | type | - | - | - | - | clientOf |
+| `ClientCallOptions` | interface | - | - | - | - | (transitive) |
+| `ClientOf` | type | - | codegen 1, mvc 1 | - | - | RemoteService, clientOf |
 | `Clock` | type | - | - | 1 | - | (transitive) |
 | `CommandBuilder` | type | - | - | - | - | commandBuilderOf, commandOf |
 | `CommandBuilderSettings` | interface | - | - | - | - | (transitive) |
 | `CommandEnvOption` | type | - | - | - | - | CommandOptions |
 | `CommandEventErrorHandler` | type | - | - | - | - | CommandOf |
-| `CommandEventFailed` | const | - | - | 2 | - | - |
+| `CommandEventFailed` | const | agent-built 80 | - | 3 | - | - |
 | `CommandEventHandler` | type | - | - | - | - | (transitive) |
 | `CommandEventInfo` | interface | - | - | - | - | (transitive) |
 | `CommandEvents` | type | - | - | - | - | CommandOf |
@@ -90,31 +91,32 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `CommandSettings` | interface | - | - | - | - | (transitive) |
 | `CommandUseCases` | type | - | - | - | - | CommandInput, CommandOf, CommandResponse |
 | `CommandUseCasesOption` | type | - | - | - | - | (transitive) |
-| `ContractCallFailed` | const | - | - | 1 | 1 | - |
-| `ContractInput` | type | - | - | 1 | - | (transitive) |
+| `ContractCallFailed` | const | agent-built 80 | mvc 2 | 3 | 2 | - |
+| `ContractInput` | type | - | - | 2 | - | (transitive) |
 | `ContractMethod` | type | - | - | 1 | - | - |
 | `ContractPath` | type | - | - | 1 | - | - |
 | `ContractProblem` | interface | - | - | 1 | - | ContractCallFailed |
-| `ContractResponse` | type | - | - | 1 | 1 | (transitive) |
+| `ContractResponse` | type | - | mvc 1 | 3 | 1 | (transitive) |
 | `ContractRouteOf` | type | - | - | - | - | contractOf |
 | `ContractSettings` | interface | - | - | - | - | contractOf |
+| `CountedSequence` | interface | - | - | - | - | (transitive) |
 | `CreateMaker` | type | - | - | - | - | (transitive) |
-| `CreatedAt` | class | - | - | 1 | - | Std, blueprintOf, entityOf |
-| `DateProperty` | const | - | - | 1 | - | - |
-| `DateTime` | class | - | - | 2 | - | Std, blueprintOf |
+| `CreatedAt` | class | agent-built 80 | - | 1 | - | Std, blueprintOf, entityOf |
+| `DateProperty` | const | agent-built 80 | - | 1 | - | - |
+| `DateTime` | class | agent-built 80 | - | 2 | - | Std, blueprintOf |
 | `DeclaredEntityInstance` | type | - | - | - | - | (transitive) |
-| `DeclaredExceptionClass` | interface | - | - | - | - | ApplicationAlreadyStarted, ApplicationConflict, ApplicationNotStarted, +91 |
-| `DeclaredProperty` | class | - | - | 1 | - | (transitive) |
+| `DeclaredExceptionClass` | interface | - | - | - | - | ApplicationAlreadyStarted, ApplicationConflict, ApplicationNotStarted, +98 |
+| `DeclaredProperty` | class | - | - | 1 | - | PropertyClass |
 | `DeclaredRecordInstance` | type | - | - | - | - | (transitive) |
 | `DeleteMaker` | type | - | - | - | - | (transitive) |
-| `DeletedAt` | class | - | - | 1 | - | Std, blueprintOf, entityOf |
-| `DeletedEntity` | const | - | - | 2 | - | - |
+| `DeletedAt` | class | agent-built 80 | - | 1 | - | Std, blueprintOf, entityOf |
+| `DeletedEntity` | const | agent-built 80 | - | 2 | - | - |
 | `DependencyFunctions` | type | - | - | - | - | UseCaseDependencies |
 | `DependencyOf` | type | - | - | - | - | ReplacementOf |
 | `DependencyOverrides` | type | - | - | - | - | StepsUseCaseConstructor, UseCaseRunOptions |
-| `DuplicateApplicationDeclaration` | const | - | - | 1 | - | - |
-| `DuplicateOperation` | const | - | - | 1 | - | - |
-| `Email` | const | interop 1 | codegen 1 | 7 | 2 | - |
+| `DuplicateApplicationDeclaration` | const | agent-built 80 | - | 1 | - | - |
+| `DuplicateOperation` | const | agent-built 80 | - | 1 | - | - |
+| `Email` | const | agent-built 136, interop 1 | codegen 3, mail 1 | 7 | 7 | (transitive) |
 | `EntityBuilder` | type | - | - | - | - | entityBuilderOf, entityOf |
 | `EntityBuilderSettings` | interface | - | - | - | - | entityBuilderOf |
 | `EntityConstructor` | type | - | - | - | - | (transitive) |
@@ -124,12 +126,12 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `EntityEventReference` | type | - | - | - | - | EntityEvents |
 | `EntityEvents` | interface | - | codegen 1 | - | - | (transitive) |
 | `EntityExpires` | type | - | codegen 1 | - | - | (transitive) |
-| `EntityHoldsFile` | const | - | - | 2 | - | - |
-| `EntityIdOf` | type | - | - | - | - | - |
+| `EntityHoldsFile` | const | agent-built 80 | - | 2 | - | - |
+| `EntityIdOf` | type | - | - | - | - | (transitive) |
 | `EntityIdOptions` | interface | - | - | - | - | (transitive) |
-| `EntityIdStrategy` | const | - | codegen 1, drizzle 1 | 1 | - | (transitive) |
+| `EntityIdStrategy` | const | agent-built 80 | codegen 1, drizzle 1 | 1 | - | (transitive) |
 | `EntityIdentityKey` | type | - | - | - | - | (transitive) |
-| `EntityIncrementKeyOf` | type | - | - | - | - | - |
+| `EntityIncrementKeyOf` | type | - | - | - | - | (transitive) |
 | `EntityInput` | type | - | - | - | - | (transitive) |
 | `EntityInstanceOf` | type | - | - | - | - | UseCaseTarget |
 | `EntityKeyOf` | type | - | - | - | - | (transitive) |
@@ -138,43 +140,43 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `EntityOfRepository` | type | - | - | 1 | - | UseCaseTarget |
 | `EntityOptions` | type | - | - | - | - | (transitive) |
 | `EntityProperties` | type | - | - | - | - | (transitive) |
-| `EntitySettings` | const | - | drizzle 1 | 1 | - | - |
+| `EntitySettings` | const | agent-built 80 | drizzle 2 | 1 | - | - |
 | `EntityStorageOptions` | interface | - | - | - | - | (transitive) |
 | `EntityUniqueKey` | type | - | - | - | - | (transitive) |
 | `EntityUniqueKeyOf` | type | - | - | - | - | (transitive) |
-| `EntityUniqueKeys` | const | - | drizzle 1 | 1 | - | (transitive) |
+| `EntityUniqueKeys` | const | agent-built 80 | drizzle 1 | 1 | - | (transitive) |
 | `EntityUpgrade` | type | - | - | - | - | (transitive) |
 | `EntityUpgrades` | interface | - | - | - | - | (transitive) |
 | `EntityValueOf` | type | - | - | - | - | (transitive) |
-| `EntityVersion` | class | - | - | 1 | - | (transitive) |
+| `EntityVersion` | class | agent-built 80 | - | 1 | - | (transitive) |
 | `EnumClass` | type | - | - | - | - | enumOf |
 | `EnvironmentDependencies` | type | - | - | - | - | CommandOf, CommandOptions, providerFrom, +1 |
 | `EnvironmentOptions` | interface | - | - | - | - | environmentOf |
 | `EnvironmentSource` | type | - | - | - | - | (transitive) |
 | `EnvironmentValue` | type | - | - | - | - | ApplicationContext, ServiceScope |
-| `EventDefinition` | interface | interop 1 | codegen 2 | 3 | 4 | eventOf |
+| `EventDefinition` | interface | agent-built 80, interop 2 | codegen 2, drizzle 1 | 4 | 4 | eventOf |
 | `EventHandlerContext` | interface | - | - | - | - | EntityEvent, eventOf |
 | `EventPolicyFactory` | type | - | - | - | - | eventPolicyOf, publishEvents |
 | `EventPolicyOptions` | type | - | codegen 1 | - | - | eventPolicyOf |
 | `EventPolicySettings` | interface | - | - | - | - | eventPolicyOf |
-| `Exception` | class | - | codegen 2, drizzle 4, +2 | 6 | 2 | Issue, guard |
+| `Exception` | class | agent-built 80 | codegen 2, drizzle 4, +5 | 11 | 3 | Issue, guard |
 | `ExceptionArgs` | type | - | - | - | - | (transitive) |
 | `ExceptionClass` | type | - | - | - | - | Exception |
 | `ExceptionDeclaration` | interface | - | - | - | - | exceptionOf |
 | `ExceptionFrame` | interface | - | - | - | - | Exception |
 | `ExceptionInit` | interface | - | - | - | - | Exception |
-| `ExceptionLayers` | enum | agent-built 1, blog 1, +1 | codegen 3, drizzle 2, +4 | 8 | 12 | Exception |
+| `ExceptionLayers` | enum | agent-built 321, blog 1, +1 | codegen 4, drizzle 2, +8 | 12 | 18 | Exception |
 | `ExceptionMessage` | type | - | - | - | - | (transitive) |
 | `ExceptionPropagation` | interface | - | - | - | - | Exception |
 | `ExceptionScope` | interface | - | - | - | - | Exception, guard |
-| `ExpiresAt` | class | - | - | 2 | - | - |
+| `ExpiresAt` | class | agent-built 80 | - | 2 | - | - |
 | `ExpiresAtField` | type | - | - | - | - | (transitive) |
 | `ExpiringIdentity` | type | - | - | - | - | (transitive) |
 | `FetchTransportOptions` | interface | - | - | - | - | fetchTransport |
 | `FileClass` | type | - | - | - | - | fileOf |
 | `FileOptions` | interface | - | codegen 1 | - | - | fileOf |
-| `FileProperty` | const | - | - | 1 | - | - |
-| `Forbidden` | const | agent-built 1 | mcp 1 | 5 | 6 | - |
+| `FileProperty` | const | agent-built 80 | codegen 1 | 1 | - | - |
+| `Forbidden` | const | agent-built 296 | lambda 1, mcp 2 | 5 | 8 | - |
 | `GetMaker` | type | - | - | 1 | - | (transitive) |
 | `HandlerTransportOptions` | interface | - | - | - | - | handlerTransport |
 | `IApplication` | interface | - | - | - | - | AnyApplication, applicationOf |
@@ -189,107 +191,110 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `IEntityVersion` | type | - | - | - | - | (transitive) |
 | `IEnvironment` | interface | - | - | - | - | environmentOf |
 | `IEventPolicyCatalog` | interface | - | - | - | - | StdEventPolicies |
-| `IEventPublisher` | interface | - | ws 1 | 1 | - | ApplicationReplacementSettings |
+| `IEventPublisher` | interface | interop 1 | ws 1 | 2 | - | ApplicationReplacementSettings |
 | `ILogProvider` | interface | - | - | 1 | - | consoleLogProvider, jsonLogProvider, logProviderOf |
-| `ILogger` | interface | - | dynamodb 1, mcp 1 | 2 | - | ApplicationContext, ServiceScope |
+| `ILogger` | interface | agent-built 60 | dynamodb 1, mcp 1 | 3 | 1 | ApplicationContext, ServiceScope |
 | `IProperty` | interface | - | - | - | - | (transitive) |
 | `IPropertyInput` | interface | - | - | - | - | Password, propertyInputOf |
-| `IPropertyType` | interface | - | - | - | - | (transitive) |
+| `IPropertyType` | interface | - | - | - | - | PropertyClass |
 | `IRecord` | interface | - | - | - | - | (transitive) |
 | `IRecordPlugin` | interface | - | - | - | - | Archivable, Authenticatable, Ownable, +6 |
 | `IRecordPluginCatalog` | interface | - | - | - | - | StdRecordPlugins, entityBuilderOf, recordBuilderOf, +1 |
 | `ISchema` | interface | - | - | - | - | (transitive) |
 | `ISchemaType` | type | - | - | - | - | (transitive) |
 | `IStageCatalog` | interface | - | - | - | - | StdStages |
-| `ITraceSpan` | interface | - | otel 1 | 1 | - | ITracer |
-| `ITracer` | interface | - | otel 1 | 1 | - | (transitive) |
+| `ITraceSpan` | interface | - | mcp 1, otel 1 | 1 | - | ITracer |
+| `ITracer` | interface | - | mcp 1, otel 1 | 1 | - | (transitive) |
 | `IUseCaseCatalog` | interface | - | - | - | - | StdUseCases, commandBuilderOf, isUseCaseCatalog, +1 |
 | `IUseCasePlugin` | interface | - | - | - | - | useCasePluginOf |
-| `Id` | class | - | codegen 1, mcp 2 | 11 | - | Std, blueprintOf, entityOf |
+| `Id` | class | agent-built 80 | codegen 4, mcp 2, +1 | 12 | 15 | Std, blueprintOf, entityOf |
 | `IdGenerator` | type | - | - | - | - | (transitive) |
 | `IdStrategy` | interface | - | mcp 1 | - | - | Key, Serial, Uuid, +2 |
-| `IdValue` | type | - | - | 2 | 1 | InvalidStoredSchemaVersion, RepositoryConcurrencyConflict, RepositoryDeleteRestricted, +2 |
+| `IdValue` | type | - | - | 2 | 1 | InvalidStoredSchemaVersion, RepositoryConcurrencyConflict, RepositoryDeleteRestricted, +3 |
 | `IdValueOf` | type | - | - | - | - | IdStrategy, idOf |
 | `IdentityWithId` | type | - | - | - | - | (transitive) |
-| `ImmutableEntityKey` | const | - | - | 1 | - | - |
+| `ImmutableEntityKey` | const | agent-built 80 | - | 2 | - | - |
 | `InMemoryProvider` | type | - | - | 2 | 1 | inMemoryProvider |
-| `IncompatibleRecordPlugin` | const | - | - | 1 | - | - |
-| `IncompatibleUseCasePlugin` | const | - | - | 1 | - | - |
-| `Integer` | const | agent-built 1 | codegen 1 | 4 | 6 | (transitive) |
-| `InvalidApplicationDeclaration` | const | - | - | 5 | - | - |
-| `InvalidApplicationEnvironment` | const | - | - | 4 | - | - |
-| `InvalidBlueprintValue` | const | - | - | 3 | - | - |
-| `InvalidBlueprintVariant` | const | - | - | 1 | - | - |
-| `InvalidClientDeclaration` | const | - | - | 1 | - | - |
-| `InvalidCommandContext` | const | - | - | 2 | - | - |
-| `InvalidCommandDeclaration` | const | - | codegen 1 | 5 | - | - |
-| `InvalidCommandEnvironment` | const | - | - | 2 | - | - |
-| `InvalidContractDeclaration` | const | - | - | 1 | - | - |
-| `InvalidEntityExpiry` | const | - | - | 1 | - | - |
-| `InvalidEntitySchemaVersion` | const | - | - | 2 | - | - |
-| `InvalidEnvironment` | const | - | - | 8 | - | - |
-| `InvalidEventPolicy` | const | - | - | 1 | - | - |
-| `InvalidFile` | const | - | - | 2 | - | - |
-| `InvalidFileOptions` | const | - | - | 1 | - | - |
-| `InvalidIdStrategy` | const | - | - | 1 | - | - |
-| `InvalidJsonData` | const | - | - | 3 | - | - |
-| `InvalidJsonSchema` | const | - | - | 1 | - | - |
-| `InvalidLogDeclaration` | const | - | - | 1 | - | - |
-| `InvalidMoneyAmount` | const | - | - | 1 | - | - |
-| `InvalidMoneyOptions` | const | - | - | 1 | - | - |
-| `InvalidOpenAPIModel` | const | - | - | 1 | - | - |
-| `InvalidOutputStage` | const | - | hono 1, mcp 1, +1 | 4 | 3 | - |
-| `InvalidPropertyValue` | const | - | - | 4 | 2 | - |
-| `InvalidRecordDeclaration` | const | - | - | 3 | - | - |
-| `InvalidRecordJson` | const | - | - | 1 | - | - |
-| `InvalidRecordPlugin` | const | - | - | 1 | - | - |
-| `InvalidRecordValue` | const | - | - | 4 | 2 | - |
-| `InvalidRepositoryCursor` | const | - | - | 2 | - | - |
-| `InvalidRepositoryData` | const | - | - | 2 | - | - |
-| `InvalidRepositoryDeclaration` | const | - | drizzle 6, dynamodb 2 | 3 | 2 | - |
-| `InvalidRepositoryEntity` | const | - | - | 1 | - | - |
-| `InvalidRepositoryIncrement` | const | - | - | 1 | - | - |
-| `InvalidRepositoryQuery` | const | - | codegen 1, drizzle 2, +1 | 2 | 1 | - |
-| `InvalidSchemaMigration` | const | - | - | 1 | - | - |
-| `InvalidStoredSchemaVersion` | const | - | - | 1 | - | - |
-| `InvalidTraceDeclaration` | const | - | - | 1 | - | - |
-| `InvalidUrlOptions` | const | - | - | 1 | - | - |
-| `InvalidUseCaseDeclaration` | const | - | - | 3 | - | - |
-| `InvalidUseCaseDependencies` | const | - | - | 3 | - | - |
-| `InvalidUseCasePlugin` | const | - | - | 1 | - | - |
-| `InvalidUseCaseStep` | const | - | mcp 1 | 5 | - | - |
-| `Ip` | const | - | - | 2 | - | - |
-| `Issue` | interface | interop 1 | - | 5 | - | InvalidBlueprintValue, InvalidCommandContext, InvalidCommandEnvironment, +8 |
-| `IssueCode` | type | - | - | - | - | Issue |
+| `IncompatibleRecordPlugin` | const | agent-built 80 | - | 1 | - | - |
+| `IncompatibleUseCasePlugin` | const | agent-built 80 | - | 1 | - | - |
+| `InputDefaultMark` | type | - | - | - | - | enumOf |
+| `Integer` | const | agent-built 281 | codegen 1, payments 1 | 4 | 8 | (transitive) |
+| `InvalidApplicationDeclaration` | const | agent-built 80 | - | 7 | 1 | - |
+| `InvalidApplicationEnvironment` | const | agent-built 80 | - | 4 | - | - |
+| `InvalidBlueprintValue` | const | agent-built 80 | mvc 1 | 4 | 1 | - |
+| `InvalidBlueprintVariant` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidClientDeclaration` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidCommandContext` | const | agent-built 80 | - | 2 | - | - |
+| `InvalidCommandDeclaration` | const | agent-built 80 | codegen 1 | 6 | - | - |
+| `InvalidCommandEnvironment` | const | agent-built 80 | - | 2 | - | - |
+| `InvalidContractDeclaration` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidEntityExpiry` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidEntitySchemaVersion` | const | agent-built 80 | - | 2 | - | - |
+| `InvalidEnvironment` | const | agent-built 80 | - | 9 | - | - |
+| `InvalidEventPolicy` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidFile` | const | agent-built 80 | - | 3 | - | - |
+| `InvalidFileOptions` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidIdStrategy` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidJsonData` | const | agent-built 80 | - | 3 | - | - |
+| `InvalidJsonSchema` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidLogDeclaration` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidMoneyAmount` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidMoneyOptions` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidOpenAPIModel` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidOutputStage` | const | agent-built 80 | mcp 1, ws 1 | 6 | 3 | - |
+| `InvalidPropertyValue` | const | agent-built 80 | - | 5 | 2 | - |
+| `InvalidRecordDeclaration` | const | agent-built 80 | - | 3 | - | - |
+| `InvalidRecordJson` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidRecordPlugin` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidRecordValue` | const | agent-built 80 | - | 4 | 2 | - |
+| `InvalidRepositoryCursor` | const | agent-built 80 | - | 2 | - | - |
+| `InvalidRepositoryData` | const | agent-built 80 | - | 2 | - | - |
+| `InvalidRepositoryDeclaration` | const | agent-built 80 | drizzle 12, dynamodb 2 | 3 | 3 | - |
+| `InvalidRepositoryEntity` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidRepositoryIncrement` | const | agent-built 80 | - | 2 | - | - |
+| `InvalidRepositoryQuery` | const | agent-built 81 | codegen 1, drizzle 2, +1 | 2 | 2 | - |
+| `InvalidSchemaMigration` | const | agent-built 80 | - | 2 | - | - |
+| `InvalidSequence` | const | - | - | 2 | - | - |
+| `InvalidStoredSchemaVersion` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidTraceDeclaration` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidUrlOptions` | const | agent-built 80 | - | 1 | - | - |
+| `InvalidUseCaseDeclaration` | const | agent-built 80 | - | 5 | - | - |
+| `InvalidUseCaseDependencies` | const | agent-built 80 | - | 4 | - | - |
+| `InvalidUseCasePlugin` | const | agent-built 80 | - | 2 | - | - |
+| `InvalidUseCaseStep` | const | agent-built 121 | codegen 2, mcp 1 | 6 | 1 | - |
+| `InvalidWebhookSignature` | const | agent-built 80 | hono 2, payments 4 | 2 | 6 | - |
+| `Ip` | const | agent-built 80 | codegen 1 | 2 | 1 | - |
+| `Issue` | interface | interop 1 | cli 1, codegen 3, +3 | 6 | 3 | InvalidBlueprintValue, InvalidCommandContext, InvalidCommandEnvironment, +9 |
+| `IssueCode` | type | - | - | 1 | - | Issue |
 | `JSONSchema` | interface | - | - | 1 | - | jsonSchemaOf |
 | `JsonClass` | type | - | - | - | - | jsonOf |
-| `JsonProperty` | const | - | - | 2 | 1 | - |
-| `JsonValue` | type | - | - | 3 | 1 | EventPolicyOptions, JsonProperty, Principal, +6 |
-| `Key` | const | interop 2 | codegen 6, drizzle 2, +2 | 10 | 5 | ApplicationReplacementSettings, EntityExpires, Masked, +5 |
+| `JsonProperty` | const | agent-built 80 | codegen 1 | 2 | 1 | - |
+| `JsonValue` | type | - | codegen 3 | 4 | 2 | EventPolicyOptions, JsonProperty, Principal, +6 |
+| `Key` | const | agent-built 120, interop 2 | codegen 8, drizzle 3, +3 | 20 | 14 | ApplicationReplacementSettings, ClientOf, EntityExpires, +6 |
 | `ListMaker` | type | - | - | - | - | (transitive) |
 | `LogEntry` | interface | - | - | 1 | - | ILogProvider |
 | `LogFactory` | interface | - | - | - | - | logFrom |
-| `LogFields` | type | - | - | - | - | ILogger, LogEntry |
+| `LogFields` | type | - | mcp 1 | - | 1 | ILogger, LogEntry |
 | `LogLevel` | type | - | - | - | - | LogEntry, LogLevels |
-| `LogLevels` | const | - | - | 1 | - | - |
+| `LogLevels` | const | agent-built 80 | - | 1 | - | - |
 | `LogProviderSettings` | interface | - | - | - | - | logProviderOf |
 | `LogSettings` | interface | - | - | - | - | logFrom |
-| `Logger` | const | - | codegen 5, mcp 2 | 5 | 3 | - |
+| `Logger` | const | agent-built 80 | codegen 6 | 6 | 6 | - |
 | `LoggerDeclaration` | interface | - | - | - | - | Logger |
 | `LoginMaker` | type | - | - | - | - | (transitive) |
-| `MASK` | const | agent-built 1 | mcp 1 | 2 | 2 | - |
+| `MASK` | const | agent-built 81 | mcp 2 | 2 | 2 | - |
 | `MarkedUniqueKey` | type | - | - | - | - | (transitive) |
 | `Masked` | type | - | mcp 1 | 1 | - | (transitive) |
 | `MemoryLogProvider` | interface | - | - | - | - | memoryLogProvider |
 | `MemorySpan` | interface | - | - | - | - | (transitive) |
 | `MemoryTracer` | interface | - | - | - | - | memoryTracer |
-| `Meta` | const | - | - | 2 | 1 | (transitive) |
+| `Meta` | const | agent-built 80 | - | 2 | 1 | (transitive) |
 | `MissingRecordPlugin` | interface | - | - | 3 | - | UseCaseTarget |
 | `MissingRepositoryAction` | interface | - | - | 2 | - | UseCaseTarget |
 | `MoneyOptions` | interface | - | codegen 1 | 1 | - | moneyOf |
-| `MoneyValue` | interface | - | - | 1 | - | moneyOf |
+| `MoneyValue` | interface | - | payments 6 | 2 | 1 | moneyOf |
 | `NumberConstraints` | interface | - | - | - | - | (transitive) |
-| `NumberProperty` | const | - | - | 1 | - | - |
+| `NumberProperty` | const | agent-built 80 | - | 1 | - | - |
 | `OpenAPIComponents` | interface | - | - | - | - | toOpenAPI |
 | `OpenAPIDocument` | interface | - | - | - | - | openapi |
 | `OpenAPIMethod` | type | - | - | - | - | RouteOptions |
@@ -309,27 +314,27 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `OutputSettings` | interface | - | - | - | - | outputOf |
 | `OutputSource` | type | - | - | - | - | (transitive) |
 | `OutputStatuses` | type | - | - | - | - | (transitive) |
-| `Ownable` | const | - | - | 3 | - | - |
-| `OwnerId` | class | - | - | 2 | - | (transitive) |
-| `ParseResult` | type | - | - | - | 1 | AnyParsable |
-| `Password` | class | agent-built 1, interop 2 | - | 14 | 9 | Std, blueprintOf |
+| `Ownable` | const | agent-built 80 | - | 3 | 1 | - |
+| `OwnerId` | class | agent-built 80 | codegen 1 | 2 | - | (transitive) |
+| `ParseResult` | type | - | codegen 3 | 1 | 2 | AnyParsable, PropertyClass |
+| `Password` | class | agent-built 98, interop 2 | - | 15 | 12 | Std, blueprintOf |
 | `PasswordHasher` | interface | - | - | 2 | - | (transitive) |
-| `PasswordHasherRequired` | const | - | - | 4 | - | - |
-| `Phone` | const | - | - | 2 | - | - |
+| `PasswordHasherRequired` | const | agent-built 80 | - | 4 | - | - |
+| `Phone` | const | agent-built 80 | codegen 1 | 2 | - | - |
 | `PipeResult` | type | - | - | - | - | outputOf |
-| `PlainPassword` | class | - | - | 3 | - | (transitive) |
+| `PlainPassword` | class | agent-built 125 | - | 3 | 1 | (transitive) |
 | `PluginUniqueKey` | type | - | - | - | - | (transitive) |
 | `Principal` | interface | - | mcp 1, ws 1 | 3 | - | ServiceScope |
-| `PropertyClass` | interface | - | - | - | - | BooleanProperty, DateProperty, Email, +12 |
-| `PropertyInput` | const | - | - | 3 | - | Password |
+| `PropertyClass` | interface | - | codegen 1 | - | - | BooleanProperty, DateProperty, Email, +13 |
+| `PropertyInput` | const | agent-built 81 | - | 4 | 1 | Password |
 | `PropertyMetadata` | interface | - | - | - | - | (transitive) |
-| `PropertyOptions` | type | - | - | - | - | (transitive) |
-| `PropertyRequired` | const | - | - | 2 | - | - |
-| `PropertyValue` | type | - | - | - | - | (transitive) |
+| `PropertyOptions` | type | - | - | - | - | PropertyClass, UrlOptions |
+| `PropertyRequired` | const | agent-built 80 | - | 3 | - | - |
+| `PropertyValue` | type | - | - | - | - | PropertyClass |
 | `ProviderCall` | type | - | - | 1 | - | ProviderInterceptor |
 | `ProviderFactory` | interface | - | - | - | - | isProviderFactory, providerFrom, providersOf |
 | `ProviderInterceptor` | interface | - | - | 1 | - | wrapProvider |
-| `ProviderNotBound` | const | - | - | 2 | - | - |
+| `ProviderNotBound` | const | agent-built 80 | - | 2 | - | - |
 | `ProviderOperation` | type | interop 1 | - | 1 | - | ProviderCall, ProviderInterceptor, ProviderResults |
 | `ProviderOption` | type | - | - | - | - | (transitive) |
 | `ProviderOptions` | type | - | - | - | - | providerOf |
@@ -339,12 +344,12 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `ProviderStorage` | type | - | - | - | - | providersOf |
 | `PublishEventsOptions` | interface | - | - | - | - | publishEvents |
 | `PublishMaker` | type | - | - | - | - | (transitive) |
-| `Publishable` | const | - | - | 2 | - | - |
+| `Publishable` | const | agent-built 80 | - | 2 | - | - |
 | `PublishedEvent` | interface | - | ws 2 | - | - | IEventPublisher |
-| `PublisherNotBound` | const | - | - | 1 | - | - |
+| `PublisherNotBound` | const | agent-built 80 | - | 1 | - | - |
 | `QueryValueOf` | type | - | - | - | - | (transitive) |
 | `RandomSource` | type | - | - | - | - | (transitive) |
-| `RandomSourceRequired` | const | - | - | 1 | - | - |
+| `RandomSourceRequired` | const | agent-built 80 | - | 1 | - | - |
 | `RecordBuilder` | type | - | - | - | - | recordBuilderOf, recordOf |
 | `RecordChange` | type | - | - | 1 | 1 | (transitive) |
 | `RecordChanges` | type | - | - | - | - | (transitive) |
@@ -355,7 +360,7 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `RecordJsonBlueprint` | type | - | - | 1 | - | recordJsonOf |
 | `RecordKey` | type | - | - | - | - | (transitive) |
 | `RecordOptions` | interface | - | - | - | - | (transitive) |
-| `RecordPluginConflict` | const | - | - | 1 | - | - |
+| `RecordPluginConflict` | const | agent-built 80 | - | 1 | - | - |
 | `RecordPluginDescriptor` | interface | - | - | - | - | (transitive) |
 | `RecordPluginOptions` | interface | - | - | - | - | recordPluginOf |
 | `RecordPluginReference` | type | - | - | - | - | (transitive) |
@@ -363,43 +368,47 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `RecordPluginsOption` | type | - | - | - | - | (transitive) |
 | `RecordSettings` | interface | - | - | - | - | (transitive) |
 | `RecordValue` | type | - | - | - | 1 | RecordChange, RecordEffects |
-| `Register` | interface | blog 6, interop 3 | codegen 2, drizzle 1, +1 | 9 | 13 | RegisteredApplication |
+| `Register` | interface | agent-built 60, blog 7, +1 | codegen 3, drizzle 1, +1 | 14 | 18 | RegisteredApplication |
 | `RegisterMaker` | type | - | - | - | - | (transitive) |
 | `RegisteredApplication` | type | - | - | 1 | - | useApplication |
+| `RemoteService` | interface | - | - | 1 | - | remoteServiceOf |
+| `RemoteServiceOptions` | interface | - | - | 1 | - | remoteServiceOf |
 | `ReplacementOf` | type | - | - | 1 | - | ApplicationReplacementSettings, UseCaseReplacements |
 | `RepositoryAction` | type | - | - | - | - | RepositoryOf, repositoryOf |
-| `RepositoryConcurrencyConflict` | const | - | codegen 2, drizzle 2, +2 | 6 | - | - |
-| `RepositoryCreateInput` | type | - | - | - | - | - |
-| `RepositoryCursorPage` | interface | - | - | - | - | - |
-| `RepositoryCursorQuery` | interface | - | - | - | - | - |
-| `RepositoryDeleteRestricted` | const | - | codegen 1, drizzle 1 | 3 | 2 | - |
-| `RepositoryEntityNotFound` | const | agent-built 2 | drizzle 1, dynamodb 1 | 4 | - | - |
+| `RepositoryConcurrencyConflict` | const | agent-built 80 | codegen 2, drizzle 3, +2 | 8 | 2 | - |
+| `RepositoryCreateInput` | type | - | - | - | - | (transitive) |
+| `RepositoryCursorPage` | interface | - | - | - | - | (transitive) |
+| `RepositoryCursorQuery` | interface | - | - | - | - | (transitive) |
+| `RepositoryDeleteRestricted` | const | agent-built 80 | codegen 1, drizzle 1, +1 | 3 | 2 | - |
+| `RepositoryEntityNotFound` | const | agent-built 145 | drizzle 1, dynamodb 1 | 5 | 5 | - |
 | `RepositoryFindBy` | type | - | - | - | - | (transitive) |
 | `RepositoryFindManyBy` | type | - | - | - | - | (transitive) |
-| `RepositoryIncrementDeltas` | type | - | - | - | - | - |
-| `RepositoryIncrementOptions` | interface | - | - | - | - | - |
+| `RepositoryIncrementDeltas` | type | - | - | - | - | (transitive) |
+| `RepositoryIncrementOptions` | interface | - | - | - | - | (transitive) |
 | `RepositoryIndex` | interface | - | - | - | - | (transitive) |
 | `RepositoryInstance` | type | - | - | 1 | 1 | - |
-| `RepositoryIsFrozen` | const | interop 2 | - | 2 | - | - |
-| `RepositoryOf` | function + type | - | - | 1 | - | - |
+| `RepositoryIsFrozen` | const | agent-built 80, interop 2 | - | 2 | - | - |
+| `RepositoryOf` | function + type | agent-built 80 | - | 1 | - | - |
 | `RepositoryOrder` | interface | - | - | - | - | RepositoryQuery |
-| `RepositoryPage` | interface | - | - | - | - | - |
+| `RepositoryPage` | interface | - | - | - | - | (transitive) |
 | `RepositoryParent` | interface | - | - | - | - | (transitive) |
-| `RepositoryPlan` | interface | - | - | - | - | - |
+| `RepositoryPlan` | interface | - | - | - | - | (transitive) |
 | `RepositoryQuery` | interface | - | drizzle 1 | 1 | - | (transitive) |
 | `RepositoryScans` | type | - | - | - | - | (transitive) |
+| `RepositoryScope` | interface | - | - | - | - | repositoryOf |
+| `RepositoryScopeRequired` | const | interop 1 | - | 1 | - | - |
 | `RepositorySettings` | interface | - | - | - | - | repositoryOf |
-| `RepositoryUniqueViolation` | const | agent-built 2, interop 1 | codegen 1, drizzle 3, +2 | 12 | 11 | - |
-| `RepositoryUsedOutsideApplication` | const | - | - | 6 | - | - |
-| `RepositoryWalkOptions` | interface | - | - | - | - | - |
-| `RepositoryWalkPage` | interface | - | - | - | - | - |
-| `RepositoryWalkResult` | interface | - | - | - | - | - |
+| `RepositoryUniqueViolation` | const | agent-built 381, interop 1 | codegen 1, drizzle 5, +2 | 15 | 19 | - |
+| `RepositoryUsedOutsideApplication` | const | agent-built 80 | - | 6 | - | - |
+| `RepositoryWalkOptions` | interface | - | - | - | - | (transitive) |
+| `RepositoryWalkPage` | interface | - | - | - | - | (transitive) |
+| `RepositoryWalkResult` | interface | - | - | - | - | (transitive) |
 | `RepositoryWhere` | type | - | - | - | - | RepositoryQuery |
-| `RepositoryWrittenOutsideApplication` | const | - | - | 2 | - | - |
+| `RepositoryWrittenOutsideApplication` | const | agent-built 80 | - | 2 | - | - |
 | `RequiredIdInput` | type | - | - | - | - | (transitive) |
-| `ReservedBlueprintKey` | const | - | - | 4 | - | - |
-| `ReservedEntityKey` | const | - | - | 2 | - | - |
-| `ReservedRecordKey` | const | - | - | 3 | - | - |
+| `ReservedBlueprintKey` | const | agent-built 80 | codegen 1 | 4 | - | - |
+| `ReservedEntityKey` | const | agent-built 80 | - | 2 | - | - |
+| `ReservedRecordKey` | const | agent-built 80 | - | 3 | - | - |
 | `ResourceAction` | type | - | - | - | - | resourceOf |
 | `ResourceOptions` | interface | - | - | - | - | resourceOf |
 | `ResourceUseCases` | interface | - | - | - | - | resourceOf |
@@ -408,7 +417,7 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `ResponseSetting` | type | - | - | - | - | (transitive) |
 | `ResponseValue` | type | - | - | - | - | ContractResponse, StepsUseCaseConstructor |
 | `RestoreMaker` | type | - | - | - | - | (transitive) |
-| `Route` | function | agent-built 3, interop 1 | elysia 1, express 1, +2 | 8 | 5 | UseCaseContract, contractOf |
+| `Route` | function | agent-built 192, interop 2 | codegen 1, elysia 1, +2 | 10 | 6 | UseCaseContract, contractOf |
 | `RouteBody` | type | - | - | 1 | - | Route, RouteDeclaration, RouteSettings |
 | `RouteDeclaration` | type | - | - | 1 | 1 | AnyContract, AnyUseCaseClass, UseCaseContract, +1 |
 | `RouteFields` | interface | - | - | 1 | - | Route, RouteDeclaration, RouteSettings |
@@ -416,48 +425,53 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `RouteSettings` | type | - | - | 1 | - | Route, contractOf |
 | `RouteStatus` | type | - | - | - | - | RouteOptions |
 | `RuntimeServices` | interface | - | - | - | - | configure, withRuntime |
-| `SchemaLockMismatch` | const | - | - | 3 | - | - |
+| `SchemaLockMismatch` | const | agent-built 80 | - | 3 | - | - |
 | `SchemaMigrationInvalidRow` | interface | - | - | - | - | (transitive) |
 | `SchemaMigrationOptions` | interface | - | - | - | - | (transitive) |
 | `SchemaMigrationReport` | interface | - | - | - | - | (transitive) |
-| `SchemaProperty` | class | - | - | 1 | - | Std, blueprintOf |
+| `SchemaProperty` | class | agent-built 80 | codegen 1 | 3 | 2 | Std, blueprintOf |
+| `ScopedRepositoryCreateInput` | type | - | - | - | - | (transitive) |
 | `SecurityRequirement` | interface | - | - | - | - | RouteOptions |
 | `SelectOptions` | interface | - | - | - | - | select |
 | `SensitiveMark` | type | - | - | - | - | propertyOf |
-| `Serial` | const | interop 2 | codegen 3, drizzle 5, +1 | 10 | 2 | - |
-| `SerialKey` | class | - | - | 1 | 1 | Serial |
-| `ServiceDeclaration` | interface | - | - | - | - | serviceOf |
-| `ServiceFactory` | type | - | mcp 1 | - | 1 | (transitive) |
-| `ServiceNotBound` | const | - | - | 2 | - | - |
-| `ServiceOf` | type | - | codegen 2 | 2 | 1 | - |
-| `ServiceOutsideExecution` | const | - | - | 2 | - | - |
-| `ServiceScope` | interface | - | mcp 1 | 2 | 1 | ServiceFactory |
+| `SequenceMark` | type | - | - | - | - | sequenceOf |
+| `SequenceOptions` | interface | - | - | - | - | sequenceOf |
+| `SequenceSettings` | interface | - | - | - | - | (transitive) |
+| `Serial` | const | agent-built 80, interop 2 | codegen 4, drizzle 7, +1 | 10 | 2 | - |
+| `SerialKey` | class | agent-built 80 | - | 1 | 1 | Serial |
+| `ServiceDeclaration` | interface | - | - | - | - | RemoteService, serviceOf |
+| `ServiceFactory` | type | - | mail 2, mcp 1, +2 | - | 1 | RemoteService |
+| `ServiceNotBound` | const | agent-built 80 | - | 2 | - | - |
+| `ServiceOf` | type | agent-built 80 | codegen 2 | 2 | 1 | - |
+| `ServiceOutsideExecution` | const | agent-built 80 | - | 2 | - | - |
+| `ServiceScope` | interface | agent-built 60 | mail 1, payments 1, +1 | 3 | 3 | RemoteServiceOptions, ServiceFactory |
 | `ServiceValueOf` | type | - | - | - | - | - |
-| `Slug` | class | interop 1 | - | 9 | - | Std, blueprintOf |
-| `Stage` | type | - | - | - | 2 | outputOf |
+| `Slug` | class | agent-built 140, interop 1 | codegen 3 | 9 | 2 | Std, blueprintOf |
+| `Stage` | type | - | - | 1 | 2 | outputOf |
 | `StageContext` | interface | - | - | - | - | (transitive) |
 | `StageFactory` | type | - | - | - | - | StdStages |
 | `StageOptions` | type | - | codegen 1 | - | - | transformOf |
-| `StandardSchemaV1` | interface + namespace | interop 1 | - | 2 | 2 | AnyParsable, Issue |
-| `State` | const | agent-built 1 | - | 4 | - | (transitive) |
-| `Std` | const | interop 1 | codegen 10, mcp 4 | 6 | 3 | - |
+| `StandardSchemaV1` | interface + namespace | interop 1 | payments 1 | 2 | 3 | AnyParsable, Issue, PropertyClass |
+| `State` | const | agent-built 143 | - | 5 | - | (transitive) |
+| `Std` | const | agent-built 80, interop 1 | codegen 13, mail 3, +1 | 11 | 17 | - |
 | `StdCreateOptions` | interface | - | - | - | - | (transitive) |
 | `StdEntityOptions` | interface | - | - | - | - | GetMaker |
-| `StdEventPolicies` | const | - | codegen 3 | 2 | - | - |
+| `StdEventPolicies` | const | agent-built 80 | codegen 3 | 2 | - | - |
 | `StdHookArgs` | interface | - | - | - | - | (transitive) |
 | `StdHookOptions` | interface | - | - | - | - | (transitive) |
 | `StdLifecycleOptions` | interface | - | - | - | - | (transitive) |
 | `StdListOptions` | interface | - | - | - | - | (transitive) |
 | `StdNoHookOptions` | interface | - | - | - | - | GetMaker |
 | `StdOwnerOption` | interface | - | - | - | - | (transitive) |
-| `StdRecordPlugins` | const | - | codegen 1 | 2 | 2 | - |
-| `StdStages` | const | - | codegen 3 | 2 | 3 | - |
+| `StdRecordPlugins` | const | agent-built 80 | codegen 1 | 2 | 3 | - |
+| `StdStages` | const | agent-built 80 | codegen 3 | 2 | 3 | - |
 | `StdUseCaseContext` | interface | - | - | - | - | commandOf, resourceOf |
 | `StdUseCaseErrors` | interface | - | - | - | - | (transitive) |
 | `StdUseCaseOptions` | interface | - | - | - | - | (transitive) |
 | `StdUseCasePlugins` | type | - | - | - | - | StdUseCases |
-| `StdUseCases` | const | agent-built 1, blog 1 | codegen 3 | 3 | 2 | - |
+| `StdUseCases` | const | agent-built 321, blog 1 | codegen 3, drizzle 2 | 5 | 7 | - |
 | `StepArgs` | type | - | codegen 1 | - | - | (transitive) |
+| `StepCompareKind` | type | - | - | - | - | (transitive) |
 | `StepEnsureKind` | type | - | - | - | - | (transitive) |
 | `StepErrorDescription` | type | - | - | - | - | (transitive) |
 | `StepFindTarget` | type | - | - | - | - | (transitive) |
@@ -471,40 +485,42 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `StepsInitialScope` | type | - | - | - | - | (transitive) |
 | `StepsUseCaseConstructor` | type | - | - | 1 | - | implementationOf, useCaseOf |
 | `StringConstraints` | interface | - | - | - | - | (transitive) |
-| `StringProperty` | const | blog 1 | - | 1 | 1 | (transitive) |
-| `SyncVerifyUnsupported` | const | - | - | 3 | - | - |
+| `StringProperty` | const | agent-built 194, blog 1 | codegen 1 | 1 | 1 | (transitive) |
+| `SyncVerifyUnsupported` | const | agent-built 80 | - | 3 | - | - |
 | `TFile` | type | - | - | - | - | (transitive) |
 | `TMoney` | type | - | - | 1 | - | moneyOf |
 | `TagMaker` | type | - | - | - | - | (transitive) |
-| `Taggable` | const | - | - | 2 | - | - |
-| `Text` | const | - | codegen 1, drizzle 1, +2 | 5 | - | - |
-| `TextKey` | class | - | - | 1 | 1 | Key |
+| `Taggable` | const | agent-built 80 | - | 2 | - | - |
+| `TenantMismatch` | const | - | drizzle 2, dynamodb 1 | 3 | 2 | - |
+| `Text` | const | agent-built 80 | cli 2, codegen 3, +4 | 7 | 5 | (transitive) |
+| `TextKey` | class | agent-built 80 | - | 1 | 1 | Key |
 | `TraceAttributes` | type | - | otel 1 | - | - | ITraceSpan, ITracer |
 | `TraceStatus` | type | - | otel 1 | - | - | ITraceSpan |
 | `TransformFactory` | type | - | - | - | - | select, transformOf |
 | `TransformSettings` | interface | - | - | - | - | transformOf |
-| `TransformStage` | interface | - | - | - | - | (transitive) |
-| `Transport` | interface | - | - | - | 1 | clientOf, fetchTransport, handlerTransport |
-| `TransportRequest` | interface | - | - | 1 | - | (transitive) |
-| `Unauthenticated` | const | agent-built 2 | mcp 1 | 6 | 4 | - |
-| `UndeclaredBlueprintProperty` | const | - | - | 1 | - | - |
-| `UndeclaredRecordProperty` | const | - | - | 4 | - | - |
-| `UndeclaredStatus` | const | - | codegen 1 | 3 | - | - |
+| `TransformStage` | interface | - | - | - | - | Stage |
+| `Transport` | interface | - | codegen 1, mvc 1 | - | 3 | RemoteServiceOptions, clientOf, fetchTransport, +1 |
+| `TransportRequest` | interface | - | - | 1 | 1 | Transport |
+| `Unauthenticated` | const | agent-built 335 | mcp 2 | 6 | 6 | - |
+| `UndeclaredBlueprintProperty` | const | agent-built 80 | - | 1 | - | - |
+| `UndeclaredRecordProperty` | const | agent-built 80 | - | 4 | - | - |
+| `UndeclaredStatus` | const | agent-built 80 | codegen 1 | 3 | - | - |
 | `UniqueMark` | type | - | - | - | - | propertyOf |
-| `UnknownCommandOperation` | const | - | - | 2 | - | - |
-| `UnknownRecordPlugin` | const | - | - | 1 | - | - |
-| `UnknownUseCasePlugin` | const | - | - | 1 | - | - |
-| `UnregisteredApplicationReference` | const | - | - | 5 | - | - |
-| `UnregisteredRepositoryDependency` | const | - | - | 3 | - | - |
-| `UnregisteredUseCaseDependency` | const | - | - | 3 | - | - |
-| `UnstoredEntity` | const | - | - | 2 | - | - |
-| `UnsupportedIdentity` | const | - | drizzle 2, dynamodb 1 | 4 | - | - |
-| `UnusedUseCaseReplacement` | const | - | - | 3 | - | - |
+| `UnknownCommandOperation` | const | agent-built 80 | - | 2 | - | - |
+| `UnknownRecordPlugin` | const | agent-built 80 | - | 1 | - | - |
+| `UnknownUseCasePlugin` | const | agent-built 80 | - | 1 | - | - |
+| `UnregisteredApplicationReference` | const | agent-built 80 | - | 6 | - | - |
+| `UnregisteredRepositoryDependency` | const | agent-built 80 | - | 3 | - | - |
+| `UnregisteredUseCaseDependency` | const | agent-built 80 | - | 3 | - | - |
+| `UnstoredEntity` | const | agent-built 80 | - | 2 | - | - |
+| `UnsupportedIdentity` | const | agent-built 80 | drizzle 2, dynamodb 1 | 4 | - | - |
+| `UnsupportedSequence` | const | - | - | 2 | - | - |
+| `UnusedUseCaseReplacement` | const | agent-built 80 | - | 3 | - | - |
 | `UpdateMaker` | type | - | - | - | - | (transitive) |
-| `UpdatedAt` | class | - | - | 1 | - | Std, blueprintOf, entityOf |
-| `Url` | class | - | - | 2 | - | Std, blueprintOf |
-| `UrlOptions` | type | - | - | - | - | Url |
-| `UseCaseAlreadyExecuted` | const | - | - | 3 | - | - |
+| `UpdatedAt` | class | agent-built 80 | - | 1 | - | Std, blueprintOf, entityOf |
+| `Url` | class | agent-built 80 | codegen 1 | 2 | - | Std, blueprintOf |
+| `UrlOptions` | type | - | storage 3 | - | - | Url |
+| `UseCaseAlreadyExecuted` | const | agent-built 80 | - | 3 | - | - |
 | `UseCaseCollection` | type | - | - | - | - | AnyUseCaseClass, StepsUseCaseConstructor, UseCaseDeclaration, +5 |
 | `UseCaseCompilation` | interface | - | - | - | - | (transitive) |
 | `UseCaseConstructor` | type | - | - | - | - | implementationOf, useCaseOf |
@@ -513,13 +529,14 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `UseCaseDeclaration` | interface | - | codegen 1 | - | - | useCaseOf |
 | `UseCaseDependencies` | type | - | - | 1 | 1 | - |
 | `UseCaseDependency` | type | - | - | - | - | (transitive) |
-| `UseCaseEntityConflict` | const | agent-built 2 | - | 3 | 1 | - |
-| `UseCaseEntityNotFound` | const | agent-built 2 | - | 2 | 2 | - |
+| `UseCaseEntityConflict` | const | agent-built 380 | mcp 1 | 4 | 4 | - |
+| `UseCaseEntityNotFound` | const | agent-built 694, interop 1 | codegen 1 | 3 | 6 | - |
 | `UseCaseExecution` | interface | - | - | 1 | - | (transitive) |
 | `UseCaseFieldPlan` | interface | - | - | - | - | (transitive) |
 | `UseCaseImplementation` | interface | - | - | - | - | implementationOf |
 | `UseCaseInput` | type | - | - | 1 | 1 | CommandInput, CommandOf |
-| `UseCaseInvalidCredentials` | const | agent-built 2 | - | 4 | 3 | - |
+| `UseCaseInvalidCredentials` | const | agent-built 380 | drizzle 1 | 4 | 5 | - |
+| `UseCaseLimitReached` | const | - | codegen 1 | 1 | 5 | - |
 | `UseCaseMaker` | type | - | - | - | - | useCasePluginOf |
 | `UseCaseOptions` | type | - | - | 2 | - | CommandOptions, UseCaseRunOptions |
 | `UseCaseOutput` | type | - | - | - | - | ContractInput, StepsUseCaseConstructor, UseCaseContract, +5 |
@@ -536,120 +553,111 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `UseCaseStepsSettings` | interface | - | - | - | - | (transitive) |
 | `UseCaseTarget` | type | - | - | 1 | - | GetMaker |
 | `UseCaseTargetInfo` | interface | - | - | - | - | (transitive) |
-| `UseCaseUnavailable` | const | agent-built 1 | - | 6 | - | - |
-| `Uuid` | const | interop 2 | codegen 3 | 7 | 1 | - |
-| `UuidKey` | class | - | - | 1 | 1 | Uuid |
+| `UseCaseUnavailable` | const | agent-built 81 | - | 8 | - | - |
+| `Uuid` | const | agent-built 125, interop 2 | codegen 4 | 7 | 1 | - |
+| `UuidKey` | class | agent-built 85 | codegen 1 | 1 | 1 | Uuid |
 | `VersionedIdentity` | type | - | - | - | - | (transitive) |
-| `applicationOf` | function | agent-built 1, blog 1, +1 | codegen 5, drizzle 2, +3 | 17 | 27 | - |
-| `blueprintBuilderOf` | function | interop 1 | - | 2 | - | - |
-| `blueprintOf` | const | agent-built 2, blog 2, +1 | codegen 1, drizzle 3, +2 | 30 | 50 | - |
-| `blueprintPluginOf` | function | interop 1 | - | 2 | - | - |
-| `checkJsonSchema` | function | - | - | 4 | 1 | - |
-| `clientOf` | function | interop 1 | - | 1 | 4 | - |
-| `commandBuilderOf` | function | - | - | 2 | - | - |
-| `commandOf` | const | agent-built 1, blog 1, +1 | codegen 4, drizzle 2, +1 | 17 | 31 | - |
-| `configure` | function | - | - | 9 | - | - |
-| `consoleLogProvider` | function | - | codegen 1 | 1 | 1 | - |
-| `contractOf` | function | - | - | 2 | 5 | - |
-| `currencyDecimals` | function | - | - | 1 | - | - |
-| `entityBuilderOf` | function | - | - | 2 | - | - |
-| `entityOf` | const | agent-built 1, blog 1, +1 | codegen 4, drizzle 5, +2 | 29 | 36 | - |
-| `enumOf` | function | blog 1 | codegen 3, drizzle 1 | 8 | 6 | Std, blueprintOf |
-| `environmentOf` | function | blog 1 | codegen 1 | 11 | 5 | - |
-| `eventOf` | function | interop 1 | codegen 2 | 6 | 5 | - |
-| `eventPolicyOf` | function | - | codegen 2 | 3 | 1 | - |
-| `exceptionOf` | function | agent-built 1, blog 1, +1 | codegen 3, drizzle 1, +4 | 11 | 12 | - |
-| `fetchTransport` | function | - | - | 1 | 2 | - |
-| `fileOf` | function | interop 2 | codegen 6 | 8 | 4 | Std, blueprintOf |
-| `guard` | function | - | drizzle 2 | 8 | 3 | - |
-| `handlerTransport` | function | - | - | 1 | 2 | - |
-| `hasPlugin` | function | - | - | 1 | 1 | - |
-| `idOf` | function | - | codegen 1, dynamodb 1 | 5 | 2 | - |
-| `implementationOf` | function | - | - | 1 | 3 | - |
-| `inMemoryProvider` | function | agent-built 1, interop 4 | codegen 2, dynamodb 1 | 10 | 21 | - |
-| `isCommand` | function | - | - | 1 | - | - |
-| `isContract` | function | - | - | 1 | - | - |
-| `isEntity` | function | - | - | 1 | - | - |
-| `isEntityClass` | function | - | drizzle 1 | 1 | - | - |
-| `isIdStrategy` | function | - | - | 1 | - | - |
-| `isIdValue` | function | - | - | 1 | - | - |
-| `isOutput` | function | - | - | 1 | - | - |
-| `isProviderFactory` | function | - | - | 1 | - | - |
-| `isService` | function | - | - | 1 | - | - |
-| `isUseCase` | function | - | - | 1 | - | - |
-| `isUseCaseCatalog` | function | - | - | 1 | - | - |
-| `isUseCaseClass` | function | - | - | 1 | - | - |
-| `isUseCasePlugin` | function | - | - | 1 | - | - |
-| `jsonLogProvider` | function | - | codegen 1 | 2 | 1 | - |
-| `jsonOf` | function | - | codegen 2 | 5 | 1 | Std, blueprintOf |
-| `jsonSchemaIssues` | function | - | codegen 1 | 3 | - | - |
-| `jsonSchemaOf` | function | interop 1 | codegen 2, drizzle 1 | 4 | 1 | - |
-| `listOf` | function | interop 2 | codegen 2, drizzle 3, +1 | 14 | 15 | (transitive) |
-| `logFrom` | function | - | codegen 3 | 5 | 1 | - |
-| `logProviderOf` | function | - | - | 1 | 1 | - |
-| `memoryLogProvider` | function | - | drizzle 2 | 1 | - | - |
-| `memoryTracer` | function | - | - | 1 | 1 | - |
-| `moneyFromDecimal` | function | - | - | 1 | - | - |
-| `moneyOf` | function | - | codegen 5 | 2 | 1 | Std, blueprintOf |
-| `moneyToDecimal` | function | - | - | 1 | - | - |
-| `openapi` | const | agent-built 9, blog 4, +1 | codegen 3, hono 1, +1 | 17 | 16 | (transitive) |
-| `operationOf` | function | interop 1 | - | 1 | 1 | - |
-| `optionalOf` | function | - | codegen 1, drizzle 3, +1 | 11 | 10 | (transitive) |
-| `outputOf` | function | agent-built 1, blog 1, +1 | codegen 3 | 11 | 29 | - |
-| `pluginsOf` | function | - | - | 1 | - | - |
-| `propertyInputOf` | function | - | - | 1 | - | - |
-| `propertyOf` | function | interop 2 | codegen 1, drizzle 1 | 8 | 3 | (transitive) |
-| `providerFrom` | function | blog 2 | codegen 1, mcp 1 | 9 | 2 | - |
-| `providerOf` | function | interop 1 | codegen 3, drizzle 1, +1 | 4 | 5 | - |
-| `providersOf` | function | blog 1 | codegen 4, mcp 1 | 3 | 2 | - |
-| `publishEvents` | const | interop 1 | codegen 5, mcp 5, +1 | 11 | 3 | - |
-| `recordBuilderOf` | function | - | - | 1 | - | - |
-| `recordJsonOf` | function | - | - | 3 | 2 | - |
-| `recordNameOf` | function | - | dynamodb 1 | 6 | 1 | - |
-| `recordOf` | const | interop 1 | codegen 1, mcp 1 | 11 | 8 | - |
-| `recordPluginCatalogOf` | function | - | - | 1 | 1 | - |
-| `recordPluginOf` | function | - | - | 3 | 1 | - |
-| `repositoryOf` | function | agent-built 1, blog 1, +1 | codegen 1, drizzle 3, +1 | 23 | 28 | - |
-| `resetApplication` | function | - | - | 1 | 1 | - |
-| `resetRuntime` | function | - | - | 3 | - | - |
-| `resourceOf` | function | interop 4 | - | 10 | - | - |
-| `select` | const | - | codegen 3, drizzle 2, +1 | 6 | 5 | - |
-| `serviceOf` | function | interop 2 | codegen 1, mcp 1 | 6 | 6 | - |
-| `stripUndeclared` | function | - | hono 2 | 2 | - | - |
-| `toOpenAPI` | function | - | codegen 2, mcp 1, +1 | 5 | 5 | - |
-| `transformOf` | function | interop 1 | - | 1 | 4 | - |
-| `useApplication` | function | blog 2 | - | 4 | 1 | - |
-| `useCaseCatalogOf` | function | - | - | 3 | - | - |
-| `useCaseOf` | function | agent-built 1, interop 6 | codegen 4, drizzle 2, +1 | 13 | 34 | - |
-| `useCasePluginOf` | function | - | - | 1 | - | - |
-| `variantOf` | function | - | codegen 4, mcp 1 | 7 | 4 | (transitive) |
-| `withRuntime` | function | - | - | 3 | - | - |
-| `withStatus` | function | interop 1 | codegen 2, mcp 1 | 9 | 3 | - |
-| `wrapProvider` | function | interop 2 | - | 4 | 1 | - |
+| `WebhookSecretMissing` | const | agent-built 80 | hono 2 | 1 | 1 | - |
+| `applicationOf` | function | agent-built 321, blog 1, +1 | codegen 6, drizzle 7, +3 | 26 | 43 | - |
+| `blueprintBuilderOf` | function | agent-built 80, interop 1 | - | 2 | - | - |
+| `blueprintOf` | const | agent-built 731, blog 2, +1 | codegen 3, drizzle 14, +5 | 42 | 86 | - |
+| `blueprintPluginOf` | function | agent-built 80, interop 1 | - | 4 | - | - |
+| `checkJsonSchema` | function | agent-built 80 | - | 4 | 1 | - |
+| `clientOf` | function | agent-built 80, interop 3 | codegen 2, mvc 4 | 6 | 5 | - |
+| `commandBuilderOf` | function | agent-built 80 | - | 2 | - | - |
+| `commandOf` | const | agent-built 321, blog 1, +1 | cli 2, codegen 4, +1 | 23 | 51 | - |
+| `configure` | function | agent-built 81 | storage 1 | 12 | - | - |
+| `consoleLogProvider` | function | agent-built 80 | codegen 1 | 1 | 1 | - |
+| `contractOf` | function | agent-built 80, interop 1 | codegen 6, mvc 2 | 8 | 11 | - |
+| `currencyDecimals` | function | agent-built 80 | payments 1 | 1 | - | - |
+| `entityBuilderOf` | function | agent-built 80 | - | 2 | - | - |
+| `entityOf` | const | agent-built 321, blog 1, +1 | codegen 9, drizzle 16, +2 | 35 | 59 | - |
+| `enumOf` | function | agent-built 80, blog 1 | codegen 6, drizzle 1, +1 | 9 | 8 | Std, blueprintOf |
+| `environmentOf` | function | agent-built 80, blog 1 | codegen 1, mail 1, +1 | 11 | 6 | - |
+| `eventOf` | function | agent-built 80, interop 2 | codegen 2, drizzle 1 | 7 | 7 | - |
+| `eventPolicyOf` | function | agent-built 80 | codegen 2 | 4 | 1 | - |
+| `exceptionOf` | function | agent-built 321, blog 1, +1 | codegen 5, drizzle 1, +8 | 17 | 16 | - |
+| `fetchTransport` | function | agent-built 80, interop 1 | codegen 1, mvc 1 | 4 | 2 | - |
+| `fileOf` | function | agent-built 80, interop 2 | codegen 9, storage 2 | 9 | 9 | Std, blueprintOf |
+| `guard` | function | agent-built 125 | codegen 3, drizzle 2, +1 | 16 | 11 | - |
+| `handlerTransport` | function | agent-built 80, interop 1 | - | 2 | 5 | - |
+| `hasPlugin` | function | agent-built 80 | - | 1 | 1 | - |
+| `idOf` | function | agent-built 80 | codegen 1, dynamodb 1, +2 | 6 | 2 | - |
+| `implementationOf` | function | agent-built 80, interop 1 | - | 3 | 4 | - |
+| `inMemoryProvider` | function | agent-built 320, interop 8 | codegen 2, drizzle 1, +1 | 20 | 34 | - |
+| `isCommand` | function | agent-built 80 | codegen 1 | 1 | - | - |
+| `isContract` | function | agent-built 80 | mvc 1 | 1 | - | - |
+| `isEntity` | function | agent-built 80 | - | 1 | - | - |
+| `isEntityClass` | function | agent-built 80 | drizzle 1 | 1 | - | - |
+| `isIdStrategy` | function | agent-built 80 | - | 1 | - | - |
+| `isIdValue` | function | agent-built 80 | - | 1 | - | - |
+| `isOutput` | function | agent-built 80 | - | 1 | - | - |
+| `isProviderFactory` | function | agent-built 80 | - | 1 | - | - |
+| `isService` | function | agent-built 80 | - | 1 | - | - |
+| `isUseCase` | function | agent-built 80 | - | 1 | - | - |
+| `isUseCaseCatalog` | function | agent-built 80 | - | 1 | - | - |
+| `isUseCaseClass` | function | agent-built 80 | - | 1 | - | - |
+| `isUseCasePlugin` | function | agent-built 80 | - | 1 | - | - |
+| `jsonLogProvider` | function | agent-built 80 | codegen 1 | 2 | 1 | - |
+| `jsonOf` | function | agent-built 80 | cli 2, codegen 2 | 6 | 4 | Std, blueprintOf |
+| `jsonSchemaIssues` | function | agent-built 80 | codegen 1 | 3 | - | - |
+| `jsonSchemaOf` | function | agent-built 80, interop 1 | codegen 2, drizzle 1 | 5 | 1 | - |
+| `listOf` | function | agent-built 80, interop 2 | cli 1, codegen 4, +3 | 14 | 17 | (transitive) |
+| `logFrom` | function | agent-built 80 | codegen 3 | 5 | 1 | - |
+| `logProviderOf` | function | agent-built 80 | - | 1 | 1 | - |
+| `memoryLogProvider` | function | agent-built 80 | drizzle 2 | 1 | 1 | - |
+| `memoryTracer` | function | agent-built 80 | drizzle 1 | 1 | 5 | - |
+| `moneyFromDecimal` | function | agent-built 80 | payments 2 | 1 | 1 | - |
+| `moneyOf` | function | agent-built 80 | codegen 6, payments 3 | 3 | 2 | Std, blueprintOf |
+| `moneyToDecimal` | function | agent-built 80 | payments 2 | 1 | 1 | - |
+| `openapi` | const | agent-built 730, blog 5, +1 | cli 1, codegen 5, +2 | 22 | 31 | (transitive) |
+| `operationOf` | function | agent-built 80, interop 1 | codegen 2 | 1 | 2 | - |
+| `optionalOf` | function | agent-built 82 | cli 1, codegen 4, +4 | 11 | 14 | (transitive) |
+| `outputOf` | function | agent-built 321, blog 1, +1 | codegen 5 | 15 | 47 | - |
+| `pluginsOf` | function | agent-built 80 | - | 1 | - | - |
+| `propertyInputOf` | function | agent-built 80 | - | 1 | - | - |
+| `propertyOf` | function | agent-built 80, interop 2 | cli 1, codegen 3, +3 | 12 | 6 | (transitive) |
+| `providerFrom` | function | agent-built 80, blog 2 | codegen 1 | 11 | 2 | - |
+| `providerOf` | function | agent-built 80, interop 2 | codegen 3, drizzle 2 | 6 | 6 | - |
+| `providersOf` | function | agent-built 80, blog 1 | codegen 5 | 4 | 2 | - |
+| `publishEvents` | const | agent-built 80, interop 1 | codegen 5, mcp 3, +1 | 14 | 6 | - |
+| `recordBuilderOf` | function | agent-built 80 | - | 1 | - | - |
+| `recordJsonOf` | function | agent-built 80, interop 1 | codegen 1 | 5 | 3 | - |
+| `recordNameOf` | function | agent-built 80 | dynamodb 1 | 6 | 1 | - |
+| `recordOf` | const | agent-built 80, interop 1 | codegen 2 | 12 | 10 | - |
+| `recordPluginCatalogOf` | function | agent-built 80 | - | 2 | 1 | - |
+| `recordPluginOf` | function | agent-built 80 | - | 4 | 1 | - |
+| `remoteServiceOf` | function | agent-built 80 | codegen 4 | 4 | 2 | - |
+| `repositoryOf` | function | agent-built 321, blog 1, +1 | codegen 3, drizzle 12, +1 | 28 | 48 | - |
+| `resetApplication` | function | agent-built 80 | - | 1 | 1 | - |
+| `resetRuntime` | function | agent-built 81 | - | 3 | 1 | - |
+| `resourceOf` | function | agent-built 80, interop 4 | - | 10 | - | - |
+| `select` | const | agent-built 80 | cli 6, codegen 5, +3 | 9 | 11 | - |
+| `sequenceOf` | function | - | codegen 4, drizzle 1, +1 | 1 | 1 | Std, blueprintOf |
+| `serviceOf` | function | agent-built 80, interop 1 | codegen 1, drizzle 1, +4 | 12 | 9 | - |
+| `stripUndeclared` | function | agent-built 80 | - | 3 | - | - |
+| `toOpenAPI` | function | agent-built 80 | codegen 2, mcp 1, +1 | 5 | 5 | - |
+| `transformOf` | function | agent-built 80, interop 1 | - | 2 | 4 | - |
+| `useApplication` | function | agent-built 80, blog 3 | - | 4 | 1 | - |
+| `useCaseCatalogOf` | function | agent-built 80 | - | 5 | - | - |
+| `useCaseOf` | function | agent-built 321, interop 8 | codegen 7, drizzle 7, +1 | 22 | 52 | - |
+| `useCasePluginOf` | function | agent-built 80 | - | 3 | 1 | - |
+| `variantOf` | function | agent-built 80 | cli 1, codegen 6 | 8 | 3 | (transitive) |
+| `withRuntime` | function | agent-built 80 | storage 1 | 6 | 1 | - |
+| `withStatus` | function | agent-built 80, interop 2 | codegen 2 | 11 | 4 | - |
+| `wrapProvider` | function | agent-built 80, interop 2 | - | 4 | 1 | - |
 
 ## Unused
 
 Exports with zero usage in examples, packages and docs.
 
-### Unused and not referenced by a used export (13)
+### Unused and not referenced by a used export (1)
 
 Unused and unreferenced: candidates to move out of stable.
 
-- `EntityIdOf` (type)
-- `EntityIncrementKeyOf` (type)
-- `RepositoryCreateInput` (type)
-- `RepositoryCursorPage` (interface)
-- `RepositoryCursorQuery` (interface)
-- `RepositoryIncrementDeltas` (type)
-- `RepositoryIncrementOptions` (interface)
-- `RepositoryPage` (interface)
-- `RepositoryPlan` (interface)
-- `RepositoryWalkOptions` (interface)
-- `RepositoryWalkPage` (interface)
-- `RepositoryWalkResult` (interface)
 - `ServiceValueOf` (type)
 
-### Unused but referenced by a used export (270)
+### Unused but referenced by a used export (283)
 
 Moving these out of stable would break code that names a type in the signature of a used export.
 
@@ -690,7 +698,7 @@ Moving these out of stable would break code that names a type in the signature o
 - `BlueprintVariants` (type)
 - `CallableProperty` (type)
 - `CheckedSteps` (type)
-- `ClientOf` (type)
+- `ClientCallOptions` (interface)
 - `CommandBuilder` (type)
 - `CommandBuilderSettings` (interface)
 - `CommandEnvOption` (type)
@@ -704,6 +712,7 @@ Moving these out of stable would break code that names a type in the signature o
 - `CommandUseCasesOption` (type)
 - `ContractRouteOf` (type)
 - `ContractSettings` (interface)
+- `CountedSequence` (interface)
 - `CreateMaker` (type)
 - `DeclaredEntityInstance` (type)
 - `DeclaredExceptionClass` (interface)
@@ -718,8 +727,10 @@ Moving these out of stable would break code that names a type in the signature o
 - `EntityConstructorWithId` (type)
 - `EntityDuration` (interface)
 - `EntityEventReference` (type)
+- `EntityIdOf` (type)
 - `EntityIdOptions` (interface)
 - `EntityIdentityKey` (type)
+- `EntityIncrementKeyOf` (type)
 - `EntityInput` (type)
 - `EntityInstanceOf` (type)
 - `EntityKeyOf` (type)
@@ -780,11 +791,10 @@ Moving these out of stable would break code that names a type in the signature o
 - `IdGenerator` (type)
 - `IdValueOf` (type)
 - `IdentityWithId` (type)
-- `IssueCode` (type)
+- `InputDefaultMark` (type)
 - `JsonClass` (type)
 - `ListMaker` (type)
 - `LogFactory` (interface)
-- `LogFields` (type)
 - `LogLevel` (type)
 - `LogProviderSettings` (interface)
 - `LogSettings` (interface)
@@ -814,10 +824,8 @@ Moving these out of stable would break code that names a type in the signature o
 - `OutputSettings` (interface)
 - `OutputSource` (type)
 - `OutputStatuses` (type)
-- `ParseResult` (type), used only in type tests
 - `PipeResult` (type)
 - `PluginUniqueKey` (type)
-- `PropertyClass` (interface)
 - `PropertyMetadata` (interface)
 - `PropertyOptions` (type)
 - `PropertyValue` (type)
@@ -845,13 +853,24 @@ Moving these out of stable would break code that names a type in the signature o
 - `RecordValue` (type), used only in type tests
 - `RegisterMaker` (type)
 - `RepositoryAction` (type)
+- `RepositoryCreateInput` (type)
+- `RepositoryCursorPage` (interface)
+- `RepositoryCursorQuery` (interface)
 - `RepositoryFindBy` (type)
 - `RepositoryFindManyBy` (type)
+- `RepositoryIncrementDeltas` (type)
+- `RepositoryIncrementOptions` (interface)
 - `RepositoryIndex` (interface)
 - `RepositoryOrder` (interface)
+- `RepositoryPage` (interface)
 - `RepositoryParent` (interface)
+- `RepositoryPlan` (interface)
 - `RepositoryScans` (type)
+- `RepositoryScope` (interface)
 - `RepositorySettings` (interface)
+- `RepositoryWalkOptions` (interface)
+- `RepositoryWalkPage` (interface)
+- `RepositoryWalkResult` (interface)
 - `RepositoryWhere` (type)
 - `RequiredIdInput` (type)
 - `ResourceAction` (type)
@@ -867,11 +886,14 @@ Moving these out of stable would break code that names a type in the signature o
 - `SchemaMigrationInvalidRow` (interface)
 - `SchemaMigrationOptions` (interface)
 - `SchemaMigrationReport` (interface)
+- `ScopedRepositoryCreateInput` (type)
 - `SecurityRequirement` (interface)
 - `SelectOptions` (interface)
 - `SensitiveMark` (type)
+- `SequenceMark` (type)
+- `SequenceOptions` (interface)
+- `SequenceSettings` (interface)
 - `ServiceDeclaration` (interface)
-- `Stage` (type), used only in type tests
 - `StageContext` (interface)
 - `StageFactory` (type)
 - `StdCreateOptions` (interface)
@@ -886,6 +908,7 @@ Moving these out of stable would break code that names a type in the signature o
 - `StdUseCaseErrors` (interface)
 - `StdUseCaseOptions` (interface)
 - `StdUseCasePlugins` (type)
+- `StepCompareKind` (type)
 - `StepEnsureKind` (type)
 - `StepErrorDescription` (type)
 - `StepFindTarget` (type)
@@ -902,10 +925,8 @@ Moving these out of stable would break code that names a type in the signature o
 - `TransformFactory` (type)
 - `TransformSettings` (interface)
 - `TransformStage` (interface)
-- `Transport` (interface), used only in type tests
 - `UniqueMark` (type)
 - `UpdateMaker` (type)
-- `UrlOptions` (type)
 - `UseCaseCollection` (type)
 - `UseCaseCompilation` (interface)
 - `UseCaseConstructor` (type)
@@ -928,31 +949,108 @@ Moving these out of stable would break code that names a type in the signature o
 
 Every name exported by `src/experimental.ts` (issue #305), looked up in the same files. **Named by stable** lists the used stable exports whose declaration names it, which a promotion would let code name from a stable entry; `(transitive)` means it is reached only through a chain of declarations from a used stable export. A name marked `(also stable)` is the same object as a stable export of `@afora/core`; a name of `@afora/core/adapters` is not looked up, so a deprecated re-export of one shows only its usage.
 
-**Summary**: 24 experimental exports.
+**Summary**: 101 experimental exports.
 
 | Export | Kind | Examples | Packages | Docs | Tests | Named by stable |
 | --- | --- | --- | --- | --- | --- | --- |
+| `CommandTransactionInfo` | interface | - | - | - | - | (transitive) |
+| `CurrentDelivery` | const | - | codegen 4 | 4 | codegen tests 3 | - |
+| `CurrentDeliveryDeclaration` | interface | - | - | - | - | (transitive) |
+| `CurrentDeliveryInfo` | interface | - | - | - | - | (transitive) |
+| `Delivery` | class | interop 1 | codegen 4, drizzle 4, +1 | 9 | codegen tests 2, dynamodb tests 1, mcp tests 1 | - |
+| `DeliveryContractOptions` | interface | - | - | - | - | - |
+| `DeliveryDescription` | interface | - | - | - | - | (transitive) |
+| `DeliveryDraft` | interface | - | - | - | - | (transitive) |
+| `DeliveryDrainOptions` | interface | - | - | - | - | (transitive) |
+| `DeliveryEngine` | interface | - | - | - | - | (transitive) |
+| `DeliveryIndexes` | const | - | drizzle 3 | 1 | - | - |
+| `DeliveryKind` | type | - | - | - | - | (transitive) |
+| `DeliveryQueueSettings` | interface | - | - | - | - | - |
+| `DeliveryReceipt` | interface | - | - | - | - | (transitive) |
+| `DeliveryRejected` | const | - | - | 2 | - | - |
+| `DeliveryReport` | interface | - | - | - | - | (transitive) |
+| `DeliverySettings` | interface | - | - | 1 | - | (transitive) |
+| `DeliveryStartOptions` | interface | - | - | - | - | (transitive) |
+| `DeliveryStopOptions` | interface | - | - | - | - | (transitive) |
+| `DeliveryWriter` | interface | - | - | - | - | (transitive) |
+| `EmailLinkMailer` | interface | - | - | - | - | (transitive) |
+| `EmailLinkNotSent` | const | - | - | 1 | - | - |
 | `EntityStorageSettings` | interface | - | - | - | - | - |
-| `RepositoryCount` | interface | - | - | - | - | - |
-| `RepositoryCreate` | interface | - | - | - | - | - |
-| `RepositoryDelete` | interface | - | - | - | - | - |
-| `RepositoryExists` | interface | - | - | - | - | - |
-| `RepositoryExplain` | interface | - | - | - | - | - |
-| `RepositoryFindCursor` | interface | - | - | - | - | - |
-| `RepositoryFindMany` | interface | - | - | - | - | - |
-| `RepositoryFindPage` | interface | - | - | - | - | - |
-| `RepositoryForEachPage` | interface | - | - | - | - | - |
-| `RepositoryIncrement` | interface | - | - | - | - | - |
-| `RepositoryRestore` | interface | - | - | - | - | - |
-| `RepositoryUpdate` | interface | - | - | - | - | - |
+| `IdempotencyContractOptions` | interface | - | - | - | - | - |
+| `IdempotencyContractOrder` | class | - | drizzle 1 | 1 | - | - |
+| `IdempotencyDescription` | interface | - | - | - | - | (transitive) |
+| `IdempotencyKey` | class | - | codegen 1, drizzle 2 | 2 | codegen tests 1, ws tests 1 | - |
+| `IdempotencyKeyInUse` | const | - | mcp 1 | 1 | - | - |
+| `IdempotencyKeyReused` | const | - | - | 1 | ws tests 1 | - |
+| `IdempotencySettings` | interface | - | - | - | - | (transitive) |
+| `InvalidDeliveryRequest` | const | - | - | 1 | - | - |
+| `InvalidIdempotencyKey` | const | - | - | 1 | - | - |
+| `JobCollection` | type | - | - | - | - | applicationOf |
+| `JobDescription` | interface | - | - | - | - | (transitive) |
+| `JobEnqueueOptions` | interface | - | - | - | - | (transitive) |
+| `JobHandle` | interface | - | - | - | - | (transitive) |
+| `JobReference` | interface | - | - | - | - | (transitive) |
+| `JobSettings` | interface | - | - | - | - | (transitive) |
+| `LimitCount` | interface | - | - | - | - | (transitive) |
+| `LimitCounter` | interface | - | - | 2 | - | (transitive) |
+| `LimitCounterContractOptions` | interface | - | - | - | - | - |
+| `MemoryCounterOptions` | interface | - | - | - | - | - |
+| `OutboxEventsOptions` | interface | - | - | - | - | - |
+| `PublishedDelivery` | interface | - | - | 2 | - | - |
+| `QueueDescription` | interface | - | - | - | - | (transitive) |
+| `QueueSettings` | interface | - | - | - | - | (transitive) |
+| `RecentRequest` | interface | - | - | - | - | - |
+| `RecentSpan` | interface | - | - | - | - | - |
+| `RecentTracer` | interface | - | - | - | - | - |
+| `RecentTracerOptions` | interface | - | - | - | - | - |
+| `RepositoryCount` | interface | - | - | - | - | (transitive) |
+| `RepositoryCreate` | interface | - | - | - | - | (transitive) |
+| `RepositoryDelete` | interface | - | - | - | - | (transitive) |
+| `RepositoryExists` | interface | - | - | - | - | (transitive) |
+| `RepositoryExplain` | interface | - | - | - | - | (transitive) |
+| `RepositoryFindCursor` | interface | - | - | - | - | (transitive) |
+| `RepositoryFindMany` | interface | - | - | - | - | (transitive) |
+| `RepositoryFindPage` | interface | - | - | - | - | (transitive) |
+| `RepositoryForEachPage` | interface | - | - | - | - | (transitive) |
+| `RepositoryIncrement` | interface | - | - | - | - | (transitive) |
+| `RepositoryRestore` | interface | - | - | - | - | (transitive) |
+| `RepositoryUpdate` | interface | - | - | - | - | (transitive) |
+| `ScheduleCollection` | type | - | - | - | - | applicationOf |
+| `ScheduleDescription` | type | - | - | - | - | (transitive) |
+| `ScheduleHandle` | interface | - | - | - | - | (transitive) |
+| `ScheduleSettings` | type | - | - | - | - | (transitive) |
+| `ScheduleTiming` | type | - | - | - | - | (transitive) |
 | `SliceMask` | type | - | - | 1 | types-compat 1 | - |
 | `SlicedBlueprint` | type | - | - | 1 | - | - |
 | `SlicedValue` | type | - | - | 1 | - | - |
+| `StdAttemptOptions` | interface | - | - | - | - | (transitive) |
 | `StdTokenOptions` | interface | - | - | 1 | - | (transitive) |
+| `StepCatch` | type | - | codegen 1 | - | mcp tests 1 | (transitive) |
+| `StepExpression` | type | - | codegen 1 | - | mcp tests 1 | StepValue |
+| `StepExpressionOperator` | type | - | - | - | - | - |
+| `StepOperand` | type | - | - | - | - | (transitive) |
+| `StepRetry` | interface | - | codegen 1 | - | mcp tests 1 | (transitive) |
+| `SubscriptionDescription` | interface | - | - | - | - | (transitive) |
+| `SubscriptionSettings` | interface | - | - | - | - | (transitive) |
+| `TracedDelivery` | class | - | codegen 1, drizzle 1 | 1 | codegen tests 1 | - |
+| `UseCaseLimit` | interface | - | - | - | - | (transitive) |
+| `UseCaseLimitKey` | type | - | - | - | - | (transitive) |
 | `UseCaseOriginInfo` | interface | - | - | - | - | - |
 | `ValueMask` | interface | - | - | 1 | - | - |
+| `checkedUseCase` | function | - | codegen 1 | - | codegen tests 1 | - |
+| `deliveriesOf` | function | interop 1 | codegen 1, drizzle 3 | 7 | codegen tests 2, dynamodb tests 1, mcp tests 1 | - |
+| `deliveryContract` | function | - | drizzle 1 | 1 | dynamodb tests 1 | - |
 | `eventPolicyDescriptionOf` | function | - | - | 1 | - | - |
-| `sliceOf` | const | - | - | 3 | mcp tests 1, types-compat 1 | - |
+| `idempotencyContract` | function | - | drizzle 1 | 1 | dynamodb tests 1 | - |
+| `idempotencyKeysOf` | function | - | codegen 1 | 1 | codegen tests 1, ws tests 1 | - |
+| `jobOf` | function | - | codegen 2 | 3 | codegen tests 1 | - |
+| `limitCounterContract` | function | - | - | 1 | - | - |
+| `memoryCounter` | function | - | - | 2 | - | - |
+| `outboxEvents` | const | interop 1 | codegen 7 | 7 | codegen tests 3 | - |
+| `recentTracer` | function | - | - | 1 | - | - |
+| `scheduleProblemOf` | function | - | codegen 1 | - | - | - |
+| `sliceOf` | const | - | codegen 2, mcp 2 | 3 | codegen tests 1, mcp tests 3, types-compat 1 | - |
 | `sliceValue` | const | - | - | 1 | - | - |
-| `useCaseOriginOf` | function | - | - | 1 | - | - |
+| `tracedDeliveriesOf` | function | - | drizzle 1 | 1 | codegen tests 1 | - |
+| `useCaseOriginOf` | function | - | - | 2 | - | - |
 | `useCaseTargetOf` | function | - | - | 2 | - | - |

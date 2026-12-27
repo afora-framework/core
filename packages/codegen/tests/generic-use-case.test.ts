@@ -168,13 +168,21 @@ describe("catalog", () => {
 				"restore",
 			],
 		});
+		class Key extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{ versioned: true, plugins: (ctx) => [ctx.apiKey] },
+		) {}
+		const keys = repositoryOf({
+			entity: Key,
+			actions: ["findById", "create", "update"],
+		});
 		for (const info of catalog().useCases) {
 			const make = StdUseCases.plugins[
 				info.name as keyof typeof StdUseCases.plugins
 			].make as unknown as (repository: unknown, options: unknown) => unknown;
 			let message = "";
 			try {
-				make(repository, { nope: 1 });
+				make(info.name.startsWith("apiKey") ? keys : repository, { nope: 1 });
 			} catch (error) {
 				message = (error as Error).message;
 			}
@@ -188,6 +196,7 @@ describe("catalog", () => {
 					"deprecated",
 					"route",
 					"access",
+					"limits",
 					"idempotent",
 					...info.options,
 				].sort(),
@@ -200,6 +209,69 @@ describe("validation", () => {
 	test("the fixture is valid and fits the schema", () => {
 		expect(validateSpec(blog)).toEqual([]);
 		expect(Value.Check(specSchema, blog)).toBe(true);
+	});
+
+	test("the members of a team are read in one tenant or by the caller, as the core asks (#643)", () => {
+		const over = (generic: string, repository: object, options?: object) =>
+			codes({
+				version: 1,
+				entities: {
+					Member: { fields: {}, plugins: ["teamMember"], versioned: true },
+				},
+				repositories: {
+					Members: {
+						entity: "Member",
+						actions: ["findById", "findPage", "create", "delete"],
+						...repository,
+					},
+				},
+				useCases: {
+					Go: {
+						generic,
+						repository: "Members",
+						...(options === undefined ? {} : { options }),
+					},
+				},
+			});
+		const refused = ["invalid_generic_option@useCases.Go.options"];
+		const scope = { scope: { key: "teamId", context: "workspaceId" } };
+		for (const generic of ["create", "delete"])
+			expect([generic, over(generic, scope)]).toEqual([generic, refused]);
+		expect(over("apiKeyCreate", scope)).toEqual(
+			expect.arrayContaining(refused),
+		);
+		expect(over("list", {})).toEqual(refused);
+		expect(over("list", scope)).toEqual([]);
+		expect(
+			over("list", {}, { owner: { key: "memberId", context: "userId" } }),
+		).toEqual([]);
+	});
+
+	test("refuses in change the keys a plugin keeps, and takes the others (#560, #642, #643)", () => {
+		const over = (plugin: string, change: string[]) =>
+			codes({
+				version: 1,
+				entities: {
+					Held: {
+						fields: { note: "text?" },
+						plugins: [plugin],
+						versioned: true,
+						change,
+					},
+				},
+			});
+		const refused = ["plugin_conflict@entities.Held.change.1"];
+		for (const [plugin, key] of [
+			["teamMember", "role"],
+			["teamMember", "memberId"],
+			["emailLink", "email"],
+			["apiKey", "scopes"],
+		] as const) {
+			expect([key, over(plugin, ["note", key])]).toEqual([key, refused]);
+		}
+		// Keys the plugin itself changes, and the one a refresh compares.
+		expect(over("emailLink", ["note", "uses"])).toEqual([]);
+		expect(over("session", ["note", "generation", "subject"])).toEqual([]);
 	});
 
 	const cases: [string, (spec: Draft) => void, string][] = [

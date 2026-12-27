@@ -161,12 +161,14 @@ describe("afora_schema answers an outline (#466)", () => {
 				]).toEqual([kind, key, true]);
 			}
 		}
-		// Raised from 1_500: `access.tenant` (#363), `idempotent` and `versioned` (#371) and enqueue (#486), then for expressions (#358), cases (#359), each (#360), catch and retry (#361).
+		// Raised from 1_500: `access.tenant` (#363), `idempotent` and `versioned` (#371) and enqueue (#486), then for expressions (#358), cases (#359), each (#360), catch and retry (#361), computed values (#609), increment (#605), `limits` (#276), lock (#606), the change of several keys (#357), patch (#608), `include` (#355), try (#607) and service (#356).
 		expect(await tokensOf("afora_schema", { kind: "useCase" })).toBeLessThan(
-			1_930,
+			2_390,
 		);
+		// Raised from 825 with `clearable` (#418), which every field holds.
+		// Raised from 840 with `derive` (#416).
 		expect(await tokensOf("afora_schema", { kind: "entity" })).toBeLessThan(
-			825,
+			880,
 		);
 	});
 
@@ -288,7 +290,7 @@ describe("afora_schema answers an outline (#466)", () => {
 });
 
 describe("afora_catalog answers the names (#466)", () => {
-	test("by section, with the options of the standard use cases, in about 700 tokens (#466)", async () => {
+	test("by section, with the options of the standard use cases, in about 1,000 tokens (#466)", async () => {
 		const { data } = await client.call("afora_catalog");
 		const { data: full } = await client.call("afora_catalog", {
 			section: "all",
@@ -309,7 +311,7 @@ describe("afora_catalog answers the names (#466)", () => {
 		);
 		expect(data.names.recordPlugins.ownable).toBe("ownerId");
 		expect(data.long.coreExceptions).toBe(full.coreExceptions.length);
-		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_000);
+		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_050);
 	});
 
 	test('section "all" gives what {} gave, and takes no name (#466)', async () => {

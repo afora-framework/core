@@ -48,6 +48,10 @@ export interface ContractProblem {
 	readonly issues?: readonly unknown[];
 	/** The entity as stored now, when the call expected another version of it. Not checked. */
 	readonly current?: unknown;
+	/** The limit that was reached, as `"too_many_attempts"`. */
+	readonly code?: string;
+	/** The seconds to wait before another call, when a limit was reached. */
+	readonly retryAfter?: number;
 	readonly trace?: string;
 }
 

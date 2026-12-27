@@ -182,6 +182,9 @@ const NUMBER_OPTIONS = [
 	"multipleOf",
 ] as const;
 
+/** The options `Url` takes beside those of a string. */
+const URL_OPTIONS = ["protocols", "hosts"] as const;
+
 /** Properties whose class cannot be used from JSON. */
 const UNUSABLE = new Set(["schema"]);
 
@@ -242,7 +245,10 @@ function build(): Catalog {
 			sensitive: Property.type.sensitive === true,
 			unique: Property.type.unique === true,
 			optional: Property.type.optional === true,
-			options: optionsOf(schemaType),
+			options:
+				name === "url"
+					? [...optionsOf(schemaType), ...URL_OPTIONS]
+					: optionsOf(schemaType),
 			usable: exported !== undefined && !UNUSABLE.has(name),
 		};
 	});
@@ -352,6 +358,10 @@ const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 		rule: 'Adds numbers to keys of the entity in one atomic write: increment(id, { views: 1 }, { create? }). Only number keys in its "change"; create gives the input of the entity to create when the id holds none. Bumps the version of a versioned entity. Needs a provider with atomic increment (inMemory and drizzle).',
 	},
 	{
+		action: "patch",
+		rule: 'Stores keys of its "change" in one atomic write, with no read: patch(id, { usedAt }, { where? }) gives the entity as stored, or undefined when none matched. null clears an optional key; where takes equality, { in }, or null for no value. Not for an entity with onSet or a constructor.',
+	},
+	{
 		action: "count",
 		rule: "Counts the entities; takes an optional query to count only the matching ones.",
 	},
@@ -428,6 +438,15 @@ const GENERIC_IDS: Readonly<
 	emailLinkStart: NO_IDS,
 	emailLinkSend: NO_IDS,
 	emailLinkFinish: MAKES,
+	apiKeyCreate: MAKES,
+	apiKeyRevoke: BY_ID,
+	teamCreate: MAKES,
+	teamInvite: NO_IDS,
+	teamInviteSend: NO_IDS,
+	teamInvitations: NO_IDS,
+	teamJoin: NO_IDS,
+	teamRole: NO_IDS,
+	teamRemove: NO_IDS,
 };
 
 /**
@@ -464,11 +483,18 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"takesTokenKeys",
 		...GENERIC_HOOKS,
 	],
-	login: ["as", "token", "sessions"],
+	login: ["as", "token", "sessions", "attempts"],
 	changePassword: ["as", "owner", "token", ...GENERIC_HOOKS],
 	refresh: ["token", "sessions"],
 	logout: ["owner", "token", "sessions"],
-	emailLinkStart: ["job", "expiresIn", "before", "dependencies", "throws"],
+	emailLinkStart: [
+		"job",
+		"expiresIn",
+		"attempts",
+		"before",
+		"dependencies",
+		"throws",
+	],
 	emailLinkSend: [
 		"links",
 		"mail",
@@ -480,6 +506,33 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"verified",
 	],
 	emailLinkFinish: ["as", "links", "token", "sessions", "create", "verified"],
+	apiKeyCreate: [
+		"as",
+		"owner",
+		"omit",
+		"values",
+		"relations",
+		"scopes",
+		"prefix",
+		"maxLife",
+		"team",
+	],
+	apiKeyRevoke: ["as", "owner"],
+	teamCreate: [
+		"team",
+		"as",
+		"omit",
+		"computed",
+		"values",
+		"relations",
+		...GENERIC_HOOKS,
+	],
+	teamInvite: ["team", "as", "job", "expiresIn", ...GENERIC_HOOKS],
+	teamInviteSend: ["team", "mail", "url", "from", "subject", "text"],
+	teamInvitations: ["team", "show"],
+	teamJoin: ["team", "as", ...GENERIC_HOOKS],
+	teamRole: ["team", "as", ...GENERIC_HOOKS],
+	teamRemove: ["team", "as", ...GENERIC_HOOKS],
 };
 
 let cached: Catalog | undefined;
@@ -512,9 +565,12 @@ export function recordPlugin(name: string): RecordPluginInfo | undefined {
 
 /**
  * The change keys of the Std record plugin `name` that hold a number (the
- * `generation` of `session`), which `increment` can add to.
+ * `generation` of `session`), which `increment` can add to, and whether each
+ * is an integer.
  */
-export function numericPluginChangeKeys(name: string): readonly string[] {
+export function numericPluginChangeKeys(
+	name: string,
+): readonly { readonly key: string; readonly integer: boolean }[] {
 	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
 	if (!plugin) return [];
 	const properties = (
@@ -522,11 +578,13 @@ export function numericPluginChangeKeys(name: string): readonly string[] {
 			readonly blueprint: { readonly properties: Record<string, unknown> };
 		}
 	).blueprint.properties;
-	return plugin.toJSON().change.filter((key) => {
+	return plugin.toJSON().change.flatMap((key) => {
 		const property = properties[key] as RuntimeProperty | undefined;
-		if (typeof property?.type?.schema?.type?.Type !== "function") return false;
+		if (typeof property?.type?.schema?.type?.Type !== "function") return [];
 		const kind = schemaKindOf(property.type.schema.type.Type());
-		return kind === "integer" || kind === "number";
+		return kind === "integer" || kind === "number"
+			? [{ key, integer: kind === "integer" }]
+			: [];
 	});
 }
 
@@ -543,6 +601,8 @@ export function scalarPluginKeys(name: string): readonly string[] {
 		}
 	).blueprint;
 	return Object.keys(properties).filter((key) => {
+		// What a member or an invitation is told by comes from its other keys, and is no tenant.
+		if (derivedPluginKeys(name).includes(key)) return false;
 		const property = properties[key] as RuntimeProperty | undefined;
 		if (typeof property?.type?.schema?.type?.Type !== "function") return false;
 		if (property.type.optional === true) return false;
@@ -556,6 +616,16 @@ export function scalarPluginKeys(name: string): readonly string[] {
 		);
 	});
 }
+
+/** The keys each Std record plugin fills from the others when they are left out, as the core has it. */
+const DERIVED: Readonly<Record<string, readonly string[]>> = {
+	teamInvitation: ["invitation"],
+	teamMember: ["membership"],
+};
+
+/** The keys the Std record plugin `name` derives (the `membership` of `teamMember`), which an input may leave out. */
+export const derivedPluginKeys = (name: string): readonly string[] =>
+	Object.hasOwn(DERIVED, name) ? (DERIVED[name] ?? []) : [];
 
 /** The keys the Std record plugin `name` adds that a value may lack (the `publishedAt` of `publishable`). */
 export function optionalPluginKeys(name: string): readonly string[] {

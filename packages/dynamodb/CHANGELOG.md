@@ -1,5 +1,10 @@
 # Changelog
 
+## 27.2.0-beta.4 — 2026-12-22
+
+- `include` is refused over this provider, which has no `capabilities.groups`: the children of many parents would take a query for each (#355).
+- `patch`: `capabilities.patch` is `true`. One conditional `UpdateItem`, then the keys of the GSIs; a conflict on that second write repeats only it. A patch cannot change a unique key (#608).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 - Sequences (#353): `capabilities.sequences` is `true`. The numbers are unique and increasing, kept in items of the same table; a create that fails may leave a gap. `migrateTable` copies the counters. See [Sequences](README.md#sequences).

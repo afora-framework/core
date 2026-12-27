@@ -18,13 +18,14 @@ export const MAX_RETRY_DELAY = 10_000;
  * first: that of the exception; for what is not one, its own `name`, then
  * `UnexpectedError`, before a layer wrapped it and after.
  */
-function namesOf(error: unknown): readonly string[] {
+export function namesOf(error: unknown): readonly string[] {
 	if (error instanceof Exception) {
 		return error.name === UNEXPECTED_ERROR && error.cause !== undefined
 			? namesOf(error.cause)
 			: [error.name];
 	}
-	return error instanceof Error
+	// Code may give an error a name that is not a text.
+	return error instanceof Error && typeof error.name === "string"
 		? [error.name, UNEXPECTED_ERROR]
 		: [UNEXPECTED_ERROR];
 }

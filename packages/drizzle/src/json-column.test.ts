@@ -1,7 +1,17 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { blueprintOf, entityOf, OwnerId, repositoryOf } from "@afora/core";
-import type { IRepositoryProvider } from "@afora/core/adapters";
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	OwnerId,
+	repositoryOf,
+	useCaseOf,
+} from "@afora/core";
+import type {
+	IRepositoryProvider,
+	RepositoryContext,
+} from "@afora/core/adapters";
 import { PGlite } from "@electric-sql/pglite";
 import { SQL } from "bun";
 import { drizzle as drizzleBun } from "drizzle-orm/bun-sql";
@@ -52,6 +62,7 @@ function cases(
 		"findMany",
 		"update",
 		"increment",
+		"patch",
 	] as const;
 
 	it("reads a JSON column as it was written, by every read", async () => {
@@ -69,23 +80,67 @@ function cases(
 			const [listed] = await Assets.findMany({ where: { id } });
 			expect(listed?.note).toEqual(value);
 			expect((await Assets.increment(id, { uses: 1 })).note).toEqual(value);
+			expect((await Assets.patch(id, { uses: 2 }))?.note).toEqual(value);
 			await Assets.update(found.change.uses(3));
 			expect((await Assets.findById(id))?.note).toEqual(value);
 		}
 	});
 
-	it("keeps the id of an owner, and finds by it", async () => {
+	it("keeps the id of an owner, and counts by it", async () => {
 		const { provider } = open();
 		const Assets = repositoryOf({
 			entity: Asset,
 			provider,
 			actions: [...ACTIONS],
 		});
+		const context = {
+			name: "Asset",
+			entity: Asset,
+			unique: ["id"],
+			environment: {},
+		} as unknown as RepositoryContext;
 		for (const ownerId of TEXTS) {
 			await Assets.create(new Asset({ ownerId, uses: 0 }));
 			const where = { ownerId };
 			expect((await Assets.findMany({ where }))[0]?.ownerId).toBe(ownerId);
+			expect(
+				await provider.findMany(context, {
+					where: { ownerId: { in: [ownerId] } },
+					group: { key: "ownerId", count: true },
+				} as never),
+			).toEqual([{ group: ownerId, count: 1 }]);
 		}
+	});
+
+	it("a tenant whose id looks like JSON writes its own rows", async () => {
+		const Assets = repositoryOf({
+			entity: Asset,
+			provider: open().provider,
+			scope: { key: "ownerId", context: "tenant" },
+			actions: ["create", "update", "increment", "delete", "findById"],
+		});
+		class Work extends useCaseOf({
+			name: "Work",
+			blueprint: blueprintOf(() => ({})),
+			context: blueprintOf((ctx) => ({ tenant: ctx.string })),
+			response: blueprintOf((ctx) => ({ uses: ctx.integer })),
+			dependencies: { assets: Assets },
+		}) {
+			override async execute({ assets } = this.dependencies) {
+				const made = await assets.create(
+					new Asset({ ownerId: this.context.tenant, uses: 0 }),
+				);
+				await assets.update(made.change.uses(1));
+				const { uses } = await assets.increment(made.id, { uses: 1 });
+				await assets.delete((await assets.findById(made.id)) as Asset);
+				return { uses };
+			}
+		}
+		const Works = commandOf({ name: "Works", useCases: { work: Work } });
+		for (const tenant of TEXTS)
+			expect(await Works.run("work", {}, { context: { tenant } })).toEqual({
+				uses: 2,
+			});
 	});
 
 	it("reads what another client stored", async () => {

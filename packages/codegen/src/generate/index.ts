@@ -21,6 +21,7 @@ import { defaultMessageOf, normalizeComplete } from "../normalize";
 import { pipeKindOf } from "../output";
 import { POLICY_MODULES } from "../policy";
 import { dialectsOf, isImportObject, parseImportRef } from "../provider";
+import { canonicalDerive } from "../record-derive";
 import {
 	RESERVED_WORDS,
 	remoteDocumentIssues,
@@ -43,7 +44,9 @@ import {
 	type Spec,
 	type SpecIssue,
 	type StageCatalogEntry,
+	type TeamSpec,
 } from "../spec/types";
+import { contextCallOf } from "../url-options";
 import {
 	errorNameOf,
 	isContractUseCase,
@@ -60,6 +63,7 @@ import {
 	useCaseFiles,
 } from "../use-case-files";
 import { issuesOfComplete } from "../validate";
+import { isViewValue, viewsInReturn } from "../views";
 import {
 	choice,
 	type Doc,
@@ -307,6 +311,15 @@ class Emitter {
 		return name;
 	}
 
+	/** The team `name`, from `teams.ts` or from the extended spec that has it. */
+	team(name: string): string {
+		const via = this.scope.teams.get(name)?.via;
+		if (via === undefined) return this.generated("teams.ts", name);
+		const names = this.extended.get(via) ?? new Set<string>();
+		this.extended.set(via, names.add(name));
+		return name;
+	}
+
 	ref(name: string): string {
 		const decl = this.scope.decls.get(name) as Decl;
 		const written = decl.via === undefined ? this.classes.get(name) : undefined;
@@ -452,7 +465,7 @@ function itemDoc(field: Field, e: Emitter, ctx: Ctx): Doc {
 	if (/^[a-z]/.test(field.type)) {
 		ctx.used = true;
 		return options
-			? callWithObject(`ctx.${field.type}`, options)
+			? callWithObject(contextCallOf(field.type, field.with), options)
 			: `ctx.${field.type}`;
 	}
 	const name = e.ref(field.type);
@@ -467,6 +480,7 @@ function fieldDoc(field: Field, e: Emitter, ctx: Ctx): Doc {
 		!field.with &&
 		field.fill === undefined &&
 		field.renamedFrom === undefined &&
+		!field.clearable &&
 		!bounded;
 	if (plain && field.kind === "type") {
 		ctx.used = true;
@@ -487,7 +501,8 @@ function fieldDoc(field: Field, e: Emitter, ctx: Ctx): Doc {
 				)
 			: call(e.use("listOf"), [doc]);
 	}
-	if (field.optional) doc = call(e.use("optionalOf"), [doc]);
+	if (field.clearable) doc = call(e.use("clearableOf"), [doc]);
+	else if (field.optional) doc = call(e.use("optionalOf"), [doc]);
 	return doc;
 }
 
@@ -568,6 +583,8 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 			options.push([key, literal([...list].sort())]);
 		}
 	}
+	const { derive } = canonicalDerive(decl.spec);
+	if (derive) options.push(["derive", literal(derive)]);
 	const plugins = decl.spec.plugins;
 	if (Array.isArray(plugins) && plugins.length > 0) {
 		options.push([
@@ -1009,6 +1026,83 @@ function responseDoc(ref: unknown, e: Emitter): Doc {
 		: call(e.use("listOf"), [item]);
 }
 
+/** The field a function gives, on its own, as `ctx` gives it. */
+const returnsDoc = (value: unknown, e: Emitter): Doc => [
+	blueprintRefDoc({ fields: { value } }, e),
+	".properties.value",
+];
+
+/** A view: `viewOf` of its source, its nested views and functions by name. */
+function viewDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
+	const { of, include, fields } = decl.view as {
+		of: string;
+		include?: Record<string, unknown>;
+		fields: Record<string, string | Record<string, unknown>>;
+	};
+	const partDoc = ([key, value]: [string, unknown]): [string, Doc] => {
+		if (key === "fn") {
+			const { module, name } = parseImportRef(
+				(value as { import: string }).import,
+			) as { module: string; name: string };
+			return [key, e.bind(module, name, providers.taken)];
+		}
+		if (key === "view") return [key, e.ref(value as string)];
+		if (key === "params") return [key, blueprintRefDoc(value, e)];
+		if (key === "returns") {
+			return [key, returnsDoc(value, e)];
+		}
+		return [key, literal(value)];
+	};
+	const args: Doc[] = [
+		e.ref(of),
+		objectDoc(
+			Object.entries(fields).map(([key, given]) => [
+				key,
+				typeof given === "string"
+					? literal(given)
+					: objectDoc(Object.entries(given).map(partDoc)),
+			]),
+			true,
+		),
+	];
+	if (include !== undefined) {
+		args.push(
+			objectDoc([
+				[
+					"include",
+					objectDoc(
+						Object.entries(include).map(([name, child]) => [
+							name,
+							typeof child === "string" ? e.ref(child) : literal(child),
+						]),
+					),
+				],
+			]),
+		);
+	}
+	return ["export const ", decl.name, " = ", call(e.use("viewOf"), args), ";"];
+}
+
+/** The value of a `return`: each view it applies is the class of it. */
+function returnDoc(value: unknown, e: Emitter, scope: Scope): Doc {
+	if (viewsInReturn(value, scope).length === 0) return literal(value);
+	if (isViewValue(value, scope)) {
+		return objectDoc([
+			["view", e.ref(value.view)],
+			["of", literal(value.of)],
+		]);
+	}
+	if (Array.isArray(value)) {
+		return listDoc(value.map((item) => returnDoc(item, e, scope)));
+	}
+	return objectDoc(
+		Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+			key,
+			returnDoc(item, e, scope),
+		]),
+	);
+}
+
 /** A step as the class expression the TypeScript form takes: classes and functions in place of names. */
 function stepDoc(
 	step: Record<string, unknown>,
@@ -1016,7 +1110,7 @@ function stepDoc(
 	scope: Scope,
 	providers: Providers,
 ): Doc {
-	const listDoc = (steps: unknown) =>
+	const nestedDoc = (steps: unknown) =>
 		stepsDoc(steps as Record<string, unknown>[], e, scope, providers);
 	const exceptionDoc = (error: unknown): Doc => {
 		const name = errorNameOf(error) as string;
@@ -1026,19 +1120,38 @@ function stepDoc(
 	};
 	const nested = new Set(listsOf(step).map(([[field]]) => field));
 	const props = Object.entries(step).map(([key, value]): [string, Doc] => {
+		if (key === "catch" && nested.has(key)) {
+			return [
+				key,
+				listDoc(
+					(value as Record<string, unknown>[]).map((handler) =>
+						objectDoc(
+							Object.entries(handler).map(
+								([field, held]) =>
+									[
+										field,
+										field === "steps" ? nestedDoc(held) : literal(held),
+									] as const,
+							),
+						),
+					),
+				),
+			];
+		}
 		if (nested.has(key)) {
 			return [
 				key,
 				key === "of"
 					? objectDoc(
 							Object.entries(value as Record<string, unknown>).map(
-								([name, steps]) => [name, listDoc(steps)] as const,
+								([name, steps]) => [name, nestedDoc(steps)] as const,
 							),
 						)
-					: listDoc(value),
+					: nestedDoc(value),
 			];
 		}
 		if (key === "build") return [key, e.ref(value as string)];
+		if (key === "return") return [key, returnDoc(value, e, scope)];
 		if (key === "error" && Object.hasOwn(step, "ensure")) {
 			return [key, exceptionDoc(value)];
 		}
@@ -1060,6 +1173,9 @@ function stepDoc(
 		}
 		if (key === "params" && Object.hasOwn(step, "run")) {
 			return [key, blueprintRefDoc(value, e)];
+		}
+		if (key === "returns" && Object.hasOwn(step, "run")) {
+			return [key, returnsDoc(value, e)];
 		}
 		return [key, literal(value)];
 	});
@@ -1118,6 +1234,10 @@ function genericUseCaseDoc(
 			props.push([key, e.ref(value as string)]);
 			continue;
 		}
+		if (key === "team") {
+			props.push([key, e.team(value as string)]);
+			continue;
+		}
 		if (isServiceOption(spec.generic, key)) {
 			props.push([key, dependencyDoc(value as string, e, scope, providers)]);
 			continue;
@@ -1157,6 +1277,7 @@ function genericUseCaseDoc(
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
+	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
 	return [
 		"export const ",
 		decl.name,
@@ -1167,6 +1288,42 @@ function genericUseCaseDoc(
 		", ",
 		objectDoc(props, true),
 		")",
+		";",
+	];
+}
+
+/** A team: `teamOf`, over its repositories. */
+function teamDoc(
+	name: string,
+	{ teams, members, accounts, keys, invitations, ...settings }: TeamSpec,
+	e: Emitter,
+	providers: Providers,
+): Doc {
+	return [
+		"export const ",
+		name,
+		" = ",
+		callWithObject(
+			e.bind(EXPERIMENTAL, "teamOf", providers.taken),
+			objectDoc(
+				[
+					["name", literal(name)],
+					["teams", e.ref(teams)],
+					["members", e.ref(members)],
+					["accounts", e.ref(accounts)],
+					...Object.entries(settings).map(
+						([key, value]) => [key, literal(value as Json)] as [string, Doc],
+					),
+					...(keys === undefined
+						? []
+						: [["keys", e.ref(keys)] as [string, Doc]]),
+					...(invitations === undefined
+						? []
+						: [["invitations", e.ref(invitations)] as [string, Doc]]),
+				],
+				true,
+			),
+		),
 		";",
 	];
 }
@@ -1218,6 +1375,7 @@ function useCaseDoc(
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
+	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
 	const implementation = spec.implementation as {
 		steps?: Record<string, unknown>[];
 	};
@@ -1771,7 +1929,7 @@ export function generate(
 	}
 
 	// Extended specs: where to import them from, and under which name their App.
-	const takenNames = new Set(scope.decls.keys());
+	const takenNames = new Set([...scope.decls.keys(), ...scope.teams.keys()]);
 	const extendedInfo = new Map<string, { from: string; alias: string }>();
 	for (const [index, [ref, resolved]] of [...scope.extended].entries()) {
 		const outDir = resolved.spec.output?.dir ?? DEFAULT_OUTPUT_DIR;
@@ -1861,6 +2019,10 @@ export function generate(
 				body.push(propertyDoc(decl, e));
 				break;
 			case "blueprint": {
+				if (decl.view !== undefined) {
+					body.push(viewDoc(decl, e, providers));
+					break;
+				}
 				const fields = fieldsOfDecl(decl) as Record<string, Field>;
 				body.push([
 					"export const ",
@@ -2067,6 +2229,16 @@ export function generate(
 				";",
 			]);
 		}
+	}
+
+	const teams = Object.entries(spec.teams ?? {});
+	if (teams.length > 0) {
+		const e = emitterOf("teams.ts");
+		emitters.set("teams.ts", e);
+		bodies.set(
+			"teams.ts",
+			teams.map(([name, team]) => teamDoc(name, team, e, providers)),
+		);
 	}
 
 	const importsOf = (e: Emitter): Doc[] => {
@@ -2292,7 +2464,15 @@ export function generate(
 					) as { module: string; name: string };
 					const taken = new Set(providers.taken);
 					taken.delete(name);
-					return [name, app.bind(module, exported, taken)];
+					const written = app.bind(module, exported, taken);
+					// Refused here when it declares another thing than the spec.
+					return [
+						name,
+						call(app.bind(EXPERIMENTAL, "checkedUseCase", providers.taken), [
+							written,
+							app.generated(useCaseOwnFiles.get(name) as string, `${name}Base`),
+						]),
+					];
 				}
 				return [name, app.ref(name)];
 			});
@@ -2334,6 +2514,10 @@ export function generate(
 			...(inheritedByRef.get(decl.via) ?? []),
 			decl.name,
 		]);
+	}
+	for (const { name, via } of scope.teams.values()) {
+		if (via === undefined) continue;
+		inheritedByRef.set(via, [...(inheritedByRef.get(via) ?? []), name]);
 	}
 	for (const [ref, names] of inheritedByRef) {
 		const info = extendedInfo.get(ref) as { from: string };

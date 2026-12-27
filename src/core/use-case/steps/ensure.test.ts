@@ -203,10 +203,10 @@ describe.each(RUNNERS)("ensure, on %s", (_, { useCaseOf, stepsCase }) => {
 			const mixed = stepsCase({
 				errors: [InvalidCredentials],
 				steps: [
-					{ run: "now", fn: () => new Date(0), as: "now" },
+					{ run: "date", fn: () => new Date(0), as: "date" },
 					{
 						ensure: "atMost",
-						value: "$now",
+						value: "$date",
 						other: 0,
 						error: InvalidCredentials,
 					},

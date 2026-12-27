@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.2.0-beta.4 — 2026-12-22
+
+A candidate of 27.2.0, with no changes since 27.2.0-beta.3. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 ### Added

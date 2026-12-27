@@ -14,6 +14,7 @@ import { componentsOf } from "../openapi/openapi";
 import type { OpenAPISchema } from "../openapi/types/openapi.interface";
 import { isProperty } from "../property/is-property";
 import { recordNameOf } from "../record/name";
+import { limitPathsOf } from "../use-case/limits";
 import { responsePropertiesOf } from "../use-case/response";
 import {
 	HEADER_NAME,
@@ -755,8 +756,11 @@ function collectRecords(
 	for (const field of Object.values(properties)) visit(field);
 }
 
-/** The problem document; `versioned` when an operation can answer the entity of a conflict. */
-function problemSchema(versioned: boolean): OpenAPISchema {
+/** The name of the exception of a limit, whose problem says when to call again. */
+const LIMIT = "UseCaseLimitReached";
+
+/** The problem document; `versioned` when an operation can answer the entity of a conflict, `limited` when one has a limit. */
+function problemSchema(versioned: boolean, limited: boolean): OpenAPISchema {
 	return {
 		type: "object",
 		properties: {
@@ -789,6 +793,19 @@ function problemSchema(versioned: boolean): OpenAPISchema {
 						},
 					}
 				: {}),
+			...(limited
+				? {
+						code: {
+							type: "string",
+							description: "The limit that was reached.",
+						},
+						retryAfter: {
+							type: "integer",
+							description:
+								"The seconds to wait before another call, when a limit was reached.",
+						},
+					}
+				: {}),
 			trace: { type: "string" },
 		},
 		required: ["type", "title", "status", "detail"],
@@ -800,6 +817,11 @@ const problemContent = {
 	[PROBLEM_MEDIA_TYPE]: { schema: { $ref: PROBLEM_REF } },
 };
 
+const retryAfterHeader = {
+	description: "The seconds to wait before another call.",
+	schema: { type: "integer" },
+};
+
 const STATUS_TEXT: Readonly<Record<number, string>> = {
 	400: "Invalid input or context.",
 	401: "Authentication is required.",
@@ -807,6 +829,7 @@ const STATUS_TEXT: Readonly<Record<number, string>> = {
 	404: "Not found.",
 	409: "Conflict.",
 	422: "Declared error of the operation.",
+	429: "Too many calls.",
 	500: "Internal error.",
 };
 
@@ -840,6 +863,16 @@ const SUCCESS_TEXT: Readonly<Record<number, string>> = {
 	504: "Gateway timeout.",
 };
 
+/**
+ * Whether a limit of `operation` may refuse a call with a 403: it counts per a
+ * claim, which a caller may lack, or per a key of the input or of the context,
+ * whose text may be blank. A subject always has a value.
+ */
+const limitsForbid = ({ limits = [] }: OperationDescriptor): boolean =>
+	limits.some(({ per }) =>
+		limitPathsOf(per).some((path) => path !== "subject"),
+	);
+
 function responsesOf(
 	operation: OperationDescriptor,
 	statuses: Readonly<Record<string, number>>,
@@ -857,6 +890,7 @@ function responsesOf(
 		names.set(401, []);
 		if ((access.scopes?.length ?? 0) > 0 || access.owner) names.set(403, []);
 	}
+	if (limitsForbid(operation)) names.set(403, []);
 	if (operation.versioned) names.set(409, []);
 	if (operation.idempotent) {
 		names.set(409, []);
@@ -940,7 +974,11 @@ function responsesOf(
 				}
 			: {
 					description,
-					...withHeaders(idHeaders),
+					...withHeaders(
+						declared.includes(LIMIT)
+							? { ...idHeaders, "Retry-After": retryAfterHeader }
+							: idHeaders,
+					),
 					content: problemContent,
 				};
 	}
@@ -1097,8 +1135,11 @@ export const openapi = sinkOf<OpenAPIDocument, OpenAPISinkOptions>({
 			models[`${operation.id}#response`] = operation.response;
 		}
 		// A response is sent masked (`maskValueOf`), and described so.
-		const { schemas } = componentsOf(models, "#/components/schemas/", (name) =>
-			name.endsWith("#response"),
+		const { schemas } = componentsOf(
+			models,
+			"#/components/schemas/",
+			(name) => name.endsWith("#response"),
+			(name) => name.endsWith("#input"),
 		) as {
 			schemas: Record<string, OpenAPISchema>;
 		};
@@ -1110,6 +1151,9 @@ export const openapi = sinkOf<OpenAPIDocument, OpenAPISinkOptions>({
 			components[name] = schemas[name] as OpenAPISchema;
 		components.Problem = problemSchema(
 			operations.some((operation) => operation.versioned === true),
+			operations.some(({ errors }) =>
+				errors.some(({ name }) => name === LIMIT),
+			),
 		);
 
 		for (const operation of operations) {

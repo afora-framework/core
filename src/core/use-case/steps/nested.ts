@@ -2,8 +2,8 @@ import type { Step } from "./actions";
 import type { StepPosition } from "./list";
 import { isPlain } from "./references";
 
-/** Where a list nested in a step is: the field that holds it and, in `of`, its case. */
-type ListPath = readonly string[];
+/** Where a list nested in a step is: the field that holds it and, in `of`, its case, or in `catch`, its entry. */
+type ListPath = readonly (string | number)[];
 
 /** The lists nested in `step`, in the order it declares them; none for a step without any. */
 export function listsOf(
@@ -11,6 +11,15 @@ export function listsOf(
 ): readonly (readonly [path: ListPath, steps: readonly Step[]])[] {
 	if (Object.hasOwn(step, "each")) {
 		return [[["steps"], step.steps as readonly Step[]]];
+	}
+	if (Object.hasOwn(step, "try")) {
+		return [
+			[["try"], step.try as readonly Step[]],
+			...(step.catch as readonly Step[]).map(
+				({ steps }, index) =>
+					[["catch", index, "steps"], steps as readonly Step[]] as const,
+			),
+		];
 	}
 	if (!Object.hasOwn(step, "cases")) return [];
 	const lists: [ListPath, readonly Step[]][] = [];
@@ -27,7 +36,8 @@ export function listsOf(
 export function exceptionsOf(step: Step): readonly unknown[] {
 	return [
 		...(step.error === undefined ? [] : [step.error]),
-		...Object.values((step.catch as object | undefined) ?? {}),
+		// The `catch` of a `try` is a list of steps, and maps to nothing.
+		...(isPlain(step.catch) ? Object.values(step.catch) : []),
 	];
 }
 

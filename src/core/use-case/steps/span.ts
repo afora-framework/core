@@ -1,8 +1,10 @@
 import type { TraceAttributes } from "../../tracing/tracing";
 import type { Step } from "./actions";
+import { isStepOf } from "./kind";
 import type { StepPosition } from "./list";
 
 const KINDS = [
+	"patch",
 	"find",
 	"ensure",
 	"build",
@@ -12,11 +14,14 @@ const KINDS = [
 	"update",
 	"delete",
 	"restore",
+	"increment",
 	"call",
+	"service",
 	"enqueue",
 	"run",
 	"cases",
 	"each",
+	"try",
 	"return",
 ];
 
@@ -29,7 +34,7 @@ function targetOf(step: Step, kind: string): string {
 		case "build":
 			return (target as { readonly name: string }).name;
 		case "change":
-			return `${String(target)}.${String(step.key)}`;
+			return `${String(target)}.${Array.isArray(step.keys) ? step.keys.join(",") : String(step.key)}`;
 		case "invoke":
 			return `${String(target)}.${String(step.method)}`;
 		default:
@@ -43,11 +48,11 @@ export function spanOfStep(
 	position: StepPosition,
 	useCaseName: string,
 ): readonly [name: string, attributes: TraceAttributes] {
-	const kind = KINDS.find((name) => Object.hasOwn(step, name)) ?? "step";
+	const kind = KINDS.find((name) => isStepOf(step, name)) ?? "step";
 	const label =
 		typeof step.as === "string"
 			? step.as
-			: kind === "return"
+			: kind === "return" || kind === "try"
 				? undefined
 				: targetOf(step, kind);
 	return [

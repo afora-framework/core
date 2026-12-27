@@ -1,4 +1,5 @@
-import { completeSpec, warningsOfComplete } from "./complete";
+import { completeSpec, issuesOnRaw, warningsOfComplete } from "./complete";
+import { ownerNotesOf } from "./owner-notes";
 import type {
 	CodegenOptions,
 	DerivedSpec,
@@ -19,7 +20,8 @@ export interface CheckedSpec extends DerivedSpec {
 
 /**
  * Derives what `input` leaves out, once, and gives its issues, its warnings
- * and the `notes` on what was derived, all on the paths of `input`. `spec` is
+ * and the `notes` on what is served (those of `deriveSpec`, and
+ * `owner_not_declared`), all on the paths of `input`. `spec` is
  * the complete one: hand it to `generate`, and keep `input` to write. Never
  * throws.
  */
@@ -33,7 +35,10 @@ export function checkSpec(
 		spec: complete.spec as CheckedSpec["spec"],
 		extended: complete.extended,
 		derived: complete.derived,
-		notes: complete.notes,
+		notes: [
+			...complete.notes,
+			...issuesOnRaw(ownerNotesOf(complete.spec, complete.extended), complete),
+		],
 		issues: issuesOfComplete(complete, options),
 		warnings: warningsOfComplete(complete),
 	};

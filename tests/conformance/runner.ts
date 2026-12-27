@@ -300,6 +300,7 @@ const ISSUE_CODE_MAP: Record<IssueCode, true> = {
 	required: true,
 	invalid_type: true,
 	invalid_value: true,
+	private_host: true,
 	undeclared_key: true,
 	too_few_items: true,
 	too_many_items: true,

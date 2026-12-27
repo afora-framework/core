@@ -1,4 +1,5 @@
 import { describe, expect, it, test } from "bun:test";
+import { teamOf } from "../core/team/team";
 import {
 	type AnyRepository,
 	type AnyUseCasePlugin,
@@ -73,9 +74,13 @@ const Sessions = repositoryOf({
 	provider: inMemoryProvider(),
 });
 class Reader extends entityOf(
-	blueprintOf((ctx) => ({ email: ctx.email })),
+	blueprintOf((ctx) => ({
+		email: ctx.email,
+		verifiedEmail: ctx.optional.email,
+	})),
 	{
 		unique: ["email"],
+		sensitive: ["verifiedEmail"],
 	},
 ) {}
 const readers = () =>
@@ -93,6 +98,16 @@ const Links = repositoryOf({
 	actions: ["findByEmail", "findByDigest", "create", "update"],
 	provider: inMemoryProvider(),
 });
+class Key extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.string })),
+	{ versioned: true, plugins: (ctx) => [ctx.apiKey] },
+) {}
+const keys = () =>
+	repositoryOf({
+		entity: Key,
+		actions: ["create", "findById", "update"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
 const Mail = serviceOf<{ send(message: object): Promise<unknown> }>("mail");
 /** A repository of an entity without the record plugins the lifecycle plugins need. */
 class Plain extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
@@ -103,6 +118,57 @@ const plains = () =>
 		deletion: "soft",
 		provider: inMemoryProvider(),
 	}) as unknown as AnyRepository;
+
+class Space extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+class SpaceMember extends entityOf(
+	blueprintOf(() => ({})),
+	{ versioned: true, plugins: (ctx) => [ctx.teamMember] },
+) {}
+class SpaceInvitation extends entityOf(
+	blueprintOf(() => ({})),
+	{ versioned: true, plugins: (ctx) => [ctx.teamInvitation] },
+) {}
+const Spaces = repositoryOf({
+	entity: Space,
+	actions: ["create", "findById"],
+	provider: inMemoryProvider(),
+});
+const spaces = () => Spaces as unknown as AnyRepository;
+/** The options of the use cases of a team: the team, and who calls. */
+const inTeam = {
+	team: teamOf({
+		name: "SpaceTeam",
+		teams: Spaces,
+		members: repositoryOf({
+			entity: SpaceMember,
+			actions: ["findMany", "count", "create", "update", "delete"],
+			provider: inMemoryProvider(),
+		}),
+		accounts: repositoryOf({
+			entity: Reader,
+			actions: ["findById"],
+			provider: inMemoryProvider(),
+		}),
+		invitations: repositoryOf({
+			entity: SpaceInvitation,
+			actions: [
+				"findById",
+				"findMany",
+				"findCursor",
+				"create",
+				"update",
+				"delete",
+			],
+			provider: inMemoryProvider(),
+		}),
+		verified: "verifiedEmail",
+		context: "spaceId",
+		roles: { boss: ["members:manage"] },
+		owner: "boss",
+		manage: "members:manage",
+	}),
+	access: { context: { userId: "subject" } },
+};
 
 /** What each plugin of `StdUseCases` is run on. */
 const settings: Record<
@@ -144,11 +210,39 @@ const settings: Record<
 		options: [{ links: Links, mail: Mail, url: "https://app.example/enter" }],
 	},
 	emailLinkFinish: { target: readers, options: [{ links: Links, token }] },
+	apiKeyCreate: {
+		target: keys,
+		options: [{ access: { scopes: ["admin"] }, scopes: ["posts:read"] }],
+		missing: plains,
+	},
+	apiKeyRevoke: { target: keys, missing: plains },
+	teamCreate: { target: spaces, options: [inTeam] },
+	teamInvite: { target: spaces, options: [{ ...inTeam, job: "sendInvite" }] },
+	teamInviteSend: {
+		target: spaces,
+		options: [
+			{ team: inTeam.team, mail: Mail, url: "https://app.example/join" },
+		],
+	},
+	teamInvitations: { target: spaces, options: [inTeam] },
+	teamJoin: { target: spaces, options: [inTeam] },
+	teamRole: { target: spaces, options: [inTeam] },
+	teamRemove: { target: spaces, options: [inTeam] },
 };
 
+/** A use case of a team is made for the one repository its team names. */
+const forOneRepository = (runner: ContractRunner): ContractRunner => ({
+	...runner,
+	it: (name, body) => {
+		if (!name.startsWith("make gives one class per repository"))
+			runner.it(name, body as () => void);
+	},
+});
+
 /**
- * The contract registers no jobs, and `emailLinkStart` enqueues one: that one
- * case is left out here, and email-link.test.ts registers and describes it.
+ * The contract registers no jobs, and `emailLinkStart` and `teamInvite` enqueue
+ * one: that one case is left out here, and the tests of each register and
+ * describe it.
  */
 const withoutRegistration: ContractRunner = {
 	...runner,
@@ -168,7 +262,13 @@ describe("useCasePluginContract: every plugin of StdUseCases passes (#323)", () 
 		const given = settings[plugin.name];
 		if (!given) continue;
 		useCasePluginContract(
-			plugin.name === "emailLinkStart" ? withoutRegistration : runner,
+			plugin.name.startsWith("team")
+				? forOneRepository(
+						plugin.name === "teamInvite" ? withoutRegistration : runner,
+					)
+				: plugin.name === "emailLinkStart"
+					? withoutRegistration
+					: runner,
 			plugin,
 			given,
 		);

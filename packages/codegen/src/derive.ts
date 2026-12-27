@@ -5,29 +5,33 @@
  * gives is never changed, and a spec valid without derivation gets nothing.
  */
 
+import { repositoriesOfAuth } from "./api-key";
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { LINK_ACTIONS } from "./email-link";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
+import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
-import { everyStepOf } from "./nested-steps";
+import { everyStepOf, isStepOf } from "./nested-steps";
 import { isImportObject } from "./provider";
+import { lockOf } from "./read-lock";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
+import { serviceCallOf } from "./service-step";
 import { isObject } from "./spec/field";
-import {
-	COLLECTIONS,
-	type CodegenOptions,
-	type DeclKind,
-	type DerivedSpec,
-	type DerivedValue,
-	KIND_OF,
-	type ResolvedSpec,
-	type Spec,
-	type SpecIssue,
+import type {
+	CodegenOptions,
+	DeclKind,
+	DerivedSpec,
+	DerivedValue,
+	ResolvedSpec,
+	Spec,
+	SpecIssue,
 } from "./spec/types";
 import { warningsOf } from "./spec-warnings";
 import { runBySubscriptions } from "./subscriptions";
+import { TEAM_ACTIONS } from "./team";
 import { isContractUseCase, isGeneric } from "./use-case";
+import { collectionOfDecl } from "./views";
 
 type Json = Record<string, unknown>;
 type Path = readonly (string | number)[];
@@ -79,8 +83,7 @@ function pathOf(decl: Decl, spec: Json): Path {
 	if (decl.via !== undefined) {
 		return ["extends", stringsOf(spec.extends).indexOf(decl.via)];
 	}
-	const collection = COLLECTIONS.find((key) => KIND_OF[key] === decl.kind);
-	return [collection as string, decl.name];
+	return [collectionOfDecl(decl), decl.name];
 }
 
 const declOf = (
@@ -155,9 +158,17 @@ const NOT_FOUND_BY_STEPS: ReadonlySet<string> = new Set([
 	"delete",
 	"restore",
 	"increment",
+	"patch",
 	"forEachPage",
 ]);
-const WRITE_STEPS = ["create", "update", "delete", "restore"] as const;
+const WRITE_STEPS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+	"patch",
+] as const;
 /** What the option `sessions` of a standard use case calls, as the validator asks. */
 const SESSION_ACTIONS = ["create", "findById", "increment", "delete"];
 
@@ -244,6 +255,10 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 	) {
 		own("create", [...path, "options", "create"]);
 	}
+	// Its `show` reads the teams of the invitations.
+	if (info.name === "teamInvitations" && stringsOf(options.show).length > 0) {
+		own("findMany", [...path, "options", "show"]);
+	}
 	// `before` and `after` are code, called with the dependencies of the options.
 	uses.hide(namesIn(options.dependencies), path);
 }
@@ -282,9 +297,36 @@ function usesOfUseCase(useCase: Decl, path: Path, uses: Uses): void {
 				}
 			}
 		}
+		for (const { name, action } of includesOfStep(step)) {
+			uses.add(repositoryOf(name), action, [...here, "include", name]);
+		}
 		for (const kind of WRITE_STEPS) {
-			if (Object.hasOwn(step, kind))
-				uses.add(repositoryOf(step[kind]), kind, here);
+			if (isStepOf(step, kind)) uses.add(repositoryOf(step[kind]), kind, here);
+		}
+	}
+}
+
+/** The service dependencies the steps name: `"search.index"` calls the service `search` unless the use case says what `search` is. */
+function deriveServiceDependencies(draft: Draft): void {
+	const scope = draft.scope();
+	for (const { name, spec } of declsOf(scope, "useCase").filter(isOwn)) {
+		const { dependencies = {} } = spec;
+		if (!isObject(dependencies)) continue;
+		const from = new Map<string, Path[]>();
+		for (const { step, path } of everyStepOf(spec.implementation)) {
+			const [key] = serviceCallOf(step.service) ?? [];
+			if (
+				key === undefined ||
+				Object.hasOwn(dependencies, key) ||
+				!scope.serviceNames.has(key)
+			) {
+				continue;
+			}
+			const at = ["useCases", name, "implementation", ...path];
+			from.set(key, [...(from.get(key) ?? []), at]);
+		}
+		for (const [key, paths] of from) {
+			draft.set(["useCases", name, "dependencies", key], key, paths);
 		}
 	}
 }
@@ -308,11 +350,30 @@ function usesIn(scope: Scope): Uses {
 			uses.add(name, "findById", [...path, "parents"]);
 		}
 	}
-	// `auth.check` of a sink reads the entity of each token.
+	// What the use cases of a team call, as `teamOf` asks of each repository.
+	for (const { name, spec, via } of scope.teams.values()) {
+		if (via !== undefined || !isObject(spec)) continue;
+		for (const [key, actions] of Object.entries(TEAM_ACTIONS)) {
+			for (const action of actions) {
+				if (spec[key] === undefined) continue;
+				uses.add(spec[key], action, ["teams", name, key]);
+			}
+		}
+	}
+	// `teamInvitations` gives them in pages.
+	for (const { name, spec } of declsOf(scope, "useCase").filter(isOwn)) {
+		if (spec.generic !== "teamInvitations" || !isObject(spec.options)) continue;
+		const team = scope.teams.get(String(spec.options.team))?.spec;
+		if (!isObject(team) || team.invitations === undefined) continue;
+		uses.add(team.invitations, "findCursor", ["useCases", name]);
+	}
+	// `auth.check` of a sink reads the entity of each token, `auth.apiKey` each
+	// key and `auth.team` each member.
 	for (const output of declsOf(scope, "output").filter(isOwn)) {
 		for (const { auth, path } of authsOf(output)) {
-			if (!isObject(auth) || !isObject(auth.check)) continue;
-			uses.add(auth.check.repository, "findById", [...path, "check"]);
+			for (const { option, repository, action } of repositoriesOfAuth(auth)) {
+				uses.add(repository, action, [...path, option]);
+			}
 		}
 	}
 	return uses;
@@ -347,7 +408,7 @@ export function whyNoActions(name: string, scope: Scope): string {
 
 /**
  * `actions`: what the standard use cases, the steps, the repositories that
- * relate to it and the `auth.check` of a sink use. A repository code is
+ * relate to it and the `auth` of a sink use. A repository code is
  * given, or nothing uses, is left for the author: `whyNoActions` says why.
  */
 function deriveActions(draft: Draft): void {
@@ -374,7 +435,8 @@ function deriveActions(draft: Draft): void {
 
 /**
  * The entity a use case names itself: of the repository of a standard one; of
- * the first write of its steps, else of the first `find`; else the only one
+ * the first write of its steps (an `increment`, which counts beside it, only
+ * when there is no other), else of the first `find`; else the only one
  * among the repositories it declares. `decided` is false when it names none
  * and the use cases it calls may tell.
  */
@@ -396,11 +458,13 @@ function ownEntityOf(
 		typeof key === "string" && Object.hasOwn(dependencies, key)
 			? stored(dependencies[key])
 			: undefined;
-	for (const step of steps) {
-		const kind = WRITE_STEPS.find((name) => Object.hasOwn(step, name));
+	const writes = steps.flatMap((step) => {
+		const kind = WRITE_STEPS.find((name) => isStepOf(step, name));
 		const entity = kind && at(step[kind]);
-		if (entity !== undefined) return { decided: true, entity };
-	}
+		return entity === undefined ? [] : [{ kind, entity }];
+	});
+	const written = writes.find(({ kind }) => kind !== "increment") ?? writes[0];
+	if (written !== undefined) return { decided: true, entity: written.entity };
 	for (const step of steps) {
 		if (typeof step.find !== "string") continue;
 		const entity = at(step.find.split(".")[0]);
@@ -568,12 +632,12 @@ function isolates(
 
 /**
  * The own use cases in no command, a contract aside: those an output with no
- * `commands` serves, and the `internal` ones, which others call or a job runs,
+ * `commands` serves, and the `internal` ones, which others call,
  * and whose `route` does not say that they are served too.
  */
 function useCasesToServe(scope: Scope): {
 	served: Decl[];
-	internal: { readonly name: string; readonly why: string }[];
+	internal: string[];
 } {
 	const useCases = declsOf(scope, "useCase");
 	const held = new Set(
@@ -582,16 +646,16 @@ function useCasesToServe(scope: Scope): {
 	const called = new Set(useCases.flatMap(calledBy));
 	const served: Decl[] = [];
 	const ofJobs = useCasesOfJobs(scope);
-	const internal: { name: string; why: string }[] = [];
+	const internal: string[] = [];
 	for (const useCase of useCases) {
 		const { name, spec } = useCase;
 		if (!isOwn(useCase) || isContractUseCase(useCase) || held.has(name)) {
 			continue;
 		}
 		if (spec.route !== undefined) served.push(useCase);
-		else if (called.has(name)) {
-			internal.push({ name, why: "called by another use case" });
-		} else if (ofJobs.has(name)) internal.push({ name, why: "run by a job" });
+		// A job is how it runs, as the docs declare it: nothing to tell.
+		else if (ofJobs.has(name)) continue;
+		else if (called.has(name)) internal.push(name);
 		else served.push(useCase);
 	}
 	return { served, internal };
@@ -660,11 +724,11 @@ function deriveCommands(
 		);
 	}
 
-	for (const { name, why } of internal) {
+	for (const name of internal) {
 		note(
 			["useCases", name],
 			"internal_use_case",
-			`"${name}" is ${why} and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
+			`"${name}" is called by another use case and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
 		);
 	}
 	const entityOf = entityFinder(before);
@@ -716,8 +780,17 @@ function deriveCommands(
 			["useCases", useCase, "implementation", "steps"],
 		]);
 	}
-	for (const [command, from] of unsafe) {
-		if (isolates(groups.get(command) ?? [], scope, draft.spec, options)) {
+	for (const command of derived) {
+		const names = groups.get(command) ?? [];
+		const checked = unsafe.get(command);
+		const from =
+			checked !== undefined && isolates(names, scope, draft.spec, options)
+				? checked
+				: // A row is held until a transaction ends, whatever the provider.
+					names
+						.filter((name) => lockOf(name, scope) !== undefined)
+						.map((name) => ["useCases", name, "implementation", "steps"]);
+		if (from.length > 0) {
 			draft.set(["commands", command, "transaction"], true, from);
 		}
 	}
@@ -976,6 +1049,7 @@ export function deriveSpec(
 	if (!isObject(spec)) return { spec, derived: [], notes: [] };
 	try {
 		const draft = new Draft(spec as unknown as Json, extended);
+		deriveServiceDependencies(draft);
 		deriveRelations(draft);
 		deriveActions(draft);
 		deriveCommands(draft, extended, options);

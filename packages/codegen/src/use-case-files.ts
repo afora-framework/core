@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { cyclesOf, fieldsOfDecl, parentRepositoriesOf, typesIn } from "./graph";
+import { cyclesOf, parentRepositoriesOf } from "./graph";
 import { declaredBy } from "./jobs";
 import { everyStepOf } from "./nested-steps";
 import { isImportObject, parseImportRef } from "./provider";
@@ -7,6 +7,7 @@ import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
 import { isGeneric, isImported } from "./use-case";
+import { typesOfDecl } from "./views";
 
 /** The suffix of the file of a use case that hand-written code imports. */
 export const USE_CASE_FILE_SUFFIX = ".use-case.ts";
@@ -26,10 +27,12 @@ export const GENERATED_FILES = [
 	"blueprints.ts",
 	"records.ts",
 	"entities.ts",
+	"views.ts",
 	"environments.ts",
 	"providers.ts",
 	"repositories.ts",
 	"exceptions.ts",
+	"teams.ts",
 	"use-cases.ts",
 	"commands.ts",
 	"outputs.ts",
@@ -317,6 +320,9 @@ export function generatedFileIssues(
 ): SpecIssue[] {
 	const outDir = withoutExtension(dir);
 	const generated = new Set<string>([...GENERATED_FILES, ...files.values()]);
+	// Written only for a spec with views, or with teams: another may have a module of that name.
+	if (input.views === undefined) generated.delete("views.ts");
+	if (input.teams === undefined) generated.delete("teams.ts");
 	const found: { path: (string | number)[]; module: string }[] = [];
 	importedModules(input, [], found);
 	const issues: SpecIssue[] = [];
@@ -347,6 +353,7 @@ type KindFile =
 	| "blueprints.ts"
 	| "records.ts"
 	| "entities.ts"
+	| "views.ts"
 	| "environments.ts"
 	| "repositories.ts"
 	| "exceptions.ts"
@@ -367,9 +374,14 @@ const FILE_OF_KIND: Readonly<Record<Decl["kind"], KindFile>> = {
 	output: "outputs.ts",
 };
 
+/** The file `decl` goes into: that of its kind, but for a view. */
+const kindFileOf = (decl: Decl): KindFile =>
+	decl.view === undefined ? FILE_OF_KIND[decl.kind] : "views.ts";
+
 /** Where a file merged into another one goes: the later in this order. */
 const MERGE_ORDER: readonly KindFile[] = [
 	"blueprints.ts",
+	"views.ts",
 	"records.ts",
 	"entities.ts",
 ];
@@ -401,8 +413,7 @@ function namesUsedBy(decl: Decl): string[] {
 			...parentRepositoriesOf(decl.spec.parents),
 		];
 	}
-	const fields = fieldsOfDecl(decl);
-	return fields ? typesIn(fields) : [];
+	return typesOfDecl(decl);
 }
 
 /**
@@ -417,7 +428,10 @@ export function fileLayoutOf(
 	files: ReadonlyMap<string, string>,
 ): (name: string) => string {
 	const home = new Map<KindFile, KindFile>(
-		(Object.values(FILE_OF_KIND) as KindFile[]).map((file) => [file, file]),
+		[...Object.values(FILE_OF_KIND), "views.ts" as const].map((file) => [
+			file,
+			file,
+		]),
 	);
 	const resolveHome = (file: KindFile): KindFile => {
 		let current = file;
@@ -430,15 +444,31 @@ export function fileLayoutOf(
 		namesUsedBy(decl).flatMap((name) => {
 			const dep = scope.decls.get(name);
 			return dep && dep.via === undefined && !files.has(dep.name)
-				? [FILE_OF_KIND[dep.kind]]
+				? [kindFileOf(dep)]
 				: [];
 		});
-	const needs = (from: KindFile, to: KindFile): boolean =>
+	const needsItself = (from: KindFile, to: KindFile): boolean =>
 		shared.some(
 			(decl) =>
-				resolveHome(FILE_OF_KIND[decl.kind]) === from &&
+				resolveHome(kindFileOf(decl)) === from &&
 				depsFiles(decl).some((file) => resolveHome(file) === to),
 		);
+	// A view is of an entity and a field of a blueprint, so a loop goes through three files.
+	const throughOthers = own.some((decl) => decl.view !== undefined);
+	const needs = (
+		from: KindFile,
+		to: KindFile,
+		seen: readonly KindFile[] = [],
+	): boolean =>
+		needsItself(from, to) ||
+		(throughOthers &&
+			MERGE_ORDER.map(resolveHome).some(
+				(file) =>
+					file !== from &&
+					!seen.includes(file) &&
+					needsItself(from, file) &&
+					needs(file, to, [...seen, from]),
+			));
 	let merged = true;
 	while (merged) {
 		merged = false;
@@ -461,8 +491,7 @@ export function fileLayoutOf(
 		}
 	}
 	return (name: string): string =>
-		files.get(name) ??
-		resolveHome(FILE_OF_KIND[(scope.decls.get(name) as Decl).kind]);
+		files.get(name) ?? resolveHome(kindFileOf(scope.decls.get(name) as Decl));
 }
 
 /**
@@ -479,8 +508,7 @@ export function classFiles(
 ): Map<string, string> {
 	const files = new Map<string, string>();
 	const visitFields = (decl: Decl, seen: Set<string>): void => {
-		const fields = fieldsOfDecl(decl);
-		for (const name of fields ? typesIn(fields) : []) {
+		for (const name of typesOfDecl(decl)) {
 			const target = scope.decls.get(name);
 			if (target === undefined || target.via !== undefined) continue;
 			if (target.kind === "entity") visitEntity(target);
@@ -570,8 +598,7 @@ export function classFileIssues(
 			continue;
 		}
 		const from = fileOf(decl.name);
-		const fields = fieldsOfDecl(decl);
-		for (const name of fields ? typesIn(fields) : []) {
+		for (const name of typesOfDecl(decl)) {
 			const target = scope.decls.get(name);
 			if (target === undefined || target.via !== undefined) continue;
 			if (isImportedClass(target)) {

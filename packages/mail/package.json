@@ -1,6 +1,6 @@
 {
 	"name": "@afora/mail",
-	"version": "27.2.0-beta.3",
+	"version": "27.2.0-beta.4",
 	"description": "Mail for afora: the contract of a mail service with its checks before sending, an in-memory service and a contract test kit, and an experimental SMTP adapter.",
 	"keywords": [
 		"afora",
@@ -55,6 +55,9 @@
 				"name": "smtpMail",
 				"module": "@afora/mail/smtp",
 				"export": "smtpMail",
+				"methods": {
+					"send": 1
+				},
 				"description": "A mail service over SMTP with TLS required, implicit or by STARTTLS (experimental). The user and password are read from the process variables auth names.",
 				"options": {
 					"type": "object",
@@ -203,7 +206,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.2.0-beta.3",
+		"@afora/core": ">=27.2.0-beta.4",
 		"typebox": "^1"
 	}
 }

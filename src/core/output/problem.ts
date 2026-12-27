@@ -30,7 +30,8 @@ export const replacedInvoke = new WeakSet<object>();
  * unless `debug` is set. `current` is the stored entity, masked, when the
  * standard update, delete or restore the operation invokes expected another
  * version of it (not one of its dependencies, nor a repository call written
- * by hand), unless a transform replaced the `invoke` of `operation`.
+ * by hand), unless a transform replaced the `invoke` of `operation`. `code`
+ * and `retryAfter` are those of a `UseCaseLimitReached`.
  */
 export function problemOf(error: unknown, options: ProblemOptions): Problem {
 	const { status, debug = false, statuses, operation } = options;
@@ -57,6 +58,10 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 		!(operation && replacedInvoke.has(operation))
 			? currentOf(exception, raised)
 			: undefined;
+	const limit =
+		raised?.name === "UseCaseLimitReached"
+			? (raised.details as { code: string; retryAfter: number } | undefined)
+			: undefined;
 	return {
 		type: `urn:afora:exception:${title}`,
 		title,
@@ -69,6 +74,7 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 		...(raised ? { layer: raised.layer } : {}),
 		...(issues ? { issues } : {}),
 		...(current ? { current: outputValueOf(current) } : {}),
+		...(limit ? { code: limit.code, retryAfter: limit.retryAfter } : {}),
 		...(debug
 			? {
 					trace: exception

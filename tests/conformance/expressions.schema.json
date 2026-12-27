@@ -13,6 +13,12 @@
 			"type": "array",
 			"minItems": 1,
 			"items": { "$ref": "#/$defs/case" }
+		},
+		"values": {
+			"description": "Values of steps, where `{ \"expr\": <expression> }` is computed.",
+			"type": "array",
+			"minItems": 1,
+			"items": { "$ref": "#/$defs/value" }
 		}
 	},
 	"$defs": {
@@ -32,52 +38,65 @@
 					"description": "What each name holds: `$entry.status` is the key `status` of `entry`. A name that is not here is undefined.",
 					"type": "object"
 				},
-				"expect": {
-					"oneOf": [
-						{
-							"type": "object",
-							"required": ["value"],
-							"additionalProperties": false,
-							"properties": {
-								"value": { "description": "The JSON value it gives." }
-							}
-						},
-						{
-							"description": "It gives undefined, which JSON cannot write.",
-							"type": "object",
-							"required": ["absent"],
-							"additionalProperties": false,
-							"properties": { "absent": { "const": true } }
-						},
-						{
-							"description": "It is refused before it runs.",
-							"type": "object",
-							"required": ["issues"],
-							"additionalProperties": false,
-							"properties": {
-								"issues": {
-									"type": "array",
-									"minItems": 1,
-									"items": {
-										"type": "object",
-										"required": ["code", "pointer"],
-										"additionalProperties": false,
-										"properties": {
-											"code": {
-												"enum": ["invalid_expression", "invalid_reference"]
-											},
-											"pointer": {
-												"description": "Where, as a JSON Pointer from the root of the expression.",
-												"type": "string"
-											}
-										}
+				"expect": { "$ref": "#/$defs/expect" }
+			}
+		},
+		"value": {
+			"type": "object",
+			"required": ["id", "value", "expect"],
+			"additionalProperties": false,
+			"properties": {
+				"id": { "$ref": "#/$defs/case/properties/id" },
+				"description": { "type": "string" },
+				"value": { "description": "The value, valid or not." },
+				"names": { "$ref": "#/$defs/case/properties/names" },
+				"expect": { "$ref": "#/$defs/expect" }
+			}
+		},
+		"expect": {
+			"oneOf": [
+				{
+					"type": "object",
+					"required": ["value"],
+					"additionalProperties": false,
+					"properties": {
+						"value": { "description": "The JSON value it gives." }
+					}
+				},
+				{
+					"description": "It gives undefined, which JSON cannot write.",
+					"type": "object",
+					"required": ["absent"],
+					"additionalProperties": false,
+					"properties": { "absent": { "const": true } }
+				},
+				{
+					"description": "It is refused before it runs.",
+					"type": "object",
+					"required": ["issues"],
+					"additionalProperties": false,
+					"properties": {
+						"issues": {
+							"type": "array",
+							"minItems": 1,
+							"items": {
+								"type": "object",
+								"required": ["code", "pointer"],
+								"additionalProperties": false,
+								"properties": {
+									"code": {
+										"enum": ["invalid_expression", "invalid_reference"]
+									},
+									"pointer": {
+										"description": "Where, as a JSON Pointer from the root of the expression.",
+										"type": "string"
 									}
 								}
 							}
 						}
-					]
+					}
 				}
-			}
+			]
 		}
 	}
 }

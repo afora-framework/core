@@ -10,6 +10,7 @@ import {
 	normalizeSpec,
 	type Spec,
 	specSchema,
+	specWarnings,
 	validateSpec,
 } from "../src";
 import { makeProject, removeProject, run } from "./project";
@@ -100,15 +101,90 @@ describe("schema evolution: validation", () => {
 		).toContain("unknown_key@records.Note.schemaVersion");
 	});
 
-	test("a previous name may be another entity: app.migrate refuses to move its rows", () => {
-		expect(
-			codes(
-				edit((c) => {
-					c.entities.Post = { fields: { title: "text" } };
-					c.repositories.Posts = { entity: "Post", actions: ["findMany"] };
-				}),
-			),
-		).toEqual([]);
+	describe("a previous name that is another entity of the spec (#642)", () => {
+		const user = { fields: { name: "text" } };
+		const member = { ...user, previousNames: ["User"] };
+		const repository = (entity: string, provider?: unknown) => ({
+			entity,
+			actions: ["create"],
+			...(provider === undefined ? {} : { provider }),
+		});
+		const specOf = (rest: object) =>
+			({
+				version: 1,
+				name: "a",
+				output: { dir: "src/domain" },
+				provider: "inMemory",
+				entities: { User: user, Member: member },
+				repositories: {
+					Users: repository("User"),
+					Members: repository("Member"),
+				},
+				...rest,
+			}) as unknown as Spec;
+
+		/** The warnings of a spec that has no issue. */
+		const told = (spec: Spec) => {
+			expect(codes(spec)).toEqual([]);
+			return specWarnings(spec).map((i) => `${i.code}@${i.path.join(".")}`);
+		};
+
+		test("is valid, with a warning, when both are stored through the same provider", () => {
+			const at = ["previous_name_in_use@entities.Member.previousNames.0"];
+			expect(told(specOf({}))).toEqual(at);
+			const providers = { main: "inMemory", other: "inMemory" };
+			expect(
+				told(
+					specOf({
+						provider: "main",
+						providers,
+						repositories: {
+							Users: repository("User", "main"),
+							Members: repository("Member"),
+						},
+					}),
+				),
+			).toEqual(at);
+			// Of two repositories of the entity, any counts.
+			expect(
+				told(
+					specOf({
+						providers,
+						repositories: {
+							Others: repository("User", "other"),
+							Users: repository("User"),
+							Members: repository("Member"),
+						},
+					}),
+				),
+			).toEqual(at);
+		});
+
+		test("has no warning when its rows cannot move, or the spec cannot tell", () => {
+			for (const rest of [
+				{ entities: { Member: member }, repositories: {} },
+				{ repositories: {} },
+				{ repositories: { Members: repository("Member") } },
+				// Each repository then has a provider of its own.
+				{ provider: undefined },
+				{
+					providers: { other: "inMemory" },
+					repositories: {
+						Users: repository("User"),
+						Members: repository("Member", "other"),
+					},
+				},
+				{
+					repositories: {
+						Users: repository("User", "inMemory"),
+						Members: repository("Member", "inMemory"),
+					},
+				},
+			]) {
+				const spec = JSON.parse(JSON.stringify(specOf(rest)));
+				expect(told(spec)).toEqual([]);
+			}
+		});
 	});
 
 	test("fill and renamedFrom are checked", () => {

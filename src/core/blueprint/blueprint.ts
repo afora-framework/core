@@ -6,6 +6,7 @@ import { rawTypeOf, schemaOf } from "../schema/schema";
 import { withStandard } from "../standard/standard";
 import { Kind } from "../symbols/kind";
 import { callableOf, fieldOf } from "./callable";
+import { clearedFieldOf } from "./cleared";
 import {
 	ReservedBlueprintKey,
 	UndeclaredBlueprintProperty,
@@ -271,6 +272,12 @@ function schemaOfField(
 	key: string,
 	field: BlueprintField | undefined,
 ): TSchema {
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) {
+		return Type.Optional(
+			Type.Union([schemaOfField(key, cleared), Type.Null()]),
+		);
+	}
 	if (isBlueprintList(field)) {
 		const { item, minItems, maxItems } = field;
 		const schema = Type.Array(schemaOfField(key, item), {

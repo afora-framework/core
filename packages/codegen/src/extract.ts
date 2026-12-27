@@ -13,14 +13,17 @@ import type {
 	PropertyReference,
 	ProviderDescription,
 	ProviderReference,
+	ViewDescription,
 } from "@afora/core/adapters";
 import { genericUseCase, stdProperty } from "./catalog";
+import { chainedWith } from "./chained-with";
 import { isEmailLink } from "./email-link";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
+import { describedDerive } from "./record-derive";
 import { describedSchedules } from "./schedules";
 import {
 	DEFAULT_OUTPUT_DIR,
@@ -28,6 +31,7 @@ import {
 	type ServiceCatalogEntry,
 	type Spec,
 } from "./spec/types";
+import { describedTeams } from "./team";
 
 /** What `extractSpec` cannot know from an application. */
 export interface ExtractOptions {
@@ -42,7 +46,8 @@ export interface ExtractOptions {
 	 * (the application's), `repositories.<Name>.provider` or `providers.<key>`
 	 * (one of `providersOf`, e.g. made by `providerFrom`). A use case with a
 	 * hand-written `execute` needs `useCases.<Name>`, a `run` function of a
-	 * steps use case `useCases.<Name>.run.<name>`, the `before` and `after` of
+	 * steps use case `useCases.<Name>.run.<name>`, one of a view
+	 * `views.<Name>.run.<name>`, the `before` and `after` of
 	 * a standard use case `useCases.<Name>.before` and `.after`, a command with a handler
 	 * `commands.<Name>.events` and `commands.<Name>.onEventError`, an entity
 	 * whose class declares methods of its own `entities.<Name>` (the class that
@@ -262,7 +267,7 @@ class Extraction {
 					return { ...inner, ...evolution };
 				}
 				if (inner.kind !== "type") return this.opaqueFor(property);
-				const merged = { ...(inner.with ?? {}), ...options };
+				const merged = chainedWith(inner.type, inner.with, options);
 				const { with: _with, ...rest } = inner;
 				return {
 					...rest,
@@ -343,6 +348,14 @@ class Extraction {
 	}
 
 	field(field: FieldDescription): Field {
+		if (field.clearable) {
+			const { clearable, ...cleared } = field;
+			return {
+				...this.field(cleared as FieldDescription),
+				optional: true,
+				clearable,
+			};
+		}
 		switch (field.kind) {
 			case "property": {
 				if ("ref" in field) {
@@ -589,7 +602,10 @@ export function extractSpec(
 			extraction.propertyDeclaration(name, property),
 		]),
 	);
-	const record = ([, value]: [string, (typeof description.records)[string]]) =>
+	const record = ([name, value]: [
+		string,
+		(typeof description.records)[string],
+	]) =>
 		[
 			value,
 			{
@@ -603,6 +619,13 @@ export function extractSpec(
 				...(value.options.change.length > 0
 					? { change: [...value.options.change] }
 					: {}),
+				...describedDerive(
+					value.derive,
+					(key) =>
+						new ExtractionError(
+							`"${name}" derives "${key}" with a function, which a spec cannot hold, so it is not portable. Derive it from a key ("derive: { ${key}: "other" }"), or keep this ${Object.hasOwn(description.entities, name) ? "entity" : "record"} in TypeScript.`,
+						),
+				),
 				...(value.plugins.length > 0
 					? { plugins: value.plugins.map((plugin) => plugin.name) }
 					: {}),
@@ -616,15 +639,55 @@ export function extractSpec(
 			own(collection).map(([name, value]) => [name, map(value, name)]),
 		);
 
-	const blueprints = entries(description.blueprints, (value) => ({
-		fields: extraction.json(value.fields),
-	}));
+	const isView = ([, { view }]: (typeof registered)[number]) =>
+		view !== undefined;
+	const registered = Object.entries(description.blueprints);
+	const blueprints = entries(
+		Object.fromEntries(registered.filter((entry) => !isView(entry))),
+		(value) => ({ fields: extraction.json(value.fields) }),
+	);
+	const views = entries(
+		Object.fromEntries(registered.filter(isView)),
+		({ view }, name) => {
+			const { of, include, fields } = view as ViewDescription;
+			return {
+				of,
+				...(include === undefined ? {} : { include: { ...include } }),
+				fields: Object.fromEntries(
+					Object.entries(fields).map(([key, given]) => {
+						if (typeof given === "string" || "view" in given) {
+							return [key, given];
+						}
+						const { run, args, params, returns } = given;
+						return [
+							key,
+							{
+								run,
+								fn: {
+									import: importFor(
+										options.imports,
+										`views.${name}.run.${run}`,
+										`The function "${run}" of the view "${name}"`,
+									),
+								},
+								...(args === undefined ? {} : { args }),
+								...(params === undefined
+									? {}
+									: { params: { fields: extraction.json(params) } }),
+								returns: canonicalField(extraction.field(returns)),
+							},
+						];
+					}),
+				),
+			};
+		},
+	);
 	// A record with a class of its own keeps its import only when `imports`
 	// maps it: without one it is extracted as before, without its methods.
 	const records = entries(description.records, (value, name) => {
 		const mapped = options.imports?.[`records.${name}`];
 		return {
-			...(record(["", value])[1] as Record<string, unknown>),
+			...(record([name, value])[1] as Record<string, unknown>),
 			...(value.implementation === "class" && mapped !== undefined
 				? {
 						implementation: {
@@ -639,7 +702,7 @@ export function extractSpec(
 		};
 	});
 	const entities = entries(description.entities, (value, name) => ({
-		...(record(["", value])[1] as Record<string, unknown>),
+		...(record([name, value])[1] as Record<string, unknown>),
 		...idSpecOf(app.entities[name], name),
 		...(value.versioned === true ? { versioned: true } : {}),
 		...(value.expires === undefined
@@ -762,11 +825,12 @@ export function extractSpec(
 			? {}
 			: { message: value.message }),
 	}));
-	/** The route, the access and the `idempotent` a use case declares. */
+	/** The route, the access, the `idempotent` and the `limits` a use case declares. */
 	const routing = (value: {
 		readonly route?: unknown;
 		readonly access?: unknown;
 		readonly idempotent?: true;
+		readonly limits?: unknown;
 	}) => ({
 		...(value.route === undefined
 			? {}
@@ -775,6 +839,9 @@ export function extractSpec(
 			? {}
 			: { access: structuredClone(value.access) }),
 		...(value.idempotent ? { idempotent: true } : {}),
+		...(value.limits === undefined
+			? {}
+			: { limits: structuredClone(value.limits) }),
 	});
 	const useCases = entries(description.useCases, (value, name) => {
 		// A standard use case is given back as it was asked for, not as its steps.
@@ -792,6 +859,7 @@ export function extractSpec(
 				route: _route,
 				access: _access,
 				idempotent: _idempotent,
+				limits: _limits,
 				...given
 			} = value.generic.options;
 			const generic = structuredClone(given) as Record<string, unknown>;
@@ -846,6 +914,9 @@ export function extractSpec(
 				...(step.params === undefined
 					? {}
 					: { params: { fields: extraction.json(step.params) } }),
+				...(step.returns === undefined
+					? {}
+					: { returns: canonicalField(extraction.field(step.returns)) }),
 			};
 		};
 		const steps =
@@ -1070,6 +1141,7 @@ export function extractSpec(
 		...(keys === undefined ? {} : { idempotency: keys }),
 		...describedJobs(description),
 		...describedSchedules(description),
+		...describedTeams(description),
 		...(subscriptions.length > 0
 			? { subscriptions: Object.fromEntries(subscriptions) }
 			: {}),
@@ -1080,6 +1152,7 @@ export function extractSpec(
 		...(Object.keys(blueprints).length > 0 ? { blueprints } : {}),
 		...(Object.keys(records).length > 0 ? { records } : {}),
 		...(Object.keys(entities).length > 0 ? { entities } : {}),
+		...(Object.keys(views).length > 0 ? { views } : {}),
 		...(Object.keys(environments).length > 0 ? { environments } : {}),
 		...(Object.keys(repositories).length > 0 ? { repositories } : {}),
 		...(Object.keys(exceptions).length > 0 ? { exceptions } : {}),

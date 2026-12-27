@@ -80,6 +80,7 @@ const NAME_MAPS = new Set([
 	"blueprints",
 	"records",
 	"entities",
+	"views",
 	"environments",
 	"repositories",
 	"exceptions",

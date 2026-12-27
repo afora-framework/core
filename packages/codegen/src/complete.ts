@@ -239,10 +239,19 @@ export const warningsOfComplete = (complete: CompleteSpec): SpecIssue[] =>
  * The warnings of `input`, never throwing. The rules: `tenant_from_header`,
  * an operation whose tenant the client chooses by a header;
  * `login_without_refresh_token`, a `login` whose `token` has no `refresh`
- * beside a `refresh` of the same entity; `auth_check_without_find_by_id`, an
+ * beside a `refresh` of the same entity; `previous_name_in_use`, an entity
+ * with a name another one of its provider lists in `previousNames`;
+ * `auth_check_without_find_by_id`, an
  * `auth.check` whose repository has no `findById` or is not declared;
+ * `team_without_keys`, an output that takes the API keys and the members of a
+ * team that does not end the keys of who leaves; `team_without_authentication`,
+ * an `auth.team` with no `auth.jwt`; `team_invite_without_limits`, a
+ * `teamInvite` with no `limits`; `team_scope_without_role`, a scope asked for
+ * in a team that no role has; `team_roles_not_read`, a sink that gives no
+ * member the scopes of their role;
  * `holds_without_caller`, one whose steps ask for a scope of the caller
- * while its access is absent or public; and
+ * while its access is absent or public; `unknown_handled_exception`, a name
+ * in the `on` of the `catch` of a `try` that no known exception has; and
  * `read_then_write_without_transaction`: a use case of steps that checks a
  * value a `find` read (with an `ensure` other than `exists` or `absent`,
  * and not an `equals` or `notEquals` against `$context`, an owner check)

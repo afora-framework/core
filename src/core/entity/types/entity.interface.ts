@@ -12,14 +12,18 @@ import type { PropertyClass } from "../../property/property";
 import type {
 	AnyRecordPlugin,
 	IRecordPluginCatalog,
+	PluginDerivedKey,
 	PluginMembers,
 	PluginSensitiveKey,
 	PluginUniqueKey,
+	RecordDerivedKeys,
 	WithPluginProperties,
 } from "../../record/types/plugin.interface";
 import type {
+	DerivedInput,
 	MarkedUniqueKey,
 	RecordChanges,
+	RecordDeriveOption,
 	RecordKey,
 	RecordOptions,
 	RecordSettings,
@@ -262,8 +266,11 @@ export type EntityConstructor<
 	Unique extends readonly string[] = [],
 	Members = unknown,
 	Sensitive extends string = never,
+	Derived extends string = never,
 > = {
 	readonly [EntityClassBrand]: true;
+	/** The keys of `options.derive`, which the input may leave out. */
+	readonly [RecordDerivedKeys]?: Derived;
 	/** The keys no two entities may share, as `options.unique` lists them. */
 	readonly [EntityUniqueKeys]: readonly EntityUniqueKey<
 		Identity,
@@ -271,7 +278,7 @@ export type EntityConstructor<
 		Unique
 	>[];
 	new (
-		value: EntityInput<Identity, Properties>,
+		value: DerivedInput<EntityInput<Identity, Properties>, Derived>,
 	): DeclaredEntityInstance<Identity, Properties, Change, Members, Sensitive>;
 	/**
 	 * The Standard Schema of the class: `validate` gives an instance of it, or
@@ -279,7 +286,7 @@ export type EntityConstructor<
 	 * `entityOf` returns, not of a subclass.
 	 */
 	readonly "~standard": StandardSchemaV1.Props<
-		EntityInput<Identity, Properties>,
+		DerivedInput<EntityInput<Identity, Properties>, Derived>,
 		DeclaredEntityInstance<Identity, Properties, Change, Members, Sensitive>
 	>;
 	/**
@@ -317,8 +324,11 @@ export type EntityConstructorWithId<
 	Sensitive extends string,
 	Id extends IdStrategy,
 	Input,
+	Derived extends string = never,
 > = {
 	readonly [EntityClassBrand]: true;
+	/** The keys of `options.derive`, which the input may leave out. */
+	readonly [RecordDerivedKeys]?: Derived;
 	/** How its entities get their id. */
 	readonly [EntityIdStrategy]: Id;
 	/** The keys no two entities may share, as `options.unique` lists them. */
@@ -379,6 +389,7 @@ export type EntityBuilder<
 		| EntityExpires<RecordKey<Properties>>
 		| undefined = undefined,
 	const Id extends IdStrategy | undefined = undefined,
+	Derived extends RecordKey<Properties> = never,
 >(
 	blueprint: IBlueprint<Properties, boolean>,
 	options?: EntityOptions<
@@ -389,7 +400,10 @@ export type EntityBuilder<
 		Context,
 		Sensitive,
 		Expires
-	> & { readonly versioned?: Versioned; readonly id?: Id },
+	> & { readonly versioned?: Versioned; readonly id?: Id } & RecordDeriveOption<
+			NoInfer<Properties>,
+			Derived
+		>,
 ) => [Id] extends [IdStrategy]
 	? EntityConstructorWithId<
 			VersionedIdentity<
@@ -402,14 +416,18 @@ export type EntityBuilder<
 			PluginMembers<Plugins>,
 			Sensitive[number] | PluginSensitiveKey<Plugins>,
 			Id,
-			EntityInput<
-				VersionedIdentity<
-					ExpiringIdentity<IdentityWithId<Identity, Id>, Expires>,
-					Versioned
-				>,
-				WithPluginProperties<Properties, Plugins>
-			> &
-				RequiredIdInput<Id>
+			DerivedInput<
+				EntityInput<
+					VersionedIdentity<
+						ExpiringIdentity<IdentityWithId<Identity, Id>, Expires>,
+						Versioned
+					>,
+					WithPluginProperties<Properties, Plugins>
+				> &
+					RequiredIdInput<Id>,
+				Derived | PluginDerivedKey<Plugins>
+			>,
+			Derived | PluginDerivedKey<Plugins>
 		>
 	: EntityConstructor<
 			VersionedIdentity<ExpiringIdentity<Identity, Expires>, Versioned>,
@@ -417,5 +435,6 @@ export type EntityBuilder<
 			Change,
 			readonly (Unique[number] | PluginUniqueKey<Plugins>)[],
 			PluginMembers<Plugins>,
-			Sensitive[number] | PluginSensitiveKey<Plugins>
+			Sensitive[number] | PluginSensitiveKey<Plugins>,
+			Derived | PluginDerivedKey<Plugins>
 		>;

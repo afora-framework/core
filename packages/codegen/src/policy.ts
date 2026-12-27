@@ -2,6 +2,7 @@ import * as core from "@afora/core";
 import { catalog } from "./catalog";
 import { checkImport, isImportObject } from "./provider";
 import { issue } from "./scope";
+import { isServiceMethods } from "./service-step";
 import { isIdentifier, isObject } from "./spec/field";
 import type {
 	EventPolicyCatalogEntry,
@@ -146,6 +147,11 @@ export function checkServiceCatalog(
 					'"options" must be the JSON Schema (draft 2020-12) of the options, an object.',
 				);
 			}
+		}
+		if (entry.methods !== undefined && !isServiceMethods(entry.methods)) {
+			bad(
+				'"methods" must give, by name, how many arguments each method takes: { "send": 1, "put": [2, 3] }.',
+			);
 		}
 	}
 }

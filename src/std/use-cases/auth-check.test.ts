@@ -177,10 +177,11 @@ describe("auth.check: the access token against the entity, on each request", () 
 		expect((await call("/me", { headers: bearer })).status).toBe(401);
 	});
 
-	test("SEC-89: a token whose entity has a deletedAt is refused", async () => {
+	test("SEC-89: a token whose entity was deleted softly is refused, whichever repository reads it", async () => {
 		const provider = inMemoryProvider();
 		const { call, bearer, id } = await signedIn("on", undefined, provider);
 		expect((await call("/me", { headers: bearer })).status).toBe(200);
+		// The repository of the check does not say its entities are deleted softly.
 		const Removing = repositoryOf({
 			entity: Member,
 			provider,

@@ -13,7 +13,6 @@ import {
 	wrapProvider,
 } from "../../index";
 import { InvalidSchemaMigration } from "../application/exceptions";
-import { HeldRow } from "./stored-row";
 import type { IRepositoryProvider } from "./types/repository.interface";
 
 const options = {
@@ -38,13 +37,6 @@ class VersionedWallet extends entityOf(shape, {
 	...options,
 	versioned: true,
 }) {}
-
-/** The capabilities of a provider that compares no row in its `update`. */
-const holding = Object.freeze({
-	transactions: true,
-	atomic: true,
-	[HeldRow]: true,
-});
 
 const createdAt = "2026-01-01T00:00:00.000Z";
 const deletedAt = "2026-01-02T00:00:00.000Z";
@@ -195,9 +187,10 @@ describe("SEC-105: a rewrite keeps what was written after its page was read", ()
 				await provider.increment?.(raw, a, { amount: 50 });
 				await provider.remove(raw, b);
 			},
+			// Only what the contract of a provider names.
 			(provider) => ({
 				...provider,
-				capabilities: holding,
+				capabilities: { transactions: true, locks: true, atomic: true },
 			}),
 		);
 		await app.migrate({ mode: "apply" });
@@ -251,7 +244,7 @@ describe("SEC-105: a rewrite keeps what was written after its page was read", ()
 				? memory
 				: {
 						...memory,
-						capabilities: holding,
+						capabilities: { transactions: true, locks: true, atomic: true },
 					};
 			const raw = {
 				entity: Page,

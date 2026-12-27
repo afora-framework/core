@@ -64,7 +64,7 @@ export interface HonoHooks {
 	 */
 	readonly authenticator?: Authenticator;
 	/**
-	 * Repositories by name, for `auth.check` to read the one it names;
+	 * Repositories by name, for `auth.check` and `auth.apiKey` to read the one each names;
 	 * they come before the repositories of the application that serves the
 	 * output (an output served outside an application needs them).
 	 */
@@ -172,9 +172,11 @@ function honoPath(path: string): string {
  * - `auth.check` reads, on each request with a token, the entity the token
  *   was issued for, and answers 401 when its token version changed or it
  *   is gone.
+ * - `auth.apiKey` takes the keys `apiKeyCreate` makes, alone or beside
+ *   `auth.jwt`: one that is unknown, revoked or expired is a 401.
  *
  * `hooks` (the second argument) holds what is not JSON: `authenticator`,
- * `repositories` (for `auth.check`), `middlewares` and an `app` to add the
+ * `repositories` (for `auth.check` and `auth.apiKey`), `middlewares` and an `app` to add the
  * routes to.
  */
 export const hono = sinkOf<Hono, HonoOptions, HonoHooks>({

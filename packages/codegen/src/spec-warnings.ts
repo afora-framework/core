@@ -6,14 +6,23 @@
 
 import { genericUseCase } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
+import { previousNamesInUse } from "./entity-schema";
 import { comparedReadOf } from "./expression";
 import { loginsWithoutRefresh } from "./generic-token";
-import { everyStepOf, listsOf } from "./nested-steps";
+import { everyStepOf, isStepOf, listsOf } from "./nested-steps";
 import { unreadableTokenChecks } from "./output";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
 import type { ResolvedSpec, SpecIssue } from "./spec/types";
 import { undeclaredEventsOf } from "./subscriptions";
+import { teamAuthWarnings } from "./team";
+import { invitesWithoutLimits } from "./team-invitations";
+import {
+	checkedByTeam,
+	rolesNotRead,
+	scopesWithoutRole,
+} from "./team-warnings";
+import { unknownHandledOf } from "./try";
 
 type Json = Record<string, unknown>;
 
@@ -39,7 +48,14 @@ const CHECK_KINDS: ReadonlySet<string> = new Set(
 const OWNER_KINDS: ReadonlySet<string> = new Set(["equals", "notEquals"]);
 
 /** The steps that write through a repository. */
-const WRITE_STEPS = ["create", "update", "delete", "restore"] as const;
+const WRITE_STEPS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+	"patch",
+] as const;
 
 /** The roots of the references in `value` (`$sold.total` gives `sold`). */
 function rootsOf(value: unknown, roots: Set<string> = new Set()): Set<string> {
@@ -88,6 +104,8 @@ function useCaseOf(
 interface Effects {
 	/** Whether what it answers may come from a `find`. */
 	readonly reads: boolean;
+	/** Whether what it answers may come from an `increment`, and from no `find`. */
+	readonly counts?: boolean;
 	/** The first write, with the use case called for it when it is another. */
 	readonly write?: string;
 	/** The first check on a value a `find` read that a write follows. */
@@ -141,6 +159,9 @@ function effectsOfSteps(
 ): Effects {
 	// The names bound to what a find read, or to a value made from it.
 	const read = new Set<string>();
+	// Those bound to what an increment gave, or to a value made from it: the
+	// count of this call, which no concurrent one changes.
+	const counted = new Set<string>();
 	let check: string | undefined;
 	let first: string | undefined;
 	let race: Effects["race"];
@@ -150,12 +171,15 @@ function effectsOfSteps(
 	};
 	const isRead = (reference: string) =>
 		[...rootsOf(reference)].some((root) => read.has(root));
+	const isCounted = (value: unknown) =>
+		[...rootsOf(value)].some((root) => counted.has(root));
 	/** Reads a list in order, and gives whether it always returns. */
 	const visit = (list: readonly unknown[]): boolean => {
 		for (const step of list) {
 			if (!isObject(step)) continue;
 			// What a condition compares decides the steps after it, as an ensure does.
-			if (step.when !== undefined) check ??= comparedReadOf(step.when, isRead);
+			if (step.when !== undefined)
+				check ??= comparedReadOf(step.when, isRead, isCounted);
 			if (Object.hasOwn(step, "return") && step.when === undefined) return true;
 			if (Object.hasOwn(step, "cases")) {
 				if (
@@ -170,6 +194,20 @@ function effectsOfSteps(
 				const after: (string | undefined)[] = [];
 				for (const [, nested] of listsOf(step)) {
 					check = before;
+					if (!visit(nested)) after.push(check);
+				}
+				check = before ?? after.find((found) => found !== undefined);
+				continue;
+			}
+			if (Object.hasOwn(step, "try")) {
+				// It may fail after what it checked, which then decides the steps that follow.
+				const before = check;
+				const [tried, ...handlers] = listsOf(step).map(([, nested]) => nested);
+				const after: (string | undefined)[] = [];
+				if (!visit(tried ?? [])) after.push(check);
+				const checked = check;
+				for (const nested of handlers) {
+					check = checked;
 					if (!visit(nested)) after.push(check);
 				}
 				check = before ?? after.find((found) => found !== undefined);
@@ -201,6 +239,7 @@ function effectsOfSteps(
 					CHECK_KINDS.has(step.ensure) &&
 					// A check against the caller (an owner) is not one a concurrent call changes.
 					!(OWNER_KINDS.has(step.ensure) && roots.has("context")) &&
+					!isCounted([step.value, step.other]) &&
 					[...roots].some((root) => read.has(root))
 				) {
 					check = step.ensure;
@@ -208,12 +247,15 @@ function effectsOfSteps(
 				continue;
 			}
 			if (isObject(step.ensure)) {
-				check ??= comparedReadOf(step.ensure, isRead);
+				check ??= comparedReadOf(step.ensure, isRead, isCounted);
 				continue;
 			}
-			const write = WRITE_STEPS.find((kind) => Object.hasOwn(step, kind));
+			const write = WRITE_STEPS.find((kind) => isStepOf(step, kind));
 			if (write !== undefined) {
 				wrote(write);
+				if (write === "increment" && typeof step.as === "string") {
+					counted.add(step.as);
+				}
 				continue;
 			}
 			const called =
@@ -226,6 +268,9 @@ function effectsOfSteps(
 				}
 				if (called.write !== undefined) wrote(through(called.write));
 				if (called.reads && typeof step.as === "string") read.add(step.as);
+				if (called.counts && typeof step.as === "string") {
+					counted.add(step.as);
+				}
 			}
 			// A value made from what was read is still what was read.
 			if (typeof step.as === "string") {
@@ -233,6 +278,7 @@ function effectsOfSteps(
 				if ([...rootsOf(rest)].some((root) => read.has(root))) {
 					read.add(step.as);
 				}
+				if (isCounted(rest)) counted.add(step.as);
 			}
 		}
 		return false;
@@ -240,6 +286,7 @@ function effectsOfSteps(
 	visit(steps);
 	return {
 		reads: read.size > 0,
+		counts: counted.size > 0 && read.size === 0,
 		...(first === undefined ? {} : { write: first }),
 		...(race === undefined ? {} : { race }),
 	};
@@ -291,7 +338,8 @@ function tenantsFromHeaders(
 				const { access } = useCase.spec;
 				const filled =
 					isObject(access) && isObject(access.context) ? access.context : {};
-				const checked = checkedTenantOf(access);
+				const checked =
+					checkedTenantOf(access) ?? checkedByTeam(useCase.spec, scope);
 				const key = [...tenantContextsOf(useCase, scope)].find(
 					(found) =>
 						headers.has(found) &&
@@ -373,8 +421,14 @@ export function warningsOf(
 		if (isObject(input)) {
 			const scope = scopeOf(input, extended, []);
 			warnings.push(
+				...previousNamesInUse(input, scope),
 				...loginsWithoutRefresh(scope),
 				...unreadableTokenChecks(scope),
+				...teamAuthWarnings(scope),
+				...invitesWithoutLimits(scope),
+				...scopesWithoutRole(scope),
+				...rolesNotRead(scope),
+				...unknownHandledOf(scope),
 			);
 		}
 	} catch {
@@ -400,7 +454,7 @@ export function warningsOf(
 				warnings.push({
 					path: ["commands", command, "useCases", operation],
 					code: "read_then_write_without_transaction",
-					message: `"${name}" checks a value it read (ensure ${found.ensure}) and then writes (${found.write}), and the command "${command}" does not set "transaction": true, so two concurrent calls can both pass the check. Set "transaction": true on "${command}": in memory and on a synchronous SQLite driver its calls then run one at a time. On Postgres and MySQL a limit needs a unique key, or a use case written in code. An output that lists commands serves only those: if you write "${command}" for this, put every other use case it serves in a command it lists too.`,
+					message: `"${name}" checks a value it read (ensure ${found.ensure}) and then writes (${found.write}), and the command "${command}" does not set "transaction": true, so two concurrent calls can both pass the check. Set "transaction": true on "${command}": in memory and on a synchronous SQLite driver its calls then run one at a time. On Postgres also hold the row the check depends on (the parent of what is counted) with "lock": true on its find, by findBy<Key>; without it, a limit needs a unique key. An output that lists commands serves only those: if you write "${command}" for this, put every other use case it serves in a command it lists too.`,
 				});
 			}
 		}
