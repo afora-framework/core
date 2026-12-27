@@ -89,15 +89,16 @@ function validate(options: HonoOptions): string | undefined {
 
 /** The response of a result of the route table, as is. */
 function send(result: HttpResult): Response {
+	const body = result.stream ?? result.body;
 	if (result.cookies.length === 0) {
-		return new Response(result.body, {
+		return new Response(body, {
 			status: result.status,
 			headers: result.headers as Record<string, string>,
 		});
 	}
 	const headers = new Headers(result.headers as Record<string, string>);
 	for (const cookie of result.cookies) headers.append("set-cookie", cookie);
-	return new Response(result.body, { status: result.status, headers });
+	return new Response(body, { status: result.status, headers });
 }
 
 /** A Hono request, as the route table reads it. A class, so a request costs one object and no closures. */
@@ -108,6 +109,12 @@ class HonoRequest implements HttpRequest {
 	}
 	query() {
 		return this.native.req.query();
+	}
+	queryAll(name: string) {
+		return this.native.req.queries(name) ?? [];
+	}
+	get method() {
+		return this.native.req.method;
 	}
 	header(name: string) {
 		return this.native.req.header(name);
@@ -186,6 +193,7 @@ export const hono = sinkOf<Hono, HonoOptions, HonoHooks>({
 		const table = compileRoutes(operations, options, context, {
 			source: "hono",
 			bytes: true,
+			streams: true,
 			bindings: bindingsOf,
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
 			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
@@ -226,6 +234,11 @@ export const hono = sinkOf<Hono, HonoOptions, HonoHooks>({
 		for (const served of [table.docs, table.contracts]) {
 			if (served)
 				app.get(served.path, (c) => send(served.handle(requestOf(c))));
+		}
+
+		// The streams of the stages before this one, such as `sse`.
+		for (const stream of table.streams ?? []) {
+			app.get(stream.path, (c) => stream.handle(requestOf(c)).then(send));
 		}
 
 		return app;

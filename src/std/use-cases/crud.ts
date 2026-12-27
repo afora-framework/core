@@ -35,6 +35,7 @@ import { listFiltersOf, matchedOf } from "./list-filter";
 import { listSearchOf } from "./list-search";
 import {
 	asOf,
+	assertReadable,
 	capitalize,
 	checkOptions,
 	contextOf,
@@ -528,6 +529,7 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 			"maxLimit",
 		]);
 		const owner = ownerOf(target, options);
+		if (owner) assertReadable(target, owner.plan.key, "owner.key");
 		const filters = keysOf(target, options, "where");
 		const filtered = new Set<string>();
 		for (const plan of filters) {
@@ -596,7 +598,8 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 			target.unavailable("the option orderBy must be a list of orders");
 		}
 		for (const order of orderBy as readonly { readonly key?: unknown }[]) {
-			target.field(String(order?.key));
+			const { key } = target.field(String(order?.key));
+			assertReadable(target, key, "orderBy");
 		}
 		const index = indexOf(target, owner, filters, orderBy);
 		return {
@@ -902,6 +905,7 @@ export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 						: 'for a repository with a scope, it needs the action "exists", to read the deleted entity and its tenant',
 				);
 			}
+			if (owner) assertReadable(target, owner.plan.key, "owner.key");
 			checks.push(
 				{
 					find: "repository.exists",

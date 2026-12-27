@@ -1,4 +1,5 @@
 import { recordPlugin } from "./catalog";
+import { maskedKeysOf } from "./encrypted";
 import { flagOf } from "./graph";
 import { parseFields } from "./model";
 import type { Decl, Scope } from "./scope";
@@ -48,7 +49,7 @@ function isSensitiveKey(decl: Decl, key: string, scope: Scope): boolean {
 	const listed = (value: unknown): readonly unknown[] =>
 		Array.isArray(value) ? value : [];
 	return (
-		listed(decl.spec.sensitive).includes(key) ||
+		maskedKeysOf(decl.spec).includes(key) ||
 		(field !== undefined && flagOf(field, "sensitive", scope)) ||
 		listed(decl.spec.plugins).some(
 			(name) =>

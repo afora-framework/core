@@ -78,6 +78,9 @@ export {
 	type JobReference,
 	jobOf,
 } from "./core/delivery/job";
+// promote when: with `sse` of `@afora/ws`, what a stage with a stream reads
+// the outbox with.
+export type { StoredEvent, StoredEvents } from "./core/delivery/replay";
 // promote when: with `outboxEvents`, what `info.deliveries` takes and gives.
 export type {
 	DeliveryDraft,
@@ -85,6 +88,25 @@ export type {
 	DeliveryReceipt,
 	DeliveryWriter,
 } from "./core/delivery/types/delivery.interface";
+// promote when: an application has rotated its keys on `aesGcmCipher`, and a
+// cipher over a key service was written, without a change to `Cipher`.
+export { aesGcmCipher } from "./core/encryption/cipher";
+// promote when: with `aesGcmCipher`, what the `encrypted` of an entity, and a
+// value it lists, fail with.
+export {
+	CipherFailed,
+	EncryptedValueUnreadable,
+	EncryptionKeyRequired,
+	InvalidEncryptedKey,
+	InvalidEncryptionKeys,
+	ValueNotEncrypted,
+} from "./core/encryption/exceptions";
+// promote when: with `aesGcmCipher`, what it takes and the cipher it gives.
+export type {
+	AesGcmCipherOptions,
+	Cipher,
+	CipherUse,
+} from "./core/encryption/types/cipher.interface";
 // promote when: it gives `{ kind: "opaque" }` for a handler written by hand,
 // as `stageDescriptionOf` and `providerDescriptionOf` do, and a package or a
 // reader of `describe()` outside the core needs it.
@@ -186,12 +208,27 @@ export type {
 	LimitCount,
 	LimitCounter,
 } from "./core/limits/types/counter.interface";
+// promote when: `sse` of `@afora/ws` and the use cases that answer in parts
+// (#675) have written streams with it for one minor release without a change.
+export {
+	EVENT_STREAM_MEDIA_TYPE,
+	type EventStreamFrame,
+	eventStreamComment,
+	eventStreamFrame,
+} from "./core/output/event-stream";
 // promote when: with `idempotencyKeysOf`, what a call with a key is refused with.
 export {
 	IdempotencyKeyInUse,
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
 } from "./core/output/exceptions";
+// promote when: with `sse` of `@afora/ws`, what the `stream` of a stage takes
+// and gives.
+export type {
+	StageStream,
+	StreamCaller,
+	StreamRequest,
+} from "./core/output/types/stream.interface";
 // promote when: with `formulaCatalogOf`: only the declarations (`.d.ts`) of a
 // package that exports a catalog or a record name them.
 export type { AbstractProperty } from "./core/property/abstract-property";

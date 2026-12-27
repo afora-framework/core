@@ -20,6 +20,7 @@ import {
 import type { AnyCommand } from "../command/types/command.interface";
 import { isCurrentDeliveryDeclaration } from "../delivery/current";
 import { ApplicationJobsKey, isJobReference } from "../delivery/job";
+import { storedEventsOf } from "../delivery/replay";
 import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import {
 	EntityIdStrategy,
@@ -103,6 +104,7 @@ import { type PropertyLineage, propertyLineageOf } from "../property/lineage";
 import { derivedKeysOf } from "../record/derived-keys";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
 import { pluginsOf } from "../record/plugin";
+import { checkCiphers } from "../repository/encrypted";
 import {
 	RepositoryDeleteRestricted,
 	RepositoryLimitExceeded,
@@ -1521,6 +1523,7 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 					EntitySettings
 				]
 			: undefined;
+	const encryption = settings?.encryption;
 	const expires = settings?.expires;
 	const upgrade = Object.keys(settings?.upgrade ?? {})
 		.map(Number)
@@ -1565,6 +1568,13 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 			unique: own(Record.options.unique, "unique"),
 			change: own(Record.options.change),
 		},
+		// Those of its plugins too, which do not say that they are.
+		...(encryption === undefined
+			? {}
+			: { encrypted: [...encryption.keys].sort() }),
+		...(encryption === undefined || encryption.acceptPlain.size === 0
+			? {}
+			: { acceptPlain: [...encryption.acceptPlain].sort() }),
 		plugins,
 		...deriveDescriptionOf(Record),
 		...(Object.keys(events).length > 0 ? { events } : {}),
@@ -3009,7 +3019,18 @@ export function applicationOf<
 		// A sink that names a repository (auth.check, auth.apiKey, auth.team) reads the one this
 		// application registers under that name, bound as its use cases are.
 		const served = readsRepositories(declared)
-			? servedOutputOf(rebuilt as AnyOutput, shownRepositories)
+			? servedOutputOf(rebuilt as AnyOutput, {
+					repositories: Object.freeze({ ...shownRepositories }),
+					publishers,
+					...(delivery === undefined
+						? {}
+						: {
+								storedEvents: storedEventsOf(
+									boundByState.get(delivery.state) as DeliveryRepository,
+									delivery.retentionMs,
+								),
+							}),
+				})
 			: rebuilt;
 		boundOutputOf.set(entry.value, served);
 		outputs[entry.name] = served;
@@ -3111,6 +3132,7 @@ export function applicationOf<
 				cause,
 			});
 		}
+		await checkCiphers(Object.values(repositories));
 		// The log first, so that whoever makes the provider can log.
 		if (isLogFactory(declaredLog)) {
 			log?.set(checkLogSettings(await declaredLog.create(context)));

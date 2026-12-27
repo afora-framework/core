@@ -125,6 +125,12 @@ class ElysiaHttpRequest implements HttpRequest {
 		}
 		return query;
 	}
+	queryAll(name: string) {
+		return new URL(this.native.request.url).searchParams.getAll(name);
+	}
+	get method() {
+		return this.native.request.method;
+	}
 	header(name: string) {
 		return this.native.request.headers.get(name) ?? undefined;
 	}
@@ -154,17 +160,28 @@ class ElysiaHttpRequest implements HttpRequest {
 
 const requestOf = (call: Call): HttpRequest => new ElysiaHttpRequest(call);
 
+/** `result` of a stream, whose client may have left while it was made: nothing would end it. */
+async function sendStream(
+	result: HttpResult,
+	{ signal }: Request,
+): Promise<Response> {
+	if (!signal.aborted) return send(result);
+	await result.stream?.cancel();
+	return new Response(null, { status: 204 });
+}
+
 /** The response of a result of the route table, as is. */
 function send(result: HttpResult): Response {
+	const body = result.stream ?? result.body;
 	if (result.cookies.length === 0) {
-		return new Response(result.body, {
+		return new Response(body, {
 			status: result.status,
 			headers: result.headers as Record<string, string>,
 		});
 	}
 	const headers = new Headers(result.headers as Record<string, string>);
 	for (const cookie of result.cookies) headers.append("set-cookie", cookie);
-	return new Response(result.body, { status: result.status, headers });
+	return new Response(body, { status: result.status, headers });
 }
 
 /** `/entries/{slug}` -> `/entries/:slug`. */
@@ -195,6 +212,7 @@ export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({
 		const table = compileRoutes(operations, options, context, {
 			source: "elysia",
 			bytes: true,
+			streams: true,
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
 			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
 		});
@@ -226,6 +244,14 @@ export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({
 			if (!served) continue;
 			app = app.route("GET", served.path, TEXT_BODY, (call) =>
 				send(served.handle(requestOf(call))),
+			);
+		}
+		// The streams of the stages before this one, such as `sse`.
+		for (const stream of table.streams ?? []) {
+			app = app.route("GET", stream.path, TEXT_BODY, (call) =>
+				stream
+					.handle(requestOf(call))
+					.then((result) => sendStream(result, call.request)),
 			);
 		}
 		return app as unknown as AnyElysia;

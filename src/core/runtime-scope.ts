@@ -1,4 +1,5 @@
 import type { Clock } from "./clock";
+import type { Cipher } from "./encryption/types/cipher.interface";
 import type { LimitCounter } from "./limits/types/counter.interface";
 
 /** Hashes and checks passwords. `verifySync` is optional. */
@@ -29,6 +30,14 @@ export interface RuntimeServices {
 	 * @experimental
 	 */
 	counter?: LimitCounter;
+	/**
+	 * Encrypts the `encrypted` keys of the entities; by default AES-256-GCM with
+	 * the keys of the variable `AFORA_ENCRYPTION_KEYS`. `aesGcmCipher` makes one
+	 * from other keys.
+	 *
+	 * @experimental
+	 */
+	cipher?: Cipher;
 }
 
 /** Key of the runtime of an application that holds its own counter in memory, for when nothing gives one. @internal */
@@ -61,6 +70,7 @@ export interface RuntimeFrame {
 	readonly random: RandomSource | undefined;
 	readonly clock: Clock | undefined;
 	readonly counter: LimitCounter | undefined;
+	readonly cipher: Cipher | undefined;
 }
 
 /**
@@ -148,6 +158,7 @@ function frameOf(
 		random: scoped?.random ?? application?.random,
 		clock: scoped?.clock ?? application?.clock,
 		counter: scoped?.counter ?? application?.counter,
+		cipher: scoped?.cipher ?? application?.cipher,
 	};
 }
 
@@ -157,11 +168,12 @@ const SERVICES: Readonly<Record<keyof RuntimeServices, string>> = {
 	random: "function",
 	clock: "function",
 	counter: "object",
+	cipher: "object",
 };
 
 /**
  * Why `services` is not a set of runtime services, or `undefined` when it
- * is: an object whose keys are among `hasher`, `idGenerator`, `random`, `clock` and `counter`.
+ * is: an object whose keys are among `hasher`, `idGenerator`, `random`, `clock`, `counter` and `cipher`.
  * @internal
  */
 export function runtimeServicesProblem(services: unknown): string | undefined {
@@ -171,7 +183,7 @@ export function runtimeServicesProblem(services: unknown): string | undefined {
 	for (const key of Reflect.ownKeys(services)) {
 		const value = (services as Record<PropertyKey, unknown>)[key];
 		if (typeof key !== "string" || !Object.hasOwn(SERVICES, key)) {
-			return `Unknown runtime service "${String(key)}"; expected hasher, idGenerator, random, clock or counter.`;
+			return `Unknown runtime service "${String(key)}"; expected hasher, idGenerator, random, clock, counter or cipher.`;
 		}
 		if (value === undefined) continue;
 		if (key === "hasher") {
@@ -195,6 +207,17 @@ export function runtimeServicesProblem(services: unknown): string | undefined {
 			) {
 				return "Expected counter to be an object with add, undo and reset.";
 			}
+		} else if (key === "cipher") {
+			const cipher = value as Partial<Cipher> | null;
+			if (
+				typeof cipher !== "object" ||
+				cipher === null ||
+				typeof cipher.currentKeyId !== "function" ||
+				typeof cipher.encrypt !== "function" ||
+				typeof cipher.decrypt !== "function"
+			) {
+				return "Expected cipher to be an object with currentKeyId, encrypt and decrypt.";
+			}
 		} else if (typeof value !== SERVICES[key as keyof RuntimeServices]) {
 			return `Expected ${key} to be a function.`;
 		}
@@ -211,6 +234,7 @@ function given(services: RuntimeServices): RuntimeServices {
 	if (services.random !== undefined) kept.random = services.random;
 	if (services.clock !== undefined) kept.clock = services.clock;
 	if (services.counter !== undefined) kept.counter = services.counter;
+	if (services.cipher !== undefined) kept.cipher = services.cipher;
 	return Object.freeze(kept);
 }
 
@@ -226,7 +250,7 @@ function given(services: RuntimeServices): RuntimeServices {
  * `nodejs_compat`), the services follow `fn` across awaits; elsewhere they
  * cover only its synchronous part, up to its first `await`.
  *
- * @throws {TypeError} when `services` holds something other than a hasher, an id generator, a random source, a clock or a counter.
+ * @throws {TypeError} when `services` holds something other than a hasher, an id generator, a random source, a clock, a counter or a cipher.
  *
  * @example
  * ```ts

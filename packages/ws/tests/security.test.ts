@@ -11,6 +11,54 @@ import { fakeSocket, realtime } from "./fixture";
 
 type Problem = { title: string; status: number; type: string };
 
+/** A turn of the event loop, after every pending microtask. */
+const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("a subscribe and an unsubscribe that come together (#674)", () => {
+	const frames = [
+		JSON.stringify({ id: 1, subscribe: "posts/1" }),
+		JSON.stringify({ id: 2, unsubscribe: "posts/1" }),
+	] as const;
+
+	test("without authorize, a session subscribes before message returns (#674)", async () => {
+		const { endpoint, hub } = realtime();
+		const session = endpoint.session(fakeSocket(), { hub });
+		void session.message(frames[0]);
+		expect(hub.size("posts/1")).toBe(1);
+		void session.message(frames[1]);
+		expect(hub.size("posts/1")).toBe(0);
+		await turn();
+		expect(hub.size("posts/1")).toBe(0);
+		expect(session.topics).toEqual([]);
+	});
+
+	test("an unsubscribe cancels a subscribe authorize has not answered (#674)", async () => {
+		const { endpoint, hub } = realtime();
+		const socket = fakeSocket();
+		const session = endpoint.session(socket, {
+			hub,
+			authorize: async () => {
+				await turn();
+				return true;
+			},
+		});
+		await Promise.all(frames.map((frame) => session.message(frame)));
+		expect(hub.size("posts/1")).toBe(0);
+		expect(session.topics).toEqual([]);
+		// The replies come in the order of the requests, the last one the state.
+		expect(socket.sent).toEqual([
+			{ id: 1, subscribed: "posts/1" },
+			{ id: 2, unsubscribed: "posts/1" },
+		]);
+		// One asked for again after the unsubscribe holds.
+		await Promise.all(
+			[...frames, frames[0]].map((frame) => session.message(frame)),
+		);
+		expect(session.topics).toEqual(["posts/1"]);
+		expect(hub.size("posts/1")).toBe(1);
+	});
+});
+
 describe("SEC-30: a session holds a bounded number of topics", () => {
 	const LIMIT = 1000;
 	const topic = (index: number) => `posts/${index}`;

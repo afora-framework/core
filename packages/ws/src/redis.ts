@@ -358,7 +358,11 @@ export function redisHub(options: RedisHubOptions): RedisHub {
 			remember(deliveries, id, MAX_DELIVERIES);
 		}
 		try {
-			local.publish(topic, event as PublishedEvent);
+			local.publish(
+				topic,
+				event as PublishedEvent,
+				id === undefined ? undefined : { id, attempt: 1 },
+			);
 		} catch {
 			// Nested past what this runtime writes as JSON: no socket could be sent it.
 		}
@@ -416,7 +420,7 @@ export function redisHub(options: RedisHubOptions): RedisHub {
 		if (id === undefined) local.publish(topic, event);
 		else if (!deliveries.has(id)) {
 			remember(deliveries, id, MAX_DELIVERIES);
-			local.publish(topic, event);
+			local.publish(topic, event, { id, attempt: 1 });
 		}
 		if (closed) return;
 		try {

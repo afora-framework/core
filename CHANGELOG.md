@@ -11,6 +11,13 @@
 
 - **Full-text search is one declaration.** `{ "use": "searchable", "keys": ["title", "body"], "language": "portuguese" }` gives an entity `GET /posts/search?q=`: what holds every word of the text, whatever the case and accents, the best answers first, with `excerpts` on request as plain text with positions. Every write keeps the index in its own transaction. Postgres, SQLite and the memory serve it; `@afora/dynamodb` is refused when the repository is declared. A sensitive key is refused. Over stored rows, run `app.migrate({ mode: "apply" })` first. Experimental. See [`searchable`](docs/formulas.md#searchable) (#662).
 
+### Encrypted keys
+
+- **Encrypted keys,** experimental: `encrypted: ["document"]` of `entityOf`, and of an entity in `afora.json`, stores those values encrypted, whatever the provider, and gives them back to your code. They are `sensitive` too, and refused where the store would have to read them: unique, indexes, `where`, `orderBy`, `text`, `aggregate`, `increment`. Each value is bound to its entity and key. `acceptPlain` moves a table that has them in clear, and `app.migrate` encrypts the rows again after a new key. See [Encrypted keys](docs/entities.md#encrypted-keys) (#197).
+- **`cipher` in `configure`, in `withRuntime` and in the `runtime` of an application,** experimental: AES-256-GCM of Web Crypto by default, with the keys of `AFORA_ENCRYPTION_KEYS`; `aesGcmCipher` of `@afora/core/experimental` takes them from anywhere else. `app.start()` fails when an entity has encrypted keys and there is no key (#197).
+- The secrets of a second factor are stored encrypted when the entity of the factors has `encrypted: ["secret", "pending"]` (#197).
+- `providerContract` has the cases of encrypted keys; `encryption: false` leaves them out (#197).
+
 ### Repositories
 
 - `repositoryOf` takes the action `search` and an index `{ where: [], search: [keys], language? }`: `search(text, { where, limit, offset, excerpts })` keeps the tenant, soft deletion, expiry and conditions of a listing. Nothing in the text is an operator. A `find` step and the standard use case `search` read it. Experimental. See [Full-text search](docs/repositories.md#full-text-search) (#662).
@@ -20,6 +27,8 @@
 
 - **`redisHub({ client })`, from `@afora/ws/redis`, reaches the sockets of every process** (experimental). It is a `WsHub` over the publish and subscribe of Redis, with the client you already use and no Redis library as a dependency. While Redis is away, sockets keep their topics and events reach those of their own process; when it returns, no subscription is lost. See [More than one process](docs/real-time.md#6-more-than-one-process) (#673).
 - **`hubContract`, from `@afora/ws/testing`, checks a `WsHub` of your own** (experimental). The README of `@afora/ws` has a hub over Bun's `server.publish` and one for a Durable Object, both checked with it (#673).
+- **`sse`, from `@afora/ws`, adds a stream of server-sent events to an output** (experimental): `GET /events?topic=tasks/42` on Hono, Fastify, Express and Elysia, fed by the same hub as the sockets and behind the same access. It ends with the credentials of its caller, and with an outbox a client that reconnects gets what it missed ([Real time](docs/real-time.md#7-without-a-websocket-server-sent-events)) (#674).
+- **A transform can add a stream to the sink that serves HTTP** (experimental): the `stream` of `transformOf`, and `eventStreamFrame` to write one, from `@afora/core/experimental` (#674).
 
 ### Formulas
 

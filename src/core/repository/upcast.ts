@@ -13,6 +13,7 @@ import type {
 	EntityUpgrades,
 } from "../entity/types/entity.interface";
 import { isProperty } from "../property/is-property";
+import { assertMovable, throughStep } from "./carried";
 import {
 	InvalidRepositoryData,
 	InvalidStoredSchemaVersion,
@@ -297,7 +298,7 @@ export function upcast(
 		step: (row: Readonly<Plain>) => unknown,
 		what: () => string,
 	): void => {
-		const next = step(Object.freeze(value));
+		const next = throughStep(step as (data: Plain) => unknown, value);
 		if (!isPlain(next)) {
 			throw new InvalidStoredSchemaVersion({
 				source,
@@ -325,6 +326,7 @@ export function upcast(
 		}
 		if (report && !sameStored(before, value, true)) report.reshaped = true;
 	}
+	assertMovable(value);
 	return applySteps(plan.fields, value, drop, "", report);
 }
 

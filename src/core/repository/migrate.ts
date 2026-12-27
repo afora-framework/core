@@ -10,6 +10,7 @@ import { safeParseStored } from "../parse/stored";
 import type { Issue } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
 import { hasPlugin } from "../record/plugin";
+import { isStaleRow, migratingProviderOf, unreadableRow } from "./encrypted";
 import {
 	InvalidRepositoryData,
 	InvalidRepositoryDeclaration,
@@ -230,6 +231,10 @@ async function upcastPage(
 	rows: readonly RepositoryData[],
 ): Promise<readonly Upcasted[]> {
 	const brought: Upcasted[] = rows.map((row) => {
+		const unreadable = unreadableRow(row);
+		if (unreadable !== undefined) {
+			return { row, invalid: issuesOf(state.name, unreadable) };
+		}
 		const report: UpcastReport = {
 			from: 1,
 			renamed: [],
@@ -401,7 +406,7 @@ function rewriteOf(
 /** What a row needs: to be written, only to lose keys in a `destructive` run, or nothing. */
 function stateOf(
 	plan: UpcastPlan,
-	{ report }: Brought,
+	{ row, report }: Brought,
 	destructive: boolean,
 ): "upgraded" | "removalPending" | "upToDate" {
 	const removal = report.removed.length > 0;
@@ -410,6 +415,7 @@ function stateOf(
 		report.renamed.length > 0 ||
 		report.filled.length > 0 ||
 		report.reshaped === true ||
+		isStaleRow(row) ||
 		(removal && destructive)
 	)
 		return "upgraded";
@@ -448,7 +454,7 @@ export async function migrateRepository(
 ): Promise<EntityMigrationReport> {
 	const { mode, destructive, pageSize } = options;
 	const apply = mode === "apply";
-	const { provider } = state;
+	const provider = migratingProviderOf(state);
 	const context = contextOf(state);
 	const plan = fullUpcastPlanOf(state.entity);
 	// Rewrites of an entity with optimistic concurrency expect the version read.

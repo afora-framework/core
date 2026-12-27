@@ -7,8 +7,10 @@ import {
 	useCaseIdsOf,
 } from "@afora/codegen";
 import { deriveViewOf } from "./derive-view";
+import { encryptedViewOf } from "./encrypted-view";
 import { payloadsViewOf } from "./payloads-view";
 import { sequencesViewOf } from "./sequence-view";
+import { type StreamView, streamsViewOf } from "./streams-view";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
@@ -139,6 +141,9 @@ export interface ProjectView {
 		readonly fields: readonly string[];
 		/** The numbers `create` assigns, by key, with the key each is counted by (`null` for none). */
 		readonly sequences?: Readonly<Record<string, string | null>>;
+		/** The keys stored encrypted, which are masked too, and those that may still be stored in clear. */
+		readonly encrypted?: readonly string[];
+		readonly acceptPlain?: readonly string[];
 		/** The keys filled when a new entity leaves them out, with the key each is copied from (`null` for a function). */
 		readonly derive?: Readonly<Record<string, string | null>>;
 		/** The events that carry a payload in place of the entity: its blueprint by name, or its keys. */
@@ -196,6 +201,7 @@ export interface ProjectView {
 		readonly docs?: string;
 		/** `auth.jwt`, `auth.apiKey` or both, when the sink options hold them; hooks are code, which this view cannot see into. */
 		readonly authentication: string;
+		readonly streams?: readonly StreamView[];
 		/** The sink was given hooks in code (an authenticator, middlewares): read from an application only. */
 		readonly hooks?: true;
 		readonly routes: readonly RouteView[];
@@ -528,6 +534,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 					? "not in the sink options; the sink is given hooks in code, which may hold an authenticator"
 					: "not in the sink options (an authenticator hook is code)",
 			...(sink?.hooks ? { hooks: true as const } : {}),
+			...streamsViewOf(output.stages),
 			routes: http ? routes : routes.map((route) => ({ ...route })),
 		};
 	});
@@ -548,6 +555,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 			name,
 			fields: Object.keys(isObject(entity.fields) ? entity.fields : {}),
 			...sequencesViewOf(entity.fields),
+			...encryptedViewOf(entity),
 			...deriveViewOf(entity.derive),
 			...payloadsViewOf(entity.events),
 			plugins: (Array.isArray(entity.plugins) ? entity.plugins : []).map(
@@ -954,6 +962,8 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			formulas: value.formulas,
 			id: describedStrategyOf(value),
 			versioned: value.versioned,
+			encrypted: value.encrypted,
+			acceptPlain: value.acceptPlain,
 			derive: value.derive,
 			events: value.events,
 		};

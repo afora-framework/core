@@ -51,6 +51,7 @@ import {
 	RESERVED_ENTITY_KEYS,
 	SCHEMA_VERSION_KEY,
 } from "./abstract-entity";
+import { encryptionOf, sensitiveWithEncrypted } from "./encrypted";
 import {
 	type AnyEntityClass,
 	EntityClassBrand,
@@ -194,6 +195,9 @@ export function entityBuilderOf<
 				]),
 				{
 					...withoutStorage(options),
+					...(options.encrypted === undefined
+						? {}
+						: { sensitive: sensitiveWithEncrypted(options) as never }),
 					unique: ["id", ...(options.unique ?? [])],
 					...(formulas.length === 0
 						? {}
@@ -224,7 +228,7 @@ export function entityBuilderOf<
 		);
 		// A value of the blueprint the entity is declared from, outside the
 		// entity, is masked the same way.
-		markSensitiveKeys(blueprint, options.sensitive ?? []);
+		markSensitiveKeys(blueprint, sensitiveWithEncrypted(options));
 		Object.defineProperty(DeclaredEntity, IdentifiedRecord, { value: true });
 		Object.defineProperty(DeclaredEntity, EntityClock, { value: ownClock });
 		Object.defineProperty(DeclaredEntity, EntityClassBrand, { value: true });
@@ -246,6 +250,12 @@ export function entityBuilderOf<
 			).options.unique,
 		});
 
+		const encryption = encryptionOf(DeclaredEntity, options, [
+			...ENTITY_IDENTITY_KEYS,
+			...added,
+			...Object.keys(sequences ?? {}),
+			...Object.values(sequences ?? {}).flatMap(({ per }) => per ?? []),
+		]);
 		Object.defineProperty(DeclaredEntity, EntityLifetime, { value: lifetime });
 		Object.defineProperty(DeclaredEntity, EntityComplete, { value: complete });
 		Object.defineProperty(DeclaredEntity, EntitySettings, {
@@ -257,6 +267,7 @@ export function entityBuilderOf<
 				upgrade: Object.freeze({ ...options.upgrade }),
 				previousNames: Object.freeze([...(options.previousNames ?? [])]),
 				...storedByFormulas(formulas),
+				...(encryption === undefined ? {} : { encryption }),
 			}),
 		});
 
@@ -439,6 +450,8 @@ function withoutStorage(
 		schemaVersion: _schemaVersion,
 		upgrade: _upgrade,
 		previousNames: _previousNames,
+		encrypted: _encrypted,
+		acceptPlain: _acceptPlain,
 		...rest
 	} = options;
 	return rest;

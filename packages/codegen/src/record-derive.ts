@@ -1,4 +1,5 @@
 import { identityKeysOf, recordPlugin } from "./catalog";
+import { maskedKeysOf } from "./encrypted";
 import { cyclesOf, fieldsOfDecl, flagOf, typesIn } from "./graph";
 import { sensitivePathIn } from "./jobs";
 import type { Field } from "./model";
@@ -106,7 +107,7 @@ export function checkRecordDerive(
 		...(decl.kind === "entity" ? identityKeysOf(decl.spec) : []),
 		...own.filter((key) => fields[key]?.kind === "sequence"),
 	];
-	const declared = stringsIn(decl.spec.sensitive);
+	const declared = maskedKeysOf(decl.spec);
 	const roots = new Map<string, string>();
 	for (const [key, source] of Object.entries(derive)) {
 		const unknown = (name: string): void =>
