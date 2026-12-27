@@ -20,6 +20,7 @@ import {
 } from "../../core/use-case/exceptions";
 import { onceMade, useCasePluginOf } from "../../core/use-case/plugin";
 import { isPlain } from "../../core/use-case/steps/references";
+import { useCaseTargetOf } from "../../core/use-case/target";
 import type {
 	UseCaseCompilation,
 	UseCaseTargetInfo,
@@ -106,6 +107,23 @@ interface Accounts {
 	create(entity: object): Promise<Account>;
 	delete(id: unknown): Promise<unknown>;
 }
+
+/** Tells the log, by its id alone, of a row that a use case stored and could not delete again. */
+const notTakenBack =
+	(
+		what: "account" | "identity",
+		{ dependencies }: RunOptions,
+		useCase: string,
+		entity: string,
+		id: unknown,
+	) =>
+	(failure: unknown): void =>
+		(dependencies.logger as ILogger).warn(`${what}-not-taken-back`, {
+			useCase,
+			entity,
+			id,
+			error: (failure as Error)?.name ?? "Error",
+		});
 
 const accountsIn = ({ dependencies }: RunOptions) =>
 	dependencies.repository as Accounts;
@@ -514,14 +532,11 @@ export const oauthCallback = useCasePluginOf<
 			} catch (error) {
 				// An account nobody could sign in to. In a transaction that this
 				// ended the store refuses it, and takes it back by itself.
-				await repository.delete(item.id).catch((failure: unknown) =>
-					(run.dependencies.logger as ILogger).warn("account-not-taken-back", {
-						useCase: name,
-						entity: target.entityName,
-						id: item.id,
-						error: (failure as Error)?.name ?? "Error",
-					}),
-				);
+				await repository
+					.delete(item.id)
+					.catch(
+						notTakenBack("account", run, name, target.entityName, item.id),
+					);
 				if (isTaken(error)) return { taken: "identity" };
 				throw error;
 			}
@@ -730,9 +745,11 @@ export const oauthLink = useCasePluginOf<"oauthLink", OAuthLinkMaker>(
 				"owner",
 			]);
 			const meta = metaOf(target, options, "OauthLink");
-			const { finish } = flowOf(target, options, "link", meta.name as string);
+			const name = meta.name as string;
+			const { finish } = flowOf(target, options, "link", name);
 			const identities = identitiesOf(target, options, LINK_ACTIONS);
-			closedByReset(target, "signs", identities, meta.name as string);
+			const rowsName = useCaseTargetOf(identities).entityName;
+			closedByReset(target, "signs", identities, name);
 			const verifiable = hasPlugin(target.entity, "verifiable");
 			const owner = callerOf(target, options);
 			const notFound = errorOf(
@@ -778,6 +795,12 @@ export const oauthLink = useCasePluginOf<"oauthLink", OAuthLinkMaker>(
 				};
 				const before = await held();
 				if (before) return before;
+				/** Whether the account still has the password and the email it asked with. */
+				const same = async () => {
+					const now = liveOf(await accountsIn(run).findById(account.id));
+					return now !== undefined && (await sealOf(now)) === seal;
+				};
+				if (!(await same())) return undefined;
 				const { issuer, subject } = done.profile;
 				let row: Row;
 				try {
@@ -793,9 +816,10 @@ export const oauthLink = useCasePluginOf<"oauthLink", OAuthLinkMaker>(
 				}
 				// A password that was reset meanwhile removed those stored before
 				// this one.
-				const now = liveOf(await accountsIn(run).findById(account.id));
-				if (now && (await sealOf(now)) === seal) return "linked";
-				await endSession(identitiesIn(run), row.id);
+				if (await same()) return "linked";
+				await endSession(identitiesIn(run), row.id).catch(
+					notTakenBack("identity", run, name, rowsName, row.id),
+				);
 				return undefined;
 			};
 			return {
@@ -808,7 +832,11 @@ export const oauthLink = useCasePluginOf<"oauthLink", OAuthLinkMaker>(
 					done: BooleanProperty,
 					[FLOW]: StringProperty,
 				})),
-				dependencies: { repository: target.repository, identities },
+				dependencies: {
+					repository: target.repository,
+					identities,
+					logger: Logger,
+				},
 				errors: distinct(
 					notFound,
 					invalid,

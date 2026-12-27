@@ -11,6 +11,7 @@ import { onceMade } from "../../core/use-case/plugin";
 import { useCaseTargetOf } from "../../core/use-case/target";
 import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interface";
 import { idKeyOf } from "../properties/identity";
+import { Identity } from "../record-plugins";
 import type { RunOptions } from "./auth";
 import type { Row } from "./sent-link";
 import { endSession, sessionsWhere } from "./session-store";
@@ -46,7 +47,7 @@ export function identitiesOf(
 ): AnyRepository {
 	const given = options.identities;
 	const info = isRepository(given) ? inspectRepository(given) : undefined;
-	if (!info || !hasPlugin(info.entity, "identity")) {
+	if (!info || !hasPlugin(info.entity, Identity)) {
 		return target.unavailable(
 			"the option identities must be a repository of an entity with the identity plugin (plugins: (ctx) => [ctx.identity])",
 		);
@@ -103,14 +104,14 @@ export const endedIdentitiesOf = (
 
 /** The name of a use case, and the entity of the identities it was given. */
 type RowsOf = readonly [by: string, rows: object | undefined];
-/** By entity, what signs in to it with a provider or links one, and its password resets. */
+/** By entity, what signs in to it with a provider or links one, and what sets a new password and removes them. */
 const doors = new WeakMap<object, RowsOf[]>();
 const resets = new WeakMap<object, RowsOf[]>();
 
 /**
  * Records the identities `by` was given, once it is made, and throws
- * `UseCaseUnavailable` when a password reset does not remove those that sign
- * in to its entity, whichever is declared first: who linked a provider while
+ * `UseCaseUnavailable` when a password reset, or a `changePassword` that
+ * takes them, does not remove those that sign in to its entity, whichever is declared first: who linked a provider while
  * holding the account would keep it.
  */
 export function closedByReset(
@@ -127,7 +128,7 @@ export function closedByReset(
 	if (clash) {
 		const [door, reset] = side === "signs" ? [by, clash[0]] : [clash[0], by];
 		target.unavailable(
-			`${reset} does not take the option identities of ${door}: give both a repository of the same entity, or a provider that was linked before a reset would still sign in after it`,
+			`${reset} does not take the option identities of ${door}: give both a repository of the same entity, or a provider that was linked before the new password would still sign in after it`,
 		);
 	}
 	onceMade(target, () => {
@@ -154,7 +155,7 @@ export async function endIdentities(
 	}
 }
 
-/** The step that removes the identities of the account `id` refers to. */
-export const endIdentitySteps = (id: string): Step[] => [
-	{ run: "endIdentities", fn: endIdentities, args: [id] },
+/** The step, named `run`, that removes the identities of the account `id` refers to. */
+export const endIdentitySteps = (id: string, run: string): Step[] => [
+	{ run, fn: endIdentities, args: [id] },
 ];

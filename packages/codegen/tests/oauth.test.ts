@@ -440,6 +440,14 @@ describe("a sign-in with a provider in afora.json (#340)", () => {
 			.map(({ contents }) => contents)
 			.join("\n");
 		expect(code).toContain('"findMany"');
+		// Those of another entity: what signs in would outlive the new password.
+		reset.entities.Other = { fields: {}, plugins: ["identity"] };
+		reset.repositories.Others = { entity: "Other" };
+		reset.useCases.Change.options.identities = "Others";
+		expect(issuesOf(reset)).toEqual([
+			"invalid_generic_option@useCases.Change.options.identities",
+		]);
+		delete reset.repositories.Others;
 		reset.useCases.Change.options.identities = "Links";
 		expect(issuesOf(reset)).toEqual([
 			"invalid_generic_option@useCases.Change.options.identities",

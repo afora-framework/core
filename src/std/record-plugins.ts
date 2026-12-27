@@ -412,8 +412,8 @@ export class IdentityRecord extends recordOf(
 	},
 ) {}
 
-/** An account of an identity provider, for `identities`. */
-const Identity: IRecordPlugin<typeof IdentityRecord, "identity"> =
+/** An account of an identity provider, for `identities`. @internal */
+export const Identity: IRecordPlugin<typeof IdentityRecord, "identity"> =
 	keepPluginKeys(
 		recordPluginOf("identity", IdentityRecord, {
 			description:

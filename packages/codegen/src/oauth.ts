@@ -135,13 +135,13 @@ function providerProblem(given: unknown): string | undefined {
 	return undefined;
 }
 
-/** What tells a provider from another one, as the core has it. */
 /** The page of a provider: written in any way, it is the same one; that of a variable is its name. */
 const pageOf = ({ redirectUri }: Json): string =>
 	typeof redirectUri === "string"
 		? new URL(redirectUri).href
 		: JSON.stringify(redirectUri);
 
+/** What tells a provider from another one, as the core has it. */
 const providerName = (provider: Json): string =>
 	JSON.stringify([provider.issuer ?? provider.tokenUrl, provider.clientId]);
 
@@ -256,6 +256,7 @@ function checkRoute({ generic, route }: Json, invalid: Invalid): void {
 /**
  * Checks what sets a new password: a reset removes the providers that sign in
  * to the entity, or who linked one while holding the account would keep it.
+ * `changePassword` keeps them, or removes those same ones.
  */
 function checkEnded(
 	decl: Decl,
@@ -265,8 +266,16 @@ function checkEnded(
 ): void {
 	const { name, spec } = decl;
 	const { identities } = optionsOf(spec);
-	if (identities !== undefined) checkIdentities(decl, entity, scope, invalid);
-	if (spec.generic !== "passwordResetFinish") return;
+	if (identities === undefined) {
+		if (spec.generic === "changePassword") return;
+	} else {
+		let told = false;
+		checkIdentities(decl, entity, scope, (at, message) => {
+			told = true;
+			invalid(at, message);
+		});
+		if (told) return;
+	}
 	const rowsOf = (named: unknown): unknown =>
 		scope.decls.get(String(named))?.spec.entity;
 	for (const [other, accounts] of others(name, scope)) {
@@ -276,7 +285,7 @@ function checkEnded(
 		if (theirs === undefined || theirs === rowsOf(identities)) continue;
 		invalid(
 			"identities",
-			`"${other.name}" signs in to "${entity?.name}" with a provider, or links one, which would still sign in after the reset: "passwordResetFinish" needs its "identities", "${String(optionsOf(other.spec).identities)}".`,
+			`"${other.name}" signs in to "${entity?.name}" with a provider, or links one, which would still sign in after the new password: "${String(spec.generic)}" needs its "identities", "${String(optionsOf(other.spec).identities)}".`,
 		);
 		return;
 	}

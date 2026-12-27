@@ -14,6 +14,8 @@ import {
 	entityOf,
 	inMemoryProvider,
 	memoryTracer,
+	recordOf,
+	recordPluginOf,
 	repositoryOf,
 	StdUseCases,
 	UseCaseUnavailable,
@@ -1214,6 +1216,24 @@ describe("what is refused when it is declared (#340)", () => {
 			expect(() => back({ route })).toThrow(UseCaseUnavailable);
 		}
 		expect(() => back({ idempotent: true })).toThrow(UseCaseUnavailable);
+	});
+
+	test("a plugin of the application may be named identity too (#340)", () => {
+		class DocumentRecord extends recordOf(
+			blueprintOf((ctx) => ({ number: ctx.string })),
+		) {}
+		const own = recordPluginOf("identity", DocumentRecord);
+		class Person extends entityOf(
+			blueprintOf(() => ({})),
+			{ name: "Person", plugins: () => [own] },
+		) {}
+		const People = repositoryOf({
+			entity: Person,
+			provider: inMemoryProvider(),
+			actions: ["findById", "create", "delete"],
+		});
+		expect(() => ctx.create(People)).not.toThrow();
+		expect(() => back({ identities: People })).toThrow("identity plugin");
 	});
 
 	test("identities anyone could make, or that hide some (#340)", () => {

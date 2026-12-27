@@ -19,6 +19,7 @@ import type {
 	UseCaseDependency,
 } from "../../core/use-case/use-case";
 import { Integer } from "../properties/primitives";
+import { Identity } from "../record-plugins";
 
 /** A blueprint of the fields given, with no context of properties. */
 export const fields = blueprintBuilderOf();
@@ -97,7 +98,7 @@ function refuseTeamRows(
 			"its entity is an API key, and one that was deleted never works again: make another with apiKeyCreate",
 		);
 	}
-	if (hasPlugin(target.entity, "identity") && MAKES_IDENTITY.includes(verb)) {
+	if (hasPlugin(target.entity, Identity) && MAKES_IDENTITY.includes(verb)) {
 		target.unavailable(
 			"its entity has the identity plugin, and whoever makes one chooses the account it signs in to: oauthCallback and oauthLink make it, from what the provider says",
 		);

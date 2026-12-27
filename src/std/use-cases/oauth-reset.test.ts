@@ -94,6 +94,17 @@ function build() {
 	/** Runs once, right after the next read, or write, of the entity named. */
 	const after: { name?: string; run?: (() => Promise<unknown>) | undefined } =
 		{};
+	/** Runs before each operation over the rows of identities. */
+	const before: {
+		run?: ((operation: string) => Promise<unknown>) | undefined;
+	} = {};
+	const linkedRows = async (
+		operation: string,
+		{ entity }: { readonly entity: { readonly name: string } },
+	) => {
+		if (entity.name === "Linked") await before.run?.(operation);
+	};
+	const logs: unknown[] = [];
 	const watched = async <T>(name: string, answer: Promise<T>): Promise<T> => {
 		const value = await answer;
 		if (after.name === name && after.run) {
@@ -107,6 +118,18 @@ function build() {
 		...base,
 		findOne: (...args: Parameters<typeof base.findOne>) =>
 			watched(`read ${args[0].entity.name}`, base.findOne(...args)),
+		findMany: async (...args: Parameters<typeof base.findMany>) => {
+			await linkedRows("list", args[0]);
+			return base.findMany(...args);
+		},
+		insert: async (...args: Parameters<typeof base.insert>) => {
+			await linkedRows("insert", args[0]);
+			return base.insert(...args);
+		},
+		remove: async (...args: Parameters<typeof base.remove>) => {
+			await linkedRows("remove", args[0]);
+			return base.remove(...args);
+		},
 	} as typeof base;
 	const outbox: string[] = [];
 	const Deliveries = deliveriesOf();
@@ -173,6 +196,10 @@ function build() {
 		},
 		delivery: { repository: Deliveries },
 		jobs: { sendReset: { run: Send } },
+		log: {
+			level: "warn",
+			providers: [{ write: (...line: unknown[]) => void logs.push(line) }],
+		},
 	});
 	const { Access: access } = app.commands;
 	const join = async (email: string) =>
@@ -203,6 +230,8 @@ function build() {
 		app,
 		access,
 		after,
+		before,
+		logs,
 		join,
 		link,
 		linkFrom,
@@ -253,6 +282,75 @@ describe("a provider that was linked, and a new password (#340)", () => {
 			),
 		).toBe(INVALID);
 		expect(await at.linked()).toBe(0);
+	});
+
+	test("a link of an account that was reset is not stored at all (#340)", async () => {
+		const at = build();
+		const ana = await at.join("ana@x.dev");
+		const brought = await at.linkFrom(ana, "eva");
+		const done: string[] = [];
+		at.before.run = async (operation) => done.push(operation);
+		at.after.name = "read Linked";
+		at.after.run = () => at.reset("ana@x.dev");
+		expect(
+			await nameOf(
+				at.access.run("link", brought, { context: { userId: ana } }),
+			),
+		).toBe(INVALID);
+		expect(done).not.toContain("insert");
+	});
+
+	test("a link that could not be undone is told in the log, by its id (#340)", async () => {
+		const at = build();
+		const ana = await at.join("ana@x.dev");
+		const brought = await at.linkFrom(ana, "eva");
+		at.before.run = async (operation) => {
+			if (operation === "remove") throw new Error("eva@down");
+			if (operation !== "insert") return;
+			const { run } = at.before;
+			at.before.run = undefined;
+			await at.reset("ana@x.dev");
+			at.before.run = run;
+		};
+		expect(
+			await nameOf(
+				at.access.run("link", brought, { context: { userId: ana } }),
+			),
+		).toBe(INVALID);
+		at.before.run = undefined;
+		const [row] = await at.app.repositories.Identities.findMany({});
+		const said = at.logs.map((line) => JSON.stringify(line));
+		expect(said.join()).toContain("identity-not-taken-back");
+		expect(said.join()).toContain(String(row?.id));
+		expect(said.join()).not.toContain("eva");
+	});
+
+	test("a sign-in while changePassword removes them does not outlive it (#340)", async () => {
+		const at = build();
+		const id = await at.join("ana@x.dev");
+		await at.link(id, "eva");
+		const given: (string | undefined)[] = [];
+		at.before.run = async (operation) => {
+			if (operation !== "list") return;
+			await at.enter("eva").then(
+				({ refreshToken }) => given.push(refreshToken),
+				() => {},
+			);
+		};
+		await at.access.run(
+			"changeAll",
+			{ id, currentPassword: OLD, password: NEW },
+			{ context: { userId: id } },
+		);
+		at.before.run = undefined;
+		expect(given.length).toBeGreaterThan(0);
+		for (const refreshToken of given) {
+			expect(
+				await nameOf(
+					at.access.run("refresh", { refreshToken: refreshToken as string }),
+				),
+			).toBe(INVALID);
+		}
 	});
 
 	test("a sign-in in progress when the password is reset gives no token (#340)", async () => {
@@ -324,5 +422,20 @@ describe("a provider that was linked, and a new password (#340)", () => {
 				identities: parts().Identities,
 			}),
 		).toThrow("identities");
+	});
+
+	test("changePassword with the identities of another entity is refused, whichever comes first (#340)", () => {
+		const change = (own: ReturnType<typeof parts>, given?: object) => () =>
+			ctx.changePassword(own.Users, { token, owner, ...given });
+		const one = parts();
+		makers(one).link();
+		expect(change(one, { identities: parts().Identities })).toThrow(
+			"identities",
+		);
+		expect(change(one, { identities: one.Identities })).not.toThrow();
+		expect(change(one)).not.toThrow();
+		const two = parts();
+		change(two, { identities: parts().Identities })();
+		expect(makers(two).link).toThrow("identities");
 	});
 });

@@ -47,7 +47,11 @@ import {
 	factorsOf,
 	guardDoor,
 } from "./factor-store";
-import { endedIdentitiesOf, endIdentitySteps } from "./identity-store";
+import {
+	closedByReset,
+	endedIdentitiesOf,
+	endIdentitySteps,
+} from "./identity-store";
 import { deviceOf, type SessionDevice } from "./session-device";
 import {
 	endedSessionsOf,
@@ -1146,6 +1150,10 @@ export const changePassword = useCasePluginOf<
 		const sessions = endedSessionsOf(target, options);
 		const identities = endedIdentitiesOf(target, options);
 		const meta = metaOf(target, options, "ChangePassword");
+		// Without the option the person, who is signed in, keeps them.
+		if (identities) {
+			closedByReset(target, "resets", identities, meta.name as string);
+		}
 		if (options.attempts !== undefined && owner === undefined) {
 			return target.unavailable(
 				'the option attempts counts by account, and the id of the account comes from the input: it needs the option owner (owner: { key: "id", context }), or anyone could use up the attempts of someone else',
@@ -1221,6 +1229,9 @@ export const changePassword = useCasePluginOf<
 						? "$passwordConverted"
 						: `${hooks.input}.password`,
 				},
+				// Before the write too: a provider would sign in with the new
+				// version until they are removed after it.
+				...(identities ? endIdentitySteps("$item.id", "endIdentities") : []),
 				...(version
 					? [
 							// The write stores the whole entity: it takes the version
@@ -1246,7 +1257,9 @@ export const changePassword = useCasePluginOf<
 						]
 					: [{ update: "repository", value: "$item", as: "saved" }]),
 				...(sessions ? endStoredSteps("$saved.id") : []),
-				...(identities ? endIdentitySteps("$saved.id") : []),
+				...(identities
+					? endIdentitySteps("$saved.id", "endNewIdentities")
+					: []),
 				...hooks.after("$saved"),
 				{ return: { [asOf(target, options)]: "$saved" } },
 			],
