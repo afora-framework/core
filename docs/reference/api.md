@@ -7401,7 +7401,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 261 exports.
+Tier: experimental (may change in any release). 264 exports.
 
 ### AbstractProperty
 
@@ -8738,6 +8738,12 @@ The mail service failed to send an invitation (`teamInviteSend`), and the
 job tries again. As in `EmailLinkNotSent`, `details.failure` is the name of
 its error and never its message, which may quote the link.
 
+### TeamLimits
+
+*interface* · tier: experimental · `import type { TeamLimits } from "@afora/core/experimental"`
+
+What a record plugin of a tenant says of the team it is: read from its row, never from a request.
+
 ### TeamNeedsOwner
 
 *const* · tier: experimental · `import { TeamNeedsOwner } from "@afora/core/experimental"`
@@ -8749,6 +8755,13 @@ The change would leave a team with no owner (`teamRole`, `teamRemove`). A 409.
 *type* · tier: experimental · `import type { TeamRoles } from "@afora/core/experimental"`
 
 The roles of a team: the scopes each one holds, by the name the application gives it.
+
+### TeamSeatsTaken
+
+*const* · tier: experimental · `import { TeamSeatsTaken } from "@afora/core/experimental"`
+
+Every seat of the team is taken, by its members and the open invitations
+(`teamInvite`, `teamJoin`). A 409. `details` counts them, for who manages.
 
 ### TeamSettings
 
@@ -9167,6 +9180,15 @@ window its first count opens, that no two calls at the same time get the
 same count, and what `undo` and `reset` do. Pass the `describe`, `it` and
 `expect` of your runner and a factory of counters, which may share a store:
 every case counts under keys of its own.
+
+### limitsTeam
+
+*function* · tier: experimental · `import { limitsTeam } from "@afora/core/experimental"`
+
+Says what `plugin`, a record plugin of a tenant, decides of its team: how
+many people it takes, and what its members may do besides their role. The
+use cases of the team and `auth.team` of a sink read it from the row of the
+team on each call. Gives the plugin back. Experimental.
 
 ### liveTopicsOf
 

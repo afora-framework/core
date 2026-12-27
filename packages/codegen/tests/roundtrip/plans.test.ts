@@ -99,16 +99,26 @@ const specOf = () =>
 			CountUse: { generic: "meterUse", repository: "Usages" },
 			ExportAll: {
 				input: { fields: {} },
-				response: { fields: { ok: "boolean" } },
+				response: { fields: { plan: "string" } },
 				context: { fields: { workspaceId: "string" } },
-				dependencies: { count: "CountUse" },
+				dependencies: { count: "CountUse", tenants: "Workspaces" },
 				errors: ["Forbidden", "UseCaseEntityNotFound", "UseCaseLimitReached"],
 				access: { scopes: ["plan:reports"], tenant },
 				route: { method: "post", path: "/exports" },
 				implementation: {
 					steps: [
 						{ call: "count", input: { meter: "exports" } },
-						{ return: { ok: true } },
+						{
+							find: "tenants.findById",
+							args: ["$context.workspaceId"],
+							as: "tenant",
+						},
+						{
+							ensure: "exists",
+							value: "$tenant",
+							error: "UseCaseEntityNotFound",
+						},
+						{ return: { plan: "$tenant.currentPlan" } },
 					],
 				},
 			},

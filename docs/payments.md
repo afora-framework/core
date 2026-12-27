@@ -59,6 +59,7 @@ Amounts are `moneyOf` values (`MoneyValue`): an integer of minor units and its I
 | `findSubscription(id)`         | The `Subscription` with this id as it is now, cancelled or not; `PaymentNotFound` when there is none. Optional capability. |
 | `subscriptionCheckout(request)` | Opens a page of the gateway where someone subscribes, and gives `{ id, redirectUrl }`. Optional capability.    |
 | `customerPortal({ customer, returnUrl })` | Makes a link to the page where a customer manages the billing, and gives `{ redirectUrl, expiresAt? }`. Optional capability. |
+| `changeSubscription(id, plan)` | Moves a subscription in force to another plan, and gives it as it is then; `PaymentNotFound` when there is no such subscription or plan. Optional capability. |
 | `verifyWebhook(request)`       | Checks the signature and gives the normalized `PaymentEvent`s. Optional capability.                               |
 | `methods`, `capabilities`, `supports(method)`, `has(capability)`, `methodOf(name)` | What the gateway declares.                                    |
 
@@ -170,6 +171,8 @@ payments.raise("subscription.updated", id, { cancelAtPeriodEnd: true });
 payments.raise("subscription.cancelled", id);
 ```
 
+[`billable`](plans-and-seats.md#billable) keeps this copy for you, on the tenant that pays, and gives it the plan.
+
 ## Letting customers manage their billing
 
 After someone subscribes, they need to change the card or the plan, read invoices and cancel. `customerPortal` makes a link to the page of the gateway for that:
@@ -245,7 +248,7 @@ The BR Code helpers are exported: `readBrCode(text)` reads the EMV fields and ch
 - `charge`, `capture` and `refund` go to the gateway of the payment's method; a method with no route throws `PaymentMethodNotSupported`, and a route whose gateway lacks the capability throws `PaymentCapabilityMissing`;
 - `find` asks each gateway in order until one has the payment;
 - `subscribe`, `cancel` and `subscriptionCheckout` go to the first gateway that declares them;
-- `findSubscription` asks each gateway that declares it, in order, until one has the subscription, and `customerPortal` until one knows the customer;
+- `findSubscription` and `changeSubscription` ask each gateway that declares them, in order, until one has the subscription, and `customerPortal` until one knows the customer;
 - a webhook goes to the gateway of its `route` (a method or a gateway name, set on the request); without one, to each gateway that verifies webhooks until one trusts it.
 
 Capabilities are per method. On any gateway, `has(capability, method)` also follows the method's own rules, so `has("capture", "pix")` is `false`. `capabilities` and `has(capability)` say whether any route has one; `has(capability, method)` says whether the route of `method` does, and that is what the kit checks for `capture` and `refund`. A router of card on a gateway that captures and refunds and Pix on one that does neither passes the kit. A route whose gateway does not take its method throws `InvalidPaymentDeclaration` at declaration.

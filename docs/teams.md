@@ -683,6 +683,31 @@ Over an entity with `teamInvitation`, `create`, `register` and `restore` are ref
 
 `teamOf` throws `InvalidTeamDeclaration` for a repository that has a `scope`, lacks an action or, for members and invitations, deletes softly; for an entity of either without its plugin, not versioned, with `expires` or with a required key of its own; for an owner that lacks a scope; and for a second team over the same entity, or over a class made from it.
 
+## Seats and scopes of the team
+
+A record plugin on the entity of the teams can say how many people a team takes, and scopes that every member holds in it. `limitsTeam` ties that to the plugin, experimental, and both are read from the row of the team on each call:
+
+```ts
+import { blueprintOf, recordOf, recordPluginOf } from "@afora/core";
+import { limitsTeam } from "@afora/core/experimental";
+
+class SizedRecord extends recordOf(
+	blueprintOf((ctx) => ({ seats: ctx.integer })),
+) {}
+
+export const Sized = limitsTeam(recordPluginOf("sized", SizedRecord), {
+	seats: ({ seats }) => seats,
+	scopes: { prefix: "size:", of: ({ seats }) => (seats > 10 ? ["size:large"] : []) },
+});
+```
+
+- **`seats`** counts the members and the open invitations. Past it, `teamInvite` and `teamJoin` throw `TeamSeatsTaken`, a 409. Joining takes the seat of its own invitation. Nobody is removed when the number gets smaller.
+- **`scopes`** start with `prefix`. No role may have one that does, and [`auth.team`](#the-role-in-the-rest-of-the-api) leaves out those of a token.
+
+`teamCreate` leaves out of its input what the [formulas](formulas.md) of the entity leave out of `create`.
+
+[`@afora/payments/plans`](plans-and-seats.md) is made with it.
+
 ## What stays with the application
 
 - **A use case written by hand** over the repository of members can break the rules. Go through `teamRole` and `teamRemove`.
