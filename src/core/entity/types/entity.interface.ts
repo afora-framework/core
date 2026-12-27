@@ -264,6 +264,12 @@ export interface EntityStorageSettings {
 	readonly schemaVersion: number;
 	readonly upgrade: EntityUpgrades;
 	readonly previousNames: readonly string[];
+	/** Whether a formula of the entity dropped keys that stored rows may have. */
+	readonly drops?: true;
+	/** The `upgrade` of each of its formulas that has one, in the order it lists them. */
+	readonly formulaUpgrades?: readonly ((
+		row: Readonly<Record<string, unknown>>,
+	) => Readonly<Record<string, unknown>>)[];
 }
 
 /**

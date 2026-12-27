@@ -48,7 +48,9 @@ export function checkEntryNames(
 	const fields = (value: unknown, at: string): void => {
 		keys(value, at);
 		for (const field of Object.values(isObject(value) ? value : {})) {
-			if (isObject(field) && isObject(field.fields)) fields(field.fields, at);
+			if (!isObject(field)) continue;
+			for (const from of [field.renamedFrom ?? []].flat()) named(from, at);
+			if (isObject(field.fields)) fields(field.fields, at);
 		}
 	};
 	const {
@@ -89,6 +91,7 @@ export function checkEntryNames(
 	}
 	keys(sensitive, "sensitive");
 	list(keeps, "keeps");
+	list(entry.drops, "drops");
 	for (const plugin of Array.isArray(recordPlugins) ? recordPlugins : []) {
 		if (!isObject(plugin)) {
 			named(plugin, "recordPlugins");

@@ -41,6 +41,7 @@ import type {
 } from "./types/schema.interface";
 import {
 	fullUpcastPlanOf,
+	runsCode,
 	type UpcastPlan,
 	type UpcastReport,
 	upcast,
@@ -216,13 +217,7 @@ const broughtUp = (
 	drop: boolean,
 	report?: UpcastReport,
 ): RepositoryData =>
-	upcast(
-		name,
-		plan,
-		Object.keys(plan.upgrade).length > 0 ? copyOfStored(row) : row,
-		drop,
-		report,
-	);
+	upcast(name, plan, runsCode(plan) ? copyOfStored(row) : row, drop, report);
 
 /**
  * `rows` in the current shape, each checked by the entity with the entities
@@ -414,6 +409,7 @@ function stateOf(
 		(plan.versioned && report.from < plan.version) ||
 		report.renamed.length > 0 ||
 		report.filled.length > 0 ||
+		report.reshaped === true ||
 		(removal && destructive)
 	)
 		return "upgraded";

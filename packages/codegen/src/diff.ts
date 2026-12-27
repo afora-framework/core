@@ -49,6 +49,8 @@ export interface ApiDiffSide {
 	readonly value: unknown;
 	/** The specs it extends, as `loadSpec` gives them. */
 	readonly extended?: Readonly<Record<string, ResolvedSpec>>;
+	/** The catalogs this side is read with, when they are not those of the other: the formulas of another version. */
+	readonly options?: CodegenOptions;
 }
 
 type Data = Readonly<Record<string, unknown>>;
@@ -1727,8 +1729,8 @@ export function diffApi(
 	after: ApiDiffSide,
 	options: CodegenOptions = {},
 ): ApiDiff {
-	const old = modelOf(before, options);
-	const next = modelOf(after, options);
+	const old = modelOf(before, before.options ?? options);
+	const next = modelOf(after, after.options ?? options);
 	if (old.kind !== next.kind) {
 		throw new TypeError(
 			`compare two specs or two describe() outputs, not a ${old.kind} and a ${next.kind}`,

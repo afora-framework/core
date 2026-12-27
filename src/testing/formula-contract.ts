@@ -21,9 +21,12 @@ import type {
 	FormulaPlan,
 	IFormulaUse,
 } from "../core/formula/types/formula.interface";
+import type { FormulaCatalogEntry } from "../core/formula/types/package.interface";
 import { recordNameOf } from "../core/record/name";
 import { inMemoryProvider } from "../core/repository/in-memory";
+import type { RepositoryState } from "../core/repository/state";
 import type { AnyRepository } from "../core/repository/types/repository.interface";
+import { upcastRows } from "../core/repository/upcast";
 import type { AnyUseCasePlugin } from "../core/use-case/types/plugin.interface";
 import type { AnyUseCaseClass } from "../core/use-case/use-case";
 import {
@@ -34,6 +37,7 @@ import {
 	resourceOf,
 	StdUseCases,
 } from "../index";
+import { formulaVersionProblemOf } from "../std/formulas/changes";
 import { formulaEntriesOf } from "../std/formulas/entries";
 import type { ContractRunner } from "./provider-contract";
 
@@ -53,12 +57,23 @@ export interface FormulaContractCase {
 	 * `tenant` needs one with a `scope`.
 	 */
 	readonly repository?: (entity: FormulaEntity) => AnyRepository;
+	/**
+	 * Rows of the entity as earlier versions of the formula stored them, each of
+	 * which must still be read; `id` and `createdAt` may be left out.
+	 */
+	readonly rows?: readonly Readonly<Record<string, unknown>>[];
 }
 
 /** What {@link formulaContract} takes besides the runner and the catalog. @experimental */
 export interface FormulaContractOptions {
 	/** The `formulas` of the `"afora"` field of the `package.json` of the package. */
 	readonly entries: unknown;
+	/**
+	 * What `entries` was in the last version of the package that was published:
+	 * keep a copy of it at each release. A formula that changed since must say so
+	 * by its version, a breaking change by a major one.
+	 */
+	readonly previous?: unknown;
 	/** An entity for each formula of the catalog, by the name of the formula. */
 	readonly cases: Readonly<Record<string, FormulaContractCase>>;
 }
@@ -141,6 +156,9 @@ const dataOf = (plan: FormulaPlan | undefined): unknown =>
  * - `entries`, the `formulas` of the `"afora"` field of the `package.json`,
  *   say what the code says, so that codegen and the MCP server, which read
  *   them and never run the package, tell the truth;
+ * - with `previous`, those of the last version, a formula that changed has a
+ *   higher version, a major one for what may break an application (a minor one
+ *   below 1.0.0), and the rows stored under the last one are still read;
  * - each formula applies to the entity of its case, and an entity without
  *   what it requires is refused, with `FormulaRequirementMissing`;
  * - beside another formula that gives the same it is refused, with
@@ -191,7 +209,7 @@ const dataOf = (plan: FormulaPlan | undefined): unknown =>
 export function formulaContract(
 	runner: ContractRunner,
 	catalog: { readonly list: readonly AnyFormula[]; readonly context: object },
-	{ entries, cases }: FormulaContractOptions,
+	{ entries, previous, cases }: FormulaContractOptions,
 ): void {
 	const { describe, it } = runner;
 	if (!Array.isArray(catalog?.list) || catalog.list.length === 0) {
@@ -237,6 +255,31 @@ export function formulaContract(
 				throw new Error(
 					`The package.json lists ${stray === undefined ? "a formula twice" : `the formula ${show(stray.name)}, which the catalog does not have`}: ${fix}.`,
 				);
+			}
+		});
+
+		if (previous === undefined) return;
+		it("the version of each formula tells what changed since the last one", () => {
+			if (!Array.isArray(previous)) {
+				throw new Error(
+					'"previous" must be the "formulas" of the "afora" field of the last version of the package.',
+				);
+			}
+			const now = formulaEntriesOf(catalog, { export: "Formulas" });
+			for (const before of previous.filter(isObject)) {
+				const after = now.find(({ name }) => name === before.name);
+				if (after === undefined) {
+					throw new Error(
+						`Formula "${String(before.name)}": it is gone, and an application that lists it stops. Take it out of "previous" too once a major version of the package says so.`,
+					);
+				}
+				const problem = formulaVersionProblemOf(
+					before as unknown as FormulaCatalogEntry,
+					after,
+				);
+				if (problem !== undefined) {
+					throw new Error(`Formula "${after.name}": ${problem}.`);
+				}
 			}
 		});
 	});
@@ -450,6 +493,47 @@ function formulaCases(
 				});
 				if (renamed.useCaseName !== "ContractRenamed") {
 					wrong("name", renamed.useCaseName, "ContractRenamed");
+				}
+			}
+		});
+
+		it("reads the rows that earlier versions stored", () => {
+			const { rows = [] } = caseOf();
+			if (rows.length === 0) return;
+			const entity = entityOfCase();
+			const state = { name, entity } as unknown as RepositoryState;
+			const read = (row: Readonly<Record<string, unknown>>) => {
+				try {
+					return upcastRows(state, [row])[0] as Record<string, unknown>;
+				} catch (error) {
+					return fail(
+						`its upgrade refuses the row ${show(row)} (${describeError(error)}).`,
+					);
+				}
+			};
+			for (const given of rows) {
+				const row = {
+					id: "01890a5d-ac96-774b-bcce-b302099a8057",
+					createdAt: "2026-01-01T00:00:00.000Z",
+					...given,
+				};
+				const brought = read(row);
+				const { issues } = (
+					entity as unknown as {
+						safeParse(value: unknown): {
+							readonly issues?: readonly { code: string; path: unknown[] }[];
+						};
+					}
+				).safeParse(brought);
+				if (issues !== undefined) {
+					fail(
+						`the row ${show(given)} is not read (${issues.map(({ code, path }) => `${path.join(".")}: ${code}`).join(", ")}): give a renamed key "renamedFrom", a new one "fill", name one that is gone in "drops", or give the formula an "upgrade".`,
+					);
+				}
+				if (differenceOf(read(brought), brought) !== undefined) {
+					fail(
+						`its upgrade changes a row that is in shape already, ${show(brought)}: it is called for every row that is read.`,
+					);
 				}
 			}
 		});

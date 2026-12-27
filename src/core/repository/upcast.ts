@@ -18,6 +18,7 @@ import {
 	InvalidStoredSchemaVersion,
 } from "./exceptions";
 import type { RepositoryState } from "./state";
+import { copyOfStored, sameStored } from "./stored-row";
 import type { RepositoryData } from "./types/repository.interface";
 
 type Plain = Record<string, unknown>;
@@ -45,6 +46,10 @@ export interface UpcastPlan {
 	/** Whether the entity lists `previousNames`: its moved rows may hold old keys. */
 	readonly renamed: boolean;
 	readonly upgrade: EntityUpgrades;
+	/** Whether a formula of the entity dropped keys its rows may have. */
+	readonly drops: boolean;
+	/** The `upgrade` of its formulas, called for every row. */
+	readonly formulas: NonNullable<EntityStorageSettings["formulaUpgrades"]>;
 	readonly fields: CollectionSteps;
 }
 
@@ -56,6 +61,8 @@ export interface UpcastReport {
 	readonly renamed: string[];
 	/** Paths of the keys given their `fill`. */
 	readonly filled: string[];
+	/** Whether the `upgrade` of a formula gave another row. */
+	reshaped?: true;
 	/** Paths of the keys the blueprint no longer declares. */
 	readonly removed: string[];
 }
@@ -126,21 +133,31 @@ const plans = new WeakMap<object, UpcastPlan | null>();
  * How the rows of `entity` are brought up to its current shape, or
  * `undefined` when they are read as they are: it declares no
  * `schemaVersion`, no `previousNames` and no key with `fill` or
- * `renamedFrom`. Cached.
+ * `renamedFrom`, and no formula of it dropped keys or has an `upgrade`. Cached.
  */
 function upcastPlanOf(entity: object): UpcastPlan | undefined {
 	const cached = plans.get(entity);
 	if (cached !== undefined) return cached ?? undefined;
 	const plan = fullUpcastPlanOf(entity);
 	const needed =
-		plan.versioned || plan.renamed || declaresSteps(plan.fields) ? plan : null;
+		plan.versioned ||
+		plan.renamed ||
+		plan.drops ||
+		plan.formulas.length > 0 ||
+		declaresSteps(plan.fields)
+			? plan
+			: null;
 	plans.set(entity, needed);
 	return needed ?? undefined;
 }
 
 /** Whether a row of `entity` stored by an older version may hold values of another type. */
 export const hasUpgrades = (entity: object): boolean =>
-	Object.keys(fullUpcastPlanOf(entity).upgrade).length > 0;
+	runsCode(fullUpcastPlanOf(entity));
+
+/** Whether bringing up a row runs code of the application or of a formula. */
+export const runsCode = (plan: UpcastPlan): boolean =>
+	Object.keys(plan.upgrade).length > 0 || plan.formulas.length > 0;
 
 /** The plan of `entity`, even when it changes nothing but the keys it no longer declares. */
 export function fullUpcastPlanOf(entity: object): UpcastPlan {
@@ -152,6 +169,8 @@ export function fullUpcastPlanOf(entity: object): UpcastPlan {
 		version: settings?.schemaVersion ?? 1,
 		renamed: (settings?.previousNames.length ?? 0) > 0,
 		upgrade: settings?.upgrade ?? {},
+		drops: settings?.drops === true,
+		formulas: settings?.formulaUpgrades ?? [],
 		fields: stepsOf(
 			(entity as { blueprint: { properties: IBlueprintCollection } }).blueprint
 				.properties,
@@ -243,7 +262,8 @@ function storedVersionOf(data: RepositoryData): unknown {
 /**
  * `data`, a row of an entity of `plan` as a provider gave it, in the current
  * shape: without the version key, through each `upgrade` step from the
- * version after the stored one up to `schemaVersion`, then the automatic
+ * version after the stored one up to `schemaVersion`, then the `upgrade` of
+ * each formula, then the automatic
  * steps of the current blueprint (`renamedFrom`, `fill`, and, with `drop`,
  * leaving out keys it no longer declares). The steps run first because each
  * is written against the shape of the version before it, which the
@@ -273,9 +293,10 @@ export function upcast(
 	if (report) report.from = stored;
 	let value: Plain = { ...data };
 	delete value[SCHEMA_VERSION_KEY];
-	for (let version = stored + 1; version <= plan.version; version++) {
-		const step = plan.upgrade[version];
-		if (step === undefined) continue;
+	const run = (
+		step: (row: Readonly<Plain>) => unknown,
+		what: () => string,
+	): void => {
 		const next = step(Object.freeze(value));
 		if (!isPlain(next)) {
 			throw new InvalidStoredSchemaVersion({
@@ -284,12 +305,25 @@ export function upcast(
 					id: String(data.id),
 					stored,
 					current: plan.version,
-					reason: `The upgrade step ${version} did not give an object.`,
+					reason: `${what()} did not give an object.`,
 				},
 			});
 		}
 		value = { ...next };
 		delete value[SCHEMA_VERSION_KEY];
+	};
+	for (let version = stored + 1; version <= plan.version; version++) {
+		const step = plan.upgrade[version];
+		if (step !== undefined) run(step, () => `The upgrade step ${version}`);
+	}
+	if (plan.formulas.length > 0) {
+		const before = value;
+		// A step may change in place what the row holds: it gets a copy to do so.
+		value = report === undefined ? value : copyOfStored(value);
+		for (const step of plan.formulas) {
+			run(step, () => "The upgrade of a formula");
+		}
+		if (report && !sameStored(before, value, true)) report.reshaped = true;
 	}
 	return applySteps(plan.fields, value, drop, "", report);
 }

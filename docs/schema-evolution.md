@@ -171,6 +171,8 @@ On a provider of the last line, make the entity [`versioned`](entities.md#turnin
 
 `app.start({ lock })` throws `SchemaLockMismatch` (`details.problems`) when an entity of the lock is no longer named and no entity lists it in `previousNames` (renamed without it, its rows would no longer be read), or when an entity's `schemaVersion` is lower than the lock's. `schemaLockProblemsOf(lock, current)` gives the same problems without starting.
 
+The same file holds, under `formulas`, the version of each [formula](formulas.md#versions) that was accepted, which `schema lock` keeps as it is.
+
 The `@afora/codegen` CLI writes and checks the lock: `afora-codegen schema lock` and `afora-codegen schema check`, for CI. See [its README](../packages/codegen/README.md).
 
 ## From commit to production

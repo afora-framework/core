@@ -92,6 +92,10 @@ export interface FormulaCatalogEntry {
 	readonly requires?: FormulaRequirements;
 	readonly sensitive?: Readonly<Record<string, string>>;
 	readonly keeps?: readonly string[];
+	/** The keys of earlier versions, which rows are read without. */
+	readonly drops?: readonly string[];
+	/** Whether it has an `upgrade`, which is code. */
+	readonly upgrade?: true;
 	/** Those it applies: the name of a standard one, or one of the package. */
 	readonly recordPlugins?: readonly (string | FormulaRecordPluginData)[];
 	/** Those of the package its use cases are made with. */

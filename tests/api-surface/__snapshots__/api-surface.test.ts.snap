@@ -658,6 +658,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) FormulaRequirements": [
     "export interface FormulaRequirements { readonly keys?: Readonly<Record<string, FormulaKeyKind>>; readonly plugins?: readonly string[]; readonly unique?: readonly string[]; readonly tenant?: true; readonly deletion?: "soft"; }",
   ],
+  "(internal) FormulaUpgrade": [
+    "export type FormulaUpgrade = (row: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;",
+  ],
   "(internal) FormulaUseCase": [
     "export interface FormulaUseCase { readonly plugin: AnyUseCasePlugin | string; readonly options?: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access?: AccessDeclaration; }",
   ],
@@ -713,7 +716,7 @@ exports[`exports of the package and their declarations 1`] = `
     "interface Hookable<Repository extends AnyRepository, Input extends IBlueprintCollection, Omitted, Values, Owner, Dependencies extends UseCaseCollection, Loaded extends boolean, Computes extends boolean = false> { readonly omit?: readonly Omitted[]; readonly computed?: Computes extends true ? readonly Omitted[] : never; readonly values?: Values; readonly owner?: Owner; readonly dependencies?: Dependencies; readonly throws?: readonly AnyExceptionClass[]; readonly before?: NoInfer<HookOptionsOf<Repository, Shape<Omitted, Values, Owner>, Input, Dependencies, Loaded, Given<Repository, Omitted>>["before"]>; readonly after?: NoInfer<HookOptionsOf<Repository, Shape<Omitted, Values, Owner>, Input, Dependencies, Loaded, Given<Repository, Omitted>>["after"]>; }",
   ],
   "(internal) IFormula": [
-    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; }",
+    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; }",
   ],
   "(internal) IFormulaCatalog": [
     "export interface IFormulaCatalog<Formulas = Readonly<Record<string, AnyFormula>>> { readonly [Kind]: "formula-catalog"; readonly formulas: Formulas; readonly list: readonly AnyFormula[]; readonly context: FormulaContext<Formulas>; readonly recordPlugins: FormulaRecordPlugins<Formulas>; readonly useCasePlugins: FormulaUseCasePlugins<Formulas>; }",
@@ -1507,7 +1510,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type SchemaChangeKind = "added-required" | "added-optional" | "removed" | "renamed" | "type-changed" | "tightened" | "loosened" | "made-optional" | "made-required" | "metadata" | "unique-added" | "unique-removed" | "entity-added" | "entity-removed" | "entity-renamed";",
   ],
   "(internal) SchemaLock": [
-    "export interface SchemaLock { readonly lockVersion: 1; readonly entities: Readonly<Record<string, SchemaLockEntity>>; }",
+    "export interface SchemaLock { readonly lockVersion: 1; readonly entities: Readonly<Record<string, SchemaLockEntity>>; readonly formulas?: Readonly<Record<string, unknown>>; }",
   ],
   "(internal) SchemaLockEntity": [
     "export interface SchemaLockEntity { readonly schemaVersion: number; readonly previousNames: readonly string[]; readonly unique: readonly string[]; readonly fields: Readonly<Record<string, SchemaLockField>>; readonly upgrade?: readonly number[]; }",
@@ -5889,7 +5892,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type SchemaChangeKind = "added-required" | "added-optional" | "removed" | "renamed" | "type-changed" | "tightened" | "loosened" | "made-optional" | "made-required" | "metadata" | "unique-added" | "unique-removed" | "entity-added" | "entity-removed" | "entity-renamed";",
   ],
   "SchemaLock": [
-    "export interface SchemaLock { readonly lockVersion: 1; readonly entities: Readonly<Record<string, SchemaLockEntity>>; }",
+    "export interface SchemaLock { readonly lockVersion: 1; readonly entities: Readonly<Record<string, SchemaLockEntity>>; readonly formulas?: Readonly<Record<string, unknown>>; }",
   ],
   "SchemaLockEntity": [
     "export interface SchemaLockEntity { readonly schemaVersion: number; readonly previousNames: readonly string[]; readonly unique: readonly string[]; readonly fields: Readonly<Record<string, SchemaLockField>>; readonly upgrade?: readonly number[]; }",
@@ -7522,10 +7525,10 @@ exports[`experimental entry (not contract) 1`] = `
     "EmailNotVerified: import("../../index.js").DeclaredExceptionClass<undefined>",
   ],
   "EntityStorageSettings": [
-    "export interface EntityStorageSettings { readonly versioned: boolean; readonly expires?: EntityExpires; readonly schemaVersioned: boolean; readonly schemaVersion: number; readonly upgrade: EntityUpgrades; readonly previousNames: readonly string[]; }",
+    "export interface EntityStorageSettings { readonly versioned: boolean; readonly expires?: EntityExpires; readonly schemaVersioned: boolean; readonly schemaVersion: number; readonly upgrade: EntityUpgrades; readonly previousNames: readonly string[]; readonly drops?: true; readonly formulaUpgrades?: readonly ((row: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>)[]; }",
   ],
   "FormulaCatalogEntry": [
-    "export interface FormulaCatalogEntry { readonly name: string; readonly module?: string; readonly export: string; readonly version: string; readonly description?: string; readonly options?: Readonly<Record<string, FormulaOptionData>>; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly keeps?: readonly string[]; readonly recordPlugins?: readonly (string | FormulaRecordPluginData)[]; readonly useCasePlugins?: readonly FormulaUseCasePluginData[]; readonly gives?: FormulaPartsData; }",
+    "export interface FormulaCatalogEntry { readonly name: string; readonly module?: string; readonly export: string; readonly version: string; readonly description?: string; readonly options?: Readonly<Record<string, FormulaOptionData>>; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly keeps?: readonly string[]; readonly drops?: readonly string[]; readonly upgrade?: true; readonly recordPlugins?: readonly (string | FormulaRecordPluginData)[]; readonly useCasePlugins?: readonly FormulaUseCasePluginData[]; readonly gives?: FormulaPartsData; }",
   ],
   "FormulaConflict": [
     "FormulaConflict: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly part: string; readonly name: string; readonly owner: string; }>",
@@ -7600,7 +7603,10 @@ exports[`experimental entry (not contract) 1`] = `
     "FormulaSensitiveKey: import("../../index.js").DeclaredExceptionClass<{ readonly formula: string; readonly key: string; readonly where: string; }>",
   ],
   "FormulaSettings": [
-    "export interface FormulaSettings<Plugins extends readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs, Given extends FormulaParts> extends FormulaParts { readonly version?: string; readonly description?: string; readonly plugins?: Plugins; readonly options?: Options; readonly keeps?: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly give?: (model: FormulaModel, options: FormulaOptionValues<Options>) => Given; }",
+    "export interface FormulaSettings<Plugins extends readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs, Given extends FormulaParts> extends FormulaParts { readonly version?: string; readonly description?: string; readonly plugins?: Plugins; readonly options?: Options; readonly keeps?: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; readonly give?: (model: FormulaModel, options: FormulaOptionValues<Options>) => Given; }",
+  ],
+  "FormulaUpgrade": [
+    "export type FormulaUpgrade = (row: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;",
   ],
   "FormulaUseCase": [
     "export interface FormulaUseCase { readonly plugin: AnyUseCasePlugin | string; readonly options?: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access?: AccessDeclaration; }",
@@ -7611,11 +7617,14 @@ exports[`experimental entry (not contract) 1`] = `
   "FormulaUseCasePluginData": [
     "export interface FormulaUseCasePluginData { readonly name: string; readonly version: string; readonly description?: string; readonly actions?: readonly string[]; readonly plugins?: readonly string[]; }",
   ],
+  "FormulaVersionChange": [
+    "export interface FormulaVersionChange { readonly kind: "key" | "useCase" | "operation" | "index" | "job" | "subscription" | "view" | "event" | "member" | "option" | "requirement"; readonly name: string; readonly change: "added" | "removed" | "renamed" | "changed"; readonly breaking: boolean; readonly detail: string; readonly unreadable?: string; }",
+  ],
   "FormulasByName": [
     "export type FormulasByName<Formulas extends readonly AnyFormula[]> = { readonly [Formula in Formulas[number] as Formula["name"]]: Formula; };",
   ],
   "IFormula": [
-    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; }",
+    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; }",
   ],
   "IFormulaCatalog": [
     "export interface IFormulaCatalog<Formulas = Readonly<Record<string, AnyFormula>>> { readonly [Kind]: "formula-catalog"; readonly formulas: Formulas; readonly list: readonly AnyFormula[]; readonly context: FormulaContext<Formulas>; readonly recordPlugins: FormulaRecordPlugins<Formulas>; readonly useCasePlugins: FormulaUseCasePlugins<Formulas>; }",
@@ -7962,6 +7971,9 @@ exports[`experimental entry (not contract) 1`] = `
   "formulaCatalogOf": [
     "export declare function formulaCatalogOf<const Formulas extends readonly AnyFormula[]>(...formulas: Formulas): IFormulaCatalog<FormulasByName<Formulas>>;",
   ],
+  "formulaChangesOf": [
+    "export declare function formulaChangesOf(before: FormulaCatalogEntry, after: FormulaCatalogEntry): readonly FormulaVersionChange[];",
+  ],
   "formulaEntriesOf": [
     "export declare function formulaEntriesOf(catalog: { readonly list: readonly AnyFormula[]; }, names: { readonly module?: string; readonly export: string; }): readonly FormulaCatalogEntry[];",
   ],
@@ -8021,6 +8033,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "sliceValue": [
     "sliceValue: { <Value, const Selector extends AnyBlueprint | AnyRecordClass>(value: Value, selector: Selector): SlicedValue<Value, MaskOf<Selector>>; <Value, const Selector extends ValueMask>(value: Value, selector: Selector): SlicedValue<Value, Selector>; }",
+  ],
+  "stdFormulaEntriesOf": [
+    "export declare function stdFormulaEntriesOf(): readonly FormulaCatalogEntry[];",
   ],
   "teamOf": [
     "export declare function teamOf<const Teams extends AnyRepository, const Members extends AnyRepository, const Accounts extends AnyRepository, const Roles extends TeamRoles, const Context extends string, const Invitations extends AnyRepository | undefined = undefined, const Verified extends string | undefined = undefined>(settings: TeamSettings<Teams, Members, Accounts, Roles, Context, Invitations, Verified>): Team<Teams, Members, Accounts, Roles, Context, Invitations, Verified>;",
@@ -9169,6 +9184,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) FormulaRequirements": [
     "export interface FormulaRequirements { readonly keys?: Readonly<Record<string, FormulaKeyKind>>; readonly plugins?: readonly string[]; readonly unique?: readonly string[]; readonly tenant?: true; readonly deletion?: "soft"; }",
   ],
+  "(internal) FormulaUpgrade": [
+    "export type FormulaUpgrade = (row: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;",
+  ],
   "(internal) FormulaUseCase": [
     "export interface FormulaUseCase { readonly plugin: AnyUseCasePlugin | string; readonly options?: Readonly<Record<string, unknown>>; readonly route?: RouteSettings; readonly access?: AccessDeclaration; }",
   ],
@@ -9203,7 +9221,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface IEventPublisher { publish(topic: string, event: PublishedEvent): void | Promise<void>; }",
   ],
   "(internal) IFormula": [
-    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; }",
+    "export interface IFormula<Name extends string = string, Plugins extends readonly AnyRecordPlugin[] = readonly AnyRecordPlugin[], Options extends FormulaOptionSpecs = FormulaOptionSpecs, Parts = unknown> { readonly [Kind]: "formula"; readonly [FormulaGives]?: Parts; readonly name: Name; readonly version: string; readonly description?: string; readonly plugins: Plugins; readonly options: Options; readonly keeps: readonly string[]; readonly requires?: FormulaRequirements; readonly sensitive?: Readonly<Record<string, string>>; readonly drops?: readonly string[]; readonly upgrade?: FormulaUpgrade; }",
   ],
   "(internal) IFormulaUse": [
     "export interface IFormulaUse<Formula extends AnyFormula = AnyFormula> { readonly [Kind]: "formula-use"; readonly formula: Formula; readonly options: Readonly<Record<string, unknown>>; }",
@@ -9736,7 +9754,7 @@ exports[`testing entry (contract) 1`] = `
     "export type SchemaChangeKind = "added-required" | "added-optional" | "removed" | "renamed" | "type-changed" | "tightened" | "loosened" | "made-optional" | "made-required" | "metadata" | "unique-added" | "unique-removed" | "entity-added" | "entity-removed" | "entity-renamed";",
   ],
   "(internal) SchemaLock": [
-    "export interface SchemaLock { readonly lockVersion: 1; readonly entities: Readonly<Record<string, SchemaLockEntity>>; }",
+    "export interface SchemaLock { readonly lockVersion: 1; readonly entities: Readonly<Record<string, SchemaLockEntity>>; readonly formulas?: Readonly<Record<string, unknown>>; }",
   ],
   "(internal) SchemaLockEntity": [
     "export interface SchemaLockEntity { readonly schemaVersion: number; readonly previousNames: readonly string[]; readonly unique: readonly string[]; readonly fields: Readonly<Record<string, SchemaLockField>>; readonly upgrade?: readonly number[]; }",
@@ -10003,10 +10021,10 @@ exports[`testing entry (contract) 1`] = `
     "export interface FaultyProvider<Provider extends IRepositoryProvider> { readonly provider: Provider; readonly happened: Promise<void>; }",
   ],
   "FormulaContractCase": [
-    "export interface FormulaContractCase { readonly entity: (formulas: readonly FormulaEntry[]) => FormulaEntity; readonly options?: Readonly<Record<string, unknown>>; readonly repository?: (entity: FormulaEntity) => AnyRepository; }",
+    "export interface FormulaContractCase { readonly entity: (formulas: readonly FormulaEntry[]) => FormulaEntity; readonly options?: Readonly<Record<string, unknown>>; readonly repository?: (entity: FormulaEntity) => AnyRepository; readonly rows?: readonly Readonly<Record<string, unknown>>[]; }",
   ],
   "FormulaContractOptions": [
-    "export interface FormulaContractOptions { readonly entries: unknown; readonly cases: Readonly<Record<string, FormulaContractCase>>; }",
+    "export interface FormulaContractOptions { readonly entries: unknown; readonly previous?: unknown; readonly cases: Readonly<Record<string, FormulaContractCase>>; }",
   ],
   "Guarantee": [
     "export interface Guarantee { readonly id: string; readonly states: string; readonly docs: string; readonly needs?: readonly (keyof ProviderCapabilities)[]; readonly limits?: string; readonly checks: readonly GuaranteeCheck[]; }",
@@ -10105,7 +10123,7 @@ exports[`testing entry (contract) 1`] = `
     "export declare function faultyProvider<Provider extends IRepositoryProvider>(provider: Provider, fault: ProviderFault): FaultyProvider<Provider>;",
   ],
   "formulaContract": [
-    "export declare function formulaContract(runner: ContractRunner, catalog: { readonly list: readonly AnyFormula[]; readonly context: object; }, { entries, cases }: FormulaContractOptions): void;",
+    "export declare function formulaContract(runner: ContractRunner, catalog: { readonly list: readonly AnyFormula[]; readonly context: object; }, { entries, previous, cases }: FormulaContractOptions): void;",
   ],
   "guaranteeEntities": [
     "guaranteeEntities: readonly GuaranteeEntity[]",

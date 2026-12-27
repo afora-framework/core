@@ -158,6 +158,7 @@ export type {
 	FormulaRequirements,
 	FormulaSettings,
 	FormulasByName,
+	FormulaUpgrade,
 	FormulaUseCase,
 	IFormula,
 	IFormulaCatalog,
@@ -349,9 +350,17 @@ export {
 	TracedDelivery,
 	tracedDeliveriesOf,
 } from "./std/delivery";
+// promote when: with `formulaEntriesOf`.
+export {
+	type FormulaVersionChange,
+	formulaChangesOf,
+} from "./std/formulas/changes";
 // promote when: `@afora/store` ships its formulas with it, and #341 settles the
 // shape of the catalog of a package.
-export { formulaEntriesOf } from "./std/formulas/entries";
+export {
+	formulaEntriesOf,
+	stdFormulaEntriesOf,
+} from "./std/formulas/entries";
 // promote when: with `formulaOf`, the formulas `entityOf` picks from.
 export {
 	type StdFormulaContext,

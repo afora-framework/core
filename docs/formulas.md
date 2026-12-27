@@ -630,6 +630,27 @@ When an entity needs something a formula does not offer, [`afora eject publishab
 
 A spec that `extends` this one is another application. What the formula gave the resources that spec has itself, a use case or the `owner` of an `update`, is not written there, and it no longer gets it. The command names what those specs lose before it asks, compares each `afora.json` of the repository or workspace that extends this one, and writes nothing when one would not stay the same: write what it would lose there by hand first, with the same options. For a spec that is elsewhere, run `afora diff` on it, as it was and as it is.
 
+## Versions
+
+A formula has a version, and a new one of it may change an application whose spec did not change. `afora.lock.json`, beside the spec, records what each applied formula gave when you accepted it. `afora add` writes the entry, and [`afora check`](cli.md#afora-check) refuses a version that is not the accepted one, with the list of what changed. [`afora upgrade-formula publishable`](cli.md#afora-upgrade-formula) shows what that means here, with access that widens first, and records it once you confirm. A formula the lock does not have is not refused: `check` asks you to record it with the same command. Commit the file.
+
+A formula of a package is also compared by what it gives, so one that changed and kept its version is refused too.
+
+**The version of a standard formula is its own**, not that of `@afora/core`: it rises when what the formula gives does, a major for what breaks an application or its rows, a minor for what only adds. A release of `@afora/core` that changes no formula asks for nothing.
+
+**Stored rows stay readable.** A version says in the formula itself what became of its keys: `renamedFrom` and `fill` on a key ([fill and renamedFrom](schema-evolution.md#fill-and-renamedfrom)), and two settings of `formulaOf`:
+
+- `drops: ["note"]` names the keys an earlier version gave and this one does not. A row that has one is read without it.
+- `upgrade: (row) => row` rewrites a stored row by hand, before it is validated. It is called for every row that is read, so it returns one that is in shape already as it is.
+
+`app.migrate` writes the rows in the new shape, as for a change of your own. In a database with columns, the columns change with a migration first.
+
+## Taking a formula out
+
+[`afora remove publishable --from Post`](cli.md#afora-remove) takes the use cases of the formula, their routes, its options, indexes, events and jobs out of the entity. Its keys stay, as the record plugins they come from, and so does their data. `--drop-keys` takes the keys out as well, and gives the entity a `schemaVersion`, so that the rows which still have them are read without them. The data itself stays stored until `app.migrate({ mode: "apply", destructive: true })`.
+
+The command says what the operations that stay lose, such as the `owner` of an `update`, before anything else. It names what is code and has no replacement, and refuses a removal that would leave the spec invalid.
+
 ## Conflicts
 
 A formula never replaces what you wrote. What it gives and something else already has throws `FormulaConflict`, with the `formula`, the `part`, its `name` and the `owner`:

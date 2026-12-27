@@ -95,13 +95,19 @@ class RecordPlugins {
 	private readonly made = new Map<string, AnyRecordPlugin>();
 	private readonly making = new Set<string>();
 
-	constructor(private readonly all: ReadonlyMap<string, unknown>) {}
+	constructor(
+		private readonly all: ReadonlyMap<string, unknown>,
+		/** Whether one told comes before the standard one of its name. */
+		private readonly replayed: boolean,
+	) {}
 
 	named(name: string): AnyRecordPlugin {
 		const std = StdRecordPlugins.plugins as unknown as Readonly<
 			Record<string, AnyRecordPlugin>
 		>;
-		if (Object.hasOwn(std, name)) return std[name] as AnyRecordPlugin;
+		if (Object.hasOwn(std, name) && !(this.replayed && this.all.has(name))) {
+			return std[name] as AnyRecordPlugin;
+		}
 		const known = this.made.get(name);
 		if (known !== undefined) return known;
 		const data = this.all.get(name);
@@ -234,6 +240,10 @@ function formulaOfEntry(
 						]),
 					),
 				}),
+		...(entry.drops === undefined
+			? {}
+			: { drops: [...(listIn(entry.drops, "drops") as readonly string[])] }),
+		...(entry.upgrade === true ? { upgrade: code } : {}),
 		keeps: [...(listIn(entry.keeps, "keeps") as readonly string[])],
 		...gives,
 		useCases: Object.fromEntries(
@@ -267,6 +277,20 @@ function formulaOfEntry(
 	} as never) as unknown as AnyFormula;
 }
 
+/** The entries of an earlier version, by `replayed`. */
+const replays = new WeakSet<object>();
+
+/**
+ * `entries` as `afora.lock.json` has them (#689): those of the standard
+ * formulas are read from their data too, instead of from the installed ones.
+ */
+export function replayed(
+	entries: readonly FormulaCatalogEntry[],
+): readonly FormulaCatalogEntry[] {
+	replays.add(entries);
+	return entries;
+}
+
 /** The entries of one package: its formulas are read together, as they share plugins. */
 interface PackageEntries extends PackageExport {
 	readonly entries: FormulaCatalogEntry[];
@@ -281,6 +305,7 @@ function build(
 	entries: readonly FormulaCatalogEntry[],
 	std: InstalledFormulas,
 ): InstalledFormulas {
+	const replay = replays.has(entries);
 	const issues: SpecIssue[] = [];
 	const bad = (message: string) =>
 		issues.push(issue([], "invalid_formula_catalog", message));
@@ -360,7 +385,7 @@ function build(
 				if (at !== undefined) disagreeing.set(entry, at);
 			}
 		}
-		const made = new RecordPlugins(told);
+		const made = new RecordPlugins(told, replay);
 		for (const entry of listed) {
 			try {
 				checkEntryNames(entry, refuse);
@@ -368,7 +393,7 @@ function build(
 				if (differs !== undefined) {
 					refuse(`its ${differs} is not the one another formula of it tells`);
 				}
-				if (Object.hasOwn(StdFormulas.formulas, entry.name)) {
+				if (!replay && Object.hasOwn(StdFormulas.formulas, entry.name)) {
 					refuse("it has the name of a standard formula");
 				}
 				const other = exports.get(entry.name);
@@ -417,7 +442,9 @@ function build(
 					...plugin.requires,
 				]);
 				const own = applied.filter(
-					({ name }) => !Object.hasOwn(StdRecordPlugins.plugins, name),
+					({ name }) =>
+						!Object.hasOwn(StdRecordPlugins.plugins, name) ||
+						(replay && told.has(name)),
 				);
 				for (const { name } of own) {
 					const owner = recordPlugins.get(name);
@@ -447,7 +474,10 @@ function build(
 			}
 		}
 	}
-	const catalog = formulaCatalogOf(...Object.values(std.formulas), ...formulas);
+	const catalog = formulaCatalogOf(
+		...Object.values(std.formulas).filter(({ name }) => !exports.has(name)),
+		...formulas,
+	);
 	return {
 		formulas: catalog.formulas,
 		context: catalog.context,

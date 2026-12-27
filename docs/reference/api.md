@@ -7395,7 +7395,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 209 exports.
+Tier: experimental (may change in any release). 213 exports.
 
 ### AbstractProperty
 
@@ -7797,6 +7797,12 @@ A formula uses a sensitive key of the entity, and does not say why in its
 
 What `formulaOf` takes after the name.
 
+### FormulaUpgrade
+
+*type* · tier: experimental · `import type { FormulaUpgrade } from "@afora/core/experimental"`
+
+Brings a row stored under an earlier version of a formula to the shape of now.
+
 ### FormulaUseCase
 
 *interface* · tier: experimental · `import type { FormulaUseCase } from "@afora/core/experimental"`
@@ -7814,6 +7820,12 @@ A use case of a formula of a package; `plugin` is the name of a standard one, or
 *interface* · tier: experimental · `import type { FormulaUseCasePluginData } from "@afora/core/experimental"`
 
 A use case plugin of a package: what it asks of the repository.
+
+### FormulaVersionChange
+
+*interface* · tier: experimental · `import type { FormulaVersionChange } from "@afora/core/experimental"`
+
+A change between two versions of a formula.
 
 ### FormulasByName
 
@@ -8661,6 +8673,30 @@ a function of them there.
 
 **Throws** {
 
+### formulaChangesOf
+
+*function* · tier: experimental · `import { formulaChangesOf } from "@afora/core/experimental"`
+
+What changed between two versions of a formula, both as `formulaEntriesOf`
+gives them, and whether each change may break an application that has the
+first. It is strict: what cannot be told to be harmless is breaking. What
+only describes a formula is not a change.
+
+**Example**
+
+```ts
+import { formulaChangesOf } from "@afora/core/experimental";
+
+const before = { name: "dated", export: "Formulas", version: "1.0.0" };
+const after = {
+	...before,
+	version: "1.1.0",
+	gives: { indexes: { byDate: { where: ["createdAt"] } } },
+};
+
+formulaChangesOf(before, after)[0]?.breaking; // false
+```
+
 ### formulaEntriesOf
 
 *function* · tier: experimental · `import { formulaEntriesOf } from "@afora/core/experimental"`
@@ -8930,6 +8966,14 @@ lists, without validating it. A record instance is read by its `toJSON`, so
 what is sensitive stays masked; a plain object is copied as it is. A key
 missing from `value` is left out. `selector` is a mask or a blueprint or
 record class, as for `sliceOf`.
+
+### stdFormulaEntriesOf
+
+*function* · tier: experimental · `import { stdFormulaEntriesOf } from "@afora/core/experimental"`
+
+The standard formulas as data, as `formulaEntriesOf` gives those of a
+package: what `afora.lock.json` records of one that is applied. A part a
+formula gives only to an entity with some record plugin is there too.
 
 ### teamOf
 
@@ -9441,6 +9485,9 @@ input stays the tests of its author.
 - `entries`, the `formulas` of the `"afora"` field of the `package.json`,
   say what the code says, so that codegen and the MCP server, which read
   them and never run the package, tell the truth;
+- with `previous`, those of the last version, a formula that changed has a
+  higher version, a major one for what may break an application (a minor one
+  below 1.0.0), and the rows stored under the last one are still read;
 - each formula applies to the entity of its case, and an entity without
   what it requires is refused, with `FormulaRequirementMissing`;
 - beside another formula that gives the same it is refused, with
