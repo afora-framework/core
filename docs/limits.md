@@ -59,6 +59,14 @@ What afora does not do, or does not guarantee, and what to do instead. Each entr
 - **By default an event is handled after the commit, so a process that stops in between loses it.** Where an event must not be lost, use [`outboxEvents`](recipes/outbox.md) (experimental).
 - **What is delivered later runs at least once,** jobs and subscriptions included. Make it safe to repeat, with the id of the delivery. See [At least once](deliveries.md#at-least-once).
 - **A [queue with a backend](jobs.md#a-queue-outside-the-database) holds jobs only,** and `app.deliveries` has to run too, to send those of a transaction. `sqsQueue` has no `key`, no `delay` beyond 15 minutes, no order and no FIFO queue, and does not look up the role of a machine by itself: give it a `credentials` function.
+- **Access to the audit log is access to the values,** those that are not sensitive: afora does not hide from its reader a key that an operation hides. See [Reading it](audit.md#reading-it).
+- **On `@afora/dynamodb`, and on the drivers of `@afora/drizzle` without transactions (D1 among them), an audit entry is stored after the change,** so a process that stops between the two loses the entry. See [With the change, or not at all](audit.md#with-the-change-or-not-at-all).
+- **The audit log does not see SQL of your own,** nor `app.migrate`, nor rows that expire. See [Which writes leave one](audit.md#which-writes-leave-one).
+- **An audited write reaches 1,000 rows at most,** and one entry does not know the value before an `increment`. See [Audit log](audit.md).
+- **An audit entry holds up to 128 KB of values,** nested up to 24 levels. Past it, a key is told as changed with `tooLarge` and no value. See [Large values](audit.md#large-values).
+- **A key made sensitive later stays in the table of the audit log.** afora hides it when the entries are read, and does not rewrite them. See [What is sensitive](audit.md#what-is-sensitive).
+- **An audited repository keeps tenants apart by a text,** never by a number. See [Declaring it](audit.md#declaring-it).
+- **The audit log is not sealed.** afora has no method that changes an entry, but who can write to the database can. See [Reading it](audit.md#reading-it).
 - **[Messages of another system](queue-messages.md) are JSON,** and a queue of them runs one operation. The same thing sent twice makes two messages with two ids, so tell them by a key of the business. Whoever may write to the queue chooses a `context` taken from the message.
 - **An idempotent call without a transaction can make its change twice,** if the process stops between the change and its answer. Anything outside the database is in the same case: give the other service a key of its own. See [Exactly once, or almost](idempotency.md#exactly-once-or-almost).
 - **`wsHub()` reaches the sockets of one process.** For several, use `redisHub` of `@afora/ws/redis` (experimental). See [More than one process](real-time.md#6-more-than-one-process).

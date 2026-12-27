@@ -577,6 +577,8 @@ export interface RepositorySpec {
 	 * it, e.g. `{ "key": "projectId", "context": "projectId" }`.
 	 */
 	readonly scope?: RepositoryScopeSpec;
+	/** Each of its writes leaves an entry in the audit log. Needs the top-level `audit`. */
+	readonly audit?: boolean;
 }
 
 /** What scopes the rows of a repository: a key of the entity, filled from a key of the context. */
@@ -1211,6 +1213,15 @@ export interface IdempotencySpec {
 	readonly retention?: DurationSpec;
 }
 
+/** Where the entries of the repositories with `"audit": true` are kept, as `DeliverySpec` for deliveries. */
+export interface AuditSpec {
+	readonly provider?: string;
+	/** How long an entry is kept; for good without it. */
+	readonly retention?: DurationSpec;
+	/** The key of the context that holds the tenant of a call: a call reads the entries of its own. */
+	readonly tenant?: string;
+}
+
 /** An event policy of the catalog with its JSON options: `{ "policy": "publishEvents", "options": {...} }`. */
 export interface EventPolicySpec {
 	readonly policy: string;
@@ -1354,6 +1365,7 @@ export interface Spec {
 	/** The operations that run when an event is raised (`applicationOf({ subscriptions })`), by name; they need `delivery`. */
 	readonly subscriptions?: Readonly<Record<string, SubscriptionSpec>>;
 	readonly idempotency?: IdempotencySpec;
+	readonly audit?: AuditSpec;
 	/**
 	 * The services of the use cases (`applicationOf({ services })`), by name:
 	 * the factory of each, written by hand, that makes its value per call, or

@@ -771,6 +771,27 @@ const Subscriptions = Type.Record(
 	},
 );
 
+const Audit = Type.Object(
+	{
+		provider: Type.Optional(Type.String()),
+		retention: Type.Optional(
+			Duration("1 day to 100 years; kept for good without it."),
+		),
+		tenant: Type.Optional(
+			Type.String({
+				pattern: KEY,
+				description:
+					"The context key of the scope of the audited repositories.",
+			}),
+		),
+	},
+	{
+		additionalProperties: false,
+		description:
+			'Where the entries of repositories with "audit": true are kept: gives the repository AuditEntries, which auditOf and auditLog read. Experimental; docs/audit.md.',
+	},
+);
+
 const Idempotency = Type.Object(
 	{
 		provider: Type.Optional(Type.String()),
@@ -1141,6 +1162,13 @@ const RepositoryDeclaration = Type.Object(
 						"Keeps tenants apart: reads, writes and unique keys stay in the tenant the context gives. A use case depending on it declares the context key.",
 				},
 			),
+		),
+		audit: Type.Optional(
+			Type.Boolean({
+				default: false,
+				description:
+					"Each write leaves an entry in the audit log: who, what, when, the values before and after, none sensitive. Needs the top-level audit.",
+			}),
 		),
 	},
 	{ additionalProperties: false },
@@ -1974,7 +2002,7 @@ const GenericUseCaseDeclaration = Type.Object(
 	{
 		generic: Type.String({
 			description:
-				"A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, loginVerify, totpStart, totpConfirm, totpStop, totpRecovery, emailLinkStart, emailLinkSend, emailLinkFinish, oauthStart, oauthCallback, oauthLinkStart, oauthLink, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole or teamRemove; health or ready (GET /health, /ready); or one a formula of a package brings.",
+				"A standard use case (afora_catalog useCases): create, get, list, update, delete, restore, publish, unpublish, archive, unarchive, tag, untag, register, login, changePassword, refresh, logout, sessionList, sessionRevoke, sessionRevokeAll, loginVerify, totpStart, totpConfirm, totpStop, totpRecovery, emailLinkStart, emailLinkSend, emailLinkFinish, oauthStart, oauthCallback, oauthLinkStart, oauthLink, passwordResetStart, passwordResetSend, passwordResetFinish, emailVerifyStart, emailVerifySend, emailVerifyFinish, changeEmail, apiKeyCreate, apiKeyRevoke, teamCreate, teamInvite, teamInviteSend, teamInvitations, teamJoin, teamRole, teamRemove, auditOf or auditLog; health or ready (GET /health, /ready); or one a formula of a package brings.",
 		}),
 		repository: Type.Optional(
 			Type.String({
@@ -2298,6 +2326,7 @@ export const specSchema = Type.Object(
 		publishers: Type.Optional(Publishers),
 		delivery: Type.Optional(Delivery),
 		idempotency: Type.Optional(Idempotency),
+		audit: Type.Optional(Audit),
 		queues: Type.Optional(Queues),
 		jobs: Type.Optional(Jobs),
 		schedules: Type.Optional(Schedules),

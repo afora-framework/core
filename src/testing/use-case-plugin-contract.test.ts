@@ -13,6 +13,7 @@ import {
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "../index";
+import { auditEntriesOf } from "../std/audit";
 import type { ContractRunner } from "./provider-contract";
 import { useCasePluginContract } from "./use-case-plugin-contract";
 
@@ -428,6 +429,14 @@ const settings: Record<
 	teamJoin: { target: spaces, options: [inTeam] },
 	teamRole: { target: spaces, options: [inTeam] },
 	teamRemove: { target: spaces, options: [inTeam] },
+	auditOf: {
+		target: () => auditEntriesOf(),
+		options: [{ entity: Plain, access: { scopes: ["audit:read"] } }],
+	},
+	auditLog: {
+		target: () => auditEntriesOf(),
+		options: [{ access: { scopes: ["audit:read"] } }],
+	},
 };
 
 /** A use case of a team is made for the one repository its team names. */

@@ -1,3 +1,4 @@
+import { checkAudit } from "./audit";
 import {
 	catalog,
 	identityKeysOf,
@@ -133,6 +134,7 @@ const TOP_LEVEL_KEYS = [
 	"publishers",
 	"delivery",
 	"idempotency",
+	"audit",
 	"queues",
 	"jobs",
 	"schedules",
@@ -1238,13 +1240,14 @@ function checkRepository(
 				"scans",
 				"parents",
 				"scope",
+				"audit",
 			].includes(key)
 		) {
 			issues.push(
 				issue(
 					[...path, key],
 					"unknown_key",
-					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, text, indexes, scans, parents, scope.`,
+					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, text, indexes, scans, parents, scope, audit.`,
 					{
 						name: key,
 						among: [
@@ -1259,6 +1262,7 @@ function checkRepository(
 							"scans",
 							"parents",
 							"scope",
+							"audit",
 						],
 					},
 				),
@@ -1834,6 +1838,7 @@ function check(
 	checkSharedCounters(input, scope, issues);
 	checkDelivery(input, scope, issues);
 	checkIdempotency(input, scope, issues);
+	checkAudit(input, scope, issues);
 	checkDeliveries(input, scope, issues, (kind, all, over, found) =>
 		checkQueueBackends(kind, all, over, queues, found),
 	);

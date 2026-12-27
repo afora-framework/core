@@ -1,3 +1,4 @@
+import type { AuditedCall } from "../audit/types/audit.interface";
 import type { CurrentDeliveryInfo } from "../delivery/current";
 import type { EntityEvent } from "../entity/event";
 import type { ILogger } from "../logger/logger";
@@ -55,6 +56,8 @@ export interface ExecutionScope {
 	readonly origin?: CallOrigin;
 	/** The delivery the call runs for, read by the `CurrentDelivery` dependency. */
 	readonly delivery?: CurrentDeliveryInfo;
+	/** What the call tells the audit log, when it may write what is audited. */
+	readonly audit?: AuditedCall;
 	/**
 	 * Whether the command will store an event: its entity is then kept as it
 	 * is when the event is collected. Absent when the command stores none.

@@ -1,3 +1,5 @@
+import { leavesEntries } from "../audit/append-only";
+import { keepingEntries } from "../audit/transaction";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { isRecordClass, recordFieldOf } from "../blueprint/record-field";
@@ -709,7 +711,7 @@ async function attemptIn<Result>(
 		const providers = new Map(scope.providers);
 		// A `try` may come after a write, which the steps in it come after too.
 		if (written.has(scope.providers)) written.add(providers);
-		const result = await provider.transaction(async (nested) => {
+		const attempt = async (nested: typeof provider) => {
 			providers.set(declared, nested);
 			state.scope = { ...scope, providers };
 			if (childScope) state.childScope = { ...childScope, providers };
@@ -720,7 +722,10 @@ async function attemptIn<Result>(
 				state.scope = scope;
 				state.childScope = childScope;
 			}
-		});
+		};
+		const result = await provider.transaction(
+			keepingEntries(provider, attempt),
+		);
 		if (written.has(providers)) written.add(scope.providers);
 		return result;
 	} catch (error) {
@@ -1046,18 +1051,54 @@ function repositoryScopeOf(state: ExecutionState): ExecutionScope | undefined {
 }
 
 /**
- * What the methods of `overrides` get as `this`: `overrides` itself, or, for
- * a repository that a scope keeps apart, a view of it in this execution.
+ * `repositoryScopeOf` for the repository of `declared`: with the name of the
+ * use case, `source`, when its writes leave entries in the audit log.
  */
-function overridesView(overrides: object, state: ExecutionState): object {
+function scopeReaderOf(
+	declared: RepositoryState | undefined,
+	state: ExecutionState,
+	source: string,
+): () => ExecutionScope | undefined {
+	if (!leavesEntries(declared, findState)) {
+		return () => repositoryScopeOf(state);
+	}
+	let known: { from: ExecutionScope | undefined; scope: ExecutionScope };
+	return () => {
+		const from = repositoryScopeOf(state);
+		if (known === undefined || known.from !== from) {
+			known = {
+				from,
+				scope: {
+					...from,
+					providers: from?.providers ?? new Map(),
+					audit: { ...from?.audit, useCase: source },
+				},
+			};
+		}
+		return known.scope;
+	};
+}
+
+/**
+ * What the methods of `overrides` get as `this`: `overrides` itself, or, for
+ * a repository that a scope keeps apart or that is audited, a view of it in
+ * this execution.
+ */
+function overridesView(
+	overrides: object,
+	state: ExecutionState,
+	source: string,
+): object {
 	const declared = findState(overrides);
-	if (declared === undefined || scopeKeysOf(declared).size === 0) {
+	if (
+		declared === undefined ||
+		(scopeKeysOf(declared).size === 0 && !leavesEntries(declared, findState))
+	) {
 		return overrides;
 	}
+	const scopeOf = scopeReaderOf(declared, state, source);
 	return writingThrough(overrides, (key, receiver) =>
-		key === ScopeKey
-			? repositoryScopeOf(state)
-			: Reflect.get(overrides, key, receiver),
+		key === ScopeKey ? scopeOf() : Reflect.get(overrides, key, receiver),
 	);
 }
 
@@ -1093,6 +1134,7 @@ function bindRepository(
 	const Entity = repository.entity;
 	const repositoryName = recordNameOf(Entity);
 	const declared = findState(repository);
+	const scopeOf = scopeReaderOf(declared, state, source);
 	const bound: Record<string, unknown> = Object.create(null);
 	keepKeyReader(bound, keyReaderFor(Entity));
 	// What the methods of the repository get as `this`: the bound methods, and the
@@ -1101,7 +1143,7 @@ function bindRepository(
 		if (typeof key === "string" && Object.hasOwn(bound, key)) {
 			return bound[key];
 		}
-		if (key === ScopeKey) return repositoryScopeOf(state);
+		if (key === ScopeKey) return scopeOf();
 		const value = Reflect.get(repository, key, receiver);
 		// The provider of the call, if its scope replaces the declared one.
 		return key === "provider" && state.scope
@@ -1206,7 +1248,7 @@ function bindRepository(
 	};
 	for (const name of methodNamesOf(repository)) bind(repository, name, view);
 	if (overrides) {
-		const receiver = overridesView(overrides, state);
+		const receiver = overridesView(overrides, state, source);
 		for (const name of new Set([
 			...methodNamesOf(repository),
 			...methodNamesOf(overrides),
@@ -1223,7 +1265,7 @@ function bindRepository(
 		bound,
 		overrides === undefined
 			? view
-			: findState(overrides) && overridesView(overrides, state),
+			: findState(overrides) && overridesView(overrides, state, source),
 	);
 	return Object.freeze(bound);
 }

@@ -200,6 +200,15 @@ import {
 	markBoundUseCase,
 } from "../use-case/use-case";
 import { viewDefinitionOf } from "../view/definition";
+import {
+	type ApplicationAudit,
+	auditCommand,
+	auditDescriptionOf,
+	auditOfApplication,
+	bindAudit,
+	checkAuditReplaced,
+	setAudit,
+} from "./audit";
 import { applicationDeliveriesOf, withoutDeliveries } from "./deliveries";
 import {
 	ApplicationAlreadyStarted,
@@ -1678,6 +1687,7 @@ function describeRegistry(
 	delivery: ApplicationDelivery | undefined,
 	subscriptions: ApplicationSubscriptions | undefined,
 	idempotency: ApplicationIdempotency | undefined,
+	audit: ApplicationAudit | undefined,
 	jobs: ApplicationJobs,
 	schedules: ApplicationSchedules,
 ): ApplicationDescription {
@@ -1977,6 +1987,7 @@ function describeRegistry(
 		...(idempotency === undefined
 			? {}
 			: { idempotency: idempotencyDescriptionOf(idempotency) }),
+		...(audit === undefined ? {} : { audit: auditDescriptionOf(audit) }),
 		...jobsDescriptionOf(jobs),
 		...schedulesDescriptionOf(schedules),
 		...teamsDescriptionOf(teamsIn(registry.useCases.values()), repositories),
@@ -2034,6 +2045,7 @@ function describeRegistry(
 				indexes: describedIndexes(info),
 				...(info.text.length === 0 ? {} : { text: info.text }),
 				scans: info.scans,
+				...(info.audit === "writes" ? { audit: true as const } : {}),
 				relations: info.relations.map(
 					(relation) => repositories.get(relation) as string,
 				),
@@ -2596,6 +2608,9 @@ export function applicationOf<
 		extended,
 		registry.repositories.values(),
 	);
+	const audit = auditOfApplication(name, settings.audit, extended, [
+		...registry.repositories.values(),
+	]);
 	const jobs = jobsOf({
 		source: name,
 		jobs: formulaJobs.declared,
@@ -2631,6 +2646,7 @@ export function applicationOf<
 	);
 	checkDeliveryReplaced(name, delivery, replaced?.repositories);
 	checkIdempotencyReplaced(name, idempotency, replaced?.repositories);
+	checkAuditReplaced(name, audit, replaced?.repositories);
 	const replacedEnvironments = new Map<
 		object,
 		Readonly<Record<string, unknown>>
@@ -2697,6 +2713,7 @@ export function applicationOf<
 		hasPublishers ||
 		delivery !== undefined ||
 		idempotency !== undefined ||
+		audit !== undefined ||
 		hasServices ||
 		replaced !== undefined;
 
@@ -2734,7 +2751,8 @@ export function applicationOf<
 				)
 			: runtime !== undefined ||
 					environmentsOfProviders !== undefined ||
-					hasParents
+					hasParents ||
+					audit !== undefined
 				? bindRepository(
 						entry.value as object,
 						undefined,
@@ -2826,6 +2844,7 @@ export function applicationOf<
 			setRepositoryChildren(boundByState.get(declaration) as object, list);
 		}
 	}
+	bindAudit(name, audit, repositories);
 	// The keys of a team, for the use case that makes one.
 	for (const entry of registry.repositories.values()) {
 		const { entity } = inspectRepository(entry.value) as RepositoryInspection;
@@ -3075,6 +3094,7 @@ export function applicationOf<
 		if (bindsProviders || delivery !== undefined || idempotency !== undefined) {
 			verifyCommand(rebuilt);
 		}
+		auditCommand(rebuilt, audit);
 		if (hasPublishers) bindPublishers(rebuilt, publishers);
 		boundCommandOf.set(entry.value, rebuilt);
 		commands[entry.name] = rebuilt;
@@ -3498,6 +3518,7 @@ export function applicationOf<
 			}
 			checkDeliveryReplaced(name, delivery, replacedRepositories);
 			checkIdempotencyReplaced(name, idempotency, replacedRepositories);
+			checkAuditReplaced(name, audit, replacedRepositories);
 			checkComplete(name, options, given.repositories, (key) => {
 				if (!registry.repositories.has(key)) {
 					unregistered(`repository "${key}"`);
@@ -3621,6 +3642,7 @@ export function applicationOf<
 				delivery,
 				subscriptions,
 				idempotency,
+				audit,
 				jobs,
 				schedules,
 			),
@@ -3759,6 +3781,7 @@ export function applicationOf<
 	setDelivery(application, delivery);
 	setSubscriptions(application, subscriptions);
 	setIdempotency(application, idempotency);
+	setAudit(application, audit);
 	setJobs(application, jobs);
 	setSchedules(application, schedules);
 	publisherOrigins.set(application, Object.freeze(origins));

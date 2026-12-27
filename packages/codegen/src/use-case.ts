@@ -1,5 +1,6 @@
 import { checkApiKey } from "./api-key";
 import { accountAttemptsProblem, attemptsProblem } from "./attempts";
+import { checkAuditUseCase } from "./audit";
 import {
 	catalog,
 	genericUseCase,
@@ -725,6 +726,9 @@ function checkGenericUseCase(
 	checkVerifiedInput(decl, entity, scope, invalid);
 	checkOverMembers(spec, entity, repository, scope, invalid);
 	checkInvitation(spec, entity, repository, scope, invalid);
+	checkAuditUseCase(spec, repository, scope, invalid, (message) =>
+		issues.push(issue([...path, "access"], "invalid_access", message)),
+	);
 	checkTeamUseCase(spec, scope, invalid, (at, message) =>
 		issues.push(issue([...path, "access", ...at], "invalid_access", message)),
 	);
