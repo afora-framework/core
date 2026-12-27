@@ -452,6 +452,7 @@ export const NOT_COMPARED: readonly string[] = [
 	"description",
 	"tags",
 	"deprecated",
+	"presentation",
 	"dependencies",
 	"steps",
 	"strictSteps",
