@@ -84,3 +84,19 @@ test("a cart holds products of one currency (#656)", async () => {
 		),
 	).toBe(409);
 });
+
+test("what is out of stock is shown and is not in the total (#656)", async () => {
+	const store = storeOf();
+	const mug = await productOf(store, { stock: 3 });
+	const cup = await productOf(store, { stock: 5, amount: 200 });
+	await store.run("cartPut", { productId: mug, quantity: 3 }, "ana");
+	await store.run("cartPut", { productId: cup, quantity: 2 }, "ana");
+	await store.run("reserve", { id: mug, quantity: 1 });
+	const view = await store.run("cartGet", {}, "ana");
+	expect(view).toMatchObject({ total: 400, currency: "BRL" });
+	const [item] = view.items.filter(
+		({ productId }: { productId: string }) => productId === mug,
+	);
+	expect(item).toMatchObject({ available: false, price: 1500, quantity: 3 });
+	expect(item.amount).toBeUndefined();
+});

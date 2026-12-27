@@ -18,6 +18,6 @@ bun test
 3. **Signed in**, a customer takes that cart over with `POST /cart/claim`, and orders it with `POST /orders` and an `address`. The stock is taken here. When there is not enough, the answer is a 409 and nothing changed.
 4. **To pay**, `POST /orders/{id}/pay` gives the page of the gateway. Its webhook, `POST /orders/webhook`, marks the order paid, once however many times it is sent.
 5. **An order nobody pays** in 30 minutes is cancelled, and its products go back to the stock.
-6. **The store** refunds with `POST /orders/{id}/refund`.
+6. **The store** refunds with `POST /orders/{id}/refund`. A job asks the gateway for it, and the order is `refunded` once it is made.
 
 The guide is in [A store](../../docs/store.md).

@@ -36,7 +36,7 @@ export const Store = commandOf({
 				cartGuestPut: { public: true },
 			},
 		})(StdUseCases.context),
-		// orderable 1.0.0 gives orderPlace, orderMine, orderMineGet, orderPay, orderCancel, orderPaid, orderRefund, orderExpire
+		// orderable 1.0.0 gives orderPlace, orderMine, orderMineGet, orderPay, orderCancel, orderPaid, orderRefund, orderExpire, orderReturnMoney
 		...resourceOf(Orders, {
 			path: "/orders",
 			actions: [],
@@ -47,6 +47,7 @@ export const Store = commandOf({
 				orderPay: { context: { userId: "subject" } },
 				orderCancel: { context: { userId: "subject" } },
 				orderExpire: { public: true },
+				orderReturnMoney: { public: true },
 				orderPaid: { public: true },
 				orderRefund: { scopes: ["staff"] },
 			},

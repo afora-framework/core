@@ -30,6 +30,7 @@ import {
 	priceOf,
 	productsOf,
 	type RunOptions,
+	refuseIdempotent,
 	sorted,
 	type Target,
 	take,
@@ -58,6 +59,8 @@ export const ORDER_KEYS = [
 	"expiresAt",
 	"paymentId",
 	"instructions",
+	"charge",
+	"refunds",
 	"paymentIssue",
 	"paidAt",
 	"cancelledAt",
@@ -81,6 +84,11 @@ function storeOf(target: Target, products: readonly string[]) {
 	if (!hasPlugin(cart.entity, "cart")) {
 		target.unavailable(
 			`${cart.entityName}, the entity of "cart", needs the formula "cart"`,
+		);
+	}
+	if (cart.scope?.context !== target.scope?.context) {
+		target.unavailable(
+			`its repository and that of ${cart.entityName} must have the same scope: an order is of the tenant of its cart`,
 		);
 	}
 	return { carts, plan: productsOf(cart, products) };
@@ -117,8 +125,12 @@ function askedOf(target: Target) {
 	});
 }
 
-const jobOf = (target: Target): string =>
-	`${target.entityName.charAt(0).toLowerCase()}${target.entityName.slice(1)}Expire`;
+const jobOf = (target: Target, name: "Expire" | "ReturnMoney"): string =>
+	`${target.entityName.charAt(0).toLowerCase()}${target.entityName.slice(1)}${name}`;
+
+/** The tenant of a job, which has no context of its own. */
+const tenantInput = ({ scope }: Target): Record<string, string> =>
+	scope === undefined ? {} : { tenant: `$context.${scope.context}` };
 
 function minutesOf(target: Target, value: unknown = 30): number {
 	return Number.isInteger(value) &&
@@ -271,13 +283,8 @@ export const orderPlace = useCasePluginOf("orderPlace", {
 				{ invoke: "$cart", method: "empty" },
 				{ update: "carts", value: "$cart" },
 				{
-					enqueue: jobOf(target),
-					input: {
-						id: "$saved.id",
-						...(target.scope === undefined
-							? {}
-							: { tenant: `$context.${target.scope.context}` }),
-					},
+					enqueue: jobOf(target, "Expire"),
+					input: { id: "$saved.id", ...tenantInput(target) },
 					at: "$saved.expiresAt",
 				},
 				{ return: { item: "$saved" } },
@@ -378,6 +385,21 @@ export const orderCancel = useCasePluginOf("orderCancel", {
 	},
 });
 
+/** What a job of an order is given. */
+const jobFields = (target: Target) => ({
+	id: target.field("id").field,
+	...(target.scope === undefined
+		? {}
+		: { tenant: target.field(target.scope.key).input.field }),
+});
+
+/** Lets only a job in: called otherwise, there is nothing. */
+const onlyJob = {
+	ensure: "exists",
+	value: "$delivery.id",
+	error: UseCaseEntityNotFound,
+} as const;
+
 /** Cancels an order whose time to pay is over: the run of its job. */
 export const orderExpire = useCasePluginOf("orderExpire", {
 	description:
@@ -387,20 +409,11 @@ export const orderExpire = useCasePluginOf("orderExpire", {
 		const { base, steps } = cancelling(target, options, "OrderExpire");
 		return {
 			...base,
-			blueprint: fields(() => ({
-				id: target.field("id").field,
-				...(target.scope === undefined
-					? {}
-					: { tenant: target.field(target.scope.key).input.field }),
-			})),
+			blueprint: fields(() => jobFields(target)),
 			response: fields(() => ({ expired: BooleanProperty })),
 			errors: [UseCaseEntityNotFound],
 			steps: [
-				{
-					ensure: "exists",
-					value: "$delivery.id",
-					error: UseCaseEntityNotFound,
-				},
+				onlyJob,
 				...load(true),
 				{
 					run: "isDue",
@@ -421,13 +434,25 @@ export const orderExpire = useCasePluginOf("orderExpire", {
 const paymentsOf = ({ dependencies }: RunOptions): PaymentGateway =>
 	dependencies.payments as PaymentGateway;
 
+/** The payments that can no longer be the one of an order: it is charged again. */
+const OVER: ReadonlySet<Payment["status"]> = new Set([
+	"failed",
+	"cancelled",
+	"refunded",
+]);
+
+/** What a charge of an order is told apart by: one that is made again is another. */
+const referenceOf = (id: string, attempt: number): string =>
+	attempt === 1 ? id : `${id}_${attempt}`;
+
 /** Asks the gateway to charge an order of the caller. */
 export const orderPay = useCasePluginOf("orderPay", {
 	description:
-		"Charges the total of an order of the caller at the gateway, and gives what the payer does next; again, it gives the same.",
+		"Charges the total of an order of the caller at the gateway, and gives what the payer does next; again, it gives the same while that charge can be paid.",
 	requires: { actions: ["findById", "update"], plugins: ["orderable"] },
 	compile: (target, { method = "card", returnUrl, payments, ...options }) => {
 		checkOrder(target);
+		refuseIdempotent(target, options);
 		if (method !== "card" && method !== "pix") {
 			target.unavailable('the option method is "card" or "pix"');
 		}
@@ -446,13 +471,16 @@ export const orderPay = useCasePluginOf("orderPay", {
 			}
 			const left = Date.parse(order.expiresAt) - Date.parse(now);
 			if (left <= 0) refused("orderPay", "The time to pay the order is over.");
-			if (order.instructions !== undefined) {
-				return order.instructions as JsonValue;
+			if (order.instructions !== undefined && order.paymentId !== undefined) {
+				const known = await paymentsOf(run).find(order.paymentId);
+				if (!OVER.has(known.status)) return order.instructions as JsonValue;
 			}
+			// A payer may still pay the one before: the webhook gives one of the two back.
+			const attempt = (order.charge ?? 0) + 1;
 			const charged = await paymentsOf(run).charge({
 				method,
 				amount: { amount: order.total, currency: order.currency },
-				reference: order.id,
+				reference: referenceOf(order.id, attempt),
 				input:
 					method === "card"
 						? { returnUrl }
@@ -461,7 +489,7 @@ export const orderPay = useCasePluginOf("orderPay", {
 			const instructions = JSON.parse(
 				JSON.stringify(charged.instructions),
 			) as JsonValue;
-			order.charged(charged.id, instructions);
+			order.charged(charged.id, instructions, attempt);
 			await (run.dependencies.repository as OrdersRepository).update(order);
 			return instructions;
 		};
@@ -516,11 +544,14 @@ const PATHS = [
 /** The most payments one webhook settles. */
 const MAX_PAYMENTS = 100;
 
-/** The id of a refund made for `of`: the same each time, so the gateway makes one. */
-async function refundIdOf(of: string): Promise<string> {
+/**
+ * The id of the refund `attempt` of a payment: the same however many times it
+ * is asked for, so the gateway makes one, and another after one it failed.
+ */
+async function refundIdOf(paymentId: string, attempt: number): Promise<string> {
 	const digest = await crypto.subtle.digest(
 		"SHA-256",
-		new TextEncoder().encode(of),
+		new TextEncoder().encode(JSON.stringify([paymentId, attempt])),
 	);
 	return [...new Uint8Array(digest)]
 		.slice(0, 16)
@@ -528,50 +559,71 @@ async function refundIdOf(of: string): Promise<string> {
 		.join("");
 }
 
-const isNotFound = (error: unknown): boolean =>
-	error instanceof Error && error.name === "PaymentNotFound";
+const named = (error: unknown, ...names: readonly string[]): boolean =>
+	error instanceof Error && names.includes(error.name);
+const isNotFound = (error: unknown): boolean => named(error, "PaymentNotFound");
 
-/**
- * Gives a payment back unless the gateway says it was: read again here, on
- * the held row of the order, so of two calls at once the second sees it.
- */
-async function refundOnce(
-	payments: PaymentGateway,
+/** Says on the order that `paymentId` was given back, with its products when that was asked for. */
+async function returned(
+	order: Order,
 	paymentId: string,
+	plan: ProductsPlan,
+	now: string,
+	run: RunOptions,
 ): Promise<boolean> {
-	const payment = await payments.find(paymentId);
-	if (payment.status === "refunded") return true;
-	if (payment.status !== "paid") return false;
-	const refund = await payments.refund(payment, {
-		id: await refundIdOf(paymentId),
-	});
-	return refund.status !== "failed";
+	const refund = order.refundOf(paymentId);
+	const isOwn = order.status === "paid" && order.paymentId === paymentId;
+	if (refund?.status === "refunded" || (refund === undefined && !isOwn)) {
+		return false;
+	}
+	order.keepRefund(paymentId, { status: "refunded" });
+	if (isOwn) {
+		order.refund(now);
+		if (refund?.restock) await returning(plan)(order, run);
+	} else order.flag(`The payment ${paymentId} was refunded.`);
+	return true;
 }
 
 /** What a payment did to an order. */
 type Outcome = "paid" | "refunded" | "mismatch" | "late" | "none";
 
+/** What came of a payment, and whether its money is to be given back. */
+interface Settled {
+	readonly outcome: Outcome;
+	readonly refund: boolean;
+}
+
 /**
- * Applies a payment, as the gateway tells it, to its order, whose row is
- * held. The status decides, so the same payment told twice pays once.
+ * Applies a payment to its order, whose row is held. It is read here, so of
+ * two webhooks at once the second one to hold the row decides on what the
+ * gateway says by then. Money to give back is only written down: a job asks
+ * the gateway for it, once this is stored.
  */
 async function settle(
+	plan: ProductsPlan,
 	order: Order | undefined,
-	payment: Payment,
+	paymentId: string,
 	now: string,
 	run: RunOptions,
-): Promise<Outcome> {
-	if (order === undefined) return "none";
+): Promise<Settled> {
+	const none: Settled = { outcome: "none", refund: false };
+	if (order === undefined) return none;
 	const orders = run.dependencies.repository as OrdersRepository;
+	const payments = paymentsOf(run);
+	const payment = await payments.find(paymentId);
 	if (payment.status === "refunded") {
-		if (order.status !== "paid" || order.paymentId !== payment.id) {
-			return "none";
+		if (!(await returned(order, payment.id, plan, now, run))) {
+			if (order.status !== "cancelled" || order.refundOf(payment.id)) {
+				return none;
+			}
+			// Paid after it was cancelled, and given back at the gateway.
+			order.keepRefund(payment.id, { status: "refunded" });
+			order.flag(`The payment ${payment.id} was refunded.`);
 		}
-		order.refund(now);
 		await orders.update(order);
-		return "refunded";
+		return { outcome: "refunded", refund: false };
 	}
-	if (payment.status !== "paid") return "none";
+	if (payment.status !== "paid" || order.refundOf(payment.id)) return none;
 	if (order.status === "pending") {
 		const fits =
 			payment.amount.currency === order.currency &&
@@ -580,29 +632,124 @@ async function settle(
 			payment.captured.amount === order.total;
 		if (fits) order.pay(payment.id, now);
 		else {
+			order.keepRefund(payment.id, { status: "unrefunded" });
 			order.flag(
-				`The payment ${payment.id} is of another amount or currency than the order.`,
+				`The payment ${payment.id} is of another amount or currency than the order, and must be refunded by hand or with orderRefund.`,
 			);
 		}
 		await orders.update(order);
-		return fits ? "paid" : "mismatch";
+		return { outcome: fits ? "paid" : "mismatch", refund: false };
 	}
-	if (order.status !== "cancelled" && order.paymentId === payment.id) {
-		return "none";
+	if (order.paymentId === payment.id && order.status !== "cancelled") {
+		return none;
 	}
 	// Cancelled first, or paid by another payment: the money goes back.
-	const payments = paymentsOf(run);
-	const returned =
-		payments.has("refund", payment.method) &&
-		(await refundOnce(payments, payment.id));
+	const refund = payments.has("refund", payment.method);
+	order.keepRefund(payment.id, {
+		status: refund ? "requested" : "unrefunded",
+	});
 	order.flag(
-		returned
-			? `The payment ${payment.id} came when the order was ${order.status}, and was refunded.`
-			: `The payment ${payment.id} came when the order was ${order.status}, and must be refunded by hand.`,
+		`The payment ${payment.id} came when the order was ${order.status}, and ${refund ? "is to be refunded" : "must be refunded by hand"}.`,
 	);
 	await orders.update(order);
-	return "late";
+	return { outcome: "late", refund };
 }
+
+/** Enqueues the job that gives back the money an order says. */
+const returnMoney = (target: Target, id: string, paymentId: string) => ({
+	enqueue: jobOf(target, "ReturnMoney"),
+	input: { id, paymentId, ...tenantInput(target) },
+});
+
+/**
+ * Gives back the money of a payment an order says is to be: the run of its
+ * job. The order said so before, in a transaction that ended, so whatever
+ * interrupts this is done again with the same id.
+ */
+export const orderReturnMoney = useCasePluginOf("orderReturnMoney", {
+	description:
+		"Asks the gateway for a refund an order was told to make: the run of its job, refused when called otherwise.",
+	requires: { actions: ["findById", "update"], plugins: ["orderable"] },
+	compile: (target, { payments, ...options }) => {
+		checkOrder(target);
+		const { plan } = storeOf(target, ["incrementMany"]);
+		const give = async (
+			order: Order,
+			paymentId: string,
+			now: string,
+			run: RunOptions,
+		): Promise<boolean> => {
+			const asked = order.refundOf(paymentId);
+			// The webhook came first, or it was asked for twice.
+			if (asked?.status !== "requested") return false;
+			const gateway = paymentsOf(run);
+			const orders = run.dependencies.repository as OrdersRepository;
+			let made: boolean;
+			let attempt = asked.attempt;
+			try {
+				const payment = await gateway.find(paymentId);
+				made = payment.status === "refunded";
+				if (!made) {
+					const refund = await gateway.refund(payment, {
+						id: await refundIdOf(paymentId, attempt),
+					});
+					made = refund.status !== "failed";
+					// Only then: with another id, the gateway could give it back twice.
+					if (!made) attempt += 1;
+				}
+			} catch (error) {
+				// Refused for good. Anything else is tried again by the job.
+				if (
+					!named(
+						error,
+						"PaymentDeclined",
+						"InvalidPaymentRequest",
+						"PaymentCapabilityMissing",
+						"PaymentMethodNotSupported",
+						"PaymentNotFound",
+					)
+				) {
+					throw error;
+				}
+				made = false;
+			}
+			if (made) await returned(order, paymentId, plan, now, run);
+			else {
+				order.keepRefund(paymentId, { status: "unrefunded", attempt });
+				order.flag(
+					`The gateway did not refund the payment ${paymentId}: refund it by hand, or ask again with orderRefund.`,
+				);
+			}
+			await orders.update(order);
+			return made;
+		};
+		return {
+			...metaOf(target, options, "OrderReturnMoney"),
+			blueprint: fields(() => ({
+				...jobFields(target),
+				paymentId: StringProperty,
+			})),
+			response: fields(() => ({ refunded: BooleanProperty })),
+			dependencies: {
+				repository: target.repository,
+				products: plan.repository,
+				payments: isService(payments) ? payments : Payments,
+			},
+			errors: [UseCaseEntityNotFound],
+			steps: [
+				onlyJob,
+				...load(true),
+				{
+					run: "give",
+					fn: give,
+					args: ["$item", "$input.paymentId", "$now"],
+					as: "refunded",
+				},
+				{ return: { refunded: "$refunded" } },
+			],
+		} as UseCaseCompilation;
+	},
+});
 
 /** Marks orders paid from the webhook of the gateway. */
 export const orderPaid = useCasePluginOf("orderPaid", {
@@ -623,18 +770,33 @@ export const orderPaid = useCasePluginOf("orderPaid", {
 				'the option webhook is a list of the paths of the payment id in the body, as "data.object.id"',
 			);
 		}
+		const { plan } = storeOf(target, ["incrementMany"]);
 		const paths = webhook as readonly string[];
 		const keys = [...new Set(paths.map((path) => path.split(".")[0] ?? ""))];
 		const Id = fields(() => ({ id: target.field("id").field }));
 
-		/** Each payment the body names, as the gateway tells it, with the order it is of. */
+		/** The order a reference names, for its first charge or for a later one. */
+		const referredBy = async (
+			reference: string | undefined,
+			orders: OrdersRepository,
+		): Promise<string | undefined> => {
+			const later = /^(.+)_\d+$/.exec(reference ?? "")?.[1];
+			for (const id of [reference, later]) {
+				if (id === undefined || Id.safeParse({ id }).issues) continue;
+				const order = await orders.findById(id);
+				if (order !== undefined) return order.id;
+			}
+			return undefined;
+		};
+
+		/** The payments the body names that the gateway knows, each with the order it is of. */
 		const read = async (body: unknown, run: RunOptions) => {
 			// The first path that finds something: a refund names its payment, and itself.
 			const ids = paths
 				.map((path) => textsAt(body, path))
 				.find((texts) => texts.length > 0);
 			const orders = run.dependencies.repository as OrdersRepository;
-			const found: { payment: Payment; orderId: string }[] = [];
+			const found: { paymentId: string; orderId: string }[] = [];
 			const unique = [...new Set(ids)];
 			if (unique.length > MAX_PAYMENTS) {
 				refused("orderPaid", `A webhook settles ${MAX_PAYMENTS} payments.`);
@@ -652,13 +814,11 @@ export const orderPaid = useCasePluginOf("orderPaid", {
 					where: { paymentId: payment.id },
 					limit: 1,
 				});
-				const reference = Id.safeParse({ id: payment.reference });
 				const orderId =
-					order?.id ??
-					("value" in reference && reference.value !== undefined
-						? String((reference.value as { id: unknown }).id)
-						: undefined);
-				if (orderId !== undefined) found.push({ payment, orderId });
+					order?.id ?? (await referredBy(payment.reference, orders));
+				if (orderId !== undefined) {
+					found.push({ paymentId: payment.id, orderId });
+				}
 			}
 			return found.sort((a, b) =>
 				a.orderId < b.orderId ? -1 : a.orderId > b.orderId ? 1 : 0,
@@ -672,6 +832,7 @@ export const orderPaid = useCasePluginOf("orderPaid", {
 			response: fields(() => ({ outcomes: listOf(StringProperty) })),
 			dependencies: {
 				repository: target.repository,
+				products: plan.repository,
 				payments: isService(payments) ? payments : Payments,
 			},
 			errors: [UseCaseEntityConflict],
@@ -690,12 +851,21 @@ export const orderPaid = useCasePluginOf("orderPaid", {
 						},
 						{
 							run: "settle",
-							fn: settle,
-							args: ["$order", "$one.payment", "$now"],
-							as: "outcome",
+							fn: (
+								order: Order | undefined,
+								paymentId: string,
+								now: string,
+								run: RunOptions,
+							) => settle(plan, order, paymentId, now, run),
+							args: ["$order", "$one.paymentId", "$now"],
+							as: "settled",
+						},
+						{
+							...returnMoney(target, "$one.orderId", "$one.paymentId"),
+							when: { eq: ["$settled.refund", true] },
 						},
 					],
-					collect: "$outcome",
+					collect: "$settled.outcome",
 					as: "outcomes",
 				},
 				{ return: { outcomes: "$outcomes" } },
@@ -704,46 +874,65 @@ export const orderPaid = useCasePluginOf("orderPaid", {
 	},
 });
 
-/** Refunds a paid order, whole. */
+/** Asks for the money of an order to go back, whole. */
 export const orderRefund = useCasePluginOf("orderRefund", {
 	description:
-		"Refunds a paid order at the gateway, whole; with restock, its products go back to the stock.",
+		"Asks for the refund of a paid order, whole: a job makes it at the gateway, and the order is then refunded; with restock, its products go back to the stock.",
 	requires: { actions: ["findById", "update"], plugins: ["orderable"] },
 	compile: (target, { payments, ...options }) => {
 		checkOrder(target);
-		const { plan } = storeOf(target, ["incrementMany"]);
-		const giveMoney = async (order: Order, run: RunOptions): Promise<void> => {
-			if (order.status !== "paid") {
-				refused("orderRefund", `The order is ${order.status}.`);
+		const ask = (
+			order: Order,
+			{
+				restock = false,
+				paymentId = order.paymentId,
+			}: { readonly restock?: boolean; readonly paymentId?: string },
+			run: RunOptions,
+		): string => {
+			const known =
+				paymentId === undefined ? undefined : order.refundOf(paymentId);
+			const isOwn = order.status === "paid" && paymentId === order.paymentId;
+			if (
+				paymentId === undefined ||
+				known?.status === "refunded" ||
+				(known === undefined && !isOwn)
+			) {
+				return refused(
+					"orderRefund",
+					`The order is ${order.status}, and has no such payment to refund.`,
+				);
 			}
-			if (!(await refundOnce(paymentsOf(run), String(order.paymentId)))) {
-				refused("orderRefund", "The gateway did not refund the payment.");
+			if (!paymentsOf(run).has("refund")) {
+				refused("orderRefund", "The gateway makes no refunds.");
 			}
+			if (restock && !isOwn) {
+				refused("orderRefund", "Only the payment of the order has products.");
+			}
+			order.keepRefund(paymentId, {
+				status: "requested",
+				restock: restock || known?.restock === true,
+			});
+			return paymentId;
 		};
 		return {
 			...metaOf(target, options, "OrderRefund"),
 			blueprint: fields(() => ({
 				id: target.field("id").field,
 				restock: optionalOf(BooleanProperty),
+				/** Another payment than that of the order, which `paymentIssue` names. */
+				paymentId: optionalOf(StringProperty),
 			})),
 			response: fields(() => ({ item: target.entity })),
 			dependencies: {
 				repository: target.repository,
-				products: plan.repository,
 				payments: isService(payments) ? payments : Payments,
 			},
 			errors: [UseCaseEntityNotFound, UseCaseEntityConflict],
 			steps: [
 				...load(true),
-				{ run: "giveMoney", fn: giveMoney, args: ["$item"] },
-				{ invoke: "$item", method: "refund", args: ["$now"] },
-				{
-					run: "giveBack",
-					fn: returning(plan),
-					args: ["$item"],
-					when: { eq: ["$input.restock", true] },
-				},
+				{ run: "ask", fn: ask, args: ["$item", "$input"], as: "asked" },
 				{ update: "repository", value: "$item", as: "saved" },
+				returnMoney(target, "$saved.id", "$asked"),
 				{ return: { item: "$saved" } },
 			],
 		} as UseCaseCompilation;

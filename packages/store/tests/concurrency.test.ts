@@ -132,6 +132,7 @@ for (const database of databases) {
 					refusalOf(store.run("orderPaid", body)),
 				]);
 				expect([errors[0], errors[3]]).toEqual([undefined, undefined]);
+				await store.jobs();
 				const { status } = (
 					await store.run("orderMineGet", { id: order.id }, "ana")
 				).item;

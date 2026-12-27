@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { blueprintOf, entityOf, optionalOf, repositoryOf } from "@afora/core";
 import { statusOf } from "@afora/core/adapters";
-import { reserve, StoreFormulas } from "../src/index";
+import { cartOpen, orderPay, reserve, StoreFormulas } from "../src/index";
 import {
 	entities,
 	productOf,
@@ -111,9 +111,61 @@ describe("what each formula requires", () => {
 		expect(refused(reserving({ versioned: true }))).toContain("change");
 	});
 
+	test("a stock with bounds that what comes back could cross is refused (#656)", () => {
+		const reserving =
+			(...bounds: [{ min?: number; max?: number; multipleOf?: number }?]) =>
+			() =>
+				reserve.make(
+					repositoryOf({
+						entity: class extends entityOf(
+							blueprintOf((ctx) => ({ stock: ctx.integer(...bounds) })),
+							{
+								name: "Thing",
+								versioned: true,
+								change: ["stock"],
+								formulas: [stocked],
+							} as never,
+						) {} as never,
+						actions: ["findById", "incrementMany"] as never,
+					}),
+				);
+		for (const bounds of [
+			{ min: 0, max: 100 },
+			{ min: 1 },
+			{ multipleOf: 5 },
+		]) {
+			expect(refused(reserving(bounds))).toContain("from 0 up");
+		}
+		expect(refused(reserving({ min: 0 }))).toBe("accepted");
+		expect(refused(reserving())).toBe("accepted");
+	});
+
+	test("an answer that is for one caller is not stored to be given again (#656)", () => {
+		const { Carts, Orders } = storeOf().repositories;
+		const options = { idempotent: true, access: { public: true } };
+		expect(
+			refused(() => cartOpen.make(Carts as never, options as never)),
+		).toContain("idempotent");
+		expect(
+			refused(() =>
+				orderPay.make(
+					Orders as never,
+					{ ...options, returnUrl: "https://store.test/thanks" } as never,
+				),
+			),
+		).toContain("idempotent");
+	});
+
 	test("the guarantees cannot be left out (#656)", () => {
 		const Fields = blueprintOf(() => ({ cart: optionalOf(entities.Cart) }));
-		for (const part of ["create", "orderExpire", "expire"]) {
+		for (const part of [
+			"create",
+			"orderExpire",
+			"expire",
+			"orderPaid",
+			"orderReturnMoney",
+			"returnMoney",
+		]) {
 			expect(
 				refused(() =>
 					entityOf(Fields, {

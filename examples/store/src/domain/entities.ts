@@ -38,7 +38,7 @@ export class Order extends entityOf(
 	})),
 	{
 		name: "Order",
-		// orderable 1.0.0 gives customerId, status, lines, total, currency, expiresAt, paymentId, instructions, paymentIssue, paidAt, cancelledAt, refundedAt, the job expire
+		// orderable 1.0.0 gives customerId, status, lines, total, currency, expiresAt, paymentId, instructions, charge, refunds, paymentIssue, paidAt, cancelledAt, refundedAt, the job expire, the job returnMoney
 		formulas: [
 			StoreFormulas.context.orderable({
 				expiresIn: 30,

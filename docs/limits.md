@@ -106,8 +106,9 @@ Of [`@afora/store`](store.md):
 - **Ordering needs someone signed in.** An anonymous cart is taken over first. See [`cart`](store.md#cart).
 - **A customer pays an order whole, by one method,** and `orderRefund` refunds it whole. A partial refund made at the gateway does not change the order. See [`orderable`](store.md#orderable).
 - **A refund the gateway has yet to complete counts as made.** If it fails later, the order stays `refunded`: follow it at the gateway. See [The status](store.md#the-status).
-- **A late payment is refunded when its webhook arrives,** by a gateway with the capability `refund`. With another one, `paymentIssue` says to refund it by hand. See [The status](store.md#the-status).
+- **A late payment is refunded after its webhook arrives,** by a gateway with the capability `refund`. With another one, `paymentIssue` says to refund it by hand. See [The status](store.md#the-status).
 - **Anonymous carts are not removed.** Limit who opens them with [`limits`](auth.md), and purge old ones with a [schedule](schedules.md) of yours.
+- **A product deleted softly gets no stock back.** An order cancelled while its product is deleted leaves that stock as it was: correct it when you restore the product. See [`stocked`](store.md#stocked).
 - **Deleting an order gives no stock back:** cancel it before. See [The status](store.md#the-status).
 - **An update of a product sold at that moment is a 409,** since both change one row. Repeat it. See [`stocked`](store.md#stocked).
 

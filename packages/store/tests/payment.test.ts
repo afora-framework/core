@@ -4,17 +4,13 @@ import { statusOf } from "@afora/core/adapters";
 import { memoryGateway } from "@afora/payments/testing";
 import {
 	charged,
+	orderOf,
 	placed,
 	productOf,
 	refusalOf,
 	stockOf,
 	storeOf,
 } from "./store.fixtures";
-
-const orderOf = async (store: ReturnType<typeof storeOf>, id: string) =>
-	(await store.repositories.Orders.findById(id)) as NonNullable<
-		Awaited<ReturnType<typeof store.repositories.Orders.findById>>
-	>;
 
 test("a webhook delivered twice, or twice at once, marks the order paid once (#656)", async () => {
 	const store = storeOf();
@@ -84,7 +80,9 @@ test("a payment that comes after the order expired is refunded, and the stock go
 	await store.App.deliveries.drain();
 	store.gateway.pay(paymentId);
 	expect((await store.run("orderPaid", body)).outcomes).toEqual(["late"]);
+	await store.jobs();
 	await store.run("orderPaid", body);
+	await store.jobs();
 	expect((await orderOf(store, order.id)).status).toBe("cancelled");
 	expect((await store.gateway.find(paymentId)).status).toBe("refunded");
 	expect(
@@ -120,6 +118,7 @@ test("a second payment of a paid order is refunded, and the first is kept (#656)
 	});
 	store.gateway.pay(second.id);
 	await store.run("orderPaid", { events: [{ paymentId: second.id }] });
+	await store.jobs();
 	expect((await store.gateway.find(second.id)).status).toBe("refunded");
 	expect((await store.gateway.find(paymentId)).status).toBe("paid");
 	expect(await orderOf(store, order.id)).toMatchObject({
@@ -168,7 +167,10 @@ test("a refund gives the money back once, and the stock only with restock (#656)
 		store.gateway.pay(paymentId);
 		await store.run("orderPaid", body);
 		const { item } = await store.run("orderRefund", { id: order.id, restock });
-		expect(item.status).toBe("refunded");
+		// The gateway is asked by a job, once this is stored.
+		expect(item.status).toBe("paid");
+		await store.jobs();
+		expect((await orderOf(store, order.id)).status).toBe("refunded");
 		expect((await store.gateway.find(paymentId)).status).toBe("refunded");
 		expect(
 			statusOf(

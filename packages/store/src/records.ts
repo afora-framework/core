@@ -128,6 +128,17 @@ export const OrderLine = blueprintOf((ctx) => ({
 	amount: ctx.integer({ min: 0 }),
 }));
 
+/** Money of an order to give back: asked for here first, and then of the gateway. */
+export const OrderRefund = blueprintOf((ctx) => ({
+	paymentId: ctx.string,
+	/** `unrefunded` is one the gateway did not make, or that nobody asked for yet. */
+	status: enumOf(["requested", "refunded", "unrefunded"] as const),
+	/** Whether the products go back to the stock with it. */
+	restock: ctx.boolean,
+	/** Which refund this is of the payment: the next one after each the gateway failed. */
+	attempt: ctx.integer({ min: 1 }),
+}));
+
 /**
  * What `orderable` adds. None of its keys is one an input changes: the methods
  * move the status, `pending` to `paid` or `cancelled` and `paid` to
@@ -148,7 +159,10 @@ export class OrderableRecord extends recordOf(
 		paymentId: ctx.optional.string,
 		/** What the gateway asks the payer to do. */
 		instructions: ctx.optional.json,
-		/** Why a payment that arrived did not pay it. */
+		/** Which charge `paymentId` is: another is made when one can no longer be paid. */
+		charge: optionalOf(ctx.integer({ min: 1 })),
+		refunds: optionalOf(ctx.listOf(OrderRefund)),
+		/** What became of each payment that did not pay it, a line each. */
 		paymentIssue: ctx.optional.string,
 		paidAt: ctx.optional.dateTime,
 		cancelledAt: ctx.optional.dateTime,
@@ -157,9 +171,10 @@ export class OrderableRecord extends recordOf(
 	{ sensitive: ["instructions"] },
 ) {
 	/** Keeps the charge the payer is asked to pay. */
-	charged(paymentId: string, instructions: unknown): this {
+	charged(paymentId: string, instructions: unknown, charge = 1): this {
 		return this.from("pending")
 			.set("paymentId", paymentId)
+			.set("charge", charge)
 			.set("instructions", instructions as never);
 	}
 
@@ -167,7 +182,6 @@ export class OrderableRecord extends recordOf(
 	pay(paymentId: string, at: string = now()): this {
 		return this.from("pending")
 			.set("paymentId", paymentId)
-			.set("paymentIssue", undefined)
 			.set("instructions", undefined)
 			.set("status", "paid")
 			.set("paidAt", at);
@@ -186,9 +200,36 @@ export class OrderableRecord extends recordOf(
 		return this.from("paid").set("status", "refunded").set("refundedAt", at);
 	}
 
-	/** Says why a payment did not pay it; the status stays. */
+	/** Adds what became of a payment that did not pay it; the status stays. */
 	flag(issue: string): this {
-		return this.set("paymentIssue", issue);
+		const known = this.paymentIssue?.split("\n") ?? [];
+		return known.includes(issue)
+			? this
+			: this.set("paymentIssue", [...known, issue].join("\n"));
+	}
+
+	/** What is known of giving `paymentId` back. */
+	refundOf(paymentId: string) {
+		return this.refunds?.find((refund) => refund.paymentId === paymentId);
+	}
+
+	/** Keeps what became of giving `paymentId` back, or that it was asked for. */
+	keepRefund(
+		paymentId: string,
+		change: {
+			readonly status: "requested" | "refunded" | "unrefunded";
+			readonly restock?: boolean;
+			readonly attempt?: number;
+		},
+	): this {
+		const known = this.refundOf(paymentId);
+		const others = (this.refunds ?? []).filter(
+			(refund) => refund.paymentId !== paymentId,
+		);
+		return this.set("refunds", [
+			...others,
+			{ paymentId, restock: false, attempt: 1, ...known, ...change },
+		] as never);
 	}
 
 	private from(status: "pending" | "paid"): this {

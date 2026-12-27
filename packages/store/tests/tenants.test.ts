@@ -51,21 +51,31 @@ class Order extends entityOf(
 	},
 ) {}
 
-function shops() {
+type Scope = { key: string; context: string } | undefined;
+
+function shops(
+	of: { products?: Scope; carts?: Scope; orders?: Scope } = {
+		products: scope,
+		carts: scope,
+		orders: scope,
+	},
+) {
 	const Products = repositoryOf({
 		entity: Product,
-		scope,
+		...(of.products === undefined
+			? {}
+			: { scope: of.products as typeof scope }),
 		actions: ["findById", "findMany", "create", "update", "incrementMany"],
 	});
 	const Carts = repositoryOf({
 		entity: Cart,
-		scope,
+		...(of.carts === undefined ? {} : { scope: of.carts as typeof scope }),
 		relations: [Products],
 		actions: ["findByHolder", "create", "update", "delete"],
 	});
 	const Orders = repositoryOf({
 		entity: Order,
-		scope,
+		...(of.orders === undefined ? {} : { scope: of.orders as typeof scope }),
 		relations: [Carts],
 		actions: ["findById", "findMany", "create", "update"],
 	});
@@ -169,7 +179,7 @@ test("tenants do not mix: products, carts, keys, orders and payments of one are 
 	const { paymentId } = (await run("a", "orderMineGet", { id: order.id })).item;
 	gateway.pay(paymentId);
 	const body = { events: [{ paymentId }] };
-	expect((await run("b", "orderPaid", body)).outcomes).toEqual(["none"]);
+	expect((await run("b", "orderPaid", body)).outcomes).toEqual([]);
 	expect((await run("a", "orderPaid", body)).outcomes).toEqual(["paid"]);
 	expect((await run("a", "get", { id: item.id })).item.stock).toBe(4);
 });
@@ -190,4 +200,26 @@ test("an order expires in its own tenant (#656)", async () => {
 		"cancelled",
 	);
 	expect((await run("a", "get", { id: item.id })).item.stock).toBe(5);
+});
+
+test("a cart or an order whose tenant is not the one of its products is refused (#656)", () => {
+	const message = (of: Parameters<typeof shops>[0]): string => {
+		try {
+			shops(of);
+		} catch (error) {
+			return (error as Error).message;
+		}
+		return "accepted";
+	};
+	const other = { key: "shopId", context: "userId" };
+	for (const of of [
+		{ products: scope, orders: scope },
+		{ products: scope, carts: other, orders: other },
+		{ products: scope, carts: scope },
+		{ products: scope, carts: scope, orders: other },
+	]) {
+		expect(message(of)).toContain("scope");
+	}
+	// One catalog for every tenant.
+	expect(message({ carts: scope, orders: scope })).toBe("accepted");
 });
