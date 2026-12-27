@@ -83,6 +83,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Cache",
+					"path": "docs/cache.md",
+					"type": "guide"
+				},
+				{
 					"title": "Testing an application",
 					"path": "docs/testing.md",
 					"type": "guide"
@@ -383,6 +388,11 @@
 				{
 					"title": "@afora/sqs",
 					"path": "packages/sqs/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/cache",
+					"path": "packages/cache/README.md",
 					"type": "reference"
 				},
 				{
