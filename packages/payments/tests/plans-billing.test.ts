@@ -1,0 +1,363 @@
+import { expect, test } from "bun:test";
+import { inMemoryProvider, repositoryOf } from "@afora/core";
+import { statusOf } from "@afora/core/adapters";
+import { meterUse, subscribe } from "../src/plans";
+import { memoryGateway } from "../src/testing";
+import { plansApp, refusalOf, repositories } from "./plans.fixtures";
+
+const status = async (call: Promise<unknown>) => {
+	const error = await refusalOf(call);
+	return error === undefined ? 200 : statusOf(error);
+};
+
+/** A member of `id` with the role `reader`, who joined by an invitation. */
+async function joined(
+	app: Awaited<ReturnType<typeof plansApp>>,
+	{ id, owner }: { id: string; owner: string },
+	name: string,
+) {
+	await app.run(
+		"invite",
+		{ email: `${name}@example.com`, role: "reader" },
+		{ userId: owner, workspaceId: id },
+	);
+	await app.App.deliveries.drain();
+	const userId = await app.person(name);
+	const token = app.outbox.at(-1);
+	return {
+		userId,
+		join: () => app.run("join", { token }, { userId }),
+	};
+}
+
+test("a member without the billing role gets a 403 from every billing use case (#658)", async () => {
+	const app = await plansApp();
+	const one = await app.tenantOf("one");
+	const reader = await joined(app, one, "reader");
+	await reader.join();
+	const other = await app.tenantOf("other");
+	await app.told((await app.subscribed(one.id)).event);
+	for (const [path, body] of [
+		["/workspaces/billing/subscribe", { plan: "pro" }],
+		["/workspaces/billing/plan", { plan: "small" }],
+		["/workspaces/billing/portal", {}],
+	] as const) {
+		// A role of this tenant without the scope, and an owner of another one.
+		for (const subject of [reader.userId, other.owner]) {
+			expect((await app.call(path, subject, one.id, body)).status).toBe(403);
+		}
+	}
+	const portal = await app.call(
+		"/workspaces/billing/portal",
+		one.owner,
+		one.id,
+		{},
+	);
+	expect(portal.status).toBe(200);
+	expect(portal.body.redirectUrl).toContain("/portal/");
+	// Whose billing it is comes from the access, and where it leads from the declaration.
+	for (const extra of [
+		{ id: one.id },
+		{ customerId: "customer_other" },
+		{ returnUrl: "https://elsewhere.test" },
+	]) {
+		expect(
+			(
+				await app.call(
+					"/workspaces/billing/portal",
+					other.owner,
+					other.id,
+					extra,
+				)
+			).status,
+		).toBe(400);
+	}
+	expect(
+		(await app.call("/workspaces/billing/portal", other.owner, other.id, {}))
+			.status,
+	).toBe(409);
+});
+
+test("what a plan lets do is read from the tenant on each request, never from a token (#658)", async () => {
+	const app = await plansApp();
+	const { id, owner } = await app.tenantOf("one");
+	const report = (scopes: string[] = []) =>
+		app.call("/report", owner, id, undefined, scopes);
+	expect((await report()).status).toBe(403);
+	expect((await report(["plan:reports"])).status).toBe(403);
+	const { id: subscriptionId, event } = await app.subscribed(id);
+	await app.told(event);
+	expect((await report()).status).toBe(200);
+	await app.told(app.gateway.raise("subscription.cancelled", subscriptionId));
+	expect((await report()).status).toBe(403);
+});
+
+test("no input chooses the plan or the customer of a new tenant (#658)", async () => {
+	const app = await plansApp();
+	const userId = await app.person("eve");
+	for (const extra of [
+		{ plan: "pro" },
+		{ customerId: "customer_other" },
+		{ subscriptionStatus: "active" },
+	]) {
+		expect(
+			await status(app.run("create", { name: "x", ...extra }, { userId })),
+		).toBe(400);
+	}
+});
+
+test("events in any order leave what the gateway says, and a late renewal keeps the plan (#658)", async () => {
+	const app = await plansApp();
+	const { id } = await app.tenantOf("one");
+	const { id: subscriptionId, event } = await app.subscribed(id);
+	const late = app.gateway.raise("subscription.payment_failed", subscriptionId);
+	expect(await app.told(late)).toEqual(["changed"]);
+	expect(await app.read(id)).toMatchObject({
+		currentPlan: "pro",
+		subscriptionStatus: "past_due",
+	});
+	// The one before it comes after, and says "active".
+	expect(await app.told(event)).toEqual(["none"]);
+	expect((await app.read(id)).subscriptionStatus).toBe("past_due");
+	const paused = app.gateway.raise("subscription.updated", subscriptionId, {
+		status: "incomplete",
+	});
+	await app.told(paused);
+	expect((await app.read(id)).currentPlan).toBe("free");
+});
+
+test("a second subscription does not take the place of the one in force, and one that comes after it does (#658)", async () => {
+	const app = await plansApp();
+	const { id } = await app.tenantOf("one");
+	// Two pages open at once, and both paid.
+	const first = await app.subscribed(id, "pro");
+	const second = await app.subscribed(id, "small");
+	await app.told(first.event);
+	expect(
+		await status(app.run("subscribe", { plan: "pro" }, { workspaceId: id })),
+	).toBe(409);
+	expect(await app.told(second.event)).toEqual(["other"]);
+	expect(await app.told(second.event)).toEqual(["none"]);
+	const flagged = await app.read(id);
+	expect(flagged).toMatchObject({
+		currentPlan: "pro",
+		subscriptionId: first.id,
+	});
+	expect(flagged.billingIssue).toContain(second.id);
+	// The end of the first is not told yet, and the gateway already knows it.
+	const ended = app.gateway.raise("subscription.cancelled", first.id);
+	expect(await app.told(second.event)).toEqual(["changed"]);
+	expect(await app.told(ended)).toEqual(["none"]);
+	const kept = await app.read(id);
+	expect(kept).toMatchObject({
+		currentPlan: "small",
+		subscriptionId: second.id,
+	});
+	expect(kept.billingIssue).toBeUndefined();
+});
+
+test("a subscription is of the tenant who opened its page, whatever an event says (#658)", async () => {
+	const app = await plansApp();
+	const one = await app.tenantOf("one");
+	const other = await app.tenantOf("other");
+	const { id } = await app.subscribed(one.id);
+	const forged = {
+		type: "subscription.started",
+		subscription: { id, reference: other.id, plan: "price_pro" },
+	};
+	await app.told(forged);
+	expect((await app.read(other.id)).currentPlan).toBe("free");
+	expect((await app.read(one.id)).currentPlan).toBe("pro");
+	for (const body of [
+		{},
+		{ events: "x" },
+		{ events: [{ subscriptionId: "sub_nobody" }] },
+		{ data: { object: { id: 5 } } },
+	]) {
+		expect((await app.run("billingEvent", body)).outcomes).toEqual([]);
+	}
+	// Nor does an answer show the ids.
+	expect(JSON.stringify(await app.read(one.id))).not.toContain(id);
+});
+
+test("a price that no plan has gives the free one, and says so (#658)", async () => {
+	const app = await plansApp();
+	const { id } = await app.tenantOf("one");
+	const { id: subscriptionId } = await app.subscribed(id);
+	const event = app.gateway.raise("subscription.updated", subscriptionId, {
+		plan: "price_old",
+	});
+	await app.told(event);
+	const tenant = await app.read(id);
+	expect(tenant.currentPlan).toBe("free");
+	expect(tenant.billingIssue).toContain("price_old");
+});
+
+test("changing the plan gives the one the gateway says, and needs a subscription (#658)", async () => {
+	const app = await plansApp();
+	const { id } = await app.tenantOf("one");
+	const change = (plan: string) =>
+		app.run("changePlan", { plan }, { workspaceId: id });
+	expect(await status(change("small"))).toBe(409);
+	await app.told((await app.subscribed(id)).event);
+	expect(await change("small")).toEqual({ plan: "small" });
+	expect((await app.read(id)).currentPlan).toBe("small");
+	// The free plan is not sold: a subscription ends in the page of the gateway.
+	for (const plan of ["free", "none", "price_pro"]) {
+		expect(await status(change(plan))).toBe(400);
+	}
+});
+
+test("a smaller plan removes nobody and takes nobody more, and who leaves gives the seat back (#658)", async () => {
+	const app = await plansApp();
+	const one = await app.tenantOf("one");
+	const context = { userId: one.owner, workspaceId: one.id };
+	const { id: subscriptionId, event } = await app.subscribed(one.id);
+	await app.told(event);
+	const members = [];
+	for (const name of ["a", "b", "c"]) {
+		const member = await joined(app, one, name);
+		if (name !== "c") await member.join();
+		members.push(member);
+	}
+	await app.told(app.gateway.raise("subscription.cancelled", subscriptionId));
+	const count = async () =>
+		(await app.rows.Members.findMany({ where: { teamId: one.id } })).length;
+	expect(await count()).toBe(3);
+	// Neither the invitation that was open nor a new one gets in.
+	expect(await status(members[2]?.join() as Promise<unknown>)).toBe(409);
+	const invite = () =>
+		app.run("invite", { email: "d@example.com", role: "reader" }, context);
+	const error = await refusalOf(invite());
+	expect(error?.name).toBe("TeamSeatsTaken");
+	expect(error?.details).toMatchObject({ seats: 2, members: 3 });
+	for (const { userId } of members.slice(0, 2)) {
+		await app.run("remove", { memberId: userId }, context);
+	}
+	expect(await count()).toBe(1);
+	// The seat left is for the invitation that is open.
+	await members[2]?.join();
+	expect(await count()).toBe(2);
+});
+
+test("a limit a plan does not declare is refused, 0 too, and one without an end is not (#658)", async () => {
+	const app = await plansApp();
+	const { id } = await app.tenantOf("one");
+	const use = (meter: string, by = 1) =>
+		refusalOf(app.run("meterUse", { meter, by }, { workspaceId: id }));
+	expect((await use("calls"))?.name).toBe("Forbidden");
+	expect(statusOf(await use("calls"))).toBe(403);
+	// More at once than what is left takes nothing.
+	expect(statusOf(await use("exports", 3))).toBe(429);
+	expect(await use("exports", 2)).toBeUndefined();
+	await app.told((await app.subscribed(id)).event);
+	expect(await use("calls", 1_000_000)).toBeUndefined();
+	expect((await app.run("usageGet", {}, { workspaceId: id })).items).toEqual([
+		expect.objectContaining({ meter: "exports", used: 2, limit: 5 }),
+		expect.objectContaining({
+			meter: "calls",
+			used: 1_000_000,
+			unlimited: true,
+			resetsAt: "2026-12-31T00:00:00.000Z",
+		}),
+	]);
+	await app.run("changePlan", { plan: "small" }, { workspaceId: id });
+	expect(statusOf(await use("exports"))).toBe(403);
+	for (const by of [0, -1, 1.5]) {
+		expect(statusOf(await use("exports", by))).toBe(400);
+	}
+});
+
+test("a count is of one tenant, and a member of another does not read or make it (#658)", async () => {
+	const app = await plansApp();
+	const one = await app.tenantOf("one");
+	const other = await app.tenantOf("other");
+	const use = { meter: "exports", by: 2 };
+	expect((await app.call("/usage/use", other.owner, one.id, use)).status).toBe(
+		403,
+	);
+	expect((await app.call("/usage", other.owner, one.id)).status).toBe(403);
+	expect((await app.call("/usage/use", one.owner, one.id, use)).status).toBe(
+		200,
+	);
+	const past = await app.call("/usage/use", one.owner, one.id, use);
+	expect(past.status).toBe(429);
+	expect((await app.call("/usage", other.owner, other.id)).body).toMatchObject({
+		plan: "free",
+		items: [{ meter: "exports", used: 0 }, { meter: "calls" }],
+	});
+});
+
+test("what cannot be right is refused when it is declared (#658)", () => {
+	const message = (declare: () => unknown): string => {
+		try {
+			declare();
+		} catch (error) {
+			return (error as Error).message;
+		}
+		return "accepted";
+	};
+	const provider = inMemoryProvider();
+	const Workspaces = repositoryOf({
+		entity: repositories.Workspaces.entity,
+		provider,
+		actions: ["findById"],
+	} as never) as never;
+	const urls = { returnUrl: "https://app.test" };
+	const tenant = { context: "workspaceId" };
+	for (const access of [
+		undefined,
+		{ public: true },
+		{ context: { userId: "subject" } },
+		{ scopes: ["billing:manage"] },
+	]) {
+		expect(
+			message(() => subscribe.make(Workspaces, { ...urls, access } as never)),
+		).toContain("a scope in the tenant");
+	}
+	expect(
+		message(() =>
+			subscribe.make(Workspaces, {
+				access: { scopes: ["billing:manage"], tenant },
+			} as never),
+		),
+	).toContain("returnUrl");
+	expect(
+		message(() =>
+			meterUse.make(
+				repositories.Usages as never,
+				{ access: { public: true } } as never,
+			),
+		),
+	).toContain("a scope in the tenant");
+});
+
+test("a gateway that cannot do it says so, and nothing changes (#658)", async () => {
+	const app = await plansApp(
+		undefined,
+		memoryGateway({ capabilities: ["findSubscription", "verifyWebhook"] }),
+	);
+	const { id } = await app.tenantOf("one");
+	expect(
+		(
+			await refusalOf(
+				app.run("subscribe", { plan: "pro" }, { workspaceId: id }),
+			)
+		)?.name,
+	).toBe("PaymentCapabilityMissing");
+	expect((await app.read(id)).currentPlan).toBe("free");
+});
+
+test("a use is counted before it is made, and not when it fails in a transaction (#658)", async () => {
+	const app = await plansApp();
+	const { id } = await app.tenantOf("one");
+	const context = { workspaceId: id };
+	const used = async () =>
+		(await app.run("usageGet", {}, context)).items[0].used;
+	expect(await status(app.run("export", { fails: true }, context))).toBe(409);
+	expect(await used()).toBe(0);
+	await app.run("export", { fails: false }, context);
+	await app.run("export", { fails: false }, context);
+	expect(await used()).toBe(2);
+	expect(await status(app.run("export", { fails: false }, context))).toBe(429);
+});

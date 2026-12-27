@@ -2,6 +2,8 @@ import { fieldOf } from "../../core/blueprint/callable";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
 import { idKeyOf } from "../../core/entity/id";
 import { Exception } from "../../core/exception/exception";
+import { formulaPartsOf } from "../../core/formula/entity";
+import { joinedOptions } from "../../core/formula/place";
 import { Forbidden } from "../../core/output/exceptions";
 import type { Issue } from "../../core/parse/types/parse.interface";
 import { ownInputOf } from "../../core/record/mask";
@@ -491,6 +493,19 @@ export const memberEntity = (team: AnyTeam) =>
 const accountField = (team: AnyTeam): BlueprintField =>
 	fieldOf(useCaseTargetOf(team.accounts).field("id").field) as BlueprintField;
 
+/** The options with every key a formula leaves out of `create`: no input gives them here either. */
+function withoutGiven(target: UseCaseTargetInfo, options: Options): Options {
+	const values = isPlain(options.values) ? options.values : {};
+	const computed = [options.computed ?? []].flat();
+	const given = formulaPartsOf(target.entity, "operation")
+		.filter(({ name }) => name === "create")
+		.flatMap(({ value }) => (value.omit ?? []) as readonly string[])
+		.filter((key) => !Object.hasOwn(values, key) && !computed.includes(key));
+	return given.length === 0
+		? options
+		: joinedOptions({ omit: [], ...options }, { omit: given });
+}
+
 /** Makes a team and its first owner, who calls. */
 export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
 	"teamCreate",
@@ -512,9 +527,15 @@ export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
 			const callerKey = callerKeyOf(target, options, team);
 			const meta = metaOf(target, options, "TeamCreate");
 			const { steps, dependencies, context, errors, ...made } =
-				createCompilation(target, options, "Create", undefined, [], undefined, [
-					"team",
-				]);
+				createCompilation(
+					target,
+					withoutGiven(target, options),
+					"Create",
+					undefined,
+					[],
+					undefined,
+					["team"],
+				);
 			const own = {
 				...dependenciesOf(team),
 				...(team.invitations === undefined
