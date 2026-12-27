@@ -393,6 +393,48 @@ for (const name of ["memory", ...Object.keys(stores)]) {
 			expect(await ids({ ...mine, withExpired: true })).toEqual(["a", "d"]);
 		});
 
+		it("the order says nothing of the rows left out: those of another tenant, deleted or expired (#662)", async () => {
+			const { provider } = await ready();
+			const context = contextOf();
+			const add = (id: string, title: string, more: object = {}) =>
+				provider.insert(context, { ...at, id, title, ...more });
+			await add("a1", "merger merger qzxv");
+			await add("a2", "merger qzxv qzxv");
+			await add("a3", "qzxv");
+			for (let i = 0; i < 30; i++) await add(`f${i}`, `filler ${i}`);
+			const now = "2027-01-03T00:00:00.000Z";
+			const order = async () =>
+				(
+					await provider.findMany(context, {
+						...asked("merger", "qzxv"),
+						where: { tenant: "t" },
+						now,
+					})
+				).map(({ id }) => id);
+			// As good as each other, so they come by id.
+			expect(await order()).toEqual(["a1", "a2"]);
+			for (let i = 0; i < 4; i++) {
+				await add(`b${i}`, "merger", { tenant: "outro" });
+				await add(`c${i}`, "merger", { deletedAt: at.createdAt });
+				await add(`d${i}`, "merger", { expiresAt: at.createdAt });
+				expect(await order()).toEqual(["a1", "a2"]);
+			}
+			for (let i = 0; i < 9; i++)
+				await add(`e${i}`, "qzxv", { tenant: "outro" });
+			expect(await order()).toEqual(["a1", "a2"]);
+		});
+
+		it("a word counts each time a text holds it, side by side too (#662)", async () => {
+			const { Posts, titles } = await ready();
+			for (const title of ["eco x eco y", "eco eco eco z", "eco w x y"])
+				await Posts.create({ tenant: "t", title });
+			expect(await titles("eco")).toEqual([
+				"eco eco eco z",
+				"eco x eco y",
+				"eco w x y",
+			]);
+		});
+
 		it("no text is syntax of the engine, and none fails (#662)", async () => {
 			const { Posts, titles } = await ready();
 			await Posts.create({ tenant: "t", title: "gato e cão NEAR 1e5 não" });
@@ -608,6 +650,138 @@ for (const [name, open] of Object.entries(stores)) {
 			});
 			await now.Notes.create({ heading: "outro pao" });
 			expect((await now.Notes.search("pao")).total).toBe(2);
+		});
+
+		/** What the database has of a search and of its words. */
+		const leftIn = async (store: Store) =>
+			(
+				await store.all(
+					store.dialect === "sqlite"
+						? "SELECT name FROM sqlite_master WHERE name LIKE '%search%' OR name LIKE '%_pending'"
+						: "SELECT indexname AS name FROM pg_indexes WHERE indexname LIKE '%search%' OR indexname LIKE '%_pending'",
+				)
+			).map(({ name }) => name);
+
+		it("a searched key can be removed, and its words go with it (#662)", async () => {
+			const store = await open();
+			const body = ["title", "body"];
+			const appWith = (entity: typeof Post, keys: readonly string[]) => {
+				const options = {
+					indexes: {
+						words: { where: [], search: keys },
+						...(keys.length > 1 && {
+							starts: { where: [], startsWith: "body" },
+						}),
+					},
+					...(keys.length > 1 && { text: ["body"] }),
+				} as never as { indexes: typeof indexes };
+				const Notes = repositoryOf({
+					entity,
+					provider: drizzleProvider({
+						db: store.db,
+						tables: {
+							Note: drizzleTableOf(entity, {
+								dialect: store.dialect,
+								...options,
+							} as never),
+						},
+						...APPLY,
+					}),
+					actions: ["create", "search"],
+					...options,
+				});
+				return applicationOf({
+					name: "notes",
+					entities: { Note: entity },
+					repositories: { Notes },
+				});
+			};
+			class Old extends entityOf(
+				blueprintOf((ctx) => ({ title: ctx.string, body: ctx.string })),
+				{ name: "Note" },
+			) {}
+			class New extends entityOf(
+				blueprintOf((ctx) => ({ title: ctx.string })),
+				{ name: "Note" },
+			) {}
+			const old = appWith(Old as never, body);
+			await old.migrate({ mode: "apply" });
+			await old.repositories.Notes.create({ title: "ab", body: "cd" } as never);
+			const now = appWith(New as never, ["title"]);
+			await now.migrate({
+				mode: "apply",
+				lock: schemaLockOf(old.describe()),
+				destructive: true,
+			});
+			expect((await now.repositories.Notes.search("ab")).total).toBe(1);
+			expect((await now.repositories.Notes.search("cd")).total).toBe(0);
+			const [row] = await store.all("SELECT * FROM note");
+			expect(Object.keys(row as Row).filter((key) => /body/.test(key))).toEqual(
+				[],
+			);
+			expect(
+				(await leftIn(store)).filter((name) => /body/.test(String(name))),
+			).toEqual([]);
+			await now.repositories.Notes.create({ title: "ef" } as never);
+			expect((await now.repositories.Notes.search("ef")).total).toBe(1);
+		});
+
+		it("a search that is no longer declared leaves nothing to write, and one that comes back is refused until app.migrate (#662)", async () => {
+			const store = await open();
+			const first = appOf(providerOn(store));
+			await first.migrate({ mode: "apply" });
+			const { id } = await first.repositories.Posts.create({
+				tenant: "t",
+				title: "velho",
+			});
+			const without = applicationOf({
+				name: "blog",
+				entities: { Post },
+				repositories: {
+					Posts: repositoryOf({
+						entity: Post,
+						provider: providerOn(store, {}),
+						actions: ["patch"],
+					}),
+				},
+			});
+			await without.migrate({ mode: "apply" });
+			expect(await leftIn(store)).toEqual([]);
+			await without.repositories.Posts.patch(id, { title: "novo" });
+			const back = appOf(providerOn(store));
+			const { Posts } = back.repositories;
+			const refused = await Posts.search("velho").catch((error) => error);
+			expect(refused).toBeInstanceOf(InvalidRepositoryQuery);
+			expect(refused.details.reason).toContain("app.migrate");
+			await back.migrate({ mode: "apply" });
+			expect((await Posts.search("velho")).total).toBe(0);
+			expect((await Posts.search("novo")).total).toBe(1);
+		});
+
+		it("a table dropped by hand is made again with its search (#662)", async () => {
+			const store = await open();
+			await appOf(providerOn(store)).migrate({ mode: "apply" });
+			await store.run("DROP TABLE post");
+			const app = appOf(providerOn(store));
+			await app.migrate({ mode: "apply" });
+			await app.repositories.Posts.create({ tenant: "t", title: "de novo" });
+			expect((await app.repositories.Posts.search("novo")).total).toBe(1);
+		});
+
+		it("two tables with long names that start the same have a search each (#662)", async () => {
+			const store = await open();
+			const names = ["x", "y"].map((end) => `${"a".repeat(50)}${end}`);
+			for (const [at, long] of names.entries()) {
+				const app = appOf(providerOn(store, { indexes, name: long }));
+				await app.migrate({ mode: "apply" });
+				await app.repositories.Posts.create({
+					tenant: "t",
+					title: `texto ${at}`,
+				});
+				expect((await app.repositories.Posts.search("texto")).total).toBe(1);
+				const again = await app.migrate({ mode: "apply" });
+				expect(JSON.stringify(again)).toContain('"textFilled":0');
+			}
 		});
 
 		it("a file of migrations makes the same search (#662)", async () => {

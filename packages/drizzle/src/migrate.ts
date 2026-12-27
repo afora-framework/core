@@ -95,6 +95,20 @@ export interface MigrationJournal {
 	record(entry: MigrationJournalEntry): Promise<void>;
 }
 
+/** What the table keeps of a text, as the names of its columns and indexes end. */
+const KEPT = ["folded", "words"] as const;
+
+/** The name of the index of `table` over the rows whose text is still to be kept. */
+export const pendingNameOf = (
+	table: string,
+	key: string,
+	what: (typeof KEPT)[number],
+): string => `${table}_${snakeCaseOf(key)}_${what}_pending`;
+
+/** Whether `index` is that of the words of a key of `table`. */
+const isPendingWords = (index: string, table: string): boolean =>
+	index.startsWith(`${table}_`) && index.endsWith("_words_pending");
+
 /** The DDL of a plan, and notes on what it leaves to a migration of your own. */
 interface Migration {
 	readonly statements: readonly string[];
@@ -465,8 +479,37 @@ function migrationOf(input: MigrationInput): Migration {
 				if (stored !== undefined) {
 					// SQLite drops no column an index is on; Postgres drops both.
 					if (!postgres) dropUnique(key, name);
-					statements.push(`ALTER TABLE ${table} DROP COLUMN ${quote(stored)};`);
-					existing.delete(fold(name));
+					// What is kept of its text goes with it: the index of the rows
+					// still to be filled tells it from a column of the application.
+					const kept = KEPT.flatMap((what) => {
+						const pending = fold(pendingNameOf(input.table, key, what));
+						const column = existing.get(fold(`${stored}_${what}`));
+						return column !== undefined &&
+							!inUse.has(fold(column)) &&
+							input.indexes.some((index) => fold(index.name) === pending)
+							? [{ pending, column }]
+							: [];
+					});
+					const gone = [stored, ...kept.map(({ column }) => column)];
+					if (!postgres) {
+						const over = input.indexes.filter(
+							(index) =>
+								index.kind === "index" &&
+								!index.unique &&
+								index.columns.some((each) => each && gone.includes(each)),
+						);
+						for (const index of new Set([
+							...kept.map(({ pending }) => pending),
+							...over.map((each) => each.name),
+						]))
+							statements.push(`DROP INDEX IF EXISTS ${quote(index)};`);
+					}
+					for (const column of gone) {
+						statements.push(
+							`ALTER TABLE ${table} DROP COLUMN ${quote(column)};`,
+						);
+						existing.delete(fold(column));
+					}
 					break;
 				}
 				// A guess could drop the values of another column.
@@ -1050,10 +1093,19 @@ const keptOfTable = (
 	);
 };
 
+/** What `foldedStatementsOf` gives, in the order it is run. */
+interface FoldedStatements {
+	/** What goes before the changes of the plan. */
+	readonly before: string[];
+	readonly columns: string[];
+	/** What takes as long as the table is big. */
+	readonly indexes: string[];
+}
+
 /**
  * The names of the searches the database has over `table`, of these keys or of
  * others: the indexes of Postgres and, on SQLite, those whose objects are all
- * there. `stale` has those the table no longer declares.
+ * there. `stale` has those that are not `declared`.
  */
 async function searchesOf(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
@@ -1061,6 +1113,7 @@ async function searchesOf(
 	table: DrizzleTable,
 	postgres: boolean,
 	indexes: readonly string[],
+	declared: ReadonlySet<string>,
 ): Promise<{ readonly lacking: boolean; readonly stale: string[] }> {
 	const name = getTableName(table);
 	const wanted = searchOfTable.get(table)?.name;
@@ -1068,7 +1121,7 @@ async function searchesOf(
 		return {
 			lacking: false,
 			stale: indexes.filter(
-				(index) => index !== wanted && isSearchName(index, name, postgres),
+				(index) => !declared.has(index) && isSearchName(index, name, postgres),
 			),
 		};
 	const triggers = rowsOf(
@@ -1082,7 +1135,7 @@ async function searchesOf(
 			.map((trigger) => trigger.replace(/_(insert|update|delete)$/, ""))
 			.filter((search) => isSearchName(search, name, postgres)),
 	);
-	const objects = searchObjectsOf(table);
+	const objects = searchObjectsOf(table, postgres);
 	const there = new Set(
 		objects.length === 0 ? [] : await namesTaken(db, postgres),
 	);
@@ -1091,7 +1144,7 @@ async function searchesOf(
 		lacking,
 		// One left half made is made again.
 		stale: [
-			...[...found].filter((search) => search !== wanted),
+			...[...found].filter((search) => !declared.has(search)),
 			...(lacking && wanted !== undefined ? [wanted] : []),
 		],
 	};
@@ -1100,7 +1153,10 @@ async function searchesOf(
 /**
  * The DDL of the columns of folded text and of words the table of `context`
  * lacks, and of the indexes `drizzleTableOf` gave them, with the search of the
- * words in the place of one over other keys. No plan has them, since the text of
+ * words in the place of one over other keys. What is no longer declared goes:
+ * the search first, as SQLite drops no column a trigger reads, and the index of
+ * the rows still to be filled, without which a column that is declared again
+ * holds what nobody kept, so it is emptied for the fill. No plan has them, since the text of
  * a repository is not in the lock of its entity; none for a table that does
  * not exist.
  */
@@ -1109,19 +1165,19 @@ async function foldedStatementsOf(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
 	context: RepositoryContext,
-): Promise<{ readonly columns: string[]; readonly indexes: string[] }> {
+): Promise<FoldedStatements> {
 	const table = tableOf(settings, context);
 	const kept = keptOfTable(settings, context, table);
 	const postgres = isPostgres(table);
 	const name = getTableName(table);
-	if (kept.length === 0 && !textOfTable.has(table))
-		return { columns: [], indexes: [] };
+	const none = { before: [], columns: [], indexes: [] };
+	if (kept.length === 0 && !textOfTable.has(table)) return none;
 	const existing = new Set(
 		(await existingColumns(db, name, postgres)).map((each) =>
 			foldOf(each, postgres),
 		),
 	);
-	if (existing.size === 0) return { columns: [], indexes: [] };
+	if (existing.size === 0) return none;
 	const { dialect } = settings;
 	const columns = kept
 		.map(({ column }) => columnNameOf(column, dialect))
@@ -1139,13 +1195,49 @@ async function foldedStatementsOf(
 			(index) => !has.has(foldOf(index, postgres)),
 		),
 	);
-	const searches = await searchesOf(db, table, postgres, taken);
+	// Those of every entity over the same table.
+	const same = Object.values(settings.tables).filter(
+		(each) => getTableName(each) === name,
+	);
+	const declared = new Set(
+		[table, ...same].flatMap((each) => [
+			...[...(textOfTable.get(each)?.indexes ?? [])].map((index) =>
+				foldOf(index, postgres),
+			),
+			...(searchOfTable.has(each)
+				? [(searchOfTable.get(each) as { name: string }).name]
+				: []),
+		]),
+	);
+	const derived = textOfTable.has(table);
+	const searches = derived
+		? await searchesOf(db, table, postgres, taken, declared)
+		: { lacking: false, stale: [] };
+	const idle = derived
+		? taken.filter(
+				(index) =>
+					isPendingWords(index, name) && !declared.has(foldOf(index, postgres)),
+			)
+		: [];
+	const old = derived
+		? kept.filter(
+				({ key, column, what }) =>
+					what === "text to search" &&
+					existing.has(foldOf(columnNameOf(column, dialect), postgres)) &&
+					!has.has(foldOf(pendingNameOf(name, key, "words"), postgres)),
+			)
+		: [];
 	return {
+		before: postgres ? [] : searches.stale.flatMap(dropSearchOf),
 		columns,
 		indexes: [
-			...searches.stale.flatMap((stale) =>
-				postgres ? [`DROP INDEX ${quote(stale)};`] : dropSearchOf(stale),
+			...[...(postgres ? searches.stale : []), ...idle].map(
+				(index) => `DROP INDEX IF EXISTS ${quote(index)};`,
 			),
+			...old.map(({ column }) => {
+				const kept = quote(columnNameOf(column, dialect));
+				return `UPDATE ${quote(name)} SET ${kept} = NULL WHERE ${kept} IS NOT NULL;`;
+			}),
 			...indexStatementsOf(table, indexes, dialect, postgres),
 			...(searches.lacking
 				? searchStatementsOf(table, columnsOf(table), dialect)
@@ -1185,7 +1277,9 @@ export function evolutionOf(
 				if (tables.length > 0) return true;
 			}
 			const folded = await foldedStatementsOf(settings, db, context);
-			return folded.columns.length > 0 || folded.indexes.length > 0;
+			return [folded.before, folded.columns, folded.indexes].some(
+				(each) => each.length > 0,
+			);
 		});
 		if (lacking) recorded.add(entity);
 		return lacking;
@@ -1432,6 +1526,7 @@ function migrateOf(
 			const folded = await shielded(context.name, "migrate", () =>
 				foldedStatementsOf(settings, db, context),
 			);
+			statements.unshift(...folded.before);
 			statements.push(...folded.columns);
 			slow.push(...folded.indexes);
 		}

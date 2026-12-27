@@ -1180,7 +1180,7 @@ function providerOver(
 		const matching = and(
 			whereOf(mapping, context, query, searched),
 			keysetOf(context.name, mapping, query),
-			search?.join === undefined ? search?.matching : undefined,
+			search?.matching,
 		);
 		if (search !== undefined) await assertSearch(context, mapping);
 		await assertFilled(
@@ -1206,8 +1206,6 @@ function providerOver(
 		}
 		const { group } = query;
 		let builder = exec.select(mapping.selection).from(mapping.table);
-		if (search?.join !== undefined)
-			builder = builder.innerJoin(search.join.found, search.join.on);
 		builder = builder
 			.where(
 				group?.limit === undefined
@@ -1232,23 +1230,30 @@ function providerOver(
 		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 
-	/** Refuses a search of a SQLite table whose words nothing indexes yet, once for each table. */
+	/**
+	 * Refuses a search of a table whose words nothing indexes, once for each
+	 * table: those of one no longer searched may be older than its values.
+	 */
 	const assertSearch = async (
 		context: RepositoryContext,
 		{ table, postgres }: Mapping,
 	): Promise<void> => {
 		const known = settings.filled.get(table) ?? new Set();
-		if (postgres || known.has(SEARCHED)) return;
-		const names = searchObjectsOf(table);
+		if (known.has(SEARCHED)) return;
+		const names = searchObjectsOf(table, postgres);
 		const [found] = await exec
 			.select({ total: sql<number>`count(*)` })
-			.from(sql`sqlite_master`)
-			.where(inArray(sql`name`, names));
+			.from(postgres ? sql`pg_class` : sql`sqlite_master`)
+			.where(
+				postgres
+					? sql`oid = to_regclass(${quote(names[0] as string)}::text)`
+					: inArray(sql`name`, names),
+			);
 		if (Number(found?.total) < names.length) {
 			throw new InvalidRepositoryQuery({
 				source: context.name,
 				details: {
-					reason: `Nothing indexes the words of "${context.name}" in the database yet: run app.migrate({ mode: "apply" }) with migrations or createTables, which makes the FTS5 table.`,
+					reason: `Nothing indexes the words of "${context.name}" in the database yet: run app.migrate({ mode: "apply" }) with migrations or createTables, which makes the ${postgres ? "index" : "FTS5 table"}.`,
 				},
 			});
 		}

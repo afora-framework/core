@@ -29,7 +29,7 @@ import {
 	uniqueIndex as sqliteUniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { foldedNameOf, unfilledOf } from "./folded";
-import { snakeCaseOf } from "./migrate";
+import { pendingNameOf, snakeCaseOf } from "./migrate";
 import { uniqueNameOf } from "./names";
 import { entityNameOf } from "./provider";
 import { scopeOfTable, searchOfTable, textOfTable } from "./scope-registry";
@@ -555,8 +555,8 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 						]),
 					).on(...([first, second] as [never, never]));
 				});
-	const pendingName = (key: string, kept = "folded") =>
-		`${tableName}_${snakeCaseOf(key)}_${kept}_pending`;
+	const pendingName = (key: string, kept: "folded" | "words" = "folded") =>
+		pendingNameOf(tableName, key, kept);
 	/** The rows still to be filled, so that looking for one costs nothing. */
 	const pendingIndexes = (table: Record<string, unknown>) =>
 		[
@@ -599,18 +599,17 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			name: searchName,
 			...(language === undefined ? {} : { language }),
 		});
-	if (folded.size > 0 || words.size > 0)
-		textOfTable.set(table, {
-			columns: folded,
-			indexes: new Set([
-				...[...folded.keys()].map((key) => pendingName(key)),
-				...[...words.keys()].map((key) => pendingName(key, "words")),
-				...(dialect === "postgres" && words.size > 0 ? [searchName] : []),
-				...indexes
-					.filter(([, { startsWith }]) => startsWith !== undefined)
-					.map(([name]) => `${tableName}_${snakeCaseOf(name)}`),
-			]),
-		});
+	textOfTable.set(table, {
+		columns: folded,
+		indexes: new Set([
+			...[...folded.keys()].map((key) => pendingName(key)),
+			...[...words.keys()].map((key) => pendingName(key, "words")),
+			...(dialect === "postgres" && words.size > 0 ? [searchName] : []),
+			...indexes
+				.filter(([, { startsWith }]) => startsWith !== undefined)
+				.map(([name]) => `${tableName}_${snakeCaseOf(name)}`),
+		]),
+	});
 	return table as DrizzleTableOf<Dialect>;
 }
 

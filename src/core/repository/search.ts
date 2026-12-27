@@ -258,42 +258,55 @@ const BEFORE = 60;
 
 /**
  * The part of `text` around the first of `words` it holds, as plain text, with
- * where each of them is in it; `undefined` when it holds none.
+ * where each of them is in it; `undefined` when it holds none. The first is
+ * looked for among the words kept to search, `keys` being how many share the
+ * room of a row, and the text is read up to the end of the excerpt alone.
  */
 export function excerptOf(
 	text: string,
 	words: readonly string[],
+	keys = 1,
 ): Pick<RepositoryExcerpt, "text" | "marks"> | undefined {
 	const asked = new Set(words);
-	const found = [...text.matchAll(WORD)].map((match) => ({
-		start: match.index,
-		end: match.index + match[0].length,
-		asked: asked.has(cutWord(foldText(match[0]))),
-	}));
-	const first = found.find((word) => word.asked);
+	const whole = text.length <= EXCERPT;
+	let room = Math.floor(KEPT_CHARACTERS / keys);
+	/** The words an excerpt could start at, then those from the first found on. */
+	let found: { start: number; end: number; asked: boolean }[] = [];
+	let first: { readonly start: number; readonly end: number } | undefined;
+	let from = 0;
+	for (const match of text.matchAll(WORD)) {
+		const start = match.index;
+		if (first !== undefined && !whole && start >= from + EXCERPT) break;
+		const folded = cutWord(foldText(match[0]));
+		const word = {
+			start,
+			end: start + match[0].length,
+			asked: asked.has(folded),
+		};
+		found.push(word);
+		if (first !== undefined) continue;
+		room -= folded.length + 1;
+		if (room < 0) return undefined;
+		// It starts at a word, unless one is longer than the excerpt.
+		found = found.filter((each) => each.start >= start - BEFORE);
+		if (!word.asked) continue;
+		first = word;
+		if (!whole && start > BEFORE) from = (found[0] ?? word).start;
+	}
 	if (first === undefined) return undefined;
-	let [from, to] = [0, text.length];
-	if (text.length > EXCERPT) {
-		// It starts and ends at a word, unless one is longer than the excerpt.
-		from =
-			first.start <= BEFORE
-				? 0
-				: (found.find(({ start }) => start >= first.start - BEFORE)?.start ??
-					first.start);
+	let to = text.length;
+	if (to > from + EXCERPT) {
+		// It ends at a word, too.
 		const last = found.findLast(({ end }) => end <= from + EXCERPT);
 		to =
-			from + EXCERPT >= text.length
-				? text.length
-				: last !== undefined && last.end >= first.end
-					? last.end
-					: from + EXCERPT;
+			last !== undefined && last.end >= first.end ? last.end : from + EXCERPT;
 		// Not in the middle of a character of two units.
 		if (/[\ud800-\udbff]/.test(text[to - 1] ?? "")) to--;
 	}
 	return {
 		text: text.slice(from, to),
 		marks: found
-			.filter((word) => word.asked && word.start >= from && word.start < to)
+			.filter((word) => word.asked && word.start < to)
 			.map(({ start, end }) => ({
 				start: start - from,
 				end: Math.min(end, to) - from,
@@ -311,7 +324,9 @@ export function excerptsOf(
 		return keys.flatMap((key) => {
 			const text = values[key];
 			const excerpt =
-				typeof text === "string" ? excerptOf(text, words) : undefined;
+				typeof text === "string"
+					? excerptOf(text, words, keys.length)
+					: undefined;
 			return excerpt === undefined
 				? []
 				: [{ id: values.id as RepositoryExcerpt["id"], key, ...excerpt }];

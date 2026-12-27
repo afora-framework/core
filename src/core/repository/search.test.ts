@@ -183,4 +183,21 @@ describe("the words of a text", () => {
 		expect(long?.text.isWellFormed()).toBe(true);
 		expect(long?.marks[0]?.end).toBe(long?.text.length);
 	});
+
+	test("an excerpt reads a text up to its end alone, and no further than a search does (#662)", () => {
+		// Words past those kept to search are not found, so they are not marked.
+		const far = `${"ab ".repeat(60_000)}needle`;
+		expect(excerptOf(far, ["needle"])).toBeUndefined();
+		expect(excerptOf(`${"ab ".repeat(40_000)}needle`, ["needle"], 2)).toBe(
+			undefined,
+		);
+		// What is no word takes none of that room.
+		expect(
+			excerptOf(`${"... ".repeat(100_000)}needle`, ["needle"])?.marks,
+		).toHaveLength(1);
+		const text = `needle ${"after ".repeat(170_000)}`;
+		const start = performance.now();
+		for (let i = 0; i < 100; i++) excerptOf(text, ["needle"]);
+		expect(performance.now() - start).toBeLessThan(500);
+	});
 });
