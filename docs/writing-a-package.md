@@ -187,6 +187,8 @@ export const ReviewFormulas = formulaCatalogOf(
 
 The methods of a record plugin, its `derive` functions, the events, the views and the code of the use case plugins stay code. The data only names them: each event by when it is raised, as `"events": { "onCreate": ["requested"] }`. To read those names, `formulaEntriesOf` makes the events for an entity with only what the formula applies and requires, so `requires` names every key they take, and their names are the same for every entity.
 
+**What a project may replace.** An application can put a use case of its own [in the place of one of yours](formulas.md#replacing-a-part). When a guarantee of the formula rests on a part, name it in `keeps` with the reason, `keeps: { review: "it records who reviewed" }`: a replacement is then refused, and the application reads why. A reason that begins to protect a part is a major version, since it can break an application that replaced it.
+
 **What a project checks.** The data is of the package, not of the project that installs it, so it is refused as `invalid_formula_catalog` when it cannot be trusted as it is:
 
 - Every name in it is an identifier: keys, plugins, options, parts and events.

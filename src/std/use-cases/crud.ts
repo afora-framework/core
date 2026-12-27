@@ -9,7 +9,7 @@ import {
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
 import { derivedFrom, derivedSourcesOf } from "../../core/record/derived-keys";
 import { isScalarProperty } from "../../core/record/json-blueprint";
-import { ownInputOf } from "../../core/record/mask";
+import { ownInputOf, withSecretKeys } from "../../core/record/mask";
 import { hasPlugin } from "../../core/record/plugin";
 import type { Condition } from "../../core/repository/conditions";
 import { ShowsCurrent } from "../../core/repository/current";
@@ -344,10 +344,14 @@ export function createCompilation(
 	return {
 		...meta,
 		blueprint: fields(() => input),
-		response: fields(() => ({
-			[asOf(target, options)]: target.entity,
-			...made.response,
-		})),
+		// What an entity made by another use case answers besides it is a secret.
+		response: withSecretKeys(
+			fields(() => ({
+				[asOf(target, options)]: target.entity,
+				...made.response,
+			})),
+			Object.keys(made.response),
+		),
 		...contextOf(owner),
 		dependencies: joinDependencies(target, dependencies, hooks),
 		errors: distinct(...used),

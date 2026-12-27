@@ -7401,7 +7401,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 261 exports.
+Tier: experimental (may change in any release). 271 exports.
 
 ### AbstractProperty
 
@@ -7727,13 +7727,46 @@ The class of the entity, as a formula makes events and views of it.
 
 *type* · tier: experimental · `import type { FormulaEntry } from "@afora/core/experimental"`
 
-What `formulas` of an entity lists: a formula, or one with parts left out.
+What `formulas` of an entity lists: a formula, or one with parts left out, replaced or with something around them.
 
 ### FormulaFieldData
 
 *type* · tier: experimental · `import type { FormulaFieldData } from "@afora/core/experimental"`
 
 A field as an `afora.json` writes it, or `{ schema }` for a property of the package.
+
+### FormulaHook
+
+*type* · tier: experimental · `import type { FormulaHook } from "@afora/core/experimental"`
+
+What `before` and `after` take for a use case of a formula: a function, a
+use case, the name `resourceOf` has one by in `useCases`, or `{ use }` with
+the sensitive keys it is given and why.
+
+### FormulaHookCall
+
+*interface* · tier: experimental · `import type { FormulaHookCall } from "@afora/core/experimental"`
+
+What a hook that is a function is given: copies, with what is sensitive masked.
+
+### FormulaHookDescriptor
+
+*interface* · tier: experimental · `import type { FormulaHookDescriptor } from "@afora/core/experimental"`
+
+A hook as an entity describes it.
+
+### FormulaHookFunction
+
+*type* · tier: experimental · `import type { FormulaHookFunction } from "@afora/core/experimental"`
+
+A hook that is a function: what it throws stops the call, and what it returns is not read.
+
+### FormulaKeeps
+
+*type* · tier: experimental · `import type { FormulaKeeps } from "@afora/core/experimental"`
+
+What `keeps` of a formula takes: the names of its parts, or each with why it
+cannot be replaced. One that is `omittable` may still be left out.
 
 ### FormulaKeyKind
 
@@ -7791,6 +7824,12 @@ The formula a part of an application comes from, in `describe()`.
 
 A part a formula gives an entity.
 
+### FormulaPartAround
+
+*interface* · tier: experimental · `import type { FormulaPartAround } from "@afora/core/experimental"`
+
+What an entity puts in the place of a use case of a formula, or around it.
+
 ### FormulaPartValues
 
 *interface* · tier: experimental · `import type { FormulaPartValues } from "@afora/core/experimental"`
@@ -7827,6 +7866,32 @@ What the formulas of an entity give it, in the order it lists them.
 *interface* · tier: experimental · `import type { FormulaRecordPluginData } from "@afora/core/experimental"`
 
 A record plugin of a package: the keys it adds, and the names of its members.
+
+### FormulaReplaced
+
+*interface* · tier: experimental · `import type { FormulaReplaced } from "@afora/core/experimental"`
+
+What a use case that replaces one of a formula is, in `describe()`.
+
+### FormulaReplacement
+
+*type* · tier: experimental · `import type { FormulaReplacement } from "@afora/core/experimental"`
+
+What `replace` takes for a use case of a formula: another one, a function
+that makes it of the one of the formula, the name `resourceOf` has it by in
+`useCases`, or `{ use }` with what is not as in the part.
+
+### FormulaReplacementDescriptor
+
+*interface* · tier: experimental · `import type { FormulaReplacementDescriptor } from "@afora/core/experimental"`
+
+A replacement as an entity describes it.
+
+### FormulaReplacing
+
+*type* · tier: experimental · `import type { FormulaReplacing } from "@afora/core/experimental"`
+
+Makes the use case that replaces a part, given the one of the formula.
 
 ### FormulaRequirement
 

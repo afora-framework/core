@@ -7,6 +7,7 @@ import {
 } from "../../core/auth/jwt";
 import { fieldOf } from "../../core/blueprint/callable";
 import { optionalOf } from "../../core/blueprint/optional";
+import type { AnyBlueprint } from "../../core/blueprint/types/blueprint.interface";
 import { Exception } from "../../core/exception/exception";
 import type { JsonValue } from "../../core/json";
 import { coerceTextValues } from "../../core/output/coerce";
@@ -896,6 +897,17 @@ export function refuseIdempotent(
 }
 
 /**
+ * `response` of a use case that issues tokens or secrets, with every key but
+ * `as`, the entity, noted as secret: a hook of a formula is not given them
+ * unasked. The caller is answered them as they are.
+ */
+export const secretAnswer = (response: AnyBlueprint, as?: string) =>
+	withSecretKeys(
+		response,
+		Object.keys(response.properties).filter((key) => key !== as),
+	);
+
+/**
  * What a use case that signs in answers for the entity bound as `item`:
  * `{ [as]: item, token?, refreshToken? }`, and the last steps, which open its
  * session, with what `device` keeps of the call, issue its tokens and give
@@ -913,11 +925,14 @@ export function signedInOf(
 } {
 	const as = asOf(target, options);
 	return {
-		response: fields(() => ({
-			[as]: target.entity,
-			...(tokens ? { token: StringProperty } : {}),
-			...(tokens?.refresh ? { refreshToken: StringProperty } : {}),
-		})),
+		response: secretAnswer(
+			fields(() => ({
+				[as]: target.entity,
+				...(tokens ? { token: StringProperty } : {}),
+				...(tokens?.refresh ? { refreshToken: StringProperty } : {}),
+			})),
+			as,
+		),
 		steps: [
 			...(sessions
 				? [
@@ -997,12 +1012,17 @@ export function challengedOf(
 	};
 	return {
 		factors,
-		response: fields(() => ({
-			[as]: optionalOf(target.entity as never),
-			...(tokens ? { token: optionalOf(StringProperty) } : {}),
-			...(tokens?.refresh ? { refreshToken: optionalOf(StringProperty) } : {}),
-			challenge: optionalOf(StringProperty),
-		})),
+		response: secretAnswer(
+			fields(() => ({
+				[as]: optionalOf(target.entity as never),
+				...(tokens ? { token: optionalOf(StringProperty) } : {}),
+				...(tokens?.refresh
+					? { refreshToken: optionalOf(StringProperty) }
+					: {}),
+				challenge: optionalOf(StringProperty),
+			})),
+			as,
+		),
 		steps: [
 			{ run: "signIn", fn: signIn, args: ["$item"], as: "answer" },
 			{
@@ -1363,10 +1383,12 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 				fields(() => ({ refreshToken: StringProperty })),
 				["refreshToken"],
 			),
-			response: fields(() => ({
-				token: StringProperty,
-				refreshToken: StringProperty,
-			})),
+			response: secretAnswer(
+				fields(() => ({
+					token: StringProperty,
+					refreshToken: StringProperty,
+				})),
+			),
 			dependencies: {
 				repository: target.repository,
 				...(sessions ? { sessions } : {}),
@@ -1464,10 +1486,12 @@ export const logout = useCasePluginOf<"logout", LogoutMaker>("logout", {
 				})),
 				sessions ? ["refreshToken"] : [],
 			),
-			response: fields(() => ({
-				token: StringProperty,
-				refreshToken: StringProperty,
-			})),
+			response: secretAnswer(
+				fields(() => ({
+					token: StringProperty,
+					refreshToken: StringProperty,
+				})),
+			),
 			...(owner && version ? contextOf(owner) : {}),
 			...(sessions || version
 				? {
